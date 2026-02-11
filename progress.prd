@@ -1,0 +1,177 @@
+# Progress PRD - Database Migration to Supabase
+
+## Overview
+Migration of MM Task Tracker from SQLite (LibSQL) to Supabase (PostgreSQL).
+
+## Date
+2026-01-21
+
+---
+
+## Changes Made
+
+### 1. Environment Configuration
+**File:** `.env`
+
+| Before | After |
+|--------|-------|
+| `DATABASE_URL="file:./dev.db"` | `DATABASE_URL="postgresql://postgres.peyosryhvmwjwsbfcfum:****@aws-1-ap-south-1.pooler.supabase.com:5432/postgres"` |
+
+---
+
+### 2. Prisma Schema
+**File:** `prisma/schema.prisma`
+
+| Before | After |
+|--------|-------|
+| `provider = "sqlite"` | `provider = "postgresql"` |
+| `url = env("DATABASE_URL")` | Removed (Prisma 7 uses config file) |
+
+---
+
+### 3. Prisma Client Configuration
+**File:** `src/lib/prisma.ts`
+
+**Before:**
+```typescript
+import { PrismaClient } from "@/generated/prisma/client";
+import { PrismaLibSql } from "@prisma/adapter-libsql";
+import path from "path";
+
+const dbPath = path.join(process.cwd(), "dev.db");
+const adapter = new PrismaLibSql({ url: `file:${dbPath}` });
+const prisma = new PrismaClient({ adapter });
+```
+
+**After:**
+```typescript
+import { PrismaClient } from "@/generated/prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Pool } from "pg";
+
+function createPrismaClient() {
+  const pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+  });
+  const adapter = new PrismaPg(pool);
+  return new PrismaClient({ adapter });
+}
+
+const prisma = globalForPrisma.prisma ?? createPrismaClient();
+```
+
+---
+
+### 4. Seed Script
+**File:** `prisma/seed.ts`
+
+**Before:**
+```typescript
+import { PrismaLibSql } from "@prisma/adapter-libsql";
+const dbPath = path.join(process.cwd(), "dev.db");
+const adapter = new PrismaLibSql({ url: `file:${dbPath}` });
+```
+
+**After:**
+```typescript
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Pool } from "pg";
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const adapter = new PrismaPg(pool);
+```
+
+---
+
+### 5. Dependencies
+**File:** `package.json`
+
+**Removed:**
+- `@libsql/client` ^0.17.0
+- `@prisma/adapter-libsql` ^7.2.0
+
+**Added:**
+- `@prisma/adapter-pg` ^7.2.0
+- `pg` ^8.17.2
+- `@types/pg` ^8.16.0 (devDependency)
+
+---
+
+### 6. Documentation
+**File:** `CLAUDE.md`
+
+Updated tech stack and data flow documentation to reflect Supabase/PostgreSQL instead of SQLite/LibSQL.
+
+---
+
+## Commands Executed
+
+```bash
+# 1. Install new dependencies
+npm install
+
+# 2. Regenerate Prisma client
+npx prisma generate
+
+# 3. Push schema to Supabase
+npx prisma db push
+
+# 4. Seed database
+npm run db:seed
+```
+
+---
+
+## Database Schema Pushed
+
+Tables created in Supabase:
+- `User` - User accounts with roles (ADMIN/MEMBER)
+- `Project` - Task project containers
+- `Column` - Kanban board columns
+- `Task` - Individual tasks
+- `Subtask` - Nested subtasks
+- `Comment` - Task comments
+- `_ProjectMembers` - Many-to-many relation table
+
+---
+
+## Demo Data Created
+
+### Users
+| Email | Password | Role |
+|-------|----------|------|
+| demo@example.com | password123 | ADMIN |
+| alvin.04.tabula@gmail.com | password123 | ADMIN |
+
+### Projects
+1. **Website Redesign** - 5 columns, multiple tasks with subtasks and comments
+2. **Mobile App Development** - 3 columns, tasks with subtasks
+3. **Q1 Marketing Campaign** - 4 columns, tasks with subtasks
+4. **My First Project** (for Alvin) - 3 columns (To Do, In Progress, Done)
+
+---
+
+## Files Modified
+
+| File | Action |
+|------|--------|
+| `.env` | Modified - Updated DATABASE_URL |
+| `prisma/schema.prisma` | Modified - Changed to PostgreSQL |
+| `src/lib/prisma.ts` | Modified - Using PrismaPg adapter |
+| `prisma/seed.ts` | Modified - Using PrismaPg adapter |
+| `package.json` | Modified - Updated dependencies |
+| `CLAUDE.md` | Modified - Updated documentation |
+| `prisma/create-project.ts` | Created - Utility script for user creation |
+
+---
+
+## Connection Details
+
+- **Provider:** Supabase (PostgreSQL)
+- **Region:** ap-south-1 (Asia Pacific - Mumbai)
+- **Connection Mode:** Session Pooler
+- **Port:** 5432
+
+---
+
+## Status
+**COMPLETE** - Application successfully migrated to Supabase PostgreSQL

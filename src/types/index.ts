@@ -1,0 +1,118 @@
+import { Priority, Role } from "@prisma/client";
+
+export type { Priority, Role };
+
+export interface UserSession {
+  id: string;
+  email: string;
+  name?: string | null;
+  image?: string | null;
+}
+
+export interface ProjectWithDetails {
+  id: string;
+  name: string;
+  description: string | null;
+  ownerId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  owner: {
+    id: string;
+    name: string | null;
+    email: string;
+    image: string | null;
+  };
+  members: {
+    id: string;
+    name: string | null;
+    email: string;
+    image: string | null;
+  }[];
+  columns: ColumnWithTasks[];
+  _count?: {
+    tasks: number;
+  };
+}
+
+export interface ColumnWithTasks {
+  id: string;
+  name: string;
+  position: number;
+  color: string;
+  projectId: string;
+  tasks: TaskWithDetails[];
+}
+
+export interface TaskWithDetails {
+  id: string;
+  title: string;
+  description: string | null;
+  position: number;
+  priority: Priority;
+  dueDate: Date | null;
+  columnId: string;
+  projectId: string;
+  assigneeId: string | null;
+  creatorId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  assignee: {
+    id: string;
+    name: string | null;
+    email: string;
+    image: string | null;
+  } | null;
+  creator: {
+    id: string;
+    name: string | null;
+    email: string;
+    image: string | null;
+  };
+  subtasks: SubtaskType[];
+  comments: CommentWithAuthor[];
+  _count?: {
+    subtasks: number;
+    comments: number;
+  };
+}
+
+export interface SubtaskType {
+  id: string;
+  title: string;
+  completed: boolean;
+  position: number;
+  taskId: string;
+  assigneeId: string | null;
+  assignee?: {
+    id: string;
+    name: string | null;
+    email: string;
+    image: string | null;
+  } | null;
+}
+
+export interface CommentWithAuthor {
+  id: string;
+  content: string;
+  taskId: string;
+  authorId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  author: {
+    id: string;
+    name: string | null;
+    email: string;
+    image: string | null;
+  };
+}
+
+declare module "next-auth" {
+  interface Session {
+    user: {
+      id: string;
+      email: string;
+      name?: string | null;
+      image?: string | null;
+    };
+  }
+}

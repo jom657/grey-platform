@@ -1,0 +1,241 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { auth } from "@/lib/auth";
+import prisma from "@/lib/prisma";
+import { queueEmail, queueEmailWithRoleCheck } from "./email";
+import { createMentionNotifications, createRoleFilteredMentionNotifications } from "./notifications";
+import { filterRecipientsByRole, isContentClientSafe } from "@/lib/notification-permissions";
+
+export interface CommentState {
+  error?: string;
+  success?: boolean;
+}
+
+/**
+ * Extract @mentioned user IDs from comment content
+ * Looks for patterns like @userId or @[User Name](userId)
+ */
+function extractMentionedUserIds(content: string): string[] {
+  const mentionPattern = /@\[([^\]]+)\]\(([^)]+)\)/g;
+  const userIds: string[] = [];
+  let match;
+
+  while ((match = mentionPattern.exec(content)) !== null) {
+    userIds.push(match[2]);
+  }
+
+  return [...new Set(userIds)];
+}
+
+export async function createComment(
+  taskId: string,
+  content: string
+): Promise<CommentState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  if (!content || content.trim().length === 0) {
+    return { error: "Comment content is required" };
+  }
+
+  try {
+    const task = await prisma.task.findUnique({
+      where: { id: taskId },
+      select: {
+        projectId: true,
+        title: true,
+        assigneeId: true,
+        creatorId: true,
+      },
+    });
+
+    if (!task) {
+      return { error: "Task not found" };
+    }
+
+    await prisma.comment.create({
+      data: {
+        content: content.trim(),
+        taskId,
+        authorId: session.user.id,
+      },
+    });
+
+    // Get commenter info for email
+    const commenter = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { name: true, email: true },
+    });
+    const commenterName = commenter?.name || commenter?.email || "Someone";
+
+    // Create preview of comment for email (truncate to 200 chars)
+    const commentPreview = content.trim().length > 200
+      ? content.trim().substring(0, 200) + "..."
+      : content.trim();
+
+    // Extract mentioned user IDs from comment content
+    const mentionedUserIds = extractMentionedUserIds(content);
+
+    // Check if content is safe for clients (doesn't contain [INTERNAL])
+    const clientSafe = isContentClientSafe(content);
+
+    // Filter mentions by role - clients can only receive client-safe mentions
+    const filteredMentionIds = await filterRecipientsByRole(
+      "MENTIONED",
+      mentionedUserIds.filter((id) => id !== session.user.id),
+      { isClientSafe: clientSafe }
+    );
+
+    // Queue email for filtered mentioned users
+    for (const mentionedUserId of filteredMentionIds) {
+      await queueEmailWithRoleCheck(
+        mentionedUserId,
+        "MENTION",
+        "MENTIONED",
+        {
+          taskId,
+          metadata: {
+            mentionerName: commenterName,
+            commentPreview,
+          },
+        },
+        { isClientSafe: clientSafe }
+      );
+    }
+
+    // Create in-app mention notifications for filtered users
+    if (filteredMentionIds.length > 0) {
+      await createRoleFilteredMentionNotifications(taskId, filteredMentionIds);
+    }
+
+    // Queue email for task assignee (if not the commenter and not already mentioned)
+    // Use role-filtered notification
+    if (
+      task.assigneeId &&
+      task.assigneeId !== session.user.id &&
+      !mentionedUserIds.includes(task.assigneeId)
+    ) {
+      await queueEmailWithRoleCheck(
+        task.assigneeId,
+        "COMMENT_ADDED",
+        "COMMENT_ADDED",
+        {
+          taskId,
+          metadata: {
+            commenterName,
+            commentPreview,
+          },
+        },
+        { isMentioned: false }
+      );
+    }
+
+    // Queue email for task creator (if different from assignee, not commenter, and not mentioned)
+    if (
+      task.creatorId &&
+      task.creatorId !== session.user.id &&
+      task.creatorId !== task.assigneeId &&
+      !mentionedUserIds.includes(task.creatorId)
+    ) {
+      await queueEmailWithRoleCheck(
+        task.creatorId,
+        "COMMENT_ADDED",
+        "COMMENT_ADDED",
+        {
+          taskId,
+          metadata: {
+            commenterName,
+            commentPreview,
+          },
+        },
+        { isMentioned: false }
+      );
+    }
+
+    revalidatePath(`/projects/${task.projectId}`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to create comment" };
+  }
+}
+
+export async function updateComment(
+  commentId: string,
+  content: string
+): Promise<CommentState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  if (!content || content.trim().length === 0) {
+    return { error: "Comment content is required" };
+  }
+
+  try {
+    const comment = await prisma.comment.findUnique({
+      where: { id: commentId },
+      include: {
+        task: {
+          select: { projectId: true },
+        },
+      },
+    });
+
+    if (!comment) {
+      return { error: "Comment not found" };
+    }
+
+    if (comment.authorId !== session.user.id) {
+      return { error: "You can only edit your own comments" };
+    }
+
+    await prisma.comment.update({
+      where: { id: commentId },
+      data: { content: content.trim() },
+    });
+
+    revalidatePath(`/projects/${comment.task.projectId}`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to update comment" };
+  }
+}
+
+export async function deleteComment(commentId: string): Promise<CommentState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  try {
+    const comment = await prisma.comment.findUnique({
+      where: { id: commentId },
+      include: {
+        task: {
+          select: { projectId: true },
+        },
+      },
+    });
+
+    if (!comment) {
+      return { error: "Comment not found" };
+    }
+
+    if (comment.authorId !== session.user.id) {
+      return { error: "You can only delete your own comments" };
+    }
+
+    await prisma.comment.delete({
+      where: { id: commentId },
+    });
+
+    revalidatePath(`/projects/${comment.task.projectId}`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to delete comment" };
+  }
+}

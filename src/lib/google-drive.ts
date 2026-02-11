@@ -1,0 +1,204 @@
+import { google, drive_v3 } from "googleapis";
+import { Readable } from "stream";
+
+// Initialize OAuth2 client for Google Drive (reuses Gmail OAuth credentials)
+function getDriveClient(): drive_v3.Drive | null {
+  if (
+    !process.env.GMAIL_CLIENT_ID ||
+    !process.env.GMAIL_CLIENT_SECRET ||
+    !process.env.GMAIL_REFRESH_TOKEN
+  ) {
+    return null;
+  }
+
+  const oauth2Client = new google.auth.OAuth2(
+    process.env.GMAIL_CLIENT_ID,
+    process.env.GMAIL_CLIENT_SECRET
+  );
+
+  oauth2Client.setCredentials({
+    refresh_token: process.env.GMAIL_REFRESH_TOKEN,
+  });
+
+  return google.drive({ version: "v3", auth: oauth2Client });
+}
+
+/**
+ * Check if Google Drive is configured (uses same credentials as Gmail)
+ */
+export function isDriveConfigured(): boolean {
+  return !!(
+    process.env.GMAIL_CLIENT_ID &&
+    process.env.GMAIL_CLIENT_SECRET &&
+    process.env.GMAIL_REFRESH_TOKEN
+  );
+}
+
+/**
+ * Extract folder ID from a Google Drive folder URL
+ * Supports URLs like:
+ * - https://drive.google.com/drive/folders/1MGA__bGE4N28zxP7wsIYd_y4PeapaaBX
+ * - https://drive.google.com/drive/u/0/folders/1MGA__bGE4N28zxP7wsIYd_y4PeapaaBX
+ */
+export function extractFolderIdFromUrl(url: string): string | null {
+  if (!url) return null;
+
+  // If it's already just an ID (no URL format), return it
+  if (/^[a-zA-Z0-9_-]+$/.test(url) && url.length > 20) {
+    return url;
+  }
+
+  // Try to extract folder ID from URL
+  const patterns = [
+    /\/folders\/([a-zA-Z0-9_-]+)/,
+    /[?&]id=([a-zA-Z0-9_-]+)/,
+  ];
+
+  for (const pattern of patterns) {
+    const match = url.match(pattern);
+    if (match && match[1]) {
+      return match[1];
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Validate that a folder ID exists and is accessible
+ */
+export async function validateFolderId(
+  folderId: string
+): Promise<{ valid: boolean; name?: string; error?: string }> {
+  const drive = getDriveClient();
+
+  if (!drive) {
+    return { valid: false, error: "Google Drive is not configured" };
+  }
+
+  try {
+    const response = await drive.files.get({
+      fileId: folderId,
+      fields: "id, name, mimeType",
+      supportsAllDrives: true,
+    });
+
+    if (response.data.mimeType !== "application/vnd.google-apps.folder") {
+      return { valid: false, error: "The specified ID is not a folder" };
+    }
+
+    return { valid: true, name: response.data.name || undefined };
+  } catch (error) {
+    const err = error as { code?: number; message?: string };
+    if (err.code === 404) {
+      return { valid: false, error: "Folder not found or not accessible" };
+    }
+    if (err.code === 403) {
+      return {
+        valid: false,
+        error: "No permission to access this folder. Make sure the folder is shared with the service account.",
+      };
+    }
+    return {
+      valid: false,
+      error: err.message || "Failed to validate folder",
+    };
+  }
+}
+
+export interface UploadResult {
+  success: boolean;
+  fileId?: string;
+  webViewLink?: string;
+  error?: string;
+}
+
+/**
+ * Upload a file to a specific Google Drive folder
+ */
+export async function uploadFileToDrive(
+  folderId: string,
+  file: {
+    buffer: Buffer;
+    originalName: string;
+    mimeType: string;
+  }
+): Promise<UploadResult> {
+  const drive = getDriveClient();
+
+  if (!drive) {
+    return { success: false, error: "Google Drive is not configured" };
+  }
+
+  try {
+    // Convert buffer to readable stream
+    const stream = new Readable();
+    stream.push(file.buffer);
+    stream.push(null);
+
+    const response = await drive.files.create({
+      requestBody: {
+        name: file.originalName,
+        parents: [folderId],
+      },
+      media: {
+        mimeType: file.mimeType,
+        body: stream,
+      },
+      fields: "id, webViewLink",
+      supportsAllDrives: true,
+    });
+
+    return {
+      success: true,
+      fileId: response.data.id || undefined,
+      webViewLink: response.data.webViewLink || undefined,
+    };
+  } catch (error) {
+    const err = error as { message?: string };
+    console.error("Failed to upload file to Google Drive:", err);
+    return {
+      success: false,
+      error: err.message || "Failed to upload file",
+    };
+  }
+}
+
+/**
+ * Delete a file from Google Drive
+ */
+export async function deleteFileFromDrive(
+  fileId: string
+): Promise<{ success: boolean; error?: string }> {
+  const drive = getDriveClient();
+
+  if (!drive) {
+    return { success: false, error: "Google Drive is not configured" };
+  }
+
+  try {
+    await drive.files.delete({
+      fileId,
+    });
+
+    return { success: true };
+  } catch (error) {
+    const err = error as { code?: number; message?: string };
+    // If file is already deleted, consider it a success
+    if (err.code === 404) {
+      return { success: true };
+    }
+    console.error("Failed to delete file from Google Drive:", err);
+    return {
+      success: false,
+      error: err.message || "Failed to delete file",
+    };
+  }
+}
+
+/**
+ * Get the web view URL for a Google Drive file
+ */
+export function getDriveFileUrl(fileId: string): string {
+  return `https://drive.google.com/file/d/${fileId}/view`;
+}

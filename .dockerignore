@@ -1,0 +1,12 @@
+node_modules
+.next
+.git
+.gitignore
+*.md
+.env.local
+.vercel
+dev.db
+prisma/dev.db
+prisma/create-project.ts
+prisma/seed.ts
+.claude

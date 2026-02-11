@@ -1,0 +1,144 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { formatDistanceToNow } from "date-fns";
+import { CommentWithAuthor } from "@/types";
+import { createComment, deleteComment } from "@/actions/comments";
+import { Button } from "@/components/ui/button";
+import { UserAvatar } from "@/components/shared/user-avatar";
+import { Loader2, Send, Trash2 } from "lucide-react";
+import { useSession } from "next-auth/react";
+import {
+  MentionInput,
+  renderCommentWithMentions,
+  extractMentionedUserIds,
+} from "./mention-input";
+import { createMentionNotifications } from "@/actions/notifications";
+
+interface ProjectMember {
+  id: string;
+  name: string | null;
+  email: string;
+  image: string | null;
+}
+
+interface CommentSectionProps {
+  comments: CommentWithAuthor[];
+  taskId: string;
+  projectMembers: ProjectMember[];
+}
+
+export function CommentSection({
+  comments,
+  taskId,
+  projectMembers,
+}: CommentSectionProps) {
+  const { data: session } = useSession();
+  const [newComment, setNewComment] = useState("");
+  const [isPending, startTransition] = useTransition();
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newComment.trim()) return;
+
+    startTransition(async () => {
+      const result = await createComment(taskId, newComment);
+
+      // If comment was created successfully, send mention notifications
+      if (result.success) {
+        const mentionedUserIds = extractMentionedUserIds(
+          newComment,
+          projectMembers
+        );
+        if (mentionedUserIds.length > 0) {
+          await createMentionNotifications(taskId, mentionedUserIds);
+        }
+      }
+
+      setNewComment("");
+    });
+  };
+
+  const handleDelete = (commentId: string) => {
+    startTransition(async () => {
+      await deleteComment(commentId);
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <h4 className="font-medium">Comments ({comments.length})</h4>
+
+      <form onSubmit={handleSubmit} className="space-y-2">
+        <MentionInput
+          value={newComment}
+          onChange={setNewComment}
+          projectMembers={projectMembers}
+          placeholder="Add a comment... Type @ to mention someone"
+          disabled={isPending}
+          rows={3}
+        />
+        <div className="flex justify-end">
+          <Button
+            type="submit"
+            size="sm"
+            disabled={isPending || !newComment.trim()}
+          >
+            {isPending ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Send className="mr-2 h-4 w-4" />
+            )}
+            Comment
+          </Button>
+        </div>
+      </form>
+
+      <div className="space-y-4">
+        {comments.map((comment) => (
+          <div key={comment.id} className="flex gap-3">
+            <UserAvatar
+              name={comment.author.name}
+              image={comment.author.image}
+              className="h-8 w-8 shrink-0"
+            />
+            <div className="flex-1 space-y-1">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium">
+                    {comment.author.name}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {formatDistanceToNow(new Date(comment.createdAt), {
+                      addSuffix: true,
+                    })}
+                  </span>
+                </div>
+                {session?.user?.id === comment.authorId && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                    onClick={() => handleDelete(comment.id)}
+                    disabled={isPending}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+              <p className="text-sm whitespace-pre-wrap">
+                {renderCommentWithMentions(comment.content, projectMembers)}
+              </p>
+            </div>
+          </div>
+        ))}
+
+        {comments.length === 0 && (
+          <p className="text-center text-sm text-muted-foreground py-4">
+            No comments yet. Be the first to comment!
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

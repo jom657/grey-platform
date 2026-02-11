@@ -1,0 +1,13 @@
+[build]
+# Disable Docker layer caching to ensure fresh builds
+dockerfilePath = "Dockerfile"
+
+[build.cache]
+# Disable build cache
+disabled = true
+
+[deploy]
+healthcheckPath = "/"
+healthcheckTimeout = 300
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

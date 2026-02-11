@@ -1,0 +1,110 @@
+"use client";
+
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { TaskWithDetails } from "@/types";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { UserAvatar } from "@/components/shared/user-avatar";
+import { useBoardStore } from "@/stores/board-store";
+import { Calendar, CheckSquare, MessageSquare } from "lucide-react";
+import { format } from "date-fns";
+
+interface TaskCardProps {
+  task: TaskWithDetails;
+}
+
+const priorityColors = {
+  LOW: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300",
+  MEDIUM: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300",
+  HIGH: "bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300",
+  URGENT: "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300",
+};
+
+export function TaskCard({ task }: TaskCardProps) {
+  const openTaskModal = useBoardStore((state) => state.openTaskModal);
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: task.id,
+    data: {
+      type: "task",
+      task,
+    },
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  const completedSubtasks = task.subtasks?.filter((s) => s.completed).length || 0;
+  const totalSubtasks = task.subtasks?.length || 0;
+  const commentCount = task.comments?.length || 0;
+
+  return (
+    <Card
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
+      className={`task-card ${isDragging ? "dragging" : ""}`}
+      onClick={() => openTaskModal(task.id)}
+    >
+      <div className="space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <h4 className="font-medium leading-tight">{task.title}</h4>
+          <Badge
+            variant="secondary"
+            className={`shrink-0 text-xs ${priorityColors[task.priority]}`}
+          >
+            {task.priority.toLowerCase()}
+          </Badge>
+        </div>
+
+        {task.description && (
+          <p className="text-sm text-muted-foreground line-clamp-2">
+            {task.description}
+          </p>
+        )}
+
+        <div className="flex items-center justify-between pt-2">
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            {task.dueDate && (
+              <span className="flex items-center gap-1">
+                <Calendar className="h-3 w-3" />
+                {format(new Date(task.dueDate), "MMM d")}
+              </span>
+            )}
+            {totalSubtasks > 0 && (
+              <span className="flex items-center gap-1">
+                <CheckSquare className="h-3 w-3" />
+                {completedSubtasks}/{totalSubtasks}
+              </span>
+            )}
+            {commentCount > 0 && (
+              <span className="flex items-center gap-1">
+                <MessageSquare className="h-3 w-3" />
+                {commentCount}
+              </span>
+            )}
+          </div>
+
+          {task.assignee && (
+            <UserAvatar
+              name={task.assignee.name}
+              image={task.assignee.image}
+              className="h-6 w-6"
+            />
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}

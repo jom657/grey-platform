@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:taskip.net)",
+      "WebSearch",
+      "mcp__plugin_supabase_supabase__search_docs",
+      "Bash(npx create-next-app:*)",
+      "Bash(npm install:*)",
+      "Bash(npx shadcn@latest init -d)",
+      "Bash(npx shadcn@latest add:*)",
+      "Bash(npx prisma init --datasource-provider sqlite)",
+      "Bash(npx prisma migrate:*)",
+      "Bash(npx prisma generate:*)",
+      "Bash(npm run build)",
+      "Bash(timeout 15 npm run dev:*)",
+      "Bash(taskkill:*)",
+      "Bash(npx prisma db push:*)",
+      "Bash(PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION=\"yes\" npx prisma db push:*)",
+      "Bash(xargs ls:*)",
+      "Bash(node -e:*)",
+      "Bash(npm run db:seed:*)",
+      "Bash(ls:*)",
+      "Bash(npm run dev:*)",
+      "Bash(git remote add:*)",
+      "Bash(git add:*)",
+      "Bash(git commit -m \"$\\(cat <<''EOF''\nAdd MM Task Tracker application\n\n- Next.js 16 with React 19 and TypeScript\n- Prisma ORM with LibSQL database\n- NextAuth.js v5 authentication\n- shadcn/ui components with Tailwind CSS 4\n- Zustand state management\n- Drag-and-drop with dnd-kit\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
+      "Bash(git push:*)",
+      "Bash(dir:*)",
+      "Bash(git commit:*)",
+      "Bash(kill:*)"
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+FROM node:22-alpine
+
+WORKDIR /app
+
+# Install dependencies for Prisma
+RUN apk add --no-cache openssl
+
+# Copy package files
+COPY package*.json ./
+COPY prisma/schema.prisma ./prisma/
+COPY prisma.config.ts ./
+
+# Install dependencies
+RUN npm ci
+
+# Copy application source
+COPY src ./src
+COPY public ./public
+COPY next.config.ts ./
+COPY tsconfig.json ./
+COPY components.json ./
+COPY postcss.config.mjs ./
+COPY eslint.config.mjs ./
+
+# Generate Prisma client and build
+RUN npx prisma generate && npm run build
+
+# Expose port
+EXPOSE 3000
+
+ENV NODE_ENV=production
+ENV PORT=3000
+
+# Start the application
+CMD /app/node_modules/.bin/next start

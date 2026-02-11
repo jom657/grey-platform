@@ -1,0 +1,12 @@
+{
+  "crons": [
+    {
+      "path": "/api/email/send",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/email/digest?type=daily",
+      "schedule": "0 9 * * *"
+    }
+  ]
+}

@@ -1,0 +1,247 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Search,
+  Filter,
+  X,
+  Flag,
+  User,
+  Calendar,
+  ChevronDown,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { UserAvatar } from "@/components/shared/user-avatar";
+import { useFilterStore, DueDateFilter } from "@/stores/filter-store";
+import { Priority } from "@prisma/client";
+
+interface TaskFilterBarProps {
+  projectMembers: {
+    id: string;
+    name: string | null;
+    email: string;
+    image: string | null;
+  }[];
+}
+
+const PRIORITY_OPTIONS: { value: Priority; label: string; color: string }[] = [
+  { value: "LOW", label: "Low", color: "bg-green-500" },
+  { value: "MEDIUM", label: "Medium", color: "bg-yellow-500" },
+  { value: "HIGH", label: "High", color: "bg-orange-500" },
+  { value: "URGENT", label: "Urgent", color: "bg-red-500" },
+];
+
+const DUE_DATE_OPTIONS: { value: DueDateFilter; label: string }[] = [
+  { value: "all", label: "All dates" },
+  { value: "overdue", label: "Overdue" },
+  { value: "today", label: "Due today" },
+  { value: "this_week", label: "Due this week" },
+  { value: "no_date", label: "No due date" },
+];
+
+export function TaskFilterBar({ projectMembers }: TaskFilterBarProps) {
+  const {
+    searchQuery,
+    setSearchQuery,
+    priorities,
+    togglePriority,
+    assigneeIds,
+    toggleAssignee,
+    dueDateFilter,
+    setDueDateFilter,
+    clearFilters,
+    hasActiveFilters,
+  } = useFilterStore();
+
+  const [isPriorityOpen, setIsPriorityOpen] = useState(false);
+  const [isAssigneeOpen, setIsAssigneeOpen] = useState(false);
+  const [isDueDateOpen, setIsDueDateOpen] = useState(false);
+
+  const activeFilterCount =
+    (priorities.length > 0 ? 1 : 0) +
+    (assigneeIds.length > 0 ? 1 : 0) +
+    (dueDateFilter !== "all" ? 1 : 0);
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-6 py-3 border-b bg-background/95">
+      {/* Search Input */}
+      <div className="relative flex-1 min-w-[200px] max-w-sm">
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          placeholder="Search tasks..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="pl-9 h-9"
+        />
+        {searchQuery && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7"
+            onClick={() => setSearchQuery("")}
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
+
+      {/* Filter Icon with count */}
+      <div className="flex items-center gap-1 text-muted-foreground">
+        <Filter className="h-4 w-4" />
+        {activeFilterCount > 0 && (
+          <Badge variant="secondary" className="h-5 px-1.5 text-xs">
+            {activeFilterCount}
+          </Badge>
+        )}
+      </div>
+
+      {/* Priority Filter */}
+      <Popover open={isPriorityOpen} onOpenChange={setIsPriorityOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            variant={priorities.length > 0 ? "secondary" : "outline"}
+            size="sm"
+            className="h-9"
+          >
+            <Flag className="h-4 w-4 mr-2" />
+            Priority
+            {priorities.length > 0 && (
+              <Badge variant="default" className="ml-2 h-5 px-1.5 text-xs">
+                {priorities.length}
+              </Badge>
+            )}
+            <ChevronDown className="h-4 w-4 ml-2" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-48 p-2" align="start">
+          <div className="space-y-2">
+            {PRIORITY_OPTIONS.map((option) => (
+              <div key={option.value} className="flex items-center space-x-2">
+                <Checkbox
+                  id={`priority-${option.value}`}
+                  checked={priorities.includes(option.value)}
+                  onCheckedChange={() => togglePriority(option.value)}
+                />
+                <Label
+                  htmlFor={`priority-${option.value}`}
+                  className="flex items-center gap-2 cursor-pointer flex-1"
+                >
+                  <div className={`h-2 w-2 rounded-full ${option.color}`} />
+                  {option.label}
+                </Label>
+              </div>
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+
+      {/* Assignee Filter */}
+      <Popover open={isAssigneeOpen} onOpenChange={setIsAssigneeOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            variant={assigneeIds.length > 0 ? "secondary" : "outline"}
+            size="sm"
+            className="h-9"
+          >
+            <User className="h-4 w-4 mr-2" />
+            Assignee
+            {assigneeIds.length > 0 && (
+              <Badge variant="default" className="ml-2 h-5 px-1.5 text-xs">
+                {assigneeIds.length}
+              </Badge>
+            )}
+            <ChevronDown className="h-4 w-4 ml-2" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-56 p-2" align="start">
+          <div className="space-y-2 max-h-[200px] overflow-y-auto">
+            {projectMembers.map((member) => (
+              <div key={member.id} className="flex items-center space-x-2">
+                <Checkbox
+                  id={`assignee-${member.id}`}
+                  checked={assigneeIds.includes(member.id)}
+                  onCheckedChange={() => toggleAssignee(member.id)}
+                />
+                <Label
+                  htmlFor={`assignee-${member.id}`}
+                  className="flex items-center gap-2 cursor-pointer flex-1"
+                >
+                  <UserAvatar
+                    name={member.name}
+                    image={member.image}
+                    className="h-5 w-5"
+                  />
+                  <span className="truncate">{member.name || member.email}</span>
+                </Label>
+              </div>
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+
+      {/* Due Date Filter */}
+      <Popover open={isDueDateOpen} onOpenChange={setIsDueDateOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            variant={dueDateFilter !== "all" ? "secondary" : "outline"}
+            size="sm"
+            className="h-9"
+          >
+            <Calendar className="h-4 w-4 mr-2" />
+            Due Date
+            {dueDateFilter !== "all" && (
+              <Badge variant="default" className="ml-2 h-5 px-1.5 text-xs">
+                1
+              </Badge>
+            )}
+            <ChevronDown className="h-4 w-4 ml-2" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-48 p-2" align="start">
+          <div className="space-y-1">
+            {DUE_DATE_OPTIONS.map((option) => (
+              <Button
+                key={option.value}
+                variant={dueDateFilter === option.value ? "secondary" : "ghost"}
+                size="sm"
+                className="w-full justify-start"
+                onClick={() => {
+                  setDueDateFilter(option.value);
+                  setIsDueDateOpen(false);
+                }}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+
+      {/* Clear Filters */}
+      {hasActiveFilters() && (
+        <>
+          <Separator orientation="vertical" className="h-6" />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={clearFilters}
+            className="h-9 text-muted-foreground"
+          >
+            <X className="h-4 w-4 mr-2" />
+            Clear filters
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}

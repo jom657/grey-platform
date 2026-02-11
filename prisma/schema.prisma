@@ -1,0 +1,305 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String?
+  image         String?
+  role          Role      @default(MEMBER)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  projects      Project[] @relation("ProjectMembers")
+  ownedProjects Project[] @relation("ProjectOwner")
+  tasks         Task[]    @relation("TaskAssignee")
+  createdTasks  Task[]    @relation("TaskCreator")
+  comments      Comment[]
+  subtasks      Subtask[] @relation("SubtaskAssignee")
+  notifications           Notification[]
+  reminders               Reminder[]
+  notificationPreference  UserNotificationPreference?
+  pushSubscriptions       PushSubscription[]
+  attachments             Attachment[]
+  emailQueue              EmailQueue[]
+  invitationsSent         Invitation[] @relation("InvitationCreator")
+}
+
+model Project {
+  id                   String   @id @default(cuid())
+  name                 String
+  description          String?
+  ownerId              String
+  googleDriveFolderId  String?  // Google Drive folder ID for attachments
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  owner       User     @relation("ProjectOwner", fields: [ownerId], references: [id])
+  members     User[]   @relation("ProjectMembers")
+  columns     Column[]
+  tasks       Task[]
+  emailQueue  EmailQueue[]
+}
+
+model Column {
+  id        String   @id @default(cuid())
+  name      String
+  position  Int
+  color     String   @default("#6366f1")
+  projectId String
+
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks     Task[]
+}
+
+model Task {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  position    Int
+  priority    Priority  @default(MEDIUM)
+  dueDate     DateTime?
+  columnId    String
+  projectId   String
+  assigneeId  String?
+  creatorId   String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  column        Column         @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee      User?          @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  creator       User           @relation("TaskCreator", fields: [creatorId], references: [id])
+  subtasks      Subtask[]
+  comments      Comment[]
+  notifications Notification[]
+  reminders     Reminder[]
+  attachments   Attachment[]
+  emailQueue    EmailQueue[]
+}
+
+model Subtask {
+  id         String   @id @default(cuid())
+  title      String
+  completed  Boolean  @default(false)
+  position   Int
+  taskId     String
+  assigneeId String?
+
+  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee   User?    @relation("SubtaskAssignee", fields: [assigneeId], references: [id])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  content   String
+  taskId    String
+  authorId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author    User     @relation(fields: [authorId], references: [id])
+}
+
+model Attachment {
+  id           String   @id @default(cuid())
+  filename     String
+  originalName String
+  mimeType     String
+  size         Int
+  url          String
+  driveFileId  String?              // Google Drive file ID
+  storageType  String   @default("local")  // "local" or "google_drive"
+  taskId       String
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+
+  @@index([taskId])
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  MEMBER
+  CLIENT
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+// Notification System Models
+
+model Notification {
+  id           String           @id @default(cuid())
+  type         NotificationType
+  title        String
+  message      String
+  isRead       Boolean          @default(false)
+  isDismissed  Boolean          @default(false)
+  taskId       String?
+  task         Task?            @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  snoozedUntil DateTime?
+  createdAt    DateTime         @default(now())
+
+  @@index([userId, isRead])
+}
+
+model Reminder {
+  id           String         @id @default(cuid())
+  taskId       String
+  task         Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type         ReminderType
+  triggerAt    DateTime
+  isRecurring  Boolean        @default(false)
+  recurPattern String?
+  status       ReminderStatus @default(PENDING)
+  firedAt      DateTime?
+  createdAt    DateTime       @default(now())
+
+  @@index([triggerAt, status])
+  @@index([userId])
+}
+
+model UserNotificationPreference {
+  id                     String         @id @default(cuid())
+  userId                 String         @unique
+  user                   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enableInApp            Boolean        @default(true)
+  enableBrowserPush      Boolean        @default(false)
+  enableEmail            Boolean        @default(true)
+  emailFrequency         EmailFrequency @default(INSTANT)
+  defaultReminderMinutes Int[]          @default([1440, 60])
+  enableOverdueReminders Boolean        @default(true)
+  unsubscribeToken       String?        @unique @default(cuid())
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+enum NotificationType {
+  DUE_SOON
+  OVERDUE
+  RECURRING
+  CUSTOM
+  MENTION
+  TASK_CREATED
+  TASK_UPDATED
+  PROJECT_UPDATED
+}
+
+enum ReminderType {
+  BEFORE_5_MINUTES
+  BEFORE_1_HOUR
+  BEFORE_1_DAY
+  BEFORE_3_DAYS
+  BEFORE_1_WEEK
+  CUSTOM
+  RECURRING
+}
+
+enum ReminderStatus {
+  PENDING
+  FIRED
+  CANCELLED
+  SNOOZED
+}
+
+// Email System Models
+
+enum EmailFrequency {
+  INSTANT       // Send immediately
+  DAILY_DIGEST  // Collect and send once daily
+  WEEKLY_DIGEST // Collect and send once weekly
+  NONE          // No emails (same as enableEmail: false)
+}
+
+enum EmailType {
+  TASK_ASSIGNED
+  TASK_DUE_SOON
+  TASK_OVERDUE
+  COMMENT_ADDED
+  MENTION
+  PROJECT_INVITATION
+  DAILY_DIGEST
+  WEEKLY_DIGEST
+  TASK_CREATED
+  TASK_UPDATED
+  PROJECT_UPDATED
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED  // User unsubscribed or disabled
+}
+
+model EmailQueue {
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        EmailType
+  subject     String
+  taskId      String?
+  task        Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  projectId   String?
+  project     Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  metadata    Json?       // Extra data for template
+  status      EmailStatus @default(PENDING)
+  attempts    Int         @default(0)
+  sentAt      DateTime?
+  error       String?
+  createdAt   DateTime    @default(now())
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+}
+
+model Invitation {
+  id        String    @id @default(cuid())
+  email     String
+  name      String?
+  role      Role      @default(MEMBER)
+  token     String    @unique @default(cuid())
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdBy String
+  creator   User      @relation("InvitationCreator", fields: [createdBy], references: [id])
+  createdAt DateTime  @default(now())
+
+  @@index([email])
+  @@index([token])
+}

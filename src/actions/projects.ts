@@ -1,0 +1,481 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { auth } from "@/lib/auth";
+import prisma from "@/lib/prisma";
+import { queueEmail, queueEmailWithRoleCheck } from "./email";
+
+export interface ProjectState {
+  error?: string;
+  success?: boolean;
+}
+
+// Check if current user can manage projects (ADMIN or MANAGER)
+export async function canManageProjects(): Promise<boolean> {
+  const session = await auth();
+  if (!session?.user) {
+    return false;
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+
+  return user?.role === "ADMIN" || user?.role === "MANAGER";
+}
+
+// Get all users for assignment (only ADMIN/MANAGER can call this)
+export async function getAssignableUsers() {
+  const session = await auth();
+  if (!session?.user) {
+    return [];
+  }
+
+  // Check if user has permission to assign users
+  const currentUser = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+
+  if (currentUser?.role !== "ADMIN" && currentUser?.role !== "MANAGER") {
+    return [];
+  }
+
+  const users = await prisma.user.findMany({
+    where: {
+      isActive: true,
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      image: true,
+      role: true,
+    },
+    orderBy: [
+      { role: "asc" },
+      { name: "asc" },
+    ],
+  });
+
+  return users;
+}
+
+const DEFAULT_COLUMNS = [
+  { name: "To Do", position: 0, color: "#6366f1" },
+  { name: "In Progress", position: 1, color: "#f59e0b" },
+  { name: "Done", position: 2, color: "#22c55e" },
+];
+
+export async function createProject(
+  _prevState: ProjectState,
+  formData: FormData
+): Promise<ProjectState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  // Check if user has permission to create projects (ADMIN or MANAGER only)
+  const currentUser = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+
+  if (currentUser?.role !== "ADMIN" && currentUser?.role !== "MANAGER") {
+    return { error: "Only Admins and Managers can create projects" };
+  }
+
+  const name = formData.get("name") as string;
+  const description = formData.get("description") as string;
+  const memberIds = formData.getAll("memberIds") as string[];
+
+  if (!name || name.trim().length === 0) {
+    return { error: "Project name is required" };
+  }
+
+  try {
+    // Always include the owner as a member
+    const allMemberIds = [...new Set([session.user.id, ...memberIds])];
+
+    const project = await prisma.project.create({
+      data: {
+        name: name.trim(),
+        description: description?.trim() || null,
+        ownerId: session.user.id,
+        members: {
+          connect: allMemberIds.map((id) => ({ id })),
+        },
+        columns: {
+          create: DEFAULT_COLUMNS,
+        },
+      },
+    });
+
+    // Get inviter info for emails
+    const inviter = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { name: true, email: true },
+    });
+    const inviterName = inviter?.name || inviter?.email || "Someone";
+
+    // Queue invitation emails for members (excluding the owner)
+    for (const memberId of memberIds) {
+      if (memberId !== session.user.id) {
+        await queueEmail(memberId, "PROJECT_INVITATION", {
+          projectId: project.id,
+          metadata: { inviterName },
+        });
+      }
+    }
+
+    revalidatePath("/projects");
+    revalidatePath("/dashboard");
+    revalidatePath("/portal");
+    return { success: true };
+  } catch {
+    return { error: "Failed to create project" };
+  }
+}
+
+export async function updateProject(
+  projectId: string,
+  formData: FormData
+): Promise<ProjectState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  const name = formData.get("name") as string;
+  const description = formData.get("description") as string;
+
+  if (!name || name.trim().length === 0) {
+    return { error: "Project name is required" };
+  }
+
+  try {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      include: {
+        members: {
+          select: { id: true, role: true },
+        },
+      },
+    });
+
+    if (!project) {
+      return { error: "Project not found" };
+    }
+
+    // Check if user is admin
+    const currentUser = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true },
+    });
+    const isAdmin = currentUser?.role === "ADMIN";
+
+    // Admins can update any project
+    if (!isAdmin && project.ownerId !== session.user.id) {
+      return { error: "You don't have permission to update this project" };
+    }
+
+    // Track changes
+    const changes: string[] = [];
+    if (name.trim() !== project.name) {
+      changes.push(`Name changed to "${name.trim()}"`);
+    }
+    const newDescription = description?.trim() || null;
+    if (newDescription !== project.description) {
+      changes.push(newDescription ? "Description updated" : "Description removed");
+    }
+
+    await prisma.project.update({
+      where: { id: projectId },
+      data: {
+        name: name.trim(),
+        description: newDescription,
+      },
+    });
+
+    // Notify project members about the update (if there were changes)
+    if (changes.length > 0) {
+      // Get updater info
+      const updater = await prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { name: true, email: true },
+      });
+      const updaterName = updater?.name || updater?.email || "Someone";
+
+      // Notify all project members (except the updater)
+      for (const member of project.members) {
+        if (member.id !== session.user.id) {
+          await queueEmailWithRoleCheck(
+            member.id,
+            "PROJECT_UPDATED",
+            "PROJECT_UPDATED",
+            {
+              projectId,
+              metadata: { updaterName, changes },
+            }
+          );
+        }
+      }
+    }
+
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath("/projects");
+    revalidatePath("/dashboard");
+    return { success: true };
+  } catch {
+    return { error: "Failed to update project" };
+  }
+}
+
+export async function deleteProject(projectId: string): Promise<ProjectState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  try {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+    });
+
+    if (!project) {
+      return { error: "Project not found" };
+    }
+
+    // Check if user is admin
+    const currentUser = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true },
+    });
+    const isAdmin = currentUser?.role === "ADMIN";
+
+    // Admins can delete any project
+    if (!isAdmin && project.ownerId !== session.user.id) {
+      return { error: "You don't have permission to delete this project" };
+    }
+
+    await prisma.project.delete({
+      where: { id: projectId },
+    });
+
+    revalidatePath("/projects");
+    revalidatePath("/dashboard");
+    return { success: true };
+  } catch {
+    return { error: "Failed to delete project" };
+  }
+}
+
+export async function copyProject(projectId: string): Promise<ProjectState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  try {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      include: {
+        columns: {
+          orderBy: { position: "asc" },
+        },
+        tasks: {
+          include: {
+            subtasks: {
+              orderBy: { position: "asc" },
+            },
+          },
+        },
+      },
+    });
+
+    if (!project) {
+      return { error: "Project not found" };
+    }
+
+    // Create the new project with columns
+    const newProject = await prisma.project.create({
+      data: {
+        name: `${project.name} (Copy)`,
+        description: project.description,
+        ownerId: session.user.id,
+        columns: {
+          create: project.columns.map((col) => ({
+            name: col.name,
+            position: col.position,
+            color: col.color,
+          })),
+        },
+      },
+      include: {
+        columns: true,
+      },
+    });
+
+    // Map old column IDs to new column IDs
+    const columnMap = new Map<string, string>();
+    project.columns.forEach((oldCol, index) => {
+      columnMap.set(oldCol.id, newProject.columns[index].id);
+    });
+
+    // Copy tasks with subtasks
+    for (const task of project.tasks) {
+      const newColumnId = columnMap.get(task.columnId);
+      if (newColumnId) {
+        await prisma.task.create({
+          data: {
+            title: task.title,
+            description: task.description,
+            position: task.position,
+            priority: task.priority,
+            dueDate: task.dueDate,
+            columnId: newColumnId,
+            projectId: newProject.id,
+            creatorId: session.user.id,
+            subtasks: {
+              create: task.subtasks.map((sub) => ({
+                title: sub.title,
+                completed: false,
+                position: sub.position,
+              })),
+            },
+          },
+        });
+      }
+    }
+
+    revalidatePath("/projects");
+    revalidatePath("/dashboard");
+    return { success: true };
+  } catch {
+    return { error: "Failed to copy project" };
+  }
+}
+
+/**
+ * Add members to an existing project
+ */
+export async function addProjectMembers(
+  projectId: string,
+  memberIds: string[]
+): Promise<ProjectState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  if (!memberIds || memberIds.length === 0) {
+    return { error: "No members to add" };
+  }
+
+  try {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: {
+        ownerId: true,
+        name: true,
+        members: { select: { id: true } },
+      },
+    });
+
+    if (!project) {
+      return { error: "Project not found" };
+    }
+
+    if (project.ownerId !== session.user.id) {
+      return { error: "Only the project owner can add members" };
+    }
+
+    // Filter out members who are already in the project
+    const existingMemberIds = project.members.map((m) => m.id);
+    const newMemberIds = memberIds.filter((id) => !existingMemberIds.includes(id));
+
+    if (newMemberIds.length === 0) {
+      return { success: true }; // All members already in project
+    }
+
+    // Add new members
+    await prisma.project.update({
+      where: { id: projectId },
+      data: {
+        members: {
+          connect: newMemberIds.map((id) => ({ id })),
+        },
+      },
+    });
+
+    // Get inviter info for emails
+    const inviter = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { name: true, email: true },
+    });
+    const inviterName = inviter?.name || inviter?.email || "Someone";
+
+    // Queue invitation emails for new members
+    for (const memberId of newMemberIds) {
+      await queueEmail(memberId, "PROJECT_INVITATION", {
+        projectId,
+        metadata: { inviterName },
+      });
+    }
+
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath("/projects");
+    return { success: true };
+  } catch {
+    return { error: "Failed to add members" };
+  }
+}
+
+/**
+ * Remove a member from a project
+ */
+export async function removeProjectMember(
+  projectId: string,
+  memberId: string
+): Promise<ProjectState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  try {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { ownerId: true },
+    });
+
+    if (!project) {
+      return { error: "Project not found" };
+    }
+
+    if (project.ownerId !== session.user.id) {
+      return { error: "Only the project owner can remove members" };
+    }
+
+    if (memberId === project.ownerId) {
+      return { error: "Cannot remove the project owner" };
+    }
+
+    await prisma.project.update({
+      where: { id: projectId },
+      data: {
+        members: {
+          disconnect: { id: memberId },
+        },
+      },
+    });
+
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath("/projects");
+    return { success: true };
+  } catch {
+    return { error: "Failed to remove member" };
+  }
+}
