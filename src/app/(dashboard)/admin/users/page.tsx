@@ -20,7 +20,7 @@ export default async function AdminUsersPage() {
     redirect("/dashboard");
   }
 
-  // Fetch all users with their project memberships
+  // Fetch all users with their project memberships and department
   const users = await prisma.user.findMany({
     select: {
       id: true,
@@ -29,6 +29,10 @@ export default async function AdminUsersPage() {
       image: true,
       role: true,
       isActive: true,
+      departmentId: true,
+      department: {
+        select: { id: true, name: true },
+      },
       createdAt: true,
       updatedAt: true,
       _count: {
@@ -57,10 +61,17 @@ export default async function AdminUsersPage() {
     orderBy: { name: "asc" },
   });
 
+  // Fetch all departments for assignment
+  const departments = await prisma.department.findMany({
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
+
   return (
     <UserManagement
       users={users}
       projects={projects}
+      departments={departments}
       currentUserId={session.user.id}
     />
   );
