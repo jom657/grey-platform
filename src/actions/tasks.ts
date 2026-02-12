@@ -317,7 +317,100 @@ export async function moveTask(
     });
 
     revalidatePath(`/projects/${task.projectId}`);
+    revalidatePath("/my-tasks");
     return { success: true };
+  } catch {
+    return { error: "Failed to move task" };
+  }
+}
+
+/**
+ * Get all tasks assigned to the current user, grouped by column name.
+ * Used for the "My Tasks" Kanban view.
+ */
+export async function getMyTasks() {
+  const session = await auth();
+  if (!session?.user) return [];
+
+  const tasks = await prisma.task.findMany({
+    where: { assigneeId: session.user.id },
+    include: {
+      column: { select: { id: true, name: true, color: true, position: true } },
+      project: { select: { id: true, name: true } },
+      assignee: { select: { id: true, name: true, email: true, image: true } },
+      creator: { select: { id: true, name: true, email: true, image: true } },
+      subtasks: { orderBy: { position: "asc" } },
+      comments: {
+        include: {
+          author: { select: { id: true, name: true, email: true, image: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      },
+    },
+    orderBy: { position: "asc" },
+  });
+
+  // Group by column name, preserving column metadata for ordering
+  const columnMap = new Map<
+    string,
+    { name: string; color: string; position: number; tasks: typeof tasks }
+  >();
+
+  for (const task of tasks) {
+    const key = task.column.name;
+    if (!columnMap.has(key)) {
+      columnMap.set(key, {
+        name: key,
+        color: task.column.color,
+        position: task.column.position,
+        tasks: [],
+      });
+    }
+    columnMap.get(key)!.tasks.push(task);
+  }
+
+  return Array.from(columnMap.values())
+    .sort((a, b) => a.position - b.position)
+    .map((col) => ({
+      id: col.name, // virtual column ID = column name
+      name: col.name,
+      color: col.color,
+      tasks: col.tasks,
+    }));
+}
+
+/**
+ * Move a task to a column identified by name within the same project.
+ * Used in the "My Tasks" Kanban view where columns are virtual (grouped by name).
+ */
+export async function moveMyTaskToColumn(
+  taskId: string,
+  targetColumnName: string,
+  newPosition: number
+): Promise<TaskState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Unauthorized" };
+
+  try {
+    const task = await prisma.task.findUnique({
+      where: { id: taskId },
+      select: { projectId: true },
+    });
+
+    if (!task) return { error: "Task not found" };
+
+    // Find the matching column in the task's own project
+    const targetColumn = await prisma.column.findFirst({
+      where: { projectId: task.projectId, name: targetColumnName },
+    });
+
+    if (!targetColumn) {
+      return {
+        error: `Column "${targetColumnName}" does not exist in this task's project`,
+      };
+    }
+
+    return moveTask(taskId, targetColumn.id, newPosition);
   } catch {
     return { error: "Failed to move task" };
   }

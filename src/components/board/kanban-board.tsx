@@ -31,6 +31,9 @@ export function KanbanBoard({ initialColumns, projectId }: KanbanBoardProps) {
   const { columns, setColumns, moveTaskOptimistic } = useBoardStore();
   const [activeTask, setActiveTask] = useState<TaskWithDetails | null>(null);
   const [activeColumn, setActiveColumn] = useState<ColumnWithTasks | null>(null);
+  // Track the source column at drag-start so handleDragEnd always knows where
+  // the task originated, even after optimistic state updates from handleDragOver.
+  const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null);
 
   useEffect(() => {
     setColumns(initialColumns);
@@ -57,6 +60,11 @@ export function KanbanBoard({ initialColumns, projectId }: KanbanBoardProps) {
 
     if (activeData?.type === "task") {
       setActiveTask(activeData.task);
+      // Capture source column before any optimistic updates change the store state
+      const sourceCol = columns.find((col) =>
+        col.tasks.some((t) => t.id === (active.id as string))
+      );
+      setDragSourceColumnId(sourceCol?.id ?? null);
     } else if (activeData?.type === "column") {
       setActiveColumn(activeData.column);
     }
@@ -89,18 +97,20 @@ export function KanbanBoard({ initialColumns, projectId }: KanbanBoardProps) {
     setActiveColumn(null);
 
     const { active, over } = event;
+    const sourceColumnId = dragSourceColumnId;
+    setDragSourceColumnId(null);
 
     if (!over) return;
 
     const activeId = active.id as string;
     const overId = over.id as string;
 
-    if (activeId === overId) return;
-
     const activeData = active.data.current;
 
     // Handle column reordering
     if (activeData?.type === "column") {
+      if (activeId === overId) return;
+
       const activeColumnIndex = columns.findIndex((col) => col.id === activeId);
       const overColumnIndex = columns.findIndex((col) => col.id === overId);
 
@@ -116,25 +126,25 @@ export function KanbanBoard({ initialColumns, projectId }: KanbanBoardProps) {
     }
 
     // Handle task movement
-    const taskColumn = findColumnByTaskId(activeId);
-    if (!taskColumn) return;
-
+    // Use the current store state to find the target column (post-optimistic-update).
+    // Use dragSourceColumnId (captured at drag-start) to know where the task came from.
     const overColumn = columns.find((col) => col.id === overId) || findColumnByTaskId(overId);
     if (!overColumn) return;
 
-    const activeTaskIndex = taskColumn.tasks.findIndex((t) => t.id === activeId);
-    const overTaskIndex = overColumn.tasks.findIndex((t) => t.id === overId);
-
+    // Find task's current position in the target column (after optimistic move)
+    const taskIndexInTarget = overColumn.tasks.findIndex((t) => t.id === activeId);
     let newPosition: number;
 
-    if (taskColumn.id === overColumn.id) {
-      if (overTaskIndex === -1) {
-        newPosition = activeTaskIndex;
-      } else {
-        newPosition = overTaskIndex;
-      }
+    const isCrossColumn = sourceColumnId !== null && sourceColumnId !== overColumn.id;
+
+    if (isCrossColumn) {
+      // Cross-column move: task is already in overColumn via optimistic update
+      newPosition = taskIndexInTarget === -1 ? overColumn.tasks.length : taskIndexInTarget;
     } else {
-      newPosition = overTaskIndex === -1 ? overColumn.tasks.length : overTaskIndex;
+      // Same-column reorder
+      if (activeId === overId) return; // dropped on itself, no change
+      const overTaskIndex = overColumn.tasks.findIndex((t) => t.id === overId);
+      newPosition = overTaskIndex === -1 ? overColumn.tasks.length - 1 : overTaskIndex;
     }
 
     await moveTask(activeId, overColumn.id, newPosition);
@@ -144,6 +154,7 @@ export function KanbanBoard({ initialColumns, projectId }: KanbanBoardProps) {
 
   return (
     <DndContext
+      id="kanban-board"
       sensors={sensors}
       collisionDetection={closestCorners}
       onDragStart={handleDragStart}
