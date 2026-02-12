@@ -28,7 +28,7 @@ export function Sidebar({ projects = [] }: SidebarProps) {
   ];
 
   return (
-    <div className="hidden border-r bg-muted/10 md:block md:w-64">
+    <div className="hidden border-r bg-gradient-to-b from-sidebar/50 to-sidebar md:block md:w-64">
       <ScrollArea className="h-full py-4">
         <div className="px-3 py-2">
           <div className="space-y-1">
@@ -36,10 +36,10 @@ export function Sidebar({ projects = [] }: SidebarProps) {
               <Link key={item.href} href={item.href}>
                 <span
                   className={cn(
-                    "group flex items-center rounded-md px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground",
+                    "group flex items-center rounded-md px-3 py-2 text-sm font-medium transition-all duration-200 hover:bg-accent/80 hover:text-accent-foreground hover:translate-x-1",
                     pathname === item.href
-                      ? "bg-accent text-accent-foreground"
-                      : "transparent"
+                      ? "bg-gradient-to-r from-primary/10 to-transparent border-l-4 border-l-primary text-primary font-semibold"
+                      : "transparent border-l-4 border-l-transparent"
                   )}
                 >
                   <item.icon className="mr-2 h-4 w-4" />
@@ -60,10 +60,10 @@ export function Sidebar({ projects = [] }: SidebarProps) {
                 <Link key={project.id} href={`/projects/${project.id}`}>
                   <span
                     className={cn(
-                      "group flex items-center rounded-md px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground",
+                      "group flex items-center rounded-md px-3 py-2 text-sm font-medium transition-all duration-200 hover:bg-accent/80 hover:text-accent-foreground hover:translate-x-1",
                       pathname === `/projects/${project.id}`
-                        ? "bg-accent text-accent-foreground"
-                        : "transparent"
+                        ? "bg-gradient-to-r from-accent/10 to-transparent border-l-4 border-l-accent text-accent font-semibold"
+                        : "transparent border-l-4 border-l-transparent"
                     )}
                   >
                     <FolderKanban className="mr-2 h-4 w-4" />

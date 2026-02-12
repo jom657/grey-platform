@@ -1,16 +1,38 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import {
   SortableContext,
   verticalListSortingStrategy,
+  useSortable,
 } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { ColumnWithTasks } from "@/types";
 import { TaskCard } from "./task-card";
 import { AddTaskForm } from "./add-task-form";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useFilterStore, taskMatchesFilters } from "@/stores/filter-store";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { GripVertical, MoreVertical, Trash2 } from "lucide-react";
+import { deleteColumn } from "@/actions/columns";
+import { toast } from "sonner";
 
 interface BoardColumnProps {
   column: ColumnWithTasks;
@@ -18,7 +40,17 @@ interface BoardColumnProps {
 }
 
 export function BoardColumn({ column, projectId }: BoardColumnProps) {
-  const { setNodeRef, isOver } = useDroppable({
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setSortableNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
     id: column.id,
     data: {
       type: "column",
@@ -26,7 +58,34 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
     },
   });
 
+  const { setNodeRef: setDroppableNodeRef, isOver } = useDroppable({
+    id: column.id,
+    data: {
+      type: "column",
+      column,
+    },
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
   const { searchQuery, priorities, assigneeIds, dueDateFilter } = useFilterStore();
+
+  const handleDelete = async () => {
+    setIsDeleting(true);
+    const result = await deleteColumn(column.id);
+
+    if (result.error) {
+      toast.error(result.error);
+      setIsDeleting(false);
+      setShowDeleteDialog(false);
+    } else {
+      toast.success("Column deleted successfully");
+      setShowDeleteDialog(false);
+    }
+  };
 
   const filteredTasks = useMemo(() => {
     return column.tasks.filter((task) =>
@@ -44,10 +103,21 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
 
   return (
     <div
-      className={`kanban-column ${isOver ? "ring-2 ring-primary ring-offset-2" : ""}`}
+      ref={setSortableNodeRef}
+      style={style}
+      className={`kanban-column ${isOver ? "ring-2 ring-primary ring-offset-2" : ""} ${
+        isDragging ? "opacity-50" : ""
+      }`}
     >
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
+          <button
+            {...attributes}
+            {...listeners}
+            className="cursor-grab active:cursor-grabbing touch-none"
+          >
+            <GripVertical className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+          </button>
           <div
             className="h-3 w-3 rounded-full"
             style={{ backgroundColor: column.color }}
@@ -61,10 +131,53 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
             )}
           </span>
         </div>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="h-6 w-6">
+              <MoreVertical className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onClick={() => setShowDeleteDialog(true)}
+              className="text-destructive focus:text-destructive"
+            >
+              <Trash2 className="mr-2 h-4 w-4" />
+              Delete Column
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
+      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Column</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete the &quot;{column.name}&quot; column?
+              {column.tasks.length > 0 && (
+                <span className="block mt-2 text-destructive font-medium">
+                  This column has {column.tasks.length} task(s). You must move or delete all tasks before deleting this column.
+                </span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDelete}
+              disabled={isDeleting || column.tasks.length > 0}
+              className="bg-destructive hover:bg-destructive/90"
+            >
+              {isDeleting ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <ScrollArea className="h-[calc(100vh-320px)]">
-        <div ref={setNodeRef} className="min-h-[200px] space-y-2 pb-2">
+        <div ref={setDroppableNodeRef} className="min-h-[200px] space-y-2 pb-2">
           <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
             {filteredTasks.map((task) => (
               <TaskCard key={task.id} task={task} />
