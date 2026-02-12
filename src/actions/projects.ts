@@ -90,14 +90,27 @@ export async function createProject(
   const name = formData.get("name") as string;
   const description = formData.get("description") as string;
   const memberIds = formData.getAll("memberIds") as string[];
+  const departmentIds = formData.getAll("departmentIds") as string[];
 
   if (!name || name.trim().length === 0) {
     return { error: "Project name is required" };
   }
 
   try {
-    // Always include the owner as a member
-    const allMemberIds = [...new Set([session.user.id, ...memberIds])];
+    // Fetch users from selected departments
+    let deptMemberIds: string[] = [];
+    if (departmentIds.length > 0) {
+      const deptUsers = await prisma.user.findMany({
+        where: { departmentId: { in: departmentIds }, isActive: true },
+        select: { id: true },
+      });
+      deptMemberIds = deptUsers.map((u) => u.id);
+    }
+
+    // Always include the owner as a member, plus manually selected + department members
+    const allMemberIds = [
+      ...new Set([session.user.id, ...memberIds, ...deptMemberIds]),
+    ];
 
     const project = await prisma.project.create({
       data: {
@@ -107,6 +120,11 @@ export async function createProject(
         members: {
           connect: allMemberIds.map((id) => ({ id })),
         },
+        ...(departmentIds.length > 0 && {
+          departments: {
+            connect: departmentIds.map((id) => ({ id })),
+          },
+        }),
         columns: {
           create: DEFAULT_COLUMNS,
         },
@@ -120,8 +138,9 @@ export async function createProject(
     });
     const inviterName = inviter?.name || inviter?.email || "Someone";
 
-    // Queue invitation emails for members (excluding the owner)
-    for (const memberId of memberIds) {
+    // Queue invitation emails for all added members (excluding the owner)
+    const allInvitedIds = [...new Set([...memberIds, ...deptMemberIds])];
+    for (const memberId of allInvitedIds) {
       if (memberId !== session.user.id) {
         await queueEmail(memberId, "PROJECT_INVITATION", {
           projectId: project.id,
@@ -359,6 +378,63 @@ export async function copyProject(projectId: string): Promise<ProjectState> {
 }
 
 /**
+ * Get project data for the settings page (owner or admin only)
+ */
+export async function getProjectForSettings(projectId: string) {
+  const session = await auth();
+  if (!session?.user) return null;
+
+  const currentUser = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+
+  const isAdmin = currentUser?.role === "ADMIN";
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    include: {
+      owner: { select: { id: true } },
+      members: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          image: true,
+          role: true,
+          department: { select: { name: true } },
+        },
+      },
+      departments: {
+        select: {
+          id: true,
+          name: true,
+          _count: { select: { users: true } },
+        },
+      },
+    },
+  });
+
+  if (!project) return null;
+
+  const isOwner = project.ownerId === session.user.id;
+  const isMember = project.members.some((m) => m.id === session.user.id);
+
+  if (!isAdmin && !isOwner && !isMember) return null;
+
+  return {
+    id: project.id,
+    name: project.name,
+    description: project.description,
+    ownerId: project.ownerId,
+    members: project.members,
+    departments: project.departments,
+    isOwner,
+    canManageMembers: isAdmin || isOwner,
+  };
+}
+
+/**
  * Add members to an existing project
  */
 export async function addProjectMembers(
@@ -388,8 +464,14 @@ export async function addProjectMembers(
       return { error: "Project not found" };
     }
 
-    if (project.ownerId !== session.user.id) {
-      return { error: "Only the project owner can add members" };
+    const currentUser = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true },
+    });
+    const isAdmin = currentUser?.role === "ADMIN";
+
+    if (!isAdmin && project.ownerId !== session.user.id) {
+      return { error: "Only the project owner or an admin can add members" };
     }
 
     // Filter out members who are already in the project
@@ -455,8 +537,14 @@ export async function removeProjectMember(
       return { error: "Project not found" };
     }
 
-    if (project.ownerId !== session.user.id) {
-      return { error: "Only the project owner can remove members" };
+    const currentUser2 = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true },
+    });
+    const isAdmin2 = currentUser2?.role === "ADMIN";
+
+    if (!isAdmin2 && project.ownerId !== session.user.id) {
+      return { error: "Only the project owner or an admin can remove members" };
     }
 
     if (memberId === project.ownerId) {

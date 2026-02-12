@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { createProject, getAssignableUsers, ProjectState } from "@/actions/projects";
+import { getDepartmentsWithUsers } from "@/actions/departments";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
-import { AlertCircle, Loader2, Plus, Users, Briefcase } from "lucide-react";
+import { AlertCircle, Building2, Loader2, Plus, Users, Briefcase } from "lucide-react";
 
 const initialState: ProjectState = {};
 
@@ -30,23 +31,36 @@ interface AssignableUser {
   role: string;
 }
 
+interface DepartmentWithUsers {
+  id: string;
+  name: string;
+  users: AssignableUser[];
+}
+
 export function CreateProjectModal() {
   const [open, setOpen] = useState(false);
   const [state, formAction, isPending] = useActionState(createProject, initialState);
   const [users, setUsers] = useState<AssignableUser[]>([]);
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [departments, setDepartments] = useState<DepartmentWithUsers[]>([]);
+  const [selectedDepartments, setSelectedDepartments] = useState<string[]>([]);
 
-  // Load users when dialog opens
+  // Load users and departments when dialog opens
   useEffect(() => {
     if (open) {
       setLoadingUsers(true);
-      getAssignableUsers()
-        .then(setUsers)
+      Promise.all([getAssignableUsers(), getDepartmentsWithUsers()])
+        .then(([usersData, deptsData]) => {
+          setUsers(usersData);
+          setDepartments(deptsData);
+        })
         .finally(() => setLoadingUsers(false));
     } else {
       setSelectedMembers([]);
       setUsers([]);
+      setSelectedDepartments([]);
+      setDepartments([]);
     }
   }, [open]);
 
@@ -122,6 +136,11 @@ export function CreateProjectModal() {
             {/* Hidden inputs for selected members */}
             {selectedMembers.map((id) => (
               <input key={id} type="hidden" name="memberIds" value={id} />
+            ))}
+
+            {/* Hidden inputs for selected departments */}
+            {selectedDepartments.map((id) => (
+              <input key={id} type="hidden" name="departmentIds" value={id} />
             ))}
 
             {/* Team Members Selection */}
@@ -215,6 +234,56 @@ export function CreateProjectModal() {
                   <p className="text-sm text-muted-foreground text-center py-2">
                     No users available to assign
                   </p>
+                )}
+
+                {/* Department Selection */}
+                {departments.length > 0 && (
+                  <div className="space-y-2">
+                    <Label className="flex items-center gap-2">
+                      <Building2 className="h-4 w-4" />
+                      Assign by Department
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      All active users in selected departments will be automatically added.
+                    </p>
+                    <div className="border rounded-md max-h-32 overflow-y-auto">
+                      {departments.map((dept) => (
+                        <label
+                          key={dept.id}
+                          className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer"
+                        >
+                          <Checkbox
+                            checked={selectedDepartments.includes(dept.id)}
+                            onCheckedChange={(checked) => {
+                              if (checked) {
+                                setSelectedDepartments((prev) => [...prev, dept.id]);
+                              } else {
+                                setSelectedDepartments((prev) =>
+                                  prev.filter((id) => id !== dept.id)
+                                );
+                              }
+                            }}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium">{dept.name}</p>
+                          </div>
+                          <Badge variant="secondary" className="text-xs">
+                            {dept.users.length} member{dept.users.length !== 1 ? "s" : ""}
+                          </Badge>
+                        </label>
+                      ))}
+                    </div>
+                    {selectedDepartments.length > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        {selectedDepartments.reduce(
+                          (sum, id) =>
+                            sum + (departments.find((d) => d.id === id)?.users.length ?? 0),
+                          0
+                        )}{" "}
+                        user(s) will be auto-added from selected departments
+                      </p>
+                    )}
+                  </div>
                 )}
 
                 {selectedMembers.length > 0 && (

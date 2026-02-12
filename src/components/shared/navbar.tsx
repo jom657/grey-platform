@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useSession, signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
-import { KanbanSquare, LogOut, Shield, User } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { CheckSquare, KanbanSquare, LogOut, Shield, User } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
@@ -23,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function Navbar() {
   const { data: session, status } = useSession();
+  const pathname = usePathname();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUserAdmin, setIsUserAdmin] = useState(false);
 
@@ -38,6 +41,24 @@ export function Navbar() {
         <Link href="/dashboard" className="transition-opacity hover:opacity-80">
           <BrandLogo variant="compact" size="sm" />
         </Link>
+
+        {/* Main nav tabs */}
+        {session?.user && (
+          <nav className="ml-6 hidden md:flex items-center gap-1">
+            <Link
+              href="/my-tasks"
+              className={cn(
+                "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                pathname === "/my-tasks"
+                  ? "bg-primary/10 text-primary"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
+              )}
+            >
+              <CheckSquare className="h-4 w-4" />
+              My Tasks
+            </Link>
+          </nav>
+        )}
 
         <div className="ml-auto flex items-center gap-2">
           <ThemeToggle />

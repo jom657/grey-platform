@@ -11,6 +11,7 @@ import {
   createUser,
   assignUserToProjects,
 } from "@/actions/users";
+import { assignUserToDepartment } from "@/actions/departments";
 import {
   sendInvitation,
   getPendingInvitations,
@@ -84,6 +85,7 @@ import {
   Clock,
   RefreshCw,
   X,
+  Building2,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -102,6 +104,8 @@ interface UserWithDetails {
   image: string | null;
   role: Role;
   isActive: boolean;
+  departmentId: string | null;
+  department: { id: string; name: string } | null;
   createdAt: Date;
   updatedAt: Date;
   _count: {
@@ -120,13 +124,19 @@ interface Project {
   name: string;
 }
 
+interface Department {
+  id: string;
+  name: string;
+}
+
 interface UserManagementProps {
   users: UserWithDetails[];
   projects: Project[];
+  departments: Department[];
   currentUserId: string;
 }
 
-export function UserManagement({ users, projects, currentUserId }: UserManagementProps) {
+export function UserManagement({ users, projects, departments, currentUserId }: UserManagementProps) {
   const [isPending, startTransition] = useTransition();
   const [searchQuery, setSearchQuery] = useState("");
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
@@ -149,6 +159,11 @@ export function UserManagement({ users, projects, currentUserId }: UserManagemen
   const [isAssignProjectsOpen, setIsAssignProjectsOpen] = useState(false);
   const [assignProjectsUserId, setAssignProjectsUserId] = useState<string | null>(null);
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
+
+  // Assign department dialog
+  const [isAssignDeptOpen, setIsAssignDeptOpen] = useState(false);
+  const [assignDeptUserId, setAssignDeptUserId] = useState<string | null>(null);
+  const [selectedDeptId, setSelectedDeptId] = useState<string>("none");
 
   // Invite user dialog
   const [isInviteOpen, setIsInviteOpen] = useState(false);
@@ -255,6 +270,28 @@ export function UserManagement({ users, projects, currentUserId }: UserManagemen
         toast.error(result.error || "Failed to assign projects");
       }
     });
+  };
+
+  const handleAssignDepartment = () => {
+    if (!assignDeptUserId) return;
+    startTransition(async () => {
+      const deptId = selectedDeptId === "none" ? null : selectedDeptId;
+      const result = await assignUserToDepartment(assignDeptUserId, deptId);
+      if (result.success) {
+        toast.success(deptId ? "Department assigned successfully" : "Department removed successfully");
+        setIsAssignDeptOpen(false);
+        setAssignDeptUserId(null);
+        setSelectedDeptId("none");
+      } else {
+        toast.error(result.error || "Failed to assign department");
+      }
+    });
+  };
+
+  const openAssignDeptDialog = (user: UserWithDetails) => {
+    setAssignDeptUserId(user.id);
+    setSelectedDeptId(user.departmentId || "none");
+    setIsAssignDeptOpen(true);
   };
 
   const handleInviteUser = () => {
@@ -676,6 +713,7 @@ export function UserManagement({ users, projects, currentUserId }: UserManagemen
                 <TableRow>
                   <TableHead>User</TableHead>
                   <TableHead>Role</TableHead>
+                  <TableHead>Department</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Projects</TableHead>
                   <TableHead>Joined</TableHead>
@@ -754,6 +792,16 @@ export function UserManagement({ users, projects, currentUserId }: UserManagemen
                       </Select>
                     </TableCell>
                     <TableCell>
+                      {user.department ? (
+                        <Badge variant="outline" className="gap-1">
+                          <Building2 className="h-3 w-3" />
+                          {user.department.name}
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
                       <Badge
                         variant={user.isActive ? "default" : "secondary"}
                         className={user.isActive ? "bg-green-500" : ""}
@@ -789,6 +837,12 @@ export function UserManagement({ users, projects, currentUserId }: UserManagemen
                           >
                             <FolderOpen className="mr-2 h-4 w-4" />
                             Assign Projects
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => openAssignDeptDialog(user)}
+                          >
+                            <Building2 className="mr-2 h-4 w-4" />
+                            Assign Department
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => openResetPasswordDialog(user.id)}
@@ -857,7 +911,7 @@ export function UserManagement({ users, projects, currentUserId }: UserManagemen
                 {filteredUsers.length === 0 && (
                   <TableRow>
                     <TableCell
-                      colSpan={6}
+                      colSpan={7}
                       className="h-24 text-center text-muted-foreground"
                     >
                       No users found.
@@ -901,6 +955,43 @@ export function UserManagement({ users, projects, currentUserId }: UserManagemen
             <Button onClick={handleResetPassword} disabled={isPending}>
               {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Reset Password
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Assign Department Dialog */}
+      <Dialog open={isAssignDeptOpen} onOpenChange={setIsAssignDeptOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Assign Department</DialogTitle>
+            <DialogDescription>
+              Select the department this user belongs to
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4 space-y-2">
+            <Label>Department</Label>
+            <Select value={selectedDeptId} onValueChange={setSelectedDeptId}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select department" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">— No Department —</SelectItem>
+                {departments.map((dept) => (
+                  <SelectItem key={dept.id} value={dept.id}>
+                    {dept.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsAssignDeptOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleAssignDepartment} disabled={isPending}>
+              {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Save
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -18,6 +18,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { AlertCircle, ArrowLeft, Loader2, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { ProjectMembersSettings } from "@/components/project/project-members-settings";
 
 interface ProjectSettingsPageProps {
   params: Promise<{ projectId: string }>;
@@ -27,7 +28,7 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
   const { projectId } = use(params);
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [project, setProject] = useState<{ name: string; description: string | null } | null>(null);
+  const [project, setProject] = useState<{ name: string; description: string | null; ownerId: string } | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
@@ -155,6 +156,11 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
             </CardFooter>
           </form>
         </Card>
+
+        <ProjectMembersSettings
+          projectId={projectId}
+          ownerId={project.ownerId}
+        />
 
         <Separator />
 

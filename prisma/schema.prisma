@@ -10,6 +10,17 @@ datasource db {
   provider = "postgresql"
 }
 
+model Department {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users    User[]
+  projects Project[] @relation("ProjectDepartments")
+}
+
 model User {
   id            String    @id @default(cuid())
   email         String    @unique
@@ -18,9 +29,11 @@ model User {
   image         String?
   role          Role      @default(MEMBER)
   isActive      Boolean   @default(true)
+  departmentId  String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
+  department    Department? @relation(fields: [departmentId], references: [id])
   projects      Project[] @relation("ProjectMembers")
   ownedProjects Project[] @relation("ProjectOwner")
   tasks         Task[]    @relation("TaskAssignee")
@@ -45,8 +58,9 @@ model Project {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
-  owner       User     @relation("ProjectOwner", fields: [ownerId], references: [id])
-  members     User[]   @relation("ProjectMembers")
+  owner       User         @relation("ProjectOwner", fields: [ownerId], references: [id])
+  members     User[]       @relation("ProjectMembers")
+  departments Department[] @relation("ProjectDepartments")
   columns     Column[]
   tasks       Task[]
   emailQueue  EmailQueue[]

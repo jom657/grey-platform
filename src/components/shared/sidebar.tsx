@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { FolderKanban, Home, Plus, Settings } from "lucide-react";
+import { CheckSquare, FolderKanban, Home, Plus, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
@@ -19,6 +19,11 @@ export function Sidebar({ projects = [] }: SidebarProps) {
       title: "Dashboard",
       href: "/dashboard",
       icon: Home,
+    },
+    {
+      title: "My Tasks",
+      href: "/my-tasks",
+      icon: CheckSquare,
     },
     {
       title: "Projects",
