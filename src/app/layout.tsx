@@ -15,8 +15,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MM Task Tracker",
-  description: "A modern Kanban-style task management application",
+  title: "MM Task Tracker - Magnet Marketing",
+  description: "Professional task management and project collaboration platform by Magnet Marketing",
+  icons: {
+    icon: "/favicon.svg",
+  },
 };
 
 export default function RootLayout({

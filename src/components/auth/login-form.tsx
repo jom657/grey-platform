@@ -15,6 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { BrandLogo } from "@/components/shared/brand-logo";
 import { AlertCircle, Loader2 } from "lucide-react";
 
 const initialState: AuthState = {};
@@ -33,13 +34,17 @@ export function LoginForm() {
   }, [state.success, state.role, router]);
 
   return (
-    <Card className="w-full max-w-md">
-      <CardHeader className="space-y-1">
-        <CardTitle className="text-2xl font-bold">Sign in</CardTitle>
-        <CardDescription>
-          Enter your email and password to access your account
-        </CardDescription>
-      </CardHeader>
+    <div className="w-full max-w-md space-y-6">
+      <div className="flex justify-center">
+        <BrandLogo variant="full" size="lg" />
+      </div>
+      <Card className="shadow-xl border-t-4 border-t-primary">
+        <CardHeader className="space-y-1">
+          <CardTitle className="text-2xl font-bold">Sign in</CardTitle>
+          <CardDescription>
+            Enter your email and password to access your account
+          </CardDescription>
+        </CardHeader>
       <form action={formAction}>
         <CardContent className="space-y-4">
           {state.error && (
@@ -83,6 +88,7 @@ export function LoginForm() {
           </p>
         </CardFooter>
       </form>
-    </Card>
+      </Card>
+    </div>
   );
 }

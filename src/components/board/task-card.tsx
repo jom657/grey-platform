@@ -21,6 +21,13 @@ const priorityColors = {
   URGENT: "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300",
 };
 
+const priorityBorderColors = {
+  LOW: "border-l-green-500",
+  MEDIUM: "border-l-yellow-500",
+  HIGH: "border-l-orange-500",
+  URGENT: "border-l-red-500",
+};
+
 export function TaskCard({ task }: TaskCardProps) {
   const openTaskModal = useBoardStore((state) => state.openTaskModal);
 
@@ -54,7 +61,7 @@ export function TaskCard({ task }: TaskCardProps) {
       style={style}
       {...attributes}
       {...listeners}
-      className={`task-card ${isDragging ? "dragging" : ""}`}
+      className={`task-card border-l-4 ${priorityBorderColors[task.priority]} hover:scale-[1.02] ${isDragging ? "dragging" : ""}`}
       onClick={() => openTaskModal(task.id)}
     >
       <div className="space-y-2">

@@ -82,31 +82,40 @@ export default async function DashboardPage() {
       </div>
 
       <div className="mb-8 grid gap-4 md:grid-cols-3">
-        <Card>
+        <Card className="border-t-4 border-t-primary shadow-md transition-all hover:shadow-lg hover:-translate-y-1">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Projects</CardTitle>
-            <FolderKanban className="h-4 w-4 text-muted-foreground" />
+            <div className="rounded-full bg-primary/10 p-2">
+              <FolderKanban className="h-5 w-5 text-primary" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{projects.length}</div>
+            <div className="text-3xl font-bold text-brand-gradient">{projects.length}</div>
+            <p className="text-xs text-muted-foreground mt-1">Active projects</p>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="border-t-4 border-t-accent shadow-md transition-all hover:shadow-lg hover:-translate-y-1">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Tasks</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
+            <div className="rounded-full bg-accent/10 p-2">
+              <CheckCircle2 className="h-5 w-5 text-accent" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{totalTasks}</div>
+            <div className="text-3xl font-bold text-brand-gradient">{totalTasks}</div>
+            <p className="text-xs text-muted-foreground mt-1">All your tasks</p>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="border-t-4 border-t-orange-500 shadow-md transition-all hover:shadow-lg hover:-translate-y-1">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Urgent/High Priority</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-orange-500" />
+            <div className="rounded-full bg-orange-500/10 p-2">
+              <AlertTriangle className="h-5 w-5 text-orange-500" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{urgentTasks + highTasks}</div>
+            <div className="text-3xl font-bold text-orange-500">{urgentTasks + highTasks}</div>
+            <p className="text-xs text-muted-foreground mt-1">Needs attention</p>
           </CardContent>
         </Card>
       </div>
