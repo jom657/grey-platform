@@ -97,7 +97,7 @@ export async function getClientProject(projectId: string) {
               position: "asc",
             },
             include: {
-              assignee: {
+              assignees: {
                 select: {
                   id: true,
                   name: true,
@@ -220,7 +220,7 @@ export async function getClientRecentTasks(limit: number = 5) {
           name: true,
         },
       },
-      assignee: {
+      assignees: {
         select: {
           id: true,
           name: true,
@@ -275,7 +275,7 @@ export async function getClientUpcomingDeadlines(limit: number = 5) {
           name: true,
         },
       },
-      assignee: {
+      assignees: {
         select: {
           id: true,
           name: true,
@@ -319,7 +319,7 @@ export async function getClientTask(taskId: string) {
           name: true,
         },
       },
-      assignee: {
+      assignees: {
         select: {
           id: true,
           name: true,

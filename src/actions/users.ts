@@ -18,7 +18,7 @@ export interface UserWithDetails {
   _count: {
     ownedProjects: number;
     projects: number;
-    tasks: number;
+    assignedTasks: number;
   };
   projects: {
     id: string;
@@ -64,7 +64,7 @@ export async function getUsers(): Promise<UserWithDetails[]> {
         select: {
           ownedProjects: true,
           projects: true,
-          tasks: true,
+          assignedTasks: true,
         },
       },
       projects: {
@@ -101,7 +101,7 @@ export async function getUser(userId: string): Promise<UserWithDetails | null> {
         select: {
           ownedProjects: true,
           projects: true,
-          tasks: true,
+          assignedTasks: true,
         },
       },
       projects: {
@@ -180,7 +180,7 @@ export async function createUser(data: {
           select: {
             ownedProjects: true,
             projects: true,
-            tasks: true,
+            assignedTasks: true,
           },
         },
         projects: {

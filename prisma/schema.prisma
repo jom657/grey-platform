@@ -35,7 +35,7 @@ model User {
   departments   Department[] @relation("UserDepartments")
   projects      Project[] @relation("ProjectMembers")
   ownedProjects Project[] @relation("ProjectOwner")
-  tasks         Task[]    @relation("TaskAssignee")
+  assignedTasks Task[]    @relation("TaskAssignees")
   createdTasks  Task[]    @relation("TaskCreator")
   comments      Comment[]
   subtasks      Subtask[] @relation("SubtaskAssignee")
@@ -87,14 +87,13 @@ model Task {
   dueDate     DateTime?
   columnId    String
   projectId   String
-  assigneeId  String?
   creatorId   String
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
   column        Column         @relation(fields: [columnId], references: [id], onDelete: Cascade)
   project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  assignee      User?          @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  assignees     User[]         @relation("TaskAssignees")
   creator       User           @relation("TaskCreator", fields: [creatorId], references: [id])
   subtasks      Subtask[]
   comments      Comment[]

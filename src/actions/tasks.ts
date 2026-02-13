@@ -102,7 +102,7 @@ export async function updateTask(
     description?: string | null;
     priority?: Priority;
     dueDate?: Date | null;
-    assigneeId?: string | null;
+    assigneeIds?: string[];
   }
 ): Promise<TaskState> {
   const session = await auth();
@@ -115,7 +115,7 @@ export async function updateTask(
     const existingTask = await prisma.task.findUnique({
       where: { id: taskId },
       select: {
-        assigneeId: true,
+        assignees: { select: { id: true } },
         title: true,
         priority: true,
         dueDate: true,
@@ -128,9 +128,16 @@ export async function updateTask(
       return { error: "Task not found" };
     }
 
+    // Build Prisma update data (separate assignees relation from scalar fields)
+    const { assigneeIds, ...scalarData } = data;
     const task = await prisma.task.update({
       where: { id: taskId },
-      data,
+      data: {
+        ...scalarData,
+        ...(assigneeIds !== undefined && {
+          assignees: { set: assigneeIds.map((id) => ({ id })) },
+        }),
+      },
       select: { id: true, title: true, projectId: true, dueDate: true },
     });
 
@@ -154,9 +161,6 @@ export async function updateTask(
         changes.push(data.dueDate ? `Due date set to ${data.dueDate.toLocaleDateString()}` : "Due date removed");
       }
     }
-    if (data.assigneeId !== undefined && data.assigneeId !== existingTask.assigneeId) {
-      changes.push("Assignee changed");
-    }
 
     // Get updater info for emails
     const updater = await prisma.user.findUnique({
@@ -165,17 +169,25 @@ export async function updateTask(
     });
     const updaterName = updater?.name || updater?.email || "Someone";
 
-    // Queue email if assignee changed (and there's a new assignee who isn't the current user)
-    if (
-      data.assigneeId !== undefined &&
-      data.assigneeId !== null &&
-      data.assigneeId !== existingTask.assigneeId &&
-      data.assigneeId !== session.user.id
-    ) {
-      await queueEmail(data.assigneeId, "TASK_ASSIGNED", {
-        taskId,
-        metadata: { assignerName: updaterName },
-      });
+    // Handle assignee changes
+    if (assigneeIds !== undefined) {
+      const existingAssigneeIds = existingTask.assignees.map((a) => a.id);
+      const addedIds = assigneeIds.filter((id) => !existingAssigneeIds.includes(id));
+      const removedIds = existingAssigneeIds.filter((id) => !assigneeIds.includes(id));
+
+      if (addedIds.length > 0 || removedIds.length > 0) {
+        changes.push("Assignees changed");
+      }
+
+      // Email newly added assignees (skip the updater)
+      for (const newAssigneeId of addedIds) {
+        if (newAssigneeId !== session.user.id) {
+          await queueEmail(newAssigneeId, "TASK_ASSIGNED", {
+            taskId,
+            metadata: { assignerName: updaterName },
+          });
+        }
+      }
     }
 
     // Notify managers about task updates (if there were changes)
@@ -196,18 +208,21 @@ export async function updateTask(
         }
       }
 
-      // Also notify the assignee about updates (if they're not the updater)
-      if (existingTask.assigneeId && existingTask.assigneeId !== session.user.id) {
-        await queueEmailWithRoleCheck(
-          existingTask.assigneeId,
-          "TASK_UPDATED",
-          "TASK_UPDATED",
-          {
-            taskId,
-            metadata: { updaterName, changes },
-          },
-          { isAssignee: true }
-        );
+      // Notify all current assignees about updates (not the updater)
+      const currentAssigneeIds = assigneeIds ?? existingTask.assignees.map((a) => a.id);
+      for (const assigneeId of currentAssigneeIds) {
+        if (assigneeId !== session.user.id) {
+          await queueEmailWithRoleCheck(
+            assigneeId,
+            "TASK_UPDATED",
+            "TASK_UPDATED",
+            {
+              taskId,
+              metadata: { updaterName, changes },
+            },
+            { isAssignee: true }
+          );
+        }
       }
     }
 
@@ -333,13 +348,23 @@ export async function getMyTasks() {
   if (!session?.user) return [];
 
   const tasks = await prisma.task.findMany({
-    where: { assigneeId: session.user.id },
+    where: {
+      OR: [
+        { assignees: { some: { id: session.user.id } } },
+        { subtasks: { some: { assigneeId: session.user.id } } },
+      ],
+    },
     include: {
       column: { select: { id: true, name: true, color: true, position: true } },
       project: { select: { id: true, name: true } },
-      assignee: { select: { id: true, name: true, email: true, image: true } },
+      assignees: { select: { id: true, name: true, email: true, image: true } },
       creator: { select: { id: true, name: true, email: true, image: true } },
-      subtasks: { orderBy: { position: "asc" } },
+      subtasks: {
+        orderBy: { position: "asc" },
+        include: {
+          assignee: { select: { id: true, name: true, email: true, image: true } },
+        },
+      },
       comments: {
         include: {
           author: { select: { id: true, name: true, email: true, image: true } },
@@ -425,7 +450,7 @@ export async function getTask(taskId: string) {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
     include: {
-      assignee: {
+      assignees: {
         select: { id: true, name: true, email: true, image: true },
       },
       creator: {

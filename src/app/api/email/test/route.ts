@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     const task = await prisma.task.findFirst({
       where: {
         OR: [
-          { assigneeId: session.user.id },
+          { assignees: { some: { id: session.user.id } } },
           { creatorId: session.user.id },
         ],
       },

@@ -72,7 +72,7 @@ export function taskMatchesFilters(
     title: string;
     description: string | null;
     priority: Priority;
-    assigneeId: string | null;
+    assignees: { id: string }[];
     dueDate: Date | null;
   },
   filters: {
@@ -101,7 +101,7 @@ export function taskMatchesFilters(
 
   // Assignee filter
   if (filters.assigneeIds.length > 0) {
-    if (!task.assigneeId || !filters.assigneeIds.includes(task.assigneeId)) {
+    if (!task.assignees.some((a) => filters.assigneeIds.includes(a.id))) {
       return false;
     }
   }

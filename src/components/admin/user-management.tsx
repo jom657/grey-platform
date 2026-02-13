@@ -110,7 +110,7 @@ interface UserWithDetails {
   _count: {
     ownedProjects: number;
     projects: number;
-    tasks: number;
+    assignedTasks: number;
   };
   projects: {
     id: string;

@@ -44,7 +44,7 @@ export default async function DashboardPage() {
         : {
             OR: [
               { creatorId: session.user.id },
-              { assigneeId: session.user.id },
+              { assignees: { some: { id: session.user.id } } },
             ],
           },
       include: {
@@ -56,23 +56,27 @@ export default async function DashboardPage() {
       orderBy: { updatedAt: "desc" },
       take: 5,
     }),
-    prisma.task.groupBy({
-      by: ["priority"],
+    prisma.task.findMany({
       where: isAdmin
         ? {} // Admins see all task stats
         : {
             OR: [
               { creatorId: session.user.id },
-              { assigneeId: session.user.id },
+              { assignees: { some: { id: session.user.id } } },
             ],
           },
-      _count: true,
+      select: { priority: true },
     }),
   ]);
 
-  const totalTasks = taskStats.reduce((acc, stat) => acc + stat._count, 0);
-  const urgentTasks = taskStats.find((s) => s.priority === "URGENT")?._count || 0;
-  const highTasks = taskStats.find((s) => s.priority === "HIGH")?._count || 0;
+  // Manual groupBy for task stats (groupBy doesn't support relation filters)
+  const taskStatMap = new Map<string, number>();
+  for (const t of taskStats) {
+    taskStatMap.set(t.priority, (taskStatMap.get(t.priority) || 0) + 1);
+  }
+  const totalTasks = taskStats.length;
+  const urgentTasks = taskStatMap.get("URGENT") || 0;
+  const highTasks = taskStatMap.get("HIGH") || 0;
 
   return (
     <div className="p-6">

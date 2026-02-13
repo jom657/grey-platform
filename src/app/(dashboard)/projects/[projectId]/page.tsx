@@ -35,7 +35,7 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
           tasks: {
             orderBy: { position: "asc" },
             include: {
-              assignee: {
+              assignees: {
                 select: { id: true, name: true, email: true, image: true },
               },
               creator: {

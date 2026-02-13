@@ -179,22 +179,26 @@ export function ClientTaskModal({
                   </div>
                 )}
 
-                {/* Assignee */}
+                {/* Assignees */}
                 <div>
-                  <h4 className="text-sm font-medium mb-2">Assignee</h4>
-                  {task.assignee ? (
-                    <div className="flex items-center gap-2">
-                      <UserAvatar
-                        name={task.assignee.name}
-                        image={task.assignee.image}
-                        className="h-8 w-8"
-                      />
-                      <div>
-                        <p className="text-sm font-medium">{task.assignee.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {task.assignee.email}
-                        </p>
-                      </div>
+                  <h4 className="text-sm font-medium mb-2">Assignees</h4>
+                  {task.assignees && task.assignees.length > 0 ? (
+                    <div className="space-y-2">
+                      {task.assignees.map((assignee) => (
+                        <div key={assignee.id} className="flex items-center gap-2">
+                          <UserAvatar
+                            name={assignee.name}
+                            image={assignee.image}
+                            className="h-8 w-8"
+                          />
+                          <div>
+                            <p className="text-sm font-medium">{assignee.name}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {assignee.email}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   ) : (
                     <p className="text-sm text-muted-foreground">Unassigned</p>
