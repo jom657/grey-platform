@@ -58,7 +58,7 @@ interface Member {
   email: string;
   image: string | null;
   role: string;
-  department: { name: string } | null;
+  departments: { id: string; name: string }[];
 }
 
 interface Department {
@@ -292,12 +292,12 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
                       </div>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <span>{member.email}</span>
-                        {member.department && (
+                        {member.departments.length > 0 && (
                           <>
                             <span>·</span>
                             <span className="flex items-center gap-1">
                               <Building2 className="h-3 w-3" />
-                              {member.department.name}
+                              {member.departments.map((d) => d.name).join(", ")}
                             </span>
                           </>
                         )}

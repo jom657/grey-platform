@@ -104,8 +104,7 @@ interface UserWithDetails {
   image: string | null;
   role: Role;
   isActive: boolean;
-  departmentId: string | null;
-  department: { id: string; name: string } | null;
+  departments: { id: string; name: string }[];
   createdAt: Date;
   updatedAt: Date;
   _count: {
@@ -163,7 +162,7 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
   // Assign department dialog
   const [isAssignDeptOpen, setIsAssignDeptOpen] = useState(false);
   const [assignDeptUserId, setAssignDeptUserId] = useState<string | null>(null);
-  const [selectedDeptId, setSelectedDeptId] = useState<string>("none");
+  const [selectedDeptIds, setSelectedDeptIds] = useState<string[]>([]);
 
   // Invite user dialog
   const [isInviteOpen, setIsInviteOpen] = useState(false);
@@ -275,22 +274,21 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
   const handleAssignDepartment = () => {
     if (!assignDeptUserId) return;
     startTransition(async () => {
-      const deptId = selectedDeptId === "none" ? null : selectedDeptId;
-      const result = await assignUserToDepartment(assignDeptUserId, deptId);
+      const result = await assignUserToDepartment(assignDeptUserId, selectedDeptIds);
       if (result.success) {
-        toast.success(deptId ? "Department assigned successfully" : "Department removed successfully");
+        toast.success("Departments updated successfully");
         setIsAssignDeptOpen(false);
         setAssignDeptUserId(null);
-        setSelectedDeptId("none");
+        setSelectedDeptIds([]);
       } else {
-        toast.error(result.error || "Failed to assign department");
+        toast.error(result.error || "Failed to assign departments");
       }
     });
   };
 
   const openAssignDeptDialog = (user: UserWithDetails) => {
     setAssignDeptUserId(user.id);
-    setSelectedDeptId(user.departmentId || "none");
+    setSelectedDeptIds(user.departments.map((d) => d.id));
     setIsAssignDeptOpen(true);
   };
 
@@ -792,11 +790,15 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
                       </Select>
                     </TableCell>
                     <TableCell>
-                      {user.department ? (
-                        <Badge variant="outline" className="gap-1">
-                          <Building2 className="h-3 w-3" />
-                          {user.department.name}
-                        </Badge>
+                      {user.departments.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {user.departments.map((d) => (
+                            <Badge key={d.id} variant="outline" className="gap-1">
+                              <Building2 className="h-3 w-3" />
+                              {d.name}
+                            </Badge>
+                          ))}
+                        </div>
                       ) : (
                         <span className="text-xs text-muted-foreground">—</span>
                       )}
@@ -964,26 +966,45 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
       <Dialog open={isAssignDeptOpen} onOpenChange={setIsAssignDeptOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Assign Department</DialogTitle>
+            <DialogTitle>Assign Departments</DialogTitle>
             <DialogDescription>
-              Select the department this user belongs to
+              Select one or more departments this user belongs to
             </DialogDescription>
           </DialogHeader>
           <div className="py-4 space-y-2">
-            <Label>Department</Label>
-            <Select value={selectedDeptId} onValueChange={setSelectedDeptId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select department" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">— No Department —</SelectItem>
+            <Label>Departments</Label>
+            {departments.length === 0 ? (
+              <p className="text-sm text-muted-foreground py-2">No departments available</p>
+            ) : (
+              <div className="max-h-[280px] overflow-y-auto space-y-2 rounded-md border p-3">
                 {departments.map((dept) => (
-                  <SelectItem key={dept.id} value={dept.id}>
-                    {dept.name}
-                  </SelectItem>
+                  <div key={dept.id} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`dept-${dept.id}`}
+                      checked={selectedDeptIds.includes(dept.id)}
+                      onCheckedChange={(checked) => {
+                        setSelectedDeptIds((prev) =>
+                          checked
+                            ? [...prev, dept.id]
+                            : prev.filter((id) => id !== dept.id)
+                        );
+                      }}
+                    />
+                    <label
+                      htmlFor={`dept-${dept.id}`}
+                      className="text-sm cursor-pointer select-none"
+                    >
+                      {dept.name}
+                    </label>
+                  </div>
                 ))}
-              </SelectContent>
-            </Select>
+              </div>
+            )}
+            {selectedDeptIds.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                {selectedDeptIds.length} department{selectedDeptIds.length !== 1 ? "s" : ""} selected
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAssignDeptOpen(false)}>

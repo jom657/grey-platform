@@ -115,7 +115,7 @@ export async function deleteDepartment(id: string): Promise<DepartmentState> {
 
 export async function assignUserToDepartment(
   userId: string,
-  departmentId: string | null
+  departmentIds: string[]
 ): Promise<DepartmentState> {
   const admin = await requireAdmin();
   if (!admin) return { error: "Only Admins can assign departments" };
@@ -124,7 +124,9 @@ export async function assignUserToDepartment(
     await prisma.user.update({
       where: { id: userId },
       data: {
-        departmentId: departmentId || null,
+        departments: {
+          set: departmentIds.map((id) => ({ id })),
+        },
       },
     });
 
@@ -132,7 +134,7 @@ export async function assignUserToDepartment(
     revalidatePath("/admin/departments");
     return { success: true };
   } catch {
-    return { error: "Failed to assign department" };
+    return { error: "Failed to assign departments" };
   }
 }
 
@@ -178,7 +180,7 @@ export async function assignDepartmentsToProject(
     // Get all active users in selected departments
     const deptUsers = await prisma.user.findMany({
       where: {
-        departmentId: { in: departmentIds },
+        departments: { some: { id: { in: departmentIds } } },
         isActive: true,
       },
       select: { id: true },

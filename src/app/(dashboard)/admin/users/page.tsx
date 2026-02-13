@@ -29,8 +29,7 @@ export default async function AdminUsersPage() {
       image: true,
       role: true,
       isActive: true,
-      departmentId: true,
-      department: {
+      departments: {
         select: { id: true, name: true },
       },
       createdAt: true,
