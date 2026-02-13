@@ -20,13 +20,12 @@ interface MyTaskWithProject {
   dueDate: Date | null;
   columnId: string;
   projectId: string;
-  assigneeId: string | null;
   creatorId: string;
   createdAt: Date;
   updatedAt: Date;
   project: { id: string; name: string };
   column: { id: string; name: string; color: string };
-  assignee: { id: string; name: string | null; email: string; image: string | null } | null;
+  assignees: { id: string; name: string | null; email: string; image: string | null }[];
   creator: { id: string; name: string | null; email: string; image: string | null };
   subtasks: { id: string; completed: boolean }[];
   comments: { id: string }[];
@@ -126,12 +125,24 @@ export function MyTaskCard({ task }: MyTaskCardProps) {
             )}
           </div>
 
-          {task.assignee && (
-            <UserAvatar
-              name={task.assignee.name}
-              image={task.assignee.image}
-              className="h-6 w-6"
-            />
+          {task.assignees && task.assignees.length > 0 && (
+            <div className="flex -space-x-1.5">
+              {task.assignees.slice(0, 3).map((assignee) => (
+                <UserAvatar
+                  key={assignee.id}
+                  name={assignee.name}
+                  image={assignee.image}
+                  className="h-6 w-6 ring-2 ring-background"
+                />
+              ))}
+              {task.assignees.length > 3 && (
+                <div className="h-6 w-6 rounded-full bg-muted ring-2 ring-background flex items-center justify-center">
+                  <span className="text-[10px] font-medium text-muted-foreground">
+                    +{task.assignees.length - 3}
+                  </span>
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>

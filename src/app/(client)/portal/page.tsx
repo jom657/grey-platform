@@ -251,16 +251,21 @@ export default async function ClientDashboardPage() {
                       <p className="font-medium truncate">{task.title}</p>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <span>{task.project.name}</span>
-                        {task.assignee && (
+                        {task.assignees && task.assignees.length > 0 && (
                           <>
                             <span>•</span>
                             <div className="flex items-center gap-1">
-                              <UserAvatar
-                                name={task.assignee.name}
-                                image={task.assignee.image}
-                                className="h-4 w-4"
-                              />
-                              <span>{task.assignee.name}</span>
+                              <div className="flex -space-x-1">
+                                {task.assignees.slice(0, 2).map((a) => (
+                                  <UserAvatar
+                                    key={a.id}
+                                    name={a.name}
+                                    image={a.image}
+                                    className="h-4 w-4 ring-1 ring-background"
+                                  />
+                                ))}
+                              </div>
+                              <span>{task.assignees[0].name}{task.assignees.length > 1 ? ` +${task.assignees.length - 1}` : ""}</span>
                             </div>
                           </>
                         )}

@@ -36,13 +36,12 @@ interface MyTaskWithProject {
   dueDate: Date | null;
   columnId: string;
   projectId: string;
-  assigneeId: string | null;
   creatorId: string;
   createdAt: Date;
   updatedAt: Date;
   project: { id: string; name: string };
   column: { id: string; name: string; color: string };
-  assignee: { id: string; name: string | null; email: string; image: string | null } | null;
+  assignees: { id: string; name: string | null; email: string; image: string | null }[];
   creator: { id: string; name: string | null; email: string; image: string | null };
   subtasks: { id: string; title: string; completed: boolean; position: number; taskId: string; assigneeId: string | null }[];
   comments: { id: string; content: string; taskId: string; authorId: string; createdAt: Date; updatedAt: Date; author: { id: string; name: string | null; email: string; image: string | null } }[];

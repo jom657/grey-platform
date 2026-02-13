@@ -1,4 +1,4 @@
-import { PrismaClient } from "../src/generated/prisma/client";
+import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { hash } from "bcryptjs";
@@ -176,7 +176,7 @@ async function main() {
       columnId: todo.id,
       projectId: project1.id,
       creatorId: managerUser.id,
-      assigneeId: employee1.id,
+      assignees: { connect: [{ id: employee1.id }, { id: employee2.id }] },
       subtasks: {
         create: [
           { title: "Create wireframe", completed: true, position: 0 },
@@ -197,7 +197,7 @@ async function main() {
       columnId: todo.id,
       projectId: project1.id,
       creatorId: managerUser.id,
-      assigneeId: employee2.id,
+      assignees: { connect: [{ id: employee2.id }] },
     },
   });
 
@@ -212,7 +212,7 @@ async function main() {
       columnId: inProgress.id,
       projectId: project1.id,
       creatorId: managerUser.id,
-      assigneeId: employee1.id,
+      assignees: { connect: [{ id: employee1.id }] },
       subtasks: {
         create: [
           { title: "Desktop navigation", completed: true, position: 0 },
@@ -258,7 +258,7 @@ async function main() {
       columnId: review.id,
       projectId: project1.id,
       creatorId: managerUser.id,
-      assigneeId: employee2.id,
+      assignees: { connect: [{ id: employee2.id }] },
     },
   });
 
@@ -332,7 +332,7 @@ async function main() {
       columnId: todo2.id,
       projectId: project2.id,
       creatorId: adminUser.id,
-      assigneeId: employee1.id,
+      assignees: { connect: [{ id: employee1.id }] },
     },
   });
 
@@ -345,7 +345,7 @@ async function main() {
       columnId: todo2.id,
       projectId: project2.id,
       creatorId: adminUser.id,
-      assigneeId: employee2.id,
+      assignees: { connect: [{ id: employee2.id }] },
     },
   });
 
@@ -359,7 +359,7 @@ async function main() {
       columnId: inProgress2.id,
       projectId: project2.id,
       creatorId: adminUser.id,
-      assigneeId: employee1.id,
+      assignees: { connect: [{ id: employee1.id }] },
       subtasks: {
         create: [
           { title: "Login screen", completed: true, position: 0 },
@@ -444,7 +444,7 @@ async function main() {
       columnId: planning.id,
       projectId: project3.id,
       creatorId: clientUser.id,
-      assigneeId: employee1.id,
+      assignees: { connect: [{ id: employee1.id }] },
       subtasks: {
         create: [
           { title: "Define target audience", completed: true, position: 0 },

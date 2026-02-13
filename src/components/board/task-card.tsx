@@ -103,12 +103,24 @@ export function TaskCard({ task }: TaskCardProps) {
             )}
           </div>
 
-          {task.assignee && (
-            <UserAvatar
-              name={task.assignee.name}
-              image={task.assignee.image}
-              className="h-6 w-6"
-            />
+          {task.assignees && task.assignees.length > 0 && (
+            <div className="flex -space-x-1.5">
+              {task.assignees.slice(0, 3).map((assignee) => (
+                <UserAvatar
+                  key={assignee.id}
+                  name={assignee.name}
+                  image={assignee.image}
+                  className="h-6 w-6 ring-2 ring-background"
+                />
+              ))}
+              {task.assignees.length > 3 && (
+                <div className="h-6 w-6 rounded-full bg-muted ring-2 ring-background flex items-center justify-center">
+                  <span className="text-[10px] font-medium text-muted-foreground">
+                    +{task.assignees.length - 3}
+                  </span>
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>

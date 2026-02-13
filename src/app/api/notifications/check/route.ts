@@ -39,7 +39,7 @@ export async function POST() {
             title: true,
             dueDate: true,
             projectId: true,
-            assigneeId: true,
+            assignees: { select: { id: true } },
             project: {
               select: {
                 id: true,
@@ -105,7 +105,7 @@ export async function POST() {
           "TASK_DUE_SOON",
           "DEADLINE_APPROACHING",
           { taskId: reminder.taskId },
-          { isAssignee: userId === reminder.task.assigneeId }
+          { isAssignee: reminder.task.assignees.some((a) => a.id === userId) }
         );
 
         // Also notify managers about approaching deadlines
@@ -155,7 +155,7 @@ export async function POST() {
       const overdueTasks = await prisma.task.findMany({
         where: {
           OR: [
-            { assigneeId: userId },
+            { assignees: { some: { id: userId } } },
             { creatorId: userId },
           ],
           dueDate: { lt: now },
@@ -168,7 +168,7 @@ export async function POST() {
           title: true,
           dueDate: true,
           projectId: true,
-          assigneeId: true,
+          assignees: { select: { id: true } },
           project: {
             select: {
               id: true,
@@ -226,7 +226,7 @@ export async function POST() {
             "TASK_OVERDUE",
             "DEADLINE_OVERDUE",
             { taskId: task.id },
-            { isAssignee: userId === task.assigneeId }
+            { isAssignee: task.assignees.some((a) => a.id === userId) }
           );
 
           // Notify managers about overdue tasks

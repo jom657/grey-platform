@@ -47,7 +47,7 @@ export async function createComment(
       select: {
         projectId: true,
         title: true,
-        assigneeId: true,
+        assignees: { select: { id: true } },
         creatorId: true,
       },
     });
@@ -111,33 +111,34 @@ export async function createComment(
       await createRoleFilteredMentionNotifications(taskId, filteredMentionIds);
     }
 
-    // Queue email for task assignee (if not the commenter and not already mentioned)
-    // Use role-filtered notification
-    if (
-      task.assigneeId &&
-      task.assigneeId !== session.user.id &&
-      !mentionedUserIds.includes(task.assigneeId)
-    ) {
-      await queueEmailWithRoleCheck(
-        task.assigneeId,
-        "COMMENT_ADDED",
-        "COMMENT_ADDED",
-        {
-          taskId,
-          metadata: {
-            commenterName,
-            commentPreview,
+    // Queue email for all task assignees (if not the commenter and not already mentioned)
+    const assigneeIds = task.assignees.map((a) => a.id);
+    for (const assigneeId of assigneeIds) {
+      if (
+        assigneeId !== session.user.id &&
+        !mentionedUserIds.includes(assigneeId)
+      ) {
+        await queueEmailWithRoleCheck(
+          assigneeId,
+          "COMMENT_ADDED",
+          "COMMENT_ADDED",
+          {
+            taskId,
+            metadata: {
+              commenterName,
+              commentPreview,
+            },
           },
-        },
-        { isMentioned: false }
-      );
+          { isMentioned: false }
+        );
+      }
     }
 
-    // Queue email for task creator (if different from assignee, not commenter, and not mentioned)
+    // Queue email for task creator (if not an assignee, not commenter, and not mentioned)
     if (
       task.creatorId &&
       task.creatorId !== session.user.id &&
-      task.creatorId !== task.assigneeId &&
+      !assigneeIds.includes(task.creatorId) &&
       !mentionedUserIds.includes(task.creatorId)
     ) {
       await queueEmailWithRoleCheck(

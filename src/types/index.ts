@@ -52,16 +52,15 @@ export interface TaskWithDetails {
   dueDate: Date | null;
   columnId: string;
   projectId: string;
-  assigneeId: string | null;
   creatorId: string;
   createdAt: Date;
   updatedAt: Date;
-  assignee: {
+  assignees: {
     id: string;
     name: string | null;
     email: string;
     image: string | null;
-  } | null;
+  }[];
   creator: {
     id: string;
     name: string | null;

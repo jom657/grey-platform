@@ -20,6 +20,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SubtaskList } from "./subtask-list";
@@ -51,7 +57,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<Priority>("MEDIUM");
   const [dueDate, setDueDate] = useState("");
-  const [assigneeId, setAssigneeId] = useState<string | null>(null);
+  const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (selectedTaskId && isTaskModalOpen) {
@@ -71,7 +77,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
               ? format(new Date(fetchedTask.dueDate), "yyyy-MM-dd")
               : ""
           );
-          setAssigneeId(fetchedTask.assigneeId);
+          setAssigneeIds(fetchedTask.assignees?.map((a: { id: string }) => a.id) ?? []);
         }
         setIsLoading(false);
       });
@@ -92,7 +98,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
         description: description.trim() || null,
         priority,
         dueDate: dueDate ? new Date(dueDate) : null,
-        assigneeId: assigneeId || null,
+        assigneeIds,
       });
     });
   };
@@ -191,37 +197,78 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                   <div className="space-y-2 sm:col-span-2">
                     <Label className="flex items-center gap-2">
                       <User className="h-4 w-4" />
-                      Assignee
+                      Assignees
                     </Label>
-                    <Select
-                      value={assigneeId || "unassigned"}
-                      onValueChange={(value) => {
-                        const newAssigneeId = value === "unassigned" ? null : value;
-                        setAssigneeId(newAssigneeId);
-                        startTransition(async () => {
-                          await updateTask(task.id, { assigneeId: newAssigneeId });
-                        });
-                      }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select assignee" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="unassigned">Unassigned</SelectItem>
-                        {projectMembers.map((member) => (
-                          <SelectItem key={member.id} value={member.id}>
-                            <div className="flex items-center gap-2">
-                              <UserAvatar
-                                name={member.name}
-                                image={member.image}
-                                className="h-5 w-5"
-                              />
-                              <span>{member.name || member.email}</span>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="outline"
+                          className="w-full justify-start h-auto min-h-9 py-1.5 font-normal"
+                        >
+                          {assigneeIds.length === 0 ? (
+                            <span className="text-muted-foreground">Select assignees...</span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {assigneeIds.map((id) => {
+                                const member = projectMembers.find((m) => m.id === id);
+                                return member ? (
+                                  <span
+                                    key={id}
+                                    className="flex items-center gap-1 bg-secondary rounded-full px-2 py-0.5 text-xs"
+                                  >
+                                    <UserAvatar
+                                      name={member.name}
+                                      image={member.image}
+                                      className="h-4 w-4"
+                                    />
+                                    {member.name || member.email}
+                                  </span>
+                                ) : null;
+                              })}
                             </div>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                          )}
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-64 p-2" align="start">
+                        <div className="space-y-1">
+                          {projectMembers.map((member) => {
+                            const isSelected = assigneeIds.includes(member.id);
+                            return (
+                              <label
+                                key={member.id}
+                                className="flex items-center gap-2 rounded-md p-1.5 hover:bg-accent cursor-pointer"
+                              >
+                                <Checkbox
+                                  checked={isSelected}
+                                  onCheckedChange={() => {
+                                    const newIds = isSelected
+                                      ? assigneeIds.filter((id) => id !== member.id)
+                                      : [...assigneeIds, member.id];
+                                    setAssigneeIds(newIds);
+                                    startTransition(async () => {
+                                      await updateTask(task.id, { assigneeIds: newIds });
+                                    });
+                                  }}
+                                />
+                                <UserAvatar
+                                  name={member.name}
+                                  image={member.image}
+                                  className="h-5 w-5"
+                                />
+                                <span className="truncate text-sm">
+                                  {member.name || member.email}
+                                </span>
+                              </label>
+                            );
+                          })}
+                          {projectMembers.length === 0 && (
+                            <p className="text-xs text-muted-foreground text-center py-2">
+                              No members in this project
+                            </p>
+                          )}
+                        </div>
+                      </PopoverContent>
+                    </Popover>
                   </div>
 
                   <div className="space-y-2 sm:col-span-2">

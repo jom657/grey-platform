@@ -21,12 +21,12 @@ interface Task {
   priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
   dueDate: Date | null;
   position: number;
-  assignee: {
+  assignees: {
     id: string;
     name: string | null;
     email: string;
     image: string | null;
-  } | null;
+  }[];
   subtasks: {
     id: string;
     title: string;
@@ -194,15 +194,27 @@ export function ClientProjectBoard({ project }: ClientProjectBoardProps) {
 
                       {/* Footer: Assignee & Priority */}
                       <div className="flex items-center justify-between pt-2 border-t">
-                        {task.assignee ? (
+                        {task.assignees && task.assignees.length > 0 ? (
                           <div className="flex items-center gap-2">
-                            <UserAvatar
-                              name={task.assignee.name}
-                              image={task.assignee.image}
-                              className="h-5 w-5"
-                            />
+                            <div className="flex -space-x-1.5">
+                              {task.assignees.slice(0, 3).map((assignee) => (
+                                <UserAvatar
+                                  key={assignee.id}
+                                  name={assignee.name}
+                                  image={assignee.image}
+                                  className="h-5 w-5 ring-2 ring-background"
+                                />
+                              ))}
+                              {task.assignees.length > 3 && (
+                                <div className="h-5 w-5 rounded-full bg-muted ring-2 ring-background flex items-center justify-center">
+                                  <span className="text-[9px] font-medium text-muted-foreground">+{task.assignees.length - 3}</span>
+                                </div>
+                              )}
+                            </div>
                             <span className="text-xs text-muted-foreground">
-                              {task.assignee.name}
+                              {task.assignees.length === 1
+                                ? task.assignees[0].name
+                                : `${task.assignees.length} assigned`}
                             </span>
                           </div>
                         ) : (

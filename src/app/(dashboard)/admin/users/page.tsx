@@ -38,7 +38,7 @@ export default async function AdminUsersPage() {
         select: {
           ownedProjects: true,
           projects: true,
-          tasks: true,
+          assignedTasks: true,
         },
       },
       projects: {

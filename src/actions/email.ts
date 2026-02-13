@@ -705,7 +705,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
       // Get stats for the week
       const tasksCompleted = await prisma.task.count({
         where: {
-          assigneeId: prefs.userId,
+          assignees: { some: { id: prefs.userId } },
           updatedAt: { gte: lastWeekStart, lt: weekStart },
           column: { name: { in: ["Done", "Completed", "Closed"] } },
         },
@@ -713,7 +713,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
 
       const tasksAssigned = await prisma.task.count({
         where: {
-          assigneeId: prefs.userId,
+          assignees: { some: { id: prefs.userId } },
           createdAt: { gte: lastWeekStart, lt: weekStart },
         },
       });
@@ -729,7 +729,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
       // Get upcoming tasks
       const upcomingTasks = await prisma.task.findMany({
         where: {
-          assigneeId: prefs.userId,
+          assignees: { some: { id: prefs.userId } },
           dueDate: { gte: new Date(), lte: weekEnd },
         },
         select: {
@@ -745,7 +745,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
       // Get overdue tasks
       const overdueTasks = await prisma.task.findMany({
         where: {
-          assigneeId: prefs.userId,
+          assignees: { some: { id: prefs.userId } },
           dueDate: { lt: new Date() },
           column: { name: { notIn: ["Done", "Completed", "Closed"] } },
         },
