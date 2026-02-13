@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { ProjectStatus } from "@prisma/client";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 
 export interface ProjectState {
@@ -565,5 +566,47 @@ export async function removeProjectMember(
     return { success: true };
   } catch {
     return { error: "Failed to remove member" };
+  }
+}
+
+/**
+ * Update the status of a project (Admin/Manager only)
+ */
+export async function updateProjectStatus(
+  projectId: string,
+  status: string
+): Promise<ProjectState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Unauthorized" };
+
+  const currentUser = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+
+  if (currentUser?.role !== "ADMIN" && currentUser?.role !== "MANAGER") {
+    return { error: "Only Admins and Managers can update project status" };
+  }
+
+  const validStatuses: string[] = ["DRAFT", "WORKING", "REVIEW", "COMPLETED"];
+  if (!validStatuses.includes(status)) {
+    return { error: "Invalid status" };
+  }
+
+  try {
+    await prisma.project.update({
+      where: { id: projectId },
+      data: {
+        status: status as ProjectStatus,
+        // Record when completed; clear when un-completing
+        endedAt: status === "COMPLETED" ? new Date() : null,
+      },
+    });
+
+    revalidatePath("/projects");
+    revalidatePath(`/projects/${projectId}`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to update project status" };
   }
 }

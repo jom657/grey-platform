@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { loginUser, AuthState } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
@@ -21,17 +20,15 @@ import { AlertCircle, Loader2 } from "lucide-react";
 const initialState: AuthState = {};
 
 export function LoginForm() {
-  const router = useRouter();
   const [state, formAction, isPending] = useActionState(loginUser, initialState);
 
   useEffect(() => {
     if (state.success) {
-      // Redirect based on user role
+      // Full page navigation to ensure session provider and navbar hydrate correctly
       const redirectPath = state.role === "CLIENT" ? "/portal" : "/dashboard";
-      router.push(redirectPath);
-      router.refresh();
+      window.location.href = redirectPath;
     }
-  }, [state.success, state.role, router]);
+  }, [state.success, state.role]);
 
   return (
     <div className="w-full max-w-md space-y-6">

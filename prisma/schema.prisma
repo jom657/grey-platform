@@ -49,13 +49,15 @@ model User {
 }
 
 model Project {
-  id                   String   @id @default(cuid())
+  id                   String        @id @default(cuid())
   name                 String
   description          String?
   ownerId              String
-  googleDriveFolderId  String?  // Google Drive folder ID for attachments
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  googleDriveFolderId  String?       // Google Drive folder ID for attachments
+  status               ProjectStatus @default(DRAFT)
+  endedAt              DateTime?     // Set when status transitions to COMPLETED
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
   owner       User         @relation("ProjectOwner", fields: [ownerId], references: [id])
   members     User[]       @relation("ProjectMembers")
@@ -157,6 +159,13 @@ enum Priority {
   MEDIUM
   HIGH
   URGENT
+}
+
+enum ProjectStatus {
+  DRAFT
+  WORKING
+  REVIEW
+  COMPLETED
 }
 
 // Notification System Models
