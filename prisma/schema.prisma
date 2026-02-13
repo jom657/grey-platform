@@ -17,7 +17,7 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  users    User[]
+  users    User[]    @relation("UserDepartments")
   projects Project[] @relation("ProjectDepartments")
 }
 
@@ -29,11 +29,10 @@ model User {
   image         String?
   role          Role      @default(MEMBER)
   isActive      Boolean   @default(true)
-  departmentId  String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  department    Department? @relation(fields: [departmentId], references: [id])
+  departments   Department[] @relation("UserDepartments")
   projects      Project[] @relation("ProjectMembers")
   ownedProjects Project[] @relation("ProjectOwner")
   tasks         Task[]    @relation("TaskAssignee")

@@ -101,7 +101,7 @@ export async function createProject(
     let deptMemberIds: string[] = [];
     if (departmentIds.length > 0) {
       const deptUsers = await prisma.user.findMany({
-        where: { departmentId: { in: departmentIds }, isActive: true },
+        where: { departments: { some: { id: { in: departmentIds } } }, isActive: true },
         select: { id: true },
       });
       deptMemberIds = deptUsers.map((u) => u.id);
@@ -402,7 +402,7 @@ export async function getProjectForSettings(projectId: string) {
           email: true,
           image: true,
           role: true,
-          department: { select: { name: true } },
+          departments: { select: { id: true, name: true } },
         },
       },
       departments: {
