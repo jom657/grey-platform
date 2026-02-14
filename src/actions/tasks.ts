@@ -353,10 +353,11 @@ export async function getMyTasks() {
         { assignees: { some: { id: session.user.id } } },
         { subtasks: { some: { assigneeId: session.user.id } } },
       ],
+      project: { status: { not: "COMPLETED" } },
     },
     include: {
       column: { select: { id: true, name: true, color: true, position: true } },
-      project: { select: { id: true, name: true } },
+      project: { select: { id: true, name: true, status: true } },
       assignees: { select: { id: true, name: true, email: true, image: true } },
       creator: { select: { id: true, name: true, email: true, image: true } },
       subtasks: {
