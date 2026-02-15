@@ -19,7 +19,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
-import { AlertCircle, Building2, Loader2, Plus, Users, Briefcase } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { getTemplatesForSelect } from "@/actions/templates";
+import { AlertCircle, Building2, LayoutTemplate, Loader2, Plus, Users, Briefcase } from "lucide-react";
 
 const initialState: ProjectState = {};
 
@@ -45,15 +53,18 @@ export function CreateProjectModal() {
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [departments, setDepartments] = useState<DepartmentWithUsers[]>([]);
   const [selectedDepartments, setSelectedDepartments] = useState<string[]>([]);
+  const [templates, setTemplates] = useState<{ id: string; name: string; description: string | null; _count: { tasks: number } }[]>([]);
+  const [selectedTemplate, setSelectedTemplate] = useState<string>("");
 
   // Load users and departments when dialog opens
   useEffect(() => {
     if (open) {
       setLoadingUsers(true);
-      Promise.all([getAssignableUsers(), getDepartmentsWithUsers()])
-        .then(([usersData, deptsData]) => {
+      Promise.all([getAssignableUsers(), getDepartmentsWithUsers(), getTemplatesForSelect()])
+        .then(([usersData, deptsData, templatesData]) => {
           setUsers(usersData);
           setDepartments(deptsData);
+          setTemplates(templatesData);
         })
         .finally(() => setLoadingUsers(false));
     } else {
@@ -61,6 +72,8 @@ export function CreateProjectModal() {
       setUsers([]);
       setSelectedDepartments([]);
       setDepartments([]);
+      setTemplates([]);
+      setSelectedTemplate("");
     }
   }, [open]);
 
@@ -142,6 +155,41 @@ export function CreateProjectModal() {
             {selectedDepartments.map((id) => (
               <input key={id} type="hidden" name="departmentIds" value={id} />
             ))}
+
+            {/* Hidden input for template */}
+            {selectedTemplate && (
+              <input type="hidden" name="templateId" value={selectedTemplate} />
+            )}
+
+            {/* Template Selector */}
+            {templates.length > 0 && (
+              <div className="space-y-2">
+                <Label className="flex items-center gap-2">
+                  <LayoutTemplate className="h-4 w-4" />
+                  Template (optional)
+                </Label>
+                <Select
+                  value={selectedTemplate || "none"}
+                  onValueChange={(val) => setSelectedTemplate(val === "none" ? "" : val)}
+                  disabled={isPending}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="No template - start blank" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No template</SelectItem>
+                    {templates.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.name} ({t._count.tasks} tasks)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Template columns and tasks will be cloned into the new project.
+                </p>
+              </div>
+            )}
 
             {/* Team Members Selection */}
             {loadingUsers ? (

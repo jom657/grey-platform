@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   DndContext,
   DragEndEvent,
@@ -20,6 +20,7 @@ import {
 } from "@dnd-kit/sortable";
 import { moveMyTaskToColumn } from "@/actions/tasks";
 import { MyTaskCard } from "./my-task-card";
+import { MyTasksFilterBar } from "./my-tasks-filter-bar";
 import { useBoardStore } from "@/stores/board-store";
 import { Badge } from "@/components/ui/badge";
 import { Priority } from "@prisma/client";
@@ -27,7 +28,7 @@ import { toast } from "sonner";
 
 // ---- Types ----
 
-interface MyTaskWithProject {
+export interface MyTaskWithProject {
   id: string;
   title: string;
   description: string | null;
@@ -39,7 +40,7 @@ interface MyTaskWithProject {
   creatorId: string;
   createdAt: Date;
   updatedAt: Date;
-  project: { id: string; name: string };
+  project: { id: string; name: string; status: string };
   column: { id: string; name: string; color: string };
   assignees: { id: string; name: string | null; email: string; image: string | null }[];
   creator: { id: string; name: string | null; email: string; image: string | null };
@@ -47,7 +48,7 @@ interface MyTaskWithProject {
   comments: { id: string; content: string; taskId: string; authorId: string; createdAt: Date; updatedAt: Date; author: { id: string; name: string | null; email: string; image: string | null } }[];
 }
 
-interface MyTasksColumn {
+export interface MyTasksColumn {
   id: string; // column name used as virtual ID
   name: string;
   color: string;
@@ -60,7 +61,7 @@ interface MyTasksBoardProps {
 
 // ---- Column component ----
 
-function MyTasksColumn({ column }: { column: MyTasksColumn }) {
+function MyTasksColumnComponent({ column }: { column: MyTasksColumn }) {
   const taskIds = column.tasks.map((t) => t.id);
 
   const { setNodeRef } = useSortable({
@@ -72,26 +73,25 @@ function MyTasksColumn({ column }: { column: MyTasksColumn }) {
   return (
     <div
       ref={setNodeRef}
-      className="kanban-column flex-shrink-0"
-      style={{ width: 300 }}
+      className="kanban-column flex-shrink-0 flex flex-col h-full !w-[280px] !min-h-0"
     >
       {/* Column header */}
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-2 flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
           <div
             className="h-3 w-3 rounded-full"
             style={{ backgroundColor: column.color }}
           />
-          <h3 className="font-semibold">{column.name}</h3>
+          <h3 className="font-semibold text-sm">{column.name}</h3>
           <Badge variant="secondary" className="text-xs">
             {column.tasks.length}
           </Badge>
         </div>
       </div>
 
-      {/* Tasks */}
+      {/* Scrollable tasks container */}
       <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
-        <div className="space-y-2 min-h-[60px]">
+        <div className="flex-1 overflow-y-auto space-y-1.5 min-h-[60px] pr-1">
           {column.tasks.map((task) => (
             <MyTaskCard key={task.id} task={task} />
           ))}
@@ -110,12 +110,10 @@ const DEFAULT_COLUMNS: MyTasksColumn[] = [
 ];
 
 function mergeWithDefaults(serverColumns: MyTasksColumn[]): MyTasksColumn[] {
-  // Start with defaults; replace or append with server columns (preserve server order for extras)
   const result: MyTasksColumn[] = DEFAULT_COLUMNS.map((def) => {
     const found = serverColumns.find((c) => c.name === def.name);
     return found ?? def;
   });
-  // Append any server columns not in the defaults
   for (const col of serverColumns) {
     if (!DEFAULT_COLUMNS.some((d) => d.name === col.name)) {
       result.push(col);
@@ -131,8 +129,13 @@ export function MyTasksBoard({ initialColumns }: MyTasksBoardProps) {
     mergeWithDefaults(initialColumns)
   );
   const [activeTask, setActiveTask] = useState<MyTaskWithProject | null>(null);
-  // Capture source column at drag-start before optimistic updates change local state
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null);
+
+  // Filter state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [priorities, setPriorities] = useState<Priority[]>([]);
+  const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+  const [dueDateFilter, setDueDateFilter] = useState<"all" | "overdue" | "today" | "this_week" | "no_date">("all");
 
   useEffect(() => {
     setColumns(mergeWithDefaults(initialColumns));
@@ -148,6 +151,60 @@ export function MyTasksBoard({ initialColumns }: MyTasksBoardProps) {
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
   );
 
+  // Apply filters to columns
+  const filteredColumns = useMemo(() => {
+    const hasFilters = searchQuery || priorities.length > 0 || assigneeIds.length > 0 || dueDateFilter !== "all";
+    if (!hasFilters) return columns;
+
+    return columns.map((col) => ({
+      ...col,
+      tasks: col.tasks.filter((task) => {
+        // Search
+        if (searchQuery) {
+          const q = searchQuery.toLowerCase();
+          const titleMatch = task.title.toLowerCase().includes(q);
+          const descMatch = task.description?.toLowerCase().includes(q) ?? false;
+          if (!titleMatch && !descMatch) return false;
+        }
+
+        // Priority
+        if (priorities.length > 0 && !priorities.includes(task.priority)) return false;
+
+        // Assignee
+        if (assigneeIds.length > 0 && !task.assignees.some((a) => assigneeIds.includes(a.id))) return false;
+
+        // Due date
+        if (dueDateFilter !== "all") {
+          const now = new Date();
+          const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+          const endOfToday = new Date(today.getTime() + 24 * 60 * 60 * 1000 - 1);
+          const endOfWeek = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000 - 1);
+
+          switch (dueDateFilter) {
+            case "no_date":
+              if (task.dueDate !== null) return false;
+              break;
+            case "overdue":
+              if (!task.dueDate || new Date(task.dueDate) >= today) return false;
+              break;
+            case "today":
+              if (!task.dueDate) return false;
+              const dueDate = new Date(task.dueDate);
+              if (dueDate < today || dueDate > endOfToday) return false;
+              break;
+            case "this_week":
+              if (!task.dueDate) return false;
+              const weekDueDate = new Date(task.dueDate);
+              if (weekDueDate < today || weekDueDate > endOfWeek) return false;
+              break;
+          }
+        }
+
+        return true;
+      }),
+    }));
+  }, [columns, searchQuery, priorities, assigneeIds, dueDateFilter]);
+
   const findColumnByTaskId = useCallback(
     (taskId: string) =>
       columns.find((col) => col.tasks.some((t) => t.id === taskId)),
@@ -158,7 +215,6 @@ export function MyTasksBoard({ initialColumns }: MyTasksBoardProps) {
     const data = event.active.data.current;
     if (data?.type === "task") {
       setActiveTask(data.task);
-      // Capture source column before optimistic updates can change local state
       const sourceCol = columns.find((col) =>
         col.tasks.some((t) => t.id === (event.active.id as string))
       );
@@ -226,7 +282,7 @@ export function MyTasksBoard({ initialColumns }: MyTasksBoardProps) {
 
     const isCrossColumn = sourceColumnId !== null && sourceColumnId !== targetCol.id;
 
-    if (!isCrossColumn && activeId === overId) return; // same column, dropped on itself
+    if (!isCrossColumn && activeId === overId) return;
 
     const newPosition = targetCol.tasks.findIndex((t) => t.id === activeId);
     const position = newPosition === -1 ? targetCol.tasks.length : newPosition;
@@ -234,33 +290,48 @@ export function MyTasksBoard({ initialColumns }: MyTasksBoardProps) {
     const result = await moveMyTaskToColumn(activeId, targetCol.name, position);
     if (result.error) {
       toast.error(result.error);
-      // Revert to server state
       setColumns(mergeWithDefaults(initialColumns));
     }
   };
 
-  const columnIds = columns.map((c) => c.id);
+  const columnIds = filteredColumns.map((c) => c.id);
 
   return (
-    <DndContext
-      id="my-tasks-board"
-      sensors={sensors}
-      collisionDetection={closestCorners}
-      onDragStart={handleDragStart}
-      onDragOver={handleDragOver}
-      onDragEnd={handleDragEnd}
-    >
-      <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
-        <div className="flex gap-4 overflow-x-auto p-6 pb-4">
-          {columns.map((column) => (
-            <MyTasksColumn key={column.id} column={column} />
-          ))}
-        </div>
-      </SortableContext>
+    <div className="flex flex-col h-full">
+      {/* Filter bar */}
+      <MyTasksFilterBar
+        columns={columns}
+        searchQuery={searchQuery}
+        setSearchQuery={setSearchQuery}
+        priorities={priorities}
+        setPriorities={setPriorities}
+        assigneeIds={assigneeIds}
+        setAssigneeIds={setAssigneeIds}
+        dueDateFilter={dueDateFilter}
+        setDueDateFilter={setDueDateFilter}
+      />
 
-      <DragOverlay>
-        {activeTask && <MyTaskCard task={activeTask} />}
-      </DragOverlay>
-    </DndContext>
+      {/* Board */}
+      <DndContext
+        id="my-tasks-board"
+        sensors={sensors}
+        collisionDetection={closestCorners}
+        onDragStart={handleDragStart}
+        onDragOver={handleDragOver}
+        onDragEnd={handleDragEnd}
+      >
+        <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
+          <div className="flex gap-4 overflow-x-auto p-6 pb-4 flex-1 h-0">
+            {filteredColumns.map((column) => (
+              <MyTasksColumnComponent key={column.id} column={column} />
+            ))}
+          </div>
+        </SortableContext>
+
+        <DragOverlay>
+          {activeTask && <MyTaskCard task={activeTask} />}
+        </DragOverlay>
+      </DndContext>
+    </div>
   );
 }

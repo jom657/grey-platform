@@ -145,11 +145,11 @@
 
 @layer components {
   .kanban-column {
-    @apply min-h-[500px] w-[320px] flex-shrink-0 rounded-lg bg-gradient-to-b from-muted/30 to-muted/10 p-3 border border-border/50;
+    @apply min-h-[500px] w-[320px] max-w-[320px] flex-shrink-0 rounded-lg bg-gradient-to-b from-muted/30 to-muted/10 p-3 border border-border/50 overflow-hidden;
   }
 
   .task-card {
-    @apply cursor-grab rounded-lg border bg-card p-3 shadow-md transition-all duration-200 hover:shadow-xl;
+    @apply cursor-grab rounded-lg border bg-card p-3 shadow-md transition-all duration-200 hover:shadow-xl overflow-hidden;
   }
 
   .task-card.dragging {

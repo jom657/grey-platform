@@ -3,11 +3,9 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { UserAvatar } from "@/components/shared/user-avatar";
 import { useBoardStore } from "@/stores/board-store";
-import { Calendar, CheckSquare, FolderOpen, MessageSquare } from "lucide-react";
-import { format } from "date-fns";
+import { Calendar, CheckSquare, FolderOpen, AlertTriangle } from "lucide-react";
+import { format, isPast, isToday } from "date-fns";
 import Link from "next/link";
 import { Priority } from "@prisma/client";
 
@@ -23,7 +21,7 @@ interface MyTaskWithProject {
   creatorId: string;
   createdAt: Date;
   updatedAt: Date;
-  project: { id: string; name: string };
+  project: { id: string; name: string; status: string };
   column: { id: string; name: string; color: string };
   assignees: { id: string; name: string | null; email: string; image: string | null }[];
   creator: { id: string; name: string | null; email: string; image: string | null };
@@ -35,18 +33,11 @@ interface MyTaskCardProps {
   task: MyTaskWithProject;
 }
 
-const priorityColors: Record<Priority, string> = {
-  LOW: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300",
-  MEDIUM: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300",
-  HIGH: "bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300",
-  URGENT: "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300",
-};
-
-const priorityBorderColors: Record<Priority, string> = {
-  LOW: "border-l-green-500",
-  MEDIUM: "border-l-yellow-500",
-  HIGH: "border-l-orange-500",
-  URGENT: "border-l-red-500",
+const priorityDots: Record<Priority, string> = {
+  LOW: "bg-green-500",
+  MEDIUM: "bg-yellow-500",
+  HIGH: "bg-orange-500",
+  URGENT: "bg-red-500",
 };
 
 export function MyTaskCard({ task }: MyTaskCardProps) {
@@ -65,7 +56,8 @@ export function MyTaskCard({ task }: MyTaskCardProps) {
 
   const completedSubtasks = task.subtasks?.filter((s) => s.completed).length || 0;
   const totalSubtasks = task.subtasks?.length || 0;
-  const commentCount = task.comments?.length || 0;
+  const dueDateObj = task.dueDate ? new Date(task.dueDate) : null;
+  const isOverdue = dueDateObj && isPast(dueDateObj) && !isToday(dueDateObj);
 
   return (
     <Card
@@ -73,78 +65,56 @@ export function MyTaskCard({ task }: MyTaskCardProps) {
       style={style}
       {...attributes}
       {...listeners}
-      className={`task-card border-l-4 ${priorityBorderColors[task.priority]} hover:scale-[1.02] ${isDragging ? "dragging" : ""}`}
+      className={`px-3 py-2 cursor-pointer hover:bg-muted/50 transition-colors ${isDragging ? "opacity-50" : ""}`}
       onClick={() => openTaskModal(task.id)}
     >
-      <div className="space-y-2">
-        {/* Project badge */}
+      {/* Row 1: Priority dot + Title + Priority label */}
+      <div className="flex items-center gap-2 min-w-0">
+        <div className={`h-2 w-2 rounded-full shrink-0 ${priorityDots[task.priority]}`} />
+        <span className="text-sm font-medium truncate flex-1">{task.title}</span>
+        <span className={`text-[10px] font-medium shrink-0 px-1.5 py-0.5 rounded ${
+          task.priority === "URGENT"
+            ? "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300"
+            : task.priority === "HIGH"
+            ? "bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300"
+            : task.priority === "MEDIUM"
+            ? "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300"
+            : "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300"
+        }`}>
+          {task.priority.toLowerCase()}
+        </span>
+      </div>
+
+      {/* Row 2: Project + metadata */}
+      <div className="flex items-center gap-2 mt-1 text-[11px] text-muted-foreground">
         <Link
           href={`/projects/${task.projectId}`}
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1 hover:text-foreground transition-colors truncate max-w-[120px] shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
-          <FolderOpen className="h-3 w-3" />
-          <span className="truncate max-w-[160px]">{task.project.name}</span>
+          <FolderOpen className="h-3 w-3 shrink-0" />
+          <span className="truncate">{task.project.name}</span>
         </Link>
 
-        <div className="flex items-start justify-between gap-2">
-          <h4 className="font-medium leading-tight">{task.title}</h4>
-          <Badge
-            variant="secondary"
-            className={`shrink-0 text-xs ${priorityColors[task.priority]}`}
-          >
-            {task.priority.toLowerCase()}
-          </Badge>
-        </div>
-
-        {task.description && (
-          <p className="text-sm text-muted-foreground line-clamp-2">
-            {task.description}
-          </p>
+        {dueDateObj && (
+          <>
+            <span className="text-muted-foreground/40">·</span>
+            <span className={`inline-flex items-center gap-0.5 shrink-0 ${isOverdue ? "text-red-500" : ""}`}>
+              {isOverdue ? <AlertTriangle className="h-3 w-3" /> : <Calendar className="h-3 w-3" />}
+              {format(dueDateObj, "MMM d")}
+            </span>
+          </>
         )}
 
-        <div className="flex items-center justify-between pt-1">
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            {task.dueDate && (
-              <span className="flex items-center gap-1">
-                <Calendar className="h-3 w-3" />
-                {format(new Date(task.dueDate), "MMM d")}
-              </span>
-            )}
-            {totalSubtasks > 0 && (
-              <span className="flex items-center gap-1">
-                <CheckSquare className="h-3 w-3" />
-                {completedSubtasks}/{totalSubtasks}
-              </span>
-            )}
-            {commentCount > 0 && (
-              <span className="flex items-center gap-1">
-                <MessageSquare className="h-3 w-3" />
-                {commentCount}
-              </span>
-            )}
-          </div>
-
-          {task.assignees && task.assignees.length > 0 && (
-            <div className="flex -space-x-1.5">
-              {task.assignees.slice(0, 3).map((assignee) => (
-                <UserAvatar
-                  key={assignee.id}
-                  name={assignee.name}
-                  image={assignee.image}
-                  className="h-6 w-6 ring-2 ring-background"
-                />
-              ))}
-              {task.assignees.length > 3 && (
-                <div className="h-6 w-6 rounded-full bg-muted ring-2 ring-background flex items-center justify-center">
-                  <span className="text-[10px] font-medium text-muted-foreground">
-                    +{task.assignees.length - 3}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+        {totalSubtasks > 0 && (
+          <>
+            <span className="text-muted-foreground/40">·</span>
+            <span className="inline-flex items-center gap-0.5 shrink-0">
+              <CheckSquare className="h-3 w-3" />
+              {completedSubtasks}/{totalSubtasks}
+            </span>
+          </>
+        )}
       </div>
     </Card>
   );
