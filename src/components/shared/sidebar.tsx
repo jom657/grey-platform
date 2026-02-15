@@ -151,7 +151,7 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
             <div className={cn("mt-4", collapsed ? "px-2" : "px-3 py-2")}>
               {!collapsed && (
                 <h2 className="mb-2 px-3 text-xs font-semibold uppercase tracking-tight text-muted-foreground">
-                  Your Projects
+                  Recent Projects
                 </h2>
               )}
               {collapsed && (

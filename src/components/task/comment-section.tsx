@@ -26,14 +26,17 @@ interface CommentSectionProps {
   comments: CommentWithAuthor[];
   taskId: string;
   projectMembers: ProjectMember[];
+  onCountChange?: (count: number) => void;
 }
 
 export function CommentSection({
-  comments,
+  comments: initialComments,
   taskId,
   projectMembers,
+  onCountChange,
 }: CommentSectionProps) {
   const { data: session } = useSession();
+  const [comments, setComments] = useState(initialComments);
   const [newComment, setNewComment] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -44,8 +47,13 @@ export function CommentSection({
     startTransition(async () => {
       const result = await createComment(taskId, newComment);
 
-      // If comment was created successfully, send mention notifications
-      if (result.success) {
+      if (result.success && result.comment) {
+        setComments((prev) => {
+          const updated = [result.comment!, ...prev];
+          onCountChange?.(updated.length);
+          return updated;
+        });
+
         const mentionedUserIds = extractMentionedUserIds(
           newComment,
           projectMembers
@@ -61,7 +69,14 @@ export function CommentSection({
 
   const handleDelete = (commentId: string) => {
     startTransition(async () => {
-      await deleteComment(commentId);
+      const result = await deleteComment(commentId);
+      if (result.success) {
+        setComments((prev) => {
+          const updated = prev.filter((c) => c.id !== commentId);
+          onCountChange?.(updated.length);
+          return updated;
+        });
+      }
     });
   };
 

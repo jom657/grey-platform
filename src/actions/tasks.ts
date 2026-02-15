@@ -18,7 +18,7 @@ export interface TaskState {
 }
 
 // Check if current user can delete tasks (ADMIN or MANAGER only)
-export async function canDeleteTasks(): Promise<boolean> {
+export async function canDeleteTasks(taskId?: string): Promise<boolean> {
   const session = await auth();
   if (!session?.user) {
     return false;
@@ -29,7 +29,20 @@ export async function canDeleteTasks(): Promise<boolean> {
     select: { role: true },
   });
 
-  return user?.role === "ADMIN" || user?.role === "MANAGER";
+  if (user?.role === "ADMIN" || user?.role === "MANAGER") {
+    return true;
+  }
+
+  // Allow the task creator to delete their own task
+  if (taskId) {
+    const task = await prisma.task.findUnique({
+      where: { id: taskId },
+      select: { creatorId: true },
+    });
+    return task?.creatorId === session.user.id;
+  }
+
+  return false;
 }
 
 export async function createTask(
@@ -239,20 +252,32 @@ export async function deleteTask(taskId: string): Promise<TaskState> {
     return { error: "Unauthorized" };
   }
 
-  // Check if user has permission to delete tasks (ADMIN or MANAGER only)
-  const currentUser = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true },
-  });
+  // Check if user has permission to delete tasks
+  const [currentUser, task] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true },
+    }),
+    prisma.task.findUnique({
+      where: { id: taskId },
+      select: { creatorId: true, projectId: true },
+    }),
+  ]);
 
-  if (currentUser?.role !== "ADMIN" && currentUser?.role !== "MANAGER") {
-    return { error: "Only Admins and Managers can delete tasks" };
+  if (!task) {
+    return { error: "Task not found" };
+  }
+
+  const isAdminOrManager = currentUser?.role === "ADMIN" || currentUser?.role === "MANAGER";
+  const isCreator = task.creatorId === session.user.id;
+
+  if (!isAdminOrManager && !isCreator) {
+    return { error: "Only Admins, Managers, or the task creator can delete tasks" };
   }
 
   try {
-    const task = await prisma.task.delete({
+    await prisma.task.delete({
       where: { id: taskId },
-      select: { projectId: true },
     });
 
     revalidatePath(`/projects/${task.projectId}`);
