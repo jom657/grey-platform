@@ -61,12 +61,12 @@ export function TaskCard({ task }: TaskCardProps) {
       style={style}
       {...attributes}
       {...listeners}
-      className={`task-card border-l-4 ${priorityBorderColors[task.priority]} hover:scale-[1.02] ${isDragging ? "dragging" : ""}`}
+      className={`task-card border-l-4 overflow-hidden w-full ${priorityBorderColors[task.priority]} hover:scale-[1.02] ${isDragging ? "dragging" : ""}`}
       onClick={() => openTaskModal(task.id)}
     >
-      <div className="space-y-2">
+      <div className="space-y-2 min-w-0 overflow-hidden">
         <div className="flex items-start justify-between gap-2">
-          <h4 className="font-medium leading-tight">{task.title}</h4>
+          <h4 className="font-medium leading-tight min-w-0 truncate" title={task.title}>{task.title}</h4>
           <Badge
             variant="secondary"
             className={`shrink-0 text-xs ${priorityColors[task.priority]}`}
@@ -76,7 +76,7 @@ export function TaskCard({ task }: TaskCardProps) {
         </div>
 
         {task.description && (
-          <p className="text-sm text-muted-foreground line-clamp-2">
+          <p className="text-sm text-muted-foreground truncate" title={task.description}>
             {task.description}
           </p>
         )}

@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -26,14 +27,24 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SubtaskList } from "./subtask-list";
 import { CommentSection } from "./comment-section";
 import { ReminderPicker } from "./reminder-picker";
 import { AttachmentList } from "./attachment-list";
 import { UserAvatar } from "@/components/shared/user-avatar";
-import { Calendar, Loader2, Trash2, User, Flag } from "lucide-react";
+import {
+  Calendar,
+  Loader2,
+  Trash2,
+  User,
+  Flag,
+  MessageSquare,
+  Paperclip,
+  FileText,
+  Clock,
+} from "lucide-react";
 import { format } from "date-fns";
 
 interface TaskModalProps {
@@ -45,6 +56,13 @@ interface TaskModalProps {
   }[];
   projectId: string;
 }
+
+const priorityConfig: Record<Priority, { label: string; color: string; bg: string }> = {
+  LOW: { label: "Low", color: "text-green-600", bg: "bg-green-100 dark:bg-green-900/30" },
+  MEDIUM: { label: "Medium", color: "text-yellow-600", bg: "bg-yellow-100 dark:bg-yellow-900/30" },
+  HIGH: { label: "High", color: "text-orange-600", bg: "bg-orange-100 dark:bg-orange-900/30" },
+  URGENT: { label: "Urgent", color: "text-red-600", bg: "bg-red-100 dark:bg-red-900/30" },
+};
 
 export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
   const { selectedTaskId, isTaskModalOpen, closeTaskModal } = useBoardStore();
@@ -63,7 +81,6 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
     if (selectedTaskId && isTaskModalOpen) {
       setIsLoading(true);
 
-      // Check delete permission
       canDeleteTasks().then(setCanDelete);
 
       getTask(selectedTaskId).then((fetchedTask) => {
@@ -121,34 +138,54 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
     { value: "URGENT", label: "Urgent", color: "text-red-600" },
   ];
 
+  const currentPriority = priorityConfig[priority];
+
   return (
     <Dialog open={isTaskModalOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-hidden p-0">
+      <DialogContent className="max-h-[90vh] w-[94vw] max-w-[calc(100%-2rem)] sm:max-w-[960px] overflow-hidden p-0 gap-0" showCloseButton={false}>
         <DialogTitle className="sr-only">
           {task ? `Edit Task: ${task.title}` : "Task Details"}
         </DialogTitle>
         {isLoading ? (
-          <div className="flex h-96 items-center justify-center">
+          <div className="flex h-[500px] items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
         ) : task ? (
-          <ScrollArea className="max-h-[90vh]">
-            <div className="p-6">
-              <div className="space-y-6">
+          <div className="flex flex-col lg:flex-row h-[80vh] max-h-[720px]">
+            {/* Left Panel - Task Details */}
+            <ScrollArea className="flex-1 min-w-0 overflow-hidden lg:border-r border-b lg:border-b-0">
+              <div className="p-5 space-y-5">
+                {/* Header: Title + Priority Badge */}
                 <div className="space-y-2">
-                  <Input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    onBlur={handleSave}
-                    className="text-lg font-semibold border-none px-0 focus-visible:ring-0"
-                    placeholder="Task title..."
-                  />
+                  <div className="flex items-start gap-3">
+                    <div className="flex-1 min-w-0">
+                      <Input
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        onBlur={handleSave}
+                        className="text-lg font-semibold h-auto px-2 py-1 rounded-md border-transparent bg-transparent hover:bg-muted/50 focus:bg-background focus:border-input focus-visible:ring-1"
+                        placeholder="Task title..."
+                      />
+                    </div>
+                    <Badge
+                      variant="secondary"
+                      className={`${currentPriority.bg} ${currentPriority.color} shrink-0 font-medium mt-1.5`}
+                    >
+                      {currentPriority.label}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground flex items-center gap-1.5 pl-2">
+                    <Clock className="h-3 w-3" />
+                    Created by {task.creator.name || task.creator.email}
+                  </p>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label className="flex items-center gap-2">
-                      <Flag className="h-4 w-4" />
+                {/* Properties Grid */}
+                <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border bg-muted/30 p-4">
+                  {/* Priority */}
+                  <div className="space-y-1.5">
+                    <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Flag className="h-3.5 w-3.5" />
                       Priority
                     </Label>
                     <Select
@@ -160,7 +197,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                         });
                       }}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger className="h-8 text-sm">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -173,14 +210,16 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                     </Select>
                   </div>
 
-                  <div className="space-y-2">
-                    <Label className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4" />
+                  {/* Due Date */}
+                  <div className="space-y-1.5">
+                    <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Calendar className="h-3.5 w-3.5" />
                       Due Date
                     </Label>
                     <Input
                       type="date"
                       value={dueDate}
+                      className="h-8 text-sm"
                       onChange={(e) => {
                         setDueDate(e.target.value);
                         startTransition(async () => {
@@ -194,16 +233,17 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                     />
                   </div>
 
-                  <div className="space-y-2 sm:col-span-2">
-                    <Label className="flex items-center gap-2">
-                      <User className="h-4 w-4" />
+                  {/* Assignees - full width */}
+                  <div className="col-span-2 space-y-1.5">
+                    <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <User className="h-3.5 w-3.5" />
                       Assignees
                     </Label>
                     <Popover>
                       <PopoverTrigger asChild>
                         <Button
                           variant="outline"
-                          className="w-full justify-start h-auto min-h-9 py-1.5 font-normal"
+                          className="w-full justify-start h-auto min-h-8 py-1 font-normal text-sm"
                         >
                           {assigneeIds.length === 0 ? (
                             <span className="text-muted-foreground">Select assignees...</span>
@@ -271,7 +311,8 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                     </Popover>
                   </div>
 
-                  <div className="space-y-2 sm:col-span-2">
+                  {/* Reminder - full width */}
+                  <div className="col-span-2">
                     <ReminderPicker
                       taskId={task.id}
                       dueDate={dueDate ? new Date(dueDate) : null}
@@ -279,33 +320,30 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                   </div>
                 </div>
 
+                {/* Description */}
                 <div className="space-y-2">
-                  <Label>Description</Label>
+                  <Label className="flex items-center gap-1.5 text-sm font-medium">
+                    <FileText className="h-4 w-4" />
+                    Description
+                  </Label>
                   <Textarea
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     onBlur={handleSave}
-                    placeholder="Add a description..."
-                    rows={4}
+                    placeholder="Add a detailed description..."
+                    rows={3}
+                    className="resize-none text-sm max-w-full [word-break:break-all] [field-sizing:normal]"
                   />
                 </div>
 
-                <Separator />
+                {/* Subtasks */}
+                <div>
+                  <SubtaskList subtasks={task.subtasks} taskId={task.id} projectMembers={projectMembers} />
+                </div>
 
-                <SubtaskList subtasks={task.subtasks} taskId={task.id} projectMembers={projectMembers} />
-
-                <Separator />
-
-                <CommentSection comments={task.comments} taskId={task.id} projectMembers={projectMembers} />
-
-                <Separator />
-
-                <AttachmentList taskId={task.id} />
-
-                <Separator />
-
-                <div className="flex justify-between items-center">
-                  {canDelete ? (
+                {/* Delete Button */}
+                {canDelete && (
+                  <div className="pt-3 border-t">
                     <Button
                       variant="destructive"
                       size="sm"
@@ -315,18 +353,56 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                       <Trash2 className="mr-2 h-4 w-4" />
                       Delete Task
                     </Button>
-                  ) : (
-                    <div />
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    Created by {task.creator.name || task.creator.email}
-                  </p>
-                </div>
+                  </div>
+                )}
               </div>
+            </ScrollArea>
+
+            {/* Right Panel - Activity (Comments & Attachments) */}
+            <div className="flex w-full lg:w-[340px] shrink-0 flex-col bg-muted/10 min-h-[280px] lg:min-h-0">
+              <Tabs defaultValue="comments" className="flex flex-1 flex-col overflow-hidden">
+                <div className="border-b px-4 pt-4 pb-0">
+                  <TabsList className="w-full">
+                    <TabsTrigger value="comments" className="flex-1 gap-1.5">
+                      <MessageSquare className="h-4 w-4" />
+                      Comments
+                      {task.comments.length > 0 && (
+                        <Badge variant="secondary" className="ml-1 h-5 min-w-5 px-1 text-[10px]">
+                          {task.comments.length}
+                        </Badge>
+                      )}
+                    </TabsTrigger>
+                    <TabsTrigger value="attachments" className="flex-1 gap-1.5">
+                      <Paperclip className="h-4 w-4" />
+                      Files
+                    </TabsTrigger>
+                  </TabsList>
+                </div>
+
+                <TabsContent value="comments" className="flex-1 overflow-hidden mt-0">
+                  <ScrollArea className="h-full">
+                    <div className="p-4">
+                      <CommentSection
+                        comments={task.comments}
+                        taskId={task.id}
+                        projectMembers={projectMembers}
+                      />
+                    </div>
+                  </ScrollArea>
+                </TabsContent>
+
+                <TabsContent value="attachments" className="flex-1 overflow-hidden mt-0">
+                  <ScrollArea className="h-full">
+                    <div className="p-4">
+                      <AttachmentList taskId={task.id} />
+                    </div>
+                  </ScrollArea>
+                </TabsContent>
+              </Tabs>
             </div>
-          </ScrollArea>
+          </div>
         ) : (
-          <div className="flex h-96 items-center justify-center">
+          <div className="flex h-[500px] items-center justify-center">
             <p className="text-muted-foreground">Task not found</p>
           </div>
         )}

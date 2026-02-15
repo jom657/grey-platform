@@ -160,7 +160,7 @@ export function MentionInput({
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative overflow-hidden">
       <Textarea
         ref={textareaRef}
         value={value}
@@ -170,7 +170,7 @@ export function MentionInput({
         placeholder={placeholder}
         disabled={disabled}
         rows={rows}
-        className={className}
+        className={cn("max-w-full [word-break:break-all] [field-sizing:normal]", className)}
       />
 
       {showMentions && filteredMembers.length > 0 && (

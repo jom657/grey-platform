@@ -82,7 +82,7 @@ function SortableSubtaskItem({
       ref={setNodeRef}
       style={style}
       className={cn(
-        "flex items-center gap-2 rounded-md border p-2 bg-background transition-all duration-200",
+        "flex items-center gap-2 rounded-md border p-2 bg-background transition-all duration-200 overflow-hidden",
         isDragging && "opacity-50 shadow-lg scale-105 z-50",
         isTemp && "opacity-70"
       )}
@@ -90,7 +90,7 @@ function SortableSubtaskItem({
       <button
         {...attributes}
         {...listeners}
-        className="cursor-grab touch-none text-muted-foreground hover:text-foreground focus:outline-none"
+        className="cursor-grab touch-none text-muted-foreground hover:text-foreground focus:outline-none shrink-0"
         disabled={isDisabled}
       >
         <GripVertical className="h-4 w-4" />
@@ -99,12 +99,14 @@ function SortableSubtaskItem({
         checked={subtask.completed}
         onCheckedChange={() => onToggle(subtask.id)}
         disabled={isDisabled}
+        className="shrink-0"
       />
       <span
         className={cn(
-          "flex-1 text-sm transition-all duration-200",
+          "flex-1 min-w-0 text-sm leading-snug break-all transition-all duration-200",
           subtask.completed && "text-muted-foreground line-through"
         )}
+        title={subtask.title}
       >
         {subtask.title}
       </span>
@@ -113,7 +115,7 @@ function SortableSubtaskItem({
         onValueChange={(value) => onAssigneeChange(subtask.id, value === "unassigned" ? null : value)}
         disabled={isDisabled}
       >
-        <SelectTrigger className="w-[120px] h-7 text-xs">
+        <SelectTrigger className="w-[120px] h-8 text-xs shrink-0">
           <SelectValue>
             {subtask.assignee ? (
               <div className="flex items-center gap-1">
@@ -142,7 +144,7 @@ function SortableSubtaskItem({
       <Button
         variant="ghost"
         size="icon"
-        className="h-7 w-7 text-muted-foreground hover:text-destructive"
+        className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
         onClick={() => onDelete(subtask.id)}
         disabled={isDisabled}
       >
@@ -228,6 +230,11 @@ export function SubtaskList({ subtasks: initialSubtasks, taskId, projectMembers 
       const result = await createSubtask(taskId, titleToAdd);
       if (result.error) {
         setSubtasks((prev) => prev.filter((s) => s.id !== tempId));
+      } else if (result.subtask) {
+        // Replace temp subtask with real one so controls are enabled
+        setSubtasks((prev) =>
+          prev.map((s) => (s.id === tempId ? result.subtask! : s))
+        );
       }
     });
   };
@@ -307,9 +314,9 @@ export function SubtaskList({ subtasks: initialSubtasks, taskId, projectMembers 
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <h4 className="font-medium">
+        <h4 className="text-sm font-medium">
           Subtasks {totalCount > 0 && `(${completedCount}/${totalCount})`}
         </h4>
         {!isAdding && (
@@ -326,7 +333,7 @@ export function SubtaskList({ subtasks: initialSubtasks, taskId, projectMembers 
       </div>
 
       {totalCount > 0 && (
-        <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
           <div
             className="h-full bg-primary transition-all duration-300"
             style={{ width: `${progress}%` }}
@@ -343,7 +350,7 @@ export function SubtaskList({ subtasks: initialSubtasks, taskId, projectMembers 
           items={subtasks.map((s) => s.id)}
           strategy={verticalListSortingStrategy}
         >
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {subtasks.map((subtask) => (
               <SortableSubtaskItem
                 key={subtask.id}

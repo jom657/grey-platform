@@ -7,6 +7,15 @@ import prisma from "@/lib/prisma";
 export interface SubtaskState {
   error?: string;
   success?: boolean;
+  subtask?: {
+    id: string;
+    title: string;
+    completed: boolean;
+    position: number;
+    taskId: string;
+    assigneeId: string | null;
+    assignee: null;
+  };
 }
 
 export async function createSubtask(
@@ -38,7 +47,7 @@ export async function createSubtask(
       select: { position: true },
     });
 
-    await prisma.subtask.create({
+    const created = await prisma.subtask.create({
       data: {
         title: title.trim(),
         taskId,
@@ -47,7 +56,18 @@ export async function createSubtask(
     });
 
     revalidatePath(`/projects/${task.projectId}`);
-    return { success: true };
+    return {
+      success: true,
+      subtask: {
+        id: created.id,
+        title: created.title,
+        completed: created.completed,
+        position: created.position,
+        taskId: created.taskId,
+        assigneeId: created.assigneeId,
+        assignee: null,
+      },
+    };
   } catch {
     return { error: "Failed to create subtask" };
   }

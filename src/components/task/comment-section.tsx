@@ -66,17 +66,17 @@ export function CommentSection({
   };
 
   return (
-    <div className="space-y-4">
-      <h4 className="font-medium">Comments ({comments.length})</h4>
+    <div className="space-y-3">
+      <h4 className="text-sm font-medium">Comments ({comments.length})</h4>
 
       <form onSubmit={handleSubmit} className="space-y-2">
         <MentionInput
           value={newComment}
           onChange={setNewComment}
           projectMembers={projectMembers}
-          placeholder="Add a comment... Type @ to mention someone"
+          placeholder="Add a comment... Type @ to mention"
           disabled={isPending}
-          rows={3}
+          rows={2}
         />
         <div className="flex justify-end">
           <Button
@@ -94,21 +94,21 @@ export function CommentSection({
         </div>
       </form>
 
-      <div className="space-y-4">
+      <div className="space-y-3">
         {comments.map((comment) => (
-          <div key={comment.id} className="flex gap-3">
+          <div key={comment.id} className="flex gap-2.5">
             <UserAvatar
               name={comment.author.name}
               image={comment.author.image}
-              className="h-8 w-8 shrink-0"
+              className="h-7 w-7 shrink-0 mt-0.5"
             />
-            <div className="flex-1 space-y-1">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">
+            <div className="flex-1 min-w-0 overflow-hidden space-y-0.5">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-sm font-medium truncate">
                     {comment.author.name}
                   </span>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs text-muted-foreground shrink-0">
                     {formatDistanceToNow(new Date(comment.createdAt), {
                       addSuffix: true,
                     })}
@@ -118,7 +118,7 @@ export function CommentSection({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
                     onClick={() => handleDelete(comment.id)}
                     disabled={isPending}
                   >
@@ -126,7 +126,7 @@ export function CommentSection({
                   </Button>
                 )}
               </div>
-              <p className="text-sm whitespace-pre-wrap">
+              <p className="text-sm leading-snug whitespace-pre-wrap break-all">
                 {renderCommentWithMentions(comment.content, projectMembers)}
               </p>
             </div>
