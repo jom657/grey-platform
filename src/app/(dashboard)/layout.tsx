@@ -16,29 +16,35 @@ export default async function DashboardLayout({
     redirect("/login");
   }
 
-  const projects = await prisma.project.findMany({
-    where: {
-      OR: [
-        { ownerId: session.user.id },
-        { members: { some: { id: session.user.id } } },
-      ],
-    },
-    select: {
-      id: true,
-      name: true,
-    },
-    orderBy: {
-      updatedAt: "desc",
-    },
-    take: 10,
-  });
+  const [currentUser, projects] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true },
+    }),
+    prisma.project.findMany({
+      where: {
+        OR: [
+          { ownerId: session.user.id },
+          { members: { some: { id: session.user.id } } },
+        ],
+      },
+      select: {
+        id: true,
+        name: true,
+      },
+      orderBy: {
+        updatedAt: "desc",
+      },
+      take: 10,
+    }),
+  ]);
 
   return (
     <div className="flex min-h-screen flex-col">
       <NotificationInitializer />
       <Navbar />
       <div className="flex flex-1">
-        <Sidebar projects={projects} />
+        <Sidebar projects={projects} userRole={currentUser?.role} />
         <main className="flex-1 overflow-auto">{children}</main>
       </div>
     </div>

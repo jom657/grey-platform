@@ -92,6 +92,7 @@ export async function createProject(
   const description = formData.get("description") as string;
   const memberIds = formData.getAll("memberIds") as string[];
   const departmentIds = formData.getAll("departmentIds") as string[];
+  const templateId = formData.get("templateId") as string | null;
 
   if (!name || name.trim().length === 0) {
     return { error: "Project name is required" };
@@ -113,6 +114,39 @@ export async function createProject(
       ...new Set([session.user.id, ...memberIds, ...deptMemberIds]),
     ];
 
+    // If a template is selected, fetch it to use its columns instead of defaults
+    let templateData = null;
+    if (templateId) {
+      templateData = await prisma.projectTemplate.findUnique({
+        where: { id: templateId },
+        include: {
+          columns: { orderBy: { position: "asc" } },
+          tasks: {
+            orderBy: { position: "asc" },
+            include: {
+              assignees: { select: { id: true } },
+              departments: {
+                select: {
+                  id: true,
+                  users: { where: { isActive: true }, select: { id: true } },
+                },
+              },
+              subtasks: { orderBy: { position: "asc" } },
+            },
+          },
+        },
+      });
+    }
+
+    // Create project with either template columns or default columns
+    const columnsToCreate = templateData
+      ? templateData.columns.map((col) => ({
+          name: col.name,
+          position: col.position,
+          color: col.color,
+        }))
+      : DEFAULT_COLUMNS;
+
     const project = await prisma.project.create({
       data: {
         name: name.trim(),
@@ -127,10 +161,65 @@ export async function createProject(
           },
         }),
         columns: {
-          create: DEFAULT_COLUMNS,
+          create: columnsToCreate,
         },
       },
+      include: {
+        columns: { orderBy: { position: "asc" } },
+      },
     });
+
+    // Clone template tasks if a template was selected
+    if (templateData && templateData.tasks.length > 0) {
+      // Build column map: template column id -> new project column id
+      const columnMap = new Map<string, string>();
+      templateData.columns.forEach((tCol, index) => {
+        columnMap.set(tCol.id, project.columns[index].id);
+      });
+
+      const memberIdSet = new Set(allMemberIds);
+
+      for (const task of templateData.tasks) {
+        const targetColumnId = columnMap.get(task.columnId);
+        if (!targetColumnId) continue;
+
+        // Resolve assignees: direct + department members, filtered to project members
+        const assigneeIdSet = new Set<string>();
+        for (const a of task.assignees) {
+          if (memberIdSet.has(a.id)) assigneeIdSet.add(a.id);
+        }
+        for (const dept of task.departments) {
+          for (const u of dept.users) {
+            if (memberIdSet.has(u.id)) assigneeIdSet.add(u.id);
+          }
+        }
+
+        await prisma.task.create({
+          data: {
+            title: task.title,
+            description: task.description,
+            position: task.position,
+            priority: task.priority,
+            columnId: targetColumnId,
+            projectId: project.id,
+            creatorId: session.user.id,
+            ...(assigneeIdSet.size > 0 && {
+              assignees: { connect: Array.from(assigneeIdSet).map((id) => ({ id })) },
+            }),
+            subtasks: {
+              create: task.subtasks.map((sub) => ({
+                title: sub.title,
+                position: sub.position,
+                assigneeId:
+                  sub.assigneeId && memberIdSet.has(sub.assigneeId)
+                    ? sub.assigneeId
+                    : null,
+              })),
+            },
+          },
+        });
+      }
+    }
 
     // Get inviter info for emails
     const inviter = await prisma.user.findUnique({

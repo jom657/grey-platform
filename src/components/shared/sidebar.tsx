@@ -8,6 +8,7 @@ import {
   CheckSquare,
   FolderKanban,
   Home,
+  LayoutTemplate,
   PanelLeftClose,
   PanelLeft,
 } from "lucide-react";
@@ -24,9 +25,10 @@ const STORAGE_KEY = "sidebar-collapsed";
 
 interface SidebarProps {
   projects?: { id: string; name: string }[];
+  userRole?: string;
 }
 
-export function Sidebar({ projects = [] }: SidebarProps) {
+export function Sidebar({ projects = [], userRole }: SidebarProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -50,6 +52,9 @@ export function Sidebar({ projects = [] }: SidebarProps) {
     { title: "Dashboard", href: "/dashboard", icon: Home },
     { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
     { title: "Projects", href: "/projects", icon: FolderKanban },
+    ...(userRole === "ADMIN" || userRole === "MANAGER"
+      ? [{ title: "Templates", href: "/templates", icon: LayoutTemplate }]
+      : []),
   ];
 
   // Avoid layout flash while reading sessionStorage

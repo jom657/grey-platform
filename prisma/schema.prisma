@@ -19,6 +19,7 @@ model Department {
 
   users    User[]    @relation("UserDepartments")
   projects Project[] @relation("ProjectDepartments")
+  templateTasks TemplateTask[] @relation("TemplateTaskDepartments")
 }
 
 model User {
@@ -46,6 +47,9 @@ model User {
   attachments             Attachment[]
   emailQueue              EmailQueue[]
   invitationsSent         Invitation[] @relation("InvitationCreator")
+  createdTemplates        ProjectTemplate[] @relation("TemplateCreator")
+  templateTasks           TemplateTask[]    @relation("TemplateTaskAssignees")
+  templateSubtasks        TemplateSubtask[] @relation("TemplateSubtaskAssignee")
 }
 
 model Project {
@@ -324,4 +328,57 @@ model Invitation {
 
   @@index([email])
   @@index([token])
+}
+
+// Project Template Models
+
+model ProjectTemplate {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy   User              @relation("TemplateCreator", fields: [createdById], references: [id])
+  columns     TemplateColumn[]
+  tasks       TemplateTask[]
+}
+
+model TemplateColumn {
+  id         String @id @default(cuid())
+  name       String
+  position   Int
+  color      String @default("#6366f1")
+  templateId String
+
+  template   ProjectTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  tasks      TemplateTask[]
+}
+
+model TemplateTask {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  position    Int
+  priority    Priority @default(MEDIUM)
+  columnId    String
+  templateId  String
+
+  template    ProjectTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  column      TemplateColumn    @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  assignees   User[]            @relation("TemplateTaskAssignees")
+  departments Department[]      @relation("TemplateTaskDepartments")
+  subtasks    TemplateSubtask[]
+}
+
+model TemplateSubtask {
+  id         String  @id @default(cuid())
+  title      String
+  position   Int
+  taskId     String
+  assigneeId String?
+
+  task       TemplateTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee   User?        @relation("TemplateSubtaskAssignee", fields: [assigneeId], references: [id])
 }

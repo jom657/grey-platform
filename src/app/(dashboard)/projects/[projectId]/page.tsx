@@ -6,6 +6,7 @@ import { KanbanBoard } from "@/components/board/kanban-board";
 import { TaskFilterBar } from "@/components/board/task-filter-bar";
 import { TaskModal } from "@/components/task/task-modal";
 import { Button } from "@/components/ui/button";
+import { ApplyTemplateDialog } from "@/components/template/apply-template-dialog";
 import { Settings } from "lucide-react";
 
 interface ProjectPageProps {
@@ -69,6 +70,7 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
     select: { role: true },
   });
   const isAdmin = currentUser?.role === "ADMIN";
+  const isManager = currentUser?.role === "MANAGER";
 
   const isOwner = project.ownerId === session.user.id;
   const isMember = project.members.some((m) => m.id === session.user.id);
@@ -93,14 +95,19 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
             <p className="text-muted-foreground">{project.description}</p>
           )}
         </div>
-        {(isOwner || isAdmin) && (
-          <Link href={`/projects/${projectId}/settings`}>
-            <Button variant="outline" size="sm">
-              <Settings className="mr-2 h-4 w-4" />
-              Settings
-            </Button>
-          </Link>
-        )}
+        <div className="flex items-center gap-2">
+          {(isOwner || isAdmin || isManager) && (
+            <ApplyTemplateDialog projectId={projectId} />
+          )}
+          {(isOwner || isAdmin) && (
+            <Link href={`/projects/${projectId}/settings`}>
+              <Button variant="outline" size="sm">
+                <Settings className="mr-2 h-4 w-4" />
+                Settings
+              </Button>
+            </Link>
+          )}
+        </div>
       </div>
 
       <TaskFilterBar projectMembers={allMembers} />
