@@ -76,12 +76,13 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
   const [priority, setPriority] = useState<Priority>("MEDIUM");
   const [dueDate, setDueDate] = useState("");
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+  const [commentCount, setCommentCount] = useState(0);
 
   useEffect(() => {
     if (selectedTaskId && isTaskModalOpen) {
       setIsLoading(true);
 
-      canDeleteTasks().then(setCanDelete);
+      canDeleteTasks(selectedTaskId).then(setCanDelete);
 
       getTask(selectedTaskId).then((fetchedTask) => {
         if (fetchedTask) {
@@ -95,6 +96,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
               : ""
           );
           setAssigneeIds(fetchedTask.assignees?.map((a: { id: string }) => a.id) ?? []);
+          setCommentCount(fetchedTask.comments?.length ?? 0);
         }
         setIsLoading(false);
       });
@@ -366,9 +368,9 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                     <TabsTrigger value="comments" className="flex-1 gap-1.5">
                       <MessageSquare className="h-4 w-4" />
                       Comments
-                      {task.comments.length > 0 && (
+                      {commentCount > 0 && (
                         <Badge variant="secondary" className="ml-1 h-5 min-w-5 px-1 text-[10px]">
-                          {task.comments.length}
+                          {commentCount}
                         </Badge>
                       )}
                     </TabsTrigger>
@@ -386,6 +388,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                         comments={task.comments}
                         taskId={task.id}
                         projectMembers={projectMembers}
+                        onCountChange={setCommentCount}
                       />
                     </div>
                   </ScrollArea>

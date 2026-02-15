@@ -35,7 +35,7 @@ export default async function DashboardLayout({
       orderBy: {
         updatedAt: "desc",
       },
-      take: 10,
+      take: 5,
     }),
   ]);
 

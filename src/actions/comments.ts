@@ -10,6 +10,20 @@ import { filterRecipientsByRole, isContentClientSafe } from "@/lib/notification-
 export interface CommentState {
   error?: string;
   success?: boolean;
+  comment?: {
+    id: string;
+    content: string;
+    taskId: string;
+    authorId: string;
+    createdAt: Date;
+    updatedAt: Date;
+    author: {
+      id: string;
+      name: string | null;
+      email: string;
+      image: string | null;
+    };
+  };
 }
 
 /**
@@ -56,20 +70,21 @@ export async function createComment(
       return { error: "Task not found" };
     }
 
-    await prisma.comment.create({
+    const created = await prisma.comment.create({
       data: {
         content: content.trim(),
         taskId,
         authorId: session.user.id,
       },
+      include: {
+        author: {
+          select: { id: true, name: true, email: true, image: true },
+        },
+      },
     });
 
     // Get commenter info for email
-    const commenter = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: { name: true, email: true },
-    });
-    const commenterName = commenter?.name || commenter?.email || "Someone";
+    const commenterName = created.author.name || created.author.email || "Someone";
 
     // Create preview of comment for email (truncate to 200 chars)
     const commentPreview = content.trim().length > 200
@@ -157,7 +172,18 @@ export async function createComment(
     }
 
     revalidatePath(`/projects/${task.projectId}`);
-    return { success: true };
+    return {
+      success: true,
+      comment: {
+        id: created.id,
+        content: created.content,
+        taskId: created.taskId,
+        authorId: created.authorId,
+        createdAt: created.createdAt,
+        updatedAt: created.updatedAt,
+        author: created.author,
+      },
+    };
   } catch {
     return { error: "Failed to create comment" };
   }
