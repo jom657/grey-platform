@@ -46,15 +46,18 @@ function Endpoint({
   description,
   children,
 }: {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PUT" | "DELETE";
   path: string;
   description: string;
   children: React.ReactNode;
 }) {
-  const methodColor =
-    method === "GET"
-      ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-      : "bg-blue-500/10 text-blue-600 border-blue-500/20";
+  const methodColors: Record<string, string> = {
+    GET: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
+    POST: "bg-blue-500/10 text-blue-600 border-blue-500/20",
+    PUT: "bg-amber-500/10 text-amber-600 border-amber-500/20",
+    DELETE: "bg-red-500/10 text-red-600 border-red-500/20",
+  };
+  const methodColor = methodColors[method] || methodColors.GET;
 
   return (
     <div className="rounded-lg border overflow-hidden">
@@ -358,6 +361,113 @@ export function ApiDocsContent() {
               the due date is calculated from the current date.
             </li>
           </ul>
+        </Section>
+      </Endpoint>
+
+      {/* Endpoint 4: Set Drive Folder */}
+      <Endpoint
+        method="PUT"
+        path="/api/ext/projects/{projectId}/drive-folder"
+        description="Set or update the Google Drive folder for a project. Attachments uploaded to tasks in this project will be stored in the specified Drive folder."
+      >
+        <Section title="URL Parameters">
+          <ParamTable
+            params={[
+              {
+                name: "projectId",
+                type: "string",
+                required: true,
+                description: "The ID of the target project",
+              },
+            ]}
+          />
+        </Section>
+
+        <Section title="Request Body (JSON)">
+          <ParamTable
+            params={[
+              {
+                name: "folderUrl",
+                type: "string",
+                required: true,
+                description:
+                  "Google Drive folder URL or raw folder ID (e.g. https://drive.google.com/drive/folders/1ABC...)",
+              },
+            ]}
+          />
+        </Section>
+
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X PUT https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-folder \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "folderUrl": "https://drive.google.com/drive/folders/1MGA__bGE4N28zxP7wsIYd"
+  }'`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "projectId": "cm5abc123xyz",
+    "folderId": "1MGA__bGE4N28zxP7wsIYd",
+    "folderName": "Project Files"
+  }
+}`}</CodeBlock>
+        </Section>
+
+        <Section title="Notes">
+          <ul className="list-disc list-inside text-sm text-muted-foreground space-y-1">
+            <li>Google Drive must be configured on the server (requires OAuth credentials).</li>
+            <li>The folder is validated before saving — it must exist and be accessible by the service account.</li>
+            <li>Once set, any file attachments uploaded to tasks in this project will go to the Drive folder.</li>
+          </ul>
+        </Section>
+      </Endpoint>
+
+      {/* Endpoint 5: Get Drive Folder */}
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/drive-folder"
+        description="Get the current Google Drive folder configured for a project."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-folder" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "projectId": "cm5abc123xyz",
+    "folderId": "1MGA__bGE4N28zxP7wsIYd",
+    "folderUrl": "https://drive.google.com/drive/folders/1MGA__bGE4N28zxP7wsIYd"
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* Endpoint 6: Remove Drive Folder */}
+      <Endpoint
+        method="DELETE"
+        path="/api/ext/projects/{projectId}/drive-folder"
+        description="Remove the Google Drive folder configuration from a project. Future attachments will be stored locally."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X DELETE "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-folder" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "projectId": "cm5abc123xyz",
+    "message": "Drive folder removed"
+  }
+}`}</CodeBlock>
         </Section>
       </Endpoint>
 
