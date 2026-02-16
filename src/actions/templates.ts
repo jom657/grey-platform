@@ -272,6 +272,7 @@ export async function updateTemplateTask(
     title?: string;
     description?: string | null;
     priority?: Priority;
+    dueDays?: number | null;
     assigneeIds?: string[];
     departmentIds?: string[];
   }
@@ -286,6 +287,7 @@ export async function updateTemplateTask(
         ...(data.title !== undefined && { title: data.title }),
         ...(data.description !== undefined && { description: data.description }),
         ...(data.priority !== undefined && { priority: data.priority }),
+        ...(data.dueDays !== undefined && { dueDays: data.dueDays }),
         ...(data.assigneeIds !== undefined && {
           assignees: { set: data.assigneeIds.map((id) => ({ id })) },
         }),
@@ -436,6 +438,41 @@ export async function applyTemplateToProject(
     if (!project) return { error: "Project not found" };
 
     const memberIdSet = new Set(project.members.map((m) => m.id));
+    memberIdSet.add(project.ownerId);
+
+    // Collect all assignee IDs from template tasks (direct + department members + subtask assignees)
+    const allTemplateAssigneeIds = new Set<string>();
+    for (const task of template.tasks) {
+      for (const a of task.assignees) {
+        allTemplateAssigneeIds.add(a.id);
+      }
+      for (const dept of task.departments) {
+        for (const u of dept.users) {
+          allTemplateAssigneeIds.add(u.id);
+        }
+      }
+      for (const sub of task.subtasks) {
+        if (sub.assigneeId) allTemplateAssigneeIds.add(sub.assigneeId);
+      }
+    }
+
+    // Auto-add template assignees as project members if they aren't already
+    const newMemberIds = Array.from(allTemplateAssigneeIds).filter(
+      (id) => !memberIdSet.has(id)
+    );
+    if (newMemberIds.length > 0) {
+      await prisma.project.update({
+        where: { id: projectId },
+        data: {
+          members: {
+            connect: newMemberIds.map((id) => ({ id })),
+          },
+        },
+      });
+      for (const id of newMemberIds) {
+        memberIdSet.add(id);
+      }
+    }
 
     // Build column map: match by name or create new columns
     const columnMap = new Map<string, string>();
@@ -462,6 +499,8 @@ export async function applyTemplateToProject(
       }
     }
 
+    const now = new Date();
+
     // Clone tasks
     for (const task of template.tasks) {
       const targetColumnId = columnMap.get(task.columnId);
@@ -474,15 +513,21 @@ export async function applyTemplateToProject(
       });
       const taskPosition = (maxTaskPos._max.position ?? -1) + 1;
 
-      // Resolve assignees: direct assignees + department members, filtered to project members
+      // Resolve assignees: direct assignees + department members
       const assigneeIdSet = new Set<string>();
       for (const a of task.assignees) {
-        if (memberIdSet.has(a.id)) assigneeIdSet.add(a.id);
+        assigneeIdSet.add(a.id);
       }
       for (const dept of task.departments) {
         for (const u of dept.users) {
-          if (memberIdSet.has(u.id)) assigneeIdSet.add(u.id);
+          assigneeIdSet.add(u.id);
         }
+      }
+
+      // Calculate due date from dueDays
+      let dueDate: Date | null = null;
+      if (task.dueDays != null && task.dueDays > 0) {
+        dueDate = new Date(now.getTime() + task.dueDays * 24 * 60 * 60 * 1000);
       }
 
       await prisma.task.create({
@@ -491,6 +536,7 @@ export async function applyTemplateToProject(
           description: task.description,
           position: taskPosition,
           priority: task.priority,
+          dueDate,
           columnId: targetColumnId,
           projectId,
           creatorId: mgr.userId,
@@ -501,10 +547,7 @@ export async function applyTemplateToProject(
             create: task.subtasks.map((sub) => ({
               title: sub.title,
               position: sub.position,
-              assigneeId:
-                sub.assigneeId && memberIdSet.has(sub.assigneeId)
-                  ? sub.assigneeId
-                  : null,
+              assigneeId: sub.assigneeId ?? null,
             })),
           },
         },
