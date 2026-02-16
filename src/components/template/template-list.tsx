@@ -44,6 +44,8 @@ import {
   ListChecks,
   Loader2,
   AlertCircle,
+  Copy,
+  Check,
 } from "lucide-react";
 import { createTemplate, deleteTemplate, TemplateState } from "@/actions/templates";
 import { toast } from "sonner";
@@ -67,6 +69,7 @@ export function TemplateList({ templates }: TemplateListProps) {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isDeleting, startDeleteTransition] = useTransition();
   const [state, formAction, isPending] = useActionState(async (_prev: TemplateState, formData: FormData) => {
     const result = await createTemplate(_prev, formData);
@@ -185,6 +188,21 @@ export function TemplateList({ templates }: TemplateListProps) {
                           <Pencil className="mr-2 h-4 w-4" />
                           Edit
                         </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          navigator.clipboard.writeText(template.id);
+                          setCopiedId(template.id);
+                          toast.success("Template ID copied");
+                          setTimeout(() => setCopiedId(null), 2000);
+                        }}
+                      >
+                        {copiedId === template.id ? (
+                          <Check className="mr-2 h-4 w-4 text-green-500" />
+                        ) : (
+                          <Copy className="mr-2 h-4 w-4" />
+                        )}
+                        Copy ID
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         className="text-destructive"
