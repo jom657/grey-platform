@@ -234,7 +234,7 @@ export function AttachmentList({ taskId, onCountChange }: AttachmentListProps) {
               key={attachment.id}
               className="flex items-center gap-3 rounded-md border p-2 text-sm"
             >
-              {attachment.mimeType.startsWith("image/") && attachment.storageType !== "google_drive" ? (
+              {attachment.mimeType.startsWith("image/") ? (
                 <img
                   src={attachment.url}
                   alt={attachment.originalName}

@@ -197,6 +197,42 @@ export async function deleteFileFromDrive(
 }
 
 /**
+ * Download file content from Google Drive
+ * Returns the file buffer and metadata, or null if failed
+ */
+export async function downloadFileFromDrive(
+  fileId: string
+): Promise<{ buffer: Buffer; mimeType: string; name: string } | null> {
+  const drive = getDriveClient();
+  if (!drive) return null;
+
+  try {
+    // Get file metadata first
+    const meta = await drive.files.get({
+      fileId,
+      fields: "id, name, mimeType",
+      supportsAllDrives: true,
+    });
+
+    // Download file content
+    const response = await drive.files.get(
+      { fileId, alt: "media", supportsAllDrives: true },
+      { responseType: "arraybuffer" }
+    );
+
+    return {
+      buffer: Buffer.from(response.data as ArrayBuffer),
+      mimeType: meta.data.mimeType || "application/octet-stream",
+      name: meta.data.name || fileId,
+    };
+  } catch (error) {
+    const err = error as { code?: number; message?: string };
+    console.error("Failed to download file from Google Drive:", err.message);
+    return null;
+  }
+}
+
+/**
  * Get the web view URL for a Google Drive file
  */
 export function getDriveFileUrl(fileId: string): string {
