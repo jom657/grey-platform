@@ -7,7 +7,6 @@ import { randomUUID } from "crypto";
 import prisma from "@/lib/prisma";
 import {
   uploadFileToDrive,
-  getDriveFileUrl,
   isDriveConfigured,
 } from "@/lib/google-drive";
 
@@ -40,7 +39,6 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
     const taskId = formData.get("taskId") as string | null;
-    const forceLocal = formData.get("forceLocal") === "true";
 
     if (!file) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
@@ -87,8 +85,8 @@ export async function POST(request: NextRequest) {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    // Try Google Drive upload if configured (skip for forceLocal, e.g. comment images)
-    if (!forceLocal && task.project.googleDriveFolderId && isDriveConfigured()) {
+    // Try Google Drive upload if configured
+    if (task.project.googleDriveFolderId && isDriveConfigured()) {
       const driveResult = await uploadFileToDrive(
         task.project.googleDriveFolderId,
         {
@@ -99,7 +97,7 @@ export async function POST(request: NextRequest) {
       );
 
       if (driveResult.success && driveResult.fileId) {
-        // Return Google Drive file info
+        // Return Google Drive file info — use proxy URL for embeddability
         return NextResponse.json({
           success: true,
           file: {
@@ -107,7 +105,7 @@ export async function POST(request: NextRequest) {
             originalName: file.name,
             mimeType: file.type,
             size: file.size,
-            url: getDriveFileUrl(driveResult.fileId),
+            url: `/api/files/${driveResult.fileId}`,
             driveFileId: driveResult.fileId,
             storageType: "google_drive",
           },
@@ -121,8 +119,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Fall back to local storage
-    const uploadsDir = path.join(process.cwd(), "public", "uploads");
+    // Fall back to local storage (use uploads/ at project root, NOT public/uploads/)
+    const uploadsDir = path.join(process.cwd(), "uploads");
     if (!existsSync(uploadsDir)) {
       await mkdir(uploadsDir, { recursive: true });
     }
@@ -135,7 +133,7 @@ export async function POST(request: NextRequest) {
     // Write file to disk
     await writeFile(filepath, buffer);
 
-    // Return file info
+    // Return file info — use proxy URL so it works in production
     return NextResponse.json({
       success: true,
       file: {
@@ -143,7 +141,7 @@ export async function POST(request: NextRequest) {
         originalName: file.name,
         mimeType: file.type,
         size: file.size,
-        url: `/uploads/${filename}`,
+        url: `/api/files/${filename}`,
         driveFileId: null,
         storageType: "local",
       },
