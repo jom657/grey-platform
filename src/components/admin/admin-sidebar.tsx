@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { Users, Settings, Shield, LayoutDashboard, Building2 } from "lucide-react";
+import { Users, Settings, Shield, LayoutDashboard, Building2, Key, BookOpen } from "lucide-react";
 
 const adminNavItems = [
   {
@@ -23,6 +23,18 @@ const adminNavItems = [
     href: "/admin/settings",
     icon: Settings,
     description: "System settings",
+  },
+  {
+    title: "API Keys",
+    href: "/admin/api-keys",
+    icon: Key,
+    description: "Manage API keys",
+  },
+  {
+    title: "API Docs",
+    href: "/admin/api-docs",
+    icon: BookOpen,
+    description: "API documentation",
   },
 ];
 

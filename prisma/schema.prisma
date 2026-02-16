@@ -50,6 +50,7 @@ model User {
   createdTemplates        ProjectTemplate[] @relation("TemplateCreator")
   templateTasks           TemplateTask[]    @relation("TemplateTaskAssignees")
   templateSubtasks        TemplateSubtask[] @relation("TemplateSubtaskAssignee")
+  apiKeys                 ApiKey[]          @relation("ApiKeyCreator")
 }
 
 model Project {
@@ -328,6 +329,21 @@ model Invitation {
 
   @@index([email])
   @@index([token])
+}
+
+// API Key Model
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  name        String
+  key         String    @unique
+  createdById String
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  createdBy   User      @relation("ApiKeyCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([key])
 }
 
 // Project Template Models
