@@ -70,8 +70,9 @@ export interface TaskWithDetails {
   subtasks: SubtaskType[];
   comments: CommentWithAuthor[];
   _count?: {
-    subtasks: number;
-    comments: number;
+    subtasks?: number;
+    comments?: number;
+    attachments?: number;
   };
 }
 

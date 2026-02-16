@@ -40,6 +40,7 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
     const taskId = formData.get("taskId") as string | null;
+    const forceLocal = formData.get("forceLocal") === "true";
 
     if (!file) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
@@ -86,8 +87,8 @@ export async function POST(request: NextRequest) {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    // Try Google Drive upload if configured
-    if (task.project.googleDriveFolderId && isDriveConfigured()) {
+    // Try Google Drive upload if configured (skip for forceLocal, e.g. comment images)
+    if (!forceLocal && task.project.googleDriveFolderId && isDriveConfigured()) {
       const driveResult = await uploadFileToDrive(
         task.project.googleDriveFolderId,
         {

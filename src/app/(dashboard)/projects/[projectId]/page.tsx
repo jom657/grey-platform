@@ -53,6 +53,9 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
                 },
                 orderBy: { createdAt: "desc" },
               },
+              _count: {
+                select: { attachments: true },
+              },
             },
           },
         },

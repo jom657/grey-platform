@@ -77,6 +77,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
   const [dueDate, setDueDate] = useState("");
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [commentCount, setCommentCount] = useState(0);
+  const [attachmentCount, setAttachmentCount] = useState(0);
 
   useEffect(() => {
     if (selectedTaskId && isTaskModalOpen) {
@@ -377,6 +378,11 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                     <TabsTrigger value="attachments" className="flex-1 gap-1.5">
                       <Paperclip className="h-4 w-4" />
                       Files
+                      {attachmentCount > 0 && (
+                        <Badge variant="secondary" className="ml-1 h-5 min-w-5 px-1 text-[10px]">
+                          {attachmentCount}
+                        </Badge>
+                      )}
                     </TabsTrigger>
                   </TabsList>
                 </div>
@@ -397,7 +403,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                 <TabsContent value="attachments" className="flex-1 overflow-hidden mt-0">
                   <ScrollArea className="h-full">
                     <div className="p-4">
-                      <AttachmentList taskId={task.id} />
+                      <AttachmentList taskId={task.id} onCountChange={setAttachmentCount} />
                     </div>
                   </ScrollArea>
                 </TabsContent>
