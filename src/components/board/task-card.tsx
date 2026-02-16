@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { useBoardStore } from "@/stores/board-store";
-import { Calendar, CheckSquare, MessageSquare } from "lucide-react";
+import { Calendar, CheckSquare, MessageSquare, Paperclip } from "lucide-react";
 import { format } from "date-fns";
 
 interface TaskCardProps {
@@ -54,6 +54,7 @@ export function TaskCard({ task }: TaskCardProps) {
   const completedSubtasks = task.subtasks?.filter((s) => s.completed).length || 0;
   const totalSubtasks = task.subtasks?.length || 0;
   const commentCount = task.comments?.length || 0;
+  const attachmentCount = task._count?.attachments || 0;
 
   return (
     <Card
@@ -99,6 +100,12 @@ export function TaskCard({ task }: TaskCardProps) {
               <span className="flex items-center gap-1">
                 <MessageSquare className="h-3 w-3" />
                 {commentCount}
+              </span>
+            )}
+            {attachmentCount > 0 && (
+              <span className="flex items-center gap-1">
+                <Paperclip className="h-3 w-3" />
+                {attachmentCount}
               </span>
             )}
           </div>

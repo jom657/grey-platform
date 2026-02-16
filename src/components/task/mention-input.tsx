@@ -6,9 +6,11 @@ import {
   useEffect,
   KeyboardEvent,
   ChangeEvent,
+  ClipboardEvent,
 } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/shared/user-avatar";
+import { Loader2, ImageIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface ProjectMember {
@@ -26,6 +28,7 @@ interface MentionInputProps {
   disabled?: boolean;
   rows?: number;
   className?: string;
+  onImagePaste?: (file: File) => Promise<string | null>;
 }
 
 export function MentionInput({
@@ -36,7 +39,24 @@ export function MentionInput({
   disabled,
   rows = 3,
   className,
+  onImagePaste,
 }: MentionInputProps) {
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+
+  // Extract image URLs from the current value for preview
+  const imageMatches = value.match(/!\[[^\]]*\]\(([^)]+)\)/g) || [];
+  const imageUrls = imageMatches.map((m) => {
+    const urlMatch = m.match(/!\[[^\]]*\]\(([^)]+)\)/);
+    return urlMatch ? urlMatch[1] : "";
+  }).filter(Boolean);
+
+  const removeImage = (url: string) => {
+    // Remove the markdown image for this URL from the text
+    const escaped = url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`\\n?!\\[[^\\]]*\\]\\(${escaped}\\)\\n?`, "g");
+    onChange(value.replace(regex, "\n").trim());
+  };
+
   const [showMentions, setShowMentions] = useState(false);
   const [mentionQuery, setMentionQuery] = useState("");
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -152,6 +172,37 @@ export function MentionInput({
     }
   };
 
+  const handlePaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!onImagePaste) return;
+
+    const items = e.clipboardData?.items;
+    if (!items) return;
+
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith("image/")) {
+        e.preventDefault();
+        const file = item.getAsFile();
+        if (!file) return;
+
+        setIsUploadingImage(true);
+        try {
+          const url = await onImagePaste(file);
+          if (url) {
+            const imageMarkdown = `![image](${url})`;
+            const pos = textareaRef.current?.selectionStart ?? value.length;
+            const before = value.slice(0, pos);
+            const after = value.slice(pos);
+            const separator = before.length > 0 && !before.endsWith("\n") ? "\n" : "";
+            onChange(before + separator + imageMarkdown + "\n" + after);
+          }
+        } finally {
+          setIsUploadingImage(false);
+        }
+        return;
+      }
+    }
+  };
+
   const handleBlur = () => {
     // Delay hiding to allow click on dropdown
     setTimeout(() => {
@@ -167,11 +218,39 @@ export function MentionInput({
         onChange={handleChange}
         onKeyDown={handleKeyDown}
         onBlur={handleBlur}
+        onPaste={handlePaste}
         placeholder={placeholder}
-        disabled={disabled}
+        disabled={disabled || isUploadingImage}
         rows={rows}
         className={cn("max-w-full [word-break:break-all] [field-sizing:normal]", className)}
       />
+      {isUploadingImage && (
+        <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground">
+          <Loader2 className="h-3 w-3 animate-spin" />
+          <ImageIcon className="h-3 w-3" />
+          Uploading image...
+        </div>
+      )}
+      {imageUrls.length > 0 && (
+        <div className="flex flex-wrap gap-2 mt-2">
+          {imageUrls.map((url, i) => (
+            <div key={i} className="relative group">
+              <img
+                src={url}
+                alt="Pasted"
+                className="h-16 w-16 rounded-md border object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => removeImage(url)}
+                className="absolute -top-1.5 -right-1.5 hidden group-hover:flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-destructive-foreground"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {showMentions && filteredMembers.length > 0 && (
         <div
@@ -215,20 +294,20 @@ export function MentionInput({
   );
 }
 
-// Utility to render comment content with highlighted mentions
+// Utility to render comment content with highlighted mentions and embedded images
 export function renderCommentWithMentions(
   content: string,
   projectMembers: ProjectMember[]
 ): React.ReactNode {
-  // Match @mentions - matches @Name or @"Name with spaces"
-  const mentionRegex = /@(\w+(?:\s+\w+)*)/g;
+  // Combined regex: match ![alt](url) images OR @mentions
+  const combinedRegex = /!\[([^\]]*)\]\(([^)]+)\)|@(\w+(?:\s+\w+)*)/g;
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
   let match;
   let keyIndex = 0;
 
-  while ((match = mentionRegex.exec(content)) !== null) {
-    // Add text before mention
+  while ((match = combinedRegex.exec(content)) !== null) {
+    // Add text before this match
     if (match.index > lastIndex) {
       parts.push(
         <span key={`text-${keyIndex++}`}>
@@ -237,25 +316,40 @@ export function renderCommentWithMentions(
       );
     }
 
-    const mentionName = match[1];
-    const mentionedMember = projectMembers.find(
-      (m) =>
-        m.name?.toLowerCase() === mentionName.toLowerCase() ||
-        m.email.split("@")[0].toLowerCase() === mentionName.toLowerCase()
-    );
-
-    if (mentionedMember) {
+    if (match[2]) {
+      // Image match: ![alt](url)
+      const alt = match[1] || "image";
+      const url = match[2];
       parts.push(
-        <span
-          key={`mention-${keyIndex++}`}
-          className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 text-primary font-medium"
-        >
-          @{mentionedMember.name || mentionedMember.email.split("@")[0]}
-        </span>
+        <a key={`img-${keyIndex++}`} href={url} target="_blank" rel="noopener noreferrer" className="block my-1">
+          <img
+            src={url}
+            alt={alt}
+            className="max-w-full max-h-48 rounded-md border object-contain"
+          />
+        </a>
       );
-    } else {
-      // Keep as plain text if member not found
-      parts.push(<span key={`text-${keyIndex++}`}>{match[0]}</span>);
+    } else if (match[3]) {
+      // Mention match: @Name
+      const mentionName = match[3];
+      const mentionedMember = projectMembers.find(
+        (m) =>
+          m.name?.toLowerCase() === mentionName.toLowerCase() ||
+          m.email.split("@")[0].toLowerCase() === mentionName.toLowerCase()
+      );
+
+      if (mentionedMember) {
+        parts.push(
+          <span
+            key={`mention-${keyIndex++}`}
+            className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 text-primary font-medium"
+          >
+            @{mentionedMember.name || mentionedMember.email.split("@")[0]}
+          </span>
+        );
+      } else {
+        parts.push(<span key={`text-${keyIndex++}`}>{match[0]}</span>);
+      }
     }
 
     lastIndex = match.index + match[0].length;

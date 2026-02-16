@@ -28,6 +28,7 @@ import {
 
 interface AttachmentListProps {
   taskId: string;
+  onCountChange?: (count: number) => void;
 }
 
 function formatFileSize(bytes: number): string {
@@ -51,7 +52,7 @@ function getFileIcon(mimeType: string) {
   return <File className="h-4 w-4 text-muted-foreground" />;
 }
 
-export function AttachmentList({ taskId }: AttachmentListProps) {
+export function AttachmentList({ taskId, onCountChange }: AttachmentListProps) {
   const [attachments, setAttachments] = useState<AttachmentType[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
@@ -64,6 +65,7 @@ export function AttachmentList({ taskId }: AttachmentListProps) {
       setIsLoading(true);
       getTaskAttachments(taskId).then((data) => {
         setAttachments(data);
+        onCountChange?.(data.length);
         setIsLoading(false);
       });
     }
@@ -123,7 +125,11 @@ export function AttachmentList({ taskId }: AttachmentListProps) {
       console.log("Create attachment result:", result);
 
       if (result.success && result.attachment) {
-        setAttachments((prev) => [result.attachment!, ...prev]);
+        setAttachments((prev) => {
+          const updated = [result.attachment!, ...prev];
+          onCountChange?.(updated.length);
+          return updated;
+        });
       } else {
         throw new Error(result.error || "Failed to save attachment");
       }
@@ -144,7 +150,11 @@ export function AttachmentList({ taskId }: AttachmentListProps) {
     startTransition(async () => {
       const result = await deleteAttachment(attachmentId);
       if (result.success) {
-        setAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
+        setAttachments((prev) => {
+          const updated = prev.filter((a) => a.id !== attachmentId);
+          onCountChange?.(updated.length);
+          return updated;
+        });
       }
     });
   };

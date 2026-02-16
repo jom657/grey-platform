@@ -67,6 +67,27 @@ export function CommentSection({
     });
   };
 
+  const handleImagePaste = async (file: File): Promise<string | null> => {
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("taskId", taskId);
+      formData.append("forceLocal", "true");
+
+      const response = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.file) return null;
+
+      return data.file.url;
+    } catch {
+      return null;
+    }
+  };
+
   const handleDelete = (commentId: string) => {
     startTransition(async () => {
       const result = await deleteComment(commentId);
@@ -89,9 +110,10 @@ export function CommentSection({
           value={newComment}
           onChange={setNewComment}
           projectMembers={projectMembers}
-          placeholder="Add a comment... Type @ to mention"
+          placeholder="Add a comment... Type @ to mention, paste images"
           disabled={isPending}
           rows={2}
+          onImagePaste={handleImagePaste}
         />
         <div className="flex justify-end">
           <Button
@@ -141,9 +163,9 @@ export function CommentSection({
                   </Button>
                 )}
               </div>
-              <p className="text-sm leading-snug whitespace-pre-wrap break-all">
+              <div className="text-sm leading-snug whitespace-pre-wrap break-all">
                 {renderCommentWithMentions(comment.content, projectMembers)}
-              </p>
+              </div>
             </div>
           </div>
         ))}
