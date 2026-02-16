@@ -8,7 +8,8 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ColumnWithTasks } from "@/types";
+import { ColumnWithTasks, TaskWithDetails } from "@/types";
+import { Priority } from "@prisma/client";
 import { TaskCard } from "./task-card";
 import { AddTaskForm } from "./add-task-form";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -18,6 +19,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -30,9 +33,58 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { GripVertical, MoreVertical, Trash2 } from "lucide-react";
+import { ArrowDownUp, Check, GripVertical, MoreVertical, Trash2 } from "lucide-react";
 import { deleteColumn } from "@/actions/columns";
 import { toast } from "sonner";
+
+type SortOption = "default" | "priority-desc" | "priority-asc" | "due-asc" | "due-desc" | "title-asc" | "title-desc";
+
+const SORT_OPTIONS: { value: SortOption; label: string }[] = [
+  { value: "default", label: "Default (Position)" },
+  { value: "priority-desc", label: "Priority (High to Low)" },
+  { value: "priority-asc", label: "Priority (Low to High)" },
+  { value: "due-asc", label: "Due Date (Earliest)" },
+  { value: "due-desc", label: "Due Date (Latest)" },
+  { value: "title-asc", label: "Title (A - Z)" },
+  { value: "title-desc", label: "Title (Z - A)" },
+];
+
+const PRIORITY_ORDER: Record<Priority, number> = {
+  LOW: 0,
+  MEDIUM: 1,
+  HIGH: 2,
+  URGENT: 3,
+};
+
+function sortTasks(tasks: TaskWithDetails[], sort: SortOption): TaskWithDetails[] {
+  if (sort === "default") return tasks;
+  return [...tasks].sort((a, b) => {
+    switch (sort) {
+      case "priority-desc":
+        return PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority];
+      case "priority-asc":
+        return PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+      case "due-asc": {
+        if (!a.dueDate && !b.dueDate) return 0;
+        if (!a.dueDate) return 1;
+        if (!b.dueDate) return -1;
+        return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+      }
+      case "due-desc": {
+        if (!a.dueDate && !b.dueDate) return 0;
+        if (!a.dueDate) return 1;
+        if (!b.dueDate) return -1;
+        return new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime();
+      }
+      case "title-asc":
+        return a.title.localeCompare(b.title);
+      case "title-desc":
+        return b.title.localeCompare(a.title);
+      default:
+        return 0;
+    }
+  });
+}
 
 interface BoardColumnProps {
   column: ColumnWithTasks;
@@ -42,6 +94,7 @@ interface BoardColumnProps {
 export function BoardColumn({ column, projectId }: BoardColumnProps) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [sortBy, setSortBy] = useState<SortOption>("default");
 
   const {
     attributes,
@@ -87,8 +140,8 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
     }
   };
 
-  const filteredTasks = useMemo(() => {
-    return column.tasks.filter((task) =>
+  const filteredAndSortedTasks = useMemo(() => {
+    const filtered = column.tasks.filter((task) =>
       taskMatchesFilters(task, {
         searchQuery,
         priorities,
@@ -96,9 +149,10 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
         dueDateFilter,
       })
     );
-  }, [column.tasks, searchQuery, priorities, assigneeIds, dueDateFilter]);
+    return sortTasks(filtered, sortBy);
+  }, [column.tasks, searchQuery, priorities, assigneeIds, dueDateFilter, sortBy]);
 
-  const taskIds = filteredTasks.map((task) => task.id);
+  const taskIds = filteredAndSortedTasks.map((task) => task.id);
   const hasActiveFilters = searchQuery || priorities.length > 0 || assigneeIds.length > 0 || dueDateFilter !== "all";
 
   return (
@@ -125,29 +179,61 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
           <h3 className="font-semibold">{column.name}</h3>
           <span className="text-sm text-muted-foreground">
             {hasActiveFilters ? (
-              <>({filteredTasks.length}/{column.tasks.length})</>
+              <>({filteredAndSortedTasks.length}/{column.tasks.length})</>
             ) : (
               <>({column.tasks.length})</>
             )}
           </span>
         </div>
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className="h-6 w-6">
-              <MoreVertical className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onClick={() => setShowDeleteDialog(true)}
-              className="text-destructive focus:text-destructive"
-            >
-              <Trash2 className="mr-2 h-4 w-4" />
-              Delete Column
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="flex items-center gap-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={`h-6 w-6 ${sortBy !== "default" ? "text-primary" : ""}`}
+                title="Sort tasks"
+              >
+                <ArrowDownUp className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {SORT_OPTIONS.map((option) => (
+                <DropdownMenuItem
+                  key={option.value}
+                  onClick={() => setSortBy(option.value)}
+                >
+                  {sortBy === option.value ? (
+                    <Check className="mr-2 h-4 w-4" />
+                  ) : (
+                    <span className="mr-2 w-4" />
+                  )}
+                  {option.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" className="h-6 w-6">
+                <MoreVertical className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                onClick={() => setShowDeleteDialog(true)}
+                className="text-destructive focus:text-destructive"
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete Column
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
@@ -179,11 +265,11 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
       <ScrollArea className="h-[calc(100vh-320px)]">
         <div ref={setDroppableNodeRef} className="min-h-[200px] space-y-2 pb-2">
           <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
-            {filteredTasks.map((task) => (
+            {filteredAndSortedTasks.map((task) => (
               <TaskCard key={task.id} task={task} />
             ))}
           </SortableContext>
-          {hasActiveFilters && filteredTasks.length === 0 && (
+          {hasActiveFilters && filteredAndSortedTasks.length === 0 && (
             <div className="flex items-center justify-center h-20 text-sm text-muted-foreground">
               No matching tasks
             </div>

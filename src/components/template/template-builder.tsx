@@ -35,6 +35,7 @@ import {
   User,
   Building2,
   GripVertical,
+  Calendar,
 } from "lucide-react";
 import { Priority } from "@prisma/client";
 import {
@@ -83,6 +84,7 @@ interface TemplateTaskData {
   description: string | null;
   position: number;
   priority: Priority;
+  dueDays: number | null;
   columnId: string;
   assignees: { id: string; name: string | null; email: string; image: string | null }[];
   departments: { id: string; name: string }[];
@@ -304,6 +306,7 @@ function TemplateEditor({
       title?: string;
       description?: string | null;
       priority?: Priority;
+      dueDays?: number | null;
       assigneeIds?: string[];
       departmentIds?: string[];
     }
@@ -561,6 +564,7 @@ function TaskRow({
     title?: string;
     description?: string | null;
     priority?: Priority;
+    dueDays?: number | null;
     assigneeIds?: string[];
     departmentIds?: string[];
   }) => void;
@@ -619,6 +623,24 @@ function TaskRow({
             ))}
           </SelectContent>
         </Select>
+
+        {/* Due Days */}
+        <div className="flex items-center gap-1 shrink-0">
+          <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            type="number"
+            min={0}
+            placeholder="Days"
+            value={task.dueDays ?? ""}
+            onChange={(e) => {
+              const val = e.target.value === "" ? null : parseInt(e.target.value, 10);
+              onUpdateTask(task.id, { dueDays: val && val > 0 ? val : null });
+            }}
+            className="h-8 w-16 text-xs"
+            disabled={isPending}
+            title="Due days from creation"
+          />
+        </div>
 
         {/* Assignees popover */}
         <AssigneePopover

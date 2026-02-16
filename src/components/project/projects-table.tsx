@@ -67,6 +67,9 @@ import {
   CheckIcon,
   CalendarDays,
   BarChart3,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
 } from "lucide-react";
 import {
   deleteProject,
@@ -183,6 +186,103 @@ function getEffectiveStatus(project: ProjectRow): {
     if (hasInProgress) return { status: "WORKING", auto: true };
   }
   return { status: project.status, auto: false };
+}
+
+// ---------------------------------------------------------------------------
+// Sort types & helpers
+// ---------------------------------------------------------------------------
+
+type SortColumn = "name" | "progress" | "status" | "started" | "ended";
+type SortDir = "asc" | "desc";
+
+const STATUS_ORDER: Record<ProjectStatusValue, number> = {
+  DRAFT: 0,
+  WORKING: 1,
+  REVIEW: 2,
+  COMPLETED: 3,
+};
+
+function sortProjects(
+  projects: ProjectRow[],
+  sortBy: SortColumn | null,
+  sortDir: SortDir
+): ProjectRow[] {
+  if (!sortBy) return projects;
+
+  return [...projects].sort((a, b) => {
+    let cmp = 0;
+
+    switch (sortBy) {
+      case "name":
+        cmp = a.name.localeCompare(b.name);
+        break;
+      case "progress":
+        cmp = getProgress(a) - getProgress(b);
+        break;
+      case "status": {
+        const sa = getEffectiveStatus(a).status;
+        const sb = getEffectiveStatus(b).status;
+        cmp = STATUS_ORDER[sa] - STATUS_ORDER[sb];
+        break;
+      }
+      case "started":
+        cmp = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        break;
+      case "ended": {
+        const ea = a.endedAt ? new Date(a.endedAt).getTime() : Infinity;
+        const eb = b.endedAt ? new Date(b.endedAt).getTime() : Infinity;
+        cmp = ea - eb;
+        break;
+      }
+    }
+
+    return sortDir === "asc" ? cmp : -cmp;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sortable header component
+// ---------------------------------------------------------------------------
+
+function SortableHeader({
+  column,
+  label,
+  icon: Icon,
+  currentSort,
+  currentDir,
+  onSort,
+  className,
+}: {
+  column: SortColumn;
+  label: string;
+  icon?: React.ComponentType<{ className?: string }>;
+  currentSort: SortColumn | null;
+  currentDir: SortDir;
+  onSort: (column: SortColumn) => void;
+  className?: string;
+}) {
+  const isActive = currentSort === column;
+
+  return (
+    <TableHead className={className}>
+      <button
+        className="flex items-center gap-1.5 font-semibold text-xs uppercase tracking-wide text-muted-foreground hover:text-foreground transition-colors select-none"
+        onClick={() => onSort(column)}
+      >
+        {Icon && <Icon className="h-3.5 w-3.5" />}
+        {label}
+        {isActive ? (
+          currentDir === "asc" ? (
+            <ArrowUp className="h-3 w-3 text-primary" />
+          ) : (
+            <ArrowDown className="h-3 text-primary" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 opacity-0 group-hover/sortable:opacity-40 transition-opacity" />
+        )}
+      </button>
+    </TableHead>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -761,6 +861,25 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
   const [deptFilter, setDeptFilter] = useState<string[]>([]);
   const [memberFilter, setMemberFilter] = useState<string[]>([]);
 
+  // Sort state
+  const [sortBy, setSortBy] = useState<SortColumn | null>(null);
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
+
+  const handleSort = (column: SortColumn) => {
+    if (sortBy === column) {
+      if (sortDir === "asc") {
+        setSortDir("desc");
+      } else {
+        // Third click clears sort
+        setSortBy(null);
+        setSortDir("asc");
+      }
+    } else {
+      setSortBy(column);
+      setSortDir("asc");
+    }
+  };
+
   // Derive filter options from all projects
   const allDeptOptions = useMemo(() => {
     const names = new Set<string>();
@@ -780,10 +899,10 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
       .map((m) => ({ value: m.id, label: m.name ?? m.id, image: m.image }));
   }, [projects]);
 
-  // Apply filters
+  // Apply filters + sorting
   const filteredProjects = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return projects.filter((project) => {
+    const filtered = projects.filter((project) => {
       if (q) {
         const nameMatch = project.name.toLowerCase().includes(q);
         const descMatch = project.description?.toLowerCase().includes(q) ?? false;
@@ -807,7 +926,9 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
 
       return true;
     });
-  }, [projects, search, statusFilter, deptFilter, memberFilter]);
+
+    return sortProjects(filtered, sortBy, sortDir);
+  }, [projects, search, statusFilter, deptFilter, memberFilter, sortBy, sortDir]);
 
   const hasActiveFilters =
     search.trim() !== "" ||
@@ -957,10 +1078,15 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
         <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
           <Table>
             <TableHeader>
-              <TableRow className="bg-muted/40 hover:bg-muted/40 border-b">
-                <TableHead className="w-[240px] pl-4 font-semibold text-xs uppercase tracking-wide text-muted-foreground">
-                  Project
-                </TableHead>
+              <TableRow className="bg-muted/40 hover:bg-muted/40 border-b group/sortable">
+                <SortableHeader
+                  column="name"
+                  label="Project"
+                  currentSort={sortBy}
+                  currentDir={sortDir}
+                  onSort={handleSort}
+                  className="w-[240px] pl-4"
+                />
                 <TableHead className="w-[160px] font-semibold text-xs uppercase tracking-wide text-muted-foreground">
                   <span className="flex items-center gap-1.5">
                     <Building2 className="h-3.5 w-3.5" />
@@ -973,24 +1099,40 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                     Members
                   </span>
                 </TableHead>
-                <TableHead className="w-[140px] font-semibold text-xs uppercase tracking-wide text-muted-foreground">
-                  <span className="flex items-center gap-1.5">
-                    <BarChart3 className="h-3.5 w-3.5" />
-                    Progress
-                  </span>
-                </TableHead>
-                <TableHead className="w-[130px] font-semibold text-xs uppercase tracking-wide text-muted-foreground">
-                  Status
-                </TableHead>
-                <TableHead className="w-[110px] font-semibold text-xs uppercase tracking-wide text-muted-foreground">
-                  <span className="flex items-center gap-1.5">
-                    <CalendarDays className="h-3.5 w-3.5" />
-                    Started
-                  </span>
-                </TableHead>
-                <TableHead className="w-[110px] font-semibold text-xs uppercase tracking-wide text-muted-foreground">
-                  Ended
-                </TableHead>
+                <SortableHeader
+                  column="progress"
+                  label="Progress"
+                  icon={BarChart3}
+                  currentSort={sortBy}
+                  currentDir={sortDir}
+                  onSort={handleSort}
+                  className="w-[140px]"
+                />
+                <SortableHeader
+                  column="status"
+                  label="Status"
+                  currentSort={sortBy}
+                  currentDir={sortDir}
+                  onSort={handleSort}
+                  className="w-[130px]"
+                />
+                <SortableHeader
+                  column="started"
+                  label="Started"
+                  icon={CalendarDays}
+                  currentSort={sortBy}
+                  currentDir={sortDir}
+                  onSort={handleSort}
+                  className="w-[110px]"
+                />
+                <SortableHeader
+                  column="ended"
+                  label="Ended"
+                  currentSort={sortBy}
+                  currentDir={sortDir}
+                  onSort={handleSort}
+                  className="w-[110px]"
+                />
                 <TableHead className="w-[50px]" />
               </TableRow>
             </TableHeader>
