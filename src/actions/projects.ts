@@ -179,19 +179,61 @@ export async function createProject(
 
       const memberIdSet = new Set(allMemberIds);
 
+      // Collect all assignee IDs from template tasks (direct + department + subtask)
+      const allTemplateAssigneeIds = new Set<string>();
+      for (const task of templateData.tasks) {
+        for (const a of task.assignees) {
+          allTemplateAssigneeIds.add(a.id);
+        }
+        for (const dept of task.departments) {
+          for (const u of dept.users) {
+            allTemplateAssigneeIds.add(u.id);
+          }
+        }
+        for (const sub of task.subtasks) {
+          if (sub.assigneeId) allTemplateAssigneeIds.add(sub.assigneeId);
+        }
+      }
+
+      // Auto-add template assignees as project members if they aren't already
+      const newMemberIds = Array.from(allTemplateAssigneeIds).filter(
+        (id) => !memberIdSet.has(id)
+      );
+      if (newMemberIds.length > 0) {
+        await prisma.project.update({
+          where: { id: project.id },
+          data: {
+            members: {
+              connect: newMemberIds.map((id) => ({ id })),
+            },
+          },
+        });
+        for (const id of newMemberIds) {
+          memberIdSet.add(id);
+        }
+      }
+
+      const now = new Date();
+
       for (const task of templateData.tasks) {
         const targetColumnId = columnMap.get(task.columnId);
         if (!targetColumnId) continue;
 
-        // Resolve assignees: direct + department members, filtered to project members
+        // Resolve assignees: direct + department members
         const assigneeIdSet = new Set<string>();
         for (const a of task.assignees) {
-          if (memberIdSet.has(a.id)) assigneeIdSet.add(a.id);
+          assigneeIdSet.add(a.id);
         }
         for (const dept of task.departments) {
           for (const u of dept.users) {
-            if (memberIdSet.has(u.id)) assigneeIdSet.add(u.id);
+            assigneeIdSet.add(u.id);
           }
+        }
+
+        // Calculate due date from dueDays
+        let dueDate: Date | null = null;
+        if (task.dueDays != null && task.dueDays > 0) {
+          dueDate = new Date(now.getTime() + task.dueDays * 24 * 60 * 60 * 1000);
         }
 
         await prisma.task.create({
@@ -200,6 +242,7 @@ export async function createProject(
             description: task.description,
             position: task.position,
             priority: task.priority,
+            dueDate,
             columnId: targetColumnId,
             projectId: project.id,
             creatorId: session.user.id,
@@ -210,10 +253,7 @@ export async function createProject(
               create: task.subtasks.map((sub) => ({
                 title: sub.title,
                 position: sub.position,
-                assigneeId:
-                  sub.assigneeId && memberIdSet.has(sub.assigneeId)
-                    ? sub.assigneeId
-                    : null,
+                assigneeId: sub.assigneeId ?? null,
               })),
             },
           },
