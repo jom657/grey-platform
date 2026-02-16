@@ -258,7 +258,7 @@ export async function GET(request: Request) {
   try {
     const projects = await prisma.project.findMany({
       where: {
-        name: { contains: q, mode: "insensitive" },
+        name: { equals: q, mode: "insensitive" },
       },
       select: {
         id: true,
