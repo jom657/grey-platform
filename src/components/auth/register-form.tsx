@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { registerUser, AuthState } from "@/actions/auth";
@@ -8,15 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { AlertCircle, Loader2, Mail } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2, Mail, UserPlus } from "lucide-react";
 import { Role } from "@prisma/client";
 
 const initialState: AuthState = {};
@@ -37,6 +29,7 @@ interface RegisterFormProps {
 export function RegisterForm({ invitation, invitationError }: RegisterFormProps) {
   const router = useRouter();
   const [state, formAction, isPending] = useActionState(registerUser, initialState);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     if (state.success) {
@@ -51,133 +44,185 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
   // Show error if invitation is invalid
   if (invitationError) {
     return (
-      <Card className="w-full max-w-md">
-        <CardHeader className="space-y-1">
-          <CardTitle className="text-2xl font-bold">Invalid Invitation</CardTitle>
-          <CardDescription>
+      <div className="space-y-8">
+        <div className="space-y-2">
+          <h1 className="text-3xl font-bold tracking-tight">Invalid Invitation</h1>
+          <p className="text-muted-foreground">
             There was a problem with your invitation
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4" />
-            {invitationError}
-          </div>
-        </CardContent>
-        <CardFooter className="flex flex-col space-y-4">
-          <Link href="/register" className="w-full">
-            <Button variant="outline" className="w-full">
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5 rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-sm text-destructive">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {invitationError}
+        </div>
+
+        <div className="space-y-4">
+          <Link href="/register" className="block">
+            <Button variant="outline" className="w-full h-11">
               Register without invitation
             </Button>
           </Link>
           <p className="text-center text-sm text-muted-foreground">
             Already have an account?{" "}
-            <Link href="/login" className="text-primary underline-offset-4 hover:underline">
+            <Link
+              href="/login"
+              className="font-medium text-primary hover:text-primary/80 underline-offset-4 hover:underline transition-colors"
+            >
               Sign in
             </Link>
           </p>
-        </CardFooter>
-      </Card>
+        </div>
+      </div>
     );
   }
 
   return (
-    <Card className="w-full max-w-md">
-      <CardHeader className="space-y-1">
-        <CardTitle className="text-2xl font-bold">
+    <div className="space-y-8">
+      {/* Header */}
+      <div className="space-y-2">
+        <h1 className="text-3xl font-bold tracking-tight">
           {invitation ? "Accept Invitation" : "Create an account"}
-        </CardTitle>
-        <CardDescription>
+        </h1>
+        <p className="text-muted-foreground">
           {invitation ? (
-            <span>
-              {invitation.inviterName || "An administrator"} invited you to join as a{" "}
-              <Badge variant="secondary" className="ml-1">
+            <span className="flex items-center gap-2 flex-wrap">
+              {invitation.inviterName || "An administrator"} invited you as
+              <Badge variant="secondary" className="font-medium">
                 {roleDisplay}
               </Badge>
             </span>
           ) : (
-            "Enter your details to create a new account"
+            "Enter your details to get started"
           )}
-        </CardDescription>
-      </CardHeader>
-      <form action={formAction}>
-        <CardContent className="space-y-4">
-          {state.error && (
-            <div className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4" />
-              {state.error}
-            </div>
-          )}
+        </p>
+      </div>
 
-          {invitation && (
-            <>
-              <input type="hidden" name="invitationToken" value={invitation.token} />
-              <input type="hidden" name="email" value={invitation.email} />
-            </>
-          )}
+      {/* Error */}
+      {state.error && (
+        <div className="flex items-center gap-2.5 rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-sm text-destructive">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {state.error}
+        </div>
+      )}
 
-          <div className="space-y-2">
-            <Label htmlFor="name">Name</Label>
+      {/* Form */}
+      <form action={formAction} className="space-y-5">
+        {invitation && (
+          <>
+            <input type="hidden" name="invitationToken" value={invitation.token} />
+            <input type="hidden" name="email" value={invitation.email} />
+          </>
+        )}
+
+        <div className="space-y-2">
+          <Label htmlFor="name" className="text-sm font-medium">
+            Full name
+          </Label>
+          <Input
+            id="name"
+            name="name"
+            type="text"
+            placeholder="John Doe"
+            defaultValue={invitation?.name || ""}
+            required
+            disabled={isPending}
+            className="h-11"
+            autoComplete="name"
+          />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="email" className="text-sm font-medium">
+            Email address
+          </Label>
+          <div className="relative">
             <Input
-              id="name"
-              name="name"
-              type="text"
-              placeholder="John Doe"
-              defaultValue={invitation?.name || ""}
-              required
+              id="email"
+              name={invitation ? undefined : "email"}
+              type="email"
+              placeholder="name@company.com"
+              defaultValue={invitation?.email || ""}
+              required={!invitation}
               disabled={isPending}
+              readOnly={!!invitation}
+              className={`h-11 ${invitation ? "bg-muted pr-10" : ""}`}
+              autoComplete="email"
             />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
-            <div className="relative">
-              <Input
-                id="email"
-                name={invitation ? undefined : "email"}
-                type="email"
-                placeholder="name@example.com"
-                defaultValue={invitation?.email || ""}
-                required={!invitation}
-                disabled={isPending}
-                readOnly={!!invitation}
-                className={invitation ? "bg-muted pr-10" : ""}
-              />
-              {invitation && (
-                <Mail className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              )}
-            </div>
             {invitation && (
-              <p className="text-xs text-muted-foreground">
-                Email is locked to your invitation
-              </p>
+              <Mail className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             )}
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
+          {invitation && (
+            <p className="text-xs text-muted-foreground">
+              Email is locked to your invitation
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="password" className="text-sm font-medium">
+            Password
+          </Label>
+          <div className="relative">
             <Input
               id="password"
               name="password"
-              type="password"
+              type={showPassword ? "text" : "password"}
               placeholder="At least 6 characters"
               required
               minLength={6}
               disabled={isPending}
+              className="h-11 pr-10"
+              autoComplete="new-password"
             />
+            <button
+              type="button"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+              onClick={() => setShowPassword(!showPassword)}
+              tabIndex={-1}
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
           </div>
-        </CardContent>
-        <CardFooter className="flex flex-col space-y-4">
-          <Button type="submit" className="w-full" disabled={isPending}>
-            {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {invitation ? "Complete Registration" : "Create account"}
-          </Button>
-          <p className="text-center text-sm text-muted-foreground">
-            Already have an account?{" "}
-            <Link href="/login" className="text-primary underline-offset-4 hover:underline">
-              Sign in
-            </Link>
-          </p>
-        </CardFooter>
+        </div>
+
+        <Button type="submit" className="w-full h-11 text-sm font-medium" disabled={isPending}>
+          {isPending ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <UserPlus className="mr-2 h-4 w-4" />
+          )}
+          {invitation ? "Complete Registration" : "Create account"}
+        </Button>
       </form>
-    </Card>
+
+      {/* Divider */}
+      <div className="relative">
+        <div className="absolute inset-0 flex items-center">
+          <div className="w-full border-t" />
+        </div>
+        <div className="relative flex justify-center text-xs uppercase">
+          <span className="bg-background px-2 text-muted-foreground">
+            Already registered?
+          </span>
+        </div>
+      </div>
+
+      {/* Sign in link */}
+      <p className="text-center text-sm text-muted-foreground">
+        Already have an account?{" "}
+        <Link
+          href="/login"
+          className="font-medium text-primary hover:text-primary/80 underline-offset-4 hover:underline transition-colors"
+        >
+          Sign in
+        </Link>
+      </p>
+    </div>
   );
 }
