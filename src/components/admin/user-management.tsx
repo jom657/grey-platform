@@ -86,6 +86,8 @@ import {
   RefreshCw,
   X,
   Building2,
+  Copy,
+  Check,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -138,6 +140,7 @@ interface UserManagementProps {
 export function UserManagement({ users, projects, departments, currentUserId }: UserManagementProps) {
   const [isPending, startTransition] = useTransition();
   const [searchQuery, setSearchQuery] = useState("");
+  const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
 
   // Create user dialog
@@ -834,6 +837,21 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
                         <DropdownMenuContent align="end">
                           <DropdownMenuLabel>Actions</DropdownMenuLabel>
                           <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onClick={() => {
+                              navigator.clipboard.writeText(user.id);
+                              setCopiedUserId(user.id);
+                              toast.success("User ID copied");
+                              setTimeout(() => setCopiedUserId(null), 2000);
+                            }}
+                          >
+                            {copiedUserId === user.id ? (
+                              <Check className="mr-2 h-4 w-4 text-green-500" />
+                            ) : (
+                              <Copy className="mr-2 h-4 w-4" />
+                            )}
+                            Copy ID
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => openAssignProjectsDialog(user)}
                           >

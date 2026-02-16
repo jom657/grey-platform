@@ -53,6 +53,8 @@ import {
   Plus,
   Trash2,
   Users,
+  Copy,
+  Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -72,6 +74,7 @@ interface DepartmentManagementProps {
 
 export function DepartmentManagement({ departments }: DepartmentManagementProps) {
   const [isPending, startTransition] = useTransition();
+  const [copiedDeptId, setCopiedDeptId] = useState<string | null>(null);
 
   // Create dialog
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -281,6 +284,23 @@ export function DepartmentManagement({ departments }: DepartmentManagementProps)
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              navigator.clipboard.writeText(dept.id);
+                              setCopiedDeptId(dept.id);
+                              toast.success("Department ID copied");
+                              setTimeout(() => setCopiedDeptId(null), 2000);
+                            }}
+                            title="Copy ID"
+                          >
+                            {copiedDeptId === dept.id ? (
+                              <Check className="h-4 w-4 text-green-500" />
+                            ) : (
+                              <Copy className="h-4 w-4" />
+                            )}
+                          </Button>
                           <Button
                             variant="ghost"
                             size="icon"
