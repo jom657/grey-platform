@@ -23,15 +23,16 @@ export function BrandLogo({ variant = "full", size = "md", className }: BrandLog
   return (
     <div className={cn("flex items-center gap-2", className)}>
       <div
-        className="shrink-0 rounded-full overflow-hidden"
+        className="shrink-0 rounded-full overflow-hidden relative"
         style={{ width: logoSize[size], height: logoSize[size] }}
       >
         <Image
           src="/logo.png"
           alt="Magnet Marketing"
-          width={logoSize[size]}
-          height={logoSize[size]}
-          className="scale-150 object-cover w-full h-full"
+          width={200}
+          height={200}
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 object-contain"
+          style={{ width: logoSize[size] * 1.5, height: "auto" }}
           priority
         />
       </div>
