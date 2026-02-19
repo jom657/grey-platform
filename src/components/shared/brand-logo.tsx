@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 interface BrandLogoProps {
@@ -7,10 +8,10 @@ interface BrandLogoProps {
 }
 
 export function BrandLogo({ variant = "full", size = "md", className }: BrandLogoProps) {
-  const sizeClasses = {
-    sm: "text-xl",
-    md: "text-2xl",
-    lg: "text-4xl",
+  const logoSize = {
+    sm: 28,
+    md: 36,
+    lg: 56,
   };
 
   const logoTextSize = {
@@ -21,14 +22,18 @@ export function BrandLogo({ variant = "full", size = "md", className }: BrandLog
 
   return (
     <div className={cn("flex items-center gap-2", className)}>
-      {/* MM Logo with gradient */}
       <div
-        className={cn(
-          "font-bold text-brand-gradient tracking-tight",
-          sizeClasses[size]
-        )}
+        className="shrink-0 rounded-full overflow-hidden"
+        style={{ width: logoSize[size], height: logoSize[size] }}
       >
-        MM
+        <Image
+          src="/logo.png"
+          alt="Magnet Marketing"
+          width={logoSize[size]}
+          height={logoSize[size]}
+          className="scale-150 object-cover w-full h-full"
+          priority
+        />
       </div>
 
       {/* Full text - only shown in full variant */}
