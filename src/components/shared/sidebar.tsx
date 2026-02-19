@@ -11,6 +11,7 @@ import {
   LayoutTemplate,
   PanelLeftClose,
   PanelLeft,
+  Dot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -66,14 +67,14 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
     <TooltipProvider delayDuration={0}>
       <div
         className={cn(
-          "hidden border-r bg-gradient-to-b from-sidebar/50 to-sidebar md:flex md:flex-col transition-all duration-300 ease-in-out",
-          collapsed ? "md:w-16" : "md:w-64"
+          "hidden border-r bg-gradient-to-b from-sidebar/50 to-sidebar md:flex md:flex-col overflow-hidden transition-all duration-300 ease-in-out",
+          collapsed ? "md:w-16" : "md:w-56"
         )}
       >
         {/* Toggle button */}
         <div
           className={cn(
-            "flex h-10 items-center border-b px-2",
+            "flex h-10 items-center shrink-0 px-2",
             collapsed ? "justify-center" : "justify-end"
           )}
         >
@@ -98,9 +99,14 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
           </Tooltip>
         </div>
 
-        <ScrollArea className="flex-1 py-3">
+        <ScrollArea className="flex-1">
           {/* Main navigation */}
-          <div className={cn("space-y-1", collapsed ? "px-2" : "px-3")}>
+          <nav className={cn("space-y-0.5 py-2", collapsed ? "px-2" : "px-2")}>
+            {!collapsed && (
+              <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
+                Menu
+              </p>
+            )}
             {navItems.map((item) => {
               const isActive = pathname === item.href;
 
@@ -113,8 +119,8 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
                           className={cn(
                             "flex h-9 w-full items-center justify-center rounded-md transition-all duration-200",
                             isActive
-                              ? "bg-primary/10 text-primary"
-                              : "text-muted-foreground hover:bg-accent/80 hover:text-accent-foreground"
+                              ? "bg-primary/10 text-primary shadow-sm"
+                              : "text-foreground/50 dark:text-foreground/65 hover:bg-accent/60 hover:text-foreground"
                           )}
                         >
                           <item.icon className="h-4 w-4" />
@@ -132,34 +138,36 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
                 <Link key={item.href} href={item.href}>
                   <span
                     className={cn(
-                      "group flex items-center rounded-md px-3 py-2 text-sm font-medium transition-all duration-200 hover:bg-accent/80 hover:text-accent-foreground hover:translate-x-1",
+                      "group flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-all duration-200",
                       isActive
-                        ? "bg-gradient-to-r from-primary/10 to-transparent border-l-4 border-l-primary text-primary font-semibold"
-                        : "transparent border-l-4 border-l-transparent"
+                        ? "bg-primary/10 text-primary shadow-sm"
+                        : "text-foreground/70 dark:text-foreground/80 hover:bg-accent/60 hover:text-foreground"
                     )}
                   >
-                    <item.icon className="mr-2 h-4 w-4 shrink-0" />
+                    <item.icon className="h-4 w-4 shrink-0" />
                     <span className="truncate">{item.title}</span>
                   </span>
                 </Link>
               );
             })}
-          </div>
+          </nav>
+
+          {/* Divider */}
+          {projects.length > 0 && (
+            <div className={cn("my-1", collapsed ? "px-3" : "px-4")}>
+              <div className="h-px bg-border/50" />
+            </div>
+          )}
 
           {/* Project links */}
           {projects.length > 0 && (
-            <div className={cn("mt-4", collapsed ? "px-2" : "px-3 py-2")}>
+            <div className={cn("py-2", collapsed ? "px-2" : "px-2")}>
               {!collapsed && (
-                <h2 className="mb-2 px-3 text-xs font-semibold uppercase tracking-tight text-muted-foreground">
+                <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
                   Recent Projects
-                </h2>
+                </p>
               )}
-              {collapsed && (
-                <div className="mb-2 flex justify-center">
-                  <div className="h-px w-8 bg-border" />
-                </div>
-              )}
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {projects.map((project) => {
                   const isActive = pathname === `/projects/${project.id}`;
 
@@ -172,11 +180,11 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
                               className={cn(
                                 "flex h-9 w-full items-center justify-center rounded-md transition-all duration-200",
                                 isActive
-                                  ? "bg-accent/10 text-accent"
-                                  : "text-muted-foreground hover:bg-accent/80 hover:text-accent-foreground"
+                                  ? "bg-primary/10 text-primary shadow-sm"
+                                  : "text-foreground/50 dark:text-foreground/65 hover:bg-accent/60 hover:text-foreground"
                               )}
                             >
-                              <FolderKanban className="h-4 w-4" />
+                              <Dot className="h-5 w-5" />
                             </span>
                           </Link>
                         </TooltipTrigger>
@@ -191,13 +199,18 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
                     <Link key={project.id} href={`/projects/${project.id}`}>
                       <span
                         className={cn(
-                          "group flex items-center rounded-md px-3 py-2 text-sm font-medium transition-all duration-200 hover:bg-accent/80 hover:text-accent-foreground hover:translate-x-1",
+                          "group flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-all duration-200",
                           isActive
-                            ? "bg-gradient-to-r from-accent/10 to-transparent border-l-4 border-l-accent text-accent font-semibold"
-                            : "transparent border-l-4 border-l-transparent"
+                            ? "bg-primary/10 text-primary shadow-sm"
+                            : "text-foreground/70 dark:text-foreground/80 hover:bg-accent/60 hover:text-foreground"
                         )}
                       >
-                        <FolderKanban className="mr-2 h-4 w-4 shrink-0" />
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 rounded-full shrink-0",
+                            isActive ? "bg-primary" : "bg-foreground/30"
+                          )}
+                        />
                         <span className="truncate">{project.name}</span>
                       </span>
                     </Link>

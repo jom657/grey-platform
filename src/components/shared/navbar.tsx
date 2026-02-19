@@ -33,83 +33,106 @@ export function Navbar() {
   }, [session?.user]);
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+    <header className="relative z-50 w-full shrink-0 border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+      {/* Brand accent line */}
+      <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-primary/20 to-transparent" />
+
       <div className="flex h-14 items-center px-4 md:px-6">
-        <Link href="/dashboard" className="flex items-center gap-2.5 transition-opacity hover:opacity-80">
+        {/* Brand */}
+        <Link
+          href="/dashboard"
+          className="flex items-center gap-2.5 transition-opacity hover:opacity-80 shrink-0"
+        >
           <BrandLogo variant="compact" size="sm" />
           <span className="hidden sm:block text-sm font-semibold tracking-tight text-foreground">
             Magnet Marketing SEO
           </span>
         </Link>
 
-        <div className="ml-auto flex items-center gap-2">
+        {/* Actions */}
+        <div className="ml-auto flex items-center gap-1">
           <ThemeToggle />
+
           {status === "loading" ? (
-            <>
-              <Skeleton className="h-8 w-8 rounded-full" />
-            </>
+            <Skeleton className="h-8 w-8 rounded-full" />
           ) : session?.user ? (
             <>
-              <NotificationCenter onOpenSettings={() => setIsSettingsOpen(true)} />
+              <NotificationCenter
+                onOpenSettings={() => setIsSettingsOpen(true)}
+              />
               <NotificationSettings
                 open={isSettingsOpen}
                 onOpenChange={setIsSettingsOpen}
               />
+
+              {/* Separator */}
+              <div className="mx-1.5 h-5 w-px bg-border/60 hidden sm:block" />
+
               <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="relative h-8 w-8 rounded-full">
-                  <UserAvatar
-                    name={session.user.name}
-                    image={session.user.image}
-                    className="h-8 w-8"
-                  />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="w-56" align="end" forceMount>
-                <DropdownMenuLabel className="font-normal">
-                  <div className="flex flex-col space-y-1">
-                    <p className="text-sm font-medium leading-none">
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    className="relative h-8 gap-2 rounded-full px-1 sm:pr-3 hover:bg-accent/50"
+                  >
+                    <UserAvatar
+                      name={session.user.name}
+                      image={session.user.image}
+                      className="h-7 w-7"
+                    />
+                    <span className="hidden sm:block text-sm font-medium truncate max-w-[120px]">
                       {session.user.name}
-                    </p>
-                    <p className="text-xs leading-none text-muted-foreground">
-                      {session.user.email}
-                    </p>
-                  </div>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem asChild>
-                  <Link href="/profile" className="cursor-pointer">
-                    <User className="mr-2 h-4 w-4" />
-                    Profile
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href="/projects" className="cursor-pointer">
-                    <KanbanSquare className="mr-2 h-4 w-4" />
-                    Projects
-                  </Link>
-                </DropdownMenuItem>
-                {isUserAdmin && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem asChild>
-                      <Link href="/admin/users" className="cursor-pointer">
-                        <Shield className="mr-2 h-4 w-4" />
-                        Admin Panel
-                      </Link>
-                    </DropdownMenuItem>
-                  </>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="cursor-pointer text-destructive focus:text-destructive"
-                  onClick={() => signOut({ callbackUrl: "/" })}
+                    </span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  className="w-56"
+                  align="end"
+                  forceMount
                 >
-                  <LogOut className="mr-2 h-4 w-4" />
-                  Sign out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <DropdownMenuLabel className="font-normal">
+                    <div className="flex flex-col space-y-1">
+                      <p className="text-sm font-medium leading-none">
+                        {session.user.name}
+                      </p>
+                      <p className="text-xs leading-none text-muted-foreground">
+                        {session.user.email}
+                      </p>
+                    </div>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <Link href="/profile" className="cursor-pointer">
+                      <User className="mr-2 h-4 w-4" />
+                      Profile
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/projects" className="cursor-pointer">
+                      <KanbanSquare className="mr-2 h-4 w-4" />
+                      Projects
+                    </Link>
+                  </DropdownMenuItem>
+                  {isUserAdmin && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem asChild>
+                        <Link href="/admin/users" className="cursor-pointer">
+                          <Shield className="mr-2 h-4 w-4" />
+                          Admin Panel
+                        </Link>
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="cursor-pointer text-destructive focus:text-destructive"
+                    onClick={() => signOut({ callbackUrl: "/" })}
+                  >
+                    <LogOut className="mr-2 h-4 w-4" />
+                    Sign out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </>
           ) : null}
         </div>
