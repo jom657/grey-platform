@@ -39,13 +39,7 @@ export default function AuthLayout({
         <div className="relative z-10 flex flex-col justify-between w-full p-12">
           {/* Top — Logo */}
           <div>
-            <div className="flex items-center gap-3">
-              <div className="text-4xl font-bold text-white tracking-tight">MM</div>
-              <div className="flex flex-col leading-none">
-                <span className="text-base font-semibold text-white">Task Tracker</span>
-                <span className="text-sm text-white/70">Magnet Marketing</span>
-              </div>
-            </div>
+            <BrandLogo variant="full" size="lg" className="[&_span]:text-white [&_span.text-muted-foreground]:text-white/70" />
           </div>
 
           {/* Center — Hero text & features */}
