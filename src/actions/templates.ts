@@ -530,6 +530,8 @@ export async function applyTemplateToProject(
         dueDate = new Date(now.getTime() + task.dueDays * 24 * 60 * 60 * 1000);
       }
 
+      const departmentIds = task.departments.map((d) => d.id);
+
       await prisma.task.create({
         data: {
           title: task.title,
@@ -542,6 +544,9 @@ export async function applyTemplateToProject(
           creatorId: mgr.userId,
           ...(assigneeIdSet.size > 0 && {
             assignees: { connect: Array.from(assigneeIdSet).map((id) => ({ id })) },
+          }),
+          ...(departmentIds.length > 0 && {
+            departments: { connect: departmentIds.map((id) => ({ id })) },
           }),
           subtasks: {
             create: task.subtasks.map((sub) => ({

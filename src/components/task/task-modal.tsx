@@ -35,6 +35,7 @@ import { ReminderPicker } from "./reminder-picker";
 import { AttachmentList } from "./attachment-list";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import {
+  Building2,
   Calendar,
   Loader2,
   Trash2,
@@ -54,6 +55,10 @@ interface TaskModalProps {
     email: string;
     image: string | null;
   }[];
+  projectDepartments?: {
+    id: string;
+    name: string;
+  }[];
   projectId: string;
 }
 
@@ -64,7 +69,7 @@ const priorityConfig: Record<Priority, { label: string; color: string; bg: strin
   URGENT: { label: "Urgent", color: "text-red-600", bg: "bg-red-100 dark:bg-red-900/30" },
 };
 
-export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
+export function TaskModal({ projectMembers, projectDepartments = [], projectId }: TaskModalProps) {
   const { selectedTaskId, isTaskModalOpen, closeTaskModal } = useBoardStore();
   const [task, setTask] = useState<TaskWithDetails | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -76,6 +81,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
   const [priority, setPriority] = useState<Priority>("MEDIUM");
   const [dueDate, setDueDate] = useState("");
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+  const [taskDepartmentIds, setTaskDepartmentIds] = useState<string[]>([]);
   const [commentCount, setCommentCount] = useState(0);
   const [attachmentCount, setAttachmentCount] = useState(0);
 
@@ -97,6 +103,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
               : ""
           );
           setAssigneeIds(fetchedTask.assignees?.map((a: { id: string }) => a.id) ?? []);
+          setTaskDepartmentIds(fetchedTask.departments?.map((d: { id: string }) => d.id) ?? []);
           setCommentCount(fetchedTask.comments?.length ?? 0);
         }
         setIsLoading(false);
@@ -119,6 +126,7 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
         priority,
         dueDate: dueDate ? new Date(dueDate) : null,
         assigneeIds,
+        departmentIds: taskDepartmentIds,
       });
     });
   };
@@ -313,6 +321,71 @@ export function TaskModal({ projectMembers, projectId }: TaskModalProps) {
                       </PopoverContent>
                     </Popover>
                   </div>
+
+                  {/* Departments - full width */}
+                  {projectDepartments.length > 0 && (
+                    <div className="col-span-2 space-y-1.5">
+                      <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Building2 className="h-3.5 w-3.5" />
+                        Departments
+                      </Label>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button
+                            variant="outline"
+                            className="w-full justify-start h-auto min-h-8 py-1 font-normal text-sm"
+                          >
+                            {taskDepartmentIds.length === 0 ? (
+                              <span className="text-muted-foreground">Select departments...</span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {taskDepartmentIds.map((id) => {
+                                  const dept = projectDepartments.find((d) => d.id === id);
+                                  return dept ? (
+                                    <span
+                                      key={id}
+                                      className="flex items-center gap-1 bg-blue-100 dark:bg-blue-900/40 rounded-full px-2 py-0.5 text-xs text-blue-700 dark:text-blue-300"
+                                    >
+                                      <Building2 className="h-3 w-3" />
+                                      {dept.name}
+                                    </span>
+                                  ) : null;
+                                })}
+                              </div>
+                            )}
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-64 p-2" align="start">
+                          <div className="space-y-1">
+                            {projectDepartments.map((dept) => {
+                              const isSelected = taskDepartmentIds.includes(dept.id);
+                              return (
+                                <label
+                                  key={dept.id}
+                                  className="flex items-center gap-2 rounded-md p-1.5 hover:bg-accent cursor-pointer"
+                                >
+                                  <Checkbox
+                                    checked={isSelected}
+                                    onCheckedChange={() => {
+                                      const newIds = isSelected
+                                        ? taskDepartmentIds.filter((id) => id !== dept.id)
+                                        : [...taskDepartmentIds, dept.id];
+                                      setTaskDepartmentIds(newIds);
+                                      startTransition(async () => {
+                                        await updateTask(task.id, { departmentIds: newIds });
+                                      });
+                                    }}
+                                  />
+                                  <Building2 className="h-4 w-4 text-muted-foreground" />
+                                  <span className="truncate text-sm">{dept.name}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  )}
 
                   {/* Reminder - full width */}
                   <div className="col-span-2">

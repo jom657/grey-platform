@@ -124,7 +124,7 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
     transition,
   };
 
-  const { searchQuery, priorities, assigneeIds, dueDateFilter } = useFilterStore();
+  const { searchQuery, priorities, assigneeIds, departmentIds, dueDateFilter } = useFilterStore();
 
   const handleDelete = async () => {
     setIsDeleting(true);
@@ -146,14 +146,15 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
         searchQuery,
         priorities,
         assigneeIds,
+        departmentIds,
         dueDateFilter,
       })
     );
     return sortTasks(filtered, sortBy);
-  }, [column.tasks, searchQuery, priorities, assigneeIds, dueDateFilter, sortBy]);
+  }, [column.tasks, searchQuery, priorities, assigneeIds, departmentIds, dueDateFilter, sortBy]);
 
   const taskIds = filteredAndSortedTasks.map((task) => task.id);
-  const hasActiveFilters = searchQuery || priorities.length > 0 || assigneeIds.length > 0 || dueDateFilter !== "all";
+  const hasActiveFilters = searchQuery || priorities.length > 0 || assigneeIds.length > 0 || departmentIds.length > 0 || dueDateFilter !== "all";
 
   return (
     <div

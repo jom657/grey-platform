@@ -61,6 +61,10 @@ export interface TaskWithDetails {
     email: string;
     image: string | null;
   }[];
+  departments: {
+    id: string;
+    name: string;
+  }[];
   creator: {
     id: string;
     name: string | null;
