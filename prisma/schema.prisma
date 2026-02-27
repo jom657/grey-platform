@@ -60,7 +60,7 @@ model Project {
   description          String?
   ownerId              String
   googleDriveFolderId  String?       // Google Drive folder ID for attachments
-  status               ProjectStatus @default(DRAFT)
+  status               ProjectStatus @default(ONBOARDING)
   endedAt              DateTime?     // Set when status transitions to COMPLETED
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
@@ -180,10 +180,11 @@ enum Priority {
 }
 
 enum ProjectStatus {
-  DRAFT
-  WORKING
-  REVIEW
+  ONBOARDING
+  IN_PROGRESS
+  IN_REVIEW
   COMPLETED
+  CANCELED
 }
 
 // Notification System Models

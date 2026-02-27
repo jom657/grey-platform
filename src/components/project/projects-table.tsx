@@ -90,7 +90,7 @@ import { toast } from "sonner";
 // Types
 // ---------------------------------------------------------------------------
 
-type ProjectStatusValue = "DRAFT" | "WORKING" | "REVIEW" | "COMPLETED";
+type ProjectStatusValue = "ONBOARDING" | "IN_PROGRESS" | "IN_REVIEW" | "COMPLETED" | "CANCELED";
 
 export type ProjectRow = {
   id: string;
@@ -120,20 +120,20 @@ const STATUS_CONFIG: Record<
   ProjectStatusValue,
   { label: string; dot: string; badge: string; select: string }
 > = {
-  DRAFT: {
-    label: "Draft",
+  ONBOARDING: {
+    label: "Onboarding",
     dot: "bg-gray-400",
     badge: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 border-gray-200 dark:border-gray-700",
     select: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
   },
-  WORKING: {
-    label: "Working",
+  IN_PROGRESS: {
+    label: "In Progress",
     dot: "bg-blue-500",
     badge: "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 border-blue-200 dark:border-blue-800",
     select: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
   },
-  REVIEW: {
-    label: "Review",
+  IN_REVIEW: {
+    label: "In Review",
     dot: "bg-amber-500",
     badge: "bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 border-amber-200 dark:border-amber-800",
     select: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
@@ -144,13 +144,20 @@ const STATUS_CONFIG: Record<
     badge: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800",
     select: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
   },
+  CANCELED: {
+    label: "Canceled",
+    dot: "bg-red-400",
+    badge: "bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-800",
+    select: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
+  },
 };
 
 const ALL_STATUSES: { value: ProjectStatusValue; label: string }[] = [
-  { value: "DRAFT", label: "Draft" },
-  { value: "WORKING", label: "Working" },
-  { value: "REVIEW", label: "Review" },
+  { value: "ONBOARDING", label: "Onboarding" },
+  { value: "IN_PROGRESS", label: "In Progress" },
+  { value: "IN_REVIEW", label: "In Review" },
   { value: "COMPLETED", label: "Completed" },
+  { value: "CANCELED", label: "Canceled" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -179,11 +186,11 @@ function getEffectiveStatus(project: ProjectRow): {
   status: ProjectStatusValue;
   auto: boolean;
 } {
-  if (project.status === "DRAFT") {
+  if (project.status === "ONBOARDING") {
     const hasInProgress = project.columns.some(
       (c) => c.name === "In Progress" && c._count.tasks > 0
     );
-    if (hasInProgress) return { status: "WORKING", auto: true };
+    if (hasInProgress) return { status: "IN_PROGRESS", auto: true };
   }
   return { status: project.status, auto: false };
 }
@@ -196,10 +203,11 @@ type SortColumn = "name" | "progress" | "status" | "started" | "ended";
 type SortDir = "asc" | "desc";
 
 const STATUS_ORDER: Record<ProjectStatusValue, number> = {
-  DRAFT: 0,
-  WORKING: 1,
-  REVIEW: 2,
+  ONBOARDING: 0,
+  IN_PROGRESS: 1,
+  IN_REVIEW: 2,
   COMPLETED: 3,
+  CANCELED: 4,
 };
 
 function sortProjects(

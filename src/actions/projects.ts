@@ -733,7 +733,7 @@ export async function updateProjectStatus(
     return { error: "Only Admins and Managers can update project status" };
   }
 
-  const validStatuses: string[] = ["DRAFT", "WORKING", "REVIEW", "COMPLETED"];
+  const validStatuses: string[] = ["ONBOARDING", "IN_PROGRESS", "IN_REVIEW", "COMPLETED", "CANCELED"];
   if (!validStatuses.includes(status)) {
     return { error: "Invalid status" };
   }
