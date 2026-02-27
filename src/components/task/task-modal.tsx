@@ -408,7 +408,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
                     onBlur={handleSave}
                     placeholder="Add a detailed description..."
                     rows={3}
-                    className="resize-none text-sm max-w-full [word-break:break-all] [field-sizing:normal]"
+                    className="resize-none text-sm max-w-full [field-sizing:normal]"
                   />
                 </div>
 

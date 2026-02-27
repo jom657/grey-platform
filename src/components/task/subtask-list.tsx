@@ -688,12 +688,13 @@ export function SubtaskList({
         {!isAdding && (
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
+            className="h-6 w-6"
             onClick={() => setIsAdding(true)}
             disabled={isPending}
+            title="Add subtask"
           >
-            <Plus className="mr-1 h-4 w-4" />
-            Add
+            <Plus className="h-4 w-4" />
           </Button>
         )}
       </div>
