@@ -145,7 +145,7 @@
 
 @layer components {
   .kanban-column {
-    @apply min-h-[500px] w-[320px] max-w-[320px] flex-shrink-0 rounded-lg bg-gradient-to-b from-muted/30 to-muted/10 p-3 border border-border/50 overflow-hidden;
+    @apply flex flex-col w-[320px] max-w-[320px] flex-shrink-0 rounded-lg bg-gradient-to-b from-muted/30 to-muted/10 p-3 border border-border/50 overflow-hidden h-full;
   }
 
   .task-card {

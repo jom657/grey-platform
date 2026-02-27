@@ -2,8 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { KanbanBoard } from "@/components/board/kanban-board";
-import { TaskFilterBar } from "@/components/board/task-filter-bar";
+import { ProjectBoardView } from "@/components/board/project-board-view";
 import { TaskModal } from "@/components/task/task-modal";
 import { Button } from "@/components/ui/button";
 import { ApplyTemplateDialog } from "@/components/template/apply-template-dialog";
@@ -30,6 +29,9 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
       members: {
         select: { id: true, name: true, email: true, image: true },
       },
+      departments: {
+        select: { id: true, name: true },
+      },
       columns: {
         orderBy: { position: "asc" },
         include: {
@@ -39,11 +41,17 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
               assignees: {
                 select: { id: true, name: true, email: true, image: true },
               },
+              departments: {
+                select: { id: true, name: true },
+              },
               creator: {
                 select: { id: true, name: true, email: true, image: true },
               },
               subtasks: {
                 orderBy: { position: "asc" },
+                include: {
+                  links: { orderBy: { position: "asc" } },
+                },
               },
               comments: {
                 include: {
@@ -113,13 +121,14 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
         </div>
       </div>
 
-      <TaskFilterBar projectMembers={allMembers} />
+      <ProjectBoardView
+        initialColumns={project.columns}
+        projectId={projectId}
+        projectMembers={allMembers}
+        projectDepartments={project.departments}
+      />
 
-      <div className="flex-1 overflow-hidden">
-        <KanbanBoard initialColumns={project.columns} projectId={projectId} />
-      </div>
-
-      <TaskModal projectMembers={allMembers} projectId={projectId} />
+      <TaskModal projectMembers={allMembers} projectDepartments={project.departments} projectId={projectId} />
     </div>
   );
 }

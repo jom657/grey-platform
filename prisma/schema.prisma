@@ -17,9 +17,10 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  users    User[]    @relation("UserDepartments")
-  projects Project[] @relation("ProjectDepartments")
+  users         User[]         @relation("UserDepartments")
+  projects      Project[]      @relation("ProjectDepartments")
   templateTasks TemplateTask[] @relation("TemplateTaskDepartments")
+  tasks         Task[]         @relation("TaskDepartments")
 }
 
 model User {
@@ -59,7 +60,7 @@ model Project {
   description          String?
   ownerId              String
   googleDriveFolderId  String?       // Google Drive folder ID for attachments
-  status               ProjectStatus @default(DRAFT)
+  status               ProjectStatus @default(ONBOARDING)
   endedAt              DateTime?     // Set when status transitions to COMPLETED
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
@@ -100,6 +101,7 @@ model Task {
   project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
   assignees     User[]         @relation("TaskAssignees")
   creator       User           @relation("TaskCreator", fields: [creatorId], references: [id])
+  departments   Department[]   @relation("TaskDepartments")
   subtasks      Subtask[]
   comments      Comment[]
   notifications Notification[]
@@ -109,15 +111,27 @@ model Task {
 }
 
 model Subtask {
-  id         String   @id @default(cuid())
-  title      String
-  completed  Boolean  @default(false)
-  position   Int
-  taskId     String
-  assigneeId String?
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  completed   Boolean  @default(false)
+  position    Int
+  taskId      String
+  assigneeId  String?
 
-  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  assignee   User?    @relation("SubtaskAssignee", fields: [assigneeId], references: [id])
+  task       Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee   User?         @relation("SubtaskAssignee", fields: [assigneeId], references: [id])
+  links      SubtaskLink[]
+}
+
+model SubtaskLink {
+  id        String  @id @default(cuid())
+  url       String
+  title     String?
+  position  Int     @default(0)
+  subtaskId String
+
+  subtask   Subtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
 }
 
 model Comment {
@@ -166,10 +180,11 @@ enum Priority {
 }
 
 enum ProjectStatus {
-  DRAFT
-  WORKING
-  REVIEW
+  ONBOARDING
+  IN_PROGRESS
+  IN_REVIEW
   COMPLETED
+  CANCELED
 }
 
 // Notification System Models
@@ -390,12 +405,24 @@ model TemplateTask {
 }
 
 model TemplateSubtask {
-  id         String  @id @default(cuid())
-  title      String
-  position   Int
-  taskId     String
-  assigneeId String?
+  id          String  @id @default(cuid())
+  title       String
+  description String?
+  position    Int
+  taskId      String
+  assigneeId  String?
 
-  task       TemplateTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  assignee   User?        @relation("TemplateSubtaskAssignee", fields: [assigneeId], references: [id])
+  task       TemplateTask         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee   User?                @relation("TemplateSubtaskAssignee", fields: [assigneeId], references: [id])
+  links      TemplateSubtaskLink[]
+}
+
+model TemplateSubtaskLink {
+  id        String  @id @default(cuid())
+  url       String
+  title     String?
+  position  Int     @default(0)
+  subtaskId String
+
+  subtask   TemplateSubtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
 }

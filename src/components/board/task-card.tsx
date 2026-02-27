@@ -7,8 +7,9 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { useBoardStore } from "@/stores/board-store";
-import { Calendar, CheckSquare, MessageSquare, Paperclip } from "lucide-react";
+import { Building2, Calendar, CheckSquare, MessageSquare, Paperclip } from "lucide-react";
 import { format } from "date-fns";
+import { getDepartmentColor } from "@/lib/department-colors";
 
 interface TaskCardProps {
   task: TaskWithDetails;
@@ -80,6 +81,23 @@ export function TaskCard({ task }: TaskCardProps) {
           <p className="text-sm text-muted-foreground truncate" title={task.description}>
             {task.description}
           </p>
+        )}
+
+        {task.departments && task.departments.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {task.departments.map((dept) => {
+              const color = getDepartmentColor(dept.id);
+              return (
+                <span
+                  key={dept.id}
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${color.bg} ${color.text}`}
+                >
+                  <Building2 className="h-2.5 w-2.5" />
+                  {dept.name}
+                </span>
+              );
+            })}
+          </div>
         )}
 
         <div className="flex items-center justify-between pt-2">

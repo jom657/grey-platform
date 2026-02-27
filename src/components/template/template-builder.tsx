@@ -36,6 +36,10 @@ import {
   Building2,
   GripVertical,
   Calendar,
+  Link2,
+  ExternalLink,
+  Check,
+  X,
 } from "lucide-react";
 import { Priority } from "@prisma/client";
 import {
@@ -50,6 +54,9 @@ import {
   addTemplateSubtask,
   updateTemplateSubtask,
   deleteTemplateSubtask,
+  addTemplateSubtaskLink,
+  updateTemplateSubtaskLink,
+  removeTemplateSubtaskLink,
   TemplateState,
 } from "@/actions/templates";
 import { toast } from "sonner";
@@ -70,12 +77,21 @@ interface DepartmentWithUsers {
   users: AssignableUser[];
 }
 
+interface TemplateLinkData {
+  id: string;
+  url: string;
+  title: string | null;
+  position: number;
+}
+
 interface TemplateSubtaskData {
   id: string;
   title: string;
+  description: string | null;
   position: number;
   assigneeId: string | null;
   assignee?: { id: string; name: string | null; email: string; image: string | null } | null;
+  links: TemplateLinkData[];
 }
 
 interface TemplateTaskData {
@@ -338,12 +354,36 @@ function TemplateEditor({
 
   const handleUpdateSubtask = (
     subtaskId: string,
-    data: { title?: string; assigneeId?: string | null }
+    data: { title?: string; assigneeId?: string | null; description?: string | null }
   ) => {
     startTransition(async () => {
       const result = await updateTemplateSubtask(subtaskId, data);
       if (result.success) router.refresh();
       else toast.error(result.error || "Failed to update subtask");
+    });
+  };
+
+  const handleAddSubtaskLink = (subtaskId: string, url: string, title: string | null) => {
+    startTransition(async () => {
+      const result = await addTemplateSubtaskLink(subtaskId, url, title);
+      if (result.success) router.refresh();
+      else toast.error(result.error || "Failed to add link");
+    });
+  };
+
+  const handleSaveSubtaskLink = (linkId: string, url: string, title: string | null) => {
+    startTransition(async () => {
+      const result = await updateTemplateSubtaskLink(linkId, url, title);
+      if (result.success) router.refresh();
+      else toast.error(result.error || "Failed to update link");
+    });
+  };
+
+  const handleRemoveSubtaskLink = (linkId: string) => {
+    startTransition(async () => {
+      const result = await removeTemplateSubtaskLink(linkId);
+      if (result.success) router.refresh();
+      else toast.error(result.error || "Failed to remove link");
     });
   };
 
@@ -464,6 +504,9 @@ function TemplateEditor({
                     onAddSubtask={handleAddSubtask}
                     onUpdateSubtask={handleUpdateSubtask}
                     onDeleteSubtask={handleDeleteSubtask}
+                    onAddSubtaskLink={handleAddSubtaskLink}
+                    onSaveSubtaskLink={handleSaveSubtaskLink}
+                    onRemoveSubtaskLink={handleRemoveSubtaskLink}
                     users={users}
                     departments={departments}
                     isPending={isPending}
@@ -553,6 +596,9 @@ function TaskRow({
   onAddSubtask,
   onUpdateSubtask,
   onDeleteSubtask,
+  onAddSubtaskLink,
+  onSaveSubtaskLink,
+  onRemoveSubtaskLink,
   users,
   departments,
   isPending,
@@ -570,8 +616,11 @@ function TaskRow({
   }) => void;
   onDeleteTask: (id: string) => void;
   onAddSubtask: (taskId: string) => void;
-  onUpdateSubtask: (id: string, data: { title?: string; assigneeId?: string | null }) => void;
+  onUpdateSubtask: (id: string, data: { title?: string; assigneeId?: string | null; description?: string | null }) => void;
   onDeleteSubtask: (id: string) => void;
+  onAddSubtaskLink: (subtaskId: string, url: string, title: string | null) => void;
+  onSaveSubtaskLink: (linkId: string, url: string, title: string | null) => void;
+  onRemoveSubtaskLink: (linkId: string) => void;
   users: AssignableUser[];
   departments: DepartmentWithUsers[];
   isPending: boolean;
@@ -714,6 +763,9 @@ function TaskRow({
                 users={users}
                 onUpdate={onUpdateSubtask}
                 onDelete={onDeleteSubtask}
+                onAddLink={(url, title) => onAddSubtaskLink(sub.id, url, title)}
+                onSaveLink={(linkId, url, title) => onSaveSubtaskLink(linkId, url, title)}
+                onRemoveLink={(linkId) => onRemoveSubtaskLink(linkId)}
                 isPending={isPending}
               />
             ))}
@@ -731,58 +783,265 @@ function SubtaskRow({
   users,
   onUpdate,
   onDelete,
+  onAddLink,
+  onSaveLink,
+  onRemoveLink,
   isPending,
 }: {
   subtask: TemplateSubtaskData;
   users: AssignableUser[];
-  onUpdate: (id: string, data: { title?: string; assigneeId?: string | null }) => void;
+  onUpdate: (id: string, data: { title?: string; assigneeId?: string | null; description?: string | null }) => void;
   onDelete: (id: string) => void;
+  onAddLink: (url: string, title: string | null) => void;
+  onSaveLink: (linkId: string, url: string, title: string | null) => void;
+  onRemoveLink: (linkId: string) => void;
   isPending: boolean;
 }) {
   const [title, setTitle] = useState(subtask.title);
+  const [expanded, setExpanded] = useState(false);
+  const [desc, setDesc] = useState(subtask.description || "");
+  const [addingLink, setAddingLink] = useState(false);
+  const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
+  const [editUrl, setEditUrl] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [newUrl, setNewUrl] = useState("");
+  const [newTitle, setNewTitle] = useState("");
+
+  useEffect(() => {
+    setDesc(subtask.description || "");
+  }, [subtask.description]);
 
   return (
-    <div className="flex items-center gap-2 pl-2">
-      <span className="text-muted-foreground/50 text-xs">-</span>
-      <Input
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => {
-          if (title !== subtask.title && title.trim()) {
-            onUpdate(subtask.id, { title: title.trim() });
+    <div className="pl-2 space-y-1">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="text-muted-foreground/50 hover:text-muted-foreground shrink-0"
+        >
+          {expanded ? (
+            <ChevronDown className="h-3 w-3" />
+          ) : (
+            <ChevronRight className="h-3 w-3" />
+          )}
+        </button>
+        <Input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={() => {
+            if (title !== subtask.title && title.trim()) {
+              onUpdate(subtask.id, { title: title.trim() });
+            }
+          }}
+          className="h-7 flex-1 text-sm"
+          disabled={isPending}
+        />
+        <Select
+          value={subtask.assigneeId || "none"}
+          onValueChange={(val) =>
+            onUpdate(subtask.id, { assigneeId: val === "none" ? null : val })
           }
-        }}
-        className="h-7 flex-1 text-sm"
-        disabled={isPending}
-      />
-      <Select
-        value={subtask.assigneeId || "none"}
-        onValueChange={(val) =>
-          onUpdate(subtask.id, { assigneeId: val === "none" ? null : val })
-        }
-        disabled={isPending}
-      >
-        <SelectTrigger className="w-32 h-7 text-xs">
-          <SelectValue placeholder="Assignee" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="none">No assignee</SelectItem>
-          {users.map((u) => (
-            <SelectItem key={u.id} value={u.id}>
-              {u.name || u.email}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="h-7 w-7 text-muted-foreground hover:text-destructive shrink-0"
-        onClick={() => onDelete(subtask.id)}
-        disabled={isPending}
-      >
-        <Trash2 className="h-3 w-3" />
-      </Button>
+          disabled={isPending}
+        >
+          <SelectTrigger className="w-32 h-7 text-xs">
+            <SelectValue placeholder="Assignee" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">No assignee</SelectItem>
+            {users.map((u) => (
+              <SelectItem key={u.id} value={u.id}>
+                {u.name || u.email}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 text-muted-foreground hover:text-destructive shrink-0"
+          onClick={() => onDelete(subtask.id)}
+          disabled={isPending}
+        >
+          <Trash2 className="h-3 w-3" />
+        </Button>
+      </div>
+
+      {expanded && (
+        <div className="ml-5 space-y-2 pb-1">
+          <Textarea
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            onBlur={() => {
+              const newDesc = desc.trim() || null;
+              if (newDesc !== subtask.description) {
+                onUpdate(subtask.id, { description: newDesc });
+              }
+            }}
+            placeholder="Subtask description..."
+            className="min-h-[52px] text-xs"
+            disabled={isPending}
+          />
+
+          {/* Links */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+                <Link2 className="h-3 w-3" /> Links
+              </span>
+              {!addingLink && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 text-[10px] px-1.5"
+                  onClick={() => setAddingLink(true)}
+                  disabled={isPending}
+                >
+                  <Plus className="h-3 w-3 mr-0.5" /> Add
+                </Button>
+              )}
+            </div>
+            {subtask.links.map((link) => (
+              <div key={link.id}>
+                {editingLinkId === link.id ? (
+                  <div className="flex gap-1.5">
+                    <Input
+                      autoFocus
+                      value={editUrl}
+                      onChange={(e) => setEditUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="h-7 text-xs flex-1"
+                      disabled={isPending}
+                    />
+                    <Input
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      placeholder="Display title"
+                      className="h-7 text-xs w-28"
+                      disabled={isPending}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-green-600 shrink-0"
+                      onClick={() => {
+                        if (editUrl.trim()) {
+                          onSaveLink(link.id, editUrl, editTitle || null);
+                          setEditingLinkId(null);
+                        }
+                      }}
+                      disabled={isPending || !editUrl.trim()}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 shrink-0"
+                      onClick={() => setEditingLinkId(null)}
+                      disabled={isPending}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 group">
+                    <ExternalLink className="h-3 w-3 text-muted-foreground shrink-0" />
+                    <span className="text-xs text-primary truncate flex-1">{link.title || link.url}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-5 w-5 opacity-0 group-hover:opacity-100 shrink-0"
+                      onClick={() => {
+                        setEditingLinkId(link.id);
+                        setEditUrl(link.url);
+                        setEditTitle(link.title || "");
+                      }}
+                      disabled={isPending}
+                      title="Edit"
+                    >
+                      <Link2 className="h-3 w-3" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-5 w-5 opacity-0 group-hover:opacity-100 shrink-0 text-destructive"
+                      onClick={() => onRemoveLink(link.id)}
+                      disabled={isPending}
+                      title="Remove"
+                    >
+                      <X className="h-3 w-3" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+            {addingLink && (
+              <div className="flex gap-1.5">
+                <Input
+                  autoFocus
+                  value={newUrl}
+                  onChange={(e) => setNewUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="h-7 text-xs flex-1"
+                  disabled={isPending}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && newUrl.trim()) {
+                      onAddLink(newUrl, newTitle || null);
+                      setNewUrl("");
+                      setNewTitle("");
+                      setAddingLink(false);
+                    } else if (e.key === "Escape") {
+                      setAddingLink(false);
+                    }
+                  }}
+                />
+                <Input
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="Display title"
+                  className="h-7 text-xs w-28"
+                  disabled={isPending}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && newUrl.trim()) {
+                      onAddLink(newUrl, newTitle || null);
+                      setNewUrl("");
+                      setNewTitle("");
+                      setAddingLink(false);
+                    } else if (e.key === "Escape") {
+                      setAddingLink(false);
+                    }
+                  }}
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-green-600 shrink-0"
+                  onClick={() => {
+                    if (newUrl.trim()) {
+                      onAddLink(newUrl, newTitle || null);
+                      setNewUrl("");
+                      setNewTitle("");
+                      setAddingLink(false);
+                    }
+                  }}
+                  disabled={isPending || !newUrl.trim()}
+                >
+                  <Check className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 shrink-0"
+                  onClick={() => { setAddingLink(false); setNewUrl(""); setNewTitle(""); }}
+                  disabled={isPending}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -116,6 +116,7 @@ export async function updateTask(
     priority?: Priority;
     dueDate?: Date | null;
     assigneeIds?: string[];
+    departmentIds?: string[];
   }
 ): Promise<TaskState> {
   const session = await auth();
@@ -141,14 +142,17 @@ export async function updateTask(
       return { error: "Task not found" };
     }
 
-    // Build Prisma update data (separate assignees relation from scalar fields)
-    const { assigneeIds, ...scalarData } = data;
+    // Build Prisma update data (separate relation fields from scalar fields)
+    const { assigneeIds, departmentIds, ...scalarData } = data;
     const task = await prisma.task.update({
       where: { id: taskId },
       data: {
         ...scalarData,
         ...(assigneeIds !== undefined && {
           assignees: { set: assigneeIds.map((id) => ({ id })) },
+        }),
+        ...(departmentIds !== undefined && {
+          departments: { set: departmentIds.map((id) => ({ id })) },
         }),
       },
       select: { id: true, title: true, projectId: true, dueDate: true },
@@ -389,6 +393,7 @@ export async function getMyTasks() {
         orderBy: { position: "asc" },
         include: {
           assignee: { select: { id: true, name: true, email: true, image: true } },
+          links: { orderBy: { position: "asc" }, select: { id: true, url: true, title: true, position: true } },
         },
       },
       comments: {
@@ -479,6 +484,9 @@ export async function getTask(taskId: string) {
       assignees: {
         select: { id: true, name: true, email: true, image: true },
       },
+      departments: {
+        select: { id: true, name: true },
+      },
       creator: {
         select: { id: true, name: true, email: true, image: true },
       },
@@ -487,12 +495,17 @@ export async function getTask(taskId: string) {
         select: {
           id: true,
           title: true,
+          description: true,
           completed: true,
           position: true,
           taskId: true,
           assigneeId: true,
           assignee: {
             select: { id: true, name: true, email: true, image: true },
+          },
+          links: {
+            orderBy: { position: "asc" },
+            select: { id: true, url: true, title: true, position: true },
           },
         },
       },

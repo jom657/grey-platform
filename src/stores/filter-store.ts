@@ -7,6 +7,7 @@ interface FilterState {
   searchQuery: string;
   priorities: Priority[];
   assigneeIds: string[];
+  departmentIds: string[];
   dueDateFilter: DueDateFilter;
 
   setSearchQuery: (query: string) => void;
@@ -14,6 +15,8 @@ interface FilterState {
   togglePriority: (priority: Priority) => void;
   setAssigneeIds: (ids: string[]) => void;
   toggleAssignee: (id: string) => void;
+  setDepartmentIds: (ids: string[]) => void;
+  toggleDepartment: (id: string) => void;
   setDueDateFilter: (filter: DueDateFilter) => void;
   clearFilters: () => void;
   hasActiveFilters: () => boolean;
@@ -23,6 +26,7 @@ export const useFilterStore = create<FilterState>((set, get) => ({
   searchQuery: "",
   priorities: [],
   assigneeIds: [],
+  departmentIds: [],
   dueDateFilter: "all",
 
   setSearchQuery: (query) => set({ searchQuery: query }),
@@ -45,6 +49,15 @@ export const useFilterStore = create<FilterState>((set, get) => ({
         : [...state.assigneeIds, id],
     })),
 
+  setDepartmentIds: (ids) => set({ departmentIds: ids }),
+
+  toggleDepartment: (id) =>
+    set((state) => ({
+      departmentIds: state.departmentIds.includes(id)
+        ? state.departmentIds.filter((d) => d !== id)
+        : [...state.departmentIds, id],
+    })),
+
   setDueDateFilter: (filter) => set({ dueDateFilter: filter }),
 
   clearFilters: () =>
@@ -52,6 +65,7 @@ export const useFilterStore = create<FilterState>((set, get) => ({
       searchQuery: "",
       priorities: [],
       assigneeIds: [],
+      departmentIds: [],
       dueDateFilter: "all",
     }),
 
@@ -61,6 +75,7 @@ export const useFilterStore = create<FilterState>((set, get) => ({
       state.searchQuery !== "" ||
       state.priorities.length > 0 ||
       state.assigneeIds.length > 0 ||
+      state.departmentIds.length > 0 ||
       state.dueDateFilter !== "all"
     );
   },
@@ -73,12 +88,14 @@ export function taskMatchesFilters(
     description: string | null;
     priority: Priority;
     assignees: { id: string }[];
+    departments: { id: string }[];
     dueDate: Date | null;
   },
   filters: {
     searchQuery: string;
     priorities: Priority[];
     assigneeIds: string[];
+    departmentIds: string[];
     dueDateFilter: DueDateFilter;
   }
 ): boolean {
@@ -87,23 +104,22 @@ export function taskMatchesFilters(
     const query = filters.searchQuery.toLowerCase();
     const titleMatch = task.title.toLowerCase().includes(query);
     const descMatch = task.description?.toLowerCase().includes(query) ?? false;
-    if (!titleMatch && !descMatch) {
-      return false;
-    }
+    if (!titleMatch && !descMatch) return false;
   }
 
   // Priority filter
   if (filters.priorities.length > 0) {
-    if (!filters.priorities.includes(task.priority)) {
-      return false;
-    }
+    if (!filters.priorities.includes(task.priority)) return false;
   }
 
   // Assignee filter
   if (filters.assigneeIds.length > 0) {
-    if (!task.assignees.some((a) => filters.assigneeIds.includes(a.id))) {
-      return false;
-    }
+    if (!task.assignees.some((a) => filters.assigneeIds.includes(a.id))) return false;
+  }
+
+  // Department filter
+  if (filters.departmentIds.length > 0) {
+    if (!task.departments.some((d) => filters.departmentIds.includes(d.id))) return false;
   }
 
   // Due date filter
@@ -120,16 +136,18 @@ export function taskMatchesFilters(
       case "overdue":
         if (!task.dueDate || new Date(task.dueDate) >= today) return false;
         break;
-      case "today":
+      case "today": {
         if (!task.dueDate) return false;
         const dueDate = new Date(task.dueDate);
         if (dueDate < today || dueDate > endOfToday) return false;
         break;
-      case "this_week":
+      }
+      case "this_week": {
         if (!task.dueDate) return false;
         const weekDueDate = new Date(task.dueDate);
         if (weekDueDate < today || weekDueDate > endOfWeek) return false;
         break;
+      }
     }
   }
 

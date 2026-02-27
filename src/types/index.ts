@@ -61,6 +61,10 @@ export interface TaskWithDetails {
     email: string;
     image: string | null;
   }[];
+  departments: {
+    id: string;
+    name: string;
+  }[];
   creator: {
     id: string;
     name: string | null;
@@ -76,9 +80,17 @@ export interface TaskWithDetails {
   };
 }
 
+export interface SubtaskLinkType {
+  id: string;
+  url: string;
+  title: string | null;
+  position: number;
+}
+
 export interface SubtaskType {
   id: string;
   title: string;
+  description: string | null;
   completed: boolean;
   position: number;
   taskId: string;
@@ -89,6 +101,7 @@ export interface SubtaskType {
     email: string;
     image: string | null;
   } | null;
+  links: SubtaskLinkType[];
 }
 
 export interface CommentWithAuthor {

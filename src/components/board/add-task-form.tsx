@@ -9,10 +9,10 @@ import { Plus, X, Loader2 } from "lucide-react";
 interface AddTaskFormProps {
   projectId: string;
   columnId: string;
+  onClose: () => void;
 }
 
-export function AddTaskForm({ projectId, columnId }: AddTaskFormProps) {
-  const [isAdding, setIsAdding] = useState(false);
+export function AddTaskForm({ projectId, columnId, onClose }: AddTaskFormProps) {
   const [title, setTitle] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -26,30 +26,18 @@ export function AddTaskForm({ projectId, columnId }: AddTaskFormProps) {
     startTransition(async () => {
       await createTask(projectId, columnId, formData);
       setTitle("");
-      setIsAdding(false);
+      onClose();
     });
   };
 
-  if (!isAdding) {
-    return (
-      <Button
-        variant="ghost"
-        className="w-full justify-start text-muted-foreground"
-        onClick={() => setIsAdding(true)}
-      >
-        <Plus className="mr-2 h-4 w-4" />
-        Add task
-      </Button>
-    );
-  }
-
   return (
-    <form onSubmit={handleSubmit} className="space-y-2">
+    <form onSubmit={handleSubmit} className="space-y-2 mb-2">
       <Input
         autoFocus
         placeholder="Task title..."
         value={title}
         onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Escape") { onClose(); } }}
         disabled={isPending}
       />
       <div className="flex items-center gap-2">
@@ -65,10 +53,7 @@ export function AddTaskForm({ projectId, columnId }: AddTaskFormProps) {
           type="button"
           size="sm"
           variant="ghost"
-          onClick={() => {
-            setIsAdding(false);
-            setTitle("");
-          }}
+          onClick={onClose}
           disabled={isPending}
         >
           <X className="h-4 w-4" />

@@ -281,7 +281,7 @@ export function ApiDocsContent() {
       "id": "cm5abc123xyz",
       "name": "New Website Redesign",
       "description": "Q2 website overhaul",
-      "status": "DRAFT",
+      "status": "ONBOARDING",
       "ownerId": "cm4x7abc123",
       "ownerName": "John Doe",
       "createdAt": "2025-06-15T10:30:00.000Z"

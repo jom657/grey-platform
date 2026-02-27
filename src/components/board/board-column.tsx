@@ -33,7 +33,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ArrowDownUp, Check, GripVertical, MoreVertical, Trash2 } from "lucide-react";
+import { ArrowDownUp, Check, GripVertical, MoreVertical, Plus, Trash2 } from "lucide-react";
 import { deleteColumn } from "@/actions/columns";
 import { toast } from "sonner";
 
@@ -95,6 +95,7 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>("default");
+  const [isAddingTask, setIsAddingTask] = useState(false);
 
   const {
     attributes,
@@ -124,7 +125,7 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
     transition,
   };
 
-  const { searchQuery, priorities, assigneeIds, dueDateFilter } = useFilterStore();
+  const { searchQuery, priorities, assigneeIds, departmentIds, dueDateFilter } = useFilterStore();
 
   const handleDelete = async () => {
     setIsDeleting(true);
@@ -146,14 +147,15 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
         searchQuery,
         priorities,
         assigneeIds,
+        departmentIds,
         dueDateFilter,
       })
     );
     return sortTasks(filtered, sortBy);
-  }, [column.tasks, searchQuery, priorities, assigneeIds, dueDateFilter, sortBy]);
+  }, [column.tasks, searchQuery, priorities, assigneeIds, departmentIds, dueDateFilter, sortBy]);
 
   const taskIds = filteredAndSortedTasks.map((task) => task.id);
-  const hasActiveFilters = searchQuery || priorities.length > 0 || assigneeIds.length > 0 || dueDateFilter !== "all";
+  const hasActiveFilters = searchQuery || priorities.length > 0 || assigneeIds.length > 0 || departmentIds.length > 0 || dueDateFilter !== "all";
 
   return (
     <div
@@ -187,6 +189,15 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
         </div>
 
         <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="h-6 w-6"
+            title="Add task"
+            onClick={() => setIsAddingTask(true)}
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -262,7 +273,15 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
         </AlertDialogContent>
       </AlertDialog>
 
-      <ScrollArea className="h-[calc(100vh-320px)]">
+      {isAddingTask && (
+        <AddTaskForm
+          projectId={projectId}
+          columnId={column.id}
+          onClose={() => setIsAddingTask(false)}
+        />
+      )}
+
+      <ScrollArea className="flex-1 min-h-0">
         <div ref={setDroppableNodeRef} className="min-h-[200px] space-y-2 pb-2">
           <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
             {filteredAndSortedTasks.map((task) => (
@@ -276,10 +295,6 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
           )}
         </div>
       </ScrollArea>
-
-      <div className="mt-2 pt-2 border-t">
-        <AddTaskForm projectId={projectId} columnId={column.id} />
-      </div>
     </div>
   );
 }

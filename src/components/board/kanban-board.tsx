@@ -162,7 +162,7 @@ export function KanbanBoard({ initialColumns, projectId }: KanbanBoardProps) {
       onDragEnd={handleDragEnd}
     >
       <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
-        <div className="flex gap-4 overflow-x-auto p-6 pb-4">
+        <div className="flex gap-4 h-full p-6 pb-4">
           {columns.map((column) => (
             <BoardColumn key={column.id} column={column} projectId={projectId} />
           ))}

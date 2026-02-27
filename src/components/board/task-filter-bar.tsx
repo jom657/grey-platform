@@ -9,6 +9,7 @@ import {
   User,
   Calendar,
   ChevronDown,
+  Building2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,8 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { useFilterStore, DueDateFilter } from "@/stores/filter-store";
+import { getDepartmentColor } from "@/lib/department-colors";
+
 import { Priority } from "@prisma/client";
 
 interface TaskFilterBarProps {
@@ -31,6 +34,10 @@ interface TaskFilterBarProps {
     name: string | null;
     email: string;
     image: string | null;
+  }[];
+  projectDepartments: {
+    id: string;
+    name: string;
   }[];
 }
 
@@ -49,7 +56,7 @@ const DUE_DATE_OPTIONS: { value: DueDateFilter; label: string }[] = [
   { value: "no_date", label: "No due date" },
 ];
 
-export function TaskFilterBar({ projectMembers }: TaskFilterBarProps) {
+export function TaskFilterBar({ projectMembers, projectDepartments }: TaskFilterBarProps) {
   const {
     searchQuery,
     setSearchQuery,
@@ -57,6 +64,8 @@ export function TaskFilterBar({ projectMembers }: TaskFilterBarProps) {
     togglePriority,
     assigneeIds,
     toggleAssignee,
+    departmentIds,
+    toggleDepartment,
     dueDateFilter,
     setDueDateFilter,
     clearFilters,
@@ -65,11 +74,13 @@ export function TaskFilterBar({ projectMembers }: TaskFilterBarProps) {
 
   const [isPriorityOpen, setIsPriorityOpen] = useState(false);
   const [isAssigneeOpen, setIsAssigneeOpen] = useState(false);
+  const [isDepartmentOpen, setIsDepartmentOpen] = useState(false);
   const [isDueDateOpen, setIsDueDateOpen] = useState(false);
 
   const activeFilterCount =
     (priorities.length > 0 ? 1 : 0) +
     (assigneeIds.length > 0 ? 1 : 0) +
+    (departmentIds.length > 0 ? 1 : 0) +
     (dueDateFilter !== "all" ? 1 : 0);
 
   return (
@@ -188,6 +199,53 @@ export function TaskFilterBar({ projectMembers }: TaskFilterBarProps) {
           </div>
         </PopoverContent>
       </Popover>
+
+      {/* Department Filter */}
+      {projectDepartments.length > 0 && (
+        <Popover open={isDepartmentOpen} onOpenChange={setIsDepartmentOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              variant={departmentIds.length > 0 ? "secondary" : "outline"}
+              size="sm"
+              className="h-9"
+            >
+              <Building2 className="h-4 w-4 mr-2" />
+              Department
+              {departmentIds.length > 0 && (
+                <Badge variant="default" className="ml-2 h-5 px-1.5 text-xs">
+                  {departmentIds.length}
+                </Badge>
+              )}
+              <ChevronDown className="h-4 w-4 ml-2" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-56 p-2" align="start">
+            <div className="space-y-1.5 max-h-[200px] overflow-y-auto">
+              {projectDepartments.map((dept) => {
+                const color = getDepartmentColor(dept.id);
+                return (
+                  <div key={dept.id} className="flex items-center space-x-2">
+                    <Checkbox
+                      id={`dept-${dept.id}`}
+                      checked={departmentIds.includes(dept.id)}
+                      onCheckedChange={() => toggleDepartment(dept.id)}
+                    />
+                    <Label
+                      htmlFor={`dept-${dept.id}`}
+                      className="cursor-pointer flex-1"
+                    >
+                      <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${color.bg} ${color.text}`}>
+                        <Building2 className="h-3 w-3" />
+                        {dept.name}
+                      </span>
+                    </Label>
+                  </div>
+                );
+              })}
+            </div>
+          </PopoverContent>
+        </Popover>
+      )}
 
       {/* Due Date Filter */}
       <Popover open={isDueDateOpen} onOpenChange={setIsDueDateOpen}>

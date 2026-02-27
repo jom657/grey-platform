@@ -10,12 +10,23 @@ export interface SubtaskState {
   subtask?: {
     id: string;
     title: string;
+    description: string | null;
     completed: boolean;
     position: number;
     taskId: string;
     assigneeId: string | null;
     assignee: null;
+    links: { id: string; url: string; title: string | null; position: number }[];
   };
+  link?: { id: string; url: string; title: string | null; position: number };
+}
+
+async function getProjectIdForSubtask(subtaskId: string) {
+  const subtask = await prisma.subtask.findUnique({
+    where: { id: subtaskId },
+    include: { task: { select: { projectId: true } } },
+  });
+  return subtask ? { subtask, projectId: subtask.task.projectId } : null;
 }
 
 export async function createSubtask(
@@ -61,11 +72,13 @@ export async function createSubtask(
       subtask: {
         id: created.id,
         title: created.title,
+        description: created.description,
         completed: created.completed,
         position: created.position,
         taskId: created.taskId,
         assigneeId: created.assigneeId,
         assignee: null,
+        links: [],
       },
     };
   } catch {
@@ -194,7 +207,6 @@ export async function reorderSubtasks(
       return { error: "Task not found" };
     }
 
-    // Update positions in a transaction
     await prisma.$transaction(
       subtaskIds.map((id, index) =>
         prisma.subtask.update({
@@ -208,6 +220,33 @@ export async function reorderSubtasks(
     return { success: true };
   } catch {
     return { error: "Failed to reorder subtasks" };
+  }
+}
+
+export async function updateSubtask(
+  subtaskId: string,
+  data: { description?: string | null }
+): Promise<SubtaskState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  try {
+    const found = await getProjectIdForSubtask(subtaskId);
+    if (!found) return { error: "Subtask not found" };
+
+    await prisma.subtask.update({
+      where: { id: subtaskId },
+      data: {
+        ...(data.description !== undefined && { description: data.description }),
+      },
+    });
+
+    revalidatePath(`/projects/${found.projectId}`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to update subtask" };
   }
 }
 
@@ -243,5 +282,91 @@ export async function updateSubtaskAssignee(
     return { success: true };
   } catch {
     return { error: "Failed to update subtask assignee" };
+  }
+}
+
+// ---- Subtask Link actions ----
+
+export async function addSubtaskLink(
+  subtaskId: string,
+  url: string,
+  title: string | null
+): Promise<SubtaskState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Unauthorized" };
+
+  if (!url.trim()) return { error: "URL is required" };
+
+  try {
+    const found = await getProjectIdForSubtask(subtaskId);
+    if (!found) return { error: "Subtask not found" };
+
+    const maxPos = await prisma.subtaskLink.aggregate({
+      where: { subtaskId },
+      _max: { position: true },
+    });
+
+    const link = await prisma.subtaskLink.create({
+      data: {
+        subtaskId,
+        url: url.trim(),
+        title: title?.trim() || null,
+        position: (maxPos._max.position ?? -1) + 1,
+      },
+    });
+
+    revalidatePath(`/projects/${found.projectId}`);
+    return { success: true, link: { id: link.id, url: link.url, title: link.title, position: link.position } };
+  } catch {
+    return { error: "Failed to add link" };
+  }
+}
+
+export async function updateSubtaskLink(
+  linkId: string,
+  url: string,
+  title: string | null
+): Promise<SubtaskState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Unauthorized" };
+
+  if (!url.trim()) return { error: "URL is required" };
+
+  try {
+    const existing = await prisma.subtaskLink.findUnique({
+      where: { id: linkId },
+      include: { subtask: { include: { task: { select: { projectId: true } } } } },
+    });
+    if (!existing) return { error: "Link not found" };
+
+    await prisma.subtaskLink.update({
+      where: { id: linkId },
+      data: { url: url.trim(), title: title?.trim() || null },
+    });
+
+    revalidatePath(`/projects/${existing.subtask.task.projectId}`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to update link" };
+  }
+}
+
+export async function removeSubtaskLink(linkId: string): Promise<SubtaskState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Unauthorized" };
+
+  try {
+    const existing = await prisma.subtaskLink.findUnique({
+      where: { id: linkId },
+      include: { subtask: { include: { task: { select: { projectId: true } } } } },
+    });
+    if (!existing) return { error: "Link not found" };
+
+    await prisma.subtaskLink.delete({ where: { id: linkId } });
+
+    revalidatePath(`/projects/${existing.subtask.task.projectId}`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to remove link" };
   }
 }
