@@ -1,6 +1,21 @@
 "use client";
 
-import { useState, useTransition, useActionState, useEffect } from "react";
+import { useState, useTransition, useActionState, useEffect, useCallback } from "react";
+import {
+  DndContext,
+  DragEndEvent,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  closestCenter,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+  arrayMove,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,6 +69,7 @@ import {
   addTemplateSubtask,
   updateTemplateSubtask,
   deleteTemplateSubtask,
+  reorderTemplateTask,
   addTemplateSubtaskLink,
   updateTemplateSubtaskLink,
   removeTemplateSubtaskLink,
@@ -247,6 +263,50 @@ function TemplateEditor({
 
   // Track which tasks are expanded
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set());
+
+  // Per-column task order (for optimistic DnD reordering)
+  const [localTasksMap, setLocalTasksMap] = useState<Map<string, TemplateTaskData[]>>(() => {
+    const map = new Map<string, TemplateTaskData[]>();
+    template.columns.forEach((col) => map.set(col.id, [...col.tasks]));
+    return map;
+  });
+
+  // Sync local order when server data refreshes
+  useEffect(() => {
+    const map = new Map<string, TemplateTaskData[]>();
+    template.columns.forEach((col) => map.set(col.id, [...col.tasks]));
+    setLocalTasksMap(map);
+  }, [template]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
+  );
+
+  const handleReorderTask = useCallback(
+    (columnId: string, event: DragEndEvent) => {
+      const { active, over } = event;
+      if (!over || active.id === over.id) return;
+
+      const tasks = localTasksMap.get(columnId) || [];
+      const oldIndex = tasks.findIndex((t) => t.id === active.id);
+      const newIndex = tasks.findIndex((t) => t.id === over.id);
+      if (oldIndex === -1 || newIndex === -1) return;
+
+      const reordered = arrayMove(tasks, oldIndex, newIndex);
+      setLocalTasksMap((prev) => new Map(prev).set(columnId, reordered));
+
+      startTransition(async () => {
+        const result = await reorderTemplateTask(active.id as string, columnId, newIndex);
+        if (result.error) {
+          toast.error(result.error);
+          setLocalTasksMap((prev) => new Map(prev).set(columnId, tasks));
+        } else {
+          router.refresh();
+        }
+      });
+    },
+    [localTasksMap, router, startTransition]
+  );
 
   const toggleExpand = (taskId: string) => {
     setExpandedTasks((prev) => {
@@ -487,32 +547,43 @@ function TemplateEditor({
             </Button>
           </CardHeader>
           <CardContent>
-            {col.tasks.length === 0 ? (
+            {(localTasksMap.get(col.id) ?? col.tasks).length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-4">
                 No tasks in this column yet.
               </p>
             ) : (
-              <div className="space-y-3">
-                {col.tasks.map((task) => (
-                  <TaskRow
-                    key={task.id}
-                    task={task}
-                    expanded={expandedTasks.has(task.id)}
-                    onToggleExpand={() => toggleExpand(task.id)}
-                    onUpdateTask={handleUpdateTask}
-                    onDeleteTask={handleDeleteTask}
-                    onAddSubtask={handleAddSubtask}
-                    onUpdateSubtask={handleUpdateSubtask}
-                    onDeleteSubtask={handleDeleteSubtask}
-                    onAddSubtaskLink={handleAddSubtaskLink}
-                    onSaveSubtaskLink={handleSaveSubtaskLink}
-                    onRemoveSubtaskLink={handleRemoveSubtaskLink}
-                    users={users}
-                    departments={departments}
-                    isPending={isPending}
-                  />
-                ))}
-              </div>
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragEnd={(e) => handleReorderTask(col.id, e)}
+              >
+                <SortableContext
+                  items={(localTasksMap.get(col.id) ?? col.tasks).map((t) => t.id)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  <div className="space-y-3">
+                    {(localTasksMap.get(col.id) ?? col.tasks).map((task) => (
+                      <SortableTaskRow
+                        key={task.id}
+                        task={task}
+                        expanded={expandedTasks.has(task.id)}
+                        onToggleExpand={() => toggleExpand(task.id)}
+                        onUpdateTask={handleUpdateTask}
+                        onDeleteTask={handleDeleteTask}
+                        onAddSubtask={handleAddSubtask}
+                        onUpdateSubtask={handleUpdateSubtask}
+                        onDeleteSubtask={handleDeleteSubtask}
+                        onAddSubtaskLink={handleAddSubtaskLink}
+                        onSaveSubtaskLink={handleSaveSubtaskLink}
+                        onRemoveSubtaskLink={handleRemoveSubtaskLink}
+                        users={users}
+                        departments={departments}
+                        isPending={isPending}
+                      />
+                    ))}
+                  </div>
+                </SortableContext>
+              </DndContext>
             )}
           </CardContent>
         </Card>
@@ -585,6 +656,25 @@ function ColumnRow({
   );
 }
 
+// ---- Sortable Task Row wrapper ----
+
+function SortableTaskRow(props: React.ComponentProps<typeof TaskRow>) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: props.task.id });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  return (
+    <div ref={setNodeRef} style={style}>
+      <TaskRow {...props} dragHandleProps={{ ...attributes, ...listeners }} />
+    </div>
+  );
+}
+
 // ---- Task Row ----
 
 function TaskRow({
@@ -602,6 +692,7 @@ function TaskRow({
   users,
   departments,
   isPending,
+  dragHandleProps,
 }: {
   task: TemplateTaskData;
   expanded: boolean;
@@ -624,6 +715,7 @@ function TaskRow({
   users: AssignableUser[];
   departments: DepartmentWithUsers[];
   isPending: boolean;
+  dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>;
 }) {
   const [title, setTitle] = useState(task.title);
   const [desc, setDesc] = useState(task.description || "");
@@ -632,6 +724,14 @@ function TaskRow({
     <div className="border rounded-lg">
       {/* Task header */}
       <div className="flex items-center gap-2 p-3">
+        <button
+          {...dragHandleProps}
+          className="text-muted-foreground/40 hover:text-muted-foreground shrink-0 cursor-grab active:cursor-grabbing touch-none"
+          tabIndex={-1}
+          aria-label="Drag to reorder"
+        >
+          <GripVertical className="h-4 w-4" />
+        </button>
         <button onClick={onToggleExpand} className="text-muted-foreground shrink-0">
           {expanded ? (
             <ChevronDown className="h-4 w-4" />
