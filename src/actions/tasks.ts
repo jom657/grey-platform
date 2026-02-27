@@ -393,6 +393,7 @@ export async function getMyTasks() {
         orderBy: { position: "asc" },
         include: {
           assignee: { select: { id: true, name: true, email: true, image: true } },
+          links: { orderBy: { position: "asc" }, select: { id: true, url: true, title: true, position: true } },
         },
       },
       comments: {
@@ -494,12 +495,17 @@ export async function getTask(taskId: string) {
         select: {
           id: true,
           title: true,
+          description: true,
           completed: true,
           position: true,
           taskId: true,
           assigneeId: true,
           assignee: {
             select: { id: true, name: true, email: true, image: true },
+          },
+          links: {
+            orderBy: { position: "asc" },
+            select: { id: true, url: true, title: true, position: true },
           },
         },
       },

@@ -263,7 +263,7 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
         </AlertDialogContent>
       </AlertDialog>
 
-      <ScrollArea className="h-[calc(100vh-320px)]">
+      <ScrollArea className="flex-1 min-h-0">
         <div ref={setDroppableNodeRef} className="min-h-[200px] space-y-2 pb-2">
           <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
             {filteredAndSortedTasks.map((task) => (

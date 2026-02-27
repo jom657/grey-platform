@@ -153,7 +153,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
 
   return (
     <Dialog open={isTaskModalOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-h-[90vh] w-[94vw] max-w-[calc(100%-2rem)] sm:max-w-[960px] overflow-hidden p-0 gap-0" showCloseButton={false}>
+      <DialogContent className="max-h-[90vh] w-[96vw] max-w-[calc(100%-2rem)] sm:max-w-[1100px] overflow-hidden p-0 gap-0" showCloseButton={false}>
         <DialogTitle className="sr-only">
           {task ? `Edit Task: ${task.title}` : "Task Details"}
         </DialogTitle>
@@ -162,9 +162,9 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
         ) : task ? (
-          <div className="flex flex-col lg:flex-row h-[80vh] max-h-[720px]">
+          <div className="flex flex-col lg:flex-row h-[85vh] max-h-[820px]">
             {/* Left Panel - Task Details */}
-            <ScrollArea className="flex-1 min-w-0 overflow-hidden lg:border-r border-b lg:border-b-0">
+            <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden lg:border-r border-b lg:border-b-0">
               <div className="p-5 space-y-5">
                 {/* Header: Title + Priority Badge */}
                 <div className="space-y-2">
@@ -432,10 +432,10 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
                   </div>
                 )}
               </div>
-            </ScrollArea>
+            </div>
 
             {/* Right Panel - Activity (Comments & Attachments) */}
-            <div className="flex w-full lg:w-[340px] shrink-0 flex-col bg-muted/10 min-h-[280px] lg:min-h-0">
+            <div className="flex w-full lg:w-[360px] shrink-0 flex-col bg-muted/10 min-h-[280px] lg:min-h-0">
               <Tabs defaultValue="comments" className="flex flex-1 flex-col overflow-hidden">
                 <div className="border-b px-4 pt-4 pb-0">
                   <TabsList className="w-full">

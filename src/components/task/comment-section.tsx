@@ -162,7 +162,7 @@ export function CommentSection({
                   </Button>
                 )}
               </div>
-              <div className="text-sm leading-snug whitespace-pre-wrap break-all">
+              <div className="text-sm leading-snug whitespace-pre-wrap break-words min-w-0 overflow-hidden">
                 {renderCommentWithMentions(comment.content, projectMembers)}
               </div>
             </div>

@@ -49,6 +49,9 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
               },
               subtasks: {
                 orderBy: { position: "asc" },
+                include: {
+                  links: { orderBy: { position: "asc" } },
+                },
               },
               comments: {
                 include: {

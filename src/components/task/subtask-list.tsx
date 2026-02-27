@@ -18,10 +18,21 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { SubtaskType } from "@/types";
-import { createSubtask, toggleSubtask, deleteSubtask, reorderSubtasks, updateSubtaskAssignee } from "@/actions/subtasks";
+import { SubtaskType, SubtaskLinkType } from "@/types";
+import {
+  createSubtask,
+  toggleSubtask,
+  deleteSubtask,
+  reorderSubtasks,
+  updateSubtaskAssignee,
+  updateSubtask,
+  addSubtaskLink,
+  updateSubtaskLink,
+  removeSubtaskLink,
+} from "@/actions/subtasks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
@@ -31,8 +42,25 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { UserAvatar } from "@/components/shared/user-avatar";
-import { Plus, Trash2, Loader2, GripVertical } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  GripVertical,
+  Link2,
+  Plus,
+  Trash2,
+  Loader2,
+  Check,
+  X,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 interface ProjectMember {
   id: string;
@@ -41,11 +69,193 @@ interface ProjectMember {
   image: string | null;
 }
 
+// ---- Inline link row (for editing an existing link) ----
+function LinkRow({
+  link,
+  onSave,
+  onRemove,
+  disabled,
+}: {
+  link: SubtaskLinkType;
+  onSave: (id: string, url: string, title: string | null) => void;
+  onRemove: (id: string) => void;
+  disabled: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [url, setUrl] = useState(link.url);
+  const [title, setTitle] = useState(link.title || "");
+
+  useEffect(() => {
+    setUrl(link.url);
+    setTitle(link.title || "");
+  }, [link.url, link.title]);
+
+  if (!editing) {
+    return (
+      <div className="flex items-center gap-1.5 group">
+        <ExternalLink className="h-3 w-3 text-muted-foreground shrink-0" />
+        <a
+          href={link.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="text-xs text-primary hover:underline truncate flex-1"
+        >
+          {link.title || link.url}
+        </a>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-5 w-5 opacity-0 group-hover:opacity-100 shrink-0"
+          onClick={() => setEditing(true)}
+          disabled={disabled}
+          title="Edit link"
+        >
+          <Link2 className="h-3 w-3" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-5 w-5 opacity-0 group-hover:opacity-100 shrink-0 text-destructive"
+          onClick={() => onRemove(link.id)}
+          disabled={disabled}
+          title="Remove link"
+        >
+          <X className="h-3 w-3" />
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1">
+      <div className="flex gap-1.5">
+        <Input
+          autoFocus
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="https://..."
+          className="h-7 text-xs flex-1"
+          disabled={disabled}
+        />
+        <Input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Display title"
+          className="h-7 text-xs w-28"
+          disabled={disabled}
+        />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 shrink-0 text-green-600"
+          onClick={() => {
+            if (url.trim()) {
+              onSave(link.id, url, title || null);
+              setEditing(false);
+            }
+          }}
+          disabled={disabled || !url.trim()}
+          title="Save"
+        >
+          <Check className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 shrink-0"
+          onClick={() => {
+            setUrl(link.url);
+            setTitle(link.title || "");
+            setEditing(false);
+          }}
+          disabled={disabled}
+          title="Cancel"
+        >
+          <X className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ---- New link input row ----
+function NewLinkRow({
+  onAdd,
+  onCancel,
+  disabled,
+}: {
+  onAdd: (url: string, title: string | null) => void;
+  onCancel: () => void;
+  disabled: boolean;
+}) {
+  const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
+
+  return (
+    <div className="flex gap-1.5">
+      <Input
+        autoFocus
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        placeholder="https://..."
+        className="h-7 text-xs flex-1"
+        disabled={disabled}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && url.trim()) {
+            onAdd(url, title || null);
+          } else if (e.key === "Escape") {
+            onCancel();
+          }
+        }}
+      />
+      <Input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        placeholder="Display title"
+        className="h-7 text-xs w-28"
+        disabled={disabled}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && url.trim()) {
+            onAdd(url, title || null);
+          } else if (e.key === "Escape") {
+            onCancel();
+          }
+        }}
+      />
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7 shrink-0 text-green-600"
+        onClick={() => { if (url.trim()) onAdd(url, title || null); }}
+        disabled={disabled || !url.trim()}
+        title="Add"
+      >
+        <Check className="h-3.5 w-3.5" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7 shrink-0"
+        onClick={onCancel}
+        disabled={disabled}
+        title="Cancel"
+      >
+        <X className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  );
+}
+
 interface SubtaskItemProps {
   subtask: SubtaskType;
   onToggle: (id: string) => void;
   onDelete: (id: string) => void;
   onAssigneeChange: (id: string, assigneeId: string | null) => void;
+  onUpdateDesc: (id: string, description: string | null) => void;
+  onAddLink: (subtaskId: string, url: string, title: string | null) => void;
+  onSaveLink: (subtaskId: string, linkId: string, url: string, title: string | null) => void;
+  onRemoveLink: (subtaskId: string, linkId: string) => void;
   isPending: boolean;
   pendingSubtaskIds: Set<string>;
   projectMembers: ProjectMember[];
@@ -56,6 +266,10 @@ function SortableSubtaskItem({
   onToggle,
   onDelete,
   onAssigneeChange,
+  onUpdateDesc,
+  onAddLink,
+  onSaveLink,
+  onRemoveLink,
   isPending,
   pendingSubtaskIds,
   projectMembers,
@@ -69,10 +283,15 @@ function SortableSubtaskItem({
     isDragging,
   } = useSortable({ id: subtask.id });
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
+  const style = { transform: CSS.Transform.toString(transform), transition };
+
+  const [expanded, setExpanded] = useState(false);
+  const [desc, setDesc] = useState(subtask.description || "");
+  const [addingLink, setAddingLink] = useState(false);
+
+  useEffect(() => {
+    setDesc(subtask.description || "");
+  }, [subtask.description]);
 
   const isTemp = subtask.id.startsWith("temp-");
   const isDisabled = isTemp || pendingSubtaskIds.has(subtask.id);
@@ -82,74 +301,182 @@ function SortableSubtaskItem({
       ref={setNodeRef}
       style={style}
       className={cn(
-        "flex items-center gap-2 rounded-md border p-2 bg-background transition-all duration-200 overflow-hidden",
+        "rounded-md border bg-background transition-all duration-200 overflow-hidden min-w-0 w-full",
         isDragging && "opacity-50 shadow-lg scale-105 z-50",
         isTemp && "opacity-70"
       )}
     >
-      <button
-        {...attributes}
-        {...listeners}
-        className="cursor-grab touch-none text-muted-foreground hover:text-foreground focus:outline-none shrink-0"
-        disabled={isDisabled}
-      >
-        <GripVertical className="h-4 w-4" />
-      </button>
-      <Checkbox
-        checked={subtask.completed}
-        onCheckedChange={() => onToggle(subtask.id)}
-        disabled={isDisabled}
-        className="shrink-0"
-      />
-      <span
-        className={cn(
-          "flex-1 min-w-0 text-sm leading-snug break-all transition-all duration-200",
-          subtask.completed && "text-muted-foreground line-through"
+      {/* Main row */}
+      <div className="flex items-center gap-2 p-2 min-w-0">
+        <button
+          {...attributes}
+          {...listeners}
+          className="cursor-grab touch-none text-muted-foreground hover:text-foreground focus:outline-none shrink-0"
+          disabled={isDisabled}
+        >
+          <GripVertical className="h-4 w-4" />
+        </button>
+        <Checkbox
+          checked={subtask.completed}
+          onCheckedChange={() => onToggle(subtask.id)}
+          disabled={isDisabled}
+          className="shrink-0"
+        />
+        <div className="flex-1 min-w-0">
+          {subtask.description ? (
+            <TooltipProvider delayDuration={400}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    className={cn(
+                      "text-sm leading-snug cursor-default",
+                      subtask.completed && "text-muted-foreground line-through"
+                    )}
+                  >
+                    {subtask.title}
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="top" align="start" className="max-w-72 text-xs whitespace-pre-wrap">
+                  {subtask.description}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          ) : (
+            <span
+              className={cn(
+                "text-sm leading-snug",
+                subtask.completed && "text-muted-foreground line-through"
+              )}
+            >
+              {subtask.title}
+            </span>
+          )}
+        </div>
+        {subtask.links.length > 0 && (
+          <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground shrink-0">
+            <Link2 className="h-3 w-3" />
+            {subtask.links.length}
+          </span>
         )}
-        title={subtask.title}
-      >
-        {subtask.title}
-      </span>
-      <Select
-        value={subtask.assigneeId || "unassigned"}
-        onValueChange={(value) => onAssigneeChange(subtask.id, value === "unassigned" ? null : value)}
-        disabled={isDisabled}
-      >
-        <SelectTrigger className="w-[120px] h-8 text-xs shrink-0">
-          <SelectValue>
-            {subtask.assignee ? (
-              <div className="flex items-center gap-1">
-                <UserAvatar name={subtask.assignee.name} image={subtask.assignee.image} className="h-4 w-4" />
-                <span className="truncate">{subtask.assignee.name || subtask.assignee.email.split('@')[0]}</span>
-              </div>
-            ) : (
-              <span className="text-muted-foreground">Assign</span>
-            )}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="unassigned">
-            <span className="text-muted-foreground">Unassigned</span>
-          </SelectItem>
-          {projectMembers.map((member) => (
-            <SelectItem key={member.id} value={member.id}>
-              <div className="flex items-center gap-2">
-                <UserAvatar name={member.name} image={member.image} className="h-5 w-5" />
-                <span>{member.name || member.email}</span>
-              </div>
+        <Select
+          value={subtask.assigneeId || "unassigned"}
+          onValueChange={(value) =>
+            onAssigneeChange(subtask.id, value === "unassigned" ? null : value)
+          }
+          disabled={isDisabled}
+        >
+          <SelectTrigger className="w-[120px] h-8 text-xs shrink-0">
+            <SelectValue>
+              {subtask.assignee ? (
+                <div className="flex items-center gap-1">
+                  <UserAvatar
+                    name={subtask.assignee.name}
+                    image={subtask.assignee.image}
+                    className="h-4 w-4"
+                  />
+                  <span className="truncate">
+                    {subtask.assignee.name || subtask.assignee.email.split("@")[0]}
+                  </span>
+                </div>
+              ) : (
+                <span className="text-muted-foreground">Assign</span>
+              )}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="unassigned">
+              <span className="text-muted-foreground">Unassigned</span>
             </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-        onClick={() => onDelete(subtask.id)}
-        disabled={isDisabled}
-      >
-        <Trash2 className="h-4 w-4" />
-      </Button>
+            {projectMembers.map((member) => (
+              <SelectItem key={member.id} value={member.id}>
+                <div className="flex items-center gap-2">
+                  <UserAvatar name={member.name} image={member.image} className="h-5 w-5" />
+                  <span>{member.name || member.email}</span>
+                </div>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+          onClick={() => setExpanded((v) => !v)}
+          disabled={isDisabled}
+          title="Description & links"
+        >
+          {expanded ? (
+            <ChevronDown className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5" />
+          )}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+          onClick={() => onDelete(subtask.id)}
+          disabled={isDisabled}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      </div>
+
+      {/* Expanded: description + links */}
+      {expanded && (
+        <div className="px-3 pb-3 pt-2 space-y-3 border-t bg-muted/20">
+          <Textarea
+            placeholder="Add a description..."
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            onBlur={() => {
+              const val = desc.trim() || null;
+              if (val !== subtask.description) onUpdateDesc(subtask.id, val);
+            }}
+            className="min-h-[56px] text-xs resize-none"
+            disabled={isDisabled}
+          />
+
+          {/* Links section */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-[10px] text-muted-foreground flex items-center gap-1">
+                <Link2 className="h-3 w-3" /> Links
+              </label>
+              {!addingLink && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 text-[10px] px-1.5"
+                  onClick={() => setAddingLink(true)}
+                  disabled={isDisabled}
+                >
+                  <Plus className="h-3 w-3 mr-0.5" /> Add
+                </Button>
+              )}
+            </div>
+            {subtask.links.map((link) => (
+              <LinkRow
+                key={link.id}
+                link={link}
+                onSave={(id, url, title) => onSaveLink(subtask.id, id, url, title)}
+                onRemove={(id) => onRemoveLink(subtask.id, id)}
+                disabled={isDisabled}
+              />
+            ))}
+            {addingLink && (
+              <NewLinkRow
+                onAdd={(url, title) => {
+                  onAddLink(subtask.id, url, title);
+                  setAddingLink(false);
+                }}
+                onCancel={() => setAddingLink(false)}
+                disabled={isDisabled}
+              />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -160,28 +487,25 @@ interface SubtaskListProps {
   projectMembers: ProjectMember[];
 }
 
-export function SubtaskList({ subtasks: initialSubtasks, taskId, projectMembers }: SubtaskListProps) {
+export function SubtaskList({
+  subtasks: initialSubtasks,
+  taskId,
+  projectMembers,
+}: SubtaskListProps) {
   const [subtasks, setSubtasks] = useState(initialSubtasks);
   const [newSubtask, setNewSubtask] = useState("");
   const [isAdding, setIsAdding] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [pendingSubtaskIds, setPendingSubtaskIds] = useState<Set<string>>(new Set());
 
-  // Sync state when initialSubtasks prop changes (e.g., when modal reopens)
   useEffect(() => {
     setSubtasks(initialSubtasks);
     setPendingSubtaskIds(new Set());
   }, [initialSubtasks]);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
   const completedCount = subtasks.filter((s) => s.completed).length;
@@ -190,17 +514,15 @@ export function SubtaskList({ subtasks: initialSubtasks, taskId, projectMembers 
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-
     if (over && active.id !== over.id) {
       const oldIndex = subtasks.findIndex((s) => s.id === active.id);
       const newIndex = subtasks.findIndex((s) => s.id === over.id);
-
       const newSubtasks = arrayMove(subtasks, oldIndex, newIndex);
       setSubtasks(newSubtasks);
-
-      // Save to server
       startTransition(async () => {
-        const subtaskIds = newSubtasks.map((s) => s.id).filter((id) => !id.startsWith("temp-"));
+        const subtaskIds = newSubtasks
+          .map((s) => s.id)
+          .filter((id) => !id.startsWith("temp-"));
         await reorderSubtasks(taskId, subtaskIds);
       });
     }
@@ -214,11 +536,13 @@ export function SubtaskList({ subtasks: initialSubtasks, taskId, projectMembers 
     const optimisticSubtask: SubtaskType = {
       id: tempId,
       title: newSubtask.trim(),
+      description: null,
       completed: false,
       position: subtasks.length,
       taskId,
       assigneeId: null,
       assignee: null,
+      links: [],
     };
 
     setSubtasks((prev) => [...prev, optimisticSubtask]);
@@ -231,7 +555,6 @@ export function SubtaskList({ subtasks: initialSubtasks, taskId, projectMembers 
       if (result.error) {
         setSubtasks((prev) => prev.filter((s) => s.id !== tempId));
       } else if (result.subtask) {
-        // Replace temp subtask with real one so controls are enabled
         setSubtasks((prev) =>
           prev.map((s) => (s.id === tempId ? result.subtask! : s))
         );
@@ -241,75 +564,118 @@ export function SubtaskList({ subtasks: initialSubtasks, taskId, projectMembers 
 
   const handleToggle = (subtaskId: string) => {
     setSubtasks((prev) =>
-      prev.map((s) =>
-        s.id === subtaskId ? { ...s, completed: !s.completed } : s
-      )
+      prev.map((s) => (s.id === subtaskId ? { ...s, completed: !s.completed } : s))
     );
     setPendingSubtaskIds((prev) => new Set(prev).add(subtaskId));
-
     startTransition(async () => {
       const result = await toggleSubtask(subtaskId);
       setPendingSubtaskIds((prev) => {
-        const next = new Set(prev);
-        next.delete(subtaskId);
-        return next;
+        const n = new Set(prev);
+        n.delete(subtaskId);
+        return n;
       });
       if (result.error) {
         setSubtasks((prev) =>
-          prev.map((s) =>
-            s.id === subtaskId ? { ...s, completed: !s.completed } : s
-          )
+          prev.map((s) => (s.id === subtaskId ? { ...s, completed: !s.completed } : s))
         );
       }
     });
   };
 
   const handleDelete = (subtaskId: string) => {
+    if (!confirm("Are you sure you want to delete this subtask?")) return;
     const subtaskToDelete = subtasks.find((s) => s.id === subtaskId);
-
     setSubtasks((prev) => prev.filter((s) => s.id !== subtaskId));
     setPendingSubtaskIds((prev) => new Set(prev).add(subtaskId));
-
     startTransition(async () => {
       const result = await deleteSubtask(subtaskId);
       setPendingSubtaskIds((prev) => {
-        const next = new Set(prev);
-        next.delete(subtaskId);
-        return next;
+        const n = new Set(prev);
+        n.delete(subtaskId);
+        return n;
       });
       if (result.error && subtaskToDelete) {
-        setSubtasks((prev) => [...prev, subtaskToDelete].sort((a, b) => a.position - b.position));
+        setSubtasks((prev) =>
+          [...prev, subtaskToDelete].sort((a, b) => a.position - b.position)
+        );
       }
     });
   };
 
   const handleAssigneeChange = (subtaskId: string, assigneeId: string | null) => {
     const member = assigneeId ? projectMembers.find((m) => m.id === assigneeId) : null;
-
     setSubtasks((prev) =>
       prev.map((s) =>
         s.id === subtaskId
           ? {
               ...s,
               assigneeId,
-              assignee: member ? { id: member.id, name: member.name, email: member.email, image: member.image } : null
+              assignee: member
+                ? { id: member.id, name: member.name, email: member.email, image: member.image }
+                : null,
             }
           : s
       )
     );
     setPendingSubtaskIds((prev) => new Set(prev).add(subtaskId));
-
     startTransition(async () => {
-      const result = await updateSubtaskAssignee(subtaskId, assigneeId);
+      await updateSubtaskAssignee(subtaskId, assigneeId);
       setPendingSubtaskIds((prev) => {
-        const next = new Set(prev);
-        next.delete(subtaskId);
-        return next;
+        const n = new Set(prev);
+        n.delete(subtaskId);
+        return n;
       });
-      if (result.error) {
-        // Rollback - refetch would be better but for now just log
-        console.error(result.error);
+    });
+  };
+
+  const handleUpdateDesc = (subtaskId: string, description: string | null) => {
+    setSubtasks((prev) =>
+      prev.map((s) => (s.id === subtaskId ? { ...s, description } : s))
+    );
+    startTransition(async () => {
+      await updateSubtask(subtaskId, { description });
+    });
+  };
+
+  const handleAddLink = (subtaskId: string, url: string, title: string | null) => {
+    startTransition(async () => {
+      const result = await addSubtaskLink(subtaskId, url, title);
+      if (result.success && result.link) {
+        setSubtasks((prev) =>
+          prev.map((s) =>
+            s.id === subtaskId ? { ...s, links: [...s.links, result.link!] } : s
+          )
+        );
       }
+    });
+  };
+
+  const handleSaveLink = (
+    subtaskId: string,
+    linkId: string,
+    url: string,
+    title: string | null
+  ) => {
+    setSubtasks((prev) =>
+      prev.map((s) =>
+        s.id === subtaskId
+          ? { ...s, links: s.links.map((l) => (l.id === linkId ? { ...l, url, title } : l)) }
+          : s
+      )
+    );
+    startTransition(async () => {
+      await updateSubtaskLink(linkId, url, title);
+    });
+  };
+
+  const handleRemoveLink = (subtaskId: string, linkId: string) => {
+    setSubtasks((prev) =>
+      prev.map((s) =>
+        s.id === subtaskId ? { ...s, links: s.links.filter((l) => l.id !== linkId) } : s
+      )
+    );
+    startTransition(async () => {
+      await removeSubtaskLink(linkId);
     });
   };
 
@@ -358,6 +724,10 @@ export function SubtaskList({ subtasks: initialSubtasks, taskId, projectMembers 
                 onToggle={handleToggle}
                 onDelete={handleDelete}
                 onAssigneeChange={handleAssigneeChange}
+                onUpdateDesc={handleUpdateDesc}
+                onAddLink={handleAddLink}
+                onSaveLink={handleSaveLink}
+                onRemoveLink={handleRemoveLink}
                 isPending={isPending}
                 pendingSubtaskIds={pendingSubtaskIds}
                 projectMembers={projectMembers}

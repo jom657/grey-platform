@@ -61,6 +61,7 @@ export async function getTemplate(templateId: string) {
                 orderBy: { position: "asc" },
                 include: {
                   assignee: { select: { id: true, name: true, email: true, image: true } },
+                  links: { orderBy: { position: "asc" }, select: { id: true, url: true, title: true, position: true } },
                 },
               },
             },
@@ -354,7 +355,11 @@ export async function addTemplateSubtask(
 
 export async function updateTemplateSubtask(
   subtaskId: string,
-  data: { title?: string; assigneeId?: string | null }
+  data: {
+    title?: string;
+    assigneeId?: string | null;
+    description?: string | null;
+  }
 ): Promise<TemplateState> {
   const mgr = await requireManager();
   if (!mgr) return { error: "Unauthorized" };
@@ -365,6 +370,7 @@ export async function updateTemplateSubtask(
       data: {
         ...(data.title !== undefined && { title: data.title }),
         ...(data.assigneeId !== undefined && { assigneeId: data.assigneeId }),
+        ...(data.description !== undefined && { description: data.description }),
       },
       include: { task: { select: { templateId: true } } },
     });
@@ -373,6 +379,93 @@ export async function updateTemplateSubtask(
     return { success: true };
   } catch {
     return { error: "Failed to update subtask" };
+  }
+}
+
+export async function addTemplateSubtaskLink(
+  subtaskId: string,
+  url: string,
+  title: string | null
+): Promise<TemplateState> {
+  const mgr = await requireManager();
+  if (!mgr) return { error: "Unauthorized" };
+
+  if (!url.trim()) return { error: "URL is required" };
+
+  try {
+    const subtask = await prisma.templateSubtask.findUnique({
+      where: { id: subtaskId },
+      include: { task: { select: { templateId: true } } },
+    });
+    if (!subtask) return { error: "Subtask not found" };
+
+    const maxPos = await prisma.templateSubtaskLink.aggregate({
+      where: { subtaskId },
+      _max: { position: true },
+    });
+
+    await prisma.templateSubtaskLink.create({
+      data: {
+        subtaskId,
+        url: url.trim(),
+        title: title?.trim() || null,
+        position: (maxPos._max.position ?? -1) + 1,
+      },
+    });
+
+    revalidatePath(`/templates/${subtask.task.templateId}/edit`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to add link" };
+  }
+}
+
+export async function updateTemplateSubtaskLink(
+  linkId: string,
+  url: string,
+  title: string | null
+): Promise<TemplateState> {
+  const mgr = await requireManager();
+  if (!mgr) return { error: "Unauthorized" };
+
+  if (!url.trim()) return { error: "URL is required" };
+
+  try {
+    const link = await prisma.templateSubtaskLink.findUnique({
+      where: { id: linkId },
+      include: { subtask: { include: { task: { select: { templateId: true } } } } },
+    });
+    if (!link) return { error: "Link not found" };
+
+    await prisma.templateSubtaskLink.update({
+      where: { id: linkId },
+      data: { url: url.trim(), title: title?.trim() || null },
+    });
+
+    revalidatePath(`/templates/${link.subtask.task.templateId}/edit`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to update link" };
+  }
+}
+
+export async function removeTemplateSubtaskLink(linkId: string): Promise<TemplateState> {
+  const mgr = await requireManager();
+  if (!mgr) return { error: "Unauthorized" };
+
+  try {
+    const link = await prisma.templateSubtaskLink.findUnique({
+      where: { id: linkId },
+      include: { subtask: { include: { task: { select: { templateId: true } } } } },
+    });
+    if (!link) return { error: "Link not found" };
+
+    await prisma.templateSubtaskLink.delete({ where: { id: linkId } });
+
+    revalidatePath(`/templates/${link.subtask.task.templateId}/edit`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to remove link" };
   }
 }
 
@@ -418,7 +511,10 @@ export async function applyTemplateToProject(
                 users: { where: { isActive: true }, select: { id: true } },
               },
             },
-            subtasks: { orderBy: { position: "asc" } },
+            subtasks: {
+              orderBy: { position: "asc" },
+              include: { links: { orderBy: { position: "asc" } } },
+            },
           },
         },
       },
@@ -553,6 +649,14 @@ export async function applyTemplateToProject(
               title: sub.title,
               position: sub.position,
               assigneeId: sub.assigneeId ?? null,
+              description: sub.description ?? null,
+              links: sub.links.length > 0 ? {
+                create: sub.links.map((l) => ({
+                  url: l.url,
+                  title: l.title,
+                  position: l.position,
+                })),
+              } : undefined,
             })),
           },
         },

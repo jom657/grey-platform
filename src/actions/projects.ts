@@ -131,7 +131,10 @@ export async function createProject(
                   users: { where: { isActive: true }, select: { id: true } },
                 },
               },
-              subtasks: { orderBy: { position: "asc" } },
+              subtasks: {
+                orderBy: { position: "asc" },
+                include: { links: { orderBy: { position: "asc" } } },
+              },
             },
           },
         },
@@ -259,6 +262,14 @@ export async function createProject(
                 title: sub.title,
                 position: sub.position,
                 assigneeId: sub.assigneeId ?? null,
+                description: sub.description ?? null,
+                links: sub.links?.length > 0 ? {
+                  create: sub.links.map((l: { url: string; title: string | null; position: number }) => ({
+                    url: l.url,
+                    title: l.title,
+                    position: l.position,
+                  })),
+                } : undefined,
               })),
             },
           },

@@ -111,15 +111,27 @@ model Task {
 }
 
 model Subtask {
-  id         String   @id @default(cuid())
-  title      String
-  completed  Boolean  @default(false)
-  position   Int
-  taskId     String
-  assigneeId String?
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  completed   Boolean  @default(false)
+  position    Int
+  taskId      String
+  assigneeId  String?
 
-  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  assignee   User?    @relation("SubtaskAssignee", fields: [assigneeId], references: [id])
+  task       Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee   User?         @relation("SubtaskAssignee", fields: [assigneeId], references: [id])
+  links      SubtaskLink[]
+}
+
+model SubtaskLink {
+  id        String  @id @default(cuid())
+  url       String
+  title     String?
+  position  Int     @default(0)
+  subtaskId String
+
+  subtask   Subtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
 }
 
 model Comment {
@@ -392,12 +404,24 @@ model TemplateTask {
 }
 
 model TemplateSubtask {
-  id         String  @id @default(cuid())
-  title      String
-  position   Int
-  taskId     String
-  assigneeId String?
+  id          String  @id @default(cuid())
+  title       String
+  description String?
+  position    Int
+  taskId      String
+  assigneeId  String?
 
-  task       TemplateTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  assignee   User?        @relation("TemplateSubtaskAssignee", fields: [assigneeId], references: [id])
+  task       TemplateTask         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee   User?                @relation("TemplateSubtaskAssignee", fields: [assigneeId], references: [id])
+  links      TemplateSubtaskLink[]
+}
+
+model TemplateSubtaskLink {
+  id        String  @id @default(cuid())
+  url       String
+  title     String?
+  position  Int     @default(0)
+  subtaskId String
+
+  subtask   TemplateSubtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
 }
