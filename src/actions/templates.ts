@@ -318,6 +318,48 @@ export async function deleteTemplateTask(taskId: string): Promise<TemplateState>
   }
 }
 
+export async function reorderTemplateTask(
+  taskId: string,
+  columnId: string,
+  newPosition: number
+): Promise<TemplateState> {
+  const mgr = await requireManager();
+  if (!mgr) return { error: "Unauthorized" };
+
+  try {
+    const task = await prisma.templateTask.findUnique({
+      where: { id: taskId },
+      select: { position: true, templateId: true },
+    });
+    if (!task) return { error: "Task not found" };
+
+    const oldPosition = task.position;
+
+    await prisma.$transaction(async (tx) => {
+      if (oldPosition < newPosition) {
+        await tx.templateTask.updateMany({
+          where: { columnId, position: { gt: oldPosition, lte: newPosition } },
+          data: { position: { decrement: 1 } },
+        });
+      } else if (oldPosition > newPosition) {
+        await tx.templateTask.updateMany({
+          where: { columnId, position: { gte: newPosition, lt: oldPosition } },
+          data: { position: { increment: 1 } },
+        });
+      }
+      await tx.templateTask.update({
+        where: { id: taskId },
+        data: { position: newPosition },
+      });
+    });
+
+    revalidatePath(`/templates/${task.templateId}/edit`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to reorder task" };
+  }
+}
+
 // ---- Subtask CRUD ----
 
 export async function addTemplateSubtask(
