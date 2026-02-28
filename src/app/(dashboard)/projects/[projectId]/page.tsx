@@ -1,12 +1,9 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { ProjectBoardView } from "@/components/board/project-board-view";
-import { TaskModal } from "@/components/task/task-modal";
-import { Button } from "@/components/ui/button";
-import { ApplyTemplateDialog } from "@/components/template/apply-template-dialog";
-import { Settings } from "lucide-react";
+import { getSubprojectsForProject } from "@/actions/subprojects";
+import { getProjectOverview } from "@/actions/overview";
+import { ProjectPageTabs } from "@/components/project/project-page-tabs";
 
 interface ProjectPageProps {
   params: Promise<{ projectId: string }>;
@@ -32,42 +29,6 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
       departments: {
         select: { id: true, name: true },
       },
-      columns: {
-        orderBy: { position: "asc" },
-        include: {
-          tasks: {
-            orderBy: { position: "asc" },
-            include: {
-              assignees: {
-                select: { id: true, name: true, email: true, image: true },
-              },
-              departments: {
-                select: { id: true, name: true },
-              },
-              creator: {
-                select: { id: true, name: true, email: true, image: true },
-              },
-              subtasks: {
-                orderBy: { position: "asc" },
-                include: {
-                  links: { orderBy: { position: "asc" } },
-                },
-              },
-              comments: {
-                include: {
-                  author: {
-                    select: { id: true, name: true, email: true, image: true },
-                  },
-                },
-                orderBy: { createdAt: "desc" },
-              },
-              _count: {
-                select: { attachments: true },
-              },
-            },
-          },
-        },
-      },
     },
   });
 
@@ -75,60 +36,47 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
     notFound();
   }
 
-  // Check if user is admin
+  // Check access
   const currentUser = await prisma.user.findUnique({
     where: { id: session.user.id },
     select: { role: true },
   });
   const isAdmin = currentUser?.role === "ADMIN";
   const isManager = currentUser?.role === "MANAGER";
-
   const isOwner = project.ownerId === session.user.id;
   const isMember = project.members.some((m) => m.id === session.user.id);
 
-  // Admins can access any project
   if (!isAdmin && !isOwner && !isMember) {
     notFound();
   }
 
-  // Deduplicate: owner might also be in members list
-  const allMembers = [
-    project.owner,
-    ...project.members.filter((m) => m.id !== project.owner.id),
-  ];
+  const canManage = isAdmin || isManager || isOwner;
+
+  const [subprojects, overview] = await Promise.all([
+    getSubprojectsForProject(projectId),
+    getProjectOverview(projectId),
+  ]);
+
+  // Combine owner + members as selectable project members (deduplicated)
+  const allMemberMap = new Map<string, { id: string; name: string | null; email: string; image: string | null }>();
+  allMemberMap.set(project.owner.id, project.owner);
+  for (const m of project.members) allMemberMap.set(m.id, m);
+  const projectMembers = Array.from(allMemberMap.values());
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b px-6 py-4">
-        <div>
-          <h1 className="text-2xl font-bold">{project.name}</h1>
-          {project.description && (
-            <p className="text-muted-foreground">{project.description}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          {(isOwner || isAdmin || isManager) && (
-            <ApplyTemplateDialog projectId={projectId} />
-          )}
-          {(isOwner || isAdmin) && (
-            <Link href={`/projects/${projectId}/settings`}>
-              <Button variant="outline" size="sm">
-                <Settings className="mr-2 h-4 w-4" />
-                Settings
-              </Button>
-            </Link>
-          )}
-        </div>
-      </div>
-
-      <ProjectBoardView
-        initialColumns={project.columns}
+      <ProjectPageTabs
         projectId={projectId}
-        projectMembers={allMembers}
-        projectDepartments={project.departments}
+        projectName={project.name}
+        projectDescription={project.description}
+        projectStatus={project.status}
+        settingsHref={isOwner || isAdmin ? `/projects/${projectId}/settings` : null}
+        subprojects={subprojects}
+        departments={project.departments}
+        projectMembers={projectMembers}
+        canManage={canManage}
+        overview={overview}
       />
-
-      <TaskModal projectMembers={allMembers} projectDepartments={project.departments} projectId={projectId} />
     </div>
   );
 }

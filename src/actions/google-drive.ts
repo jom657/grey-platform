@@ -15,10 +15,17 @@ interface ActionResult {
   folderName?: string;
 }
 
-/**
- * Check if the current user is an admin
- */
 async function isAdmin(): Promise<boolean> {
+  const session = await auth();
+  if (!session?.user) return false;
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  return user?.role === "ADMIN";
+}
+
+async function canManageProject(projectId: string): Promise<boolean> {
   const session = await auth();
   if (!session?.user) return false;
 
@@ -26,8 +33,14 @@ async function isAdmin(): Promise<boolean> {
     where: { id: session.user.id },
     select: { role: true },
   });
+  if (user?.role === "ADMIN") return true;
 
-  return user?.role === "ADMIN";
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { ownerId: true },
+  });
+  if (!project) return false;
+  return project.ownerId === session.user.id || user?.role === "MANAGER";
 }
 
 /**
@@ -38,19 +51,11 @@ export async function checkDriveConfigured(): Promise<boolean> {
 }
 
 /**
- * Validate a Google Drive folder URL
+ * Validate a Google Drive folder URL (any authenticated user)
  */
-export async function validateDriveFolder(
-  url: string
-): Promise<ActionResult> {
+export async function validateDriveFolder(url: string): Promise<ActionResult> {
   const session = await auth();
-  if (!session?.user) {
-    return { success: false, error: "Unauthorized" };
-  }
-
-  if (!(await isAdmin())) {
-    return { success: false, error: "Admin access required" };
-  }
+  if (!session?.user) return { success: false, error: "Unauthorized" };
 
   if (!isDriveConfigured()) {
     return { success: false, error: "Google Drive is not configured" };
@@ -70,47 +75,32 @@ export async function validateDriveFolder(
 }
 
 /**
- * Update a project's Google Drive folder
+ * Update a project's Google Drive folder (admin or project owner/manager)
  */
 export async function updateProjectDriveFolder(
   projectId: string,
   folderUrl: string
 ): Promise<ActionResult> {
   const session = await auth();
-  if (!session?.user) {
-    return { success: false, error: "Unauthorized" };
-  }
+  if (!session?.user) return { success: false, error: "Unauthorized" };
 
-  if (!(await isAdmin())) {
-    return { success: false, error: "Admin access required" };
+  if (!(await canManageProject(projectId))) {
+    return { success: false, error: "Access required" };
   }
 
   if (!isDriveConfigured()) {
     return { success: false, error: "Google Drive is not configured" };
   }
 
-  // Extract folder ID from URL
   const folderId = extractFolderIdFromUrl(folderUrl);
-  if (!folderId) {
-    return { success: false, error: "Invalid folder URL format" };
-  }
+  if (!folderId) return { success: false, error: "Invalid folder URL format" };
 
-  // Validate the folder exists and is accessible
   const validation = await validateFolderId(folderId);
-  if (!validation.valid) {
-    return { success: false, error: validation.error };
-  }
+  if (!validation.valid) return { success: false, error: validation.error };
 
-  // Check if project exists
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-  });
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) return { success: false, error: "Project not found" };
 
-  if (!project) {
-    return { success: false, error: "Project not found" };
-  }
-
-  // Update the project with the folder ID
   await prisma.project.update({
     where: { id: projectId },
     data: { googleDriveFolderId: folderId },
@@ -118,35 +108,27 @@ export async function updateProjectDriveFolder(
 
   revalidatePath("/admin/settings");
   revalidatePath(`/projects/${projectId}`);
+  revalidatePath(`/projects/${projectId}/settings`);
 
   return { success: true, folderName: validation.name };
 }
 
 /**
- * Remove a project's Google Drive folder configuration
+ * Remove a project's Google Drive folder (admin or project owner/manager)
  */
 export async function removeProjectDriveFolder(
   projectId: string
 ): Promise<ActionResult> {
   const session = await auth();
-  if (!session?.user) {
-    return { success: false, error: "Unauthorized" };
+  if (!session?.user) return { success: false, error: "Unauthorized" };
+
+  if (!(await canManageProject(projectId))) {
+    return { success: false, error: "Access required" };
   }
 
-  if (!(await isAdmin())) {
-    return { success: false, error: "Admin access required" };
-  }
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) return { success: false, error: "Project not found" };
 
-  // Check if project exists
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-  });
-
-  if (!project) {
-    return { success: false, error: "Project not found" };
-  }
-
-  // Remove the folder ID
   await prisma.project.update({
     where: { id: projectId },
     data: { googleDriveFolderId: null },
@@ -154,33 +136,114 @@ export async function removeProjectDriveFolder(
 
   revalidatePath("/admin/settings");
   revalidatePath(`/projects/${projectId}`);
+  revalidatePath(`/projects/${projectId}/settings`);
 
   return { success: true };
+}
+
+/**
+ * Get a project's current Drive folder ID (project member, owner, manager, or admin)
+ */
+export async function getProjectDriveFolder(projectId: string): Promise<string | null> {
+  const session = await auth();
+  if (!session?.user) return null;
+
+  const project = await prisma.project.findFirst({
+    where: {
+      id: projectId,
+      OR: [
+        { ownerId: session.user.id },
+        { members: { some: { id: session.user.id } } },
+      ],
+    },
+    select: { googleDriveFolderId: true },
+  });
+
+  // Admins bypass membership check
+  if (!project) {
+    const admin = await isAdmin();
+    if (!admin) return null;
+    const p = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { googleDriveFolderId: true },
+    });
+    return p?.googleDriveFolderId ?? null;
+  }
+
+  return project.googleDriveFolderId;
 }
 
 /**
  * Get all projects with their Drive folder settings (admin only)
  */
 export async function getProjectsWithDriveSettings(): Promise<
-  {
-    id: string;
-    name: string;
-    googleDriveFolderId: string | null;
-  }[]
+  { id: string; name: string; googleDriveFolderId: string | null }[]
 > {
   const session = await auth();
   if (!session?.user) return [];
-
   if (!(await isAdmin())) return [];
 
-  const projects = await prisma.project.findMany({
-    select: {
-      id: true,
-      name: true,
-      googleDriveFolderId: true,
-    },
+  return prisma.project.findMany({
+    select: { id: true, name: true, googleDriveFolderId: true },
     orderBy: { name: "asc" },
   });
+}
 
-  return projects;
+// ---- General Drive (system-level, for comment images) ----
+
+/**
+ * Get the system-level General Drive folder ID
+ */
+export async function getGeneralDriveFolderId(): Promise<string | null> {
+  const settings = await prisma.systemSettings.findUnique({
+    where: { id: "singleton" },
+    select: { generalDriveFolderId: true },
+  });
+  return settings?.generalDriveFolderId ?? null;
+}
+
+/**
+ * Admin-only: set the General Drive folder
+ */
+export async function updateGeneralDriveFolder(folderUrl: string): Promise<ActionResult> {
+  const session = await auth();
+  if (!session?.user) return { success: false, error: "Unauthorized" };
+  if (!(await isAdmin())) return { success: false, error: "Admin access required" };
+
+  if (!isDriveConfigured()) {
+    return { success: false, error: "Google Drive is not configured" };
+  }
+
+  const folderId = extractFolderIdFromUrl(folderUrl);
+  if (!folderId) return { success: false, error: "Invalid folder URL format" };
+
+  const validation = await validateFolderId(folderId);
+  if (!validation.valid) return { success: false, error: validation.error };
+
+  await prisma.systemSettings.upsert({
+    where: { id: "singleton" },
+    create: { id: "singleton", generalDriveFolderId: folderId },
+    update: { generalDriveFolderId: folderId },
+  });
+
+  revalidatePath("/admin/settings");
+  return { success: true, folderName: validation.name };
+}
+
+/**
+ * Admin-only: clear the General Drive folder
+ */
+export async function removeGeneralDriveFolder(): Promise<ActionResult> {
+  const session = await auth();
+  if (!session?.user) return { success: false, error: "Unauthorized" };
+  if (!(await isAdmin())) return { success: false, error: "Admin access required" };
+
+  await prisma.systemSettings.upsert({
+    where: { id: "singleton" },
+    create: { id: "singleton", generalDriveFolderId: null },
+    update: { generalDriveFolderId: null },
+  });
+
+  revalidatePath("/admin/settings");
+  return { success: true };
 }

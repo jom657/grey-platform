@@ -11,6 +11,7 @@ import { Building2, Columns3 } from "lucide-react";
 interface ProjectBoardViewProps {
   initialColumns: ColumnWithTasks[];
   projectId: string;
+  subprojectId: string;
   projectMembers: {
     id: string;
     name: string | null;
@@ -23,6 +24,7 @@ interface ProjectBoardViewProps {
 export function ProjectBoardView({
   initialColumns,
   projectId,
+  subprojectId,
   projectMembers,
   projectDepartments,
 }: ProjectBoardViewProps) {
@@ -61,7 +63,7 @@ export function ProjectBoardView({
             projectDepartments={projectDepartments}
           />
           <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden">
-            <KanbanBoard initialColumns={initialColumns} projectId={projectId} />
+            <KanbanBoard initialColumns={initialColumns} projectId={projectId} subprojectId={subprojectId} />
           </div>
         </>
       ) : (

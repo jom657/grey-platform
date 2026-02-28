@@ -25,12 +25,28 @@ export function Navbar() {
   const { data: session, status } = useSession();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUserAdmin, setIsUserAdmin] = useState(false);
+  // Kept separate from session so we can update it without waiting for JWT rotation
+  const [navImage, setNavImage] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
     if (session?.user) {
       isAdmin().then(setIsUserAdmin);
+      // Fetch the true current image from DB (session.user.image may be stale after upload)
+      fetch("/api/user/me")
+        .then((r) => r.ok ? r.json() : null)
+        .then((data) => { if (data) setNavImage(data.image ?? null); });
     }
-  }, [session?.user]);
+  }, [session?.user?.id]);
+
+  useEffect(() => {
+    // Listen for avatar uploads dispatched by the profile page
+    function onAvatarUpdated(e: Event) {
+      const url = (e as CustomEvent<{ imageUrl: string }>).detail.imageUrl;
+      setNavImage(url);
+    }
+    window.addEventListener("avatar-updated", onAvatarUpdated);
+    return () => window.removeEventListener("avatar-updated", onAvatarUpdated);
+  }, []);
 
   return (
     <header className="relative z-50 w-full shrink-0 border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
@@ -76,7 +92,7 @@ export function Navbar() {
                   >
                     <UserAvatar
                       name={session.user.name}
-                      image={session.user.image}
+                      image={navImage !== undefined ? navImage : (session.user.image ?? null)}
                       className="h-7 w-7"
                     />
                     <span className="hidden sm:block text-sm font-medium truncate max-w-[120px]">

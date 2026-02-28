@@ -18,6 +18,7 @@ import { createColumn, ColumnState } from "@/actions/columns";
 
 interface AddColumnButtonProps {
   projectId: string;
+  subprojectId: string;
 }
 
 const COLUMN_COLORS = [
@@ -37,7 +38,7 @@ const COLUMN_COLORS = [
 
 const initialState: ColumnState = {};
 
-export function AddColumnButton({ projectId }: AddColumnButtonProps) {
+export function AddColumnButton({ projectId, subprojectId }: AddColumnButtonProps) {
   const [open, setOpen] = useState(false);
   const [selectedColor, setSelectedColor] = useState(COLUMN_COLORS[0].value);
 
@@ -84,6 +85,7 @@ export function AddColumnButton({ projectId }: AddColumnButtonProps) {
               </div>
             )}
             <input type="hidden" name="projectId" value={projectId} />
+            <input type="hidden" name="subprojectId" value={subprojectId} />
             <div className="grid gap-2">
               <Label htmlFor="name">Column Name</Label>
               <Input

@@ -20,6 +20,7 @@ export async function GET(
       name: true,
       description: true,
       ownerId: true,
+      googleDriveFolderId: true,
     },
   });
 

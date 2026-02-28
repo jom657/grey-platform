@@ -293,6 +293,93 @@ export async function getClientUpcomingDeadlines(limit: number = 5) {
   return tasks;
 }
 
+// Get subprojects for a client's project
+export async function getClientSubprojects(projectId: string) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized");
+  }
+
+  // Verify client is a member of the project
+  const project = await prisma.project.findFirst({
+    where: {
+      id: projectId,
+      members: { some: { id: session.user.id } },
+    },
+    select: { id: true },
+  });
+
+  if (!project) {
+    throw new Error("Project not found or access denied");
+  }
+
+  return prisma.subproject.findMany({
+    where: { projectId },
+    include: {
+      department: { select: { id: true, name: true } },
+      _count: { select: { tasks: true, columns: true } },
+    },
+    orderBy: { position: "asc" },
+  });
+}
+
+// Get a specific subproject for client view (read-only board)
+export async function getClientSubproject(subprojectId: string) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized");
+  }
+
+  const subproject = await prisma.subproject.findUnique({
+    where: { id: subprojectId },
+    include: {
+      project: {
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          members: {
+            select: { id: true, name: true, email: true, image: true },
+          },
+        },
+      },
+      columns: {
+        orderBy: { position: "asc" },
+        include: {
+          tasks: {
+            orderBy: { position: "asc" },
+            include: {
+              assignees: {
+                select: { id: true, name: true, email: true, image: true },
+              },
+              subtasks: {
+                orderBy: { position: "asc" },
+              },
+              _count: {
+                select: { comments: true, attachments: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!subproject) {
+    throw new Error("Subproject not found");
+  }
+
+  // Verify client is a member of the project
+  const isMember = subproject.project.members.some(
+    (m) => m.id === session.user.id
+  );
+  if (!isMember) {
+    throw new Error("Access denied");
+  }
+
+  return subproject;
+}
+
 // Get task details for client view
 export async function getClientTask(taskId: string) {
   const session = await auth();

@@ -21,6 +21,7 @@ model Department {
   projects      Project[]      @relation("ProjectDepartments")
   templateTasks TemplateTask[] @relation("TemplateTaskDepartments")
   tasks         Task[]         @relation("TaskDepartments")
+  subprojects   Subproject[]
 }
 
 model User {
@@ -47,11 +48,13 @@ model User {
   pushSubscriptions       PushSubscription[]
   attachments             Attachment[]
   emailQueue              EmailQueue[]
+  overviewFiles           OverviewFile[]
   invitationsSent         Invitation[] @relation("InvitationCreator")
   createdTemplates        ProjectTemplate[] @relation("TemplateCreator")
   templateTasks           TemplateTask[]    @relation("TemplateTaskAssignees")
   templateSubtasks        TemplateSubtask[] @relation("TemplateSubtaskAssignee")
   apiKeys                 ApiKey[]          @relation("ApiKeyCreator")
+  subprojectMemberships   Subproject[]      @relation("SubprojectMembers")
 }
 
 model Project {
@@ -71,43 +74,85 @@ model Project {
   columns     Column[]
   tasks       Task[]
   emailQueue  EmailQueue[]
+  subprojects Subproject[]
+  overview    ProjectOverview?
+}
+
+model Subproject {
+  id           String      @id @default(cuid())
+  name         String
+  description  String?
+  position     Int         @default(0)
+  projectId    String
+  departmentId String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  department   Department? @relation(fields: [departmentId], references: [id])
+  members      User[]      @relation("SubprojectMembers")
+  columns      Column[]
+  tasks        Task[]
+
+  @@index([projectId])
 }
 
 model Column {
-  id        String   @id @default(cuid())
-  name      String
-  position  Int
-  color     String   @default("#6366f1")
-  projectId String
+  id           String   @id @default(cuid())
+  name         String
+  position     Int
+  color        String   @default("#6366f1")
+  projectId    String
+  subprojectId String
 
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  tasks     Task[]
+  project      Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subproject   Subproject @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
+  tasks        Task[]
+
+  @@index([subprojectId])
 }
 
 model Task {
-  id          String    @id @default(cuid())
-  title       String
-  description String?
-  position    Int
-  priority    Priority  @default(MEDIUM)
-  dueDate     DateTime?
-  columnId    String
-  projectId   String
-  creatorId   String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id           String    @id @default(cuid())
+  title        String
+  description  String?
+  position     Int
+  priority     Priority  @default(MEDIUM)
+  dueDate      DateTime?
+  columnId     String
+  projectId    String
+  subprojectId String
+  creatorId    String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   column        Column         @relation(fields: [columnId], references: [id], onDelete: Cascade)
   project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subproject    Subproject     @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
   assignees     User[]         @relation("TaskAssignees")
   creator       User           @relation("TaskCreator", fields: [creatorId], references: [id])
   departments   Department[]   @relation("TaskDepartments")
+  links         TaskLink[]
   subtasks      Subtask[]
   comments      Comment[]
   notifications Notification[]
   reminders     Reminder[]
   attachments   Attachment[]
   emailQueue    EmailQueue[]
+
+  @@index([subprojectId])
+}
+
+model TaskLink {
+  id     String  @id @default(cuid())
+  url    String
+  title  String?
+  position Int   @default(0)
+  taskId String
+
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
 }
 
 model Subtask {
@@ -425,4 +470,77 @@ model TemplateSubtaskLink {
   subtaskId String
 
   subtask   TemplateSubtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
+}
+
+// System-level settings singleton
+model SystemSettings {
+  id                   String  @id @default("singleton")
+  generalDriveFolderId String?
+}
+
+// Project Overview Models
+
+model ProjectOverview {
+  id              String   @id @default(cuid())
+  projectId       String   @unique
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  brandColors     String?  // JSON: string[] of hex values e.g. '["#ff0000","#00ff00"]'
+  brandFonts      String?
+  brandNotes      String?
+  onboardingNotes String?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  credentials OverviewCredential[]
+  checklist   OverviewChecklistItem[]
+  links       OverviewLink[]
+  files       OverviewFile[]
+}
+
+model OverviewCredential {
+  id         String          @id @default(cuid())
+  overviewId String
+  overview   ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  section    String
+  label      String
+  url        String?
+  username   String?
+  password   String?
+  notes      String?
+  position   Int             @default(0)
+}
+
+model OverviewChecklistItem {
+  id         String          @id @default(cuid())
+  overviewId String
+  overview   ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  title      String
+  completed  Boolean         @default(false)
+  position   Int             @default(0)
+}
+
+model OverviewLink {
+  id         String          @id @default(cuid())
+  overviewId String
+  overview   ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  title      String?
+  url        String
+  position   Int             @default(0)
+}
+
+model OverviewFile {
+  id           String          @id @default(cuid())
+  overviewId   String
+  overview     ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  filename     String
+  originalName String
+  mimeType     String
+  size         Int
+  url          String
+  driveFileId  String?
+  storageType  String          @default("local")
+  uploadedById String
+  uploadedBy   User            @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime        @default(now())
 }
