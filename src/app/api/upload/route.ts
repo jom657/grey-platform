@@ -5,10 +5,7 @@ import { existsSync } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
 import prisma from "@/lib/prisma";
-import {
-  uploadFileToDrive,
-  isDriveConfigured,
-} from "@/lib/google-drive";
+import { uploadFileToDrive, isDriveConfigured } from "@/lib/google-drive";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const ALLOWED_TYPES = [
@@ -29,6 +26,25 @@ const ALLOWED_TYPES = [
   "application/x-rar-compressed",
 ];
 
+async function saveToLocal(file: File, buffer: Buffer) {
+  const uploadsDir = path.join(process.cwd(), "uploads");
+  if (!existsSync(uploadsDir)) {
+    await mkdir(uploadsDir, { recursive: true });
+  }
+  const ext = path.extname(file.name);
+  const filename = `${randomUUID()}${ext}`;
+  await writeFile(path.join(uploadsDir, filename), buffer);
+  return {
+    filename,
+    originalName: file.name,
+    mimeType: file.type,
+    size: file.size,
+    url: `/api/files/${filename}`,
+    driveFileId: null,
+    storageType: "local",
+  };
+}
+
 export async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user) {
@@ -39,65 +55,45 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
     const taskId = formData.get("taskId") as string | null;
+    const uploadType = (formData.get("uploadType") as string | null) ?? "attachment";
 
-    if (!file) {
-      return NextResponse.json({ error: "No file provided" }, { status: 400 });
-    }
+    if (!file) return NextResponse.json({ error: "No file provided" }, { status: 400 });
+    if (!taskId) return NextResponse.json({ error: "No taskId provided" }, { status: 400 });
 
-    if (!taskId) {
-      return NextResponse.json({ error: "No taskId provided" }, { status: 400 });
-    }
-
-    // Validate file size
     if (file.size > MAX_FILE_SIZE) {
-      return NextResponse.json(
-        { error: "File size exceeds 10MB limit" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "File size exceeds 10MB limit" }, { status: 400 });
     }
-
-    // Validate file type
     if (!ALLOWED_TYPES.includes(file.type)) {
-      return NextResponse.json(
-        { error: "File type not allowed" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "File type not allowed" }, { status: 400 });
     }
 
-    // Get the task and its project to check for Drive folder
     const task = await prisma.task.findUnique({
       where: { id: taskId },
-      select: {
-        project: {
-          select: {
-            id: true,
-            googleDriveFolderId: true,
-          },
-        },
-      },
+      select: { project: { select: { id: true, googleDriveFolderId: true } } },
     });
+    if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
 
-    if (!task) {
-      return NextResponse.json({ error: "Task not found" }, { status: 404 });
-    }
-
-    // Prepare file buffer
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
+    const projectDriveFolderId = task.project.googleDriveFolderId;
 
-    // Try Google Drive upload if configured
-    if (task.project.googleDriveFolderId && isDriveConfigured()) {
-      const driveResult = await uploadFileToDrive(
-        task.project.googleDriveFolderId,
-        {
-          buffer,
-          originalName: file.name,
-          mimeType: file.type,
-        }
-      );
+    // ---- ATTACHMENT UPLOADS ----
+    if (uploadType !== "comment_image") {
+      // Require a project Drive folder — no local fallback
+      if (!projectDriveFolderId || !isDriveConfigured()) {
+        return NextResponse.json(
+          { error: "no_project_drive", projectId: task.project.id },
+          { status: 422 }
+        );
+      }
+
+      const driveResult = await uploadFileToDrive(projectDriveFolderId, {
+        buffer,
+        originalName: file.name,
+        mimeType: file.type,
+      });
 
       if (driveResult.success && driveResult.fileId) {
-        // Return Google Drive file info — use proxy URL for embeddability
         return NextResponse.json({
           success: true,
           file: {
@@ -112,45 +108,70 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // If Drive upload fails, log it and fall back to local storage
-      console.warn(
-        "Google Drive upload failed, falling back to local storage:",
-        driveResult.error
-      );
+      return NextResponse.json({ error: "Google Drive upload failed" }, { status: 500 });
     }
 
-    // Fall back to local storage (use uploads/ at project root, NOT public/uploads/)
-    const uploadsDir = path.join(process.cwd(), "uploads");
-    if (!existsSync(uploadsDir)) {
-      await mkdir(uploadsDir, { recursive: true });
-    }
-
-    // Generate unique filename
-    const ext = path.extname(file.name);
-    const filename = `${randomUUID()}${ext}`;
-    const filepath = path.join(uploadsDir, filename);
-
-    // Write file to disk
-    await writeFile(filepath, buffer);
-
-    // Return file info — use proxy URL so it works in production
-    return NextResponse.json({
-      success: true,
-      file: {
-        filename,
+    // ---- COMMENT IMAGE UPLOADS ----
+    // 1. Try project Drive
+    if (projectDriveFolderId && isDriveConfigured()) {
+      const driveResult = await uploadFileToDrive(projectDriveFolderId, {
+        buffer,
         originalName: file.name,
         mimeType: file.type,
-        size: file.size,
-        url: `/api/files/${filename}`,
-        driveFileId: null,
-        storageType: "local",
-      },
-    });
+      });
+      if (driveResult.success && driveResult.fileId) {
+        return NextResponse.json({
+          success: true,
+          file: {
+            filename: driveResult.fileId,
+            originalName: file.name,
+            mimeType: file.type,
+            size: file.size,
+            url: `/api/files/${driveResult.fileId}`,
+            driveFileId: driveResult.fileId,
+            storageType: "google_drive",
+          },
+        });
+      }
+      console.warn("Project Drive upload failed, trying General Drive:", driveResult.error);
+    }
+
+    // 2. Try General Drive
+    if (isDriveConfigured()) {
+      const settings = await prisma.systemSettings.findUnique({
+        where: { id: "singleton" },
+        select: { generalDriveFolderId: true },
+      });
+      const generalFolderId = settings?.generalDriveFolderId;
+      if (generalFolderId) {
+        const driveResult = await uploadFileToDrive(generalFolderId, {
+          buffer,
+          originalName: file.name,
+          mimeType: file.type,
+        });
+        if (driveResult.success && driveResult.fileId) {
+          return NextResponse.json({
+            success: true,
+            file: {
+              filename: driveResult.fileId,
+              originalName: file.name,
+              mimeType: file.type,
+              size: file.size,
+              url: `/api/files/${driveResult.fileId}`,
+              driveFileId: driveResult.fileId,
+              storageType: "google_drive",
+            },
+          });
+        }
+        console.warn("General Drive upload failed, falling back to local:", driveResult.error);
+      }
+    }
+
+    // 3. Fall back to local storage
+    const localFile = await saveToLocal(file, buffer);
+    return NextResponse.json({ success: true, file: localFile });
   } catch (error) {
     console.error("Error uploading file:", error);
-    return NextResponse.json(
-      { error: "Failed to upload file" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to upload file" }, { status: 500 });
   }
 }

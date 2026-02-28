@@ -3,6 +3,11 @@
 import { use, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateProject, deleteProject } from "@/actions/projects";
+import {
+  validateDriveFolder,
+  updateProjectDriveFolder,
+  removeProjectDriveFolder,
+} from "@/actions/google-drive";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,8 +21,20 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, ArrowLeft, Loader2, Save, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  ExternalLink,
+  HardDrive,
+  Link,
+  Loader2,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
+import NextLink from "next/link";
 import { ProjectMembersSettings } from "@/components/project/project-members-settings";
 
 interface ProjectSettingsPageProps {
@@ -28,11 +45,26 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
   const { projectId } = use(params);
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [project, setProject] = useState<{ name: string; description: string | null; ownerId: string } | null>(null);
+  const [project, setProject] = useState<{
+    name: string;
+    description: string | null;
+    ownerId: string;
+    googleDriveFolderId: string | null;
+  } | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+
+  // Drive folder state
+  const [driveFolderId, setDriveFolderId] = useState<string | null>(null);
+  const [driveEditing, setDriveEditing] = useState(false);
+  const [driveFolderUrl, setDriveFolderUrl] = useState("");
+  const [driveValidationStatus, setDriveValidationStatus] = useState<
+    "idle" | "validating" | "valid" | "invalid"
+  >("idle");
+  const [driveValidationMessage, setDriveValidationMessage] = useState("");
+  const [isDrivePending, startDriveTransition] = useTransition();
 
   useEffect(() => {
     fetch(`/api/projects/${projectId}`)
@@ -42,6 +74,7 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
           setProject(data.project);
           setName(data.project.name);
           setDescription(data.project.description || "");
+          setDriveFolderId(data.project.googleDriveFolderId ?? null);
         }
       })
       .catch(() => setError("Failed to load project"));
@@ -68,16 +101,63 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
   };
 
   const handleDelete = async () => {
-    if (!confirm("Are you sure you want to delete this project? This action cannot be undone.")) {
-      return;
-    }
-
+    if (!confirm("Are you sure you want to delete this project? This action cannot be undone.")) return;
     startTransition(async () => {
       const result = await deleteProject(projectId);
       if (result.error) {
         setError(result.error);
       } else {
         router.push("/projects");
+      }
+    });
+  };
+
+  const handleDriveValidate = async () => {
+    if (!driveFolderUrl.trim()) {
+      setDriveValidationStatus("invalid");
+      setDriveValidationMessage("Please enter a folder URL");
+      return;
+    }
+    setDriveValidationStatus("validating");
+    const result = await validateDriveFolder(driveFolderUrl);
+    if (result.success) {
+      setDriveValidationStatus("valid");
+      setDriveValidationMessage(`Folder: ${result.folderName}`);
+    } else {
+      setDriveValidationStatus("invalid");
+      setDriveValidationMessage(result.error || "Validation failed");
+    }
+  };
+
+  const handleDriveSave = () => {
+    if (driveValidationStatus !== "valid") return;
+    startDriveTransition(async () => {
+      const result = await updateProjectDriveFolder(projectId, driveFolderUrl);
+      if (result.success) {
+        const extracted =
+          driveFolderUrl.match(/\/folders\/([a-zA-Z0-9_-]+)/)?.[1] || driveFolderUrl;
+        setDriveFolderId(extracted);
+        setDriveEditing(false);
+        setDriveFolderUrl("");
+        setDriveValidationStatus("idle");
+        setDriveValidationMessage("");
+      } else {
+        setDriveValidationStatus("invalid");
+        setDriveValidationMessage(result.error || "Failed to save");
+      }
+    });
+  };
+
+  const handleDriveRemove = () => {
+    if (!confirm("Are you sure you want to remove the Drive folder for this project?")) return;
+    startDriveTransition(async () => {
+      const result = await removeProjectDriveFolder(projectId);
+      if (result.success) {
+        setDriveFolderId(null);
+        setDriveEditing(false);
+        setDriveFolderUrl("");
+        setDriveValidationStatus("idle");
+        setDriveValidationMessage("");
       }
     });
   };
@@ -93,22 +173,21 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
   return (
     <div className="p-6">
       <div className="mb-6">
-        <Link
+        <NextLink
           href={`/projects/${projectId}`}
           className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
           Back to project
-        </Link>
+        </NextLink>
       </div>
 
       <div className="mx-auto max-w-2xl space-y-6">
+        {/* Project details */}
         <Card>
           <CardHeader>
             <CardTitle>Project Settings</CardTitle>
-            <CardDescription>
-              Update your project details and preferences
-            </CardDescription>
+            <CardDescription>Update your project details and preferences</CardDescription>
           </CardHeader>
           <form onSubmit={handleSave}>
             <CardContent className="space-y-4">
@@ -157,32 +236,157 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
           </form>
         </Card>
 
-        <ProjectMembersSettings
-          projectId={projectId}
-          ownerId={project.ownerId}
-        />
-
-        <Separator />
-
-        <Card className="border-destructive">
+        {/* Drive Folder */}
+        <Card>
           <CardHeader>
-            <CardTitle className="text-destructive">Danger Zone</CardTitle>
+            <CardTitle className="flex items-center gap-2">
+              <HardDrive className="h-5 w-5" />
+              Google Drive Folder
+            </CardTitle>
             <CardDescription>
-              Irreversible and destructive actions
+              Connect a Google Drive folder to enable file uploads for tasks in this project.
             </CardDescription>
           </CardHeader>
           <CardContent>
+            {driveEditing ? (
+              <div className="space-y-3">
+                <div className="rounded-md border bg-muted/50 p-3">
+                  <p className="text-sm text-muted-foreground">
+                    Open Google Drive, navigate to the folder, and copy the URL from your browser&apos;s address bar.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="https://drive.google.com/drive/folders/..."
+                    value={driveFolderUrl}
+                    onChange={(e) => {
+                      setDriveFolderUrl(e.target.value);
+                      setDriveValidationStatus("idle");
+                      setDriveValidationMessage("");
+                    }}
+                    className="flex-1"
+                    disabled={isDrivePending}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleDriveValidate}
+                    disabled={driveValidationStatus === "validating" || isDrivePending}
+                  >
+                    {driveValidationStatus === "validating" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Validate"
+                    )}
+                  </Button>
+                </div>
+                {driveValidationMessage && (
+                  <div
+                    className={`flex items-center gap-2 text-sm ${
+                      driveValidationStatus === "valid" ? "text-green-600" : "text-red-600"
+                    }`}
+                  >
+                    {driveValidationStatus === "valid" ? (
+                      <Check className="h-4 w-4" />
+                    ) : (
+                      <X className="h-4 w-4" />
+                    )}
+                    {driveValidationMessage}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <Button
+                    onClick={handleDriveSave}
+                    disabled={driveValidationStatus !== "valid" || isDrivePending}
+                  >
+                    {isDrivePending ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Check className="mr-2 h-4 w-4" />
+                    )}
+                    Save
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setDriveEditing(false);
+                      setDriveValidationStatus("idle");
+                      setDriveValidationMessage("");
+                    }}
+                    disabled={isDrivePending}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : driveFolderId ? (
+              <div className="flex items-center gap-3 flex-wrap">
+                <Badge variant="secondary" className="gap-1">
+                  <HardDrive className="h-3 w-3" />
+                  Connected
+                </Badge>
+                <a
+                  href={`https://drive.google.com/drive/folders/${driveFolderId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+                >
+                  Open folder
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <Button variant="outline" size="sm" onClick={() => {
+                  setDriveEditing(true);
+                  setDriveFolderUrl(`https://drive.google.com/drive/folders/${driveFolderId}`);
+                  setDriveValidationStatus("idle");
+                  setDriveValidationMessage("");
+                }}>
+                  <Link className="h-4 w-4 mr-1" />
+                  Change
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleDriveRemove}
+                  disabled={isDrivePending}
+                  className="text-destructive hover:text-destructive"
+                >
+                  <Trash2 className="h-4 w-4 mr-1" />
+                  Remove
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  No Drive folder connected. Connect one to enable file uploads for tasks.
+                </p>
+                <Button variant="outline" onClick={() => setDriveEditing(true)}>
+                  <Link className="h-4 w-4 mr-2" />
+                  Connect Drive Folder
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Members */}
+        <ProjectMembersSettings projectId={projectId} ownerId={project.ownerId} />
+
+        <Separator />
+
+        {/* Danger Zone */}
+        <Card className="border-destructive">
+          <CardHeader>
+            <CardTitle className="text-destructive">Danger Zone</CardTitle>
+            <CardDescription>Irreversible and destructive actions</CardDescription>
+          </CardHeader>
+          <CardContent>
             <p className="text-sm text-muted-foreground">
-              Once you delete a project, there is no going back. All tasks,
-              subtasks, and comments will be permanently deleted.
+              Once you delete a project, there is no going back. All tasks, subtasks, and comments
+              will be permanently deleted.
             </p>
           </CardContent>
           <CardFooter>
-            <Button
-              variant="destructive"
-              onClick={handleDelete}
-              disabled={isPending}
-            >
+            <Button variant="destructive" onClick={handleDelete} disabled={isPending}>
               {isPending ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (

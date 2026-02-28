@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { isDriveConfigured } from "@/lib/google-drive";
 import { GoogleDriveSettings } from "@/components/admin/google-drive-settings";
+import { getGeneralDriveFolderId } from "@/actions/google-drive";
 
 export default async function AdminSettingsPage() {
   const session = await auth();
@@ -32,6 +33,7 @@ export default async function AdminSettingsPage() {
   });
 
   const driveConfigured = isDriveConfigured();
+  const generalDriveFolderId = await getGeneralDriveFolderId();
 
   return (
     <div className="flex-1 p-6">
@@ -46,6 +48,7 @@ export default async function AdminSettingsPage() {
         <GoogleDriveSettings
           projects={projects}
           isDriveConfigured={driveConfigured}
+          generalDriveFolderId={generalDriveFolderId}
         />
       </div>
     </div>

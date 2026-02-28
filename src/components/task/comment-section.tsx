@@ -72,6 +72,7 @@ export function CommentSection({
       const formData = new FormData();
       formData.append("file", file);
       formData.append("taskId", taskId);
+      formData.append("uploadType", "comment_image");
 
       const response = await fetch("/api/upload", {
         method: "POST",

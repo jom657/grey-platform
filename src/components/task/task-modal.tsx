@@ -493,7 +493,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
                 <TabsContent value="attachments" className="flex-1 overflow-hidden mt-0">
                   <ScrollArea className="h-full">
                     <div className="p-4">
-                      <AttachmentList taskId={task.id} onCountChange={setAttachmentCount} />
+                      <AttachmentList taskId={task.id} projectId={projectId} onCountChange={setAttachmentCount} />
                     </div>
                   </ScrollArea>
                 </TabsContent>
