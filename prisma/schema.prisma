@@ -48,6 +48,7 @@ model User {
   pushSubscriptions       PushSubscription[]
   attachments             Attachment[]
   emailQueue              EmailQueue[]
+  overviewFiles           OverviewFile[]
   invitationsSent         Invitation[] @relation("InvitationCreator")
   createdTemplates        ProjectTemplate[] @relation("TemplateCreator")
   templateTasks           TemplateTask[]    @relation("TemplateTaskAssignees")
@@ -74,6 +75,7 @@ model Project {
   tasks       Task[]
   emailQueue  EmailQueue[]
   subprojects Subproject[]
+  overview    ProjectOverview?
 }
 
 model Subproject {
@@ -474,4 +476,71 @@ model TemplateSubtaskLink {
 model SystemSettings {
   id                   String  @id @default("singleton")
   generalDriveFolderId String?
+}
+
+// Project Overview Models
+
+model ProjectOverview {
+  id              String   @id @default(cuid())
+  projectId       String   @unique
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  brandColors     String?  // JSON: string[] of hex values e.g. '["#ff0000","#00ff00"]'
+  brandFonts      String?
+  brandNotes      String?
+  onboardingNotes String?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  credentials OverviewCredential[]
+  checklist   OverviewChecklistItem[]
+  links       OverviewLink[]
+  files       OverviewFile[]
+}
+
+model OverviewCredential {
+  id         String          @id @default(cuid())
+  overviewId String
+  overview   ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  section    String
+  label      String
+  url        String?
+  username   String?
+  password   String?
+  notes      String?
+  position   Int             @default(0)
+}
+
+model OverviewChecklistItem {
+  id         String          @id @default(cuid())
+  overviewId String
+  overview   ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  title      String
+  completed  Boolean         @default(false)
+  position   Int             @default(0)
+}
+
+model OverviewLink {
+  id         String          @id @default(cuid())
+  overviewId String
+  overview   ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  title      String?
+  url        String
+  position   Int             @default(0)
+}
+
+model OverviewFile {
+  id           String          @id @default(cuid())
+  overviewId   String
+  overview     ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  filename     String
+  originalName String
+  mimeType     String
+  size         Int
+  url          String
+  driveFileId  String?
+  storageType  String          @default("local")
+  uploadedById String
+  uploadedBy   User            @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime        @default(now())
 }
