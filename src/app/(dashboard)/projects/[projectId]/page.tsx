@@ -2,10 +2,9 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { ProjectBoardView } from "@/components/board/project-board-view";
-import { TaskModal } from "@/components/task/task-modal";
+import { getSubprojectsForProject } from "@/actions/subprojects";
+import { SubprojectList } from "@/components/project/subproject-list";
 import { Button } from "@/components/ui/button";
-import { ApplyTemplateDialog } from "@/components/template/apply-template-dialog";
 import { Settings } from "lucide-react";
 
 interface ProjectPageProps {
@@ -32,42 +31,6 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
       departments: {
         select: { id: true, name: true },
       },
-      columns: {
-        orderBy: { position: "asc" },
-        include: {
-          tasks: {
-            orderBy: { position: "asc" },
-            include: {
-              assignees: {
-                select: { id: true, name: true, email: true, image: true },
-              },
-              departments: {
-                select: { id: true, name: true },
-              },
-              creator: {
-                select: { id: true, name: true, email: true, image: true },
-              },
-              subtasks: {
-                orderBy: { position: "asc" },
-                include: {
-                  links: { orderBy: { position: "asc" } },
-                },
-              },
-              comments: {
-                include: {
-                  author: {
-                    select: { id: true, name: true, email: true, image: true },
-                  },
-                },
-                orderBy: { createdAt: "desc" },
-              },
-              _count: {
-                select: { attachments: true },
-              },
-            },
-          },
-        },
-      },
     },
   });
 
@@ -75,27 +38,29 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
     notFound();
   }
 
-  // Check if user is admin
+  // Check access
   const currentUser = await prisma.user.findUnique({
     where: { id: session.user.id },
     select: { role: true },
   });
   const isAdmin = currentUser?.role === "ADMIN";
   const isManager = currentUser?.role === "MANAGER";
-
   const isOwner = project.ownerId === session.user.id;
   const isMember = project.members.some((m) => m.id === session.user.id);
 
-  // Admins can access any project
   if (!isAdmin && !isOwner && !isMember) {
     notFound();
   }
 
-  // Deduplicate: owner might also be in members list
-  const allMembers = [
-    project.owner,
-    ...project.members.filter((m) => m.id !== project.owner.id),
-  ];
+  const canManage = isAdmin || isManager || isOwner;
+
+  const subprojects = await getSubprojectsForProject(projectId);
+
+  // Combine owner + members as selectable project members (deduplicated)
+  const allMemberMap = new Map<string, { id: string; name: string | null; email: string; image: string | null }>();
+  allMemberMap.set(project.owner.id, project.owner);
+  for (const m of project.members) allMemberMap.set(m.id, m);
+  const projectMembers = Array.from(allMemberMap.values());
 
   return (
     <div className="flex h-full flex-col">
@@ -107,9 +72,6 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
           )}
         </div>
         <div className="flex items-center gap-2">
-          {(isOwner || isAdmin || isManager) && (
-            <ApplyTemplateDialog projectId={projectId} />
-          )}
           {(isOwner || isAdmin) && (
             <Link href={`/projects/${projectId}/settings`}>
               <Button variant="outline" size="sm">
@@ -121,14 +83,15 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
         </div>
       </div>
 
-      <ProjectBoardView
-        initialColumns={project.columns}
-        projectId={projectId}
-        projectMembers={allMembers}
-        projectDepartments={project.departments}
-      />
-
-      <TaskModal projectMembers={allMembers} projectDepartments={project.departments} projectId={projectId} />
+      <div className="flex-1 overflow-y-auto">
+        <SubprojectList
+          projectId={projectId}
+          subprojects={subprojects}
+          departments={project.departments}
+          projectMembers={projectMembers}
+          canManage={canManage}
+        />
+      </div>
     </div>
   );
 }

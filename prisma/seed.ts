@@ -82,7 +82,7 @@ async function main() {
   console.log("Created user:", employee2.email, "(Employee)");
 
   // Keep legacy demo users for backward compatibility
-  const user = await prisma.user.upsert({
+  await prisma.user.upsert({
     where: { email: "demo@example.com" },
     update: {},
     create: {
@@ -93,7 +93,7 @@ async function main() {
     },
   });
 
-  const testUser = await prisma.user.upsert({
+  await prisma.user.upsert({
     where: { email: "test@example.com" },
     update: {},
     create: {
@@ -104,7 +104,9 @@ async function main() {
     },
   });
 
-  // Create Project 1: Website Redesign
+  // -------------------------------------------------------------------------
+  // Project 1: Website Redesign
+  // -------------------------------------------------------------------------
   const project1 = await prisma.project.create({
     data: {
       name: "Website Redesign",
@@ -118,27 +120,34 @@ async function main() {
           { id: clientUser.id },
         ],
       },
-      columns: {
-        create: [
-          { name: "Backlog", position: 0, color: "#6b7280" },
-          { name: "To Do", position: 1, color: "#6366f1" },
-          { name: "In Progress", position: 2, color: "#f59e0b" },
-          { name: "Review", position: 3, color: "#8b5cf6" },
-          { name: "Done", position: 4, color: "#22c55e" },
-        ],
-      },
     },
-    include: { columns: true },
   });
-
   console.log("Created project:", project1.name);
 
-  // Add tasks to Project 1
-  const backlog = project1.columns.find(c => c.name === "Backlog")!;
-  const todo = project1.columns.find(c => c.name === "To Do")!;
-  const inProgress = project1.columns.find(c => c.name === "In Progress")!;
-  const review = project1.columns.find(c => c.name === "Review")!;
-  const done = project1.columns.find(c => c.name === "Done")!;
+  const sp1 = await prisma.subproject.create({
+    data: { name: "General", position: 0, projectId: project1.id },
+  });
+
+  await prisma.column.createMany({
+    data: [
+      { name: "Backlog",     position: 0, color: "#6b7280", projectId: project1.id, subprojectId: sp1.id },
+      { name: "To Do",       position: 1, color: "#6366f1", projectId: project1.id, subprojectId: sp1.id },
+      { name: "In Progress", position: 2, color: "#f59e0b", projectId: project1.id, subprojectId: sp1.id },
+      { name: "Review",      position: 3, color: "#8b5cf6", projectId: project1.id, subprojectId: sp1.id },
+      { name: "Done",        position: 4, color: "#22c55e", projectId: project1.id, subprojectId: sp1.id },
+    ],
+  });
+
+  const cols1 = await prisma.column.findMany({
+    where: { subprojectId: sp1.id },
+    orderBy: { position: "asc" },
+  });
+
+  const backlog    = cols1.find(c => c.name === "Backlog")!;
+  const todo       = cols1.find(c => c.name === "To Do")!;
+  const inProgress = cols1.find(c => c.name === "In Progress")!;
+  const review     = cols1.find(c => c.name === "Review")!;
+  const done       = cols1.find(c => c.name === "Done")!;
 
   // Backlog tasks
   await prisma.task.create({
@@ -149,6 +158,7 @@ async function main() {
       priority: "LOW",
       columnId: backlog.id,
       projectId: project1.id,
+      subprojectId: sp1.id,
       creatorId: managerUser.id,
     },
   });
@@ -161,6 +171,7 @@ async function main() {
       priority: "MEDIUM",
       columnId: backlog.id,
       projectId: project1.id,
+      subprojectId: sp1.id,
       creatorId: managerUser.id,
     },
   });
@@ -172,9 +183,10 @@ async function main() {
       description: "Create high-fidelity mockup for the new homepage design",
       position: 0,
       priority: "HIGH",
-      dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days from now
+      dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       columnId: todo.id,
       projectId: project1.id,
+      subprojectId: sp1.id,
       creatorId: managerUser.id,
       assignees: { connect: [{ id: employee1.id }, { id: employee2.id }] },
       subtasks: {
@@ -196,6 +208,7 @@ async function main() {
       priority: "MEDIUM",
       columnId: todo.id,
       projectId: project1.id,
+      subprojectId: sp1.id,
       creatorId: managerUser.id,
       assignees: { connect: [{ id: employee2.id }] },
     },
@@ -208,9 +221,10 @@ async function main() {
       description: "Build a mobile-friendly navigation component with hamburger menu",
       position: 0,
       priority: "HIGH",
-      dueDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000), // 3 days from now
+      dueDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
       columnId: inProgress.id,
       projectId: project1.id,
+      subprojectId: sp1.id,
       creatorId: managerUser.id,
       assignees: { connect: [{ id: employee1.id }] },
       subtasks: {
@@ -257,6 +271,7 @@ async function main() {
       priority: "MEDIUM",
       columnId: review.id,
       projectId: project1.id,
+      subprojectId: sp1.id,
       creatorId: managerUser.id,
       assignees: { connect: [{ id: employee2.id }] },
     },
@@ -271,6 +286,7 @@ async function main() {
       priority: "HIGH",
       columnId: done.id,
       projectId: project1.id,
+      subprojectId: sp1.id,
       creatorId: managerUser.id,
     },
   });
@@ -283,6 +299,7 @@ async function main() {
       priority: "HIGH",
       columnId: done.id,
       projectId: project1.id,
+      subprojectId: sp1.id,
       creatorId: managerUser.id,
       subtasks: {
         create: [
@@ -294,7 +311,9 @@ async function main() {
     },
   });
 
-  // Create Project 2: Mobile App Development
+  // -------------------------------------------------------------------------
+  // Project 2: Mobile App Development
+  // -------------------------------------------------------------------------
   const project2 = await prisma.project.create({
     data: {
       name: "Mobile App Development",
@@ -307,22 +326,30 @@ async function main() {
           { id: employee2.id },
         ],
       },
-      columns: {
-        create: [
-          { name: "To Do", position: 0, color: "#6366f1" },
-          { name: "In Progress", position: 1, color: "#f59e0b" },
-          { name: "Done", position: 2, color: "#22c55e" },
-        ],
-      },
     },
-    include: { columns: true },
   });
-
   console.log("Created project:", project2.name);
 
-  const todo2 = project2.columns.find(c => c.name === "To Do")!;
-  const inProgress2 = project2.columns.find(c => c.name === "In Progress")!;
-  const done2 = project2.columns.find(c => c.name === "Done")!;
+  const sp2 = await prisma.subproject.create({
+    data: { name: "General", position: 0, projectId: project2.id },
+  });
+
+  await prisma.column.createMany({
+    data: [
+      { name: "To Do",       position: 0, color: "#6366f1", projectId: project2.id, subprojectId: sp2.id },
+      { name: "In Progress", position: 1, color: "#f59e0b", projectId: project2.id, subprojectId: sp2.id },
+      { name: "Done",        position: 2, color: "#22c55e", projectId: project2.id, subprojectId: sp2.id },
+    ],
+  });
+
+  const cols2 = await prisma.column.findMany({
+    where: { subprojectId: sp2.id },
+    orderBy: { position: "asc" },
+  });
+
+  const todo2       = cols2.find(c => c.name === "To Do")!;
+  const inProgress2 = cols2.find(c => c.name === "In Progress")!;
+  const done2       = cols2.find(c => c.name === "Done")!;
 
   await prisma.task.create({
     data: {
@@ -331,6 +358,7 @@ async function main() {
       priority: "MEDIUM",
       columnId: todo2.id,
       projectId: project2.id,
+      subprojectId: sp2.id,
       creatorId: adminUser.id,
       assignees: { connect: [{ id: employee1.id }] },
     },
@@ -344,6 +372,7 @@ async function main() {
       dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
       columnId: todo2.id,
       projectId: project2.id,
+      subprojectId: sp2.id,
       creatorId: adminUser.id,
       assignees: { connect: [{ id: employee2.id }] },
     },
@@ -358,6 +387,7 @@ async function main() {
       dueDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
       columnId: inProgress2.id,
       projectId: project2.id,
+      subprojectId: sp2.id,
       creatorId: adminUser.id,
       assignees: { connect: [{ id: employee1.id }] },
       subtasks: {
@@ -378,11 +408,14 @@ async function main() {
       priority: "HIGH",
       columnId: done2.id,
       projectId: project2.id,
+      subprojectId: sp2.id,
       creatorId: adminUser.id,
     },
   });
 
-  // Create Project 3: Marketing Campaign (owned by client, visible to manager)
+  // -------------------------------------------------------------------------
+  // Project 3: Marketing Campaign
+  // -------------------------------------------------------------------------
   const project3 = await prisma.project.create({
     data: {
       name: "Q1 Marketing Campaign",
@@ -394,22 +427,30 @@ async function main() {
           { id: employee1.id },
         ],
       },
-      columns: {
-        create: [
-          { name: "Ideas", position: 0, color: "#ec4899" },
-          { name: "Planning", position: 1, color: "#6366f1" },
-          { name: "In Progress", position: 2, color: "#f59e0b" },
-          { name: "Completed", position: 3, color: "#22c55e" },
-        ],
-      },
     },
-    include: { columns: true },
   });
-
   console.log("Created project:", project3.name);
 
-  const ideas = project3.columns.find(c => c.name === "Ideas")!;
-  const planning = project3.columns.find(c => c.name === "Planning")!;
+  const sp3 = await prisma.subproject.create({
+    data: { name: "General", position: 0, projectId: project3.id },
+  });
+
+  await prisma.column.createMany({
+    data: [
+      { name: "Ideas",       position: 0, color: "#ec4899", projectId: project3.id, subprojectId: sp3.id },
+      { name: "Planning",    position: 1, color: "#6366f1", projectId: project3.id, subprojectId: sp3.id },
+      { name: "In Progress", position: 2, color: "#f59e0b", projectId: project3.id, subprojectId: sp3.id },
+      { name: "Completed",   position: 3, color: "#22c55e", projectId: project3.id, subprojectId: sp3.id },
+    ],
+  });
+
+  const cols3 = await prisma.column.findMany({
+    where: { subprojectId: sp3.id },
+    orderBy: { position: "asc" },
+  });
+
+  const ideas    = cols3.find(c => c.name === "Ideas")!;
+  const planning = cols3.find(c => c.name === "Planning")!;
 
   await prisma.task.create({
     data: {
@@ -419,6 +460,7 @@ async function main() {
       priority: "LOW",
       columnId: ideas.id,
       projectId: project3.id,
+      subprojectId: sp3.id,
       creatorId: clientUser.id,
     },
   });
@@ -430,6 +472,7 @@ async function main() {
       priority: "MEDIUM",
       columnId: ideas.id,
       projectId: project3.id,
+      subprojectId: sp3.id,
       creatorId: clientUser.id,
     },
   });
@@ -443,6 +486,7 @@ async function main() {
       dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       columnId: planning.id,
       projectId: project3.id,
+      subprojectId: sp3.id,
       creatorId: clientUser.id,
       assignees: { connect: [{ id: employee1.id }] },
       subtasks: {

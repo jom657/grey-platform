@@ -17,6 +17,12 @@ export interface TaskState {
   };
 }
 
+export interface TaskLinkState {
+  error?: string;
+  success?: boolean;
+  link?: { id: string; url: string; title: string | null; position: number };
+}
+
 // Check if current user can delete tasks (ADMIN or MANAGER only)
 export async function canDeleteTasks(taskId?: string): Promise<boolean> {
   const session = await auth();
@@ -47,6 +53,7 @@ export async function canDeleteTasks(taskId?: string): Promise<boolean> {
 
 export async function createTask(
   projectId: string,
+  subprojectId: string,
   columnId: string,
   formData: FormData
 ): Promise<TaskState> {
@@ -74,6 +81,7 @@ export async function createTask(
         position: (maxPosition?.position ?? -1) + 1,
         columnId,
         projectId,
+        subprojectId,
         creatorId: session.user.id,
       },
     });
@@ -102,6 +110,7 @@ export async function createTask(
     }
 
     revalidatePath(`/projects/${projectId}`);
+    revalidatePath(`/projects/${projectId}/${subprojectId}`);
     return { success: true, task: { id: task.id, title: task.title } };
   } catch {
     return { error: "Failed to create task" };
@@ -135,6 +144,7 @@ export async function updateTask(
         dueDate: true,
         description: true,
         projectId: true,
+        subprojectId: true,
       },
     });
 
@@ -244,6 +254,7 @@ export async function updateTask(
     }
 
     revalidatePath(`/projects/${task.projectId}`);
+    revalidatePath(`/projects/${task.projectId}/${existingTask.subprojectId}`);
     return { success: true, task: { id: task.id, title: task.title } };
   } catch {
     return { error: "Failed to update task" };
@@ -264,7 +275,7 @@ export async function deleteTask(taskId: string): Promise<TaskState> {
     }),
     prisma.task.findUnique({
       where: { id: taskId },
-      select: { creatorId: true, projectId: true },
+      select: { creatorId: true, projectId: true, subprojectId: true },
     }),
   ]);
 
@@ -285,6 +296,7 @@ export async function deleteTask(taskId: string): Promise<TaskState> {
     });
 
     revalidatePath(`/projects/${task.projectId}`);
+    revalidatePath(`/projects/${task.projectId}/${task.subprojectId}`);
     return { success: true };
   } catch {
     return { error: "Failed to delete task" };
@@ -304,7 +316,7 @@ export async function moveTask(
   try {
     const task = await prisma.task.findUnique({
       where: { id: taskId },
-      select: { columnId: true, position: true, projectId: true },
+      select: { columnId: true, position: true, projectId: true, subprojectId: true },
     });
 
     if (!task) {
@@ -361,6 +373,7 @@ export async function moveTask(
     });
 
     revalidatePath(`/projects/${task.projectId}`);
+    revalidatePath(`/projects/${task.projectId}/${task.subprojectId}`);
     revalidatePath("/my-tasks");
     return { success: true };
   } catch {
@@ -490,6 +503,9 @@ export async function getTask(taskId: string) {
       creator: {
         select: { id: true, name: true, email: true, image: true },
       },
+      subproject: {
+        select: { id: true, name: true },
+      },
       subtasks: {
         orderBy: { position: "asc" },
         select: {
@@ -508,6 +524,10 @@ export async function getTask(taskId: string) {
             select: { id: true, url: true, title: true, position: true },
           },
         },
+      },
+      links: {
+        orderBy: { position: "asc" },
+        select: { id: true, url: true, title: true, position: true },
       },
       comments: {
         include: {
@@ -531,4 +551,91 @@ export async function getTask(taskId: string) {
   });
 
   return task;
+}
+
+// ---- Task Link actions ----
+
+export async function addTaskLink(
+  taskId: string,
+  url: string,
+  title: string | null
+): Promise<TaskLinkState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Unauthorized" };
+
+  try {
+    const task = await prisma.task.findUnique({
+      where: { id: taskId },
+      select: { projectId: true },
+    });
+    if (!task) return { error: "Task not found" };
+
+    const maxPos = await prisma.taskLink.aggregate({
+      where: { taskId },
+      _max: { position: true },
+    });
+
+    const link = await prisma.taskLink.create({
+      data: {
+        taskId,
+        url: url.trim(),
+        title: title?.trim() || null,
+        position: (maxPos._max.position ?? -1) + 1,
+      },
+      select: { id: true, url: true, title: true, position: true },
+    });
+
+    revalidatePath(`/projects/${task.projectId}`);
+    return { success: true, link };
+  } catch {
+    return { error: "Failed to add link" };
+  }
+}
+
+export async function updateTaskLink(
+  linkId: string,
+  url: string,
+  title: string | null
+): Promise<TaskLinkState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Unauthorized" };
+
+  try {
+    const existing = await prisma.taskLink.findUnique({
+      where: { id: linkId },
+      include: { task: { select: { projectId: true } } },
+    });
+    if (!existing) return { error: "Link not found" };
+
+    const link = await prisma.taskLink.update({
+      where: { id: linkId },
+      data: { url: url.trim(), title: title?.trim() || null },
+      select: { id: true, url: true, title: true, position: true },
+    });
+
+    revalidatePath(`/projects/${existing.task.projectId}`);
+    return { success: true, link };
+  } catch {
+    return { error: "Failed to update link" };
+  }
+}
+
+export async function removeTaskLink(linkId: string): Promise<TaskLinkState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Unauthorized" };
+
+  try {
+    const existing = await prisma.taskLink.findUnique({
+      where: { id: linkId },
+      include: { task: { select: { projectId: true } } },
+    });
+    if (!existing) return { error: "Link not found" };
+
+    await prisma.taskLink.delete({ where: { id: linkId } });
+
+    revalidatePath(`/projects/${existing.task.projectId}`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to remove link" };
+  }
 }

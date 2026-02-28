@@ -2,8 +2,8 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useBoardStore } from "@/stores/board-store";
-import { getTask, updateTask, deleteTask, canDeleteTasks } from "@/actions/tasks";
-import { TaskWithDetails, Priority } from "@/types";
+import { getTask, updateTask, deleteTask, canDeleteTasks, addTaskLink, updateTaskLink, removeTaskLink } from "@/actions/tasks";
+import { TaskWithDetails, TaskLinkType, Priority } from "@/types";
 import {
   Dialog,
   DialogContent,
@@ -45,8 +45,14 @@ import {
   Paperclip,
   FileText,
   Clock,
+  Link2,
+  ExternalLink,
+  Plus,
+  Check,
+  X,
 } from "lucide-react";
 import { format } from "date-fns";
+import React from "react";
 
 interface TaskModalProps {
   projectMembers: {
@@ -84,6 +90,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
   const [taskDepartmentIds, setTaskDepartmentIds] = useState<string[]>([]);
   const [commentCount, setCommentCount] = useState(0);
   const [attachmentCount, setAttachmentCount] = useState(0);
+  const [taskLinks, setTaskLinks] = useState<TaskLinkType[]>([]);
 
   useEffect(() => {
     if (selectedTaskId && isTaskModalOpen) {
@@ -105,6 +112,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
           setAssigneeIds(fetchedTask.assignees?.map((a: { id: string }) => a.id) ?? []);
           setTaskDepartmentIds(fetchedTask.departments?.map((d: { id: string }) => d.id) ?? []);
           setCommentCount(fetchedTask.comments?.length ?? 0);
+          setTaskLinks((fetchedTask.links as TaskLinkType[]) ?? []);
         }
         setIsLoading(false);
       });
@@ -412,6 +420,15 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
                   />
                 </div>
 
+                {/* Task Links */}
+                <TaskLinksSection
+                  taskId={task.id}
+                  links={taskLinks}
+                  onLinksChange={setTaskLinks}
+                  isPending={isPending}
+                  startTransition={startTransition}
+                />
+
                 {/* Subtasks */}
                 <div>
                   <SubtaskList subtasks={task.subtasks} taskId={task.id} projectMembers={projectMembers} />
@@ -490,5 +507,218 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+// ---- Task Links Section ----
+
+function TaskLinksSection({
+  taskId,
+  links,
+  onLinksChange,
+  isPending,
+  startTransition,
+}: {
+  taskId: string;
+  links: TaskLinkType[];
+  onLinksChange: (links: TaskLinkType[]) => void;
+  isPending: boolean;
+  startTransition: React.TransitionStartFunction;
+}) {
+  const [addingLink, setAddingLink] = useState(false);
+  const [newUrl, setNewUrl] = useState("");
+  const [newTitle, setNewTitle] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editUrl, setEditUrl] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+
+  const handleAdd = () => {
+    if (!newUrl.trim()) return;
+    const url = newUrl.trim();
+    const title = newTitle.trim() || null;
+    setNewUrl("");
+    setNewTitle("");
+    setAddingLink(false);
+    startTransition(async () => {
+      const result = await addTaskLink(taskId, url, title);
+      if (result.success && result.link) {
+        onLinksChange([...links, result.link]);
+      }
+    });
+  };
+
+  const handleSave = (linkId: string) => {
+    if (!editUrl.trim()) return;
+    const url = editUrl.trim();
+    const title = editTitle.trim() || null;
+    onLinksChange(links.map((l) => (l.id === linkId ? { ...l, url, title } : l)));
+    setEditingId(null);
+    startTransition(async () => {
+      await updateTaskLink(linkId, url, title);
+    });
+  };
+
+  const handleRemove = (linkId: string) => {
+    onLinksChange(links.filter((l) => l.id !== linkId));
+    startTransition(async () => {
+      await removeTaskLink(linkId);
+    });
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <Label className="flex items-center gap-1.5 text-sm font-medium">
+          <Link2 className="h-4 w-4" />
+          Links {links.length > 0 && <span className="text-muted-foreground font-normal">({links.length})</span>}
+        </Label>
+        {!addingLink && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6"
+            onClick={() => setAddingLink(true)}
+            disabled={isPending}
+            title="Add link"
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
+
+      {links.length > 0 && (
+        <div className="space-y-1">
+          {links.map((link) =>
+            editingId === link.id ? (
+              <div key={link.id} className="flex gap-1.5">
+                <Input
+                  autoFocus
+                  value={editUrl}
+                  onChange={(e) => setEditUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="h-7 text-xs flex-1"
+                  disabled={isPending}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleSave(link.id);
+                    else if (e.key === "Escape") setEditingId(null);
+                  }}
+                />
+                <Input
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  placeholder="Display title"
+                  className="h-7 text-xs w-28"
+                  disabled={isPending}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleSave(link.id);
+                    else if (e.key === "Escape") setEditingId(null);
+                  }}
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 shrink-0 text-green-600"
+                  onClick={() => handleSave(link.id)}
+                  disabled={isPending || !editUrl.trim()}
+                >
+                  <Check className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 shrink-0"
+                  onClick={() => setEditingId(null)}
+                  disabled={isPending}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ) : (
+              <div key={link.id} className="flex items-center gap-1.5 group">
+                <ExternalLink className="h-3 w-3 text-muted-foreground shrink-0" />
+                <a
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-primary hover:underline truncate flex-1"
+                >
+                  {link.title || link.url}
+                </a>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-5 w-5 opacity-0 group-hover:opacity-100 shrink-0"
+                  onClick={() => {
+                    setEditingId(link.id);
+                    setEditUrl(link.url);
+                    setEditTitle(link.title || "");
+                  }}
+                  disabled={isPending}
+                  title="Edit"
+                >
+                  <Link2 className="h-3 w-3" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-5 w-5 opacity-0 group-hover:opacity-100 shrink-0 text-destructive"
+                  onClick={() => handleRemove(link.id)}
+                  disabled={isPending}
+                  title="Remove"
+                >
+                  <X className="h-3 w-3" />
+                </Button>
+              </div>
+            )
+          )}
+        </div>
+      )}
+
+      {addingLink && (
+        <div className="flex gap-1.5">
+          <Input
+            autoFocus
+            value={newUrl}
+            onChange={(e) => setNewUrl(e.target.value)}
+            placeholder="https://..."
+            className="h-7 text-xs flex-1"
+            disabled={isPending}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && newUrl.trim()) handleAdd();
+              else if (e.key === "Escape") { setAddingLink(false); setNewUrl(""); setNewTitle(""); }
+            }}
+          />
+          <Input
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="Display title"
+            className="h-7 text-xs w-28"
+            disabled={isPending}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && newUrl.trim()) handleAdd();
+              else if (e.key === "Escape") { setAddingLink(false); setNewUrl(""); setNewTitle(""); }
+            }}
+          />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0 text-green-600"
+            onClick={handleAdd}
+            disabled={isPending || !newUrl.trim()}
+          >
+            <Check className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0"
+            onClick={() => { setAddingLink(false); setNewUrl(""); setNewTitle(""); }}
+            disabled={isPending}
+          >
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

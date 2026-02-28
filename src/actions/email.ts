@@ -299,6 +299,7 @@ async function sendEmailNow(
             id: true,
             title: true,
             projectId: true,
+            subprojectId: true,
             project: { select: { name: true } },
           },
         });
@@ -309,7 +310,7 @@ async function sendEmailNow(
           taskTitle: task.title,
           projectName: task.project.name,
           assignerName: (metadata.assignerName as string) || "Someone",
-          taskUrl: getTaskUrl(task.projectId, task.id),
+          taskUrl: getTaskUrl(task.projectId, task.id, task.subprojectId),
           unsubscribeUrl,
         });
         break;
@@ -323,6 +324,7 @@ async function sendEmailNow(
             title: true,
             dueDate: true,
             projectId: true,
+            subprojectId: true,
             project: { select: { name: true } },
           },
         });
@@ -334,7 +336,7 @@ async function sendEmailNow(
           projectName: task.project.name,
           dueDate: format(task.dueDate, "MMM d, yyyy 'at' h:mm a"),
           timeRemaining: formatDistanceToNow(task.dueDate, { addSuffix: true }),
-          taskUrl: getTaskUrl(task.projectId, task.id),
+          taskUrl: getTaskUrl(task.projectId, task.id, task.subprojectId),
           unsubscribeUrl,
         });
         break;
@@ -348,6 +350,7 @@ async function sendEmailNow(
             title: true,
             dueDate: true,
             projectId: true,
+            subprojectId: true,
             project: { select: { name: true } },
           },
         });
@@ -359,7 +362,7 @@ async function sendEmailNow(
           projectName: task.project.name,
           dueDate: format(task.dueDate, "MMM d, yyyy 'at' h:mm a"),
           overdueBy: formatDistanceToNow(task.dueDate),
-          taskUrl: getTaskUrl(task.projectId, task.id),
+          taskUrl: getTaskUrl(task.projectId, task.id, task.subprojectId),
           unsubscribeUrl,
         });
         break;
@@ -372,6 +375,7 @@ async function sendEmailNow(
             id: true,
             title: true,
             projectId: true,
+            subprojectId: true,
             project: { select: { name: true } },
           },
         });
@@ -383,7 +387,7 @@ async function sendEmailNow(
           taskTitle: task.title,
           projectName: task.project.name,
           commentPreview: (metadata.commentPreview as string) || "",
-          taskUrl: getTaskUrl(task.projectId, task.id),
+          taskUrl: getTaskUrl(task.projectId, task.id, task.subprojectId),
           unsubscribeUrl,
         });
         break;
@@ -396,6 +400,7 @@ async function sendEmailNow(
             id: true,
             title: true,
             projectId: true,
+            subprojectId: true,
             project: { select: { name: true } },
           },
         });
@@ -407,7 +412,7 @@ async function sendEmailNow(
           taskTitle: task.title,
           projectName: task.project.name,
           commentPreview: (metadata.commentPreview as string) || "",
-          taskUrl: getTaskUrl(task.projectId, task.id),
+          taskUrl: getTaskUrl(task.projectId, task.id, task.subprojectId),
           unsubscribeUrl,
         });
         break;
@@ -443,6 +448,7 @@ async function sendEmailNow(
             title: true,
             description: true,
             projectId: true,
+            subprojectId: true,
             project: { select: { name: true } },
           },
         });
@@ -454,7 +460,7 @@ async function sendEmailNow(
           taskTitle: task.title,
           taskDescription: task.description || undefined,
           projectName: task.project.name,
-          taskUrl: getTaskUrl(task.projectId, task.id),
+          taskUrl: getTaskUrl(task.projectId, task.id, task.subprojectId),
           unsubscribeUrl,
         });
         break;
@@ -467,6 +473,7 @@ async function sendEmailNow(
             id: true,
             title: true,
             projectId: true,
+            subprojectId: true,
             project: { select: { name: true } },
           },
         });
@@ -478,7 +485,7 @@ async function sendEmailNow(
           taskTitle: task.title,
           projectName: task.project.name,
           changes: (metadata.changes as string[]) || [],
-          taskUrl: getTaskUrl(task.projectId, task.id),
+          taskUrl: getTaskUrl(task.projectId, task.id, task.subprojectId),
           unsubscribeUrl,
         });
         break;
@@ -622,7 +629,7 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
           type: { notIn: ["DAILY_DIGEST", "WEEKLY_DIGEST"] },
         },
         include: {
-          task: { select: { id: true, title: true, project: { select: { name: true } } } },
+          task: { select: { id: true, title: true, subprojectId: true, project: { select: { name: true } } } },
         },
         orderBy: { createdAt: "desc" },
       });
@@ -636,7 +643,7 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
         projectName: email.task?.project.name || "Unknown project",
         type: mapEmailTypeToDigestType(email.type),
         url: email.taskId && email.task
-          ? getTaskUrl((email.metadata as Record<string, unknown>)?.projectId as string || "", email.taskId)
+          ? getTaskUrl((email.metadata as Record<string, unknown>)?.projectId as string || "", email.taskId, email.task.subprojectId)
           : getAppUrl(),
       }));
 
@@ -736,6 +743,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
           id: true,
           title: true,
           projectId: true,
+          subprojectId: true,
           project: { select: { name: true } },
         },
         orderBy: { dueDate: "asc" },
@@ -753,6 +761,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
           id: true,
           title: true,
           projectId: true,
+          subprojectId: true,
           project: { select: { name: true } },
         },
         orderBy: { dueDate: "asc" },
@@ -779,14 +788,14 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
           title: t.title,
           projectName: t.project.name,
           type: "due_soon" as const,
-          url: getTaskUrl(t.projectId, t.id),
+          url: getTaskUrl(t.projectId, t.id, t.subprojectId),
         })),
         overdueTasks: overdueTasks.map((t) => ({
           id: t.id,
           title: t.title,
           projectName: t.project.name,
           type: "overdue" as const,
-          url: getTaskUrl(t.projectId, t.id),
+          url: getTaskUrl(t.projectId, t.id, t.subprojectId),
         })),
         unsubscribeUrl,
       });

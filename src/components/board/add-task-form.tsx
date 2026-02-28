@@ -8,11 +8,12 @@ import { Plus, X, Loader2 } from "lucide-react";
 
 interface AddTaskFormProps {
   projectId: string;
+  subprojectId: string;
   columnId: string;
   onClose: () => void;
 }
 
-export function AddTaskForm({ projectId, columnId, onClose }: AddTaskFormProps) {
+export function AddTaskForm({ projectId, subprojectId, columnId, onClose }: AddTaskFormProps) {
   const [title, setTitle] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -24,7 +25,7 @@ export function AddTaskForm({ projectId, columnId, onClose }: AddTaskFormProps) 
     formData.set("title", title);
 
     startTransition(async () => {
-      await createTask(projectId, columnId, formData);
+      await createTask(projectId, subprojectId, columnId, formData);
       setTitle("");
       onClose();
     });

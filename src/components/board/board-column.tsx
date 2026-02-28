@@ -89,9 +89,10 @@ function sortTasks(tasks: TaskWithDetails[], sort: SortOption): TaskWithDetails[
 interface BoardColumnProps {
   column: ColumnWithTasks;
   projectId: string;
+  subprojectId: string;
 }
 
-export function BoardColumn({ column, projectId }: BoardColumnProps) {
+export function BoardColumn({ column, projectId, subprojectId }: BoardColumnProps) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>("default");
@@ -276,6 +277,7 @@ export function BoardColumn({ column, projectId }: BoardColumnProps) {
       {isAddingTask && (
         <AddTaskForm
           projectId={projectId}
+          subprojectId={subprojectId}
           columnId={column.id}
           onClose={() => setIsAddingTask(false)}
         />

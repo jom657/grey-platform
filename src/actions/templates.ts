@@ -532,7 +532,8 @@ export async function deleteTemplateSubtask(subtaskId: string): Promise<Template
 
 export async function applyTemplateToProject(
   templateId: string,
-  projectId: string
+  projectId: string,
+  subprojectId: string
 ): Promise<TemplateState> {
   const mgr = await requireManager();
   if (!mgr) return { error: "Unauthorized" };
@@ -564,16 +565,21 @@ export async function applyTemplateToProject(
 
     if (!template) return { error: "Template not found" };
 
-    // Fetch project columns + members
+    // Fetch project members
     const project = await prisma.project.findUnique({
       where: { id: projectId },
       include: {
-        columns: { orderBy: { position: "asc" } },
         members: { select: { id: true } },
       },
     });
 
     if (!project) return { error: "Project not found" };
+
+    // Fetch subproject columns scoped to this subproject
+    const subprojectColumns = await prisma.column.findMany({
+      where: { subprojectId },
+      orderBy: { position: "asc" },
+    });
 
     const memberIdSet = new Set(project.members.map((m) => m.id));
     memberIdSet.add(project.ownerId);
@@ -612,12 +618,12 @@ export async function applyTemplateToProject(
       }
     }
 
-    // Build column map: match by name or create new columns
+    // Build column map: match by name or create new columns within subproject
     const columnMap = new Map<string, string>();
-    let maxPosition = Math.max(-1, ...project.columns.map((c) => c.position));
+    let maxPosition = Math.max(-1, ...subprojectColumns.map((c) => c.position));
 
     for (const tCol of template.columns) {
-      const existingCol = project.columns.find(
+      const existingCol = subprojectColumns.find(
         (c) => c.name.toLowerCase() === tCol.name.toLowerCase()
       );
 
@@ -631,6 +637,7 @@ export async function applyTemplateToProject(
             position: maxPosition,
             color: tCol.color,
             projectId,
+            subprojectId,
           },
         });
         columnMap.set(tCol.id, newCol.id);
@@ -679,6 +686,7 @@ export async function applyTemplateToProject(
           dueDate,
           columnId: targetColumnId,
           projectId,
+          subprojectId,
           creatorId: mgr.userId,
           ...(assigneeIdSet.size > 0 && {
             assignees: { connect: Array.from(assigneeIdSet).map((id) => ({ id })) },
@@ -706,6 +714,7 @@ export async function applyTemplateToProject(
     }
 
     revalidatePath(`/projects/${projectId}`);
+    revalidatePath(`/projects/${projectId}/${subprojectId}`);
     return { success: true };
   } catch {
     return { error: "Failed to apply template" };

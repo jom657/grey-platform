@@ -34,12 +34,27 @@ export interface ProjectWithDetails {
   };
 }
 
+export interface SubprojectType {
+  id: string;
+  name: string;
+  description: string | null;
+  position: number;
+  projectId: string;
+  departmentId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  department?: { id: string; name: string } | null;
+  members?: { id: string; name: string | null; email: string; image: string | null }[];
+  _count?: { tasks: number; columns: number };
+}
+
 export interface ColumnWithTasks {
   id: string;
   name: string;
   position: number;
   color: string;
   projectId: string;
+  subprojectId: string;
   tasks: TaskWithDetails[];
 }
 
@@ -52,6 +67,7 @@ export interface TaskWithDetails {
   dueDate: Date | null;
   columnId: string;
   projectId: string;
+  subprojectId: string;
   creatorId: string;
   createdAt: Date;
   updatedAt: Date;
@@ -71,6 +87,7 @@ export interface TaskWithDetails {
     email: string;
     image: string | null;
   };
+  links?: TaskLinkType[];
   subtasks: SubtaskType[];
   comments: CommentWithAuthor[];
   _count?: {
@@ -78,6 +95,13 @@ export interface TaskWithDetails {
     comments?: number;
     attachments?: number;
   };
+}
+
+export interface TaskLinkType {
+  id: string;
+  url: string;
+  title: string | null;
+  position: number;
 }
 
 export interface SubtaskLinkType {

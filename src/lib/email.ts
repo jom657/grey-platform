@@ -47,7 +47,10 @@ export function getUnsubscribeUrl(token: string): string {
 /**
  * Generate a task URL
  */
-export function getTaskUrl(projectId: string, taskId: string): string {
+export function getTaskUrl(projectId: string, taskId: string, subprojectId?: string): string {
+  if (subprojectId) {
+    return `${getAppUrl()}/projects/${projectId}/${subprojectId}?task=${taskId}`;
+  }
   return `${getAppUrl()}/projects/${projectId}?task=${taskId}`;
 }
 

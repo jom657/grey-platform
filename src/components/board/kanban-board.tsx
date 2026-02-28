@@ -25,9 +25,10 @@ import { useState } from "react";
 interface KanbanBoardProps {
   initialColumns: ColumnWithTasks[];
   projectId: string;
+  subprojectId: string;
 }
 
-export function KanbanBoard({ initialColumns, projectId }: KanbanBoardProps) {
+export function KanbanBoard({ initialColumns, projectId, subprojectId }: KanbanBoardProps) {
   const { columns, setColumns, moveTaskOptimistic } = useBoardStore();
   const [activeTask, setActiveTask] = useState<TaskWithDetails | null>(null);
   const [activeColumn, setActiveColumn] = useState<ColumnWithTasks | null>(null);
@@ -120,7 +121,7 @@ export function KanbanBoard({ initialColumns, projectId }: KanbanBoardProps) {
         setColumns(newColumns);
 
         // Persist to server
-        await reorderColumns(projectId, activeId, overColumnIndex);
+        await reorderColumns(projectId, subprojectId, activeId, overColumnIndex);
       }
       return;
     }
@@ -164,9 +165,9 @@ export function KanbanBoard({ initialColumns, projectId }: KanbanBoardProps) {
       <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
         <div className="flex gap-4 h-full p-6 pb-4">
           {columns.map((column) => (
-            <BoardColumn key={column.id} column={column} projectId={projectId} />
+            <BoardColumn key={column.id} column={column} projectId={projectId} subprojectId={subprojectId} />
           ))}
-          <AddColumnButton projectId={projectId} />
+          <AddColumnButton projectId={projectId} subprojectId={subprojectId} />
         </div>
       </SortableContext>
 

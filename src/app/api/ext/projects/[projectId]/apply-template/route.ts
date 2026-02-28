@@ -63,11 +63,10 @@ export async function POST(
       );
     }
 
-    // Fetch project with columns + members
+    // Fetch project with members
     const project = await prisma.project.findUnique({
       where: { id: projectId },
       include: {
-        columns: { orderBy: { position: "asc" } },
         members: { select: { id: true } },
       },
     });
@@ -78,6 +77,23 @@ export async function POST(
         { status: 404 }
       );
     }
+
+    // Find the first (default) subproject to apply template into
+    const defaultSubproject = await prisma.subproject.findFirst({
+      where: { projectId },
+      orderBy: { position: "asc" },
+      include: { columns: { orderBy: { position: "asc" } } },
+    });
+
+    if (!defaultSubproject) {
+      return NextResponse.json(
+        { success: false, error: "Project has no subproject to apply template to" },
+        { status: 400 }
+      );
+    }
+
+    const subprojectColumns = defaultSubproject.columns;
+    const subprojectId = defaultSubproject.id;
 
     const memberIdSet = new Set(project.members.map((m) => m.id));
     memberIdSet.add(project.ownerId);
@@ -110,11 +126,11 @@ export async function POST(
     const columnMap = new Map<string, string>();
     let maxPosition = Math.max(
       -1,
-      ...project.columns.map((c) => c.position)
+      ...subprojectColumns.map((c) => c.position)
     );
 
     for (const tCol of template.columns) {
-      const existing = project.columns.find(
+      const existing = subprojectColumns.find(
         (c) => c.name.toLowerCase() === tCol.name.toLowerCase()
       );
 
@@ -128,6 +144,7 @@ export async function POST(
             position: maxPosition,
             color: tCol.color,
             projectId,
+            subprojectId,
           },
         });
         columnMap.set(tCol.id, newCol.id);
@@ -170,6 +187,7 @@ export async function POST(
           dueDate,
           columnId: targetColumnId,
           projectId,
+          subprojectId,
           creatorId: project.ownerId,
           ...(assigneeIdSet.size > 0 && {
             assignees: {

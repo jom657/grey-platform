@@ -21,6 +21,7 @@ model Department {
   projects      Project[]      @relation("ProjectDepartments")
   templateTasks TemplateTask[] @relation("TemplateTaskDepartments")
   tasks         Task[]         @relation("TaskDepartments")
+  subprojects   Subproject[]
 }
 
 model User {
@@ -52,6 +53,7 @@ model User {
   templateTasks           TemplateTask[]    @relation("TemplateTaskAssignees")
   templateSubtasks        TemplateSubtask[] @relation("TemplateSubtaskAssignee")
   apiKeys                 ApiKey[]          @relation("ApiKeyCreator")
+  subprojectMemberships   Subproject[]      @relation("SubprojectMembers")
 }
 
 model Project {
@@ -71,43 +73,84 @@ model Project {
   columns     Column[]
   tasks       Task[]
   emailQueue  EmailQueue[]
+  subprojects Subproject[]
+}
+
+model Subproject {
+  id           String      @id @default(cuid())
+  name         String
+  description  String?
+  position     Int         @default(0)
+  projectId    String
+  departmentId String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  department   Department? @relation(fields: [departmentId], references: [id])
+  members      User[]      @relation("SubprojectMembers")
+  columns      Column[]
+  tasks        Task[]
+
+  @@index([projectId])
 }
 
 model Column {
-  id        String   @id @default(cuid())
-  name      String
-  position  Int
-  color     String   @default("#6366f1")
-  projectId String
+  id           String   @id @default(cuid())
+  name         String
+  position     Int
+  color        String   @default("#6366f1")
+  projectId    String
+  subprojectId String
 
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  tasks     Task[]
+  project      Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subproject   Subproject @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
+  tasks        Task[]
+
+  @@index([subprojectId])
 }
 
 model Task {
-  id          String    @id @default(cuid())
-  title       String
-  description String?
-  position    Int
-  priority    Priority  @default(MEDIUM)
-  dueDate     DateTime?
-  columnId    String
-  projectId   String
-  creatorId   String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id           String    @id @default(cuid())
+  title        String
+  description  String?
+  position     Int
+  priority     Priority  @default(MEDIUM)
+  dueDate      DateTime?
+  columnId     String
+  projectId    String
+  subprojectId String
+  creatorId    String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   column        Column         @relation(fields: [columnId], references: [id], onDelete: Cascade)
   project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subproject    Subproject     @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
   assignees     User[]         @relation("TaskAssignees")
   creator       User           @relation("TaskCreator", fields: [creatorId], references: [id])
   departments   Department[]   @relation("TaskDepartments")
+  links         TaskLink[]
   subtasks      Subtask[]
   comments      Comment[]
   notifications Notification[]
   reminders     Reminder[]
   attachments   Attachment[]
   emailQueue    EmailQueue[]
+
+  @@index([subprojectId])
+}
+
+model TaskLink {
+  id     String  @id @default(cuid())
+  url    String
+  title  String?
+  position Int   @default(0)
+  taskId String
+
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
 }
 
 model Subtask {

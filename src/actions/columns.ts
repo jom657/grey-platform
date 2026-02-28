@@ -19,11 +19,16 @@ export async function createColumn(
   }
 
   const projectId = formData.get("projectId") as string;
+  const subprojectId = formData.get("subprojectId") as string;
   const name = formData.get("name") as string;
   const color = formData.get("color") as string;
 
   if (!projectId) {
     return { error: "Project ID is required" };
+  }
+
+  if (!subprojectId) {
+    return { error: "Subproject ID is required" };
   }
 
   if (!name || name.trim().length === 0) {
@@ -40,20 +45,19 @@ export async function createColumn(
           { members: { some: { id: session.user.id } } },
         ],
       },
-      include: {
-        columns: {
-          orderBy: { position: "desc" },
-          take: 1,
-        },
-      },
     });
 
     if (!project) {
       return { error: "Project not found or access denied" };
     }
 
-    // Get the next position
-    const nextPosition = project.columns[0] ? project.columns[0].position + 1 : 0;
+    // Get the next position within this subproject
+    const lastColumn = await prisma.column.findFirst({
+      where: { subprojectId },
+      orderBy: { position: "desc" },
+      select: { position: true },
+    });
+    const nextPosition = lastColumn ? lastColumn.position + 1 : 0;
 
     await prisma.column.create({
       data: {
@@ -61,10 +65,12 @@ export async function createColumn(
         color: color || "#6366f1",
         position: nextPosition,
         projectId,
+        subprojectId,
       },
     });
 
     revalidatePath(`/projects/${projectId}`);
+    revalidatePath(`/projects/${projectId}/${subprojectId}`);
     return { success: true };
   } catch {
     return { error: "Failed to create column" };
@@ -121,6 +127,7 @@ export async function deleteColumn(columnId: string): Promise<ColumnState> {
     });
 
     revalidatePath(`/projects/${column.project.id}`);
+    revalidatePath(`/projects/${column.project.id}/${column.subprojectId}`);
     return { success: true };
   } catch {
     return { error: "Failed to delete column" };
@@ -183,6 +190,7 @@ export async function updateColumn(
     });
 
     revalidatePath(`/projects/${column.project.id}`);
+    revalidatePath(`/projects/${column.project.id}/${column.subprojectId}`);
     return { success: true };
   } catch {
     return { error: "Failed to update column" };
@@ -191,6 +199,7 @@ export async function updateColumn(
 
 export async function reorderColumns(
   projectId: string,
+  subprojectId: string,
   columnId: string,
   newPosition: number
 ): Promise<ColumnState> {
@@ -209,30 +218,31 @@ export async function reorderColumns(
           { members: { some: { id: session.user.id } } },
         ],
       },
-      include: {
-        columns: {
-          orderBy: { position: "asc" },
-        },
-      },
     });
 
     if (!project) {
       return { error: "Project not found or access denied" };
     }
 
-    const columnIndex = project.columns.findIndex((col) => col.id === columnId);
+    // Get all columns for this subproject
+    const columns = await prisma.column.findMany({
+      where: { subprojectId },
+      orderBy: { position: "asc" },
+    });
+
+    const columnIndex = columns.findIndex((col) => col.id === columnId);
     if (columnIndex === -1) {
       return { error: "Column not found" };
     }
 
     // Reorder columns array
-    const columns = [...project.columns];
-    const [movedColumn] = columns.splice(columnIndex, 1);
-    columns.splice(newPosition, 0, movedColumn);
+    const reordered = [...columns];
+    const [movedColumn] = reordered.splice(columnIndex, 1);
+    reordered.splice(newPosition, 0, movedColumn);
 
     // Update positions in database
     await Promise.all(
-      columns.map((col, index) =>
+      reordered.map((col, index) =>
         prisma.column.update({
           where: { id: col.id },
           data: { position: index },
@@ -241,6 +251,7 @@ export async function reorderColumns(
     );
 
     revalidatePath(`/projects/${projectId}`);
+    revalidatePath(`/projects/${projectId}/${subprojectId}`);
     return { success: true };
   } catch {
     return { error: "Failed to reorder columns" };

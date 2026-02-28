@@ -137,20 +137,36 @@ export async function POST(request: Request) {
             connect: departmentIds.map((id) => ({ id })),
           },
         }),
-        columns: {
-          create: columnsToCreate,
-        },
       },
-      include: {
-        columns: { orderBy: { position: "asc" } },
-      },
+    });
+
+    // Create the default "General" subproject
+    const subproject = await prisma.subproject.create({
+      data: { name: "General", position: 0, projectId: project.id },
+    });
+
+    // Create columns with subprojectId
+    await prisma.column.createMany({
+      data: columnsToCreate.map((col: { name: string; position: number; color: string }) => ({
+        ...col,
+        projectId: project.id,
+        subprojectId: subproject.id,
+      })),
     });
 
     // Clone template tasks if a template was selected
     if (templateData && templateData.tasks.length > 0) {
+      const createdColumns = await prisma.column.findMany({
+        where: { subprojectId: subproject.id },
+        orderBy: { position: "asc" },
+        select: { id: true },
+      });
+
       const columnMap = new Map<string, string>();
       templateData.columns.forEach((tCol: { id: string }, index: number) => {
-        columnMap.set(tCol.id, project.columns[index].id);
+        if (createdColumns[index]) {
+          columnMap.set(tCol.id, createdColumns[index].id);
+        }
       });
 
       const memberIdSet = new Set(allMemberIds);
@@ -206,6 +222,7 @@ export async function POST(request: Request) {
             dueDate,
             columnId: targetColumnId,
             projectId: project.id,
+            subprojectId: subproject.id,
             creatorId: ownerId,
             ...(assigneeIdSet.size > 0 && {
               assignees: {

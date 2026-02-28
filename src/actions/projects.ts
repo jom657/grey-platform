@@ -141,7 +141,7 @@ export async function createProject(
       });
     }
 
-    // Create project with either template columns or default columns
+    // Determine which columns to create (template or defaults)
     const columnsToCreate = templateData
       ? templateData.columns.map((col) => ({
           name: col.name,
@@ -150,6 +150,7 @@ export async function createProject(
         }))
       : DEFAULT_COLUMNS;
 
+    // Step 1: Create project without columns
     const project = await prisma.project.create({
       data: {
         name: name.trim(),
@@ -163,21 +164,36 @@ export async function createProject(
             connect: departmentIds.map((id) => ({ id })),
           },
         }),
-        columns: {
-          create: columnsToCreate,
-        },
-      },
-      include: {
-        columns: { orderBy: { position: "asc" } },
       },
     });
+
+    // Step 2: Create the default "General" subproject
+    const subproject = await prisma.subproject.create({
+      data: { name: "General", position: 0, projectId: project.id },
+    });
+
+    // Step 3: Create columns linked to the subproject, preserving order
+    const createdColumns: { id: string }[] = [];
+    for (const col of columnsToCreate) {
+      const newCol = await prisma.column.create({
+        data: {
+          name: col.name,
+          position: col.position,
+          color: col.color,
+          projectId: project.id,
+          subprojectId: subproject.id,
+        },
+        select: { id: true },
+      });
+      createdColumns.push(newCol);
+    }
 
     // Clone template tasks if a template was selected
     if (templateData && templateData.tasks.length > 0) {
       // Build column map: template column id -> new project column id
       const columnMap = new Map<string, string>();
       templateData.columns.forEach((tCol, index) => {
-        columnMap.set(tCol.id, project.columns[index].id);
+        columnMap.set(tCol.id, createdColumns[index].id);
       });
 
       const memberIdSet = new Set(allMemberIds);
@@ -250,6 +266,7 @@ export async function createProject(
             dueDate,
             columnId: targetColumnId,
             projectId: project.id,
+            subprojectId: subproject.id,
             creatorId: session.user.id,
             ...(assigneeIdSet.size > 0 && {
               assignees: { connect: Array.from(assigneeIdSet).map((id) => ({ id })) },
@@ -447,14 +464,15 @@ export async function copyProject(projectId: string): Promise<ProjectState> {
     const project = await prisma.project.findUnique({
       where: { id: projectId },
       include: {
-        columns: {
+        subprojects: {
           orderBy: { position: "asc" },
+          include: {
+            columns: { orderBy: { position: "asc" } },
+          },
         },
         tasks: {
           include: {
-            subtasks: {
-              orderBy: { position: "asc" },
-            },
+            subtasks: { orderBy: { position: "asc" } },
           },
         },
       },
@@ -464,55 +482,70 @@ export async function copyProject(projectId: string): Promise<ProjectState> {
       return { error: "Project not found" };
     }
 
-    // Create the new project with columns
+    // Create the new project
     const newProject = await prisma.project.create({
       data: {
         name: `${project.name} (Copy)`,
         description: project.description,
         ownerId: session.user.id,
-        columns: {
-          create: project.columns.map((col) => ({
+      },
+    });
+
+    // Copy each subproject with its columns, then copy tasks
+    const columnMap = new Map<string, string>(); // old column id → new column id
+
+    for (const sp of project.subprojects) {
+      const newSp = await prisma.subproject.create({
+        data: { name: sp.name, position: sp.position, projectId: newProject.id },
+      });
+
+      for (const col of sp.columns) {
+        const newCol = await prisma.column.create({
+          data: {
             name: col.name,
             position: col.position,
             color: col.color,
-          })),
-        },
-      },
-      include: {
-        columns: true,
-      },
-    });
+            projectId: newProject.id,
+            subprojectId: newSp.id,
+          },
+          select: { id: true },
+        });
+        columnMap.set(col.id, newCol.id);
+      }
+    }
 
-    // Map old column IDs to new column IDs
-    const columnMap = new Map<string, string>();
-    project.columns.forEach((oldCol, index) => {
-      columnMap.set(oldCol.id, newProject.columns[index].id);
-    });
-
-    // Copy tasks with subtasks
+    // Copy tasks
     for (const task of project.tasks) {
       const newColumnId = columnMap.get(task.columnId);
-      if (newColumnId) {
-        await prisma.task.create({
-          data: {
-            title: task.title,
-            description: task.description,
-            position: task.position,
-            priority: task.priority,
-            dueDate: task.dueDate,
-            columnId: newColumnId,
-            projectId: newProject.id,
-            creatorId: session.user.id,
-            subtasks: {
-              create: task.subtasks.map((sub) => ({
-                title: sub.title,
-                completed: false,
-                position: sub.position,
-              })),
-            },
+      if (!newColumnId) continue;
+
+      // Find the new subproject id for this column
+      const newCol = await prisma.column.findUnique({
+        where: { id: newColumnId },
+        select: { subprojectId: true },
+      });
+      if (!newCol) continue;
+
+      await prisma.task.create({
+        data: {
+          title: task.title,
+          description: task.description,
+          position: task.position,
+          priority: task.priority,
+          dueDate: task.dueDate,
+          columnId: newColumnId,
+          projectId: newProject.id,
+          subprojectId: newCol.subprojectId,
+          creatorId: session.user.id,
+          subtasks: {
+            create: task.subtasks.map((sub) => ({
+              title: sub.title,
+              completed: false,
+              position: sub.position,
+            })),
           },
-        });
-      }
+        },
+      });
     }
 
     revalidatePath("/projects");

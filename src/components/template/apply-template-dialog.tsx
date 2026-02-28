@@ -32,9 +32,10 @@ interface TemplateForSelect {
 
 interface ApplyTemplateDialogProps {
   projectId: string;
+  subprojectId: string;
 }
 
-export function ApplyTemplateDialog({ projectId }: ApplyTemplateDialogProps) {
+export function ApplyTemplateDialog({ projectId, subprojectId }: ApplyTemplateDialogProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [templates, setTemplates] = useState<TemplateForSelect[]>([]);
@@ -58,7 +59,7 @@ export function ApplyTemplateDialog({ projectId }: ApplyTemplateDialogProps) {
   const handleApply = () => {
     if (!selectedId) return;
     startTransition(async () => {
-      const result = await applyTemplateToProject(selectedId, projectId);
+      const result = await applyTemplateToProject(selectedId, projectId, subprojectId);
       if (result.success) {
         toast.success("Template applied successfully");
         setOpen(false);

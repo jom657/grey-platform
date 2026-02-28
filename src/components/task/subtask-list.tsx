@@ -26,6 +26,7 @@ import {
   reorderSubtasks,
   updateSubtaskAssignee,
   updateSubtask,
+  updateSubtaskTitle,
   addSubtaskLink,
   updateSubtaskLink,
   removeSubtaskLink,
@@ -251,6 +252,7 @@ interface SubtaskItemProps {
   subtask: SubtaskType;
   onToggle: (id: string) => void;
   onDelete: (id: string) => void;
+  onUpdateTitle: (id: string, title: string) => void;
   onAssigneeChange: (id: string, assigneeId: string | null) => void;
   onUpdateDesc: (id: string, description: string | null) => void;
   onAddLink: (subtaskId: string, url: string, title: string | null) => void;
@@ -265,6 +267,7 @@ function SortableSubtaskItem({
   subtask,
   onToggle,
   onDelete,
+  onUpdateTitle,
   onAssigneeChange,
   onUpdateDesc,
   onAddLink,
@@ -286,8 +289,14 @@ function SortableSubtaskItem({
   const style = { transform: CSS.Transform.toString(transform), transition };
 
   const [expanded, setExpanded] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleValue, setTitleValue] = useState(subtask.title);
   const [desc, setDesc] = useState(subtask.description || "");
   const [addingLink, setAddingLink] = useState(false);
+
+  useEffect(() => {
+    setTitleValue(subtask.title);
+  }, [subtask.title]);
 
   useEffect(() => {
     setDesc(subtask.description || "");
@@ -323,15 +332,41 @@ function SortableSubtaskItem({
           className="shrink-0"
         />
         <div className="flex-1 min-w-0">
-          {subtask.description ? (
+          {editingTitle ? (
+            <Input
+              autoFocus
+              value={titleValue}
+              onChange={(e) => setTitleValue(e.target.value)}
+              onBlur={() => {
+                setEditingTitle(false);
+                const trimmed = titleValue.trim();
+                if (trimmed && trimmed !== subtask.title) {
+                  onUpdateTitle(subtask.id, trimmed);
+                } else {
+                  setTitleValue(subtask.title);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.currentTarget.blur();
+                } else if (e.key === "Escape") {
+                  setTitleValue(subtask.title);
+                  setEditingTitle(false);
+                }
+              }}
+              className="h-7 text-sm px-1.5 py-0"
+              disabled={isDisabled}
+            />
+          ) : subtask.description ? (
             <TooltipProvider delayDuration={400}>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span
                     className={cn(
-                      "text-sm leading-snug cursor-default",
+                      "text-sm leading-snug cursor-text hover:text-foreground",
                       subtask.completed && "text-muted-foreground line-through"
                     )}
+                    onClick={() => !isDisabled && setEditingTitle(true)}
                   >
                     {subtask.title}
                   </span>
@@ -344,9 +379,10 @@ function SortableSubtaskItem({
           ) : (
             <span
               className={cn(
-                "text-sm leading-snug",
+                "text-sm leading-snug cursor-text hover:text-foreground",
                 subtask.completed && "text-muted-foreground line-through"
               )}
+              onClick={() => !isDisabled && setEditingTitle(true)}
             >
               {subtask.title}
             </span>
@@ -628,6 +664,15 @@ export function SubtaskList({
     });
   };
 
+  const handleUpdateTitle = (subtaskId: string, title: string) => {
+    setSubtasks((prev) =>
+      prev.map((s) => (s.id === subtaskId ? { ...s, title } : s))
+    );
+    startTransition(async () => {
+      await updateSubtaskTitle(subtaskId, title);
+    });
+  };
+
   const handleUpdateDesc = (subtaskId: string, description: string | null) => {
     setSubtasks((prev) =>
       prev.map((s) => (s.id === subtaskId ? { ...s, description } : s))
@@ -724,6 +769,7 @@ export function SubtaskList({
                 subtask={subtask}
                 onToggle={handleToggle}
                 onDelete={handleDelete}
+                onUpdateTitle={handleUpdateTitle}
                 onAssigneeChange={handleAssigneeChange}
                 onUpdateDesc={handleUpdateDesc}
                 onAddLink={handleAddLink}
