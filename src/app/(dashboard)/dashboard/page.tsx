@@ -12,6 +12,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { DashboardStats, type DashboardStatsData } from "@/components/dashboard/dashboard-stats";
 
 export default async function DashboardPage() {
   const session = await auth();
@@ -25,6 +26,7 @@ export default async function DashboardPage() {
     select: { role: true },
   });
   const isAdmin = currentUser?.role === "ADMIN";
+  const isAdminOrManager = currentUser?.role === "ADMIN" || currentUser?.role === "MANAGER";
 
   // Always filter by assignment — dashboard is personal for every user
   const userTaskOr = [
@@ -39,6 +41,16 @@ export default async function DashboardPage() {
         { members: { some: { id: session.user.id } } },
       ];
 
+  // Stats section: admin/manager see all; member/client see only their projects
+  const statsProjectFilter = isAdminOrManager
+    ? {}
+    : {
+        OR: [
+          { ownerId: session.user.id },
+          { members: { some: { id: session.user.id } } },
+        ],
+      };
+
   const now = new Date();
 
   const [
@@ -48,6 +60,12 @@ export default async function DashboardPage() {
     urgentHighTasks,
     overdueTasks,
     projectCount,
+    // ── Stats section ──
+    statsTotalTasks,
+    statsCompletedTasks,
+    statsOverdueTasks,
+    statsOpenTasksWithAssignees,
+    statsProjectStatuses,
   ] = await Promise.all([
     // Total task count (exclude completed projects)
     prisma.task.count({
@@ -116,7 +134,93 @@ export default async function DashboardPage() {
         status: { not: "COMPLETED" },
       },
     }),
+
+    // ── Stats: all tasks across visible projects ──
+    prisma.task.count({
+      where: { project: statsProjectFilter },
+    }),
+
+    // ── Stats: tasks in Done/Completed columns (completed) ──
+    prisma.task.count({
+      where: {
+        project: statsProjectFilter,
+        column: { name: { in: ["Done", "Completed"] } },
+      },
+    }),
+
+    // ── Stats: overdue across visible projects ──
+    prisma.task.count({
+      where: {
+        project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
+        column: { name: { notIn: ["Done", "Completed"] } },
+        dueDate: { lt: now },
+      },
+    }),
+
+    // ── Stats: open tasks with assignees (for chart) ──
+    prisma.task.findMany({
+      where: {
+        project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
+        column: { name: { notIn: ["Done", "Completed"] } },
+      },
+      select: {
+        assignees: {
+          select: { id: true, name: true, isActive: true },
+        },
+      },
+    }),
+
+    // ── Stats: project count grouped by status ──
+    prisma.project.groupBy({
+      by: ["status"],
+      where: statsProjectFilter,
+      _count: { id: true },
+    }),
   ]);
+
+  // ── Compute stats ──────────────────────────────────────────────────────────
+  const statsOpenTasks = statsTotalTasks - statsCompletedTasks;
+
+  const assigneeMap = new Map<string, { name: string | null; count: number; isDeactivated: boolean }>();
+  for (const task of statsOpenTasksWithAssignees) {
+    for (const a of task.assignees) {
+      const entry = assigneeMap.get(a.id);
+      if (entry) {
+        entry.count++;
+      } else {
+        assigneeMap.set(a.id, {
+          name: a.name,
+          count: 1,
+          isDeactivated: !a.isActive,
+        });
+      }
+    }
+  }
+
+  const tasksByAssignee = Array.from(assigneeMap.entries())
+    .map(([id, v]) => ({
+      id,
+      name: v.name ?? "Unknown",
+      count: v.count,
+      isDeactivated: v.isDeactivated,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  const projectsByStatus = statsProjectStatuses.map((g) => ({
+    status: g.status,
+    count: g._count.id,
+  }));
+
+  const dashboardStats: DashboardStatsData = {
+    totalTasks: statsTotalTasks,
+    openTasks: statsOpenTasks,
+    overdueTasks: statsOverdueTasks,
+    completedTasks: statsCompletedTasks,
+    tasksByAssignee,
+    projectsByStatus,
+  };
+
+  const statsLabel = isAdminOrManager ? "All Projects Overview" : "My Projects Overview";
 
   return (
     <div className="p-6 space-y-6">
@@ -379,6 +483,12 @@ export default async function DashboardPage() {
             )}
           </CardContent>
         </Card>
+      </div>
+
+      {/* ── Project-wide stats ── */}
+      <div>
+        <h2 className="text-xl font-semibold mb-4">{statsLabel}</h2>
+        <DashboardStats stats={dashboardStats} />
       </div>
     </div>
   );
