@@ -56,13 +56,27 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (token.sub && session.user) {
         session.user.id = token.sub;
         session.user.role = token.role as string;
+        if (token.name) session.user.name = token.name as string;
+        if (token.picture !== undefined) session.user.image = token.picture as string | null;
       }
       return session;
     },
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger }) {
       if (user) {
         token.sub = user.id;
         token.role = (user as { role?: string }).role;
+        // Explicitly store image so it persists in the JWT cookie
+        token.picture = (user as { image?: string | null }).image ?? null;
+      }
+      if (trigger === "update" && token.sub) {
+        const dbUser = await prisma.user.findUnique({
+          where: { id: token.sub },
+          select: { name: true, image: true },
+        });
+        if (dbUser) {
+          token.name = dbUser.name;
+          token.picture = dbUser.image;
+        }
       }
       return token;
     },
