@@ -219,6 +219,375 @@ mm_tasktracker/
 
 ---
 
+## External API (Automation / API Key Auth)
+
+All external API endpoints live under `/api/ext/`. They require an API key in the `Authorization` header:
+
+```
+Authorization: Bearer <your-api-key>
+```
+
+API keys are managed at `/admin/settings` in the application. On failure, all endpoints return:
+```json
+{ "success": false, "error": "Invalid or missing API key" }  // HTTP 401
+```
+
+---
+
+### Project Setup Workflow
+
+The recommended order for programmatic project setup:
+
+| Step | Action | Endpoint |
+|------|--------|----------|
+| **1** | Create project | `POST /api/ext/projects` |
+| **2** | Create subproject(s) / board(s) | `POST /api/ext/projects/:projectId/subprojects` |
+| **3** | Apply template *(optional)* | `POST /api/ext/projects/:projectId/apply-template` |
+| **4** | Update details tab | Session-auth overview endpoints |
+| **5** | Link Google Drive folder | `PUT /api/ext/projects/:projectId/drive-folder` |
+
+---
+
+### Step 1 — Create Project
+
+**`POST /api/ext/projects`**
+
+Creates a bare project with members. Does **not** create subprojects or apply templates.
+
+**Request body:**
+```json
+{
+  "name": "Acme Corp Website",
+  "description": "Full website redesign",
+  "ownerId": "clxyz123",
+  "memberIds": ["clxyz456", "clxyz789"],
+  "departmentIds": ["dept_abc"]
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | ✅ | Project name |
+| `description` | string | — | Optional description |
+| `ownerId` | string | ✅ | User ID of the project owner |
+| `memberIds` | string[] | — | Additional member user IDs |
+| `departmentIds` | string[] | — | Department IDs — all active members are auto-added |
+
+**Response `201`:**
+```json
+{ "success": true, "data": { "projectId": "clxyz001" } }
+```
+
+---
+
+**`GET /api/ext/projects?q=Acme&limit=20`**
+
+Search projects by exact name (case-insensitive).
+
+| Query param | Description |
+|-------------|-------------|
+| `q` | *(required)* Exact project name to search |
+| `limit` | Max results (1–100, default 20) |
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "clxyz001",
+      "name": "Acme Corp Website",
+      "description": "Full website redesign",
+      "status": "ACTIVE",
+      "ownerId": "clxyz123",
+      "ownerName": "Jane Smith",
+      "createdAt": "2026-02-28T00:00:00.000Z"
+    }
+  ]
+}
+```
+
+---
+
+### Step 2 — Create Subproject(s)
+
+**`POST /api/ext/projects/:projectId/subprojects`**
+
+Creates a board (subproject) inside the project. Default columns (To Do, In Progress, Done) are added automatically unless a `templateId` is provided. If `templateId` is provided here, the template is applied immediately to this new subproject.
+
+**Request body:**
+```json
+{
+  "name": "Design Phase",
+  "description": "UI/UX work",
+  "departmentId": "dept_design",
+  "memberIds": ["clxyz456"],
+  "templateId": "tmpl_abc"
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | ✅ | Board name |
+| `description` | string | — | Optional description |
+  | `departmentId` | string | — | Assign a department to this board |
+| `memberIds` | string[] | — | Board-specific members |
+| `templateId` | string | — | Apply a template to this board on creation |
+
+**Response `201`:**
+```json
+{ "success": true, "data": { "subprojectId": "clxyz002", "name": "Design Phase" } }
+```
+
+---
+
+**`GET /api/ext/projects/:projectId/subprojects`**
+
+Lists all boards (subprojects) for the project.
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "clxyz002",
+      "name": "Design Phase",
+      "description": null,
+      "position": 0,
+      "department": { "id": "dept_design", "name": "Design" },
+      "members": [{ "id": "clxyz456", "name": "John Doe", "email": "john@example.com" }],
+      "_count": { "tasks": 12, "columns": 3 }
+    }
+  ]
+}
+```
+
+---
+
+**`GET /api/ext/projects/:projectId/subprojects/:subprojectId`**
+
+Returns a single subproject with its columns and task counts.
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "clxyz002",
+    "name": "Design Phase",
+    "columns": [
+      { "id": "col1", "name": "To Do", "position": 0, "color": "#6366f1", "_count": { "tasks": 5 } },
+      { "id": "col2", "name": "In Progress", "position": 1, "color": "#f59e0b", "_count": { "tasks": 3 } },
+      { "id": "col3", "name": "Done", "position": 2, "color": "#22c55e", "_count": { "tasks": 4 } }
+    ],
+    "_count": { "tasks": 12 }
+  }
+}
+```
+
+---
+
+**`PATCH /api/ext/projects/:projectId/subprojects/:subprojectId`**
+
+Update a subproject's name, description, department, or members.
+
+**Request body (all fields optional):**
+```json
+{
+  "name": "Design & Prototyping",
+  "description": "Updated description",
+  "departmentId": "dept_design",
+  "memberIds": ["clxyz456", "clxyz789"]
+}
+```
+
+**Response `200`:**
+```json
+{ "success": true, "data": { "subprojectId": "clxyz002", "name": "Design & Prototyping" } }
+```
+
+---
+
+**`DELETE /api/ext/projects/:projectId/subprojects/:subprojectId`**
+
+Deletes the subproject and all its columns and tasks (cascade).
+
+**Response `200`:**
+```json
+{ "success": true, "data": { "deleted": "clxyz002" } }
+```
+
+---
+
+### Step 3 — Apply Template *(optional)*
+
+**`POST /api/ext/projects/:projectId/apply-template`**
+
+Applies a template to a **specific subproject**. Columns are matched by name (case-insensitive) or created if missing. Tasks are cloned from the template with due dates calculated from `dueDays`. Template assignees are auto-added as project members.
+
+**Request body:**
+```json
+{
+  "templateId": "tmpl_abc",
+  "subprojectId": "clxyz002"
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `templateId` | string | ✅ | ID of the project template to apply |
+| `subprojectId` | string | ✅ | ID of the target subproject/board |
+
+**Response `200`:**
+```json
+{ "success": true, "data": { "projectId": "clxyz001", "subprojectId": "clxyz002", "tasksCreated": 8 } }
+```
+
+---
+
+### Step 5 — Google Drive Folder
+
+**`PUT /api/ext/projects/:projectId/drive-folder`**
+
+Links a Google Drive folder to the project. File uploads will go to this folder.
+
+**Request body:**
+```json
+{ "folderUrl": "https://drive.google.com/drive/folders/1ABC..." }
+```
+
+**Response `200`:**
+```json
+{ "success": true, "data": { "projectId": "clxyz001", "folderId": "1ABC...", "folderName": "Acme Assets" } }
+```
+
+---
+
+**`GET /api/ext/projects/:projectId/drive-folder`**
+
+Returns the current Drive folder configuration.
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "data": {
+    "projectId": "clxyz001",
+    "folderId": "1ABC...",
+    "folderUrl": "https://drive.google.com/drive/folders/1ABC..."
+  }
+}
+```
+
+---
+
+**`DELETE /api/ext/projects/:projectId/drive-folder`**
+
+Removes the Drive folder link (files will fall back to local storage).
+
+**Response `200`:**
+```json
+{ "success": true, "data": { "projectId": "clxyz001", "message": "Drive folder removed" } }
+```
+
+---
+
+## Project Details Tab API (Session Auth)
+
+The Details (Overview) tab endpoints use **session-based authentication** (NextAuth cookie). They are intended for use by the web app frontend, not external automation. All routes require the user to be authenticated and a member/owner/admin of the project.
+
+Base path: `/api/projects/:projectId/overview/`
+
+### Overview (Brand / Onboarding / Notes)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/projects/:projectId/overview` | Get full overview with all sections |
+| `PATCH` | `/api/projects/:projectId/overview` | Update text fields |
+
+**PATCH body (all optional):**
+```json
+{
+  "brandColors": "[\"#c0392b\",\"#2980b9\"]",
+  "brandFonts": "Inter, Roboto",
+  "brandNotes": "Always use the primary red for CTAs.",
+  "onboardingNotes": "Client onboarding checklist...",
+  "notes": "General project notes."
+}
+```
+
+---
+
+### Credentials / Logins
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/projects/:projectId/overview/credentials` | List all credentials |
+| `POST` | `/api/projects/:projectId/overview/credentials` | Add a credential |
+| `PATCH` | `/api/projects/:projectId/overview/credentials/:credentialId` | Update a credential |
+| `DELETE` | `/api/projects/:projectId/overview/credentials/:credentialId` | Delete a credential |
+
+**POST body:**
+```json
+{
+  "section": "Website & Hosting",
+  "label": "cPanel Login",
+  "url": "https://cpanel.example.com",
+  "username": "admin",
+  "password": "s3cr3t",
+  "notes": "Main hosting account"
+}
+```
+
+---
+
+### Onboarding Checklist
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/projects/:projectId/overview/checklist` | List all checklist items |
+| `POST` | `/api/projects/:projectId/overview/checklist` | Add an item |
+| `PATCH` | `/api/projects/:projectId/overview/checklist/:itemId` | Update title or toggle completed |
+| `DELETE` | `/api/projects/:projectId/overview/checklist/:itemId` | Delete an item |
+
+**POST body:** `{ "title": "Send welcome email" }`
+
+**PATCH body (all optional):** `{ "title": "Updated title", "completed": true }`
+
+---
+
+### Links
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/projects/:projectId/overview/links` | List all links |
+| `POST` | `/api/projects/:projectId/overview/links` | Add a link |
+| `PATCH` | `/api/projects/:projectId/overview/links/:linkId` | Update a link |
+| `DELETE` | `/api/projects/:projectId/overview/links/:linkId` | Delete a link |
+
+**POST body:** `{ "url": "https://figma.com/file/abc", "title": "Figma Designs" }`
+
+---
+
+### Files & Screenshots
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/projects/:projectId/overview/files` | List uploaded files |
+| `DELETE` | `/api/projects/:projectId/overview/files/:fileId` | Delete a file |
+
+File upload is done via `POST /api/upload/overview` with `multipart/form-data`:
+
+```
+overviewId=<overviewId>
+file=<file>
+```
+
+Files are stored in Google Drive (if configured) or locally under `/uploads/overview/`.
+
+---
+
 ## Server Actions
 
 ### Auth (`src/actions/auth.ts`)

@@ -2,14 +2,11 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
 
-const DEFAULT_COLUMNS = [
-  { name: "To Do", position: 0, color: "#6366f1" },
-  { name: "In Progress", position: 1, color: "#f59e0b" },
-  { name: "Done", position: 2, color: "#22c55e" },
-];
-
 // ---------------------------------------------------------------------------
-// POST /api/ext/projects — Create a project
+// POST /api/ext/projects — Create a project (Step 1 of setup workflow)
+// Body: { name, description?, ownerId, memberIds?, departmentIds? }
+// Note: Subprojects are created separately (Step 2). Templates are applied
+//       per-subproject via /api/ext/projects/[projectId]/apply-template (Step 3).
 // ---------------------------------------------------------------------------
 export async function POST(request: Request) {
   if (!(await validateApiKey(request))) return unauthorizedResponse();
@@ -34,8 +31,6 @@ export async function POST(request: Request) {
   const departmentIds = Array.isArray(body.departmentIds)
     ? (body.departmentIds as string[]).filter((id) => typeof id === "string")
     : [];
-  const templateId =
-    typeof body.templateId === "string" ? body.templateId : null;
 
   // --- Validation ---
   if (!name) {
@@ -82,48 +77,7 @@ export async function POST(request: Request) {
       ...new Set([ownerId, ...memberIds, ...deptMemberIds]),
     ];
 
-    // Fetch template if provided
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let templateData: any = null;
-
-    if (templateId) {
-      templateData = await prisma.projectTemplate.findUnique({
-        where: { id: templateId },
-        include: {
-          columns: { orderBy: { position: "asc" } },
-          tasks: {
-            orderBy: { position: "asc" },
-            include: {
-              assignees: { select: { id: true } },
-              departments: {
-                select: {
-                  id: true,
-                  users: { where: { isActive: true }, select: { id: true } },
-                },
-              },
-              subtasks: { orderBy: { position: "asc" } },
-            },
-          },
-        },
-      });
-
-      if (!templateData) {
-        return NextResponse.json(
-          { success: false, error: "Template not found" },
-          { status: 404 }
-        );
-      }
-    }
-
     // Create the project
-    const columnsToCreate = templateData
-      ? templateData.columns.map((col: { name: string; position: number; color: string }) => ({
-          name: col.name,
-          position: col.position,
-          color: col.color,
-        }))
-      : DEFAULT_COLUMNS;
-
     const project = await prisma.project.create({
       data: {
         name,
@@ -139,107 +93,6 @@ export async function POST(request: Request) {
         }),
       },
     });
-
-    // Create the default "General" subproject
-    const subproject = await prisma.subproject.create({
-      data: { name: "General", position: 0, projectId: project.id },
-    });
-
-    // Create columns with subprojectId
-    await prisma.column.createMany({
-      data: columnsToCreate.map((col: { name: string; position: number; color: string }) => ({
-        ...col,
-        projectId: project.id,
-        subprojectId: subproject.id,
-      })),
-    });
-
-    // Clone template tasks if a template was selected
-    if (templateData && templateData.tasks.length > 0) {
-      const createdColumns = await prisma.column.findMany({
-        where: { subprojectId: subproject.id },
-        orderBy: { position: "asc" },
-        select: { id: true },
-      });
-
-      const columnMap = new Map<string, string>();
-      templateData.columns.forEach((tCol: { id: string }, index: number) => {
-        if (createdColumns[index]) {
-          columnMap.set(tCol.id, createdColumns[index].id);
-        }
-      });
-
-      const memberIdSet = new Set(allMemberIds);
-
-      // Collect all assignee IDs from template tasks
-      const allTemplateAssigneeIds = new Set<string>();
-      for (const task of templateData.tasks) {
-        for (const a of task.assignees) allTemplateAssigneeIds.add(a.id);
-        for (const dept of task.departments) {
-          for (const u of dept.users) allTemplateAssigneeIds.add(u.id);
-        }
-        for (const sub of task.subtasks) {
-          if (sub.assigneeId) allTemplateAssigneeIds.add(sub.assigneeId);
-        }
-      }
-
-      // Auto-add template assignees as project members
-      const newMemberIds = Array.from(allTemplateAssigneeIds).filter(
-        (id) => !memberIdSet.has(id)
-      );
-      if (newMemberIds.length > 0) {
-        await prisma.project.update({
-          where: { id: project.id },
-          data: { members: { connect: newMemberIds.map((id) => ({ id })) } },
-        });
-      }
-
-      const now = new Date();
-
-      for (const task of templateData.tasks) {
-        const targetColumnId = columnMap.get(task.columnId);
-        if (!targetColumnId) continue;
-
-        // Resolve assignees: direct + department members
-        const assigneeIdSet = new Set<string>();
-        for (const a of task.assignees) assigneeIdSet.add(a.id);
-        for (const dept of task.departments) {
-          for (const u of dept.users) assigneeIdSet.add(u.id);
-        }
-
-        // Calculate due date from dueDays
-        let dueDate: Date | null = null;
-        if (task.dueDays != null && task.dueDays > 0) {
-          dueDate = new Date(now.getTime() + task.dueDays * 24 * 60 * 60 * 1000);
-        }
-
-        await prisma.task.create({
-          data: {
-            title: task.title,
-            description: task.description,
-            position: task.position,
-            priority: task.priority,
-            dueDate,
-            columnId: targetColumnId,
-            projectId: project.id,
-            subprojectId: subproject.id,
-            creatorId: ownerId,
-            ...(assigneeIdSet.size > 0 && {
-              assignees: {
-                connect: Array.from(assigneeIdSet).map((id) => ({ id })),
-              },
-            }),
-            subtasks: {
-              create: task.subtasks.map((sub: { title: string; position: number; assigneeId: string | null }) => ({
-                title: sub.title,
-                position: sub.position,
-                assigneeId: sub.assigneeId ?? null,
-              })),
-            },
-          },
-        });
-      }
-    }
 
     return NextResponse.json(
       { success: true, data: { projectId: project.id } },

@@ -4,7 +4,8 @@ import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
 
 // ---------------------------------------------------------------------------
 // POST /api/ext/projects/[projectId]/apply-template
-// Body: { templateId: string }
+// Body: { templateId: string, subprojectId: string }
+// Applies a template to a specific subproject (Step 3 of setup workflow).
 // ---------------------------------------------------------------------------
 export async function POST(
   request: Request,
@@ -26,10 +27,18 @@ export async function POST(
 
   const templateId =
     typeof body.templateId === "string" ? body.templateId : "";
+  const subprojectId =
+    typeof body.subprojectId === "string" ? body.subprojectId : "";
 
   if (!templateId) {
     return NextResponse.json(
       { success: false, error: "templateId is required" },
+      { status: 400 }
+    );
+  }
+  if (!subprojectId) {
+    return NextResponse.json(
+      { success: false, error: "subprojectId is required" },
       { status: 400 }
     );
   }
@@ -78,22 +87,20 @@ export async function POST(
       );
     }
 
-    // Find the first (default) subproject to apply template into
-    const defaultSubproject = await prisma.subproject.findFirst({
-      where: { projectId },
-      orderBy: { position: "asc" },
+    // Find the specified subproject and verify it belongs to this project
+    const targetSubproject = await prisma.subproject.findUnique({
+      where: { id: subprojectId },
       include: { columns: { orderBy: { position: "asc" } } },
     });
 
-    if (!defaultSubproject) {
+    if (!targetSubproject || targetSubproject.projectId !== projectId) {
       return NextResponse.json(
-        { success: false, error: "Project has no subproject to apply template to" },
-        { status: 400 }
+        { success: false, error: "Subproject not found" },
+        { status: 404 }
       );
     }
 
-    const subprojectColumns = defaultSubproject.columns;
-    const subprojectId = defaultSubproject.id;
+    const subprojectColumns = targetSubproject.columns;
 
     const memberIdSet = new Set(project.members.map((m) => m.id));
     memberIdSet.add(project.ownerId);
@@ -208,7 +215,7 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
-      data: { projectId, tasksCreated },
+      data: { projectId, subprojectId, tasksCreated },
     });
   } catch (err) {
     console.error("[API] POST apply-template error:", err);
