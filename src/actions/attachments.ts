@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { deleteFileFromDrive } from "@/lib/google-drive";
+import { logActivity, ActivityTypes } from "@/lib/activity";
 
 export interface AttachmentType {
   id: string;
@@ -70,7 +71,7 @@ export async function createAttachment(
     // Get the task to find its projectId for revalidation
     const task = await prisma.task.findUnique({
       where: { id: taskId },
-      select: { projectId: true },
+      select: { projectId: true, subprojectId: true, title: true },
     });
 
     console.log("Task found:", task);
@@ -104,6 +105,15 @@ export async function createAttachment(
 
     console.log("Attachment created:", attachment);
 
+    logActivity({
+      projectId: task.projectId,
+      subprojectId: task.subprojectId,
+      taskId,
+      userId: session.user.id,
+      type: ActivityTypes.ATTACHMENT_UPLOADED,
+      metadata: { taskTitle: task.title, filename: data.originalName },
+    });
+
     revalidatePath(`/projects/${task.projectId}`);
     return { success: true, attachment: attachment as AttachmentType };
   } catch (error) {
@@ -126,7 +136,7 @@ export async function deleteAttachment(
       where: { id: attachmentId },
       include: {
         task: {
-          select: { projectId: true },
+          select: { projectId: true, subprojectId: true, title: true },
         },
       },
     });
@@ -147,6 +157,15 @@ export async function deleteAttachment(
     // Delete the attachment record
     await prisma.attachment.delete({
       where: { id: attachmentId },
+    });
+
+    logActivity({
+      projectId: attachment.task.projectId,
+      subprojectId: attachment.task.subprojectId,
+      taskId: attachment.taskId,
+      userId: session.user.id,
+      type: ActivityTypes.ATTACHMENT_DELETED,
+      metadata: { taskTitle: attachment.task.title, filename: attachment.originalName },
     });
 
     revalidatePath(`/projects/${attachment.task.projectId}`);

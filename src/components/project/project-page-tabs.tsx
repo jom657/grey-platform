@@ -6,13 +6,15 @@ import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { SubprojectList } from "./subproject-list";
 import { ProjectOverview } from "./project-overview";
+import { ActivityFeed } from "@/components/activity/activity-feed";
 import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
+import type { ActivityEntry } from "@/actions/activity";
 import { cn } from "@/lib/utils";
-import { Kanban, Info, Settings } from "lucide-react";
+import { Kanban, Info, Settings, Activity } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "details";
+type Tab = "boards" | "details" | "activity";
 
 const STATUS_MAP: Record<string, { label: string; className: string }> = {
   ONBOARDING:  { label: "Onboarding",  className: "bg-blue-500/10 text-blue-500 border-blue-500/20" },
@@ -33,6 +35,7 @@ interface ProjectPageTabsProps {
   projectMembers: ProjectMember[];
   canManage: boolean;
   overview: FullOverview | null;
+  initialActivity: ActivityEntry[];
 }
 
 export function ProjectPageTabs({
@@ -46,6 +49,7 @@ export function ProjectPageTabs({
   projectMembers,
   canManage,
   overview,
+  initialActivity,
 }: ProjectPageTabsProps) {
   const [tab, setTab] = useState<Tab>("boards");
 
@@ -114,33 +118,34 @@ export function ProjectPageTabs({
 
         {/* Row 4: tab nav */}
         <div className="flex items-center gap-0.5 pt-1">
-          {(["boards", "details"] as Tab[]).map((t) => {
-            const isActive = tab === t;
-            const Icon = t === "boards" ? Kanban : Info;
-            const label = t === "boards" ? "Board" : "Details";
-            return (
-              <button
-                key={t}
-                onClick={() => setTab(t)}
-                className={cn(
-                  "relative inline-flex items-center gap-2 px-3 pb-3 pt-1 text-sm font-medium transition-colors",
-                  "after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:rounded-t-full after:transition-colors",
-                  isActive
-                    ? "text-foreground after:bg-primary"
-                    : "text-muted-foreground hover:text-foreground after:bg-transparent"
-                )}
-              >
-                <Icon className="h-4 w-4" />
-                {label}
-              </button>
-            );
-          })}
+          {(
+            [
+              { id: "boards",   label: "Board",    Icon: Kanban   },
+              { id: "details",  label: "Details",  Icon: Info     },
+              { id: "activity", label: "Activity", Icon: Activity },
+            ] as { id: Tab; label: string; Icon: React.ElementType }[]
+          ).map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              className={cn(
+                "relative inline-flex items-center gap-2 px-3 pb-3 pt-1 text-sm font-medium transition-colors",
+                "after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:rounded-t-full after:transition-colors",
+                tab === id
+                  ? "text-foreground after:bg-primary"
+                  : "text-muted-foreground hover:text-foreground after:bg-transparent"
+              )}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
       {/* ── Content ─────────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto">
-        {tab === "boards" ? (
+        {tab === "boards" && (
           <SubprojectList
             projectId={projectId}
             subprojects={subprojects}
@@ -148,8 +153,12 @@ export function ProjectPageTabs({
             projectMembers={projectMembers}
             canManage={canManage}
           />
-        ) : (
+        )}
+        {tab === "details" && (
           <ProjectOverview projectId={projectId} initialOverview={overview} />
+        )}
+        {tab === "activity" && (
+          <ActivityFeed entries={initialActivity} projectId={projectId} />
         )}
       </div>
     </div>

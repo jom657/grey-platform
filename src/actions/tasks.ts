@@ -7,6 +7,7 @@ import { Priority } from "@prisma/client";
 import { syncTaskReminders } from "./reminders";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { getManagersForProject } from "@/lib/notification-permissions";
+import { logActivity, ActivityTypes } from "@/lib/activity";
 
 export interface TaskState {
   error?: string;
@@ -69,11 +70,14 @@ export async function createTask(
   }
 
   try {
-    const maxPosition = await prisma.task.findFirst({
-      where: { columnId },
-      orderBy: { position: "desc" },
-      select: { position: true },
-    });
+    const [maxPosition, column] = await Promise.all([
+      prisma.task.findFirst({
+        where: { columnId },
+        orderBy: { position: "desc" },
+        select: { position: true },
+      }),
+      prisma.column.findUnique({ where: { id: columnId }, select: { name: true } }),
+    ]);
 
     const task = await prisma.task.create({
       data: {
@@ -108,6 +112,15 @@ export async function createTask(
         );
       }
     }
+
+    logActivity({
+      projectId,
+      subprojectId,
+      taskId: task.id,
+      userId: session.user.id,
+      type: ActivityTypes.TASK_CREATED,
+      metadata: { taskTitle: task.title, columnName: column?.name ?? "" },
+    });
 
     revalidatePath(`/projects/${projectId}`);
     revalidatePath(`/projects/${projectId}/${subprojectId}`);
@@ -253,6 +266,85 @@ export async function updateTask(
       }
     }
 
+    // Log activity for each type of change
+    const taskTitle = data.title ?? existingTask.title;
+    if (data.title !== undefined && data.title !== existingTask.title) {
+      logActivity({
+        projectId: task.projectId,
+        subprojectId: existingTask.subprojectId,
+        taskId,
+        userId: session.user.id,
+        type: ActivityTypes.TASK_TITLE_UPDATED,
+        metadata: { taskTitle: data.title, oldTitle: existingTask.title },
+      });
+    }
+    if (data.priority !== undefined && data.priority !== existingTask.priority) {
+      logActivity({
+        projectId: task.projectId,
+        subprojectId: existingTask.subprojectId,
+        taskId,
+        userId: session.user.id,
+        type: ActivityTypes.TASK_PRIORITY_UPDATED,
+        metadata: { taskTitle, from: existingTask.priority, to: data.priority },
+      });
+    }
+    if (data.dueDate !== undefined) {
+      const newDate = data.dueDate ? data.dueDate.toISOString() : null;
+      const oldDate = existingTask.dueDate ? existingTask.dueDate.toISOString() : null;
+      if (newDate !== oldDate) {
+        logActivity({
+          projectId: task.projectId,
+          subprojectId: existingTask.subprojectId,
+          taskId,
+          userId: session.user.id,
+          type: ActivityTypes.TASK_DUE_DATE_UPDATED,
+          metadata: {
+            taskTitle,
+            from: oldDate ?? null,
+            to: newDate ?? null,
+          },
+        });
+      }
+    }
+    if (data.description !== undefined && data.description !== existingTask.description) {
+      logActivity({
+        projectId: task.projectId,
+        subprojectId: existingTask.subprojectId,
+        taskId,
+        userId: session.user.id,
+        type: ActivityTypes.TASK_DESCRIPTION_UPDATED,
+        metadata: { taskTitle },
+      });
+    }
+    if (assigneeIds !== undefined) {
+      const existingAssigneeIds = existingTask.assignees.map((a) => a.id);
+      const addedIds   = assigneeIds.filter((id) => !existingAssigneeIds.includes(id));
+      const removedIds = existingAssigneeIds.filter((id) => !assigneeIds.includes(id));
+      if (addedIds.length > 0 || removedIds.length > 0) {
+        // Fetch names for display
+        const [addedUsers, removedUsers] = await Promise.all([
+          addedIds.length > 0
+            ? prisma.user.findMany({ where: { id: { in: addedIds } }, select: { name: true, email: true } })
+            : Promise.resolve([]),
+          removedIds.length > 0
+            ? prisma.user.findMany({ where: { id: { in: removedIds } }, select: { name: true, email: true } })
+            : Promise.resolve([]),
+        ]);
+        logActivity({
+          projectId: task.projectId,
+          subprojectId: existingTask.subprojectId,
+          taskId,
+          userId: session.user.id,
+          type: ActivityTypes.TASK_ASSIGNEE_UPDATED,
+          metadata: {
+            taskTitle,
+            added:   addedUsers.map((u)   => u.name ?? u.email ?? "Unknown"),
+            removed: removedUsers.map((u) => u.name ?? u.email ?? "Unknown"),
+          },
+        });
+      }
+    }
+
     revalidatePath(`/projects/${task.projectId}`);
     revalidatePath(`/projects/${task.projectId}/${existingTask.subprojectId}`);
     return { success: true, task: { id: task.id, title: task.title } };
@@ -275,7 +367,7 @@ export async function deleteTask(taskId: string): Promise<TaskState> {
     }),
     prisma.task.findUnique({
       where: { id: taskId },
-      select: { creatorId: true, projectId: true, subprojectId: true },
+      select: { creatorId: true, projectId: true, subprojectId: true, title: true },
     }),
   ]);
 
@@ -291,6 +383,15 @@ export async function deleteTask(taskId: string): Promise<TaskState> {
   }
 
   try {
+    logActivity({
+      projectId: task.projectId,
+      subprojectId: task.subprojectId,
+      taskId,
+      userId: session.user.id,
+      type: ActivityTypes.TASK_DELETED,
+      metadata: { taskTitle: task.title },
+    });
+
     await prisma.task.delete({
       where: { id: taskId },
     });
@@ -316,7 +417,7 @@ export async function moveTask(
   try {
     const task = await prisma.task.findUnique({
       where: { id: taskId },
-      select: { columnId: true, position: true, projectId: true, subprojectId: true },
+      select: { columnId: true, position: true, projectId: true, subprojectId: true, title: true },
     });
 
     if (!task) {
@@ -371,6 +472,26 @@ export async function moveTask(
         },
       });
     });
+
+    // Log column change (not position-only reorders)
+    if (oldColumnId !== newColumnId) {
+      const [oldColumn, newColumn] = await Promise.all([
+        prisma.column.findUnique({ where: { id: oldColumnId }, select: { name: true } }),
+        prisma.column.findUnique({ where: { id: newColumnId }, select: { name: true } }),
+      ]);
+      logActivity({
+        projectId: task.projectId,
+        subprojectId: task.subprojectId,
+        taskId,
+        userId: session.user.id,
+        type: ActivityTypes.TASK_MOVED,
+        metadata: {
+          taskTitle:  task.title,
+          fromColumn: oldColumn?.name ?? "",
+          toColumn:   newColumn?.name ?? "",
+        },
+      });
+    }
 
     revalidatePath(`/projects/${task.projectId}`);
     revalidatePath(`/projects/${task.projectId}/${task.subprojectId}`);
