@@ -16,16 +16,18 @@ export default async function DashboardLayout({
     redirect("/login");
   }
 
-  const [currentUser, projects] = await Promise.all([
+  const userId = session.user.id;
+
+  const [currentUser, rawProjects] = await Promise.all([
     prisma.user.findUnique({
-      where: { id: session.user.id },
+      where: { id: userId },
       select: { role: true },
     }),
     prisma.project.findMany({
       where: {
         OR: [
-          { ownerId: session.user.id },
-          { members: { some: { id: session.user.id } } },
+          { ownerId: userId },
+          { members: { some: { id: userId } } },
         ],
       },
       select: {
@@ -38,6 +40,26 @@ export default async function DashboardLayout({
       take: 5,
     }),
   ]);
+
+  // Fetch per-project unread chat counts for the sidebar
+  const cursors = await prisma.projectMessageReadCursor.findMany({
+    where: { userId },
+  });
+  const cursorMap = new Map(cursors.map((c) => [c.projectId, c.lastReadAt]));
+
+  const projects = await Promise.all(
+    rawProjects.map(async (p) => {
+      const lastRead = cursorMap.get(p.id);
+      const chatUnread = await prisma.projectMessage.count({
+        where: {
+          projectId: p.id,
+          authorId: { not: userId },
+          createdAt: lastRead ? { gt: lastRead } : undefined,
+        },
+      });
+      return { ...p, chatUnread };
+    })
+  );
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">

@@ -73,6 +73,7 @@ export async function getSubproject(subprojectId: string) {
           name: true,
           description: true,
           ownerId: true,
+          googleDriveFolderId: true,
           owner: { select: { id: true, name: true, email: true, image: true } },
           members: { select: { id: true, name: true, email: true, image: true } },
           departments: { select: { id: true, name: true } },

@@ -5,9 +5,11 @@ import prisma from "@/lib/prisma";
 import { getSubproject } from "@/actions/subprojects";
 import { getSubprojectActivity } from "@/actions/activity";
 import { getProjectOverview } from "@/actions/overview";
+import { getProjectMessages, getChatUnreadCount } from "@/actions/chat";
 import { SubprojectBoardTabs } from "@/components/board/subproject-board-tabs";
 import { Button } from "@/components/ui/button";
 import { ApplyTemplateDialog } from "@/components/template/apply-template-dialog";
+import { FloatingChat } from "@/components/chat/floating-chat";
 import { ChevronRight, Settings } from "lucide-react";
 
 interface SubprojectBoardPageProps {
@@ -22,10 +24,12 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
     return null;
   }
 
-  const [subproject, activityEntries, overview] = await Promise.all([
+  const [subproject, activityEntries, overview, initialMessages, chatUnreadCount] = await Promise.all([
     getSubproject(subprojectId),
     getSubprojectActivity(projectId, subprojectId),
     getProjectOverview(projectId),
+    getProjectMessages(projectId),
+    getChatUnreadCount(projectId),
   ]);
 
   if (!subproject || subproject.projectId !== projectId) {
@@ -95,6 +99,15 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
         projectDepartments={project.departments}
         activityEntries={activityEntries}
         overview={overview}
+      />
+      <FloatingChat
+        projectId={projectId}
+        projectMembers={allMembers}
+        initialMessages={initialMessages}
+        initialUnreadCount={chatUnreadCount}
+        currentUserId={session.user.id}
+        currentUserRole={currentUser?.role}
+        hasDriveFolder={!!project.googleDriveFolderId}
       />
     </div>
   );

@@ -7,6 +7,7 @@ import {
   KeyboardEvent,
   ChangeEvent,
   ClipboardEvent,
+  CSSProperties,
 } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -29,6 +30,9 @@ interface MentionInputProps {
   rows?: number;
   className?: string;
   onImagePaste?: (file: File) => Promise<string | null>;
+  onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** When true the dropdown opens upward using fixed positioning, escaping overflow-hidden parents */
+  dropUp?: boolean;
 }
 
 export function MentionInput({
@@ -40,6 +44,8 @@ export function MentionInput({
   rows = 3,
   className,
   onImagePaste,
+  onKeyDown: externalOnKeyDown,
+  dropUp = false,
 }: MentionInputProps) {
   const [isUploadingImage, setIsUploadingImage] = useState(false);
 
@@ -62,6 +68,8 @@ export function MentionInput({
   const [mentionIndex, setMentionIndex] = useState(0);
   const [cursorPosition, setCursorPosition] = useState(0);
   const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0 });
+  // Used when dropUp=true: fixed-position coords relative to viewport
+  const [fixedDropdownStyle, setFixedDropdownStyle] = useState<CSSProperties>({});
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -114,10 +122,22 @@ export function MentionInput({
         const lines = textBeforeCursor.split("\n");
         const currentLine = lines.length - 1;
 
-        setDropdownPosition({
-          top: (currentLine + 1) * lineHeight + 8,
-          left: 0,
-        });
+        if (dropUp) {
+          // Use fixed positioning so the dropdown escapes overflow-hidden parents.
+          // Anchor the dropdown's bottom edge just above the textarea's top edge.
+          const rect = textarea.getBoundingClientRect();
+          setFixedDropdownStyle({
+            position: "fixed",
+            bottom: window.innerHeight - rect.top + 4,
+            left: rect.left,
+            width: rect.width,
+          });
+        } else {
+          setDropdownPosition({
+            top: (currentLine + 1) * lineHeight + 8,
+            left: 0,
+          });
+        }
       }
     } else {
       setShowMentions(false);
@@ -152,24 +172,29 @@ export function MentionInput({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!showMentions || filteredMembers.length === 0) return;
-
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setMentionIndex((prev) =>
-        prev < filteredMembers.length - 1 ? prev + 1 : 0
-      );
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setMentionIndex((prev) =>
-        prev > 0 ? prev - 1 : filteredMembers.length - 1
-      );
-    } else if (e.key === "Enter" && showMentions) {
-      e.preventDefault();
-      insertMention(filteredMembers[mentionIndex]);
-    } else if (e.key === "Escape") {
-      setShowMentions(false);
+    if (showMentions && filteredMembers.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setMentionIndex((prev) =>
+          prev < filteredMembers.length - 1 ? prev + 1 : 0
+        );
+        return;
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setMentionIndex((prev) =>
+          prev > 0 ? prev - 1 : filteredMembers.length - 1
+        );
+        return;
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        insertMention(filteredMembers[mentionIndex]);
+        return;
+      } else if (e.key === "Escape") {
+        setShowMentions(false);
+        return;
+      }
     }
+    externalOnKeyDown?.(e);
   };
 
   const handlePaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -211,7 +236,7 @@ export function MentionInput({
   };
 
   return (
-    <div ref={containerRef} className="relative overflow-hidden">
+    <div ref={containerRef} className="relative">
       <Textarea
         ref={textareaRef}
         value={value}
@@ -222,7 +247,7 @@ export function MentionInput({
         placeholder={placeholder}
         disabled={disabled || isUploadingImage}
         rows={rows}
-        className={cn("max-w-full [word-break:break-all] [field-sizing:normal]", className)}
+        className={cn("max-w-full [overflow-wrap:break-word] [field-sizing:normal]", className)}
       />
       {isUploadingImage && (
         <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground">
@@ -254,18 +279,22 @@ export function MentionInput({
 
       {showMentions && filteredMembers.length > 0 && (
         <div
-          className="absolute z-50 w-64 max-h-48 overflow-y-auto rounded-md border bg-popover p-1 shadow-md"
-          style={{
-            top: dropdownPosition.top,
-            left: dropdownPosition.left,
-          }}
+          className={cn(
+            "z-50 w-80 max-h-64 overflow-y-auto rounded-md border bg-popover p-1 shadow-md",
+            dropUp ? "" : "absolute"
+          )}
+          style={
+            dropUp
+              ? fixedDropdownStyle
+              : { top: dropdownPosition.top, left: dropdownPosition.left }
+          }
         >
           {filteredMembers.map((member, index) => (
             <button
               key={member.id}
               type="button"
               className={cn(
-                "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm cursor-pointer",
+                "flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm cursor-pointer",
                 index === mentionIndex
                   ? "bg-accent text-accent-foreground"
                   : "hover:bg-accent hover:text-accent-foreground"

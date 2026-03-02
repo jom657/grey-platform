@@ -18,6 +18,7 @@ import { UserAvatar } from "./user-avatar";
 import { BrandLogo } from "./brand-logo";
 import { NotificationCenter } from "@/components/notifications/notification-center";
 import { NotificationSettings } from "@/components/notifications/notification-settings";
+import { ChatNotificationCenter } from "@/components/chat/chat-notification-center";
 import { isAdmin } from "@/actions/users";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -76,6 +77,7 @@ export function Navbar() {
               <NotificationCenter
                 onOpenSettings={() => setIsSettingsOpen(true)}
               />
+              <ChatNotificationCenter />
               <NotificationSettings
                 open={isSettingsOpen}
                 onOpenChange={setIsSettingsOpen}

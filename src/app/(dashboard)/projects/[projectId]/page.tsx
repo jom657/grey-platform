@@ -4,7 +4,9 @@ import prisma from "@/lib/prisma";
 import { getSubprojectsForProject } from "@/actions/subprojects";
 import { getProjectOverview } from "@/actions/overview";
 import { getProjectActivity } from "@/actions/activity";
+import { getProjectMessages, getChatUnreadCount } from "@/actions/chat";
 import { ProjectPageTabs } from "@/components/project/project-page-tabs";
+import { FloatingChat } from "@/components/chat/floating-chat";
 
 interface ProjectPageProps {
   params: Promise<{ projectId: string }>;
@@ -53,10 +55,12 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
 
   const canManage = isAdmin || isManager || isOwner;
 
-  const [subprojects, overview, initialActivity] = await Promise.all([
+  const [subprojects, overview, initialActivity, initialMessages, chatUnreadCount] = await Promise.all([
     getSubprojectsForProject(projectId),
     getProjectOverview(projectId),
     getProjectActivity(projectId),
+    getProjectMessages(projectId),
+    getChatUnreadCount(projectId),
   ]);
 
   // Combine owner + members as selectable project members (deduplicated)
@@ -79,6 +83,15 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
         canManage={canManage}
         overview={overview}
         initialActivity={initialActivity}
+      />
+      <FloatingChat
+        projectId={projectId}
+        projectMembers={projectMembers}
+        initialMessages={initialMessages}
+        initialUnreadCount={chatUnreadCount}
+        currentUserId={session.user.id}
+        currentUserRole={currentUser?.role}
+        hasDriveFolder={!!project.googleDriveFolderId}
       />
     </div>
   );

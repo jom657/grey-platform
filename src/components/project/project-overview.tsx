@@ -1,17 +1,11 @@
 "use client";
 
 import { useState, useRef, useTransition } from "react";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { cn } from "@/lib/utils";
 import {
   Pencil,
   Plus,
@@ -25,6 +19,13 @@ import {
   Upload,
   FileText,
   X,
+  Palette,
+  KeyRound,
+  ListChecks,
+  Link2,
+  FileStack,
+  StickyNote,
+  BookOpen,
 } from "lucide-react";
 import type { FullOverview } from "@/actions/overview";
 import type {
@@ -76,6 +77,96 @@ function ensureHttps(url: string) {
 }
 
 // ---------------------------------------------------------------------------
+// Shared sub-components
+// ---------------------------------------------------------------------------
+
+function SectionCard({
+  icon: Icon,
+  title,
+  badge,
+  action,
+  children,
+  className,
+}: {
+  icon: React.ElementType;
+  title: string;
+  badge?: React.ReactNode;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn("rounded-xl border bg-card shadow-sm overflow-hidden", className)}>
+      <div className="flex items-center justify-between px-5 py-3.5 border-b bg-muted/20">
+        <div className="flex items-center gap-2.5">
+          <div className="h-7 w-7 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+            <Icon className="h-3.5 w-3.5 text-primary" />
+          </div>
+          <span className="font-semibold text-sm tracking-tight">{title}</span>
+          {badge}
+        </div>
+        {action}
+      </div>
+      <div className="p-5">{children}</div>
+    </div>
+  );
+}
+
+function FieldLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-1.5">
+      {children}
+    </p>
+  );
+}
+
+function EmptySlate({
+  icon: Icon,
+  message,
+  hint,
+}: {
+  icon: React.ElementType;
+  message: string;
+  hint?: string;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center py-8 text-center gap-2">
+      <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center">
+        <Icon className="h-5 w-5 text-muted-foreground/60" />
+      </div>
+      <p className="text-sm font-medium text-muted-foreground">{message}</p>
+      {hint && <p className="text-xs text-muted-foreground/70">{hint}</p>}
+    </div>
+  );
+}
+
+function SaveCancelRow({
+  onSave,
+  onCancel,
+  isPending,
+}: {
+  onSave: () => void;
+  onCancel: () => void;
+  isPending: boolean;
+}) {
+  return (
+    <div className="flex gap-2 pt-1">
+      <Button size="sm" onClick={onSave} disabled={isPending}>
+        {isPending ? (
+          <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+        ) : (
+          <Check className="h-3.5 w-3.5 mr-1.5" />
+        )}
+        Save
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onCancel} disabled={isPending}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Brand section
 // ---------------------------------------------------------------------------
 
@@ -122,109 +213,242 @@ function BrandSection({
   const updateColor = (i: number, v: string) =>
     setColors((c) => c.map((col, idx) => (idx === i ? v : col)));
 
+  const isEmpty = brandColors.length === 0 && !brandFonts && !brandNotes;
+
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
-        <CardTitle className="text-base">Brand Guidelines</CardTitle>
-        {!editing && (
-          <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-            <Pencil className="h-3.5 w-3.5 mr-1" />
+    <SectionCard
+      icon={Palette}
+      title="Brand Guidelines"
+      action={
+        !editing ? (
+          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => setEditing(true)}>
+            <Pencil className="h-3 w-3 mr-1.5" />
             Edit
           </Button>
-        )}
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {editing ? (
-          <>
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Brand Colors</p>
-              <div className="flex flex-wrap gap-2 items-center">
-                {colors.map((color, i) => (
-                  <div key={i} className="relative group">
+        ) : null
+      }
+    >
+      {editing ? (
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <FieldLabel>Brand Colors</FieldLabel>
+            <div className="flex flex-wrap gap-2 items-center">
+              {colors.map((color, i) => (
+                <div key={i} className="relative group flex flex-col items-center gap-1">
+                  <div className="relative">
                     <input
                       type="color"
                       value={color}
                       onChange={(e) => updateColor(i, e.target.value)}
-                      className="w-10 h-10 rounded cursor-pointer border border-border p-0.5"
+                      className="w-10 h-10 rounded-lg cursor-pointer border border-border p-0.5 bg-transparent"
                     />
                     <button
                       onClick={() => removeColor(i)}
-                      className="absolute -top-1.5 -right-1.5 hidden group-hover:flex h-4 w-4 rounded-full bg-destructive text-white items-center justify-center"
+                      className="absolute -top-1.5 -right-1.5 hidden group-hover:flex h-4 w-4 rounded-full bg-destructive text-white items-center justify-center shadow-sm"
                     >
                       <X className="h-2.5 w-2.5" />
                     </button>
                   </div>
-                ))}
-                <Button variant="outline" size="sm" onClick={addColor} className="h-10">
-                  <Plus className="h-3.5 w-3.5 mr-1" />
-                  Add
-                </Button>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <p className="text-sm font-medium">Fonts</p>
-              <Input
-                value={fonts}
-                onChange={(e) => setFonts(e.target.value)}
-                placeholder="e.g. Montserrat, Open Sans"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <p className="text-sm font-medium">Notes</p>
-              <Textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Brand voice, style guidelines..."
-                rows={3}
-              />
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" onClick={handleSave} disabled={isPending}>
-                {isPending ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Check className="h-3.5 w-3.5 mr-1" />}
-                Save
-              </Button>
-              <Button size="sm" variant="ghost" onClick={handleCancel} disabled={isPending}>
-                Cancel
-              </Button>
-            </div>
-          </>
-        ) : brandColors.length === 0 && !brandFonts && !brandNotes ? (
-          <p className="text-sm text-muted-foreground">No brand guidelines added yet. Click Edit to add colors, fonts, and notes.</p>
-        ) : (
-          <>
-            {brandColors.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Colors</p>
-                <div className="flex flex-wrap gap-2 items-center">
-                  {brandColors.map((color, i) => (
-                    <div key={i} className="flex items-center gap-1.5">
-                      <div
-                        className="w-8 h-8 rounded-full border border-border"
-                        style={{ backgroundColor: color }}
-                        title={color}
-                      />
-                      <span className="text-xs text-muted-foreground font-mono">{color}</span>
-                    </div>
-                  ))}
+                  <span className="text-[9px] font-mono text-muted-foreground uppercase">{color}</span>
                 </div>
+              ))}
+              <Button variant="outline" size="sm" onClick={addColor} className="h-10 text-xs">
+                <Plus className="h-3.5 w-3.5 mr-1" />
+                Add color
+              </Button>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <FieldLabel>Fonts</FieldLabel>
+            <Input
+              value={fonts}
+              onChange={(e) => setFonts(e.target.value)}
+              placeholder="e.g. Montserrat, Open Sans"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <FieldLabel>Notes</FieldLabel>
+            <Textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Brand voice, style guidelines..."
+              rows={3}
+            />
+          </div>
+          <SaveCancelRow onSave={handleSave} onCancel={handleCancel} isPending={isPending} />
+        </div>
+      ) : isEmpty ? (
+        <EmptySlate
+          icon={Palette}
+          message="No brand guidelines yet"
+          hint="Add colors, fonts, and style notes to keep the brand consistent."
+        />
+      ) : (
+        <div className="space-y-5">
+          {brandColors.length > 0 && (
+            <div>
+              <FieldLabel>Colors</FieldLabel>
+              <div className="flex flex-wrap gap-4">
+                {brandColors.map((color, i) => (
+                  <div key={i} className="flex flex-col items-center gap-1.5">
+                    <div
+                      className="w-12 h-12 rounded-xl shadow-sm ring-1 ring-black/10"
+                      style={{ backgroundColor: color }}
+                      title={color}
+                    />
+                    <span className="text-[10px] font-mono text-muted-foreground">{color}</span>
+                  </div>
+                ))}
               </div>
+            </div>
+          )}
+          {brandFonts && (
+            <div>
+              <FieldLabel>Fonts</FieldLabel>
+              <p className="text-sm font-medium">{brandFonts}</p>
+            </div>
+          )}
+          {brandNotes && (
+            <div>
+              <FieldLabel>Notes</FieldLabel>
+              <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">{brandNotes}</p>
+            </div>
+          )}
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Checklist section
+// ---------------------------------------------------------------------------
+
+function ChecklistSection({
+  overviewId,
+  items,
+  onChange,
+}: {
+  overviewId: string;
+  items: OverviewChecklistItem[];
+  onChange: (items: OverviewChecklistItem[]) => void;
+}) {
+  const [newTitle, setNewTitle] = useState("");
+  const [isPending, startTransition] = useTransition();
+
+  const completedCount = items.filter((i) => i.completed).length;
+  const pct = items.length > 0 ? Math.round((completedCount / items.length) * 100) : 0;
+
+  const handleAdd = () => {
+    if (!newTitle.trim()) return;
+    startTransition(async () => {
+      const result = await addChecklistItem(overviewId, newTitle);
+      if (result.success && result.item) {
+        onChange([...items, result.item]);
+        setNewTitle("");
+      }
+    });
+  };
+
+  const handleToggle = (id: string, completed: boolean) => {
+    startTransition(async () => {
+      await toggleChecklistItem(id, completed);
+      onChange(items.map((i) => (i.id === id ? { ...i, completed } : i)));
+    });
+  };
+
+  const handleDelete = (id: string) => {
+    startTransition(async () => {
+      await deleteChecklistItem(id);
+      onChange(items.filter((i) => i.id !== id));
+    });
+  };
+
+  return (
+    <SectionCard
+      icon={ListChecks}
+      title="Onboarding Checklist"
+      badge={
+        items.length > 0 ? (
+          <span className="ml-1 text-xs text-muted-foreground font-normal">
+            {completedCount}/{items.length}
+          </span>
+        ) : null
+      }
+    >
+      {/* Progress bar */}
+      {items.length > 0 && (
+        <div className="mb-4">
+          <div className="flex justify-between items-center mb-1.5">
+            <span className="text-xs text-muted-foreground">{pct}% complete</span>
+            {pct === 100 && (
+              <span className="text-xs font-medium text-green-600 flex items-center gap-1">
+                <Check className="h-3 w-3" />
+                All done
+              </span>
             )}
-            {brandFonts && (
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Fonts</p>
-                <p className="text-sm">{brandFonts}</p>
-              </div>
-            )}
-            {brandNotes && (
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Notes</p>
-                <p className="text-sm whitespace-pre-wrap">{brandNotes}</p>
-              </div>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+            <div
+              className="h-full rounded-full bg-primary transition-all duration-300"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {items.length === 0 ? (
+        <EmptySlate
+          icon={ListChecks}
+          message="No checklist items yet"
+          hint="Track onboarding steps and mark them off as you go."
+        />
+      ) : (
+        <ul className="space-y-1 mb-4">
+          {items.map((item) => (
+            <li
+              key={item.id}
+              className="flex items-center gap-3 px-2 py-1.5 rounded-lg group hover:bg-muted/40 transition-colors"
+            >
+              <Checkbox
+                checked={item.completed}
+                onCheckedChange={(checked) => handleToggle(item.id, !!checked)}
+                disabled={isPending}
+              />
+              <span
+                className={cn(
+                  "flex-1 text-sm transition-colors",
+                  item.completed ? "line-through text-muted-foreground" : "text-foreground"
+                )}
+              >
+                {item.title}
+              </span>
+              <button
+                onClick={() => handleDelete(item.id)}
+                disabled={isPending}
+                className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-all"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="flex gap-2 mt-2">
+        <Input
+          value={newTitle}
+          onChange={(e) => setNewTitle(e.target.value)}
+          placeholder="Add a checklist item..."
+          onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+          disabled={isPending}
+          className="flex-1 h-8 text-sm"
+        />
+        <Button size="sm" onClick={handleAdd} disabled={isPending || !newTitle.trim()} className="h-8">
+          {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+        </Button>
+      </div>
+    </SectionCard>
   );
 }
 
@@ -258,72 +482,83 @@ function CredentialRow({
   };
 
   return (
-    <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-3 items-start py-2.5 border-b last:border-0 text-sm">
-      <div className="space-y-0.5">
-        <p className="font-medium">{cred.label}</p>
+    <div className="group grid grid-cols-[1fr_1fr_1fr_auto] gap-3 items-center px-3 py-3 rounded-lg hover:bg-muted/40 transition-colors text-sm">
+      <div className="min-w-0">
+        <p className="font-medium truncate">{cred.label}</p>
         {cred.url && (
           <a
             href={ensureHttps(cred.url)}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+            className="text-xs text-muted-foreground hover:text-primary inline-flex items-center gap-1 transition-colors"
           >
-            {cred.url.replace(/^https?:\/\//, "").split("/")[0]}
-            <ExternalLink className="h-3 w-3" />
+            <span className="truncate max-w-[120px]">
+              {cred.url.replace(/^https?:\/\//, "").split("/")[0]}
+            </span>
+            <ExternalLink className="h-3 w-3 shrink-0" />
           </a>
         )}
-        {cred.notes && <p className="text-xs text-muted-foreground">{cred.notes}</p>}
+        {cred.notes && <p className="text-xs text-muted-foreground mt-0.5 truncate">{cred.notes}</p>}
       </div>
+
       <div className="flex items-center gap-1.5 min-w-0">
         {cred.username ? (
           <>
-            <span className="truncate font-mono text-xs">{cred.username}</span>
+            <span className="truncate font-mono text-xs text-muted-foreground">{cred.username}</span>
             <button
               onClick={() => copy(cred.username!, "username")}
-              className="shrink-0 text-muted-foreground hover:text-foreground"
+              className="shrink-0 text-muted-foreground hover:text-foreground transition-colors"
               title="Copy username"
             >
-              {copied === "username" ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied === "username" ? (
+                <Check className="h-3.5 w-3.5 text-green-600" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
             </button>
           </>
         ) : (
-          <span className="text-muted-foreground text-xs">—</span>
+          <span className="text-muted-foreground/40 text-xs">—</span>
         )}
       </div>
+
       <div className="flex items-center gap-1.5 min-w-0">
         {cred.password ? (
           <>
-            <span className="font-mono text-xs">
+            <span className="font-mono text-xs text-muted-foreground">
               {showPassword ? cred.password : "••••••••"}
             </span>
             <button
               onClick={() => setShowPassword((v) => !v)}
-              className="shrink-0 text-muted-foreground hover:text-foreground"
-              title={showPassword ? "Hide password" : "Show password"}
+              className="shrink-0 text-muted-foreground hover:text-foreground transition-colors"
+              title={showPassword ? "Hide" : "Show"}
             >
               {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             </button>
             <button
               onClick={() => copy(cred.password!, "password")}
-              className="shrink-0 text-muted-foreground hover:text-foreground"
+              className="shrink-0 text-muted-foreground hover:text-foreground transition-colors"
               title="Copy password"
             >
-              {copied === "password" ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied === "password" ? (
+                <Check className="h-3.5 w-3.5 text-green-600" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
             </button>
           </>
         ) : (
-          <span className="text-muted-foreground text-xs">—</span>
+          <span className="text-muted-foreground/40 text-xs">—</span>
         )}
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="h-7 w-7 text-muted-foreground hover:text-destructive"
+
+      <button
         onClick={handleDelete}
         disabled={isPending}
+        className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-all"
       >
         {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-      </Button>
+      </button>
     </div>
   );
 }
@@ -389,107 +624,131 @@ function CredentialsSection({
   };
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
-        <CardTitle className="text-base">Credentials / Logins</CardTitle>
-        <Button variant="ghost" size="sm" onClick={() => setShowForm((v) => !v)}>
-          {showForm ? <X className="h-3.5 w-3.5 mr-1" /> : <Plus className="h-3.5 w-3.5 mr-1" />}
-          {showForm ? "Cancel" : "Add"}
+    <SectionCard
+      icon={KeyRound}
+      title="Credentials & Logins"
+      action={
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 text-xs"
+          onClick={() => setShowForm((v) => !v)}
+        >
+          {showForm ? (
+            <><X className="h-3 w-3 mr-1.5" />Cancel</>
+          ) : (
+            <><Plus className="h-3 w-3 mr-1.5" />Add</>
+          )}
         </Button>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {/* Add form */}
-        {showForm && (
-          <div className="rounded-md border bg-muted/30 p-4 space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Section</label>
-                <Input
-                  list="sections-list"
-                  value={section}
-                  onChange={(e) => setSection(e.target.value)}
-                  placeholder="Section"
-                />
-                <datalist id="sections-list">
-                  {allSections.map((s) => <option key={s} value={s} />)}
-                </datalist>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Label *</label>
-                <Input
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder="e.g. WordPress Admin"
-                />
-              </div>
+      }
+    >
+      {/* Add form */}
+      {showForm && (
+        <div className="rounded-lg border bg-muted/20 p-4 space-y-3 mb-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <FieldLabel>Section</FieldLabel>
+              <Input
+                list="sections-list"
+                value={section}
+                onChange={(e) => setSection(e.target.value)}
+                placeholder="Section"
+                className="h-8 text-sm"
+              />
+              <datalist id="sections-list">
+                {allSections.map((s) => <option key={s} value={s} />)}
+              </datalist>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium">URL</label>
+              <FieldLabel>Label *</FieldLabel>
               <Input
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://example.com/wp-admin"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="e.g. WordPress Admin"
+                className="h-8 text-sm"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Username / Email</label>
-                <Input
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="username@example.com"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Password</label>
-                <Input
-                  type="text"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="password"
-                />
-              </div>
+          </div>
+          <div className="space-y-1">
+            <FieldLabel>URL</FieldLabel>
+            <Input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://example.com/wp-admin"
+              className="h-8 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <FieldLabel>Username / Email</FieldLabel>
+              <Input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="username@example.com"
+                className="h-8 text-sm"
+              />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium">Notes</label>
+              <FieldLabel>Password</FieldLabel>
               <Input
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Additional notes"
+                type="text"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="password"
+                className="h-8 text-sm"
               />
             </div>
-            <Button size="sm" onClick={handleAdd} disabled={isPending || !label.trim()}>
-              {isPending ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Plus className="h-3.5 w-3.5 mr-1" />}
-              Add Credential
-            </Button>
           </div>
-        )}
-
-        {/* Table header */}
-        {credentials.length > 0 && (
-          <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-3 text-xs font-medium text-muted-foreground uppercase tracking-wide pb-1">
-            <span>Label / URL</span>
-            <span>Username</span>
-            <span>Password</span>
-            <span className="w-7" />
+          <div className="space-y-1">
+            <FieldLabel>Notes</FieldLabel>
+            <Input
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Additional notes"
+              className="h-8 text-sm"
+            />
           </div>
-        )}
+          <Button size="sm" onClick={handleAdd} disabled={isPending || !label.trim()}>
+            {isPending ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+            ) : (
+              <Plus className="h-3.5 w-3.5 mr-1.5" />
+            )}
+            Add Credential
+          </Button>
+        </div>
+      )}
 
-        {/* Grouped credentials */}
-        {Object.entries(grouped).map(([sectionName, creds]) => (
-          <div key={sectionName}>
-            <p className="text-xs font-semibold text-muted-foreground mb-1">{sectionName}</p>
-            {creds.map((cred) => (
-              <CredentialRow key={cred.id} cred={cred} onDelete={handleDelete} />
+      {credentials.length === 0 && !showForm ? (
+        <EmptySlate
+          icon={KeyRound}
+          message="No credentials stored"
+          hint="Keep all your logins in one secure place."
+        />
+      ) : credentials.length > 0 ? (
+        <div>
+          {/* Column header */}
+          <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-3 px-3 pb-2 border-b">
+            {["Label / URL", "Username", "Password", ""].map((h, i) => (
+              <span key={i} className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                {h}
+              </span>
             ))}
           </div>
-        ))}
 
-        {credentials.length === 0 && !showForm && (
-          <p className="text-sm text-muted-foreground">No credentials added yet.</p>
-        )}
-      </CardContent>
-    </Card>
+          {Object.entries(grouped).map(([sectionName, creds]) => (
+            <div key={sectionName} className="mt-3">
+              <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60 px-3 mb-1">
+                {sectionName}
+              </p>
+              {creds.map((cred) => (
+                <CredentialRow key={cred.id} cred={cred} onDelete={handleDelete} />
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </SectionCard>
   );
 }
 
@@ -498,11 +757,13 @@ function CredentialsSection({
 // ---------------------------------------------------------------------------
 
 function NotesSection({
+  icon,
   title,
   value,
   placeholder,
   onSave,
 }: {
+  icon: React.ElementType;
   title: string;
   value: string;
   placeholder: string;
@@ -525,42 +786,35 @@ function NotesSection({
   };
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
-        <CardTitle className="text-base">{title}</CardTitle>
-        {!editing && (
-          <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-            <Pencil className="h-3.5 w-3.5 mr-1" />
+    <SectionCard
+      icon={icon}
+      title={title}
+      action={
+        !editing ? (
+          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => setEditing(true)}>
+            <Pencil className="h-3 w-3 mr-1.5" />
             Edit
           </Button>
-        )}
-      </CardHeader>
-      <CardContent>
-        {editing ? (
-          <div className="space-y-3">
-            <Textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={placeholder}
-              rows={5}
-            />
-            <div className="flex gap-2">
-              <Button size="sm" onClick={handleSave} disabled={isPending}>
-                {isPending ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Check className="h-3.5 w-3.5 mr-1" />}
-                Save
-              </Button>
-              <Button size="sm" variant="ghost" onClick={handleCancel} disabled={isPending}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        ) : value ? (
-          <p className="text-sm whitespace-pre-wrap">{value}</p>
-        ) : (
-          <p className="text-sm text-muted-foreground">{placeholder}</p>
-        )}
-      </CardContent>
-    </Card>
+        ) : null
+      }
+    >
+      {editing ? (
+        <div className="space-y-3">
+          <Textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={placeholder}
+            rows={5}
+            className="text-sm resize-none"
+          />
+          <SaveCancelRow onSave={handleSave} onCancel={handleCancel} isPending={isPending} />
+        </div>
+      ) : value ? (
+        <p className="text-sm text-foreground/80 whitespace-pre-wrap leading-relaxed">{value}</p>
+      ) : (
+        <EmptySlate icon={icon} message={`No ${title.toLowerCase()} added yet`} hint={placeholder} />
+      )}
+    </SectionCard>
   );
 }
 
@@ -603,174 +857,86 @@ function LinksSection({
   };
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
-        <CardTitle className="text-base">Links</CardTitle>
-        <Button variant="ghost" size="sm" onClick={() => setShowForm((v) => !v)}>
-          {showForm ? <X className="h-3.5 w-3.5 mr-1" /> : <Plus className="h-3.5 w-3.5 mr-1" />}
-          {showForm ? "Cancel" : "Add"}
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {showForm && (
-          <div className="flex gap-2 flex-wrap">
-            <Input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Title (optional)"
-              className="flex-1 min-w-[140px]"
-            />
-            <Input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://..."
-              className="flex-[2] min-w-[200px]"
-            />
-            <Button size="sm" onClick={handleAdd} disabled={isPending || !url.trim()}>
-              {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-            </Button>
-          </div>
-        )}
-
-        {links.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No links added yet.</p>
-        ) : (
-          <ul className="space-y-2">
-            {links.map((link) => (
-              <li key={link.id} className="flex items-center gap-2 group">
-                <a
-                  href={ensureHttps(link.url)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 text-sm hover:underline inline-flex items-center gap-1.5 min-w-0"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{link.title || link.url}</span>
-                </a>
-                {link.title && (
-                  <span className="text-xs text-muted-foreground truncate hidden group-hover:block">
-                    {link.url}
-                  </span>
-                )}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 shrink-0 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"
-                  onClick={() => handleDelete(link.id)}
-                  disabled={isPending}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Checklist section
-// ---------------------------------------------------------------------------
-
-function ChecklistSection({
-  overviewId,
-  items,
-  onChange,
-}: {
-  overviewId: string;
-  items: OverviewChecklistItem[];
-  onChange: (items: OverviewChecklistItem[]) => void;
-}) {
-  const [newTitle, setNewTitle] = useState("");
-  const [isPending, startTransition] = useTransition();
-
-  const completedCount = items.filter((i) => i.completed).length;
-
-  const handleAdd = () => {
-    if (!newTitle.trim()) return;
-    startTransition(async () => {
-      const result = await addChecklistItem(overviewId, newTitle);
-      if (result.success && result.item) {
-        onChange([...items, result.item]);
-        setNewTitle("");
-      }
-    });
-  };
-
-  const handleToggle = (id: string, completed: boolean) => {
-    startTransition(async () => {
-      await toggleChecklistItem(id, completed);
-      onChange(items.map((i) => (i.id === id ? { ...i, completed } : i)));
-    });
-  };
-
-  const handleDelete = (id: string) => {
-    startTransition(async () => {
-      await deleteChecklistItem(id);
-      onChange(items.filter((i) => i.id !== id));
-    });
-  };
-
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
-        <CardTitle className="text-base flex items-center gap-2">
-          Onboarding Checklist
-          {items.length > 0 && (
-            <Badge variant="secondary" className="text-xs font-normal">
-              {completedCount}/{items.length}
-            </Badge>
+    <SectionCard
+      icon={Link2}
+      title="Links"
+      action={
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 text-xs"
+          onClick={() => setShowForm((v) => !v)}
+        >
+          {showForm ? (
+            <><X className="h-3 w-3 mr-1.5" />Cancel</>
+          ) : (
+            <><Plus className="h-3 w-3 mr-1.5" />Add</>
           )}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No checklist items yet.</p>
-        ) : (
-          <ul className="space-y-2">
-            {items.map((item) => (
-              <li key={item.id} className="flex items-center gap-2 group">
-                <Checkbox
-                  checked={item.completed}
-                  onCheckedChange={(checked) => handleToggle(item.id, !!checked)}
-                  disabled={isPending}
-                />
-                <span
-                  className={`flex-1 text-sm ${item.completed ? "line-through text-muted-foreground" : ""}`}
-                >
-                  {item.title}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 shrink-0 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"
-                  onClick={() => handleDelete(item.id)}
-                  disabled={isPending}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <div className="flex gap-2 mt-2">
+        </Button>
+      }
+    >
+      {showForm && (
+        <div className="flex gap-2 flex-wrap mb-4">
           <Input
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="Add checklist item..."
-            onKeyDown={(e) => e.key === "Enter" && handleAdd()}
-            disabled={isPending}
-            className="flex-1"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Label (optional)"
+            className="flex-1 min-w-[140px] h-8 text-sm"
           />
-          <Button size="sm" onClick={handleAdd} disabled={isPending || !newTitle.trim()}>
+          <Input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://..."
+            className="flex-[2] min-w-[200px] h-8 text-sm"
+            onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+          />
+          <Button size="sm" className="h-8" onClick={handleAdd} disabled={isPending || !url.trim()}>
             {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
           </Button>
         </div>
-      </CardContent>
-    </Card>
+      )}
+
+      {links.length === 0 ? (
+        <EmptySlate
+          icon={Link2}
+          message="No links saved"
+          hint="Add quick-access links for assets, docs, or external tools."
+        />
+      ) : (
+        <ul className="space-y-1">
+          {links.map((link) => (
+            <li
+              key={link.id}
+              className="group flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-muted/40 border border-transparent hover:border-border/50 transition-all"
+            >
+              <div className="h-7 w-7 rounded-md bg-muted flex items-center justify-center shrink-0">
+                <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
+              </div>
+              <a
+                href={ensureHttps(link.url)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 min-w-0"
+              >
+                <p className="text-sm font-medium truncate hover:text-primary transition-colors">
+                  {link.title || link.url}
+                </p>
+                {link.title && (
+                  <p className="text-xs text-muted-foreground truncate">{link.url}</p>
+                )}
+              </a>
+              <button
+                onClick={() => handleDelete(link.id)}
+                disabled={isPending}
+                className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-all shrink-0"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SectionCard>
   );
 }
 
@@ -822,111 +988,109 @@ function FilesSection({
   };
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
-        <CardTitle className="text-base">Files & Screenshots</CardTitle>
-        <Button
-          variant="ghost"
-          size="sm"
+    <SectionCard
+      icon={FileStack}
+      title="Files & Screenshots"
+      action={
+        files.length > 0 ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 text-xs"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+          >
+            {uploading ? (
+              <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />
+            ) : (
+              <Upload className="h-3 w-3 mr-1.5" />
+            )}
+            Upload
+          </Button>
+        ) : null
+      }
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        className="hidden"
+        onChange={handleUpload}
+        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
+      />
+
+      {files.length === 0 ? (
+        <div
+          className="border-2 border-dashed rounded-xl p-10 text-center cursor-pointer hover:border-primary/40 hover:bg-muted/20 transition-all group"
           onClick={() => fileInputRef.current?.click()}
-          disabled={uploading}
         >
-          {uploading ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1" />}
-          Upload
-        </Button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          className="hidden"
-          onChange={handleUpload}
-          accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
-        />
-      </CardHeader>
-      <CardContent>
-        {files.length === 0 ? (
+          {uploading ? (
+            <Loader2 className="h-8 w-8 mx-auto mb-3 text-muted-foreground animate-spin" />
+          ) : (
+            <Upload className="h-8 w-8 mx-auto mb-3 text-muted-foreground/50 group-hover:text-primary/60 transition-colors" />
+          )}
+          <p className="text-sm font-medium text-muted-foreground">Drop files here or click to upload</p>
+          <p className="text-xs text-muted-foreground/60 mt-1">Images, PDFs, Word docs — up to 20 MB</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+          {files.map((file) => {
+            const isImage = file.mimeType.startsWith("image/");
+            return (
+              <div
+                key={file.id}
+                className="group relative rounded-xl border overflow-hidden bg-muted/10 hover:shadow-md transition-all"
+              >
+                <a href={file.url} target="_blank" rel="noopener noreferrer" className="block">
+                  {isImage ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={file.url}
+                      alt={file.originalName}
+                      className="w-full h-28 object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-28 flex flex-col items-center justify-center gap-2 bg-muted/30">
+                      <FileText className="h-8 w-8 text-muted-foreground/60" />
+                      <span className="text-xs text-muted-foreground text-center px-2 break-all line-clamp-2">
+                        {file.originalName}
+                      </span>
+                    </div>
+                  )}
+                </a>
+                <button
+                  onClick={() => handleDelete(file.id)}
+                  disabled={isPending}
+                  className="absolute top-2 right-2 h-6 w-6 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-destructive"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+                <div className="px-2.5 py-2 border-t bg-card">
+                  <p className="text-xs font-medium truncate" title={file.originalName}>
+                    {file.originalName}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">{formatBytes(file.size)}</p>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Upload more tile */}
           <div
-            className="border-2 border-dashed rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
+            className="rounded-xl border-2 border-dashed flex flex-col items-center justify-center min-h-[120px] cursor-pointer hover:border-primary/40 hover:bg-muted/20 transition-all group"
             onClick={() => fileInputRef.current?.click()}
           >
-            <Upload className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              Click to upload files or screenshots
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">Images, PDFs, Word docs, up to 20MB</p>
+            {uploading ? (
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            ) : (
+              <>
+                <Plus className="h-5 w-5 text-muted-foreground/50 group-hover:text-primary/60 transition-colors mb-1" />
+                <span className="text-xs text-muted-foreground/60">Add file</span>
+              </>
+            )}
           </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-            {files.map((file) => {
-              const isImage = file.mimeType.startsWith("image/");
-              return (
-                <div
-                  key={file.id}
-                  className="group relative rounded-lg border overflow-hidden bg-muted/20 hover:bg-muted/40 transition-colors"
-                >
-                  {/* Preview */}
-                  <a
-                    href={file.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block"
-                  >
-                    {isImage ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={file.url}
-                        alt={file.originalName}
-                        className="w-full h-28 object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-28 flex flex-col items-center justify-center gap-1">
-                        <FileText className="h-8 w-8 text-muted-foreground" />
-                        <span className="text-xs text-muted-foreground text-center px-1 break-all line-clamp-2">
-                          {file.originalName}
-                        </span>
-                      </div>
-                    )}
-                  </a>
-
-                  {/* Delete button */}
-                  <Button
-                    variant="destructive"
-                    size="icon"
-                    className="absolute top-1.5 right-1.5 h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
-                    onClick={() => handleDelete(file.id)}
-                    disabled={isPending}
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </Button>
-
-                  {/* Footer */}
-                  <div className="p-2 space-y-0.5">
-                    <p className="text-xs font-medium truncate" title={file.originalName}>
-                      {file.originalName}
-                    </p>
-                    <p className="text-xs text-muted-foreground">{formatBytes(file.size)}</p>
-                  </div>
-                </div>
-              );
-            })}
-
-            {/* Add more */}
-            <div
-              className="rounded-lg border-2 border-dashed flex flex-col items-center justify-center h-full min-h-[120px] cursor-pointer hover:border-primary/50 transition-colors"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {uploading ? (
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-              ) : (
-                <>
-                  <Plus className="h-6 w-6 text-muted-foreground mb-1" />
-                  <span className="text-xs text-muted-foreground">Add file</span>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+        </div>
+      )}
+    </SectionCard>
   );
 }
 
@@ -937,10 +1101,8 @@ function FilesSection({
 export function ProjectOverview({ projectId, initialOverview }: ProjectOverviewProps) {
   const [overview, setOverview] = useState<FullOverview | null>(initialOverview);
 
-  // getProjectOverview always upserts, so overview is always non-null after first page load
   const overviewId = overview?.id ?? "";
 
-  // --- Brand ---
   const brandColors = overview?.brandColors ? (JSON.parse(overview.brandColors) as string[]) : [];
   const brandFonts = overview?.brandFonts ?? "";
   const brandNotes = overview?.brandNotes ?? "";
@@ -957,86 +1119,89 @@ export function ProjectOverview({ projectId, initialOverview }: ProjectOverviewP
     });
   };
 
-  // --- Onboarding notes ---
   const onboardingNotes = overview?.onboardingNotes ?? "";
   const handleOnboardingSave = async (text: string) => {
     await updateOverviewFields(projectId, { onboardingNotes: text });
-    setOverview((prev) => prev ? { ...prev, onboardingNotes: text } : prev);
+    setOverview((prev) => (prev ? { ...prev, onboardingNotes: text } : prev));
   };
 
-  // --- Notes ---
   const notes = overview?.notes ?? "";
   const handleNotesSave = async (text: string) => {
     await updateOverviewFields(projectId, { notes: text });
-    setOverview((prev) => prev ? { ...prev, notes: text } : prev);
+    setOverview((prev) => (prev ? { ...prev, notes: text } : prev));
   };
 
-  // --- Credentials ---
   const credentials = overview?.credentials ?? [];
   const handleCredentialsChange = (creds: OverviewCredential[]) => {
-    setOverview((prev) => prev ? { ...prev, credentials: creds } : prev);
+    setOverview((prev) => (prev ? { ...prev, credentials: creds } : prev));
   };
 
-  // --- Checklist ---
   const checklist = overview?.checklist ?? [];
   const handleChecklistChange = (items: OverviewChecklistItem[]) => {
-    setOverview((prev) => prev ? { ...prev, checklist: items } : prev);
+    setOverview((prev) => (prev ? { ...prev, checklist: items } : prev));
   };
 
-  // --- Links ---
   const links = overview?.links ?? [];
   const handleLinksChange = (lnks: OverviewLink[]) => {
-    setOverview((prev) => prev ? { ...prev, links: lnks } : prev);
+    setOverview((prev) => (prev ? { ...prev, links: lnks } : prev));
   };
 
-  // --- Files ---
   const files = (overview?.files ?? []) as OverviewFileWithUploader[];
   const handleFilesChange = (fs: OverviewFileWithUploader[]) => {
-    setOverview((prev) => prev ? { ...prev, files: fs } : prev);
+    setOverview((prev) => (prev ? { ...prev, files: fs } : prev));
   };
 
   return (
-    <div className="p-6 space-y-4 max-w-5xl mx-auto">
-      <BrandSection
-        projectId={projectId}
-        brandColors={brandColors}
-        brandFonts={brandFonts}
-        brandNotes={brandNotes}
-        onChange={handleBrandChange}
-      />
+    <div className="p-6 max-w-5xl mx-auto space-y-4">
+      {/* Top row: Brand + Checklist side by side */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <BrandSection
+          projectId={projectId}
+          brandColors={brandColors}
+          brandFonts={brandFonts}
+          brandNotes={brandNotes}
+          onChange={handleBrandChange}
+        />
+        <ChecklistSection
+          overviewId={overviewId}
+          items={checklist}
+          onChange={handleChecklistChange}
+        />
+      </div>
 
+      {/* Credentials — full width, needs horizontal space */}
       <CredentialsSection
         overviewId={overviewId}
         credentials={credentials}
         onChange={handleCredentialsChange}
       />
 
-      <NotesSection
-        title="Onboarding"
-        value={onboardingNotes}
-        placeholder="Add onboarding details, access instructions, client background..."
-        onSave={handleOnboardingSave}
-      />
+      {/* Notes row: two columns */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <NotesSection
+          icon={BookOpen}
+          title="Onboarding"
+          value={onboardingNotes}
+          placeholder="Add onboarding details, access instructions, client background..."
+          onSave={handleOnboardingSave}
+        />
+        <NotesSection
+          icon={StickyNote}
+          title="Notes"
+          value={notes}
+          placeholder="General project notes, context, key contacts..."
+          onSave={handleNotesSave}
+        />
+      </div>
 
-      <NotesSection
-        title="Notes"
-        value={notes}
-        placeholder="General project notes, context, key contacts..."
-        onSave={handleNotesSave}
-      />
-
+      {/* Links */}
       <LinksSection
         overviewId={overviewId}
         links={links}
         onChange={handleLinksChange}
       />
 
-      <ChecklistSection
-        overviewId={overviewId}
-        items={checklist}
-        onChange={handleChecklistChange}
-      />
-
+      {/* Files */}
       <FilesSection
         overviewId={overviewId}
         files={files}
