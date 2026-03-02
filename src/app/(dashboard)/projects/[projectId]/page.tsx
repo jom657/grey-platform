@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getSubprojectsForProject } from "@/actions/subprojects";
 import { getProjectOverview } from "@/actions/overview";
+import { getProjectActivity } from "@/actions/activity";
 import { ProjectPageTabs } from "@/components/project/project-page-tabs";
 
 interface ProjectPageProps {
@@ -52,9 +53,10 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
 
   const canManage = isAdmin || isManager || isOwner;
 
-  const [subprojects, overview] = await Promise.all([
+  const [subprojects, overview, initialActivity] = await Promise.all([
     getSubprojectsForProject(projectId),
     getProjectOverview(projectId),
+    getProjectActivity(projectId),
   ]);
 
   // Combine owner + members as selectable project members (deduplicated)
@@ -76,6 +78,7 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
         projectMembers={projectMembers}
         canManage={canManage}
         overview={overview}
+        initialActivity={initialActivity}
       />
     </div>
   );

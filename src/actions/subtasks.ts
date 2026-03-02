@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { logActivity, ActivityTypes } from "@/lib/activity";
 
 export interface SubtaskState {
   error?: string;
@@ -45,7 +46,7 @@ export async function createSubtask(
   try {
     const task = await prisma.task.findUnique({
       where: { id: taskId },
-      select: { projectId: true },
+      select: { projectId: true, subprojectId: true, title: true },
     });
 
     if (!task) {
@@ -64,6 +65,15 @@ export async function createSubtask(
         taskId,
         position: (maxPosition?.position ?? -1) + 1,
       },
+    });
+
+    logActivity({
+      projectId: task.projectId,
+      subprojectId: task.subprojectId,
+      taskId,
+      userId: session.user.id,
+      type: ActivityTypes.SUBTASK_ADDED,
+      metadata: { taskTitle: task.title, subtaskTitle: created.title },
     });
 
     revalidatePath(`/projects/${task.projectId}`);
@@ -97,7 +107,7 @@ export async function toggleSubtask(subtaskId: string): Promise<SubtaskState> {
       where: { id: subtaskId },
       include: {
         task: {
-          select: { projectId: true },
+          select: { projectId: true, subprojectId: true, title: true },
         },
       },
     });
@@ -106,9 +116,20 @@ export async function toggleSubtask(subtaskId: string): Promise<SubtaskState> {
       return { error: "Subtask not found" };
     }
 
+    const newCompleted = !subtask.completed;
+
     await prisma.subtask.update({
       where: { id: subtaskId },
-      data: { completed: !subtask.completed },
+      data: { completed: newCompleted },
+    });
+
+    logActivity({
+      projectId: subtask.task.projectId,
+      subprojectId: subtask.task.subprojectId,
+      taskId: subtask.taskId,
+      userId: session.user.id,
+      type: newCompleted ? ActivityTypes.SUBTASK_COMPLETED : ActivityTypes.SUBTASK_UNCOMPLETED,
+      metadata: { taskTitle: subtask.task.title, subtaskTitle: subtask.title },
     });
 
     revalidatePath(`/projects/${subtask.task.projectId}`);

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { logActivity, ActivityTypes } from "@/lib/activity";
 
 export interface SubprojectState {
   error?: string;
@@ -289,6 +290,14 @@ export async function createSubproject(
         })),
       });
     }
+
+    logActivity({
+      projectId,
+      subprojectId: subproject.id,
+      userId: session.user.id,
+      type: ActivityTypes.BOARD_CREATED,
+      metadata: { boardName: subproject.name },
+    });
 
     revalidatePath(`/projects/${projectId}`);
     return { success: true, subprojectId: subproject.id };

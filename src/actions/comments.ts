@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { createMentionNotifications, createRoleFilteredMentionNotifications } from "./notifications";
 import { filterRecipientsByRole, isContentClientSafe } from "@/lib/notification-permissions";
+import { logActivity, ActivityTypes } from "@/lib/activity";
 
 export interface CommentState {
   error?: string;
@@ -60,6 +61,7 @@ export async function createComment(
       where: { id: taskId },
       select: {
         projectId: true,
+        subprojectId: true,
         title: true,
         assignees: { select: { id: true } },
         creatorId: true,
@@ -170,6 +172,15 @@ export async function createComment(
         { isMentioned: false }
       );
     }
+
+    logActivity({
+      projectId: task.projectId,
+      subprojectId: task.subprojectId,
+      taskId,
+      userId: session.user.id,
+      type: ActivityTypes.COMMENT_ADDED,
+      metadata: { taskTitle: task.title, preview: content.trim().slice(0, 80) },
+    });
 
     revalidatePath(`/projects/${task.projectId}`);
     return {

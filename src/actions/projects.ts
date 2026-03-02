@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { ProjectStatus } from "@prisma/client";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
+import { logActivity, ActivityTypes } from "@/lib/activity";
 
 export interface ProjectState {
   error?: string;
@@ -678,11 +679,21 @@ export async function addProjectMembers(
     });
     const inviterName = inviter?.name || inviter?.email || "Someone";
 
-    // Queue invitation emails for new members
-    for (const memberId of newMemberIds) {
-      await queueEmail(memberId, "PROJECT_INVITATION", {
+    // Queue invitation emails for new members + log activity
+    const newMembers = await prisma.user.findMany({
+      where: { id: { in: newMemberIds } },
+      select: { id: true, name: true, email: true },
+    });
+    for (const member of newMembers) {
+      await queueEmail(member.id, "PROJECT_INVITATION", {
         projectId,
         metadata: { inviterName },
+      });
+      logActivity({
+        projectId,
+        userId: session.user.id,
+        type: ActivityTypes.MEMBER_ADDED,
+        metadata: { memberName: member.name ?? member.email ?? "Unknown" },
       });
     }
 

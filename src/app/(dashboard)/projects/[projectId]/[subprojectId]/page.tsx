@@ -3,8 +3,9 @@ import Link from "next/link";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getSubproject } from "@/actions/subprojects";
-import { ProjectBoardView } from "@/components/board/project-board-view";
-import { TaskModal } from "@/components/task/task-modal";
+import { getSubprojectActivity } from "@/actions/activity";
+import { getProjectOverview } from "@/actions/overview";
+import { SubprojectBoardTabs } from "@/components/board/subproject-board-tabs";
 import { Button } from "@/components/ui/button";
 import { ApplyTemplateDialog } from "@/components/template/apply-template-dialog";
 import { ChevronRight, Settings } from "lucide-react";
@@ -21,7 +22,11 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
     return null;
   }
 
-  const subproject = await getSubproject(subprojectId);
+  const [subproject, activityEntries, overview] = await Promise.all([
+    getSubproject(subprojectId),
+    getSubprojectActivity(projectId, subprojectId),
+    getProjectOverview(projectId),
+  ]);
 
   if (!subproject || subproject.projectId !== projectId) {
     notFound();
@@ -82,18 +87,14 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
         </div>
       </div>
 
-      <ProjectBoardView
+      <SubprojectBoardTabs
         initialColumns={subproject.columns}
         projectId={projectId}
         subprojectId={subprojectId}
         projectMembers={allMembers}
         projectDepartments={project.departments}
-      />
-
-      <TaskModal
-        projectMembers={allMembers}
-        projectDepartments={project.departments}
-        projectId={projectId}
+        activityEntries={activityEntries}
+        overview={overview}
       />
     </div>
   );
