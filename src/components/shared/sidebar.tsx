@@ -25,7 +25,7 @@ import {
 const STORAGE_KEY = "sidebar-collapsed";
 
 interface SidebarProps {
-  projects?: { id: string; name: string }[];
+  projects?: { id: string; name: string; chatUnread?: number }[];
   userRole?: string;
 }
 
@@ -178,18 +178,22 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
                           <Link href={`/projects/${project.id}`}>
                             <span
                               className={cn(
-                                "flex h-9 w-full items-center justify-center rounded-md transition-all duration-200",
+                                "relative flex h-9 w-full items-center justify-center rounded-md transition-all duration-200",
                                 isActive
                                   ? "bg-primary/10 text-primary shadow-sm"
                                   : "text-foreground/50 dark:text-foreground/65 hover:bg-accent/60 hover:text-foreground"
                               )}
                             >
                               <Dot className="h-5 w-5" />
+                              {(project.chatUnread ?? 0) > 0 && (
+                                <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-destructive" />
+                              )}
                             </span>
                           </Link>
                         </TooltipTrigger>
                         <TooltipContent side="right" sideOffset={8}>
                           {project.name}
+                          {(project.chatUnread ?? 0) > 0 && ` (${project.chatUnread} unread)`}
                         </TooltipContent>
                       </Tooltip>
                     );
@@ -211,7 +215,12 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
                             isActive ? "bg-primary" : "bg-foreground/30"
                           )}
                         />
-                        <span className="truncate">{project.name}</span>
+                        <span className="truncate flex-1">{project.name}</span>
+                        {(project.chatUnread ?? 0) > 0 && (
+                          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold px-1">
+                            {(project.chatUnread ?? 0) > 9 ? "9+" : project.chatUnread}
+                          </span>
+                        )}
                       </span>
                     </Link>
                   );
