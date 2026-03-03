@@ -372,5 +372,42 @@ export async function deleteOverviewFile(fileId: string): Promise<ActionResult> 
   }
 }
 
+// ---------------------------------------------------------------------------
+// Section data (Excel-sheet based)
+// ---------------------------------------------------------------------------
+
+export async function updateSectionData(
+  projectId: string,
+  sectionKey: string,
+  data: unknown
+): Promise<ActionResult> {
+  try {
+    const userId = await getSessionUser();
+    await ensureProjectAccess(projectId, userId);
+
+    const existing = await prisma.projectOverview.findUnique({
+      where: { projectId },
+      select: { sectionData: true },
+    });
+
+    const current = existing?.sectionData
+      ? (JSON.parse(existing.sectionData) as Record<string, unknown>)
+      : {};
+
+    const merged = { ...current, [sectionKey]: data };
+
+    await prisma.projectOverview.upsert({
+      where: { projectId },
+      create: { projectId, sectionData: JSON.stringify(merged) },
+      update: { sectionData: JSON.stringify(merged) },
+    });
+
+    revalidatePath(`/projects/${projectId}`);
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : "Failed to update" };
+  }
+}
+
 // Export helper for use by the upload API route
 export { ensureOrCreateOverview };

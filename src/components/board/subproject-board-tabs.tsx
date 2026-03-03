@@ -26,6 +26,7 @@ interface SubprojectBoardTabsProps {
   projectDepartments: { id: string; name: string }[];
   activityEntries: ActivityEntry[];
   overview: FullOverview | null;
+  canManage?: boolean;
 }
 
 export function SubprojectBoardTabs({
@@ -36,13 +37,14 @@ export function SubprojectBoardTabs({
   projectDepartments,
   activityEntries,
   overview,
+  canManage,
 }: SubprojectBoardTabsProps) {
   const [tab, setTab] = useState<Tab>("board");
 
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
       {/* Tab nav */}
-      <div className="border-b px-6 flex items-center gap-0.5">
+      <div className="border-b px-6 flex items-center gap-0.5 overflow-x-auto">
         {(
           [
             { id: "board",    label: "Board",    Icon: Kanban   },
@@ -54,7 +56,7 @@ export function SubprojectBoardTabs({
             key={id}
             onClick={() => setTab(id)}
             className={cn(
-              "relative inline-flex items-center gap-2 px-3 py-2.5 text-sm font-medium transition-colors",
+              "relative inline-flex items-center gap-2 px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0",
               "after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:rounded-t-full after:transition-colors",
               tab === id
                 ? "text-foreground after:bg-primary"
@@ -86,7 +88,7 @@ export function SubprojectBoardTabs({
       )}
       {tab === "overview" && (
         <div className="flex-1 overflow-y-auto">
-          <ProjectOverview projectId={projectId} initialOverview={overview} />
+          <ProjectOverview projectId={projectId} initialOverview={overview} group="subprojectOverview" canManage={canManage} />
         </div>
       )}
       {tab === "activity" && (

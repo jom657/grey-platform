@@ -499,6 +499,7 @@ model ProjectOverview {
   brandNotes      String?
   onboardingNotes String?
   notes           String?
+  sectionData     String?  // JSON: Record<sectionKey, any> — all Excel-sheet section data
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

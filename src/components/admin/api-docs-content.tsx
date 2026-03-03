@@ -515,17 +515,17 @@ export function ApiDocsContent() {
         </Section>
       </Endpoint>
 
-      {/* ── Step 4: Details Tab ── */}
+      {/* ── Step 4: Client Details Tab ── */}
       <GroupHeader
         step={4}
         title="Update Client Details Tab"
-        description="Populate the project's Details tab with brand guidelines, credentials/logins, onboarding notes, general notes, and links."
+        description="Populate the project's Client Details tab with client info, resource links, target keywords, and competitors. All fields are stored under sectionData.frontPage."
       />
 
       <Endpoint
         method="GET"
         path="/api/ext/projects/{projectId}/overview"
-        description="Get the full details tab — all sections in one call."
+        description="Get the full overview record. Client Details fields are returned inside data.sectionData.frontPage."
       >
         <Section title="Example Request">
           <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/overview" \\
@@ -538,11 +538,14 @@ export function ApiDocsContent() {
   "data": {
     "id": "ov_abc",
     "projectId": "cm5abc123xyz",
-    "brandColors": "[\"#c0392b\",\"#2980b9\"]",
-    "brandFonts": "Inter, Roboto",
-    "brandNotes": "Always use the primary red for CTAs.",
-    "onboardingNotes": "Send welcome email on day 1.",
-    "notes": "General project notes.",
+    "sectionData": {
+      "frontPage": {
+        "clientName": "Acme Corp",
+        "website": "https://acme.com",
+        "businessPhone": "+1-555-000-0000",
+        "topKeywords": "plumber springfield\\nemergency plumber"
+      }
+    },
     "credentials": [ ... ],
     "checklist": [ ... ],
     "links": [ ... ]
@@ -554,16 +557,31 @@ export function ApiDocsContent() {
       <Endpoint
         method="PATCH"
         path="/api/ext/projects/{projectId}/overview"
-        description="Update brand guidelines, onboarding notes, or general notes. All fields are optional."
+        description="Update Client Details tab fields. Only provided keys are merged — omitted keys are left unchanged."
       >
         <Section title="Request Body (JSON — all fields optional)">
           <ParamTable
             params={[
-              { name: "brandColors", type: "string", required: false, description: 'JSON-encoded array of hex colors e.g. \'["#c0392b","#2980b9"]\'' },
-              { name: "brandFonts", type: "string", required: false, description: "Font names, comma-separated" },
-              { name: "brandNotes", type: "string", required: false, description: "Free-text brand notes" },
-              { name: "onboardingNotes", type: "string", required: false, description: "Client onboarding instructions" },
-              { name: "notes", type: "string", required: false, description: "General project notes" },
+              { name: "clientName",          type: "string", required: false, description: "Client / contact name" },
+              { name: "projectType",          type: "string", required: false, description: "Type of project (e.g. Local SEO, PPC)" },
+              { name: "website",              type: "string", required: false, description: "Client website URL" },
+              { name: "companyName",          type: "string", required: false, description: "Legal company name" },
+              { name: "businessAddress",      type: "string", required: false, description: "Full business address" },
+              { name: "startDate",            type: "string", required: false, description: "Project start date (YYYY-MM-DD)" },
+              { name: "businessEmail",        type: "string", required: false, description: "Primary business email" },
+              { name: "serviceArea",          type: "string", required: false, description: "Geographic service area" },
+              { name: "businessPhone",        type: "string", required: false, description: "Business phone number" },
+              { name: "services",             type: "string", required: false, description: "Services offered (free text)" },
+              { name: "businessDescription",  type: "string", required: false, description: "Short business description" },
+              { name: "clientPhotos",         type: "string", required: false, description: "URL to client photos folder (e.g. Google Drive)" },
+              { name: "customReviewUrl",      type: "string", required: false, description: "Custom Google review link" },
+              { name: "dashboardLink",        type: "string", required: false, description: "Dashboard / reporting URL" },
+              { name: "gmbUrl",               type: "string", required: false, description: "Google Business Profile URL" },
+              { name: "bingPlacesUrl",        type: "string", required: false, description: "Bing Places listing URL" },
+              { name: "appleMapsUrl",         type: "string", required: false, description: "Apple Maps listing URL" },
+              { name: "googleDriveUrl",       type: "string", required: false, description: "Project Google Drive folder URL" },
+              { name: "topKeywords",          type: "string", required: false, description: "Top target keywords, one per line" },
+              { name: "topCompetitors",       type: "string", required: false, description: "Top competitors, one per line" },
             ]}
           />
         </Section>
@@ -573,249 +591,27 @@ export function ApiDocsContent() {
   -H "Authorization: Bearer mm_your_api_key_here" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "brandColors": "[\"#c0392b\",\"#2980b9\"]",
-    "brandFonts": "Inter, Roboto",
-    "onboardingNotes": "Send welcome email on day 1."
+    "clientName": "Acme Corp",
+    "website": "https://acme.com",
+    "businessPhone": "+1-555-000-0000",
+    "serviceArea": "Springfield metro",
+    "topKeywords": "plumber springfield\\nemergency plumber\\npipe repair"
   }'`}</CodeBlock>
         </Section>
 
         <Section title="Success Response (200)">
-          <CodeBlock>{`{ "success": true, "data": { "id": "ov_abc", "brandColors": "[\"#c0392b\",\"#2980b9\"]", ... } }`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      {/* Credentials */}
-      <Endpoint
-        method="GET"
-        path="/api/ext/projects/{projectId}/overview/credentials"
-        description="List all credentials/logins stored in the Details tab."
-      >
-        <Section title="Success Response (200)">
           <CodeBlock>{`{
   "success": true,
-  "data": [
-    {
-      "id": "cred_abc",
-      "section": "Website & Hosting",
-      "label": "cPanel Login",
-      "url": "https://cpanel.example.com",
-      "username": "admin",
-      "password": "s3cr3t",
-      "notes": "Main hosting account",
-      "position": 0
+  "data": {
+    "frontPage": {
+      "clientName": "Acme Corp",
+      "website": "https://acme.com",
+      "businessPhone": "+1-555-000-0000",
+      "serviceArea": "Springfield metro",
+      "topKeywords": "plumber springfield\\nemergency plumber\\npipe repair"
     }
-  ]
+  }
 }`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      <Endpoint
-        method="POST"
-        path="/api/ext/projects/{projectId}/overview/credentials"
-        description="Add a credential/login to the Details tab."
-      >
-        <Section title="Request Body (JSON)">
-          <ParamTable
-            params={[
-              { name: "section", type: "string", required: true, description: 'Group label e.g. "Website & Hosting", "Social Media"' },
-              { name: "label", type: "string", required: true, description: 'Display name e.g. "cPanel Login"' },
-              { name: "url", type: "string", required: false, description: "Login URL" },
-              { name: "username", type: "string", required: false, description: "Username or email" },
-              { name: "password", type: "string", required: false, description: "Password" },
-              { name: "notes", type: "string", required: false, description: "Additional notes" },
-            ]}
-          />
-        </Section>
-
-        <Section title="Example Request">
-          <CodeBlock>{`curl -X POST https://your-domain.com/api/ext/projects/cm5abc123xyz/overview/credentials \\
-  -H "Authorization: Bearer mm_your_api_key_here" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "section": "Website & Hosting",
-    "label": "cPanel Login",
-    "url": "https://cpanel.example.com",
-    "username": "admin",
-    "password": "s3cr3t"
-  }'`}</CodeBlock>
-        </Section>
-
-        <Section title="Success Response (201)">
-          <CodeBlock>{`{ "success": true, "data": { "id": "cred_abc", "section": "Website & Hosting", ... } }`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      <Endpoint
-        method="PATCH"
-        path="/api/ext/projects/{projectId}/overview/credentials/{credentialId}"
-        description="Update an existing credential. All fields are optional."
-      >
-        <Section title="Request Body (JSON — all fields optional)">
-          <ParamTable
-            params={[
-              { name: "section", type: "string", required: false, description: "Group label" },
-              { name: "label", type: "string", required: false, description: "Display name" },
-              { name: "url", type: "string", required: false, description: "Login URL" },
-              { name: "username", type: "string", required: false, description: "Username" },
-              { name: "password", type: "string", required: false, description: "Password" },
-              { name: "notes", type: "string", required: false, description: "Notes" },
-            ]}
-          />
-        </Section>
-
-        <Section title="Success Response (200)">
-          <CodeBlock>{`{ "success": true, "data": { "id": "cred_abc", ... } }`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      <Endpoint
-        method="DELETE"
-        path="/api/ext/projects/{projectId}/overview/credentials/{credentialId}"
-        description="Delete a credential."
-      >
-        <Section title="Success Response (200)">
-          <CodeBlock>{`{ "success": true, "data": { "deleted": "cred_abc" } }`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      {/* Onboarding Checklist */}
-      <Endpoint
-        method="GET"
-        path="/api/ext/projects/{projectId}/overview/checklist"
-        description="List all onboarding checklist items."
-      >
-        <Section title="Success Response (200)">
-          <CodeBlock>{`{
-  "success": true,
-  "data": [
-    { "id": "item_abc", "title": "Send welcome email", "completed": false, "position": 0 }
-  ]
-}`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      <Endpoint
-        method="POST"
-        path="/api/ext/projects/{projectId}/overview/checklist"
-        description="Add an item to the onboarding checklist."
-      >
-        <Section title="Request Body (JSON)">
-          <ParamTable
-            params={[
-              { name: "title", type: "string", required: true, description: "Checklist item text" },
-            ]}
-          />
-        </Section>
-
-        <Section title="Example Request">
-          <CodeBlock>{`curl -X POST https://your-domain.com/api/ext/projects/cm5abc123xyz/overview/checklist \\
-  -H "Authorization: Bearer mm_your_api_key_here" \\
-  -H "Content-Type: application/json" \\
-  -d '{ "title": "Send welcome email" }'`}</CodeBlock>
-        </Section>
-
-        <Section title="Success Response (201)">
-          <CodeBlock>{`{ "success": true, "data": { "id": "item_abc", "title": "Send welcome email", "completed": false } }`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      <Endpoint
-        method="PATCH"
-        path="/api/ext/projects/{projectId}/overview/checklist/{itemId}"
-        description="Update a checklist item's title or completion status."
-      >
-        <Section title="Request Body (JSON — all fields optional)">
-          <ParamTable
-            params={[
-              { name: "title", type: "string", required: false, description: "New item text" },
-              { name: "completed", type: "boolean", required: false, description: "true to mark done, false to uncheck" },
-            ]}
-          />
-        </Section>
-
-        <Section title="Success Response (200)">
-          <CodeBlock>{`{ "success": true, "data": { "id": "item_abc", "completed": true, ... } }`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      <Endpoint
-        method="DELETE"
-        path="/api/ext/projects/{projectId}/overview/checklist/{itemId}"
-        description="Delete a checklist item."
-      >
-        <Section title="Success Response (200)">
-          <CodeBlock>{`{ "success": true, "data": { "deleted": "item_abc" } }`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      {/* Links */}
-      <Endpoint
-        method="GET"
-        path="/api/ext/projects/{projectId}/overview/links"
-        description="List all links saved in the Details tab."
-      >
-        <Section title="Success Response (200)">
-          <CodeBlock>{`{
-  "success": true,
-  "data": [
-    { "id": "link_abc", "url": "https://figma.com/file/abc", "title": "Figma Designs", "position": 0 }
-  ]
-}`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      <Endpoint
-        method="POST"
-        path="/api/ext/projects/{projectId}/overview/links"
-        description="Add a link to the Details tab."
-      >
-        <Section title="Request Body (JSON)">
-          <ParamTable
-            params={[
-              { name: "url", type: "string", required: true, description: "Full URL" },
-              { name: "title", type: "string", required: false, description: "Optional display title" },
-            ]}
-          />
-        </Section>
-
-        <Section title="Example Request">
-          <CodeBlock>{`curl -X POST https://your-domain.com/api/ext/projects/cm5abc123xyz/overview/links \\
-  -H "Authorization: Bearer mm_your_api_key_here" \\
-  -H "Content-Type: application/json" \\
-  -d '{ "url": "https://figma.com/file/abc", "title": "Figma Designs" }'`}</CodeBlock>
-        </Section>
-
-        <Section title="Success Response (201)">
-          <CodeBlock>{`{ "success": true, "data": { "id": "link_abc", "url": "https://figma.com/file/abc", "title": "Figma Designs" } }`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      <Endpoint
-        method="PATCH"
-        path="/api/ext/projects/{projectId}/overview/links/{linkId}"
-        description="Update a link's URL or title."
-      >
-        <Section title="Request Body (JSON — all fields optional)">
-          <ParamTable
-            params={[
-              { name: "url", type: "string", required: false, description: "New URL" },
-              { name: "title", type: "string", required: false, description: "New title (pass null to clear)" },
-            ]}
-          />
-        </Section>
-
-        <Section title="Success Response (200)">
-          <CodeBlock>{`{ "success": true, "data": { "id": "link_abc", "url": "...", "title": "..." } }`}</CodeBlock>
-        </Section>
-      </Endpoint>
-
-      <Endpoint
-        method="DELETE"
-        path="/api/ext/projects/{projectId}/overview/links/{linkId}"
-        description="Delete a link."
-      >
-        <Section title="Success Response (200)">
-          <CodeBlock>{`{ "success": true, "data": { "deleted": "link_abc" } }`}</CodeBlock>
         </Section>
       </Endpoint>
 

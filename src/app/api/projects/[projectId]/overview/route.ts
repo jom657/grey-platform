@@ -35,9 +35,9 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
 
 // ---------------------------------------------------------------------------
 // PATCH /api/projects/[projectId]/overview
-// Updates text fields. All fields optional.
-// Body: { brandColors?, brandFonts?, brandNotes?, onboardingNotes?, notes? }
-//   brandColors is a JSON-encoded string[] (e.g. '["#ff0000","#00ff00"]')
+// Updates the Client Details tab fields (stored in sectionData.frontPage).
+// All fields are optional — only provided keys are merged/overwritten.
+// Body: any subset of Client Details fields (see docs for full list).
 // ---------------------------------------------------------------------------
 export async function PATCH(req: NextRequest, { params }: RouteContext) {
   const { projectId } = await params;
@@ -49,19 +49,38 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const allowed = ["brandColors", "brandFonts", "brandNotes", "onboardingNotes", "notes"];
-  const data: Record<string, string | null> = {};
+  // Only Client Details (frontPage) fields are accepted
+  const allowed = [
+    "clientName", "projectType", "website", "companyName", "businessAddress",
+    "startDate", "businessEmail", "serviceArea", "businessPhone", "services",
+    "businessDescription", "clientPhotos", "customReviewUrl", "dashboardLink",
+    "gmbUrl", "bingPlacesUrl", "appleMapsUrl", "googleDriveUrl",
+    "topKeywords", "topCompetitors",
+  ];
+
+  const fields: Record<string, string | null> = {};
   for (const key of allowed) {
     if (key in body) {
-      data[key] = typeof body[key] === "string" ? (body[key] as string) : null;
+      fields[key] = typeof body[key] === "string" ? (body[key] as string) : null;
     }
   }
 
-  const overview = await prisma.projectOverview.upsert({
+  // Merge into sectionData.frontPage, preserving all other sections
+  const existing = await prisma.projectOverview.findUnique({
     where: { projectId },
-    create: { projectId, ...data },
-    update: { ...data },
+    select: { sectionData: true },
+  });
+  const current = existing?.sectionData
+    ? (JSON.parse(existing.sectionData) as Record<string, unknown>)
+    : {};
+  const currentFrontPage = (current.frontPage as Record<string, string>) ?? {};
+  const merged = { ...current, frontPage: { ...currentFrontPage, ...fields } };
+
+  await prisma.projectOverview.upsert({
+    where: { projectId },
+    create: { projectId, sectionData: JSON.stringify(merged) },
+    update: { sectionData: JSON.stringify(merged) },
   });
 
-  return NextResponse.json({ success: true, data: overview });
+  return NextResponse.json({ success: true, data: { frontPage: merged.frontPage } });
 }
