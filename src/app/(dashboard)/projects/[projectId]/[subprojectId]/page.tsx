@@ -45,6 +45,7 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
   const isAdmin = currentUser?.role === "ADMIN";
   const isManager = currentUser?.role === "MANAGER";
   const isOwner = project.ownerId === session.user.id;
+  const canManage = isAdmin || isManager || isOwner;
 
   // Deduplicate: owner might also be in members list
   const allMembers = [
@@ -99,6 +100,7 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
         projectDepartments={project.departments}
         activityEntries={activityEntries}
         overview={overview}
+        canManage={canManage}
       />
       <FloatingChat
         projectId={projectId}

@@ -243,7 +243,7 @@ The recommended order for programmatic project setup:
 | **1** | Create project | `POST /api/ext/projects` |
 | **2** | Create subproject(s) / board(s) | `POST /api/ext/projects/:projectId/subprojects` |
 | **3** | Apply template *(optional)* | `POST /api/ext/projects/:projectId/apply-template` |
-| **4** | Update details tab | Session-auth overview endpoints |
+| **4** | Update Client Details tab | `PATCH /api/projects/:projectId/overview` (session auth) |
 | **5** | Link Google Drive folder | `PUT /api/ext/projects/:projectId/drive-folder` |
 
 ---
@@ -493,98 +493,71 @@ Removes the Drive folder link (files will fall back to local storage).
 
 ---
 
-## Project Details Tab API (Session Auth)
+## Client Details Tab API (Session Auth)
 
-The Details (Overview) tab endpoints use **session-based authentication** (NextAuth cookie). They are intended for use by the web app frontend, not external automation. All routes require the user to be authenticated and a member/owner/admin of the project.
+The Client Details tab endpoints use **session-based authentication** (NextAuth cookie). They are intended for use by the web app frontend, not external automation. All routes require the user to be authenticated and a member/owner/admin of the project.
 
 Base path: `/api/projects/:projectId/overview/`
 
-### Overview (Brand / Onboarding / Notes)
+### Client Details (Front Page)
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api/projects/:projectId/overview` | Get full overview with all sections |
-| `PATCH` | `/api/projects/:projectId/overview` | Update text fields |
+| `GET` | `/api/projects/:projectId/overview` | Get full overview; Client Details fields are in `data.sectionData.frontPage` |
+| `PATCH` | `/api/projects/:projectId/overview` | Update Client Details fields |
 
-**PATCH body (all optional):**
+**PATCH body (all fields optional — only provided keys are merged):**
+
+_Client Info_
 ```json
 {
-  "brandColors": "[\"#c0392b\",\"#2980b9\"]",
-  "brandFonts": "Inter, Roboto",
-  "brandNotes": "Always use the primary red for CTAs.",
-  "onboardingNotes": "Client onboarding checklist...",
-  "notes": "General project notes."
+  "clientName": "Acme Corp",
+  "projectType": "Local SEO",
+  "website": "https://acme.com",
+  "companyName": "Acme Corporation",
+  "businessAddress": "123 Main St, Springfield, IL",
+  "startDate": "2026-01-15",
+  "businessEmail": "owner@acme.com",
+  "serviceArea": "Springfield metro",
+  "businessPhone": "+1-555-000-0000",
+  "services": "Plumbing, HVAC",
+  "businessDescription": "Full-service home contractor."
 }
 ```
 
----
-
-### Credentials / Logins
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/projects/:projectId/overview/credentials` | List all credentials |
-| `POST` | `/api/projects/:projectId/overview/credentials` | Add a credential |
-| `PATCH` | `/api/projects/:projectId/overview/credentials/:credentialId` | Update a credential |
-| `DELETE` | `/api/projects/:projectId/overview/credentials/:credentialId` | Delete a credential |
-
-**POST body:**
+_Resources_
 ```json
 {
-  "section": "Website & Hosting",
-  "label": "cPanel Login",
-  "url": "https://cpanel.example.com",
-  "username": "admin",
-  "password": "s3cr3t",
-  "notes": "Main hosting account"
+  "clientPhotos": "https://drive.google.com/drive/folders/abc",
+  "customReviewUrl": "https://g.page/r/abc/review",
+  "dashboardLink": "https://datastudio.google.com/report/xyz",
+  "gmbUrl": "https://maps.google.com/?cid=123",
+  "bingPlacesUrl": "https://www.bingplaces.com/...",
+  "appleMapsUrl": "https://maps.apple.com/?id=...",
+  "googleDriveUrl": "https://drive.google.com/drive/folders/xyz"
 }
 ```
 
----
-
-### Onboarding Checklist
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/projects/:projectId/overview/checklist` | List all checklist items |
-| `POST` | `/api/projects/:projectId/overview/checklist` | Add an item |
-| `PATCH` | `/api/projects/:projectId/overview/checklist/:itemId` | Update title or toggle completed |
-| `DELETE` | `/api/projects/:projectId/overview/checklist/:itemId` | Delete an item |
-
-**POST body:** `{ "title": "Send welcome email" }`
-
-**PATCH body (all optional):** `{ "title": "Updated title", "completed": true }`
-
----
-
-### Links
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/projects/:projectId/overview/links` | List all links |
-| `POST` | `/api/projects/:projectId/overview/links` | Add a link |
-| `PATCH` | `/api/projects/:projectId/overview/links/:linkId` | Update a link |
-| `DELETE` | `/api/projects/:projectId/overview/links/:linkId` | Delete a link |
-
-**POST body:** `{ "url": "https://figma.com/file/abc", "title": "Figma Designs" }`
-
----
-
-### Files & Screenshots
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/projects/:projectId/overview/files` | List uploaded files |
-| `DELETE` | `/api/projects/:projectId/overview/files/:fileId` | Delete a file |
-
-File upload is done via `POST /api/upload/overview` with `multipart/form-data`:
-
-```
-overviewId=<overviewId>
-file=<file>
+_Keywords & Competitors_
+```json
+{
+  "topKeywords": "plumber springfield\nemergency plumber\npipe repair",
+  "topCompetitors": "Bob's Plumbing\nSpringfield Pipes Co."
+}
 ```
 
-Files are stored in Google Drive (if configured) or locally under `/uploads/overview/`.
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "frontPage": {
+      "clientName": "Acme Corp",
+      "website": "https://acme.com"
+    }
+  }
+}
+```
 
 ---
 

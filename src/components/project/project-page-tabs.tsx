@@ -11,10 +11,10 @@ import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
 import { cn } from "@/lib/utils";
-import { Kanban, Info, Settings, Activity } from "lucide-react";
+import { Kanban, Info, Settings, Activity, ListChecks, KeyRound, Search, FileText, User } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "details" | "activity";
+type Tab = "boards" | "clientDetails" | "checklist" | "credentials" | "seoResearch" | "contentGmb" | "activity";
 
 const STATUS_MAP: Record<string, { label: string; className: string }> = {
   ONBOARDING:  { label: "Onboarding",  className: "bg-blue-500/10 text-blue-500 border-blue-500/20" },
@@ -117,19 +117,23 @@ export function ProjectPageTabs({
         )}
 
         {/* Row 4: tab nav */}
-        <div className="flex items-center gap-0.5 pt-1">
+        <div className="flex items-center gap-0.5 pt-1 overflow-x-auto">
           {(
             [
-              { id: "boards",   label: "Board",    Icon: Kanban   },
-              { id: "details",  label: "Details",  Icon: Info     },
-              { id: "activity", label: "Activity", Icon: Activity },
+              { id: "boards",       label: "Board",          Icon: Kanban     },
+              { id: "clientDetails",label: "Client Details", Icon: User       },
+              { id: "checklist",    label: "Checklist",      Icon: ListChecks },
+              { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
+              { id: "seoResearch",  label: "SEO & Research", Icon: Search     },
+              { id: "contentGmb",   label: "Content & GMB",  Icon: FileText   },
+              { id: "activity",     label: "Activity",       Icon: Activity   },
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
           ).map(({ id, label, Icon }) => (
             <button
               key={id}
               onClick={() => setTab(id)}
               className={cn(
-                "relative inline-flex items-center gap-2 px-3 pb-3 pt-1 text-sm font-medium transition-colors",
+                "relative inline-flex items-center gap-2 px-3 pb-3 pt-1 text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0",
                 "after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:rounded-t-full after:transition-colors",
                 tab === id
                   ? "text-foreground after:bg-primary"
@@ -154,8 +158,20 @@ export function ProjectPageTabs({
             canManage={canManage}
           />
         )}
-        {tab === "details" && (
-          <ProjectOverview projectId={projectId} initialOverview={overview} />
+        {tab === "clientDetails" && (
+          <ProjectOverview projectId={projectId} initialOverview={overview} group="clientDetails" canManage={canManage} />
+        )}
+        {tab === "checklist" && (
+          <ProjectOverview projectId={projectId} initialOverview={overview} group="checklist" canManage={canManage} />
+        )}
+        {tab === "credentials" && (
+          <ProjectOverview projectId={projectId} initialOverview={overview} group="credentials" canManage={canManage} />
+        )}
+        {tab === "seoResearch" && (
+          <ProjectOverview projectId={projectId} initialOverview={overview} group="seoResearch" canManage={canManage} />
+        )}
+        {tab === "contentGmb" && (
+          <ProjectOverview projectId={projectId} initialOverview={overview} group="contentGmb" canManage={canManage} />
         )}
         {tab === "activity" && (
           <ActivityFeed entries={initialActivity} projectId={projectId} />
