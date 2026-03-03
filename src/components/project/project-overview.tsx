@@ -70,6 +70,7 @@ const TABS: TabDef[] = [
   { id: "googleAds",       label: "Google Ads",        type: "checklist" },
   { id: "web20",           label: "Web 2.0",           type: "table"     },
   { id: "localSEO",        label: "Local SEO Booster", type: "checklist" },
+  { id: "webGoLive",       label: "Web (Go Live)",     type: "checklist" },
   { id: "nicheEdits",      label: "Niche Edits",       type: "table"     },
   { id: "pbns",            label: "PBNs",              type: "table"     },
   { id: "gmbPosts",        label: "GMB Posts",         type: "notes"     },
@@ -81,7 +82,7 @@ const TABS: TabDef[] = [
 // Group name → tab IDs shown when that top-level tab is active
 export const SECTION_GROUPS: Record<string, string[]> = {
   clientDetails:      ["frontPage"],
-  checklist:          ["onboarding", "onPageSEO", "googleAds", "localSEO"],
+  checklist:          ["onboarding", "onPageSEO", "googleAds", "localSEO", "webGoLive"],
   credentials:        ["allLogins", "brandedProfiles", "reputation"],
   seoResearch:        ["keywords", "competitors", "nicheEdits", "pbns", "web20"],
   contentGmb:         ["video", "pressRelease", "reviews", "gmbPosts", "googleStack", "gmbPhotos", "notes"],
@@ -363,6 +364,60 @@ const LOCAL_SEO_GROUPS: CGroup[] = [
       { id: "ls_schema",    label: "Google Dynamic Schema" },
       { id: "ls_gmaps",     label: "Gmaps Nearby Areas Dominator" },
       { id: "ls_onpage",    label: "Full On-Page SEO (Focus on Local)" },
+    ],
+  },
+];
+
+// ── Web (Go Live) Checklist ───────────────────────────────────────────────────
+const WEB_GO_LIVE_GROUPS: CGroup[] = [
+  {
+    title: "WordPress Setup", items: [
+      { id: "wgl_wpRocket",       label: "Wp Rocket" },
+      { id: "wgl_searchReplace",  label: "Better Search Replace" },
+      { id: "wgl_rankMath",       label: "Install Rank Math or Yoast" },
+      { id: "wgl_smush",          label: "Smush Pro for images" },
+      { id: "wgl_smtp",           label: "WP Mail SMTP - gmail" },
+      { id: "wgl_elementorLic",   label: "Renewing the Elementor License (New Domain)" },
+      { id: "wgl_elementorPro",   label: "Reactivate Elementor Pro" },
+      { id: "wgl_wpMigration",    label: "Install All-in-One WP Migration for Backup" },
+      { id: "wgl_starterTpl",     label: "Reactivate Starter Templates" },
+      { id: "wgl_premiumPlugins", label: "Reactivate any other premium plugins" },
+    ],
+  },
+  {
+    title: "Pre-Launch", items: [
+      { id: "wgl_noIndex",        label: "Turn no index OFF - Settings > Reading > Search engine visibility - untick. Save changes" },
+      { id: "wgl_removeStaging",  label: "Remove staging website and delete data" },
+      { id: "wgl_stagingUrls",    label: "Remove staging site urls (Check Rank Math or Yoast)" },
+      { id: "wgl_removeStagingUrls", label: "Remove Staging site URLs" },
+      { id: "wgl_replaceUrls",    label: "Replace the OLD URLs with the NEW URLs after restoring the new website" },
+      { id: "wgl_newUser",        label: "Add new User if required" },
+      { id: "wgl_forms",          label: "Forms save on wordpress or Add GHL Form (if no email SMTP setup)" },
+      { id: "wgl_formSubmits",    label: "Test form submits" },
+      { id: "wgl_copyProtect",    label: "Install and activate plugin WP Content Copy Protection & No Right Click" },
+      { id: "wgl_301",            label: "Add 301 redirects (If needed and if there was an existing website)" },
+      { id: "wgl_robots",         label: "Remove Disallow Form Robots.txt" },
+    ],
+  },
+  {
+    title: "SEO & Content", items: [
+      { id: "wgl_favicon",        label: "Favicon" },
+      { id: "wgl_metaDesc",       label: "Titles & Meta Description" },
+      { id: "wgl_404",            label: "Create Custom 404 page" },
+      { id: "wgl_privacy",        label: "Privacy Policy & T&C" },
+      { id: "wgl_removeNoindex",  label: "Remove noindex from the SEO plugins (Yoast, Rankmath, AISEO)" },
+      { id: "wgl_submitUrls",     label: "Submit URLs to GSC and available Indexer" },
+      { id: "wgl_brokenLinks",    label: "Activate Broken Link Checker Plugin" },
+      { id: "wgl_loginUrl",       label: "Change the default wordpress login URL to /dashboard (optional)" },
+    ],
+  },
+  {
+    title: "Quality Assurance", items: [
+      { id: "wgl_siteSpeed",      label: "Check site speed (once all above completed)" },
+      { id: "wgl_ahrefs",         label: "Run Ahrefs site audit - check for site health / redirects etc" },
+      { id: "wgl_responsive",     label: "Cross Device Responsive Design Testing" },
+      { id: "wgl_crossBrowser",   label: "Cross Browser Compatibility Testing" },
+      { id: "wgl_pagespeed",      label: "Improve Google pagespeed insight score (Core Web Vitals)" },
     ],
   },
 ];
@@ -1096,6 +1151,7 @@ export function ProjectOverview({ projectId, initialOverview, group, canManage }
       if (key === "onPageSEO")   groups = ON_PAGE_SEO_GROUPS;
       if (key === "googleAds")   groups = GOOGLE_ADS_GROUPS;
       if (key === "localSEO")    groups = LOCAL_SEO_GROUPS;
+      if (key === "webGoLive")   groups = WEB_GO_LIVE_GROUPS;
 
       const state = (rawSectionData[key] as ChecklistState) ?? {};
 
