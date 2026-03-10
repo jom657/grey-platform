@@ -53,6 +53,10 @@ export async function getSubprojectsForProject(projectId: string) {
       department: { select: { id: true, name: true } },
       members: { select: { id: true, name: true, email: true, image: true } },
       _count: { select: { tasks: true, columns: true } },
+      columns: {
+        select: { id: true, name: true, position: true, _count: { select: { tasks: true } } },
+        orderBy: { position: "asc" },
+      },
     },
     orderBy: { position: "asc" },
   });

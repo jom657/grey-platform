@@ -73,6 +73,13 @@ export function SubprojectCard({
   const visibleMembers = members.slice(0, 3);
   const extraCount = members.length - visibleMembers.length;
 
+  const totalTasks = subproject._count?.tasks ?? 0;
+  const cols = subproject.columns ?? [];
+  const doneTasks = cols
+    .filter((c) => c.name.trim().toLowerCase() === "done")
+    .reduce((sum, c) => sum + c._count.tasks, 0);
+  const completionPct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
+
   return (
     <>
       <Card className="group h-full transition-all duration-200 hover:shadow-lg hover:scale-[1.02] hover:border-primary/50">
@@ -122,6 +129,25 @@ export function SubprojectCard({
               <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
                 {subproject.description}
               </p>
+            )}
+            {totalTasks > 0 && (
+              <div className="mb-3 space-y-1.5">
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="text-muted-foreground tabular-nums">
+                    <span className="font-medium text-foreground">{doneTasks}</span>
+                    {" / "}
+                    <span className="font-medium text-foreground">{totalTasks}</span>
+                    {" tasks done"}
+                  </span>
+                  <span className="tabular-nums font-medium text-foreground">{completionPct}%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-green-500 transition-all duration-300"
+                    style={{ width: `${completionPct}%` }}
+                  />
+                </div>
+              </div>
             )}
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-3 text-sm text-muted-foreground">
