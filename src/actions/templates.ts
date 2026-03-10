@@ -528,6 +528,48 @@ export async function deleteTemplateSubtask(subtaskId: string): Promise<Template
   }
 }
 
+export async function reorderTemplateSubtask(
+  subtaskId: string,
+  taskId: string,
+  newPosition: number
+): Promise<TemplateState> {
+  const mgr = await requireManager();
+  if (!mgr) return { error: "Unauthorized" };
+
+  try {
+    const subtask = await prisma.templateSubtask.findUnique({
+      where: { id: subtaskId },
+      select: { position: true, task: { select: { templateId: true } } },
+    });
+    if (!subtask) return { error: "Subtask not found" };
+
+    const oldPosition = subtask.position;
+
+    await prisma.$transaction(async (tx) => {
+      if (oldPosition < newPosition) {
+        await tx.templateSubtask.updateMany({
+          where: { taskId, position: { gt: oldPosition, lte: newPosition } },
+          data: { position: { decrement: 1 } },
+        });
+      } else if (oldPosition > newPosition) {
+        await tx.templateSubtask.updateMany({
+          where: { taskId, position: { gte: newPosition, lt: oldPosition } },
+          data: { position: { increment: 1 } },
+        });
+      }
+      await tx.templateSubtask.update({
+        where: { id: subtaskId },
+        data: { position: newPosition },
+      });
+    });
+
+    revalidatePath(`/templates/${subtask.task.templateId}/edit`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to reorder subtask" };
+  }
+}
+
 // ---- Apply Template ----
 
 export async function applyTemplateToProject(

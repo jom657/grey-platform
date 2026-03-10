@@ -73,6 +73,7 @@ import {
   addTemplateSubtaskLink,
   updateTemplateSubtaskLink,
   removeTemplateSubtaskLink,
+  reorderTemplateSubtask,
   TemplateState,
 } from "@/actions/templates";
 import { toast } from "sonner";
@@ -447,6 +448,48 @@ function TemplateEditor({
     });
   };
 
+  const handleReorderSubtask = useCallback(
+    (taskId: string, event: DragEndEvent) => {
+      const { active, over } = event;
+      if (!over || active.id === over.id) return;
+
+      // Find the task and compute new index before optimistic update
+      const allTasks = [...localTasksMap.values()].flat();
+      const task = allTasks.find((t) => t.id === taskId);
+      if (!task) return;
+      const oldIdx = task.subtasks.findIndex((s) => s.id === active.id);
+      const newIdx = task.subtasks.findIndex((s) => s.id === over.id);
+      if (oldIdx === -1 || newIdx === -1) return;
+
+      // Optimistically reorder subtasks within the task
+      setLocalTasksMap((prev) => {
+        const next = new Map(prev);
+        for (const [colId, tasks] of next.entries()) {
+          const taskIdx = tasks.findIndex((t) => t.id === taskId);
+          if (taskIdx === -1) continue;
+          const t = tasks[taskIdx];
+          const reordered = arrayMove(t.subtasks, oldIdx, newIdx);
+          const updatedTasks = [...tasks];
+          updatedTasks[taskIdx] = { ...t, subtasks: reordered };
+          next.set(colId, updatedTasks);
+          break;
+        }
+        return next;
+      });
+
+      startTransition(async () => {
+        const result = await reorderTemplateSubtask(active.id as string, taskId, newIdx);
+        if (result.error) {
+          toast.error(result.error);
+          router.refresh();
+        } else {
+          router.refresh();
+        }
+      });
+    },
+    [localTasksMap, router, startTransition]
+  );
+
   return (
     <div className="p-6 space-y-6 max-w-4xl mx-auto">
       <Link
@@ -573,6 +616,7 @@ function TemplateEditor({
                         onAddSubtask={handleAddSubtask}
                         onUpdateSubtask={handleUpdateSubtask}
                         onDeleteSubtask={handleDeleteSubtask}
+                        onReorderSubtask={(e) => handleReorderSubtask(task.id, e)}
                         onAddSubtaskLink={handleAddSubtaskLink}
                         onSaveSubtaskLink={handleSaveSubtaskLink}
                         onRemoveSubtaskLink={handleRemoveSubtaskLink}
@@ -686,6 +730,7 @@ function TaskRow({
   onAddSubtask,
   onUpdateSubtask,
   onDeleteSubtask,
+  onReorderSubtask,
   onAddSubtaskLink,
   onSaveSubtaskLink,
   onRemoveSubtaskLink,
@@ -709,6 +754,7 @@ function TaskRow({
   onAddSubtask: (taskId: string) => void;
   onUpdateSubtask: (id: string, data: { title?: string; assigneeId?: string | null; description?: string | null }) => void;
   onDeleteSubtask: (id: string) => void;
+  onReorderSubtask: (event: DragEndEvent) => void;
   onAddSubtaskLink: (subtaskId: string, url: string, title: string | null) => void;
   onSaveSubtaskLink: (linkId: string, url: string, title: string | null) => void;
   onRemoveSubtaskLink: (linkId: string) => void;
@@ -719,6 +765,7 @@ function TaskRow({
 }) {
   const [title, setTitle] = useState(task.title);
   const [desc, setDesc] = useState(task.description || "");
+  const subtaskSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
 
   return (
     <div className="border rounded-lg">
@@ -856,22 +903,52 @@ function TaskRow({
                 Add Subtask
               </Button>
             </div>
-            {task.subtasks.map((sub) => (
-              <SubtaskRow
-                key={sub.id}
-                subtask={sub}
-                users={users}
-                onUpdate={onUpdateSubtask}
-                onDelete={onDeleteSubtask}
-                onAddLink={(url, title) => onAddSubtaskLink(sub.id, url, title)}
-                onSaveLink={(linkId, url, title) => onSaveSubtaskLink(linkId, url, title)}
-                onRemoveLink={(linkId) => onRemoveSubtaskLink(linkId)}
-                isPending={isPending}
-              />
-            ))}
+            <DndContext
+              sensors={subtaskSensors}
+              collisionDetection={closestCenter}
+              onDragEnd={onReorderSubtask}
+            >
+              <SortableContext
+                items={task.subtasks.map((s) => s.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                {task.subtasks.map((sub) => (
+                  <SortableSubtaskRow
+                    key={sub.id}
+                    subtask={sub}
+                    users={users}
+                    onUpdate={onUpdateSubtask}
+                    onDelete={onDeleteSubtask}
+                    onAddLink={(url, title) => onAddSubtaskLink(sub.id, url, title)}
+                    onSaveLink={(linkId, url, title) => onSaveSubtaskLink(linkId, url, title)}
+                    onRemoveLink={(linkId) => onRemoveSubtaskLink(linkId)}
+                    isPending={isPending}
+                  />
+                ))}
+              </SortableContext>
+            </DndContext>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ---- Sortable Subtask Row wrapper ----
+
+function SortableSubtaskRow(props: React.ComponentProps<typeof SubtaskRow>) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: props.subtask.id });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  return (
+    <div ref={setNodeRef} style={style}>
+      <SubtaskRow {...props} dragHandleProps={{ ...attributes, ...listeners }} />
     </div>
   );
 }
@@ -887,6 +964,7 @@ function SubtaskRow({
   onSaveLink,
   onRemoveLink,
   isPending,
+  dragHandleProps,
 }: {
   subtask: TemplateSubtaskData;
   users: AssignableUser[];
@@ -896,6 +974,7 @@ function SubtaskRow({
   onSaveLink: (linkId: string, url: string, title: string | null) => void;
   onRemoveLink: (linkId: string) => void;
   isPending: boolean;
+  dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>;
 }) {
   const [title, setTitle] = useState(subtask.title);
   const [expanded, setExpanded] = useState(false);
@@ -914,6 +993,14 @@ function SubtaskRow({
   return (
     <div className="pl-2 space-y-1">
       <div className="flex items-center gap-2">
+        <button
+          {...dragHandleProps}
+          className="text-muted-foreground/40 hover:text-muted-foreground shrink-0 cursor-grab active:cursor-grabbing touch-none"
+          tabIndex={-1}
+          aria-label="Drag to reorder subtask"
+        >
+          <GripVertical className="h-3.5 w-3.5" />
+        </button>
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
