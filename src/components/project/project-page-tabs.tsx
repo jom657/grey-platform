@@ -11,10 +11,10 @@ import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
 import { cn } from "@/lib/utils";
-import { Kanban, Info, Settings, Activity, ListChecks, KeyRound, Search, FileText, User } from "lucide-react";
+import { Kanban, Settings, Activity, ListChecks, KeyRound, FileText, User } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "clientDetails" | "checklist" | "credentials" | "seoResearch" | "contentGmb" | "activity";
+type Tab = "boards" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity";
 
 const STATUS_MAP: Record<string, { label: string; className: string }> = {
   ONBOARDING:  { label: "Onboarding",  className: "bg-blue-500/10 text-blue-500 border-blue-500/20" },
@@ -124,7 +124,6 @@ export function ProjectPageTabs({
               { id: "clientDetails",label: "Client Details", Icon: User       },
               { id: "checklist",    label: "Checklist",      Icon: ListChecks },
               { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
-              { id: "seoResearch",  label: "SEO & Research", Icon: Search     },
               { id: "contentGmb",   label: "Content & GMB",  Icon: FileText   },
               { id: "activity",     label: "Activity",       Icon: Activity   },
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
@@ -166,9 +165,6 @@ export function ProjectPageTabs({
         )}
         {tab === "credentials" && (
           <ProjectOverview projectId={projectId} initialOverview={overview} group="credentials" canManage={canManage} />
-        )}
-        {tab === "seoResearch" && (
-          <ProjectOverview projectId={projectId} initialOverview={overview} group="seoResearch" canManage={canManage} />
         )}
         {tab === "contentGmb" && (
           <ProjectOverview projectId={projectId} initialOverview={overview} group="contentGmb" canManage={canManage} />

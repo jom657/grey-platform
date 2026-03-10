@@ -77,6 +77,8 @@ const TABS: TabDef[] = [
   { id: "googleStack",     label: "Google Stack",      type: "notes"     },
   { id: "gmbPhotos",       label: "GMB Photos",        type: "notes"     },
   { id: "notes",           label: "Notes / Updates",   type: "notes"     },
+  { id: "brandVoice",      label: "Brand Voice",       type: "notes"     },
+  { id: "clientNotes",     label: "Notes",             type: "notes"     },
 ];
 
 // Group name → tab IDs shown when that top-level tab is active
@@ -137,6 +139,14 @@ const FRONT_PAGE_GROUPS: FieldGroup[] = [
   {
     title: "Top Competitors", cols: 1,
     fields: [{ key: "topCompetitors", label: "Top Competitors", type: "textarea", placeholder: "One per line" }],
+  },
+  {
+    title: "Brand Voice Guidelines", cols: 1,
+    fields: [{ key: "brandVoice", label: "Brand Voice Guidelines", type: "textarea", placeholder: "Describe the brand tone, style, messaging guidelines, target audience, and any do's and don'ts..." }],
+  },
+  {
+    title: "Notes", cols: 1,
+    fields: [{ key: "clientNotes", label: "Notes", type: "textarea", placeholder: "General notes, updates, or reminders about this client..." }],
   },
 ];
 
