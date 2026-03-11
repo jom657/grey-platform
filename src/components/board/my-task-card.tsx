@@ -8,6 +8,7 @@ import { Calendar, CheckSquare, FolderOpen, AlertTriangle } from "lucide-react";
 import { format, isPast, isToday } from "date-fns";
 import Link from "next/link";
 import { Priority } from "@prisma/client";
+import { UserAvatar } from "@/components/shared/user-avatar";
 
 interface MyTaskWithProject {
   id: string;
@@ -56,6 +57,8 @@ export function MyTaskCard({ task }: MyTaskCardProps) {
 
   const completedSubtasks = task.subtasks?.filter((s) => s.completed).length || 0;
   const totalSubtasks = task.subtasks?.length || 0;
+  const allMySubtasksDone = totalSubtasks > 0 && completedSubtasks === totalSubtasks;
+
   const dueDateObj = task.dueDate ? new Date(task.dueDate) : null;
   const isOverdue = dueDateObj && isPast(dueDateObj) && !isToday(dueDateObj);
 
@@ -65,7 +68,9 @@ export function MyTaskCard({ task }: MyTaskCardProps) {
       style={style}
       {...attributes}
       {...listeners}
-      className={`px-3 py-2 cursor-pointer hover:bg-muted/50 transition-colors ${isDragging ? "opacity-50" : ""}`}
+      className={`px-3 py-2 cursor-pointer hover:bg-muted/50 transition-colors ${
+        isDragging ? "opacity-50" : ""
+      } ${allMySubtasksDone ? "border-green-500 dark:border-green-500" : ""}`}
       onClick={() => openTaskModal(task.id)}
     >
       {/* Row 1: Priority dot + Title + Priority label */}
@@ -85,35 +90,58 @@ export function MyTaskCard({ task }: MyTaskCardProps) {
         </span>
       </div>
 
-      {/* Row 2: Project + metadata */}
-      <div className="flex items-center gap-2 mt-1 text-[11px] text-muted-foreground">
-        <Link
-          href={`/projects/${task.projectId}`}
-          className="inline-flex items-center gap-1 hover:text-foreground transition-colors truncate max-w-[120px] shrink-0"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <FolderOpen className="h-3 w-3 shrink-0" />
-          <span className="truncate">{task.project.name}</span>
-        </Link>
+      {/* Row 2: Project + date + subtask count (left) | Assignees (right) */}
+      <div className="flex items-center justify-between mt-1.5 gap-2 min-w-0">
+        <div className="flex items-center gap-2 text-[11px] text-muted-foreground min-w-0">
+          <Link
+            href={`/projects/${task.projectId}`}
+            className="inline-flex items-center gap-1 hover:text-foreground transition-colors truncate max-w-[100px] shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <FolderOpen className="h-3 w-3 shrink-0" />
+            <span className="truncate">{task.project.name}</span>
+          </Link>
 
-        {dueDateObj && (
-          <>
-            <span className="text-muted-foreground/40">·</span>
-            <span className={`inline-flex items-center gap-0.5 shrink-0 ${isOverdue ? "text-red-500" : ""}`}>
-              {isOverdue ? <AlertTriangle className="h-3 w-3" /> : <Calendar className="h-3 w-3" />}
-              {format(dueDateObj, "MMM d")}
-            </span>
-          </>
-        )}
+          {dueDateObj && (
+            <>
+              <span className="text-muted-foreground/40">·</span>
+              <span className={`inline-flex items-center gap-0.5 shrink-0 ${isOverdue ? "text-red-500" : ""}`}>
+                {isOverdue ? <AlertTriangle className="h-3 w-3" /> : <Calendar className="h-3 w-3" />}
+                {format(dueDateObj, "MMM d")}
+              </span>
+            </>
+          )}
 
-        {totalSubtasks > 0 && (
-          <>
-            <span className="text-muted-foreground/40">·</span>
-            <span className="inline-flex items-center gap-0.5 shrink-0">
-              <CheckSquare className="h-3 w-3" />
-              {completedSubtasks}/{totalSubtasks}
-            </span>
-          </>
+          {totalSubtasks > 0 && (
+            <>
+              <span className="text-muted-foreground/40">·</span>
+              <span className={`inline-flex items-center gap-0.5 shrink-0 ${allMySubtasksDone ? "text-green-500" : ""}`}>
+                <CheckSquare className="h-3 w-3" />
+                {completedSubtasks}/{totalSubtasks}
+              </span>
+            </>
+          )}
+        </div>
+
+        {/* Assignee avatars */}
+        {task.assignees && task.assignees.length > 0 && (
+          <div className="flex -space-x-1.5 shrink-0">
+            {task.assignees.slice(0, 3).map((assignee) => (
+              <UserAvatar
+                key={assignee.id}
+                name={assignee.name}
+                image={assignee.image}
+                className="h-5 w-5 ring-2 ring-background text-[9px]"
+              />
+            ))}
+            {task.assignees.length > 3 && (
+              <div className="h-5 w-5 rounded-full bg-muted ring-2 ring-background flex items-center justify-center">
+                <span className="text-[9px] font-medium text-muted-foreground">
+                  +{task.assignees.length - 3}
+                </span>
+              </div>
+            )}
+          </div>
         )}
       </div>
     </Card>
