@@ -5,6 +5,9 @@ import { signIn } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { AuthError } from "next-auth";
 import { Role } from "@prisma/client";
+import { sendEmail, getAppUrl } from "@/lib/email";
+import { PasswordResetEmail } from "@/lib/email-templates/password-reset";
+import * as React from "react";
 
 export interface AuthState {
   error?: string;
@@ -90,6 +93,94 @@ export async function registerUser(
   } catch (error) {
     console.error("Registration error:", error);
     return { error: "Something went wrong" };
+  }
+}
+
+export async function requestPasswordReset(
+  _prevState: AuthState,
+  formData: FormData
+): Promise<AuthState> {
+  const email = (formData.get("email") as string)?.trim().toLowerCase();
+
+  if (!email) {
+    return { error: "Email is required" };
+  }
+
+  try {
+    // Always return success to avoid user enumeration
+    const user = await prisma.user.findUnique({ where: { email } });
+
+    if (user) {
+      // Delete any existing tokens for this email
+      await prisma.passwordResetToken.deleteMany({ where: { email } });
+
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+      const record = await prisma.passwordResetToken.create({
+        data: { email, expiresAt },
+      });
+
+      const resetUrl = `${getAppUrl()}/reset-password?token=${record.token}`;
+
+      await sendEmail({
+        to: email,
+        subject: "Reset your MM Task Tracker password",
+        react: React.createElement(PasswordResetEmail, { resetUrl, expiresInMinutes: 60 }),
+      });
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error("Password reset request error:", error);
+    return { error: "Something went wrong. Please try again." };
+  }
+}
+
+export async function resetPassword(
+  _prevState: AuthState,
+  formData: FormData
+): Promise<AuthState> {
+  const token = formData.get("token") as string;
+  const password = formData.get("password") as string;
+  const confirmPassword = formData.get("confirmPassword") as string;
+
+  if (!token || !password || !confirmPassword) {
+    return { error: "All fields are required" };
+  }
+
+  if (password.length < 6) {
+    return { error: "Password must be at least 6 characters" };
+  }
+
+  if (password !== confirmPassword) {
+    return { error: "Passwords do not match" };
+  }
+
+  try {
+    const record = await prisma.passwordResetToken.findUnique({ where: { token } });
+
+    if (!record) {
+      return { error: "Invalid or expired reset link" };
+    }
+
+    if (record.expiresAt < new Date()) {
+      await prisma.passwordResetToken.delete({ where: { token } });
+      return { error: "This reset link has expired. Please request a new one." };
+    }
+
+    const hashedPassword = await hash(password, 12);
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { email: record.email },
+        data: { password: hashedPassword },
+      }),
+      prisma.passwordResetToken.delete({ where: { token } }),
+    ]);
+
+    return { success: true };
+  } catch (error) {
+    console.error("Password reset error:", error);
+    return { error: "Something went wrong. Please try again." };
   }
 }
 
