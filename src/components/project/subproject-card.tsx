@@ -39,6 +39,7 @@ interface SubprojectCardProps {
     department?: { id: string; name: string } | null;
     members?: ProjectMember[];
     _count?: { tasks: number; columns: number };
+    columns?: { id: string; name: string; position: number; _count: { tasks: number } }[];
   };
   projectId: string;
   departments: { id: string; name: string }[];
