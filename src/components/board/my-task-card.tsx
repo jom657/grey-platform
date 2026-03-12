@@ -9,27 +9,7 @@ import { format, isPast, isToday } from "date-fns";
 import Link from "next/link";
 import { Priority } from "@prisma/client";
 import { UserAvatar } from "@/components/shared/user-avatar";
-
-interface MyTaskWithProject {
-  id: string;
-  title: string;
-  description: string | null;
-  position: number;
-  priority: Priority;
-  dueDate: Date | null;
-  columnId: string;
-  projectId: string;
-  creatorId: string;
-  createdAt: Date;
-  updatedAt: Date;
-  project: { id: string; name: string; status: string };
-  column: { id: string; name: string; color: string };
-  subproject: { id: string; name: string } | null;
-  assignees: { id: string; name: string | null; email: string; image: string | null }[];
-  creator: { id: string; name: string | null; email: string; image: string | null };
-  subtasks: { id: string; completed: boolean }[];
-  comments: { id: string }[];
-}
+import type { MyTaskWithProject } from "./my-tasks-board";
 
 interface MyTaskCardProps {
   task: MyTaskWithProject;
