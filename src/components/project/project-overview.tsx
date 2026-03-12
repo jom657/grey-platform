@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useCallback } from "react";
+import React, { useState, useTransition, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,6 +9,10 @@ import { cn } from "@/lib/utils";
 import {
   Pencil, Plus, Trash2, Check, Loader2, X, ChevronRight,
   Eye, EyeOff, Copy, ExternalLink,
+  User, Building2, Globe, MapPin, Mail, Phone,
+  Briefcase, CalendarDays, Tag,
+  Image, Star, BarChart3, Search, Link2,
+  Apple, HardDrive, FileText, Megaphone, StickyNote,
 } from "lucide-react";
 import type { FullOverview } from "@/actions/overview";
 import { updateSectionData } from "@/actions/overview";
@@ -34,6 +38,7 @@ interface FieldDef {
   type?: "text" | "url" | "date" | "textarea" | "password";
   placeholder?: string;
   span?: 2;
+  icon?: React.ReactNode;
 }
 
 interface FieldGroup {
@@ -107,29 +112,29 @@ const FRONT_PAGE_GROUPS: FieldGroup[] = [
   {
     title: "Client Info", cols: 2,
     fields: [
-      { key: "clientName",          label: "Client Name",          type: "text" },
-      { key: "projectType",         label: "Project Type",         type: "text" },
-      { key: "website",             label: "Website",              type: "url"  },
-      { key: "companyName",         label: "Company Name",         type: "text" },
-      { key: "businessAddress",     label: "Business Address",     type: "text" },
-      { key: "startDate",           label: "Start Date",           type: "date" },
-      { key: "businessEmail",       label: "Business Email",       type: "text" },
-      { key: "serviceArea",         label: "Service Area",         type: "text" },
-      { key: "businessPhone",       label: "Business Phone",       type: "text" },
-      { key: "services",            label: "Services",             type: "textarea" },
-      { key: "businessDescription", label: "Business Description", type: "textarea", span: 2 },
+      { key: "clientName",          label: "Client Name",          type: "text",     icon: <User className="h-3.5 w-3.5" /> },
+      { key: "projectType",         label: "Project Type",         type: "text",     icon: <Briefcase className="h-3.5 w-3.5" /> },
+      { key: "website",             label: "Website",              type: "url",      icon: <Globe className="h-3.5 w-3.5" /> },
+      { key: "companyName",         label: "Company Name",         type: "text",     icon: <Building2 className="h-3.5 w-3.5" /> },
+      { key: "businessAddress",     label: "Business Address",     type: "text",     icon: <MapPin className="h-3.5 w-3.5" /> },
+      { key: "startDate",           label: "Start Date",           type: "date",     icon: <CalendarDays className="h-3.5 w-3.5" /> },
+      { key: "businessEmail",       label: "Business Email",       type: "text",     icon: <Mail className="h-3.5 w-3.5" /> },
+      { key: "serviceArea",         label: "Service Area",         type: "text",     icon: <Tag className="h-3.5 w-3.5" /> },
+      { key: "businessPhone",       label: "Business Phone",       type: "text",     icon: <Phone className="h-3.5 w-3.5" /> },
+      { key: "services",            label: "Services",             type: "textarea", icon: <Briefcase className="h-3.5 w-3.5" /> },
+      { key: "businessDescription", label: "Business Description", type: "textarea", icon: <FileText className="h-3.5 w-3.5" />, span: 2 },
     ],
   },
   {
     title: "Resources", cols: 2,
     fields: [
-      { key: "clientPhotos",      label: "Client Photos",            type: "url"  },
-      { key: "customReviewUrl",   label: "Custom Review URL",        type: "url"  },
-      { key: "dashboardLink",     label: "Dashboard Reporting Link", type: "url"  },
-      { key: "gmbUrl",            label: "GMB URL",                  type: "url"  },
-      { key: "bingPlacesUrl",     label: "Bing Places URL",          type: "url"  },
-      { key: "appleMapsUrl",      label: "Apple Maps URL",           type: "url"  },
-      { key: "googleDriveUrl",    label: "Google Drive",             type: "url"  },
+      { key: "clientPhotos",      label: "Client Photos",            type: "url", icon: <Image className="h-3.5 w-3.5" />     },
+      { key: "customReviewUrl",   label: "Custom Review URL",        type: "url", icon: <Star className="h-3.5 w-3.5" />      },
+      { key: "dashboardLink",     label: "Dashboard Reporting Link", type: "url", icon: <BarChart3 className="h-3.5 w-3.5" /> },
+      { key: "gmbUrl",            label: "GMB URL",                  type: "url", icon: <Search className="h-3.5 w-3.5" />    },
+      { key: "bingPlacesUrl",     label: "Bing Places URL",          type: "url", icon: <Link2 className="h-3.5 w-3.5" />     },
+      { key: "appleMapsUrl",      label: "Apple Maps URL",           type: "url", icon: <Apple className="h-3.5 w-3.5" />     },
+      { key: "googleDriveUrl",    label: "Google Drive",             type: "url", icon: <HardDrive className="h-3.5 w-3.5" /> },
     ],
   },
   {
@@ -142,11 +147,11 @@ const FRONT_PAGE_GROUPS: FieldGroup[] = [
   },
   {
     title: "Brand Voice Guidelines", cols: 1,
-    fields: [{ key: "brandVoice", label: "Brand Voice Guidelines", type: "textarea", placeholder: "Describe the brand tone, style, messaging guidelines, target audience, and any do's and don'ts..." }],
+    fields: [{ key: "brandVoice", label: "Brand Voice Guidelines", type: "textarea", icon: <Megaphone className="h-3.5 w-3.5" />, placeholder: "Describe the brand tone, style, messaging guidelines, target audience, and any do's and don'ts..." }],
   },
   {
     title: "Notes", cols: 1,
-    fields: [{ key: "clientNotes", label: "Notes", type: "textarea", placeholder: "General notes, updates, or reminders about this client..." }],
+    fields: [{ key: "clientNotes", label: "Notes", type: "textarea", icon: <StickyNote className="h-3.5 w-3.5" />, placeholder: "General notes, updates, or reminders about this client..." }],
   },
 ];
 
@@ -664,9 +669,10 @@ function colWidth(w: ColDef["width"]) {
 // SHARED UI
 // ============================================================================
 
-function SLabel({ children }: { children: React.ReactNode }) {
+function SLabel({ children, icon }: { children: React.ReactNode; icon?: React.ReactNode }) {
   return (
-    <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-1">
+    <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-1 flex items-center gap-1.5">
+      {icon && <span className="text-muted-foreground/70">{icon}</span>}
       {children}
     </p>
   );
@@ -725,13 +731,13 @@ function InfoTab({
 
       {groups.map((group) => (
         <div key={group.title} className="rounded-xl border bg-card shadow-sm overflow-hidden">
-          <div className="px-5 py-3 border-b bg-muted/20">
-            <h3 className="text-sm font-semibold">{group.title}</h3>
+          <div className="px-5 py-3.5 border-b bg-muted/30">
+            <h3 className="text-sm font-semibold tracking-wide">{group.title}</h3>
           </div>
           <div className={cn("p-5 grid gap-4", group.cols === 2 ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1")}>
             {group.fields.map((f) => (
               <div key={f.key} className={cn(f.span === 2 ? "md:col-span-2" : "")}>
-                <SLabel>{f.label}</SLabel>
+                <SLabel icon={f.icon}>{f.label}</SLabel>
                 {editing ? (
                   f.type === "textarea" ? (
                     <Textarea
@@ -751,15 +757,23 @@ function InfoTab({
                     />
                   )
                 ) : (
-                  <div className="text-sm text-foreground/80 min-h-[1.5rem]">
+                  <div className="min-h-[1.5rem]">
                     {f.type === "url" && data[f.key] ? (
-                      <a href={data[f.key]} target="_blank" rel="noopener noreferrer"
-                        className="text-primary hover:underline flex items-center gap-1">
-                        {data[f.key]}
-                        <ExternalLink className="h-3 w-3" />
+                      <a
+                        href={data[f.key]}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-sm text-primary font-medium bg-primary/10 hover:bg-primary/20 px-2.5 py-1 rounded-md transition-colors max-w-full"
+                      >
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                        <span className="truncate">
+                          {(() => { try { return new URL(data[f.key]).hostname.replace(/^www\./, ""); } catch { return data[f.key]; } })()}
+                        </span>
                       </a>
+                    ) : f.type === "url" ? (
+                      <span className="text-sm text-muted-foreground/40 italic">—</span>
                     ) : (
-                      <span className={!data[f.key] ? "text-muted-foreground/40 italic" : "whitespace-pre-wrap"}>
+                      <span className={!data[f.key] ? "text-sm text-muted-foreground/40 italic" : "text-sm whitespace-pre-wrap leading-relaxed"}>
                         {data[f.key] || "—"}
                       </span>
                     )}
