@@ -510,11 +510,20 @@ export async function getMyTasks() {
   const session = await auth();
   if (!session?.user) return [];
 
+  // Fetch the user's role for rule 4 (admin/manager see unassigned-subtask tasks)
+  const currentUser = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  const isAdminOrManager =
+    currentUser?.role === "ADMIN" || currentUser?.role === "MANAGER";
+  const userId = session.user.id;
+
   const tasks = await prisma.task.findMany({
     where: {
       OR: [
-        { assignees: { some: { id: session.user.id } } },
-        { subtasks: { some: { assigneeId: session.user.id } } },
+        { assignees: { some: { id: userId } } },
+        { subtasks: { some: { assigneeId: userId } } },
       ],
       project: { status: { not: "COMPLETED" } },
     },
@@ -540,13 +549,53 @@ export async function getMyTasks() {
     orderBy: { position: "asc" },
   });
 
+  // Apply My Tasks visibility rules per-task
+  const visibleTasks = tasks.flatMap((task) => {
+    const isDirectAssignee = task.assignees.some((a) => a.id === userId);
+    const hasSubtasks = task.subtasks.length > 0;
+
+    // Rule 3: directly assigned, no subtasks → always show
+    if (!hasSubtasks) {
+      return isDirectAssignee ? [task] : [];
+    }
+
+    // Task has subtasks — check which belong to the current user
+    const mySubtasks = task.subtasks.filter((s) => s.assigneeId === userId);
+
+    // Rule 1: user has subtasks assigned to them → show only those subtasks
+    if (mySubtasks.length > 0) {
+      return [{ ...task, subtasks: mySubtasks }];
+    }
+
+    // No subtasks assigned to current user — check if any are assigned to others
+    const hasSubtasksAssignedToOthers = task.subtasks.some(
+      (s) => s.assigneeId !== null && s.assigneeId !== userId
+    );
+
+    // Rule 2: subtasks exist but all belong to other users → never show
+    if (hasSubtasksAssignedToOthers) {
+      return [];
+    }
+
+    // All subtasks are unassigned (no assigneeId on any)
+    const isMultiAssignee = task.assignees.length > 1;
+
+    if (isMultiAssignee) {
+      // Rule 4: multi-assignee task with unassigned subtasks → ADMIN/MANAGER only
+      return isAdminOrManager ? [task] : [];
+    }
+
+    // Single-assignee task (the current user) with unassigned subtasks → show
+    return isDirectAssignee ? [task] : [];
+  });
+
   // Group by column name, preserving column metadata for ordering
   const columnMap = new Map<
     string,
-    { name: string; color: string; position: number; tasks: typeof tasks }
+    { name: string; color: string; position: number; tasks: typeof visibleTasks }
   >();
 
-  for (const task of tasks) {
+  for (const task of visibleTasks) {
     const key = task.column.name;
     if (!columnMap.has(key)) {
       columnMap.set(key, {

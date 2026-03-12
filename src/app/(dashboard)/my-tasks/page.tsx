@@ -35,8 +35,8 @@ export default async function MyTasksPage() {
         <MyTasksBoard initialColumns={columns} />
       </div>
 
-      {/* Task modal (reused from project board) — pass empty members since tasks span projects */}
-      <TaskModal projectMembers={[]} projectId="" />
+      {/* Task modal — filter subtasks to only this user's assigned ones */}
+      <TaskModal projectMembers={[]} projectId="" filterSubtasksToUserId={session.user.id} />
     </div>
   );
 }

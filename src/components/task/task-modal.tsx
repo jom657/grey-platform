@@ -66,6 +66,8 @@ interface TaskModalProps {
     name: string;
   }[];
   projectId: string;
+  /** When set, only subtasks assigned to this user ID are shown in the modal */
+  filterSubtasksToUserId?: string;
 }
 
 const priorityConfig: Record<Priority, { label: string; color: string; bg: string }> = {
@@ -75,7 +77,7 @@ const priorityConfig: Record<Priority, { label: string; color: string; bg: strin
   URGENT: { label: "Urgent", color: "text-red-600", bg: "bg-red-100 dark:bg-red-900/30" },
 };
 
-export function TaskModal({ projectMembers, projectDepartments = [], projectId }: TaskModalProps) {
+export function TaskModal({ projectMembers, projectDepartments = [], projectId, filterSubtasksToUserId }: TaskModalProps) {
   const { selectedTaskId, isTaskModalOpen, closeTaskModal } = useBoardStore();
   const [task, setTask] = useState<TaskWithDetails | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -100,6 +102,15 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
 
       getTask(selectedTaskId).then((fetchedTask) => {
         if (fetchedTask) {
+          // When opened from My Tasks, filter subtasks to only the current user's
+          if (filterSubtasksToUserId && fetchedTask.subtasks) {
+            fetchedTask = {
+              ...fetchedTask,
+              subtasks: fetchedTask.subtasks.filter(
+                (s: { assigneeId: string | null }) => s.assigneeId === filterSubtasksToUserId
+              ),
+            };
+          }
           setTask(fetchedTask as TaskWithDetails);
           setTitle(fetchedTask.title);
           setDescription(fetchedTask.description || "");
@@ -269,7 +280,9 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId }
                           ) : (
                             <div className="flex flex-wrap gap-1">
                               {assigneeIds.map((id) => {
-                                const member = projectMembers.find((m) => m.id === id);
+                                const member =
+                                  projectMembers.find((m) => m.id === id) ??
+                                  task.assignees?.find((a: { id: string }) => a.id === id);
                                 return member ? (
                                   <span
                                     key={id}
