@@ -23,11 +23,11 @@ export function UserInvitationEmail({
 
   return (
     <BaseLayout
-      previewText={`${inviterName} invited you to join MM Task Tracker`}
+      previewText={`${inviterName} invited you to join MagnetOS`}
     >
       <Text style={greeting}>Hi {recipientName || 'there'},</Text>
       <Text style={paragraph}>
-        <strong>{inviterName}</strong> has invited you to join MM Task Tracker as a <strong>{roleDisplay}</strong>.
+        <strong>{inviterName}</strong> has invited you to join MagnetOS as a <strong>{roleDisplay}</strong>.
       </Text>
       <Text style={paragraph}>
         Click the button below to create your account and get started:

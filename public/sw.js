@@ -44,7 +44,7 @@ self.addEventListener("push", (event) => {
     };
 
     event.waitUntil(
-      self.registration.showNotification(data.title || "MM Task Tracker", options)
+      self.registration.showNotification(data.title || "MagnetOS", options)
     );
   } catch (error) {
     console.error("Error parsing push data:", error);

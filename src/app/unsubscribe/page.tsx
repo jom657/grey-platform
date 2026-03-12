@@ -92,7 +92,7 @@ function UnsubscribeContent() {
           <div>
             <p className="font-medium text-lg">Successfully unsubscribed</p>
             <p className="text-muted-foreground mt-1">
-              You will no longer receive email notifications from MM Task Tracker.
+              You will no longer receive email notifications from MagnetOS.
             </p>
           </div>
           <p className="text-sm text-muted-foreground">

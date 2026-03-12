@@ -204,7 +204,7 @@ export default async function Home() {
                     <div className="h-3 w-3 rounded-full bg-green-400" />
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    MM Task Tracker
+                    MagnetOS
                   </div>
                   <div className="w-16" />
                 </div>

@@ -35,7 +35,7 @@ function buildRawEmail(
   const boundary = `boundary_${Date.now()}`;
 
   const messageParts = [
-    `From: MM Task Tracker <${fromEmail}>`,
+    `From: MagnetOS <${fromEmail}>`,
     `To: ${to.join(", ")}`,
     `Subject: ${subject}`,
     "MIME-Version: 1.0",
