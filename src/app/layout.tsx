@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MM Task Tracker - Magnet Marketing",
+  title: "MagnetOS",
   description: "Professional task management and project collaboration platform by Magnet Marketing",
   icons: {
     icon: "/favicon.svg",

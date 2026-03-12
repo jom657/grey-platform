@@ -4,7 +4,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Card } from "@/components/ui/card";
 import { useBoardStore } from "@/stores/board-store";
-import { Calendar, CheckSquare, FolderOpen, AlertTriangle } from "lucide-react";
+import { Calendar, CheckSquare, FolderOpen, AlertTriangle, LayoutDashboard } from "lucide-react";
 import { format, isPast, isToday } from "date-fns";
 import Link from "next/link";
 import { Priority } from "@prisma/client";
@@ -24,6 +24,7 @@ interface MyTaskWithProject {
   updatedAt: Date;
   project: { id: string; name: string; status: string };
   column: { id: string; name: string; color: string };
+  subproject: { id: string; name: string } | null;
   assignees: { id: string; name: string | null; email: string; image: string | null }[];
   creator: { id: string; name: string | null; email: string; image: string | null };
   subtasks: { id: string; completed: boolean }[];
@@ -34,33 +35,28 @@ interface MyTaskCardProps {
   task: MyTaskWithProject;
 }
 
-const priorityDots: Record<Priority, string> = {
-  LOW: "bg-green-500",
-  MEDIUM: "bg-yellow-500",
-  HIGH: "bg-orange-500",
-  URGENT: "bg-red-500",
+const priorityConfig: Record<Priority, { bar: string; label: string; textColor: string }> = {
+  LOW:    { bar: "bg-green-500",  label: "Low",    textColor: "text-green-500" },
+  MEDIUM: { bar: "bg-yellow-500", label: "Medium", textColor: "text-yellow-500" },
+  HIGH:   { bar: "bg-orange-500", label: "High",   textColor: "text-orange-500" },
+  URGENT: { bar: "bg-red-500",    label: "Urgent", textColor: "text-red-500" },
 };
 
 export function MyTaskCard({ task }: MyTaskCardProps) {
   const openTaskModal = useBoardStore((state) => state.openTaskModal);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({
-      id: task.id,
-      data: { type: "task", task },
-    });
+    useSortable({ id: task.id, data: { type: "task", task } });
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
+  const style = { transform: CSS.Transform.toString(transform), transition };
 
   const completedSubtasks = task.subtasks?.filter((s) => s.completed).length || 0;
   const totalSubtasks = task.subtasks?.length || 0;
   const allMySubtasksDone = totalSubtasks > 0 && completedSubtasks === totalSubtasks;
-
-  const dueDateObj = task.dueDate ? new Date(task.dueDate) : null;
+const dueDateObj = task.dueDate ? new Date(task.dueDate) : null;
   const isOverdue = dueDateObj && isPast(dueDateObj) && !isToday(dueDateObj);
+
+  const pc = priorityConfig[task.priority];
 
   return (
     <Card
@@ -68,81 +64,106 @@ export function MyTaskCard({ task }: MyTaskCardProps) {
       style={style}
       {...attributes}
       {...listeners}
-      className={`px-3 py-2 cursor-pointer hover:bg-muted/50 transition-colors ${
-        isDragging ? "opacity-50" : ""
-      } ${allMySubtasksDone ? "border-green-500 dark:border-green-500" : ""}`}
       onClick={() => openTaskModal(task.id)}
+      className={[
+        "group relative overflow-hidden cursor-pointer",
+        "border-l-[3px] bg-card",
+        "shadow-sm hover:shadow-md",
+        "transition-all duration-200 hover:-translate-y-0.5",
+        allMySubtasksDone
+          ? "border-l-green-500 bg-green-500/[0.03]"
+          : "border-l-muted-foreground/30",
+        isDragging ? "opacity-50 scale-95" : "",
+      ].join(" ")}
     >
-      {/* Row 1: Priority dot + Title + Priority label */}
-      <div className="flex items-center gap-2 min-w-0">
-        <div className={`h-2 w-2 rounded-full shrink-0 ${priorityDots[task.priority]}`} />
-        <span className="text-sm font-medium truncate flex-1">{task.title}</span>
-        <span className={`text-[10px] font-medium shrink-0 px-1.5 py-0.5 rounded ${
-          task.priority === "URGENT"
-            ? "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300"
-            : task.priority === "HIGH"
-            ? "bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300"
-            : task.priority === "MEDIUM"
-            ? "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300"
-            : "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300"
-        }`}>
-          {task.priority.toLowerCase()}
-        </span>
-      </div>
+      {/* Subtle top-right glow when done */}
+      {allMySubtasksDone && (
+        <div className="absolute top-0 right-0 w-16 h-16 bg-green-500/5 rounded-full -translate-y-1/2 translate-x-1/2 pointer-events-none" />
+      )}
 
-      {/* Row 2: Project + date + subtask count (left) | Assignees (right) */}
-      <div className="flex items-center justify-between mt-1.5 gap-2 min-w-0">
-        <div className="flex items-center gap-2 text-[11px] text-muted-foreground min-w-0">
+      <div className="px-3.5 pt-3 pb-2.5 space-y-2.5">
+        {/* Row 1: Title + Priority text */}
+        <div className="flex items-start gap-2">
+          <p className="text-sm font-semibold flex-1 leading-snug text-foreground group-hover:text-foreground/90">
+            {task.title}
+          </p>
+          <span className={`shrink-0 text-[10px] font-bold uppercase tracking-wide ${pc.textColor}`}>
+            {pc.label}
+          </span>
+        </div>
+
+        {/* Row 2: Project › Board breadcrumb */}
+        <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
           <Link
             href={`/projects/${task.projectId}`}
-            className="inline-flex items-center gap-1 hover:text-foreground transition-colors truncate max-w-[100px] shrink-0"
+            className="inline-flex items-center gap-1 hover:text-foreground/80 transition-colors shrink-0 min-w-0"
             onClick={(e) => e.stopPropagation()}
           >
-            <FolderOpen className="h-3 w-3 shrink-0" />
-            <span className="truncate">{task.project.name}</span>
+            <FolderOpen className="h-3 w-3 shrink-0 opacity-60" />
+            <span className="truncate max-w-[110px]">{task.project.name}</span>
           </Link>
-
-          {dueDateObj && (
+          {task.subproject && (
             <>
-              <span className="text-muted-foreground/40">·</span>
-              <span className={`inline-flex items-center gap-0.5 shrink-0 ${isOverdue ? "text-red-500" : ""}`}>
-                {isOverdue ? <AlertTriangle className="h-3 w-3" /> : <Calendar className="h-3 w-3" />}
-                {format(dueDateObj, "MMM d")}
-              </span>
-            </>
-          )}
-
-          {totalSubtasks > 0 && (
-            <>
-              <span className="text-muted-foreground/40">·</span>
-              <span className={`inline-flex items-center gap-0.5 shrink-0 ${allMySubtasksDone ? "text-green-500" : ""}`}>
-                <CheckSquare className="h-3 w-3" />
-                {completedSubtasks}/{totalSubtasks}
-              </span>
+              <span className="opacity-30">›</span>
+              <Link
+                href={`/projects/${task.projectId}/${task.subproject.id}`}
+                className="inline-flex items-center gap-1 hover:text-foreground/80 transition-colors shrink-0 min-w-0"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <LayoutDashboard className="h-3 w-3 shrink-0 opacity-60" />
+                <span className="truncate max-w-[90px]">{task.subproject.name}</span>
+              </Link>
             </>
           )}
         </div>
 
-        {/* Assignee avatars */}
-        {task.assignees && task.assignees.length > 0 && (
-          <div className="flex -space-x-1.5 shrink-0">
-            {task.assignees.slice(0, 3).map((assignee) => (
-              <UserAvatar
-                key={assignee.id}
-                name={assignee.name}
-                image={assignee.image}
-                className="h-5 w-5 ring-2 ring-background text-[9px]"
-              />
-            ))}
-            {task.assignees.length > 3 && (
-              <div className="h-5 w-5 rounded-full bg-muted ring-2 ring-background flex items-center justify-center">
-                <span className="text-[9px] font-medium text-muted-foreground">
-                  +{task.assignees.length - 3}
-                </span>
-              </div>
+        {/* Row 3: Date + subtask count | Assignees */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+            {dueDateObj && (
+              <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
+                isOverdue
+                  ? "bg-red-500/10 text-red-500"
+                  : "bg-muted/60"
+              }`}>
+                {isOverdue
+                  ? <AlertTriangle className="h-3 w-3" />
+                  : <Calendar className="h-3 w-3 opacity-60" />}
+                {format(dueDateObj, "MMM d")}
+              </span>
+            )}
+
+            {totalSubtasks > 0 && (
+              <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
+                allMySubtasksDone ? "bg-green-500/10 text-green-500" : "bg-muted/60"
+              }`}>
+                <CheckSquare className="h-3 w-3" />
+                {completedSubtasks}/{totalSubtasks}
+              </span>
             )}
           </div>
-        )}
+
+          {/* Assignee avatars */}
+          {task.assignees && task.assignees.length > 0 && (
+            <div className="flex -space-x-1.5 shrink-0">
+              {task.assignees.slice(0, 3).map((assignee) => (
+                <UserAvatar
+                  key={assignee.id}
+                  name={assignee.name}
+                  image={assignee.image}
+                  className="h-6 w-6 ring-2 ring-card text-[9px]"
+                />
+              ))}
+              {task.assignees.length > 3 && (
+                <div className="h-6 w-6 rounded-full bg-muted ring-2 ring-card flex items-center justify-center">
+                  <span className="text-[9px] font-medium text-muted-foreground">
+                    +{task.assignees.length - 3}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </Card>
   );

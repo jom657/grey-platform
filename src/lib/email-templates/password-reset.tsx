@@ -12,7 +12,7 @@ export function PasswordResetEmail({
   expiresInMinutes = 60,
 }: PasswordResetEmailProps) {
   return (
-    <BaseLayout previewText="Reset your MM Task Tracker password">
+    <BaseLayout previewText="Reset your MagnetOS password">
       <Text style={greeting}>Password Reset Request</Text>
       <Text style={paragraph}>
         We received a request to reset your password. Click the button below to choose a new password.

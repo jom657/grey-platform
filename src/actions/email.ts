@@ -129,7 +129,7 @@ function getEmailSubject(type: EmailType, metadata?: Record<string, unknown>): s
     case "PROJECT_UPDATED":
       return `Project updated: ${projectName || "Project"}`;
     default:
-      return "MM Tracker Notification";
+      return "MagnetOS Notification";
   }
 }
 

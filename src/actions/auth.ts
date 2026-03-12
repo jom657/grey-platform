@@ -123,7 +123,7 @@ export async function requestPasswordReset(
 
       await sendEmail({
         to: email,
-        subject: "Reset your MM Task Tracker password",
+        subject: "Reset your MagnetOS password",
         react: React.createElement(PasswordResetEmail, { resetUrl, expiresInMinutes: 60 }),
       });
     }

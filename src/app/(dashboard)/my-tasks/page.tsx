@@ -4,14 +4,36 @@ import { getMyTasks } from "@/actions/tasks";
 import { MyTasksBoard } from "@/components/board/my-tasks-board";
 import { TaskModal } from "@/components/task/task-modal";
 import { CheckSquare } from "lucide-react";
+import { Priority } from "@prisma/client";
 
-export default async function MyTasksPage() {
+const VALID_PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
+
+export default async function MyTasksPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ priority?: string; dueDate?: string; completion?: string }>;
+}) {
   const session = await auth();
   if (!session?.user) redirect("/login");
 
+  const params = await searchParams;
   const columns = await getMyTasks();
-
   const totalTasks = columns.reduce((sum, col) => sum + col.tasks.length, 0);
+
+  // Parse URL params into initial filter values
+  const initialPriorities = params.priority
+    ? (params.priority.split(",").filter((p) => VALID_PRIORITIES.includes(p as Priority)) as Priority[])
+    : [];
+
+  const validDueDates = ["all", "overdue", "today", "this_week", "no_date"] as const;
+  const initialDueDate = validDueDates.includes(params.dueDate as never)
+    ? (params.dueDate as (typeof validDueDates)[number])
+    : "all";
+
+  const validCompletion = ["all", "pending", "completed"] as const;
+  const initialCompletion = validCompletion.includes(params.completion as never)
+    ? (params.completion as (typeof validCompletion)[number])
+    : "all";
 
   return (
     <div className="flex h-full flex-col">
@@ -32,7 +54,14 @@ export default async function MyTasksPage() {
 
       {/* Board */}
       <div className="flex-1 overflow-hidden">
-        <MyTasksBoard initialColumns={columns} />
+        <MyTasksBoard
+          initialColumns={columns}
+          initialFilters={{
+            priorities: initialPriorities,
+            dueDateFilter: initialDueDate,
+            completionFilter: initialCompletion,
+          }}
+        />
       </div>
 
       {/* Task modal — filter subtasks to only this user's assigned ones */}

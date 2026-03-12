@@ -88,6 +88,9 @@ export interface TaskWithDetails {
     email: string;
     image: string | null;
   };
+  project?: { id: string; name: string } | null;
+  subproject?: { id: string; name: string } | null;
+  column?: { id: string; name: string; color: string } | null;
   links?: TaskLinkType[];
   subtasks: SubtaskType[];
   comments: CommentWithAuthor[];

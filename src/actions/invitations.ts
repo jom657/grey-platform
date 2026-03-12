@@ -89,7 +89,7 @@ export async function sendInvitation(data: {
 
     await sendEmail({
       to: data.email,
-      subject: `You've been invited to join MM Task Tracker`,
+      subject: `You've been invited to join MagnetOS`,
       react: UserInvitationEmail({
         recipientName: data.name,
         recipientEmail: data.email,
@@ -295,7 +295,7 @@ export async function resendInvitation(invitationId: string): Promise<{ success:
 
     await sendEmail({
       to: invitation.email,
-      subject: `Reminder: You've been invited to join MM Task Tracker`,
+      subject: `Reminder: You've been invited to join MagnetOS`,
       react: UserInvitationEmail({
         recipientName: invitation.name || undefined,
         recipientEmail: invitation.email,

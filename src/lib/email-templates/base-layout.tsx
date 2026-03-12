@@ -30,7 +30,7 @@ export function BaseLayout({
         <Container style={container}>
           {/* Header */}
           <Section style={header}>
-            <Text style={logo}>MM Task Tracker</Text>
+            <Text style={logo}>MagnetOS</Text>
           </Section>
 
           {/* Content */}
@@ -42,7 +42,7 @@ export function BaseLayout({
           <Hr style={hr} />
           <Section style={footer}>
             <Text style={footerText}>
-              This email was sent by MM Task Tracker.
+              This email was sent by MagnetOS.
             </Text>
             {unsubscribeUrl && (
               <Text style={footerText}>

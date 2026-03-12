@@ -62,7 +62,7 @@ export function Navbar() {
         >
           <BrandLogo variant="compact" size="sm" />
           <span className="hidden sm:block text-sm font-semibold tracking-tight text-foreground">
-            Magnet Marketing SEO
+            MagnetOS
           </span>
         </Link>
 

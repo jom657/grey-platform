@@ -41,10 +41,7 @@ export function BrandLogo({ variant = "full", size = "md", className }: BrandLog
       {variant === "full" && (
         <div className="flex flex-col leading-none">
           <span className={cn("font-semibold", logoTextSize[size])}>
-            Task Tracker
-          </span>
-          <span className={cn("text-muted-foreground", logoTextSize[size === "lg" ? "md" : "sm"])}>
-            Magnet Marketing
+            MagnetOS
           </span>
         </div>
       )}
