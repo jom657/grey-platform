@@ -42,6 +42,7 @@ export interface MyTaskWithProject {
   updatedAt: Date;
   project: { id: string; name: string; status: string };
   column: { id: string; name: string; color: string };
+  subproject: { id: string; name: string } | null;
   assignees: { id: string; name: string | null; email: string; image: string | null }[];
   creator: { id: string; name: string | null; email: string; image: string | null };
   subtasks: { id: string; title: string; completed: boolean; position: number; taskId: string; assigneeId: string | null }[];
