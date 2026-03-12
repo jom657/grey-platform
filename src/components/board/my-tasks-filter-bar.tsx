@@ -9,6 +9,7 @@ import {
   User,
   Calendar,
   ChevronDown,
+  CircleDashed,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +38,8 @@ interface MyTasksFilterBarProps {
   setAssigneeIds: (ids: string[]) => void;
   dueDateFilter: DueDateFilter;
   setDueDateFilter: (filter: DueDateFilter) => void;
+  completionFilter: "all" | "pending" | "completed";
+  setCompletionFilter: (v: "all" | "pending" | "completed") => void;
 }
 
 const PRIORITY_OPTIONS: { value: Priority; label: string; color: string }[] = [
@@ -64,6 +67,8 @@ export function MyTasksFilterBar({
   setAssigneeIds,
   dueDateFilter,
   setDueDateFilter,
+  completionFilter,
+  setCompletionFilter,
 }: MyTasksFilterBarProps) {
   // Derive unique assignees from all tasks across all columns
   const allAssignees = useMemo(() => {
@@ -101,7 +106,8 @@ export function MyTasksFilterBar({
   const activeFilterCount =
     (priorities.length > 0 ? 1 : 0) +
     (assigneeIds.length > 0 ? 1 : 0) +
-    (dueDateFilter !== "all" ? 1 : 0);
+    (dueDateFilter !== "all" ? 1 : 0) +
+    (completionFilter !== "all" ? 1 : 0);
 
   const hasActiveFilters = searchQuery !== "" || activeFilterCount > 0;
 
@@ -110,7 +116,16 @@ export function MyTasksFilterBar({
     setPriorities([]);
     setAssigneeIds([]);
     setDueDateFilter("all");
+    setCompletionFilter("all");
   };
+
+  const COMPLETION_OPTIONS: { value: "all" | "pending" | "completed"; label: string; dot?: string }[] = [
+    { value: "all",       label: "All tasks" },
+    { value: "pending",   label: "Active",    dot: "bg-yellow-500" },
+    { value: "completed", label: "Completed", dot: "bg-green-500" },
+  ];
+
+  const currentCompletion = COMPLETION_OPTIONS.find((o) => o.value === completionFilter)!;
 
   return (
     <div className="flex flex-wrap items-center gap-2 px-6 py-3 border-b bg-background/95">
@@ -259,6 +274,43 @@ export function MyTasksFilterBar({
                 className="w-full justify-start"
                 onClick={() => setDueDateFilter(option.value)}
               >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+
+      {/* Completion Filter */}
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant={completionFilter !== "all" ? "secondary" : "outline"}
+            size="sm"
+            className="h-9"
+          >
+            <CircleDashed className="h-4 w-4 mr-2" />
+            {completionFilter === "all" ? "Progress" : currentCompletion.label}
+            {completionFilter !== "all" && currentCompletion.dot && (
+              <div className={`ml-2 h-2 w-2 rounded-full ${currentCompletion.dot}`} />
+            )}
+            <ChevronDown className="h-4 w-4 ml-2" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-52 p-2" align="start">
+          <div className="space-y-1">
+            {COMPLETION_OPTIONS.map((option) => (
+              <Button
+                key={option.value}
+                variant={completionFilter === option.value ? "secondary" : "ghost"}
+                size="sm"
+                className="w-full justify-start gap-2"
+                onClick={() => setCompletionFilter(option.value)}
+              >
+                {option.dot
+                  ? <div className={`h-2 w-2 rounded-full shrink-0 ${option.dot}`} />
+                  : <div className="h-2 w-2 rounded-full shrink-0 bg-muted-foreground/30" />
+                }
                 {option.label}
               </Button>
             ))}

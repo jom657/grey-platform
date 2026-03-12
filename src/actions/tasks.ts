@@ -530,6 +530,7 @@ export async function getMyTasks() {
     include: {
       column: { select: { id: true, name: true, color: true, position: true } },
       project: { select: { id: true, name: true, status: true } },
+      subproject: { select: { id: true, name: true } },
       assignees: { select: { id: true, name: true, email: true, image: true } },
       creator: { select: { id: true, name: true, email: true, image: true } },
       subtasks: {
@@ -706,6 +707,9 @@ export async function getTask(taskId: string) {
           },
         },
         orderBy: { createdAt: "desc" },
+      },
+      column: {
+        select: { id: true, name: true, color: true },
       },
       project: {
         include: {

@@ -57,6 +57,11 @@ export interface MyTasksColumn {
 
 interface MyTasksBoardProps {
   initialColumns: MyTasksColumn[];
+  initialFilters?: {
+    priorities?: Priority[];
+    dueDateFilter?: "all" | "overdue" | "today" | "this_week" | "no_date";
+    completionFilter?: "all" | "pending" | "completed";
+  };
 }
 
 // ---- Column component ----
@@ -91,7 +96,7 @@ function MyTasksColumnComponent({ column }: { column: MyTasksColumn }) {
 
       {/* Scrollable tasks container */}
       <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
-        <div className="flex-1 overflow-y-auto space-y-1.5 min-h-[60px] pr-1">
+        <div className="flex-1 overflow-y-auto space-y-1.5 min-h-[60px] pr-1 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25">
           {column.tasks.map((task) => (
             <MyTaskCard key={task.id} task={task} />
           ))}
@@ -124,18 +129,19 @@ function mergeWithDefaults(serverColumns: MyTasksColumn[]): MyTasksColumn[] {
 
 // ---- Main board ----
 
-export function MyTasksBoard({ initialColumns }: MyTasksBoardProps) {
+export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardProps) {
   const [columns, setColumns] = useState<MyTasksColumn[]>(() =>
     mergeWithDefaults(initialColumns)
   );
   const [activeTask, setActiveTask] = useState<MyTaskWithProject | null>(null);
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null);
 
-  // Filter state
+  // Filter state — seeded from URL params when navigating from dashboard
   const [searchQuery, setSearchQuery] = useState("");
-  const [priorities, setPriorities] = useState<Priority[]>([]);
+  const [priorities, setPriorities] = useState<Priority[]>(initialFilters?.priorities ?? []);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
-  const [dueDateFilter, setDueDateFilter] = useState<"all" | "overdue" | "today" | "this_week" | "no_date">("all");
+  const [dueDateFilter, setDueDateFilter] = useState<"all" | "overdue" | "today" | "this_week" | "no_date">(initialFilters?.dueDateFilter ?? "all");
+  const [completionFilter, setCompletionFilter] = useState<"all" | "pending" | "completed">(initialFilters?.completionFilter ?? "all");
 
   useEffect(() => {
     setColumns(mergeWithDefaults(initialColumns));
@@ -153,7 +159,7 @@ export function MyTasksBoard({ initialColumns }: MyTasksBoardProps) {
 
   // Apply filters to columns
   const filteredColumns = useMemo(() => {
-    const hasFilters = searchQuery || priorities.length > 0 || assigneeIds.length > 0 || dueDateFilter !== "all";
+    const hasFilters = searchQuery || priorities.length > 0 || assigneeIds.length > 0 || dueDateFilter !== "all" || completionFilter !== "all";
     if (!hasFilters) return columns;
 
     return columns.map((col) => ({
@@ -200,10 +206,19 @@ export function MyTasksBoard({ initialColumns }: MyTasksBoardProps) {
           }
         }
 
+        // Completion filter
+        if (completionFilter !== "all") {
+          const total = task.subtasks?.length || 0;
+          const done = task.subtasks?.filter((s) => s.completed).length || 0;
+          const allDone = total > 0 && done === total;
+          if (completionFilter === "completed" && !allDone) return false;
+          if (completionFilter === "pending" && allDone) return false;
+        }
+
         return true;
       }),
     }));
-  }, [columns, searchQuery, priorities, assigneeIds, dueDateFilter]);
+  }, [columns, searchQuery, priorities, assigneeIds, dueDateFilter, completionFilter]);
 
   const findColumnByTaskId = useCallback(
     (taskId: string) =>
@@ -309,6 +324,8 @@ export function MyTasksBoard({ initialColumns }: MyTasksBoardProps) {
         setAssigneeIds={setAssigneeIds}
         dueDateFilter={dueDateFilter}
         setDueDateFilter={setDueDateFilter}
+        completionFilter={completionFilter}
+        setCompletionFilter={setCompletionFilter}
       />
 
       {/* Board */}
@@ -321,7 +338,7 @@ export function MyTasksBoard({ initialColumns }: MyTasksBoardProps) {
         onDragEnd={handleDragEnd}
       >
         <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
-          <div className="flex gap-4 overflow-x-auto p-6 pb-4 flex-1 h-0">
+          <div className="flex gap-4 overflow-x-auto p-6 pb-4 flex-1 h-0 [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-track]:transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25">
             {filteredColumns.map((column) => (
               <MyTasksColumnComponent key={column.id} column={column} />
             ))}

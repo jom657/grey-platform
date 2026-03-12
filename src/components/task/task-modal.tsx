@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
 import { useBoardStore } from "@/stores/board-store";
 import { getTask, updateTask, deleteTask, canDeleteTasks, addTaskLink, updateTaskLink, removeTaskLink } from "@/actions/tasks";
 import { TaskWithDetails, TaskLinkType, Priority } from "@/types";
@@ -50,6 +51,9 @@ import {
   Plus,
   Check,
   X,
+  FolderOpen,
+  ChevronRight,
+  LayoutDashboard,
 } from "lucide-react";
 import { format } from "date-fns";
 import React from "react";
@@ -208,6 +212,33 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                     <Clock className="h-3 w-3" />
                     Created by {task.creator.name || task.creator.email}
                   </p>
+                  {(task.project || task.subproject) && (
+                    <p className="text-xs text-muted-foreground flex items-center gap-1 pl-2">
+                      <FolderOpen className="h-3 w-3 shrink-0" />
+                      {task.project && (
+                        <Link
+                          href={`/projects/${task.project.id}`}
+                          className="font-medium text-foreground/80 hover:text-foreground hover:underline transition-colors"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {task.project.name}
+                        </Link>
+                      )}
+                      {task.subproject && (
+                        <>
+                          <ChevronRight className="h-3 w-3 shrink-0" />
+                          <LayoutDashboard className="h-3 w-3 shrink-0" />
+                          <Link
+                            href={`/projects/${task.projectId}/${task.subproject.id}`}
+                            className="hover:text-foreground hover:underline transition-colors"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {task.subproject.name}
+                          </Link>
+                        </>
+                      )}
+                    </p>
+                  )}
                 </div>
 
                 {/* Properties Grid */}

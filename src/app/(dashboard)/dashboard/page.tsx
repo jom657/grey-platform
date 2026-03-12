@@ -105,6 +105,7 @@ export default async function DashboardPage() {
       },
       include: {
         project: { select: { id: true, name: true } },
+        subproject: { select: { id: true, name: true } },
         column: { select: { name: true } },
       },
       orderBy: [{ priority: "desc" }, { dueDate: "asc" }],
@@ -121,6 +122,7 @@ export default async function DashboardPage() {
       },
       include: {
         project: { select: { id: true, name: true } },
+        subproject: { select: { id: true, name: true } },
         column: { select: { name: true } },
       },
       orderBy: { dueDate: "asc" },
@@ -236,73 +238,81 @@ export default async function DashboardPage() {
 
       {/* Stat Cards */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        <Card className="border-t-4 border-t-primary shadow-md transition-all hover:shadow-lg hover:-translate-y-1">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">
-              Active Projects
-            </CardTitle>
-            <div className="rounded-full bg-primary/10 p-2">
-              <FolderKanban className="h-5 w-5 text-primary" />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold text-brand-gradient">
-              {projectCount}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Active projects
-            </p>
-          </CardContent>
-        </Card>
+        <Link href="/projects" className="block">
+          <Card className="border-t-4 border-t-primary shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">
+                Active Projects
+              </CardTitle>
+              <div className="rounded-full bg-primary/10 p-2">
+                <FolderKanban className="h-5 w-5 text-primary" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="text-3xl font-bold text-brand-gradient">
+                {projectCount}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                Active projects
+              </p>
+            </CardContent>
+          </Card>
+        </Link>
 
-        <Card className="border-t-4 border-t-accent shadow-md transition-all hover:shadow-lg hover:-translate-y-1">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Tasks</CardTitle>
-            <div className="rounded-full bg-accent/10 p-2">
-              <CheckCircle2 className="h-5 w-5 text-accent" />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold text-brand-gradient">
-              {totalTaskCount}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">All your tasks</p>
-          </CardContent>
-        </Card>
+        <Link href="/my-tasks?completion=pending" className="block">
+          <Card className="border-t-4 border-t-accent shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Total Tasks</CardTitle>
+              <div className="rounded-full bg-accent/10 p-2">
+                <CheckCircle2 className="h-5 w-5 text-accent" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="text-3xl font-bold text-brand-gradient">
+                {totalTaskCount}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">All your tasks</p>
+            </CardContent>
+          </Card>
+        </Link>
 
-        <Card className="border-t-4 border-t-orange-500 shadow-md transition-all hover:shadow-lg hover:-translate-y-1">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">
-              Urgent / High
-            </CardTitle>
-            <div className="rounded-full bg-orange-500/10 p-2">
-              <AlertTriangle className="h-5 w-5 text-orange-500" />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold text-orange-500">
-              {urgentHighCount}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Needs attention
-            </p>
-          </CardContent>
-        </Card>
+        <Link href="/my-tasks?priority=URGENT,HIGH" className="block">
+          <Card className="border-t-4 border-t-orange-500 shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">
+                Urgent / High
+              </CardTitle>
+              <div className="rounded-full bg-orange-500/10 p-2">
+                <AlertTriangle className="h-5 w-5 text-orange-500" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="text-3xl font-bold text-orange-500">
+                {urgentHighCount}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                Needs attention
+              </p>
+            </CardContent>
+          </Card>
+        </Link>
 
-        <Card className="border-t-4 border-t-red-500 shadow-md transition-all hover:shadow-lg hover:-translate-y-1">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Overdue</CardTitle>
-            <div className="rounded-full bg-red-500/10 p-2">
-              <Clock className="h-5 w-5 text-red-500" />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold text-red-500">
-              {overdueCount}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">Past due date</p>
-          </CardContent>
-        </Card>
+        <Link href="/my-tasks?dueDate=overdue" className="block">
+          <Card className="border-t-4 border-t-red-500 shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Overdue</CardTitle>
+              <div className="rounded-full bg-red-500/10 p-2">
+                <Clock className="h-5 w-5 text-red-500" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="text-3xl font-bold text-red-500">
+                {overdueCount}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">Past due date</p>
+            </CardContent>
+          </Card>
+        </Link>
       </div>
 
       {/* Urgent/High Priority + Overdue Tasks */}
@@ -348,7 +358,7 @@ export default async function DashboardPage() {
                   return (
                     <Link
                       key={task.id}
-                      href={`/projects/${task.projectId}`}
+                      href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
                       className="flex items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 hover:bg-muted/60 hover:border-border/50 transition-all group"
                     >
                       <div
@@ -379,10 +389,14 @@ export default async function DashboardPage() {
                           <p className="text-xs text-muted-foreground truncate">
                             {task.project.name}
                           </p>
-                          <span className="text-muted-foreground/40">&middot;</span>
-                          <p className="text-xs text-muted-foreground truncate">
-                            {task.column.name}
-                          </p>
+                          {task.subproject && (
+                            <>
+                              <span className="text-muted-foreground/40">›</span>
+                              <p className="text-xs text-muted-foreground truncate">
+                                {task.subproject.name}
+                              </p>
+                            </>
+                          )}
                         </div>
                       </div>
                       {task.dueDate && (
@@ -448,7 +462,7 @@ export default async function DashboardPage() {
                 {overdueTasks.map((task) => (
                   <Link
                     key={task.id}
-                    href={`/projects/${task.projectId}`}
+                    href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
                     className="flex items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 hover:bg-muted/60 hover:border-border/50 transition-all group"
                   >
                     <div className="rounded-full bg-red-500/10 p-1 shrink-0">
@@ -463,10 +477,14 @@ export default async function DashboardPage() {
                         <p className="text-xs text-muted-foreground truncate">
                           {task.project.name}
                         </p>
-                        <span className="text-muted-foreground/40">&middot;</span>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {task.column.name}
-                        </p>
+                        {task.subproject && (
+                          <>
+                            <span className="text-muted-foreground/40">›</span>
+                            <p className="text-xs text-muted-foreground truncate">
+                              {task.subproject.name}
+                            </p>
+                          </>
+                        )}
                       </div>
                     </div>
                     <span className="text-[11px] text-red-500 shrink-0 whitespace-nowrap bg-red-500/10 rounded-md px-1.5 py-0.5">
