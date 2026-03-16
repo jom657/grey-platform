@@ -32,9 +32,9 @@ export async function GET(request: Request, { params }: RouteContext) {
   const subprojects = await prisma.subproject.findMany({
     where: { projectId },
     include: {
-      department: { select: { id: true, name: true } },
-      members:    { select: { id: true, name: true, email: true } },
-      _count:     { select: { tasks: true, columns: true } },
+      departments: { select: { id: true, name: true } },
+      members:     { select: { id: true, name: true, email: true } },
+      _count:      { select: { tasks: true, columns: true } },
     },
     orderBy: { position: "asc" },
   });
@@ -45,7 +45,7 @@ export async function GET(request: Request, { params }: RouteContext) {
 // ---------------------------------------------------------------------------
 // POST /api/ext/projects/[projectId]/subprojects
 // Creates a new subproject (board) with default columns.
-// Body: { name, description?, departmentId?, memberIds?, templateId? }
+// Body: { name, description?, departmentIds?, memberIds?, templateId? }
 // ---------------------------------------------------------------------------
 export async function POST(request: Request, { params }: RouteContext) {
   if (!(await validateApiKey(request))) return unauthorizedResponse();
@@ -59,13 +59,17 @@ export async function POST(request: Request, { params }: RouteContext) {
     return NextResponse.json({ success: false, error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const name        = typeof body.name         === "string" ? body.name.trim() : "";
-  const description = typeof body.description  === "string" ? body.description.trim() : null;
-  const departmentId = typeof body.departmentId === "string" ? body.departmentId : null;
-  const memberIds    = Array.isArray(body.memberIds)
+  const name        = typeof body.name        === "string" ? body.name.trim() : "";
+  const description = typeof body.description === "string" ? body.description.trim() : null;
+  const departmentIds = Array.isArray(body.departmentIds)
+    ? (body.departmentIds as string[]).filter((id) => typeof id === "string")
+    : typeof body.departmentId === "string"
+      ? [body.departmentId]   // backward-compat: accept single departmentId too
+      : [];
+  const memberIds = Array.isArray(body.memberIds)
     ? (body.memberIds as string[]).filter((id) => typeof id === "string")
     : [];
-  const templateId  = typeof body.templateId === "string" ? body.templateId : null;
+  const templateId = typeof body.templateId === "string" ? body.templateId : null;
 
   if (!name) {
     return NextResponse.json({ success: false, error: "name is required" }, { status: 400 });
@@ -91,7 +95,9 @@ export async function POST(request: Request, { params }: RouteContext) {
         description: description || null,
         position: (maxPos._max.position ?? -1) + 1,
         projectId,
-        ...(departmentId ? { departmentId } : {}),
+        ...(departmentIds.length > 0
+          ? { departments: { connect: departmentIds.map((id) => ({ id })) } }
+          : {}),
         ...(memberIds.length > 0
           ? { members: { connect: memberIds.map((id) => ({ id })) } }
           : {}),

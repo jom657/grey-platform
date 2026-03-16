@@ -18,8 +18,8 @@ export async function GET(request: Request, { params }: RouteContext) {
   const subproject = await prisma.subproject.findUnique({
     where: { id: subprojectId },
     include: {
-      department: { select: { id: true, name: true } },
-      members:    { select: { id: true, name: true, email: true } },
+      departments: { select: { id: true, name: true } },
+      members:     { select: { id: true, name: true, email: true } },
       columns: {
         orderBy: { position: "asc" },
         select: { id: true, name: true, position: true, color: true, _count: { select: { tasks: true } } },
@@ -37,7 +37,7 @@ export async function GET(request: Request, { params }: RouteContext) {
 
 // ---------------------------------------------------------------------------
 // PATCH /api/ext/projects/[projectId]/subprojects/[subprojectId]
-// Body: { name?, description?, departmentId?, memberIds? }
+// Body: { name?, description?, departmentIds?, memberIds? }
 // ---------------------------------------------------------------------------
 export async function PATCH(request: Request, { params }: RouteContext) {
   if (!(await validateApiKey(request))) return unauthorizedResponse();
@@ -62,7 +62,13 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   const data: Record<string, unknown> = {};
   if (typeof body.name        === "string") data.name        = body.name.trim();
   if (typeof body.description === "string") data.description = body.description.trim() || null;
-  if ("departmentId" in body) data.departmentId = typeof body.departmentId === "string" ? body.departmentId : null;
+
+  // Accept departmentIds (array) or legacy single departmentId
+  const departmentIds = Array.isArray(body.departmentIds)
+    ? (body.departmentIds as string[]).filter((id) => typeof id === "string")
+    : "departmentId" in body
+      ? typeof body.departmentId === "string" ? [body.departmentId] : []
+      : undefined;   // undefined = not provided, skip the update
 
   const memberIds = Array.isArray(body.memberIds)
     ? (body.memberIds as string[]).filter((id) => typeof id === "string")
@@ -72,6 +78,9 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     where: { id: subprojectId },
     data: {
       ...data,
+      ...(departmentIds !== undefined
+        ? { departments: { set: departmentIds.map((id) => ({ id })) } }
+        : {}),
       ...(memberIds !== undefined
         ? { members: { set: memberIds.map((id) => ({ id })) } }
         : {}),

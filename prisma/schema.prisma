@@ -21,7 +21,8 @@ model Department {
   projects      Project[]      @relation("ProjectDepartments")
   templateTasks TemplateTask[] @relation("TemplateTaskDepartments")
   tasks         Task[]         @relation("TaskDepartments")
-  subprojects   Subproject[]
+  subprojects   Subproject[]   @relation("SubprojectDept")
+  subprojectBoards Subproject[] @relation("SubprojectDepartments")
 }
 
 model User {
@@ -94,9 +95,10 @@ model Subproject {
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 
-  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  department   Department? @relation(fields: [departmentId], references: [id])
-  members      User[]      @relation("SubprojectMembers")
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  department   Department?  @relation("SubprojectDept", fields: [departmentId], references: [id])
+  departments  Department[] @relation("SubprojectDepartments")
+  members      User[]       @relation("SubprojectMembers")
   columns      Column[]
   tasks        Task[]
   activityLogs ActivityLog[]
