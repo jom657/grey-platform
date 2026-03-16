@@ -72,12 +72,9 @@ export async function POST(
       );
     }
 
-    // Fetch project with members
     const project = await prisma.project.findUnique({
       where: { id: projectId },
-      include: {
-        members: { select: { id: true } },
-      },
+      select: { id: true, ownerId: true },
     });
 
     if (!project) {
@@ -102,14 +99,13 @@ export async function POST(
 
     const subprojectColumns = targetSubproject.columns;
 
-    const memberIdSet = new Set(project.members.map((m) => m.id));
-    memberIdSet.add(project.ownerId);
-
-    // Collect all assignee IDs from template tasks
+    // Collect all assignee IDs and department IDs from template tasks
     const allTemplateAssigneeIds = new Set<string>();
+    const allTemplateDeptIds = new Set<string>();
     for (const task of template.tasks) {
       for (const a of task.assignees) allTemplateAssigneeIds.add(a.id);
       for (const dept of task.departments) {
+        allTemplateDeptIds.add(dept.id);
         for (const u of dept.users) allTemplateAssigneeIds.add(u.id);
       }
       for (const sub of task.subtasks) {
@@ -117,17 +113,23 @@ export async function POST(
       }
     }
 
-    // Auto-add template assignees as project members
-    const newMemberIds = Array.from(allTemplateAssigneeIds).filter(
-      (id) => !memberIdSet.has(id)
-    );
-    if (newMemberIds.length > 0) {
-      await prisma.project.update({
-        where: { id: projectId },
-        data: { members: { connect: newMemberIds.map((id) => ({ id })) } },
-      });
-      for (const id of newMemberIds) memberIdSet.add(id);
-    }
+    // Apply template assignees + departments to both project and subproject
+    // (Prisma connect is idempotent — safe even if already linked)
+    const projectUpdates: Record<string, unknown> = {};
+    if (allTemplateAssigneeIds.size > 0)
+      projectUpdates.members = { connect: Array.from(allTemplateAssigneeIds).map((id) => ({ id })) };
+    if (allTemplateDeptIds.size > 0)
+      projectUpdates.departments = { connect: Array.from(allTemplateDeptIds).map((id) => ({ id })) };
+    if (Object.keys(projectUpdates).length > 0)
+      await prisma.project.update({ where: { id: projectId }, data: projectUpdates });
+
+    const subprojectUpdates: Record<string, unknown> = {};
+    if (allTemplateAssigneeIds.size > 0)
+      subprojectUpdates.members = { connect: Array.from(allTemplateAssigneeIds).map((id) => ({ id })) };
+    if (allTemplateDeptIds.size > 0)
+      subprojectUpdates.departments = { connect: Array.from(allTemplateDeptIds).map((id) => ({ id })) };
+    if (Object.keys(subprojectUpdates).length > 0)
+      await prisma.subproject.update({ where: { id: subprojectId }, data: subprojectUpdates });
 
     // Build column map: match by name (case-insensitive) or create new
     const columnMap = new Map<string, string>();

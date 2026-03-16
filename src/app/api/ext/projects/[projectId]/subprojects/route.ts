@@ -151,6 +151,13 @@ export async function POST(request: Request, { params }: RouteContext) {
           tasks: {
             orderBy: { position: "asc" },
             include: {
+              assignees: { select: { id: true } },
+              departments: {
+                select: {
+                  id: true,
+                  users: { where: { isActive: true }, select: { id: true } },
+                },
+              },
               subtasks: { orderBy: { position: "asc" } },
             },
           },
@@ -158,6 +165,38 @@ export async function POST(request: Request, { params }: RouteContext) {
       });
 
       if (template) {
+        // Collect all assignees and departments across template tasks
+        const templateAssigneeIds = new Set<string>();
+        const templateDeptIds = new Set<string>();
+        for (const task of template.tasks) {
+          for (const a of task.assignees) templateAssigneeIds.add(a.id);
+          for (const dept of task.departments) {
+            templateDeptIds.add(dept.id);
+            for (const u of dept.users) templateAssigneeIds.add(u.id);
+          }
+          for (const sub of task.subtasks) {
+            if (sub.assigneeId) templateAssigneeIds.add(sub.assigneeId);
+          }
+        }
+
+        // Apply template assignees + departments to project and subproject
+        // (Prisma connect is idempotent — safe to call even if already linked)
+        const projectUpdates: Record<string, unknown> = {};
+        if (templateAssigneeIds.size > 0)
+          projectUpdates.members = { connect: Array.from(templateAssigneeIds).map((id) => ({ id })) };
+        if (templateDeptIds.size > 0)
+          projectUpdates.departments = { connect: Array.from(templateDeptIds).map((id) => ({ id })) };
+        if (Object.keys(projectUpdates).length > 0)
+          await prisma.project.update({ where: { id: projectId }, data: projectUpdates });
+
+        const subprojectUpdates: Record<string, unknown> = {};
+        if (templateAssigneeIds.size > 0)
+          subprojectUpdates.members = { connect: Array.from(templateAssigneeIds).map((id) => ({ id })) };
+        if (templateDeptIds.size > 0)
+          subprojectUpdates.departments = { connect: Array.from(templateDeptIds).map((id) => ({ id })) };
+        if (Object.keys(subprojectUpdates).length > 0)
+          await prisma.subproject.update({ where: { id: subproject.id }, data: subprojectUpdates });
+
         const columnMap = new Map<string, string>();
         for (const tCol of template.columns) {
           const newCol = await prisma.column.create({
@@ -182,6 +221,13 @@ export async function POST(request: Request, { params }: RouteContext) {
             dueDate = new Date(now.getTime() + task.dueDays * 24 * 60 * 60 * 1000);
           }
 
+          // Resolve task-level assignees: direct + department members
+          const taskAssigneeIds = new Set<string>();
+          for (const a of task.assignees) taskAssigneeIds.add(a.id);
+          for (const dept of task.departments) {
+            for (const u of dept.users) taskAssigneeIds.add(u.id);
+          }
+
           await prisma.task.create({
             data: {
               title: task.title,
@@ -193,10 +239,14 @@ export async function POST(request: Request, { params }: RouteContext) {
               projectId,
               subprojectId: subproject.id,
               creatorId: project.ownerId,
+              ...(taskAssigneeIds.size > 0 && {
+                assignees: { connect: Array.from(taskAssigneeIds).map((id) => ({ id })) },
+              }),
               subtasks: {
                 create: task.subtasks.map((sub) => ({
                   title: sub.title,
                   position: sub.position,
+                  ...(sub.assigneeId ? { assigneeId: sub.assigneeId } : {}),
                 })),
               },
             },
