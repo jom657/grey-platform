@@ -77,13 +77,25 @@ export async function POST(request: Request, { params }: RouteContext) {
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, ownerId: true },
+    select: { id: true, ownerId: true, departments: { select: { id: true } } },
   });
   if (!project) {
     return NextResponse.json({ success: false, error: "Project not found" }, { status: 404 });
   }
 
   try {
+    // Auto-add any departmentIds not yet linked to the project
+    if (departmentIds.length > 0) {
+      const existingDeptIds = new Set(project.departments.map((d) => d.id));
+      const newToProject = departmentIds.filter((id) => !existingDeptIds.has(id));
+      if (newToProject.length > 0) {
+        await prisma.project.update({
+          where: { id: projectId },
+          data: { departments: { connect: newToProject.map((id) => ({ id })) } },
+        });
+      }
+    }
+
     const maxPos = await prisma.subproject.aggregate({
       where: { projectId },
       _max: { position: true },
