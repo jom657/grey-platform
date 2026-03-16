@@ -77,24 +77,50 @@ export async function POST(request: Request, { params }: RouteContext) {
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, ownerId: true, departments: { select: { id: true } } },
+    select: {
+      id: true,
+      ownerId: true,
+      departments: { select: { id: true } },
+      members:     { select: { id: true } },
+    },
   });
   if (!project) {
     return NextResponse.json({ success: false, error: "Project not found" }, { status: 404 });
   }
 
   try {
-    // Auto-add any departmentIds not yet linked to the project
+    // Resolve active members of all provided departments
+    let deptMemberIds: string[] = [];
     if (departmentIds.length > 0) {
       const existingDeptIds = new Set(project.departments.map((d) => d.id));
       const newToProject = departmentIds.filter((id) => !existingDeptIds.has(id));
-      if (newToProject.length > 0) {
+
+      const deptUsers = await prisma.user.findMany({
+        where: { departments: { some: { id: { in: departmentIds } } }, isActive: true },
+        select: { id: true },
+      });
+      deptMemberIds = deptUsers.map((u) => u.id);
+
+      // Add missing departments + their members to the project
+      const existingMemberIds = new Set(project.members.map((m) => m.id));
+      const newToProjectMembers = deptMemberIds.filter((id) => !existingMemberIds.has(id));
+      if (newToProject.length > 0 || newToProjectMembers.length > 0) {
         await prisma.project.update({
           where: { id: projectId },
-          data: { departments: { connect: newToProject.map((id) => ({ id })) } },
+          data: {
+            ...(newToProject.length > 0
+              ? { departments: { connect: newToProject.map((id) => ({ id })) } }
+              : {}),
+            ...(newToProjectMembers.length > 0
+              ? { members: { connect: newToProjectMembers.map((id) => ({ id })) } }
+              : {}),
+          },
         });
       }
     }
+
+    // All members for the subproject: explicitly provided + dept members
+    const allSubprojectMemberIds = [...new Set([...memberIds, ...deptMemberIds])];
 
     const maxPos = await prisma.subproject.aggregate({
       where: { projectId },
@@ -110,8 +136,8 @@ export async function POST(request: Request, { params }: RouteContext) {
         ...(departmentIds.length > 0
           ? { departments: { connect: departmentIds.map((id) => ({ id })) } }
           : {}),
-        ...(memberIds.length > 0
-          ? { members: { connect: memberIds.map((id) => ({ id })) } }
+        ...(allSubprojectMemberIds.length > 0
+          ? { members: { connect: allSubprojectMemberIds.map((id) => ({ id })) } }
           : {}),
       },
     });
