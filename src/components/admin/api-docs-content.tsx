@@ -326,7 +326,7 @@ export function ApiDocsContent() {
             params={[
               { name: "name", type: "string", required: true, description: "Board name (e.g. 'Design Phase')" },
               { name: "description", type: "string", required: false, description: "Optional description" },
-              { name: "departmentId", type: "string", required: false, description: "Assign a department to this board" },
+              { name: "departmentIds", type: "string[]", required: false, description: "One or more department IDs to assign to this board" },
               { name: "memberIds", type: "string[]", required: false, description: "Board-specific member user IDs" },
               {
                 name: "templateId",
@@ -345,7 +345,7 @@ export function ApiDocsContent() {
   -d '{
     "name": "Design Phase",
     "description": "UI/UX work",
-    "departmentId": "dept-design-id"
+    "departmentIds": ["dept-design-id", "dept-dev-id"]
   }'`}</CodeBlock>
         </Section>
 
@@ -413,14 +413,14 @@ export function ApiDocsContent() {
       <Endpoint
         method="PATCH"
         path="/api/ext/projects/{projectId}/subprojects/{subprojectId}"
-        description="Update a subproject's name, description, department, or members."
+        description="Update a subproject's name, description, departments, or members."
       >
         <Section title="Request Body (JSON — all fields optional)">
           <ParamTable
             params={[
               { name: "name", type: "string", required: false, description: "New board name" },
               { name: "description", type: "string", required: false, description: "New description (pass null to clear)" },
-              { name: "departmentId", type: "string", required: false, description: "New department ID (pass null to clear)" },
+              { name: "departmentIds", type: "string[]", required: false, description: "Replace the board's department list with these IDs (pass [] to clear all)" },
               { name: "memberIds", type: "string[]", required: false, description: "Replace the board member list with these user IDs" },
             ]}
           />
