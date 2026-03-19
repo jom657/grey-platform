@@ -1,0 +1,41 @@
+name: Email Digests
+
+on:
+  schedule:
+    # Daily digest — every day at 9:00 AM UTC
+    - cron: "0 9 * * *"
+    # Weekly digest — every Monday at 9:00 AM UTC
+    - cron: "0 9 * * 1"
+  # Allow manual trigger from GitHub Actions UI
+  workflow_dispatch:
+    inputs:
+      type:
+        description: "Digest type"
+        required: true
+        default: "daily"
+        type: choice
+        options:
+          - daily
+          - weekly
+
+jobs:
+  send-digest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine digest type
+        id: type
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "type=${{ github.event.inputs.type }}" >> $GITHUB_OUTPUT
+          elif [ "$(date +%u)" = "1" ]; then
+            echo "type=weekly" >> $GITHUB_OUTPUT
+          else
+            echo "type=daily" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Send ${{ steps.type.outputs.type }} digest
+        run: |
+          curl -f -X GET \
+            "${{ secrets.APP_URL }}/api/email/digest?type=${{ steps.type.outputs.type }}" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json"
