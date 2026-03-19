@@ -76,6 +76,8 @@ export function TaskFilterBar({ projectMembers, projectDepartments }: TaskFilter
   const [isAssigneeOpen, setIsAssigneeOpen] = useState(false);
   const [isDepartmentOpen, setIsDepartmentOpen] = useState(false);
   const [isDueDateOpen, setIsDueDateOpen] = useState(false);
+  const [assigneeSearch, setAssigneeSearch] = useState("");
+  const [deptSearch, setDeptSearch] = useState("");
 
   const activeFilterCount =
     (priorities.length > 0 ? 1 : 0) +
@@ -84,9 +86,9 @@ export function TaskFilterBar({ projectMembers, projectDepartments }: TaskFilter
     (dueDateFilter !== "all" ? 1 : 0);
 
   return (
-    <div className="flex flex-wrap items-center gap-2 px-6 py-3 border-b bg-background/95">
+    <div className="flex flex-wrap items-center gap-2 px-3 md:px-6 py-3 border-b bg-background/95">
       {/* Search Input */}
-      <div className="relative flex-1 min-w-[200px] max-w-sm">
+      <div className="relative flex-1 min-w-[140px] max-w-sm">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           placeholder="Search tasks..."
@@ -157,7 +159,7 @@ export function TaskFilterBar({ projectMembers, projectDepartments }: TaskFilter
       </Popover>
 
       {/* Assignee Filter */}
-      <Popover open={isAssigneeOpen} onOpenChange={setIsAssigneeOpen}>
+      <Popover open={isAssigneeOpen} onOpenChange={(o) => { setIsAssigneeOpen(o); if (!o) setAssigneeSearch(""); }}>
         <PopoverTrigger asChild>
           <Button
             variant={assigneeIds.length > 0 ? "secondary" : "outline"}
@@ -175,34 +177,54 @@ export function TaskFilterBar({ projectMembers, projectDepartments }: TaskFilter
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-56 p-2" align="start">
+          <div className="relative mb-2">
+            <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              placeholder="Search members..."
+              value={assigneeSearch}
+              onChange={(e) => setAssigneeSearch(e.target.value)}
+              className="h-8 pl-7 text-sm"
+            />
+          </div>
           <div className="space-y-2 max-h-[200px] overflow-y-auto">
-            {projectMembers.map((member) => (
-              <div key={member.id} className="flex items-center space-x-2">
-                <Checkbox
-                  id={`assignee-${member.id}`}
-                  checked={assigneeIds.includes(member.id)}
-                  onCheckedChange={() => toggleAssignee(member.id)}
-                />
-                <Label
-                  htmlFor={`assignee-${member.id}`}
-                  className="flex items-center gap-2 cursor-pointer flex-1"
-                >
-                  <UserAvatar
-                    name={member.name}
-                    image={member.image}
-                    className="h-5 w-5"
+            {projectMembers
+              .filter((m) => {
+                const q = assigneeSearch.toLowerCase();
+                return !q || (m.name ?? "").toLowerCase().includes(q) || m.email.toLowerCase().includes(q);
+              })
+              .map((member) => (
+                <div key={member.id} className="flex items-center space-x-2">
+                  <Checkbox
+                    id={`assignee-${member.id}`}
+                    checked={assigneeIds.includes(member.id)}
+                    onCheckedChange={() => toggleAssignee(member.id)}
                   />
-                  <span className="truncate">{member.name || member.email}</span>
-                </Label>
-              </div>
-            ))}
+                  <Label
+                    htmlFor={`assignee-${member.id}`}
+                    className="flex items-center gap-2 cursor-pointer flex-1"
+                  >
+                    <UserAvatar
+                      name={member.name}
+                      image={member.image}
+                      className="h-5 w-5"
+                    />
+                    <span className="truncate">{member.name || member.email}</span>
+                  </Label>
+                </div>
+              ))}
+            {projectMembers.filter((m) => {
+              const q = assigneeSearch.toLowerCase();
+              return !q || (m.name ?? "").toLowerCase().includes(q) || m.email.toLowerCase().includes(q);
+            }).length === 0 && (
+              <p className="text-xs text-muted-foreground text-center py-1">No members found</p>
+            )}
           </div>
         </PopoverContent>
       </Popover>
 
       {/* Department Filter */}
       {projectDepartments.length > 0 && (
-        <Popover open={isDepartmentOpen} onOpenChange={setIsDepartmentOpen}>
+        <Popover open={isDepartmentOpen} onOpenChange={(o) => { setIsDepartmentOpen(o); if (!o) setDeptSearch(""); }}>
           <PopoverTrigger asChild>
             <Button
               variant={departmentIds.length > 0 ? "secondary" : "outline"}
@@ -220,28 +242,42 @@ export function TaskFilterBar({ projectMembers, projectDepartments }: TaskFilter
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-56 p-2" align="start">
+            <div className="relative mb-2">
+              <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search departments..."
+                value={deptSearch}
+                onChange={(e) => setDeptSearch(e.target.value)}
+                className="h-8 pl-7 text-sm"
+              />
+            </div>
             <div className="space-y-1.5 max-h-[200px] overflow-y-auto">
-              {projectDepartments.map((dept) => {
-                const color = getDepartmentColor(dept.id);
-                return (
-                  <div key={dept.id} className="flex items-center space-x-2">
-                    <Checkbox
-                      id={`dept-${dept.id}`}
-                      checked={departmentIds.includes(dept.id)}
-                      onCheckedChange={() => toggleDepartment(dept.id)}
-                    />
-                    <Label
-                      htmlFor={`dept-${dept.id}`}
-                      className="cursor-pointer flex-1"
-                    >
-                      <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${color.bg} ${color.text}`}>
-                        <Building2 className="h-3 w-3" />
-                        {dept.name}
-                      </span>
-                    </Label>
-                  </div>
-                );
-              })}
+              {projectDepartments
+                .filter((d) => !deptSearch || d.name.toLowerCase().includes(deptSearch.toLowerCase()))
+                .map((dept) => {
+                  const color = getDepartmentColor(dept.id);
+                  return (
+                    <div key={dept.id} className="flex items-center space-x-2">
+                      <Checkbox
+                        id={`dept-${dept.id}`}
+                        checked={departmentIds.includes(dept.id)}
+                        onCheckedChange={() => toggleDepartment(dept.id)}
+                      />
+                      <Label
+                        htmlFor={`dept-${dept.id}`}
+                        className="cursor-pointer flex-1"
+                      >
+                        <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${color.bg} ${color.text}`}>
+                          <Building2 className="h-3 w-3" />
+                          {dept.name}
+                        </span>
+                      </Label>
+                    </div>
+                  );
+                })}
+              {projectDepartments.filter((d) => !deptSearch || d.name.toLowerCase().includes(deptSearch.toLowerCase())).length === 0 && (
+                <p className="text-xs text-muted-foreground text-center py-1">No departments found</p>
+              )}
             </div>
           </PopoverContent>
         </Popover>

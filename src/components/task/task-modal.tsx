@@ -54,6 +54,7 @@ import {
   FolderOpen,
   ChevronRight,
   LayoutDashboard,
+  Search,
 } from "lucide-react";
 import { format } from "date-fns";
 import React from "react";
@@ -97,6 +98,8 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
   const [commentCount, setCommentCount] = useState(0);
   const [attachmentCount, setAttachmentCount] = useState(0);
   const [taskLinks, setTaskLinks] = useState<TaskLinkType[]>([]);
+  const [assigneeSearch, setAssigneeSearch] = useState("");
+  const [deptSearch, setDeptSearch] = useState("");
 
   useEffect(() => {
     if (selectedTaskId && isTaskModalOpen) {
@@ -176,7 +179,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
 
   return (
     <Dialog open={isTaskModalOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-h-[90vh] w-[96vw] max-w-[calc(100%-2rem)] sm:max-w-[1100px] overflow-hidden p-0 gap-0" showCloseButton={false}>
+      <DialogContent className="max-h-[90vh] w-[96vw] max-w-[calc(100%-2rem)] sm:max-w-[1100px] overflow-y-auto lg:overflow-hidden p-0 gap-0" showCloseButton={false}>
         <DialogTitle className="sr-only">
           {task ? `Edit Task: ${task.title}` : "Task Details"}
         </DialogTitle>
@@ -185,9 +188,9 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
         ) : task ? (
-          <div className="flex flex-col lg:flex-row h-[85vh] max-h-[820px]">
+          <div className="flex flex-col lg:flex-row lg:h-[85vh] lg:max-h-[820px]">
             {/* Left Panel - Task Details */}
-            <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden lg:border-r border-b lg:border-b-0">
+            <div className="flex-1 min-w-0 overflow-x-hidden lg:overflow-y-auto lg:border-r border-b lg:border-b-0">
               <div className="p-5 space-y-5">
                 {/* Header: Title + Priority Badge */}
                 <div className="space-y-2">
@@ -242,7 +245,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                 </div>
 
                 {/* Properties Grid */}
-                <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border bg-muted/30 p-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3 rounded-lg border bg-muted/30 p-4">
                   {/* Priority */}
                   <div className="space-y-1.5">
                     <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -295,7 +298,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                   </div>
 
                   {/* Assignees - full width */}
-                  <div className="col-span-2 space-y-1.5">
+                  <div className="sm:col-span-2 space-y-1.5">
                     <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <User className="h-3.5 w-3.5" />
                       Assignees
@@ -333,40 +336,57 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                         </Button>
                       </PopoverTrigger>
                       <PopoverContent className="w-64 p-2" align="start">
-                        <div className="space-y-1">
-                          {projectMembers.map((member) => {
-                            const isSelected = assigneeIds.includes(member.id);
-                            return (
-                              <label
-                                key={member.id}
-                                className="flex items-center gap-2 rounded-md p-1.5 hover:bg-accent cursor-pointer"
-                              >
-                                <Checkbox
-                                  checked={isSelected}
-                                  onCheckedChange={() => {
-                                    const newIds = isSelected
-                                      ? assigneeIds.filter((id) => id !== member.id)
-                                      : [...assigneeIds, member.id];
-                                    setAssigneeIds(newIds);
-                                    startTransition(async () => {
-                                      await updateTask(task.id, { assigneeIds: newIds });
-                                    });
-                                  }}
-                                />
-                                <UserAvatar
-                                  name={member.name}
-                                  image={member.image}
-                                  className="h-5 w-5"
-                                />
-                                <span className="truncate text-sm">
-                                  {member.name || member.email}
-                                </span>
-                              </label>
-                            );
-                          })}
-                          {projectMembers.length === 0 && (
+                        <div className="relative mb-2">
+                          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                          <Input
+                            placeholder="Search members..."
+                            value={assigneeSearch}
+                            onChange={(e) => setAssigneeSearch(e.target.value)}
+                            className="h-8 pl-7 text-sm"
+                          />
+                        </div>
+                        <div className="space-y-1 max-h-48 overflow-y-auto">
+                          {projectMembers
+                            .filter((m) => {
+                              const q = assigneeSearch.toLowerCase();
+                              return (m.name ?? "").toLowerCase().includes(q) || m.email.toLowerCase().includes(q);
+                            })
+                            .map((member) => {
+                              const isSelected = assigneeIds.includes(member.id);
+                              return (
+                                <label
+                                  key={member.id}
+                                  className="flex items-center gap-2 rounded-md p-1.5 hover:bg-accent cursor-pointer"
+                                >
+                                  <Checkbox
+                                    checked={isSelected}
+                                    onCheckedChange={() => {
+                                      const newIds = isSelected
+                                        ? assigneeIds.filter((id) => id !== member.id)
+                                        : [...assigneeIds, member.id];
+                                      setAssigneeIds(newIds);
+                                      startTransition(async () => {
+                                        await updateTask(task.id, { assigneeIds: newIds });
+                                      });
+                                    }}
+                                  />
+                                  <UserAvatar
+                                    name={member.name}
+                                    image={member.image}
+                                    className="h-5 w-5"
+                                  />
+                                  <span className="truncate text-sm">
+                                    {member.name || member.email}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          {projectMembers.filter((m) => {
+                            const q = assigneeSearch.toLowerCase();
+                            return (m.name ?? "").toLowerCase().includes(q) || m.email.toLowerCase().includes(q);
+                          }).length === 0 && (
                             <p className="text-xs text-muted-foreground text-center py-2">
-                              No members in this project
+                              {assigneeSearch ? "No members found" : "No members in this project"}
                             </p>
                           )}
                         </div>
@@ -376,7 +396,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
 
                   {/* Departments - full width */}
                   {projectDepartments.length > 0 && (
-                    <div className="col-span-2 space-y-1.5">
+                    <div className="sm:col-span-2 space-y-1.5">
                       <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Building2 className="h-3.5 w-3.5" />
                         Departments
@@ -408,31 +428,45 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                           </Button>
                         </PopoverTrigger>
                         <PopoverContent className="w-64 p-2" align="start">
-                          <div className="space-y-1">
-                            {projectDepartments.map((dept) => {
-                              const isSelected = taskDepartmentIds.includes(dept.id);
-                              return (
-                                <label
-                                  key={dept.id}
-                                  className="flex items-center gap-2 rounded-md p-1.5 hover:bg-accent cursor-pointer"
-                                >
-                                  <Checkbox
-                                    checked={isSelected}
-                                    onCheckedChange={() => {
-                                      const newIds = isSelected
-                                        ? taskDepartmentIds.filter((id) => id !== dept.id)
-                                        : [...taskDepartmentIds, dept.id];
-                                      setTaskDepartmentIds(newIds);
-                                      startTransition(async () => {
-                                        await updateTask(task.id, { departmentIds: newIds });
-                                      });
-                                    }}
-                                  />
-                                  <Building2 className="h-4 w-4 text-muted-foreground" />
-                                  <span className="truncate text-sm">{dept.name}</span>
-                                </label>
-                              );
-                            })}
+                          <div className="relative mb-2">
+                            <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                            <Input
+                              placeholder="Search departments..."
+                              value={deptSearch}
+                              onChange={(e) => setDeptSearch(e.target.value)}
+                              className="h-8 pl-7 text-sm"
+                            />
+                          </div>
+                          <div className="space-y-1 max-h-48 overflow-y-auto">
+                            {projectDepartments
+                              .filter((d) => d.name.toLowerCase().includes(deptSearch.toLowerCase()))
+                              .map((dept) => {
+                                const isSelected = taskDepartmentIds.includes(dept.id);
+                                return (
+                                  <label
+                                    key={dept.id}
+                                    className="flex items-center gap-2 rounded-md p-1.5 hover:bg-accent cursor-pointer"
+                                  >
+                                    <Checkbox
+                                      checked={isSelected}
+                                      onCheckedChange={() => {
+                                        const newIds = isSelected
+                                          ? taskDepartmentIds.filter((id) => id !== dept.id)
+                                          : [...taskDepartmentIds, dept.id];
+                                        setTaskDepartmentIds(newIds);
+                                        startTransition(async () => {
+                                          await updateTask(task.id, { departmentIds: newIds });
+                                        });
+                                      }}
+                                    />
+                                    <Building2 className="h-4 w-4 text-muted-foreground" />
+                                    <span className="truncate text-sm">{dept.name}</span>
+                                  </label>
+                                );
+                              })}
+                            {projectDepartments.filter((d) => d.name.toLowerCase().includes(deptSearch.toLowerCase())).length === 0 && (
+                              <p className="text-xs text-muted-foreground text-center py-2">No departments found</p>
+                            )}
                           </div>
                         </PopoverContent>
                       </Popover>
@@ -496,8 +530,8 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
             </div>
 
             {/* Right Panel - Activity (Comments & Attachments) */}
-            <div className="flex w-full lg:w-[360px] shrink-0 flex-col bg-muted/10 min-h-[280px] lg:min-h-0">
-              <Tabs defaultValue="comments" className="flex flex-1 flex-col overflow-hidden">
+            <div className="flex w-full lg:w-[360px] shrink-0 flex-col bg-muted/10">
+              <Tabs defaultValue="comments" className="flex flex-1 flex-col lg:overflow-hidden">
                 <div className="border-b px-4 pt-4 pb-0">
                   <TabsList className="w-full">
                     <TabsTrigger value="comments" className="flex-1 gap-1.5">
@@ -521,7 +555,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                   </TabsList>
                 </div>
 
-                <TabsContent value="comments" className="flex-1 overflow-hidden mt-0">
+                <TabsContent value="comments" className="lg:flex-1 lg:overflow-hidden mt-0">
                   <ScrollArea className="h-full">
                     <div className="p-4">
                       <CommentSection
@@ -534,7 +568,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                   </ScrollArea>
                 </TabsContent>
 
-                <TabsContent value="attachments" className="flex-1 overflow-hidden mt-0">
+                <TabsContent value="attachments" className="lg:flex-1 lg:overflow-hidden mt-0">
                   <ScrollArea className="h-full">
                     <div className="p-4">
                       <AttachmentList taskId={task.id} projectId={projectId} onCountChange={setAttachmentCount} />

@@ -163,7 +163,7 @@ export function KanbanBoard({ initialColumns, projectId, subprojectId }: KanbanB
       onDragEnd={handleDragEnd}
     >
       <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
-        <div className="flex gap-4 h-full p-6 pb-4">
+        <div className="flex flex-col gap-4 p-3 pb-4 md:flex-row md:h-full md:p-6 md:pb-4">
           {columns.map((column) => (
             <BoardColumn key={column.id} column={column} projectId={projectId} subprojectId={subprojectId} />
           ))}

@@ -79,7 +79,7 @@ function MyTasksColumnComponent({ column }: { column: MyTasksColumn }) {
   return (
     <div
       ref={setNodeRef}
-      className="kanban-column flex-shrink-0 flex flex-col h-full !w-[280px] !min-h-0"
+      className="kanban-column flex-shrink-0 flex flex-col !h-auto md:!h-full !w-full md:!w-[280px] md:!min-h-0"
     >
       {/* Column header */}
       <div className="mb-2 flex items-center justify-between px-1">
@@ -97,7 +97,7 @@ function MyTasksColumnComponent({ column }: { column: MyTasksColumn }) {
 
       {/* Scrollable tasks container */}
       <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
-        <div className="flex-1 overflow-y-auto space-y-1.5 min-h-[60px] pr-1 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25">
+        <div className="space-y-1.5 min-h-[40px] md:flex-1 md:overflow-y-auto pr-1 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25">
           {column.tasks.map((task) => (
             <MyTaskCard key={task.id} task={task} />
           ))}
@@ -313,7 +313,7 @@ export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardPro
   const columnIds = filteredColumns.map((c) => c.id);
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col min-h-full md:h-full">
       {/* Filter bar */}
       <MyTasksFilterBar
         columns={columns}
@@ -339,7 +339,7 @@ export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardPro
         onDragEnd={handleDragEnd}
       >
         <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
-          <div className="flex gap-4 overflow-x-auto p-6 pb-4 flex-1 h-0 [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-track]:transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25">
+          <div className="flex flex-col gap-4 p-3 pb-4 md:flex-row md:overflow-x-auto md:p-6 md:pb-4 md:flex-1 md:h-0 [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-track]:transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25">
             {filteredColumns.map((column) => (
               <MyTasksColumnComponent key={column.id} column={column} />
             ))}

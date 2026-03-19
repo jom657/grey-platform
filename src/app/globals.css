@@ -141,11 +141,36 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* Scale down all rem-based sizing on mobile for a more compact UI */
+  html {
+    font-size: 14px; /* ~87.5% of default 16px */
+  }
+
+  @media (min-width: 640px) {
+    html {
+      font-size: 15px; /* ~94% — slightly larger on small tablets */
+    }
+  }
+
+  @media (min-width: 768px) {
+    html {
+      font-size: 16px; /* restore default on desktop */
+    }
+  }
 }
 
 @layer components {
   .kanban-column {
-    @apply flex flex-col w-[320px] max-w-[320px] flex-shrink-0 rounded-lg bg-gradient-to-b from-muted/30 to-muted/10 p-3 border border-border/50 overflow-hidden h-full;
+    /* Mobile-first: full width, auto height */
+    @apply flex flex-col w-full flex-shrink-0 rounded-lg bg-gradient-to-b from-muted/30 to-muted/10 p-3 border border-border/50 overflow-hidden h-auto;
+  }
+
+  @media (min-width: 768px) {
+    .kanban-column {
+      /* Desktop: fixed width, full height */
+      @apply w-[320px] max-w-[320px] h-full;
+    }
   }
 
   .task-card {

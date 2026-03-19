@@ -20,7 +20,7 @@ export default async function AdminApiDocsPage() {
   }
 
   return (
-    <div className="flex-1 p-6">
+    <div className="flex-1 p-4 md:p-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold">API Documentation</h1>
         <p className="text-muted-foreground">

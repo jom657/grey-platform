@@ -42,7 +42,7 @@ export function SubprojectBoardTabs({
   const [tab, setTab] = useState<Tab>("board");
 
   return (
-    <div className="flex flex-col flex-1 overflow-hidden">
+    <div className="flex flex-col flex-1 overflow-y-auto md:overflow-hidden">
       {/* Tab nav */}
       <div className="border-b px-6 flex items-center gap-0.5 overflow-x-auto">
         {(

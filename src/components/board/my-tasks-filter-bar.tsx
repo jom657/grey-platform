@@ -128,9 +128,9 @@ export function MyTasksFilterBar({
   const currentCompletion = COMPLETION_OPTIONS.find((o) => o.value === completionFilter)!;
 
   return (
-    <div className="flex flex-wrap items-center gap-2 px-6 py-3 border-b bg-background/95">
+    <div className="flex flex-wrap items-center gap-2 px-3 md:px-6 py-3 border-b bg-background/95">
       {/* Search Input */}
-      <div className="relative flex-1 min-w-[200px] max-w-sm">
+      <div className="relative flex-1 min-w-[140px] max-w-sm">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           placeholder="Search tasks..."

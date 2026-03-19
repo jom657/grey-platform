@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSession, signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
-import { KanbanSquare, LogOut, Shield, User } from "lucide-react";
+import { KanbanSquare, LogOut, Menu, Shield, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
@@ -55,6 +55,17 @@ export function Navbar() {
       <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-primary/20 to-transparent" />
 
       <div className="flex h-14 items-center px-4 md:px-6">
+        {/* Hamburger — mobile only */}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="mr-2 h-8 w-8 md:hidden"
+          onClick={() => window.dispatchEvent(new Event("toggle-mobile-sidebar"))}
+          aria-label="Open navigation"
+        >
+          <Menu className="h-5 w-5" />
+        </Button>
+
         {/* Brand */}
         <Link
           href="/dashboard"

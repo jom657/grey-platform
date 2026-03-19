@@ -36,12 +36,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import {
   ChevronDown,
@@ -54,6 +52,8 @@ import {
   Loader2,
   Check,
   X,
+  Search,
+  User,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -293,6 +293,8 @@ function SortableSubtaskItem({
   const [titleValue, setTitleValue] = useState(subtask.title);
   const [desc, setDesc] = useState(subtask.description || "");
   const [addingLink, setAddingLink] = useState(false);
+  const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
+  const [assigneeSearch, setAssigneeSearch] = useState("");
 
   useEffect(() => {
     setTitleValue(subtask.title);
@@ -394,45 +396,71 @@ function SortableSubtaskItem({
             {subtask.links.length}
           </span>
         )}
-        <Select
-          value={subtask.assigneeId || "unassigned"}
-          onValueChange={(value) =>
-            onAssigneeChange(subtask.id, value === "unassigned" ? null : value)
-          }
-          disabled={isDisabled}
-        >
-          <SelectTrigger className="w-[120px] h-8 text-xs shrink-0">
-            <SelectValue>
+        <Popover open={assigneePopoverOpen} onOpenChange={(o) => { setAssigneePopoverOpen(o); if (!o) setAssigneeSearch(""); }}>
+          <PopoverTrigger asChild>
+            <button
+              disabled={isDisabled}
+              className="flex items-center gap-1 h-8 px-2 rounded-md border border-input bg-background text-xs shrink-0 hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed min-w-[100px] max-w-[130px]"
+            >
               {subtask.assignee ? (
-                <div className="flex items-center gap-1">
-                  <UserAvatar
-                    name={subtask.assignee.name}
-                    image={subtask.assignee.image}
-                    className="h-4 w-4"
-                  />
-                  <span className="truncate">
-                    {subtask.assignee.name || subtask.assignee.email.split("@")[0]}
-                  </span>
-                </div>
+                <>
+                  <UserAvatar name={subtask.assignee.name} image={subtask.assignee.image} className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{subtask.assignee.name || subtask.assignee.email.split("@")[0]}</span>
+                </>
               ) : (
-                <span className="text-muted-foreground">Assign</span>
+                <>
+                  <User className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground">Assign</span>
+                </>
               )}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="unassigned">
-              <span className="text-muted-foreground">Unassigned</span>
-            </SelectItem>
-            {projectMembers.map((member) => (
-              <SelectItem key={member.id} value={member.id}>
-                <div className="flex items-center gap-2">
-                  <UserAvatar name={member.name} image={member.image} className="h-5 w-5" />
-                  <span>{member.name || member.email}</span>
-                </div>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent className="w-56 p-2" align="end">
+            <div className="relative mb-2">
+              <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search..."
+                value={assigneeSearch}
+                onChange={(e) => setAssigneeSearch(e.target.value)}
+                className="h-8 pl-7 text-sm"
+              />
+            </div>
+            <div className="space-y-0.5 max-h-48 overflow-y-auto">
+              <button
+                onClick={() => { onAssigneeChange(subtask.id, null); setAssigneePopoverOpen(false); }}
+                className="flex items-center gap-2 w-full rounded-md px-2 py-1.5 text-sm hover:bg-accent text-muted-foreground"
+              >
+                <User className="h-4 w-4" />
+                Unassigned
+              </button>
+              {projectMembers
+                .filter((m) => {
+                  const q = assigneeSearch.toLowerCase();
+                  return (m.name ?? "").toLowerCase().includes(q) || m.email.toLowerCase().includes(q);
+                })
+                .map((member) => (
+                  <button
+                    key={member.id}
+                    onClick={() => { onAssigneeChange(subtask.id, member.id); setAssigneePopoverOpen(false); }}
+                    className={cn(
+                      "flex items-center gap-2 w-full rounded-md px-2 py-1.5 text-sm hover:bg-accent",
+                      subtask.assigneeId === member.id && "bg-accent"
+                    )}
+                  >
+                    <UserAvatar name={member.name} image={member.image} className="h-5 w-5" />
+                    <span className="truncate">{member.name || member.email}</span>
+                    {subtask.assigneeId === member.id && <Check className="h-3.5 w-3.5 ml-auto shrink-0 text-primary" />}
+                  </button>
+                ))}
+              {projectMembers.filter((m) => {
+                const q = assigneeSearch.toLowerCase();
+                return (m.name ?? "").toLowerCase().includes(q) || m.email.toLowerCase().includes(q);
+              }).length === 0 && assigneeSearch && (
+                <p className="text-xs text-muted-foreground text-center py-2">No members found</p>
+              )}
+            </div>
+          </PopoverContent>
+        </Popover>
         <Button
           variant="ghost"
           size="icon"
