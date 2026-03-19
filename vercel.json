@@ -7,6 +7,10 @@
     {
       "path": "/api/email/digest?type=daily",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/email/digest?type=weekly",
+      "schedule": "0 9 * * 1"
     }
   ]
 }

@@ -1,23 +1,16 @@
 import { NextResponse } from "next/server";
 import { sendDailyDigests, sendWeeklyDigests } from "@/actions/email";
 
-/**
- * POST /api/email/digest
- * Send digest emails (daily or weekly)
- * This endpoint should be called by a cron job
- *
- * Query params:
- * - type: "daily" | "weekly" (default: "daily")
- */
-export async function POST(request: Request) {
+async function handleDigest(request: Request) {
   try {
-    // Verify Vercel cron or custom secret
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = request.headers.get("authorization");
+    const isVercelCron = request.headers.get("x-vercel-cron") === "1";
 
     // In production, require authentication
-    if (process.env.NODE_ENV === "production") {
-      if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+    if (process.env.NODE_ENV === "production" && cronSecret) {
+      const validSecret = authHeader === `Bearer ${cronSecret}`;
+      if (!validSecret && !isVercelCron) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }
     }
@@ -46,7 +39,10 @@ export async function POST(request: Request) {
   }
 }
 
-// Also support GET for easier testing
 export async function GET(request: Request) {
-  return POST(request);
+  return handleDigest(request);
+}
+
+export async function POST(request: Request) {
+  return handleDigest(request);
 }
