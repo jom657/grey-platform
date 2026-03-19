@@ -60,10 +60,10 @@ export function ProjectPageTabs({
   return (
     <div className="flex h-full flex-col">
       {/* ── Header ─────────────────────────────────────────── */}
-      <div className="border-b px-6 pt-5 pb-0 space-y-3">
+      <div className="border-b px-3 pt-4 pb-0 space-y-3 md:px-6 md:pt-5">
 
         {/* Row 1: status badge + settings */}
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <span
             className={cn(
               "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium",
@@ -86,7 +86,7 @@ export function ProjectPageTabs({
 
         {/* Row 2: project name + description */}
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold leading-tight">{projectName}</h1>
+          <h1 className="text-xl font-bold leading-tight md:text-2xl">{projectName}</h1>
           {projectDescription && (
             <p className="text-sm text-muted-foreground">{projectDescription}</p>
           )}

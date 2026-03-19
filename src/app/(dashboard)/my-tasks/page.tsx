@@ -36,11 +36,11 @@ export default async function MyTasksPage({
     : "all";
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-full flex-col md:h-full">
       {/* Header */}
-      <div className="flex items-center justify-between border-b px-6 py-4">
+      <div className="flex items-center justify-between border-b px-3 py-3 md:px-6 md:py-4">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold">
+          <h1 className="flex items-center gap-2 text-xl font-bold md:text-2xl">
             <CheckSquare className="h-6 w-6 text-primary" />
             My Tasks
           </h1>
@@ -53,7 +53,7 @@ export default async function MyTasksPage({
       </div>
 
       {/* Board */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 overflow-y-auto md:overflow-hidden">
         <MyTasksBoard
           initialColumns={columns}
           initialFilters={{

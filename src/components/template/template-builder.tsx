@@ -55,6 +55,7 @@ import {
   ExternalLink,
   Check,
   X,
+  Search,
 } from "lucide-react";
 import { Priority } from "@prisma/client";
 import {
@@ -985,10 +986,18 @@ function SubtaskRow({
   const [editTitle, setEditTitle] = useState("");
   const [newUrl, setNewUrl] = useState("");
   const [newTitle, setNewTitle] = useState("");
+  const [assigneeOpen, setAssigneeOpen] = useState(false);
+  const [assigneeSearch, setAssigneeSearch] = useState("");
 
   useEffect(() => {
     setDesc(subtask.description || "");
   }, [subtask.description]);
+
+  const assignee = subtask.assignee ?? (subtask.assigneeId ? users.find((u) => u.id === subtask.assigneeId) : null);
+  const filteredAssignees = users.filter((u) => {
+    const q = assigneeSearch.toLowerCase();
+    return !q || (u.name ?? "").toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+  });
 
   return (
     <div className="pl-2 space-y-1">
@@ -1023,25 +1032,60 @@ function SubtaskRow({
           className="h-7 flex-1 text-sm"
           disabled={isPending}
         />
-        <Select
-          value={subtask.assigneeId || "none"}
-          onValueChange={(val) =>
-            onUpdate(subtask.id, { assigneeId: val === "none" ? null : val })
-          }
-          disabled={isPending}
-        >
-          <SelectTrigger className="w-32 h-7 text-xs">
-            <SelectValue placeholder="Assignee" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">No assignee</SelectItem>
-            {users.map((u) => (
-              <SelectItem key={u.id} value={u.id}>
-                {u.name || u.email}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <Popover open={assigneeOpen} onOpenChange={(o) => { setAssigneeOpen(o); if (!o) setAssigneeSearch(""); }}>
+          <PopoverTrigger asChild>
+            <button
+              disabled={isPending}
+              className="flex items-center gap-1 h-7 px-2 rounded-md border border-input bg-background text-xs shrink-0 hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed w-32"
+            >
+              {assignee ? (
+                <>
+                  <UserAvatar name={assignee.name} image={assignee.image} className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{assignee.name || assignee.email.split("@")[0]}</span>
+                </>
+              ) : (
+                <>
+                  <User className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground">Assign</span>
+                </>
+              )}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent className="w-56 p-2" align="end">
+            <div className="relative mb-2">
+              <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search members..."
+                value={assigneeSearch}
+                onChange={(e) => setAssigneeSearch(e.target.value)}
+                className="h-8 pl-7 text-sm"
+              />
+            </div>
+            <div className="space-y-0.5 max-h-48 overflow-y-auto">
+              <button
+                onClick={() => { onUpdate(subtask.id, { assigneeId: null }); setAssigneeOpen(false); }}
+                className="flex items-center gap-2 w-full rounded-md px-2 py-1.5 text-sm hover:bg-accent text-muted-foreground"
+              >
+                <User className="h-4 w-4" />
+                No assignee
+              </button>
+              {filteredAssignees.map((u) => (
+                <button
+                  key={u.id}
+                  onClick={() => { onUpdate(subtask.id, { assigneeId: u.id }); setAssigneeOpen(false); }}
+                  className={`flex items-center gap-2 w-full rounded-md px-2 py-1.5 text-sm hover:bg-accent ${subtask.assigneeId === u.id ? "bg-accent" : ""}`}
+                >
+                  <UserAvatar name={u.name} image={u.image} className="h-5 w-5" />
+                  <span className="truncate">{u.name || u.email}</span>
+                  {subtask.assigneeId === u.id && <Check className="h-3.5 w-3.5 ml-auto shrink-0 text-primary" />}
+                </button>
+              ))}
+              {filteredAssignees.length === 0 && assigneeSearch && (
+                <p className="text-xs text-muted-foreground text-center py-2">No members found</p>
+              )}
+            </div>
+          </PopoverContent>
+        </Popover>
         <Button
           variant="ghost"
           size="icon"
@@ -1247,6 +1291,7 @@ function AssigneePopover({
   isPending: boolean;
 }) {
   const [localIds, setLocalIds] = useState<string[]>(selectedIds);
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
     setLocalIds(selectedIds);
@@ -1261,6 +1306,7 @@ function AssigneePopover({
 
   const handleClose = (open: boolean) => {
     if (!open) {
+      setSearch("");
       // Save on close if changed
       const changed =
         localIds.length !== selectedIds.length ||
@@ -1268,6 +1314,11 @@ function AssigneePopover({
       if (changed) onUpdate(localIds);
     }
   };
+
+  const filteredUsers = users.filter((u) => {
+    const q = search.toLowerCase();
+    return !q || (u.name ?? "").toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+  });
 
   return (
     <Popover onOpenChange={handleClose}>
@@ -1282,8 +1333,17 @@ function AssigneePopover({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-56 p-2" align="end">
+        <div className="relative mb-2">
+          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            placeholder="Search members..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-8 pl-7 text-sm"
+          />
+        </div>
         <div className="space-y-1 max-h-[200px] overflow-y-auto">
-          {users.map((user) => (
+          {filteredUsers.map((user) => (
             <label
               key={user.id}
               className="flex items-center gap-2 p-1.5 rounded hover:bg-muted cursor-pointer"
@@ -1300,6 +1360,9 @@ function AssigneePopover({
               <span className="text-sm truncate">{user.name || user.email}</span>
             </label>
           ))}
+          {filteredUsers.length === 0 && (
+            <p className="text-xs text-muted-foreground text-center py-1">No members found</p>
+          )}
         </div>
       </PopoverContent>
     </Popover>
@@ -1320,6 +1383,7 @@ function DepartmentPopover({
   isPending: boolean;
 }) {
   const [localIds, setLocalIds] = useState<string[]>(selectedIds);
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
     setLocalIds(selectedIds);
@@ -1334,6 +1398,7 @@ function DepartmentPopover({
 
   const handleClose = (open: boolean) => {
     if (!open) {
+      setSearch("");
       const changed =
         localIds.length !== selectedIds.length ||
         localIds.some((id) => !selectedIds.includes(id));
@@ -1342,6 +1407,10 @@ function DepartmentPopover({
   };
 
   if (departments.length === 0) return null;
+
+  const filteredDepts = departments.filter((d) =>
+    !search || d.name.toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
     <Popover onOpenChange={handleClose}>
@@ -1356,8 +1425,17 @@ function DepartmentPopover({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-56 p-2" align="end">
+        <div className="relative mb-2">
+          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            placeholder="Search departments..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-8 pl-7 text-sm"
+          />
+        </div>
         <div className="space-y-1 max-h-[200px] overflow-y-auto">
-          {departments.map((dept) => (
+          {filteredDepts.map((dept) => (
             <label
               key={dept.id}
               className="flex items-center gap-2 p-1.5 rounded hover:bg-muted cursor-pointer"
@@ -1372,6 +1450,9 @@ function DepartmentPopover({
               </Badge>
             </label>
           ))}
+          {filteredDepts.length === 0 && (
+            <p className="text-xs text-muted-foreground text-center py-1">No departments found</p>
+          )}
         </div>
       </PopoverContent>
     </Popover>

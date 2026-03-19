@@ -84,14 +84,14 @@ export function SubprojectCard({
   return (
     <>
       <Card className="group h-full transition-all duration-200 hover:shadow-lg hover:scale-[1.02] hover:border-primary/50">
-        <CardHeader className="pb-2">
+        <CardHeader className="p-4 pb-2">
           <div className="flex items-start justify-between gap-2">
             <Link
               href={`/projects/${projectId}/${subproject.id}`}
               className="flex items-center gap-2 flex-1 min-w-0 group/link"
             >
               <Columns3 className="h-5 w-5 text-primary shrink-0 transition-transform duration-200 group-hover/link:scale-110" />
-              <CardTitle className="text-lg truncate">{subproject.name}</CardTitle>
+              <CardTitle className="text-base font-semibold truncate min-w-0">{subproject.name}</CardTitle>
             </Link>
             {canManage && (
               <DropdownMenu>
@@ -125,7 +125,7 @@ export function SubprojectCard({
           </div>
         </CardHeader>
         <Link href={`/projects/${projectId}/${subproject.id}`}>
-          <CardContent className="pt-0">
+          <CardContent className="px-4 pb-4 pt-0">
             {subproject.description && (
               <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
                 {subproject.description}

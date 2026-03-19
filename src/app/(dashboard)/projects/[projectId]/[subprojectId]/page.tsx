@@ -55,10 +55,10 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b px-6 py-4">
+      <div className="flex flex-col gap-2 border-b px-3 py-3 md:flex-row md:items-center md:justify-between md:px-6 md:py-4">
         <div>
           {/* Breadcrumb */}
-          <div className="flex items-center gap-1 text-sm text-muted-foreground mb-1">
+          <div className="flex items-center gap-1 text-sm text-muted-foreground mb-1 flex-wrap">
             <Link href="/projects" className="hover:text-foreground transition-colors">
               Projects
             </Link>
@@ -72,12 +72,12 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
             <ChevronRight className="h-3.5 w-3.5" />
             <span className="text-foreground font-medium">{subproject.name}</span>
           </div>
-          <h1 className="text-2xl font-bold">{subproject.name}</h1>
+          <h1 className="text-xl font-bold md:text-2xl">{subproject.name}</h1>
           {subproject.description && (
-            <p className="text-muted-foreground">{subproject.description}</p>
+            <p className="text-muted-foreground text-sm">{subproject.description}</p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-shrink-0">
           {(isOwner || isAdmin || isManager) && (
             <ApplyTemplateDialog projectId={projectId} subprojectId={subprojectId} />
           )}

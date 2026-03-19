@@ -283,8 +283,8 @@ export function BoardColumn({ column, projectId, subprojectId }: BoardColumnProp
         />
       )}
 
-      <ScrollArea className="flex-1 min-h-0">
-        <div ref={setDroppableNodeRef} className="min-h-[200px] space-y-2 pb-2">
+      <ScrollArea className="md:flex-1 md:min-h-0">
+        <div ref={setDroppableNodeRef} className="min-h-[60px] md:min-h-[200px] space-y-2 pb-2">
           <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
             {filteredAndSortedTasks.map((task) => (
               <TaskCard key={task.id} task={task} />

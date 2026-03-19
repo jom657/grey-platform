@@ -49,7 +49,9 @@ import {
   Users,
   Briefcase,
   User,
+  Search,
 } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 
 interface Member {
@@ -131,6 +133,7 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
   const [allUsers, setAllUsers] = useState<AssignableUser[]>([]);
   const [selectedToAdd, setSelectedToAdd] = useState<string[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [addMembersSearch, setAddMembersSearch] = useState("");
 
   // Manage departments dialog
   const [isManageDeptsOpen, setIsManageDeptsOpen] = useState(false);
@@ -224,10 +227,14 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
 
   // Users not yet in the project
   const availableToAdd = allUsers.filter((u) => !members.some((m) => m.id === u.id));
+  const memberSearchFilter = (u: AssignableUser) => {
+    const q = addMembersSearch.toLowerCase();
+    return !q || (u.name ?? "").toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+  };
   const teamUsers = availableToAdd.filter(
-    (u) => u.role === "ADMIN" || u.role === "MANAGER" || u.role === "MEMBER"
+    (u) => (u.role === "ADMIN" || u.role === "MANAGER" || u.role === "MEMBER") && memberSearchFilter(u)
   );
-  const clientUsers = availableToAdd.filter((u) => u.role === "CLIENT");
+  const clientUsers = availableToAdd.filter((u) => u.role === "CLIENT" && memberSearchFilter(u));
 
   if (loading) {
     return (
@@ -393,7 +400,7 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
       )}
 
       {/* Add Members Dialog */}
-      <Dialog open={isAddMembersOpen} onOpenChange={setIsAddMembersOpen}>
+      <Dialog open={isAddMembersOpen} onOpenChange={(o) => { setIsAddMembersOpen(o); if (!o) setAddMembersSearch(""); }}>
         <DialogContent className="sm:max-w-[460px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Add Members</DialogTitle>
@@ -402,6 +409,17 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
             </DialogDescription>
           </DialogHeader>
           <div className="py-2 space-y-4">
+            {!loadingUsers && availableToAdd.length > 0 && (
+              <div className="relative">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search by name or email..."
+                  value={addMembersSearch}
+                  onChange={(e) => setAddMembersSearch(e.target.value)}
+                  className="pl-8"
+                />
+              </div>
+            )}
             {loadingUsers ? (
               <div className="flex items-center justify-center py-8">
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -494,6 +512,9 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
                       ))}
                     </div>
                   </div>
+                )}
+                {teamUsers.length === 0 && clientUsers.length === 0 && addMembersSearch && (
+                  <p className="text-sm text-muted-foreground text-center py-2">No users found</p>
                 )}
                 {selectedToAdd.length > 0 && (
                   <p className="text-xs text-muted-foreground">

@@ -21,6 +21,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@/components/ui/sheet";
 
 const STORAGE_KEY = "sidebar-collapsed";
 
@@ -33,12 +38,20 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   // Restore collapsed state from sessionStorage on mount
   useEffect(() => {
     const stored = sessionStorage.getItem(STORAGE_KEY);
     if (stored === "true") setCollapsed(true);
     setMounted(true);
+  }, []);
+
+  // Listen for hamburger toggle event from Navbar
+  useEffect(() => {
+    const handler = () => setMobileOpen((prev) => !prev);
+    window.addEventListener("toggle-mobile-sidebar", handler);
+    return () => window.removeEventListener("toggle-mobile-sidebar", handler);
   }, []);
 
   const toggle = () => {
@@ -64,7 +77,88 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
   }
 
   return (
-    <TooltipProvider delayDuration={0}>
+    <>
+      {/* Mobile slide-in drawer */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent side="left" className="w-[240px] p-0 flex flex-col">
+          <SheetTitle className="sr-only">Navigation</SheetTitle>
+          <div className="flex h-14 items-center px-4 border-b shrink-0">
+            <span className="text-sm font-semibold tracking-tight">MagnetOS</span>
+          </div>
+          <ScrollArea className="flex-1">
+            <nav className="space-y-0.5 px-2 py-2">
+              <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
+                Menu
+              </p>
+              {navItems.map((item) => {
+                const isActive = pathname === item.href;
+                return (
+                  <Link key={item.href} href={item.href} onClick={() => setMobileOpen(false)}>
+                    <span
+                      className={cn(
+                        "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
+                        isActive
+                          ? "bg-primary/10 text-primary"
+                          : "text-foreground/70 hover:bg-accent/60 hover:text-foreground"
+                      )}
+                    >
+                      <item.icon className="h-4 w-4 shrink-0" />
+                      {item.title}
+                    </span>
+                  </Link>
+                );
+              })}
+            </nav>
+            {projects.length > 0 && (
+              <>
+                <div className="mx-4 my-1 h-px bg-border/50" />
+                <div className="px-2 py-2">
+                  <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
+                    Recent Projects
+                  </p>
+                  <div className="space-y-0.5">
+                    {projects.map((project) => {
+                      const isActive = pathname === `/projects/${project.id}`;
+                      return (
+                        <Link
+                          key={project.id}
+                          href={`/projects/${project.id}`}
+                          onClick={() => setMobileOpen(false)}
+                        >
+                          <span
+                            className={cn(
+                              "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
+                              isActive
+                                ? "bg-primary/10 text-primary"
+                                : "text-foreground/70 hover:bg-accent/60 hover:text-foreground"
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "h-1.5 w-1.5 rounded-full shrink-0",
+                                isActive ? "bg-primary" : "bg-foreground/30"
+                              )}
+                            />
+                            <span className="truncate flex-1">{project.name}</span>
+                            {(project.chatUnread ?? 0) > 0 && (
+                              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold px-1">
+                                {(project.chatUnread ?? 0) > 9 ? "9+" : project.chatUnread}
+                              </span>
+                            )}
+                          </span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </ScrollArea>
+        </SheetContent>
+      </Sheet>
+
+      {/* Desktop sidebar */}
+      <TooltipProvider delayDuration={0}>
       <div
         className={cn(
           "hidden border-r bg-gradient-to-b from-sidebar/50 to-sidebar md:flex md:flex-col overflow-hidden transition-all duration-300 ease-in-out",
@@ -230,6 +324,7 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
           )}
         </ScrollArea>
       </div>
-    </TooltipProvider>
+      </TooltipProvider>
+    </>
   );
 }
