@@ -2,6 +2,7 @@
 
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { queueEmail } from "./email";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -150,16 +151,31 @@ export async function sendProjectMessage(params: {
 
     // Notify @mentioned users (excluding self)
     const uniqueMentions = [...new Set(mentionedUserIds)].filter((id) => id !== user.id);
-    for (const mentionedId of uniqueMentions) {
-      await prisma.notification.create({
-        data: {
-          userId: mentionedId,
-          type: "CHAT_MENTION",
-          title: "You were mentioned in chat",
-          message: `${senderName} mentioned you: "${content.trim().slice(0, 80)}"`,
-          taskId: null,
-        },
+    if (uniqueMentions.length > 0) {
+      const project = await prisma.project.findUnique({
+        where: { id: projectId },
+        select: { name: true },
       });
+      for (const mentionedId of uniqueMentions) {
+        await prisma.notification.create({
+          data: {
+            userId: mentionedId,
+            type: "CHAT_MENTION",
+            title: "You were mentioned in chat",
+            message: `${senderName} mentioned you: "${content.trim().slice(0, 80)}"`,
+            taskId: null,
+          },
+        });
+        // Send instant email notification for chat mention
+        await queueEmail(mentionedId, "MENTION", {
+          projectId,
+          metadata: {
+            mentionerName: senderName,
+            projectName: project?.name || "",
+            commentPreview: content.trim().slice(0, 200),
+          },
+        });
+      }
     }
 
     // Notify parent message author on reply (if different from sender)
