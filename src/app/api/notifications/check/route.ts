@@ -219,45 +219,7 @@ export async function POST() {
           });
 
           createdNotifications.push(notification);
-
-          // Queue email notification for overdue with role check
-          await queueEmailWithRoleCheck(
-            userId,
-            "TASK_OVERDUE",
-            "DEADLINE_OVERDUE",
-            { taskId: task.id },
-            { isAssignee: task.assignees.some((a) => a.id === userId) }
-          );
-
-          // Notify managers about overdue tasks
-          const managers = await getManagersForProject(task.projectId);
-          for (const manager of managers) {
-            if (manager.id !== userId) {
-              await queueEmailWithRoleCheck(
-                manager.id,
-                "TASK_OVERDUE",
-                "DEADLINE_OVERDUE",
-                { taskId: task.id },
-                { isAssignee: false }
-              );
-            }
-          }
-
-          // Escalate overdue tasks to admins
-          const admins = await getAdmins();
-          for (const admin of admins) {
-            // Don't double-notify if admin is also the user or a manager
-            const alreadyNotified = admin.id === userId || managers.some((m) => m.id === admin.id);
-            if (!alreadyNotified) {
-              await queueEmailWithRoleCheck(
-                admin.id,
-                "TASK_OVERDUE",
-                "DEADLINE_OVERDUE",
-                { taskId: task.id },
-                { isAssignee: false }
-              );
-            }
-          }
+          // Overdue tasks are included in the daily digest — no instant email sent here
         }
       }
     }

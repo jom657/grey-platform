@@ -286,7 +286,7 @@ model UserNotificationPreference {
   enableInApp            Boolean        @default(true)
   enableBrowserPush      Boolean        @default(false)
   enableEmail            Boolean        @default(true)
-  emailFrequency         EmailFrequency @default(INSTANT)
+  emailFrequency         EmailFrequency @default(DAILY_DIGEST)
   defaultReminderMinutes Int[]          @default([1440, 60])
   enableOverdueReminders Boolean        @default(true)
   unsubscribeToken       String?        @unique @default(cuid())
