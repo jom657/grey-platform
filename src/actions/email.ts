@@ -115,7 +115,9 @@ function getEmailSubject(type: EmailType, metadata?: Record<string, unknown>): s
     case "COMMENT_ADDED":
       return `New comment on: ${taskTitle || "Task"}`;
     case "MENTION":
-      return `You were mentioned in: ${taskTitle || "a comment"}`;
+      return taskTitle
+        ? `You were mentioned in: ${taskTitle}`
+        : `You were mentioned in: ${projectName ? `${projectName} chat` : "project chat"}`;
     case "PROJECT_INVITATION":
       return `You've been invited to: ${projectName || "a project"}`;
     case "DAILY_DIGEST":
@@ -150,8 +152,8 @@ export async function queueEmail(
       return { success: true, queued: false, sent: false };
     }
 
-    // Task assignment emails always send instantly regardless of frequency setting
-    const forceInstant = type === "TASK_ASSIGNED";
+    // These types always send instantly regardless of frequency setting
+    const forceInstant = type === "TASK_ASSIGNED" || type === "MENTION";
 
     // Get user email
     const user = await prisma.user.findUnique({
@@ -397,8 +399,24 @@ async function sendEmailNow(
       }
 
       case "MENTION": {
+        // Chat mention: no taskId, uses projectId + metadata directly
+        if (!data.taskId) {
+          const project = data.projectId
+            ? await prisma.project.findUnique({ where: { id: data.projectId }, select: { name: true } })
+            : null;
+          emailComponent = MentionEmail({
+            recipientName: userName || "",
+            mentionerName: (metadata.mentionerName as string) || "Someone",
+            taskTitle: (metadata.contextTitle as string) || "project chat",
+            projectName: project?.name || (metadata.projectName as string) || "Project",
+            commentPreview: (metadata.commentPreview as string) || "",
+            taskUrl: data.projectId ? getProjectUrl(data.projectId) : getAppUrl(),
+            unsubscribeUrl,
+          });
+          break;
+        }
         const task = await prisma.task.findUnique({
-          where: { id: data.taskId! },
+          where: { id: data.taskId },
           select: {
             id: true,
             title: true,

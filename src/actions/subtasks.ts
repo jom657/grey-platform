@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { logActivity, ActivityTypes } from "@/lib/activity";
+import { queueEmail } from "./email";
 
 export interface SubtaskState {
   error?: string;
@@ -285,7 +286,7 @@ export async function updateSubtaskAssignee(
       where: { id: subtaskId },
       include: {
         task: {
-          select: { projectId: true },
+          select: { id: true, projectId: true },
         },
       },
     });
@@ -294,10 +295,19 @@ export async function updateSubtaskAssignee(
       return { error: "Subtask not found" };
     }
 
-    await prisma.subtask.update({
+    const updated = await prisma.subtask.update({
       where: { id: subtaskId },
       data: { assigneeId },
+      select: { title: true },
     });
+
+    // Send instant email to newly assigned user
+    if (assigneeId && assigneeId !== subtask.assigneeId) {
+      await queueEmail(assigneeId, "TASK_ASSIGNED", {
+        taskId: subtask.task.id,
+        metadata: { subtaskTitle: updated.title, isSubtask: true },
+      });
+    }
 
     revalidatePath(`/projects/${subtask.task.projectId}`);
     return { success: true };
