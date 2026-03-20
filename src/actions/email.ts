@@ -150,6 +150,9 @@ export async function queueEmail(
       return { success: true, queued: false, sent: false };
     }
 
+    // Task assignment emails always send instantly regardless of frequency setting
+    const forceInstant = type === "TASK_ASSIGNED";
+
     // Get user email
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -188,7 +191,7 @@ export async function queueEmail(
 
     const subject = getEmailSubject(type, metadata);
 
-    if (prefs.emailFrequency === "INSTANT") {
+    if (forceInstant || prefs.emailFrequency === "INSTANT") {
       // Send immediately
       const result = await sendEmailNow(userId, user.email, user.name || undefined, type, subject, data);
       return { success: result.success, queued: false, sent: result.success, error: result.error };
