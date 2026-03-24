@@ -206,6 +206,8 @@ export function ApiDocsContent() {
                 { step: "3 (optional)", action: "Apply template to a subproject", endpoint: "POST /api/ext/projects/{projectId}/apply-template" },
                 { step: "4", action: "Update client details tab", endpoint: "PATCH /api/ext/projects/{projectId}/overview" },
                 { step: "5", action: "Link Google Drive folder", endpoint: "PUT /api/ext/projects/{projectId}/drive-folder" },
+                { step: "6", action: "Create / manage tasks", endpoint: "POST /api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks" },
+                { step: "7", action: "Create / manage subtasks", endpoint: "POST /api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}/subtasks" },
               ].map((row) => (
                 <tr key={row.step} className="border-b last:border-0">
                   <td className="px-3 py-2 font-medium">{row.step}</td>
@@ -709,6 +711,257 @@ export function ApiDocsContent() {
     "message": "Drive folder removed"
   }
 }`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── Step 6: Tasks ── */}
+      <GroupHeader
+        step={6}
+        title="Tasks"
+        description="Create, read, update, and delete tasks within a subproject. Supports all task fields including assignees, departments, priority, due date, and column placement."
+      />
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks"
+        description="List all tasks in a subproject, ordered by column position then task position."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/subprojects/cm5sub456abc/tasks" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": [
+    {
+      "id": "task_123",
+      "title": "Write homepage copy",
+      "description": "SEO-optimised copy for hero section",
+      "priority": "HIGH",
+      "dueDate": "2026-04-15T00:00:00.000Z",
+      "position": 0,
+      "column": { "id": "col1", "name": "To Do" },
+      "assignees": [{ "id": "user1", "name": "Jane Doe", "email": "jane@example.com", "image": null }],
+      "departments": [{ "id": "dept1", "name": "Content" }],
+      "subtasks": [],
+      "creator": { "id": "user0", "name": "Admin", "email": "admin@example.com" }
+    }
+  ]
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="POST"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks"
+        description="Create a new task in a subproject. The task is appended to the bottom of the target column."
+      >
+        <Section title="Request Body (JSON)">
+          <ParamTable
+            params={[
+              { name: "title", type: "string", required: true, description: "Task title" },
+              { name: "description", type: "string", required: false, description: "Task description" },
+              { name: "priority", type: "string", required: false, description: "LOW | MEDIUM | HIGH | URGENT (default: MEDIUM)" },
+              { name: "dueDate", type: "string (ISO)", required: false, description: "Due date e.g. 2026-04-15T00:00:00Z" },
+              { name: "columnId", type: "string", required: false, description: "Target column ID. If omitted, uses first column by position" },
+              { name: "columnName", type: "string", required: false, description: "Target column by name (case-insensitive). Ignored if columnId is provided" },
+              { name: "assigneeIds", type: "string[]", required: false, description: "User IDs to assign to this task" },
+              { name: "departmentIds", type: "string[]", required: false, description: "Department IDs to link to this task" },
+            ]}
+          />
+        </Section>
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X POST https://your-domain.com/api/ext/projects/cm5abc123xyz/subprojects/cm5sub456abc/tasks \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "title": "Write homepage copy",
+    "description": "SEO-optimised copy for the hero section",
+    "priority": "HIGH",
+    "dueDate": "2026-04-15T00:00:00Z",
+    "columnName": "To Do",
+    "assigneeIds": ["user_id_1"],
+    "departmentIds": ["dept_content_id"]
+  }'`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (201)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "id": "task_123",
+    "title": "Write homepage copy",
+    "priority": "HIGH",
+    "dueDate": "2026-04-15T00:00:00.000Z",
+    "column": { "id": "col1", "name": "To Do" },
+    "assignees": [{ "id": "user_id_1", "name": "Jane Doe", "email": "jane@example.com" }],
+    "departments": [{ "id": "dept_content_id", "name": "Content" }],
+    "subtasks": []
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}"
+        description="Get a single task with full details including subtasks, assignees, departments, and creator."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/subprojects/cm5sub456abc/tasks/task_123" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="PATCH"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}"
+        description="Update any combination of task fields. Only provided fields are changed. assigneeIds and departmentIds fully replace existing values (pass [] to clear)."
+      >
+        <Section title="Request Body (JSON — all fields optional)">
+          <ParamTable
+            params={[
+              { name: "title", type: "string", required: false, description: "New task title" },
+              { name: "description", type: "string | null", required: false, description: "New description (pass null to clear)" },
+              { name: "priority", type: "string", required: false, description: "LOW | MEDIUM | HIGH | URGENT" },
+              { name: "dueDate", type: "string | null (ISO)", required: false, description: "New due date (pass null to clear)" },
+              { name: "columnId", type: "string", required: false, description: "Move task to this column ID" },
+              { name: "columnName", type: "string", required: false, description: "Move task to column by name (case-insensitive)" },
+              { name: "assigneeIds", type: "string[]", required: false, description: "Fully replace assignees (pass [] to remove all)" },
+              { name: "departmentIds", type: "string[]", required: false, description: "Fully replace departments (pass [] to remove all)" },
+            ]}
+          />
+        </Section>
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X PATCH https://your-domain.com/api/ext/projects/cm5abc123xyz/subprojects/cm5sub456abc/tasks/task_123 \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "priority": "URGENT",
+    "columnName": "In Progress",
+    "assigneeIds": ["user_id_1", "user_id_2"]
+  }'`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": { "id": "task_123", "title": "Write homepage copy", "priority": "URGENT", ... }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="DELETE"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}"
+        description="Delete a task and all its subtasks, comments, and attachments (cascade)."
+      >
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{ "success": true, "data": { "id": "task_123" } }`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── Step 7: Subtasks ── */}
+      <GroupHeader
+        step={7}
+        title="Subtasks"
+        description="Create, read, update, and delete subtasks within a task. Supports title, description, completion status, and a single assignee."
+      />
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}/subtasks"
+        description="List all subtasks for a task, ordered by position."
+      >
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": [
+    {
+      "id": "sub_abc",
+      "title": "Research competitors",
+      "description": null,
+      "completed": false,
+      "position": 0,
+      "assigneeId": "user_id_1",
+      "assignee": { "id": "user_id_1", "name": "Jane Doe", "email": "jane@example.com" }
+    }
+  ]
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="POST"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}/subtasks"
+        description="Create a new subtask. Appended to the bottom of the task's subtask list."
+      >
+        <Section title="Request Body (JSON)">
+          <ParamTable
+            params={[
+              { name: "title", type: "string", required: true, description: "Subtask title" },
+              { name: "description", type: "string", required: false, description: "Optional description" },
+              { name: "completed", type: "boolean", required: false, description: "Initial completion state (default: false)" },
+              { name: "assigneeId", type: "string", required: false, description: "User ID of the single assignee" },
+            ]}
+          />
+        </Section>
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X POST https://your-domain.com/api/ext/projects/cm5abc123xyz/subprojects/cm5sub456abc/tasks/task_123/subtasks \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "title": "Research competitors",
+    "assigneeId": "user_id_1"
+  }'`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (201)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "id": "sub_abc",
+    "title": "Research competitors",
+    "completed": false,
+    "position": 0,
+    "assigneeId": "user_id_1",
+    "assignee": { "id": "user_id_1", "name": "Jane Doe", "email": "jane@example.com" }
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="PATCH"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}/subtasks/{subtaskId}"
+        description="Update a subtask. Only provided fields are changed."
+      >
+        <Section title="Request Body (JSON — all fields optional)">
+          <ParamTable
+            params={[
+              { name: "title", type: "string", required: false, description: "New subtask title" },
+              { name: "description", type: "string | null", required: false, description: "New description (pass null to clear)" },
+              { name: "completed", type: "boolean", required: false, description: "Mark as complete or incomplete" },
+              { name: "assigneeId", type: "string | null", required: false, description: "Assign to a user ID (pass null to unassign)" },
+            ]}
+          />
+        </Section>
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X PATCH https://your-domain.com/api/ext/projects/cm5abc123xyz/subprojects/cm5sub456abc/tasks/task_123/subtasks/sub_abc \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "completed": true }'`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{ "success": true, "data": { "id": "sub_abc", "completed": true, ... } }`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="DELETE"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}/subtasks/{subtaskId}"
+        description="Delete a subtask permanently."
+      >
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{ "success": true, "data": { "id": "sub_abc" } }`}</CodeBlock>
         </Section>
       </Endpoint>
 
