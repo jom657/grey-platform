@@ -1,0 +1,601 @@
+import { NextResponse } from "next/server";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { z } from "zod";
+import prisma from "@/lib/prisma";
+import { validateApiKey } from "@/lib/api-auth";
+import { listFilesInFolder } from "@/lib/google-drive";
+import { Priority } from "@prisma/client";
+
+// ─── Helpers ────────────────────────────────────────────────────────────────
+
+const VALID_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
+const DONE_NAMES = ["done", "complete", "completed", "finished"];
+const isDoneColumn = (name: string) =>
+  DONE_NAMES.some((d) => name.toLowerCase().includes(d));
+
+const TASK_INCLUDE = {
+  column: { select: { id: true, name: true } },
+  assignees: { select: { id: true, name: true, email: true } },
+  departments: { select: { id: true, name: true } },
+  subtasks: {
+    orderBy: { position: "asc" as const },
+    select: {
+      id: true, title: true, description: true,
+      completed: true, position: true, assigneeId: true,
+      assignee: { select: { id: true, name: true, email: true } },
+    },
+  },
+  creator: { select: { id: true, name: true, email: true } },
+};
+
+function ok(data: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+}
+function err(message: string) {
+  return { content: [{ type: "text" as const, text: `Error: ${message}` }], isError: true };
+}
+
+// ─── MCP Server factory ─────────────────────────────────────────────────────
+
+function buildServer() {
+  const server = new McpServer({ name: "mm-tracker", version: "1.0.0" });
+
+  // ── 1. search_projects ──────────────────────────────────────────────────
+  server.tool(
+    "search_projects",
+    "Search for projects by name. Returns matching projects with id, name, description, owner.",
+    { query: z.string().describe("Project name to search for"), limit: z.number().optional().describe("Max results (default 20)") },
+    async ({ query, limit = 20 }) => {
+      const projects = await prisma.project.findMany({
+        where: { name: { contains: query, mode: "insensitive" } },
+        take: Math.min(limit, 50),
+        select: {
+          id: true, name: true, description: true, createdAt: true,
+          owner: { select: { id: true, name: true, email: true } },
+          _count: { select: { subprojects: true, members: true } },
+        },
+      });
+      return ok(projects);
+    }
+  );
+
+  // ── 2. get_project ───────────────────────────────────────────────────────
+  server.tool(
+    "get_project",
+    "Get full details of a project including members and departments.",
+    { projectId: z.string().describe("Project ID") },
+    async ({ projectId }) => {
+      const project = await prisma.project.findUnique({
+        where: { id: projectId },
+        select: {
+          id: true, name: true, description: true, createdAt: true,
+          owner: { select: { id: true, name: true, email: true } },
+          members: { select: { id: true, name: true, email: true } },
+          departments: { select: { id: true, name: true } },
+          _count: { select: { subprojects: true } },
+        },
+      });
+      if (!project) return err("Project not found");
+      return ok(project);
+    }
+  );
+
+  // ── 3. list_subprojects ──────────────────────────────────────────────────
+  server.tool(
+    "list_subprojects",
+    "List all boards (subprojects) inside a project.",
+    { projectId: z.string().describe("Project ID") },
+    async ({ projectId }) => {
+      const subprojects = await prisma.subproject.findMany({
+        where: { projectId },
+        orderBy: { position: "asc" },
+        select: {
+          id: true, name: true, description: true,
+          departments: { select: { id: true, name: true } },
+          members: { select: { id: true, name: true, email: true } },
+          _count: { select: { tasks: true, columns: true } },
+        },
+      });
+      return ok(subprojects);
+    }
+  );
+
+  // ── 4. list_tasks ────────────────────────────────────────────────────────
+  server.tool(
+    "list_tasks",
+    "List all tasks in a subproject board, ordered by column then position.",
+    {
+      projectId: z.string(),
+      subprojectId: z.string(),
+      columnName: z.string().optional().describe("Filter by column name (e.g. 'To Do', 'In Progress', 'Done')"),
+    },
+    async ({ projectId, subprojectId, columnName }) => {
+      const where: Record<string, unknown> = { projectId, subprojectId };
+      if (columnName) {
+        where.column = { name: { equals: columnName, mode: "insensitive" } };
+      }
+      const tasks = await prisma.task.findMany({
+        where,
+        include: TASK_INCLUDE,
+        orderBy: [{ column: { position: "asc" } }, { position: "asc" }],
+      });
+      return ok(tasks);
+    }
+  );
+
+  // ── 5. get_task ──────────────────────────────────────────────────────────
+  server.tool(
+    "get_task",
+    "Get full details of a task including subtasks, assignees, departments, and attachments.",
+    { projectId: z.string(), subprojectId: z.string(), taskId: z.string() },
+    async ({ projectId, subprojectId, taskId }) => {
+      const task = await prisma.task.findUnique({
+        where: { id: taskId },
+        include: {
+          ...TASK_INCLUDE,
+          attachments: {
+            select: {
+              id: true, originalName: true, mimeType: true,
+              size: true, url: true, storageType: true, driveFileId: true, createdAt: true,
+              uploadedBy: { select: { name: true } },
+            },
+          },
+        },
+      });
+      if (!task || task.projectId !== projectId || task.subprojectId !== subprojectId)
+        return err("Task not found");
+      return ok(task);
+    }
+  );
+
+  // ── 6. create_task ───────────────────────────────────────────────────────
+  server.tool(
+    "create_task",
+    "Create a new task in a subproject board.",
+    {
+      projectId: z.string(),
+      subprojectId: z.string(),
+      title: z.string().describe("Task title"),
+      description: z.string().optional(),
+      priority: z.enum(VALID_PRIORITIES).optional().describe("LOW | MEDIUM | HIGH | URGENT (default MEDIUM)"),
+      dueDate: z.string().optional().describe("ISO date string e.g. 2026-04-15"),
+      columnName: z.string().optional().describe("Target column name (default: first column)"),
+      columnId: z.string().optional().describe("Target column ID (takes priority over columnName)"),
+      assigneeIds: z.array(z.string()).optional(),
+      departmentIds: z.array(z.string()).optional(),
+    },
+    async ({ projectId, subprojectId, title, description, priority, dueDate, columnName, columnId, assigneeIds, departmentIds }) => {
+      const project = await prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } });
+      if (!project) return err("Project not found");
+
+      const subproject = await prisma.subproject.findUnique({ where: { id: subprojectId }, select: { projectId: true } });
+      if (!subproject || subproject.projectId !== projectId) return err("Subproject not found");
+
+      let resolvedColumnId = columnId || null;
+      if (!resolvedColumnId && columnName) {
+        const col = await prisma.column.findFirst({
+          where: { subprojectId, name: { equals: columnName, mode: "insensitive" } },
+          select: { id: true },
+        });
+        if (!col) return err(`Column "${columnName}" not found`);
+        resolvedColumnId = col.id;
+      }
+      if (!resolvedColumnId) {
+        const col = await prisma.column.findFirst({ where: { subprojectId }, orderBy: { position: "asc" }, select: { id: true } });
+        if (!col) return err("No columns found in this subproject");
+        resolvedColumnId = col.id;
+      }
+
+      const maxPos = await prisma.task.aggregate({ where: { columnId: resolvedColumnId }, _max: { position: true } });
+      const position = (maxPos._max.position ?? -1) + 1;
+
+      const task = await prisma.task.create({
+        data: {
+          title, description: description || null,
+          priority: (priority as Priority) || "MEDIUM",
+          dueDate: dueDate ? new Date(dueDate) : null,
+          position, columnId: resolvedColumnId, projectId, subprojectId,
+          creatorId: project.ownerId,
+          ...(assigneeIds?.length && { assignees: { connect: assigneeIds.map((id) => ({ id })) } }),
+          ...(departmentIds?.length && { departments: { connect: departmentIds.map((id) => ({ id })) } }),
+        },
+        include: TASK_INCLUDE,
+      });
+      return ok(task);
+    }
+  );
+
+  // ── 7. update_task ───────────────────────────────────────────────────────
+  server.tool(
+    "update_task",
+    "Update any fields of an existing task — title, description, priority, due date, column, assignees, or departments.",
+    {
+      projectId: z.string(),
+      subprojectId: z.string(),
+      taskId: z.string(),
+      title: z.string().optional(),
+      description: z.string().nullable().optional(),
+      priority: z.enum(VALID_PRIORITIES).optional(),
+      dueDate: z.string().nullable().optional().describe("ISO date or null to clear"),
+      columnName: z.string().optional().describe("Move to column by name"),
+      columnId: z.string().optional().describe("Move to column by ID"),
+      assigneeIds: z.array(z.string()).optional().describe("Fully replaces assignees. Pass [] to remove all."),
+      departmentIds: z.array(z.string()).optional().describe("Fully replaces departments. Pass [] to remove all."),
+    },
+    async ({ projectId, subprojectId, taskId, title, description, priority, dueDate, columnName, columnId, assigneeIds, departmentIds }) => {
+      const existing = await prisma.task.findUnique({ where: { id: taskId }, select: { projectId: true, subprojectId: true } });
+      if (!existing || existing.projectId !== projectId || existing.subprojectId !== subprojectId)
+        return err("Task not found");
+
+      const data: Record<string, unknown> = {};
+      if (title !== undefined) data.title = title;
+      if (description !== undefined) data.description = description;
+      if (priority !== undefined) data.priority = priority as Priority;
+      if (dueDate !== undefined) data.dueDate = dueDate ? new Date(dueDate) : null;
+      if (assigneeIds !== undefined) data.assignees = { set: assigneeIds.map((id) => ({ id })) };
+      if (departmentIds !== undefined) data.departments = { set: departmentIds.map((id) => ({ id })) };
+
+      if (columnId || columnName) {
+        let resolvedId = columnId;
+        if (!resolvedId && columnName) {
+          const col = await prisma.column.findFirst({
+            where: { subprojectId, name: { equals: columnName, mode: "insensitive" } },
+            select: { id: true },
+          });
+          if (!col) return err(`Column "${columnName}" not found`);
+          resolvedId = col.id;
+        }
+        if (resolvedId) data.columnId = resolvedId;
+      }
+
+      const task = await prisma.task.update({ where: { id: taskId }, data, include: TASK_INCLUDE });
+      return ok(task);
+    }
+  );
+
+  // ── 8. create_subtask ────────────────────────────────────────────────────
+  server.tool(
+    "create_subtask",
+    "Add a subtask to an existing task.",
+    {
+      projectId: z.string(),
+      subprojectId: z.string(),
+      taskId: z.string(),
+      title: z.string(),
+      description: z.string().optional(),
+      assigneeId: z.string().optional().describe("User ID to assign the subtask to"),
+    },
+    async ({ projectId, subprojectId, taskId, title, description, assigneeId }) => {
+      const task = await prisma.task.findUnique({ where: { id: taskId }, select: { projectId: true, subprojectId: true } });
+      if (!task || task.projectId !== projectId || task.subprojectId !== subprojectId)
+        return err("Task not found");
+
+      const maxPos = await prisma.subtask.aggregate({ where: { taskId }, _max: { position: true } });
+      const position = (maxPos._max.position ?? -1) + 1;
+
+      const subtask = await prisma.subtask.create({
+        data: { title, description: description || null, position, taskId, assigneeId: assigneeId || null },
+        select: {
+          id: true, title: true, description: true, completed: true,
+          position: true, assigneeId: true,
+          assignee: { select: { id: true, name: true, email: true } },
+        },
+      });
+      return ok(subtask);
+    }
+  );
+
+  // ── 9. update_subtask ────────────────────────────────────────────────────
+  server.tool(
+    "update_subtask",
+    "Update a subtask — mark complete, change title, reassign, or clear assignee.",
+    {
+      projectId: z.string(),
+      subprojectId: z.string(),
+      taskId: z.string(),
+      subtaskId: z.string(),
+      title: z.string().optional(),
+      description: z.string().nullable().optional(),
+      completed: z.boolean().optional().describe("true = mark done, false = mark incomplete"),
+      assigneeId: z.string().nullable().optional().describe("User ID or null to unassign"),
+    },
+    async ({ projectId, subprojectId, taskId, subtaskId, title, description, completed, assigneeId }) => {
+      const subtask = await prisma.subtask.findUnique({
+        where: { id: subtaskId },
+        select: { taskId: true, task: { select: { projectId: true, subprojectId: true } } },
+      });
+      if (!subtask || subtask.taskId !== taskId || subtask.task.projectId !== projectId || subtask.task.subprojectId !== subprojectId)
+        return err("Subtask not found");
+
+      const data: Record<string, unknown> = {};
+      if (title !== undefined) data.title = title;
+      if (description !== undefined) data.description = description;
+      if (completed !== undefined) data.completed = completed;
+      if (assigneeId !== undefined) data.assigneeId = assigneeId;
+
+      const updated = await prisma.subtask.update({
+        where: { id: subtaskId },
+        data,
+        select: {
+          id: true, title: true, description: true, completed: true,
+          position: true, assigneeId: true,
+          assignee: { select: { id: true, name: true, email: true } },
+        },
+      });
+      return ok(updated);
+    }
+  );
+
+  // ── 10. get_project_progress ─────────────────────────────────────────────
+  server.tool(
+    "get_project_progress",
+    "Get overall progress for a project — completed tasks and subtasks across all boards. Useful for client reports.",
+    { projectId: z.string() },
+    async ({ projectId }) => {
+      const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true } });
+      if (!project) return err("Project not found");
+
+      const subprojects = await prisma.subproject.findMany({
+        where: { projectId },
+        orderBy: { position: "asc" },
+        select: {
+          id: true, name: true,
+          columns: {
+            orderBy: { position: "asc" },
+            select: {
+              name: true,
+              tasks: { select: { id: true, subtasks: { select: { completed: true } } } },
+            },
+          },
+        },
+      });
+
+      let totalTasks = 0, totalCompleted = 0, totalSub = 0, totalSubDone = 0;
+      const subprojectStats = subprojects.map((sp) => {
+        const cols = sp.columns.map((c) => ({ name: c.name, taskCount: c.tasks.length, isDone: isDoneColumn(c.name), tasks: c.tasks }));
+        const spTotal = cols.reduce((s, c) => s + c.taskCount, 0);
+        const spDone = cols.filter((c) => c.isDone).reduce((s, c) => s + c.taskCount, 0);
+        const allSub = cols.flatMap((c) => c.tasks.flatMap((t) => t.subtasks));
+        totalTasks += spTotal; totalCompleted += spDone;
+        totalSub += allSub.length; totalSubDone += allSub.filter((s) => s.completed).length;
+        return {
+          id: sp.id, name: sp.name, totalTasks: spTotal, completedTasks: spDone,
+          progressPercent: spTotal > 0 ? Math.round((spDone / spTotal) * 100) : 0,
+          columns: cols.map((c) => ({ name: c.name, taskCount: c.taskCount })),
+          subtasks: { total: allSub.length, completed: allSub.filter((s) => s.completed).length, percent: allSub.length > 0 ? Math.round((allSub.filter((s) => s.completed).length / allSub.length) * 100) : 0 },
+        };
+      });
+
+      return ok({
+        projectId: project.id, name: project.name,
+        totals: { tasks: totalTasks, completedTasks: totalCompleted, percent: totalTasks > 0 ? Math.round((totalCompleted / totalTasks) * 100) : 0, subtasks: totalSub, completedSubtasks: totalSubDone },
+        subprojects: subprojectStats,
+      });
+    }
+  );
+
+  // ── 11. get_subproject_progress ──────────────────────────────────────────
+  server.tool(
+    "get_subproject_progress",
+    "Get detailed progress for a single board including per-column breakdown and list of completed tasks.",
+    { projectId: z.string(), subprojectId: z.string() },
+    async ({ projectId, subprojectId }) => {
+      const sp = await prisma.subproject.findUnique({
+        where: { id: subprojectId },
+        select: {
+          id: true, name: true, projectId: true,
+          columns: {
+            orderBy: { position: "asc" },
+            select: {
+              name: true,
+              tasks: { select: { id: true, title: true, priority: true, dueDate: true, subtasks: { select: { completed: true } } } },
+            },
+          },
+        },
+      });
+      if (!sp || sp.projectId !== projectId) return err("Subproject not found");
+
+      const cols = sp.columns.map((c) => ({ name: c.name, tasks: c.tasks, isDone: isDoneColumn(c.name) }));
+      const totalTasks = cols.reduce((s, c) => s + c.tasks.length, 0);
+      const completedTasks = cols.filter((c) => c.isDone).reduce((s, c) => s + c.tasks.length, 0);
+      const completedTaskList = cols.filter((c) => c.isDone).flatMap((c) => c.tasks.map((t) => ({ id: t.id, title: t.title, priority: t.priority, dueDate: t.dueDate, column: c.name })));
+      const allSub = cols.flatMap((c) => c.tasks.flatMap((t) => t.subtasks));
+
+      return ok({
+        id: sp.id, name: sp.name, totalTasks, completedTasks,
+        progressPercent: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0,
+        columns: cols.map((c) => ({ name: c.name, taskCount: c.tasks.length })),
+        subtasks: { total: allSub.length, completed: allSub.filter((s) => s.completed).length, percent: allSub.length > 0 ? Math.round((allSub.filter((s) => s.completed).length / allSub.length) * 100) : 0 },
+        completedTaskList,
+      });
+    }
+  );
+
+  // ── 12. list_completed_tasks ─────────────────────────────────────────────
+  server.tool(
+    "list_completed_tasks",
+    "List all completed tasks across a project (tasks in 'Done' columns). Ideal for showing clients what has been accomplished.",
+    {
+      projectId: z.string(),
+      subprojectId: z.string().optional().describe("Optionally filter to a specific board"),
+    },
+    async ({ projectId, subprojectId }) => {
+      const doneColumns = await prisma.column.findMany({
+        where: {
+          projectId,
+          ...(subprojectId ? { subprojectId } : {}),
+          name: { contains: "done", mode: "insensitive" },
+        },
+        select: { id: true, name: true, subprojectId: true },
+      });
+
+      if (doneColumns.length === 0) return ok({ completedTasks: [], message: "No 'Done' columns found" });
+
+      const tasks = await prisma.task.findMany({
+        where: { columnId: { in: doneColumns.map((c) => c.id) } },
+        orderBy: [{ updatedAt: "desc" }],
+        include: TASK_INCLUDE,
+      });
+
+      return ok({ completedTasks: tasks, total: tasks.length });
+    }
+  );
+
+  // ── 13. list_task_attachments ────────────────────────────────────────────
+  server.tool(
+    "list_task_attachments",
+    "List all files attached to a specific task.",
+    { projectId: z.string(), subprojectId: z.string(), taskId: z.string() },
+    async ({ projectId, subprojectId, taskId }) => {
+      const task = await prisma.task.findUnique({ where: { id: taskId }, select: { projectId: true, subprojectId: true } });
+      if (!task || task.projectId !== projectId || task.subprojectId !== subprojectId) return err("Task not found");
+
+      const attachments = await prisma.attachment.findMany({
+        where: { taskId },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true, originalName: true, mimeType: true, size: true,
+          url: true, driveFileId: true, storageType: true, createdAt: true,
+          uploadedBy: { select: { id: true, name: true, email: true } },
+        },
+      });
+      return ok(attachments);
+    }
+  );
+
+  // ── 14. list_chat_files ──────────────────────────────────────────────────
+  server.tool(
+    "list_chat_files",
+    "List all files shared in the project chat messages.",
+    { projectId: z.string() },
+    async ({ projectId }) => {
+      const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } });
+      if (!project) return err("Project not found");
+
+      const attachments = await prisma.projectMessageAttachment.findMany({
+        where: { message: { projectId } },
+        orderBy: { message: { createdAt: "desc" } },
+        select: {
+          id: true, originalName: true, mimeType: true, size: true,
+          url: true, driveFileId: true, storageType: true,
+          message: {
+            select: {
+              id: true, createdAt: true,
+              author: { select: { id: true, name: true, email: true } },
+            },
+          },
+        },
+      });
+      return ok(attachments);
+    }
+  );
+
+  // ── 15. list_drive_files ─────────────────────────────────────────────────
+  server.tool(
+    "list_drive_files",
+    "List all files in the Google Drive folder linked to a project.",
+    { projectId: z.string() },
+    async ({ projectId }) => {
+      const project = await prisma.project.findUnique({ where: { id: projectId }, select: { googleDriveFolderId: true } });
+      if (!project) return err("Project not found");
+      if (!project.googleDriveFolderId) return err("No Google Drive folder is configured for this project");
+
+      const files = await listFilesInFolder(project.googleDriveFolderId);
+      if (files === null) return err("Google Drive is not configured on this server or listing failed");
+      return ok({ files, count: files.length, folderId: project.googleDriveFolderId });
+    }
+  );
+
+  // ── 16. search_drive_files ───────────────────────────────────────────────
+  server.tool(
+    "search_drive_files",
+    "Search for files by name in the Google Drive folder linked to a project.",
+    {
+      projectId: z.string(),
+      query: z.string().describe("Filename search term (partial match)"),
+    },
+    async ({ projectId, query }) => {
+      const project = await prisma.project.findUnique({ where: { id: projectId }, select: { googleDriveFolderId: true } });
+      if (!project) return err("Project not found");
+      if (!project.googleDriveFolderId) return err("No Google Drive folder is configured for this project");
+
+      const files = await listFilesInFolder(project.googleDriveFolderId, query);
+      if (files === null) return err("Google Drive is not configured on this server or search failed");
+      return ok({ files, count: files.length, query });
+    }
+  );
+
+  // ── 17. get_project_overview ─────────────────────────────────────────────
+  server.tool(
+    "get_project_overview",
+    "Get the client details tab for a project — website, contact info, keywords, competitors, credentials checklist.",
+    { projectId: z.string() },
+    async ({ projectId }) => {
+      const overview = await prisma.projectOverview.findFirst({
+        where: { projectId },
+        select: {
+          id: true, sectionData: true,
+          credentials: { select: { id: true, section: true, label: true, url: true, username: true, notes: true } },
+          checklist: { select: { id: true, title: true, completed: true } },
+          links: { select: { id: true, url: true, title: true } },
+        },
+      });
+      if (!overview) return err("Project overview not found");
+      return ok(overview);
+    }
+  );
+
+  return server;
+}
+
+// ─── Route handlers ──────────────────────────────────────────────────────────
+
+export async function POST(request: Request) {
+  if (!(await validateApiKey(request))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const server = buildServer();
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined, // stateless
+    enableJsonResponse: true,
+  });
+
+  try {
+    await server.connect(transport);
+    const response = await transport.handleRequest(request);
+    return response;
+  } catch (e) {
+    console.error("[MCP] POST error:", e);
+    return NextResponse.json(
+      { jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null },
+      { status: 500 }
+    );
+  } finally {
+    await server.close().catch(() => {});
+  }
+}
+
+export async function GET(request: Request) {
+  if (!(await validateApiKey(request))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const server = buildServer();
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+
+  try {
+    await server.connect(transport);
+    const response = await transport.handleRequest(request);
+    return response;
+  } catch (e) {
+    console.error("[MCP] GET error:", e);
+    return new Response("Internal server error", { status: 500 });
+  } finally {
+    await server.close().catch(() => {});
+  }
+}

@@ -238,3 +238,54 @@ export async function downloadFileFromDrive(
 export function getDriveFileUrl(fileId: string): string {
   return `https://drive.google.com/file/d/${fileId}/view`;
 }
+
+export interface DriveFileInfo {
+  id: string;
+  name: string;
+  mimeType: string;
+  webViewLink: string;
+  size: string;
+  modifiedTime: string;
+}
+
+/**
+ * List files in a Google Drive folder, optionally filtered by name
+ */
+export async function listFilesInFolder(
+  folderId: string,
+  searchQuery?: string
+): Promise<DriveFileInfo[] | null> {
+  const drive = getDriveClient();
+  if (!drive) return null;
+
+  try {
+    let q = `'${folderId}' in parents and trashed = false`;
+    if (searchQuery) {
+      // Escape single quotes in the search query
+      const escaped = searchQuery.replace(/'/g, "\\'");
+      q += ` and name contains '${escaped}'`;
+    }
+
+    const response = await drive.files.list({
+      q,
+      fields: "files(id, name, mimeType, webViewLink, size, modifiedTime)",
+      orderBy: "modifiedTime desc",
+      pageSize: 100,
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    });
+
+    return (response.data.files || []).map((f) => ({
+      id: f.id || "",
+      name: f.name || "",
+      mimeType: f.mimeType || "",
+      webViewLink: f.webViewLink || getDriveFileUrl(f.id || ""),
+      size: f.size || "0",
+      modifiedTime: f.modifiedTime || "",
+    }));
+  } catch (error) {
+    const err = error as { message?: string };
+    console.error("Failed to list Drive folder files:", err.message);
+    return null;
+  }
+}

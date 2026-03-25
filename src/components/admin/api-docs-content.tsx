@@ -208,6 +208,10 @@ export function ApiDocsContent() {
                 { step: "5", action: "Link Google Drive folder", endpoint: "PUT /api/ext/projects/{projectId}/drive-folder" },
                 { step: "6", action: "Create / manage tasks", endpoint: "POST /api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks" },
                 { step: "7", action: "Create / manage subtasks", endpoint: "POST /api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}/subtasks" },
+                { step: "8", action: "Project & board progress", endpoint: "GET /api/ext/projects/{projectId}/progress" },
+                { step: "9", action: "Task attachments", endpoint: "GET /api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}/attachments" },
+                { step: "10", action: "Chat files", endpoint: "GET /api/ext/projects/{projectId}/chat-files" },
+                { step: "11", action: "Drive folder files & search", endpoint: "GET /api/ext/projects/{projectId}/drive-files" },
               ].map((row) => (
                 <tr key={row.step} className="border-b last:border-0">
                   <td className="px-3 py-2 font-medium">{row.step}</td>
@@ -964,6 +968,232 @@ export function ApiDocsContent() {
           <CodeBlock>{`{ "success": true, "data": { "id": "sub_abc" } }`}</CodeBlock>
         </Section>
       </Endpoint>
+
+      {/* ── Step 8: Progress ── */}
+      <GroupHeader
+        step={8}
+        title="Project & Board Progress"
+        description="Get completion stats for a project or individual board. Tasks in columns whose name contains 'done' or 'complete' are counted as completed."
+      />
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/progress"
+        description="Overall progress across all boards — task counts, completion percentage, and subtask stats."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/progress" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "projectId": "cm5abc123xyz",
+    "name": "Acme Corp Website",
+    "totals": { "tasks": 45, "completedTasks": 28, "percent": 62, "subtasks": 120, "completedSubtasks": 85 },
+    "subprojects": [
+      {
+        "id": "cm5sub456abc",
+        "name": "Design Phase",
+        "totalTasks": 15,
+        "completedTasks": 8,
+        "progressPercent": 53,
+        "columns": [{ "name": "To Do", "taskCount": 3 }, { "name": "In Progress", "taskCount": 4 }, { "name": "Done", "taskCount": 8 }],
+        "subtasks": { "total": 42, "completed": 28, "percent": 67 }
+      }
+    ]
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/progress"
+        description="Detailed progress for a single board, including the list of completed tasks."
+      >
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "id": "cm5sub456abc",
+    "name": "Design Phase",
+    "totalTasks": 15,
+    "completedTasks": 8,
+    "progressPercent": 53,
+    "columns": [{ "name": "To Do", "taskCount": 3 }, { "name": "Done", "taskCount": 8 }],
+    "subtasks": { "total": 42, "completed": 28, "percent": 67 },
+    "completedTaskList": [
+      { "id": "task_1", "title": "Homepage wireframes", "priority": "HIGH", "dueDate": null, "column": "Done" }
+    ]
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── Step 9: Task Attachments ── */}
+      <GroupHeader
+        step={9}
+        title="Task Attachments"
+        description="List files attached to a specific task (uploaded via the task modal)."
+      />
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}/attachments"
+        description="Returns all file attachments on a task with uploader info and storage details."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc/subprojects/cm5sub/tasks/task_123/attachments" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": [
+    {
+      "id": "att_abc",
+      "originalName": "brief.pdf",
+      "mimeType": "application/pdf",
+      "size": 204800,
+      "url": "/api/files/uuid-filename.pdf",
+      "storageType": "google_drive",
+      "driveFileId": "1abc...",
+      "createdAt": "2026-03-01T10:00:00.000Z",
+      "uploadedBy": { "id": "user1", "name": "Jane Doe", "email": "jane@example.com" }
+    }
+  ]
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── Step 10: Chat Files ── */}
+      <GroupHeader
+        step={10}
+        title="Chat Files"
+        description="List files shared in the project's chat messages."
+      />
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/chat-files"
+        description="Returns all file attachments from project chat messages, with the message author and timestamp."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/chat-files" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": [
+    {
+      "id": "chatatt_abc",
+      "originalName": "logo.png",
+      "mimeType": "image/png",
+      "size": 51200,
+      "url": "/api/files/logo-uuid.png",
+      "storageType": "local",
+      "driveFileId": null,
+      "message": {
+        "id": "msg_123",
+        "createdAt": "2026-03-10T14:30:00.000Z",
+        "author": { "id": "user2", "name": "John Smith", "email": "john@example.com" }
+      }
+    }
+  ]
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── Step 11: Drive Files ── */}
+      <GroupHeader
+        step={11}
+        title="Google Drive Folder Files"
+        description="List and search files directly in the project's linked Google Drive folder. Requires Google Drive to be configured on the server."
+      />
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/drive-files"
+        description="List all files in the project's Google Drive folder, ordered by most recently modified. Add ?q=search to filter by filename."
+      >
+        <Section title="Query Parameters">
+          <ParamTable
+            params={[
+              { name: "q", type: "string", required: false, description: "Search term — filters results to files whose name contains this value" },
+            ]}
+          />
+        </Section>
+        <Section title="Example Requests">
+          <CodeBlock>{`# List all files
+curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files" \\
+  -H "Authorization: Bearer mm_your_api_key_here"
+
+# Search for files containing "logo"
+curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": [
+    {
+      "id": "1abc...",
+      "name": "Homepage Design.fig",
+      "mimeType": "application/octet-stream",
+      "webViewLink": "https://drive.google.com/file/d/1abc.../view",
+      "size": "2048000",
+      "modifiedTime": "2026-03-15T09:00:00.000Z"
+    }
+  ],
+  "meta": { "folderId": "1MGA...", "query": null, "count": 12 }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── MCP Server ── */}
+      <div className="rounded-lg border p-5 space-y-4 bg-primary/5 border-primary/20">
+        <h3 className="text-lg font-semibold">MCP Server (Claude AI Integration)</h3>
+        <p className="text-sm text-muted-foreground">
+          MM Tracker exposes an MCP (Model Context Protocol) server at{" "}
+          <code className="bg-muted rounded px-1.5 py-0.5 text-xs">/api/mcp</code>.
+          Connect Claude AI to manage tasks, check progress, and query files conversationally.
+          Works with <strong>Claude.ai online</strong>, Claude Desktop, and Claude Code.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-3 text-sm">
+          <div className="rounded-md border p-3 space-y-1">
+            <p className="font-medium">Claude.ai (online)</p>
+            <p className="text-muted-foreground text-xs">Settings → Integrations → Add MCP Server → paste URL + API key</p>
+          </div>
+          <div className="rounded-md border p-3 space-y-1">
+            <p className="font-medium">Claude Desktop</p>
+            <p className="text-muted-foreground text-xs">Add to <code className="bg-muted rounded px-1 py-0.5 text-xs">claude_desktop_config.json</code></p>
+          </div>
+          <div className="rounded-md border p-3 space-y-1">
+            <p className="font-medium">Claude Code</p>
+            <p className="text-muted-foreground text-xs">Run <code className="bg-muted rounded px-1 py-0.5 text-xs">/mcp add --name mm-tracker --url ...</code></p>
+          </div>
+        </div>
+        <CodeBlock>{`// claude_desktop_config.json
+{
+  "mcpServers": {
+    "mm-tracker": {
+      "url": "https://your-app.railway.app/api/mcp",
+      "headers": { "Authorization": "Bearer mm_your_api_key_here" }
+    }
+  }
+}`}</CodeBlock>
+        <div>
+          <p className="text-sm font-medium mb-2">Available tools (17)</p>
+          <div className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
+            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview"].map((t) => (
+              <code key={t} className="bg-muted rounded px-1.5 py-0.5">{t}</code>
+            ))}
+          </div>
+        </div>
+      </div>
 
       {/* Error Codes */}
       <div className="rounded-lg border p-5 space-y-3">
