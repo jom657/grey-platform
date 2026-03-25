@@ -551,8 +551,29 @@ function buildServer() {
 
 // ─── Route handlers ──────────────────────────────────────────────────────────
 
+/**
+ * Auth check that accepts either:
+ *  - Authorization: Bearer <key>  header  (Claude Desktop / Claude Code)
+ *  - ?api_key=<key>               query   (Claude.ai connector UI — no custom header support)
+ */
+async function validateMcpAuth(request: Request): Promise<boolean> {
+  // 1. Try standard Bearer header first
+  if (await validateApiKey(request)) return true;
+
+  // 2. Fall back to ?api_key= query param
+  const url = new URL(request.url);
+  const queryKey = url.searchParams.get("api_key");
+  if (!queryKey) return false;
+
+  // Synthesise a fake Request with the key in the header so validateApiKey can reuse its logic
+  const fakeRequest = new Request(request.url, {
+    headers: { authorization: `Bearer ${queryKey}` },
+  });
+  return validateApiKey(fakeRequest);
+}
+
 export async function POST(request: Request) {
-  if (!(await validateApiKey(request))) {
+  if (!(await validateMcpAuth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -578,7 +599,7 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
-  if (!(await validateApiKey(request))) {
+  if (!(await validateMcpAuth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
