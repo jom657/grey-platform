@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "./user-avatar";
 import { BrandLogo } from "./brand-logo";
+import { useTheme } from "next-themes";
 import { NotificationCenter } from "@/components/notifications/notification-center";
 import { NotificationSettings } from "@/components/notifications/notification-settings";
 import { ChatNotificationCenter } from "@/components/chat/chat-notification-center";
@@ -26,6 +27,7 @@ export function Navbar() {
   const { data: session, status } = useSession();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUserAdmin, setIsUserAdmin] = useState(false);
+  const { resolvedTheme } = useTheme();
   // Kept separate from session so we can update it without waiting for JWT rotation
   const [navImage, setNavImage] = useState<string | null | undefined>(undefined);
 
@@ -69,12 +71,9 @@ export function Navbar() {
         {/* Brand */}
         <Link
           href="/dashboard"
-          className="flex items-center gap-2.5 transition-opacity hover:opacity-80 shrink-0"
+          className="flex items-center transition-opacity hover:opacity-80 shrink-0"
         >
-          <BrandLogo variant="compact" size="sm" />
-          <span className="hidden sm:block text-sm font-semibold tracking-tight text-foreground">
-            MagnetOS
-          </span>
+          <BrandLogo variant="full" size="sm" onDark={resolvedTheme === "dark"} />
         </Link>
 
         {/* Actions */}
