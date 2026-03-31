@@ -39,7 +39,7 @@ export default function AuthLayout({
         <div className="relative z-10 flex flex-col justify-between w-full p-12">
           {/* Top — Logo */}
           <div>
-            <BrandLogo variant="full" size="lg" className="[&_span]:text-white [&_span.text-muted-foreground]:text-white/70" />
+            <BrandLogo variant="full" size="lg" onDark />
           </div>
 
           {/* Center — Hero text & features */}

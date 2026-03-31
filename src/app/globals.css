@@ -242,3 +242,26 @@
     transform: translateY(0);
   }
 }
+
+/* Dark landing page feature cards */
+.feature-card-dark {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.feature-card-dark:hover {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 40px rgba(99, 90, 220, 0.14), 0 20px 50px rgba(0, 0, 0, 0.4);
+  transform: translateY(-3px);
+}
+
+/* Floating animation for hero visual */
+@keyframes floatY {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-12px); }
+}
+
+.landing-float {
+  animation: floatY 7s ease-in-out infinite;
+}
