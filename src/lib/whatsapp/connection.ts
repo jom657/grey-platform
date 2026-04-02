@@ -106,10 +106,13 @@ export async function getStatus() {
 
 /** Call once on server start — reconnects if credentials already exist */
 export async function autoConnect() {
+  if (g._waSocket) return; // already connected
   const row = await prisma.whatsappConnection
     .findUnique({ where: { id: "default" } })
     .catch(() => null);
-  if (row?.status === "CONNECTED" || !g._waSocket) {
+  // Only reconnect if there was a prior session (QR_PENDING or CONNECTED)
+  // DISCONNECTED means the user explicitly disconnected — don't auto-reconnect
+  if (!row || row.status !== "DISCONNECTED") {
     await connect();
   }
 }
