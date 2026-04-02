@@ -4,7 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-MM Task Tracker - A Kanban-style task management application built with Next.js 16, React 19, TypeScript, and Prisma. Features drag-and-drop task management, team collaboration, subtasks, comments, JWT-based authentication, WhatsApp group chat integration with AI-powered task creation, and email digest notifications.
+**MagnetOS** — An all-in-one project operating system for Magnet Marketing built with Next.js 16, React 19, TypeScript, and Prisma. Designed to centralize client project management, team collaboration, and communication in a single platform.
+
+**Core features:**
+- Kanban-style task management with drag-and-drop, subtasks, comments, and file attachments
+- Multi-subproject support with department-level organization
+- WhatsApp group chat integration — surfaces client GC messages inside the app; team members can create tasks directly from WhatsApp by replying `/task` or reacting with 📌; an AI agent (Claude Haiku) automatically generates task titles, descriptions, and subtasks from message context
+- Real-time team chat widget (floating, bottom-right) with Team and WhatsApp tabs
+- Google Drive integration for task file storage per project
+- Email notifications with instant and daily/weekly digest modes — digests proactively include overdue and due-soon tasks
+- In-app notifications, reminders, and browser push support
+- Admin controls for WhatsApp pairing, user management, and project templates
+- JWT-based authentication with role-based access (ADMIN / MANAGER / MEMBER / CLIENT)
 
 ## Key Commands
 
