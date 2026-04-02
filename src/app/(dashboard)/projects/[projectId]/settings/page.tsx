@@ -90,7 +90,11 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
           getAvailableGroups(),
         ]);
         setWaGroup(g);
-        if ("groups" in groups) setWaGroups(groups.groups);
+        if ("groups" in groups) {
+          setWaGroups(groups.groups);
+        } else if (groups.error && groups.error !== "WhatsApp not connected") {
+          setWaError(groups.error);
+        }
       } catch {
         setError("Failed to load project");
       }
@@ -457,8 +461,10 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
                     if (res.error) {
                       setWaError(res.error);
                     } else {
-                      const g = await getProjectWhatsappGroup(projectId);
-                      setWaGroup(g);
+                      const linked = waGroups.find((g) => g.id === selectedWaGroup);
+                      if (linked) {
+                        setWaGroup({ id: linked.id, waGroupId: linked.id, name: linked.name });
+                      }
                       setSelectedWaGroup("");
                     }
                     setWaLoading(false);
