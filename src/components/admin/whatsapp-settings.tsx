@@ -49,13 +49,20 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
 
     es.onerror = () => {
       es.close();
+      setStatus("DISCONNECTED");
+      setQrDataUrl(null);
+      toast.error("Connection failed. Please try again.");
     };
   };
 
   useEffect(() => {
+    if (initialStatus === "QR_PENDING") {
+      startQRStream();
+    }
     return () => {
       esRef.current?.close();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleDisconnect = () => {
@@ -113,7 +120,7 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
                 Not connected. Click below to generate a QR code, then scan it
                 with the WhatsApp app on your company phone.
               </p>
-              <Button onClick={startQRStream} className="gap-2">
+              <Button onClick={startQRStream} className="gap-2" disabled={(status as string) === "QR_PENDING"}>
                 <RefreshCw className="h-4 w-4" />
                 Connect WhatsApp
               </Button>
@@ -124,6 +131,7 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
             <div className="space-y-3">
               {qrDataUrl ? (
                 <div className="flex flex-col items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={qrDataUrl}
                     alt="WhatsApp QR Code"
