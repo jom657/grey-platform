@@ -77,8 +77,6 @@ export async function connect() {
     });
 
     // Message handler registered after import to avoid circular dep
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore — message-handler.ts created in Task 5
     const { handleIncomingMessages } = await import("./message-handler");
     sock.ev.on("messages.upsert", handleIncomingMessages);
   } catch (err) {

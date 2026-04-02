@@ -1,0 +1,143 @@
+import type { proto } from "@whiskeysockets/baileys";
+import prisma from "@/lib/prisma";
+import { broadcastMessage } from "./broadcaster";
+import { getSocket } from "./connection";
+
+export async function handleIncomingMessages({
+  messages,
+  type,
+}: {
+  messages: proto.IWebMessageInfo[];
+  type: string;
+}) {
+  if (type !== "notify") return;
+
+  for (const msg of messages) {
+    if (!msg.key) continue;
+
+    // Only handle group messages, skip our own
+    if (!msg.key.remoteJid?.endsWith("@g.us")) continue;
+    if (msg.key.fromMe) continue;
+
+    const waGroupId = msg.key.remoteJid;
+    const group = await prisma.whatsappGroup.findUnique({ where: { waGroupId } });
+    if (!group) continue;
+
+    const senderJid = msg.key.participant ?? "";
+    const senderPhone = senderJid.split("@")[0];
+    const senderName = msg.pushName ?? senderPhone;
+    const waMessageId = msg.key.id ?? "";
+    if (!waMessageId) continue;
+
+    // Extract text content
+    const content =
+      msg.message?.conversation ??
+      msg.message?.extendedTextMessage?.text ??
+      msg.message?.ephemeralMessage?.message?.conversation ??
+      "";
+    if (!content.trim()) continue;
+
+    // Upsert message (idempotent)
+    const saved = await prisma.whatsappMessage.upsert({
+      where: { waMessageId },
+      create: {
+        waMessageId,
+        groupId: group.id,
+        senderName,
+        senderPhone,
+        content,
+        timestamp: new Date(Number(msg.messageTimestamp) * 1000),
+      },
+      update: {}, // already saved — skip
+    });
+
+    broadcastMessage(group.projectId, {
+      id: saved.id,
+      senderName: saved.senderName,
+      content: saved.content,
+      timestamp: saved.timestamp.toISOString(),
+      isTaskCreated: saved.isTaskCreated,
+      taskId: saved.taskId,
+    });
+
+    // ── /task detection ───────────────────────────────────────────────────
+    if (content.trim().toLowerCase() === "/task") {
+      const quoted =
+        msg.message?.extendedTextMessage?.contextInfo?.quotedMessage
+          ?.conversation ??
+        msg.message?.extendedTextMessage?.contextInfo?.quotedMessage
+          ?.extendedTextMessage?.text;
+
+      if (quoted?.trim()) {
+        await createTaskFromMessage(group.projectId, saved.id, quoted.trim(), waGroupId);
+      }
+    }
+  }
+}
+
+async function createTaskFromMessage(
+  projectId: string,
+  messageId: string,
+  title: string,
+  waGroupId: string
+) {
+  // Find first subproject → first column of project
+  const subproject = await prisma.subproject.findFirst({
+    where: { projectId },
+    orderBy: { position: "asc" },
+    include: {
+      columns: { orderBy: { position: "asc" }, take: 1 },
+    },
+  });
+
+  const column = subproject?.columns[0];
+  if (!subproject || !column) return;
+
+  // Use project owner as task creator (system-originated task)
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { ownerId: true },
+  });
+  if (!project) return;
+
+  // Find next position
+  const lastTask = await prisma.task.findFirst({
+    where: { columnId: column.id },
+    orderBy: { position: "desc" },
+    select: { position: true },
+  });
+
+  const task = await prisma.task.create({
+    data: {
+      title: title.slice(0, 255),
+      columnId: column.id,
+      projectId,
+      subprojectId: subproject.id,
+      creatorId: project.ownerId,
+      position: (lastTask?.position ?? 0) + 1000,
+    },
+  });
+
+  await prisma.whatsappMessage.update({
+    where: { id: messageId },
+    data: { isTaskCreated: true, taskId: task.id },
+  });
+
+  // Confirm in WhatsApp GC
+  const sock = getSocket();
+  if (sock) {
+    await sock
+      .sendMessage(waGroupId, { text: `✅ Task created: *${title.slice(0, 100)}*` })
+      .catch(() => {}); // non-fatal
+  }
+
+  // Broadcast updated message (now isTaskCreated=true) to feed
+  broadcastMessage(projectId, {
+    id: messageId,
+    senderName: "",
+    content: "",
+    timestamp: new Date().toISOString(),
+    isTaskCreated: true,
+    taskId: task.id,
+  });
+}
