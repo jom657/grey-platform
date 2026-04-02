@@ -4,6 +4,8 @@ import { connect } from "@/lib/whatsapp/connection";
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -15,7 +17,7 @@ export async function GET() {
   if (user?.role !== "ADMIN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   // Trigger connect (generates QR if not already connected)
-  connect().catch(() => {});
+  connect().catch((err) => console.error("[WhatsApp] connect() error in QR route:", err));
 
   const stream = new ReadableStream({
     start(controller) {
@@ -31,6 +33,7 @@ export async function GET() {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
     },
   });
 }

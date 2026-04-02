@@ -11,6 +11,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Missing waGroupId or projectId" }, { status: 400 });
 
   const result = await linkGroupToProject(waGroupId, projectId);
-  if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
+  if (result.error) {
+    const status = result.error === "Forbidden" ? 403 : 400;
+    return NextResponse.json({ error: result.error }, { status });
+  }
   return NextResponse.json({ success: true });
 }

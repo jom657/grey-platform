@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { subscribeFeed, unsubscribeFeed } from "@/lib/whatsapp/broadcaster";
+import prisma from "@/lib/prisma";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(
   _req: NextRequest,
@@ -10,6 +13,17 @@ export async function GET(
   if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { projectId } = await params;
+
+  // Verify user is a project member or admin
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: {
+      role: true,
+      projects: { where: { id: projectId }, select: { id: true } },
+    },
+  });
+  const isMember = (user?.projects?.length ?? 0) > 0 || user?.role === "ADMIN";
+  if (!isMember) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const stream = new ReadableStream({
     start(controller) {
@@ -28,6 +42,7 @@ export async function GET(
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
     },
   });
 }
