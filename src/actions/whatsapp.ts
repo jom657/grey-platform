@@ -50,6 +50,12 @@ export async function getAvailableGroups(): Promise<
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
 
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (user?.role !== "ADMIN") return { error: "Forbidden" };
+
   const sock = getSocket();
   if (!sock) return { error: "WhatsApp not connected" };
 
@@ -75,6 +81,18 @@ export async function linkGroupToProject(
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
 
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (user?.role !== "ADMIN") {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { ownerId: true },
+    });
+    if (project?.ownerId !== session.user.id) return { error: "Forbidden" };
+  }
+
   // Get group metadata for name
   const sock = getSocket();
   let name = waGroupId;
@@ -82,7 +100,9 @@ export async function linkGroupToProject(
     try {
       const meta = await sock.groupMetadata(waGroupId);
       name = meta.subject;
-    } catch {}
+    } catch (err) {
+      console.warn("[WhatsApp] could not fetch group metadata:", err);
+    }
   }
 
   await prisma.whatsappGroup.upsert({
@@ -100,6 +120,18 @@ export async function unlinkGroupFromProject(
 ): Promise<{ error?: string; success?: boolean }> {
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (user?.role !== "ADMIN") {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { ownerId: true },
+    });
+    if (project?.ownerId !== session.user.id) return { error: "Forbidden" };
+  }
 
   await prisma.whatsappGroup.deleteMany({ where: { projectId } });
   revalidatePath(`/projects/${projectId}/settings`);
