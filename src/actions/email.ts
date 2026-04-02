@@ -637,12 +637,15 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
     },
   });
 
+  const now = new Date();
+  const in48Hours = new Date(now.getTime() + 48 * 60 * 60 * 1000);
+
   let sent = 0;
   let errors = 0;
 
   for (const prefs of users) {
     try {
-      // Get pending emails for this user
+      // ── Queued reactive emails (comments, mentions, assignments) ──────────
       const pendingEmails = await prisma.emailQueue.findMany({
         where: {
           userId: prefs.userId,
@@ -650,23 +653,87 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
           type: { notIn: ["DAILY_DIGEST", "WEEKLY_DIGEST"] },
         },
         include: {
-          task: { select: { id: true, title: true, subprojectId: true, project: { select: { name: true } } } },
+          task: { select: { id: true, title: true, subprojectId: true, project: { select: { id: true, name: true } } } },
         },
         orderBy: { createdAt: "desc" },
       });
 
-      if (pendingEmails.length === 0) continue;
+      // ── Proactive: overdue tasks assigned to this user ────────────────────
+      const overdueTasks = await prisma.task.findMany({
+        where: {
+          assignees: { some: { id: prefs.userId } },
+          dueDate: { lt: now },
+        },
+        select: {
+          id: true,
+          title: true,
+          projectId: true,
+          subprojectId: true,
+          project: { select: { name: true } },
+        },
+      });
 
-      // Build digest tasks
-      const digestTasks: DigestTask[] = pendingEmails.map((email) => ({
+      // ── Proactive: tasks due within 48 hours ──────────────────────────────
+      const dueSoonTasks = await prisma.task.findMany({
+        where: {
+          assignees: { some: { id: prefs.userId } },
+          dueDate: { gte: now, lte: in48Hours },
+        },
+        select: {
+          id: true,
+          title: true,
+          projectId: true,
+          subprojectId: true,
+          project: { select: { name: true } },
+        },
+      });
+
+      // Deduplicate overdue/due-soon against already-queued emails
+      const queuedTaskIds = new Set(pendingEmails.map((e) => e.taskId).filter(Boolean));
+
+      const overdueDigestTasks: DigestTask[] = overdueTasks
+        .filter((t) => !queuedTaskIds.has(t.id))
+        .map((t) => ({
+          id: `overdue-${t.id}`,
+          title: t.title,
+          projectName: t.project.name,
+          type: "overdue" as const,
+          url: getTaskUrl(t.projectId, t.id, t.subprojectId),
+        }));
+
+      const dueSoonDigestTasks: DigestTask[] = dueSoonTasks
+        .filter((t) => !queuedTaskIds.has(t.id))
+        .map((t) => ({
+          id: `due-soon-${t.id}`,
+          title: t.title,
+          projectName: t.project.name,
+          type: "due_soon" as const,
+          url: getTaskUrl(t.projectId, t.id, t.subprojectId),
+        }));
+
+      // Build digest from queued emails
+      const queuedDigestTasks: DigestTask[] = pendingEmails.map((email) => ({
         id: email.id,
         title: email.task?.title || "Unknown task",
         projectName: email.task?.project.name || "Unknown project",
         type: mapEmailTypeToDigestType(email.type),
         url: email.taskId && email.task
-          ? getTaskUrl((email.metadata as Record<string, unknown>)?.projectId as string || "", email.taskId, email.task.subprojectId)
+          ? getTaskUrl(
+              (email.metadata as Record<string, unknown>)?.projectId as string || email.task.project.id || "",
+              email.taskId,
+              email.task.subprojectId
+            )
           : getAppUrl(),
       }));
+
+      const digestTasks: DigestTask[] = [
+        ...overdueDigestTasks,
+        ...dueSoonDigestTasks,
+        ...queuedDigestTasks,
+      ];
+
+      // Skip users with nothing to report
+      if (digestTasks.length === 0) continue;
 
       const unsubscribeUrl = prefs.unsubscribeToken
         ? getUnsubscribeUrl(prefs.unsubscribeToken)
@@ -674,25 +741,25 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
 
       const emailComponent = DailyDigestEmail({
         recipientName: prefs.user.name || "",
-        date: format(new Date(), "EEEE, MMMM d, yyyy"),
+        date: format(now, "EEEE, MMMM d, yyyy"),
         tasks: digestTasks,
         unsubscribeUrl,
       });
 
       const result = await sendEmail({
         to: prefs.user.email,
-        subject: `Your daily task digest - ${format(new Date(), "MMM d, yyyy")}`,
+        subject: `Your daily task digest - ${format(now, "MMM d, yyyy")}`,
         react: emailComponent,
       });
 
       if (result.success) {
-        // Mark all pending emails as sent
-        await prisma.emailQueue.updateMany({
-          where: {
-            id: { in: pendingEmails.map((e) => e.id) },
-          },
-          data: { status: "SENT", sentAt: new Date() },
-        });
+        // Mark queued emails as sent
+        if (pendingEmails.length > 0) {
+          await prisma.emailQueue.updateMany({
+            where: { id: { in: pendingEmails.map((e) => e.id) } },
+            data: { status: "SENT", sentAt: now },
+          });
+        }
         sent++;
       } else {
         errors++;

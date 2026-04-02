@@ -4,5 +4,8 @@ export async function register() {
     await autoConnect().catch((err) =>
       console.error("[WhatsApp] autoConnect failed:", err)
     );
+
+    const { startScheduler } = await import("./src/lib/scheduler");
+    startScheduler();
   }
 }
