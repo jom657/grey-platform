@@ -23,11 +23,15 @@
       "Bash(npm run dev:*)",
       "Bash(git remote add:*)",
       "Bash(git add:*)",
-      "Bash(git commit -m \"$\\(cat <<''EOF''\nAdd MM Task Tracker application\n\n- Next.js 16 with React 19 and TypeScript\n- Prisma ORM with LibSQL database\n- NextAuth.js v5 authentication\n- shadcn/ui components with Tailwind CSS 4\n- Zustand state management\n- Drag-and-drop with dnd-kit\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
+      "Bash(git commit -m \"$\\(cat <<''EOF''\nAdd MM Task Tracker application\n\n- Next.js 16 with React 19 and TypeScript\n- Prisma ORM with LibSQL database\n- NextAuth.js v5 authentication\n- shadcn/ui components with Tailwind CSS 4\n- Zustand state management\n- Drag-and-drop with dnd-kit\n\\)\")",
       "Bash(git push:*)",
       "Bash(dir:*)",
       "Bash(git commit:*)",
-      "Bash(kill:*)"
+      "Bash(kill:*)",
+      "Bash(scripts/start-server.sh --project-dir \"d:/Magnet Marketing/magnetos/mm-tracker\")",
+      "Bash(\"C:/Users/PC/.claude/plugins/cache/claude-plugins-official/superpowers/5.0.6/skills/brainstorming/scripts/start-server.sh\" --project-dir \"d:/Magnet Marketing/magnetos/mm-tracker\")",
+      "Bash(npm list:*)",
+      "Bash(npx tsc:*)"
     ]
   }
 }

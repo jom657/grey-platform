@@ -3,6 +3,7 @@
 import { use, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateProject, deleteProject } from "@/actions/projects";
+import { getProjectWhatsappGroup, getAvailableGroups, linkGroupToProject, unlinkGroupFromProject } from "@/actions/whatsapp";
 import {
   validateDriveFolder,
   updateProjectDriveFolder,
@@ -56,6 +57,13 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
 
+  // WhatsApp state
+  const [waGroup, setWaGroup] = useState<{ id: string; waGroupId: string; name: string } | null>(null);
+  const [waGroups, setWaGroups] = useState<{ id: string; name: string }[]>([]);
+  const [selectedWaGroup, setSelectedWaGroup] = useState("");
+  const [waLoading, setWaLoading] = useState(false);
+  const [waError, setWaError] = useState("");
+
   // Drive folder state
   const [driveFolderId, setDriveFolderId] = useState<string | null>(null);
   const [driveEditing, setDriveEditing] = useState(false);
@@ -67,17 +75,31 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
   const [isDrivePending, startDriveTransition] = useTransition();
 
   useEffect(() => {
-    fetch(`/api/projects/${projectId}`)
-      .then((res) => res.json())
-      .then((data) => {
+    async function loadData() {
+      try {
+        const res = await fetch(`/api/projects/${projectId}`);
+        const data = await res.json();
         if (data.project) {
           setProject(data.project);
           setName(data.project.name);
           setDescription(data.project.description || "");
           setDriveFolderId(data.project.googleDriveFolderId ?? null);
         }
-      })
-      .catch(() => setError("Failed to load project"));
+        const [g, groups] = await Promise.all([
+          getProjectWhatsappGroup(projectId),
+          getAvailableGroups(),
+        ]);
+        setWaGroup(g);
+        if ("groups" in groups) {
+          setWaGroups(groups.groups);
+        } else if (groups.error && groups.error !== "WhatsApp not connected") {
+          setWaError(groups.error);
+        }
+      } catch {
+        setError("Failed to load project");
+      }
+    }
+    loadData();
   }, [projectId]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -370,6 +392,90 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
 
         {/* Members */}
         <ProjectMembersSettings projectId={projectId} ownerId={project.ownerId} />
+
+        {/* WhatsApp Section */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <span>📱</span> WhatsApp Group
+            </CardTitle>
+            <CardDescription>
+              Link a WhatsApp group chat to this project. Messages will appear in the chat widget.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {waError && (
+              <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+                {waError}
+              </div>
+            )}
+
+            {waGroup ? (
+              <div className="flex items-center justify-between rounded-lg border p-3">
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-green-500" />
+                  <span className="text-sm font-medium">{waGroup.name}</span>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={waLoading}
+                  onClick={async () => {
+                    setWaLoading(true);
+                    setWaError("");
+                    const res = await unlinkGroupFromProject(projectId);
+                    if (res.error) setWaError(res.error);
+                    else setWaGroup(null);
+                    setWaLoading(false);
+                  }}
+                >
+                  {waLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Unlink
+                </Button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <select
+                  className="flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+                  value={selectedWaGroup}
+                  onChange={(e) => setSelectedWaGroup(e.target.value)}
+                  disabled={waGroups.length === 0}
+                >
+                  <option value="">
+                    {waGroups.length === 0
+                      ? "No groups available (connect WhatsApp in Admin)"
+                      : "Select a group…"}
+                  </option>
+                  {waGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  disabled={!selectedWaGroup || waLoading}
+                  onClick={async () => {
+                    setWaLoading(true);
+                    setWaError("");
+                    const res = await linkGroupToProject(selectedWaGroup, projectId);
+                    if (res.error) {
+                      setWaError(res.error);
+                    } else {
+                      const linked = waGroups.find((g) => g.id === selectedWaGroup);
+                      if (linked) {
+                        setWaGroup({ id: linked.id, waGroupId: linked.id, name: linked.name });
+                      }
+                      setSelectedWaGroup("");
+                    }
+                    setWaLoading(false);
+                  }}
+                >
+                  {waLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Link"}
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         <Separator />
 

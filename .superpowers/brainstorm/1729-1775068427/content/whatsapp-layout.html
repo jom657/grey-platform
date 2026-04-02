@@ -1,0 +1,81 @@
+<h2>Where should the WhatsApp chat feed live in the project?</h2>
+<p class="subtitle">Pick the layout that works best for your team's workflow</p>
+
+<div class="cards">
+  <div class="card" data-choice="tab" onclick="toggleSelect(this)">
+    <div class="card-image" style="padding: 16px; background: #0f1117; border-radius: 8px;">
+      <div style="display:flex; gap:6px; margin-bottom:10px;">
+        <div style="padding:4px 10px; background:#6366f1; border-radius:4px; font-size:11px; color:white;">Board</div>
+        <div style="padding:4px 10px; background:#1e293b; border-radius:4px; font-size:11px; color:#94a3b8;">Overview</div>
+        <div style="padding:4px 10px; background:#1e293b; border-radius:4px; font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px;">
+          <span style="color:#25d366;">💬</span> WhatsApp
+        </div>
+      </div>
+      <div style="background:#1e293b; border-radius:6px; padding:10px; height:90px; display:flex; flex-direction:column; gap:6px; overflow:hidden;">
+        <div style="display:flex; gap:6px; align-items:flex-start;">
+          <div style="width:20px; height:20px; border-radius:50%; background:#374151; flex-shrink:0;"></div>
+          <div style="background:#374151; border-radius:6px; padding:4px 8px; font-size:10px; color:#94a3b8; max-width:70%;">Can we move the deadline?</div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:flex-start;">
+          <div style="width:20px; height:20px; border-radius:50%; background:#374151; flex-shrink:0;"></div>
+          <div style="background:#374151; border-radius:6px; padding:4px 8px; font-size:10px; color:#94a3b8; max-width:70%;">/task Revise the proposal deck</div>
+        </div>
+        <div style="display:flex; justify-content:flex-end;">
+          <div style="background:#25d366; border-radius:4px; padding:2px 6px; font-size:9px; color:white;">✅ Task created</div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A — Separate Tab</h3>
+      <p>WhatsApp gets its own "Chat" tab in the project, alongside Board and Overview. Full-width chat experience when focused.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="panel" onclick="toggleSelect(this)">
+    <div class="card-image" style="padding: 16px; background: #0f1117; border-radius: 8px;">
+      <div style="display:flex; gap:8px; height:120px;">
+        <div style="flex:1; background:#1e293b; border-radius:6px; padding:8px;">
+          <div style="font-size:10px; color:#94a3b8; margin-bottom:6px;">Kanban Board</div>
+          <div style="display:flex; gap:4px;">
+            <div style="flex:1; background:#374151; border-radius:4px; height:70px;"></div>
+            <div style="flex:1; background:#374151; border-radius:4px; height:70px;"></div>
+            <div style="flex:1; background:#374151; border-radius:4px; height:70px;"></div>
+          </div>
+        </div>
+        <div style="width:140px; background:#1e293b; border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:4px; overflow:hidden;">
+          <div style="font-size:10px; color:#25d366; font-weight:600; margin-bottom:2px;">💬 GC Chat</div>
+          <div style="display:flex; gap:4px; align-items:flex-start;">
+            <div style="width:14px; height:14px; border-radius:50%; background:#374151; flex-shrink:0;"></div>
+            <div style="background:#374151; border-radius:4px; padding:2px 5px; font-size:9px; color:#94a3b8;">Client feedback...</div>
+          </div>
+          <div style="display:flex; gap:4px; align-items:flex-start;">
+            <div style="width:14px; height:14px; border-radius:50%; background:#374151; flex-shrink:0;"></div>
+            <div style="background:#374151; border-radius:4px; padding:2px 5px; font-size:9px; color:#94a3b8;">/task Fix the logo</div>
+          </div>
+          <div style="display:flex; justify-content:flex-end;">
+            <div style="background:#25d366; border-radius:3px; padding:1px 4px; font-size:8px; color:white;">✅ Created</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B — Side Panel</h3>
+      <p>Chat appears as a collapsible right-side panel visible alongside the Kanban board — see tasks and chat at the same time.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="both" onclick="toggleSelect(this)">
+    <div class="card-image" style="padding: 16px; background: #0f1117; border-radius: 8px; display:flex; align-items:center; justify-content:center; height:120px;">
+      <div style="text-align:center; color:#94a3b8; font-size:11px;">
+        <div style="font-size:24px; margin-bottom:8px;">🔀</div>
+        <div>Tab view by default</div>
+        <div style="color:#6366f1;">+ toggle to side panel</div>
+        <div style="font-size:9px; margin-top:4px; color:#475569;">user can switch between both modes</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>C — Both (Toggle)</h3>
+      <p>Default is the Tab view, but users can toggle the chat into a side panel while viewing the board. Most flexible, more complex to build.</p>
+    </div>
+  </div>
+</div>
