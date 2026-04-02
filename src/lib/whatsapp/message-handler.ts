@@ -13,64 +13,68 @@ export async function handleIncomingMessages({
   if (type !== "notify") return;
 
   for (const msg of messages) {
-    if (!msg.key) continue;
+    try {
+      if (!msg.key) continue;
 
-    // Only handle group messages, skip our own
-    if (!msg.key.remoteJid?.endsWith("@g.us")) continue;
-    if (msg.key.fromMe) continue;
+      // Only handle group messages, skip our own
+      if (!msg.key.remoteJid?.endsWith("@g.us")) continue;
+      if (msg.key.fromMe) continue;
 
-    const waGroupId = msg.key.remoteJid;
-    const group = await prisma.whatsappGroup.findUnique({ where: { waGroupId } });
-    if (!group) continue;
+      const waGroupId = msg.key.remoteJid;
+      const group = await prisma.whatsappGroup.findUnique({ where: { waGroupId } });
+      if (!group) continue;
 
-    const senderJid = msg.key.participant ?? "";
-    const senderPhone = senderJid.split("@")[0];
-    const senderName = msg.pushName ?? senderPhone;
-    const waMessageId = msg.key.id ?? "";
-    if (!waMessageId) continue;
+      const senderJid = msg.key.participant ?? "";
+      const senderPhone = senderJid.split("@")[0];
+      const senderName = msg.pushName ?? senderPhone;
+      const waMessageId = msg.key.id ?? "";
+      if (!waMessageId) continue;
 
-    // Extract text content
-    const content =
-      msg.message?.conversation ??
-      msg.message?.extendedTextMessage?.text ??
-      msg.message?.ephemeralMessage?.message?.conversation ??
-      "";
-    if (!content.trim()) continue;
+      // Extract text content
+      const content =
+        msg.message?.conversation ??
+        msg.message?.extendedTextMessage?.text ??
+        msg.message?.ephemeralMessage?.message?.conversation ??
+        "";
+      if (!content.trim()) continue;
 
-    // Upsert message (idempotent)
-    const saved = await prisma.whatsappMessage.upsert({
-      where: { waMessageId },
-      create: {
-        waMessageId,
-        groupId: group.id,
-        senderName,
-        senderPhone,
-        content,
-        timestamp: new Date(Number(msg.messageTimestamp) * 1000),
-      },
-      update: {}, // already saved — skip
-    });
+      // Upsert message (idempotent)
+      const saved = await prisma.whatsappMessage.upsert({
+        where: { waMessageId },
+        create: {
+          waMessageId,
+          groupId: group.id,
+          senderName,
+          senderPhone,
+          content,
+          timestamp: new Date(Number(msg.messageTimestamp) * 1000),
+        },
+        update: {}, // already saved — skip
+      });
 
-    broadcastMessage(group.projectId, {
-      id: saved.id,
-      senderName: saved.senderName,
-      content: saved.content,
-      timestamp: saved.timestamp.toISOString(),
-      isTaskCreated: saved.isTaskCreated,
-      taskId: saved.taskId,
-    });
+      broadcastMessage(group.projectId, {
+        id: saved.id,
+        senderName: saved.senderName,
+        content: saved.content,
+        timestamp: saved.timestamp.toISOString(),
+        isTaskCreated: saved.isTaskCreated,
+        taskId: saved.taskId,
+      });
 
-    // ── /task detection ───────────────────────────────────────────────────
-    if (content.trim().toLowerCase() === "/task") {
-      const quoted =
-        msg.message?.extendedTextMessage?.contextInfo?.quotedMessage
-          ?.conversation ??
-        msg.message?.extendedTextMessage?.contextInfo?.quotedMessage
-          ?.extendedTextMessage?.text;
+      // ── /task detection ───────────────────────────────────────────────────
+      if (content.trim().toLowerCase() === "/task") {
+        const quoted =
+          msg.message?.extendedTextMessage?.contextInfo?.quotedMessage
+            ?.conversation ??
+          msg.message?.extendedTextMessage?.contextInfo?.quotedMessage
+            ?.extendedTextMessage?.text;
 
-      if (quoted?.trim()) {
-        await createTaskFromMessage(group.projectId, saved.id, quoted.trim(), waGroupId);
+        if (quoted?.trim()) {
+          await createTaskFromMessage(group.projectId, saved.id, quoted.trim(), waGroupId);
+        }
       }
+    } catch (err) {
+      console.error("[WhatsApp] failed to process message:", err);
     }
   }
 }
@@ -93,19 +97,12 @@ async function createTaskFromMessage(
   const column = subproject?.columns[0];
   if (!subproject || !column) return;
 
-  // Use project owner as task creator (system-originated task)
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    select: { ownerId: true },
-  });
+  // Fetch project owner and last task position in parallel
+  const [project, lastTask] = await Promise.all([
+    prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } }),
+    prisma.task.findFirst({ where: { columnId: column.id }, orderBy: { position: "desc" }, select: { position: true } }),
+  ]);
   if (!project) return;
-
-  // Find next position
-  const lastTask = await prisma.task.findFirst({
-    where: { columnId: column.id },
-    orderBy: { position: "desc" },
-    select: { position: true },
-  });
 
   const task = await prisma.task.create({
     data: {
@@ -131,13 +128,16 @@ async function createTaskFromMessage(
       .catch(() => {}); // non-fatal
   }
 
-  // Broadcast updated message (now isTaskCreated=true) to feed
-  broadcastMessage(projectId, {
-    id: messageId,
-    senderName: "",
-    content: "",
-    timestamp: new Date().toISOString(),
-    isTaskCreated: true,
-    taskId: task.id,
-  });
+  // Re-fetch and broadcast the updated message so clients get complete data
+  const updated = await prisma.whatsappMessage.findUnique({ where: { id: messageId } });
+  if (updated) {
+    broadcastMessage(projectId, {
+      id: updated.id,
+      senderName: updated.senderName,
+      content: updated.content,
+      timestamp: updated.timestamp.toISOString(),
+      isTaskCreated: true,
+      taskId: updated.taskId,
+    });
+  }
 }
