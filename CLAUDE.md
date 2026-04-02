@@ -6,19 +6,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 MM Task Tracker - A Kanban-style task management application built with Next.js 16, React 19, TypeScript, and Prisma. Features drag-and-drop task management, team collaboration, subtasks, comments, and JWT-based authentication.
 
-**Demo accounts:** (all use password: `password123`)
-| Email | Role | Description |
-|-------|------|-------------|
-| admin@example.com | Admin | Full system access, owns Mobile App project |
-| manager@example.com | Manager | Owns Website Redesign project |
-| client@example.com | Client | Owns Marketing Campaign project |
-| employee1@example.com | Member | John Employee - assigned to multiple projects |
-| employee2@example.com | Member | Jane Employee - assigned to multiple projects |
-
-Legacy accounts (still work):
-- demo@example.com / password123 (Admin)
-- test@example.com / password123 (Member)
-
 ## Key Commands
 
 ```bash

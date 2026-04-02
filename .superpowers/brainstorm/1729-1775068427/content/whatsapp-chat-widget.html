@@ -1,0 +1,82 @@
+<h2>WhatsApp tab inside the existing floating chat</h2>
+<p class="subtitle">The bottom-right chat widget gets a second tab — here's what it would look like</p>
+
+<div class="mockup">
+  <div class="mockup-header">Project View — Bottom Right Corner</div>
+  <div class="mockup-body" style="display:flex; justify-content:flex-end; align-items:flex-end; min-height:360px; padding:16px; background:#0f1117;">
+
+    <!-- Floating chat widget -->
+    <div style="width:320px; border-radius:12px; overflow:hidden; box-shadow:0 8px 32px rgba(0,0,0,0.5); border:1px solid rgba(255,255,255,0.08); background:#1a1f2e;">
+
+      <!-- Widget header with tabs -->
+      <div style="background:#1e2535; padding:0 12px; border-bottom:1px solid rgba(255,255,255,0.06);">
+        <div style="display:flex; align-items:center; justify-content:space-between; padding-top:10px; margin-bottom:0;">
+          <span style="font-size:12px; color:#94a3b8; font-weight:600;">Chat</span>
+          <div style="display:flex; gap:4px;">
+            <div style="width:6px; height:6px; border-radius:50%; background:#374151;"></div>
+            <div style="width:6px; height:6px; border-radius:50%; background:#374151;"></div>
+          </div>
+        </div>
+        <!-- Tabs -->
+        <div style="display:flex; gap:0; margin-top:8px;">
+          <div style="padding:6px 14px; font-size:11px; color:#94a3b8; border-bottom:2px solid transparent; cursor:pointer;">
+            💬 Team
+          </div>
+          <div style="padding:6px 14px; font-size:11px; color:#25d366; border-bottom:2px solid #25d366; font-weight:600; cursor:pointer;">
+            <span style="font-size:12px;">📱</span> WhatsApp
+          </div>
+        </div>
+      </div>
+
+      <!-- Group label -->
+      <div style="padding:6px 12px; background:#161b27; display:flex; align-items:center; gap:6px; border-bottom:1px solid rgba(255,255,255,0.04);">
+        <div style="width:20px; height:20px; border-radius:50%; background:#25d366; display:flex; align-items:center; justify-content:center; font-size:10px;">📱</div>
+        <span style="font-size:10px; color:#64748b;">Acme Corp Project GC</span>
+        <span style="margin-left:auto; width:6px; height:6px; border-radius:50%; background:#25d366;"></span>
+      </div>
+
+      <!-- Messages -->
+      <div style="height:200px; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:8px; background:#141824;">
+
+        <div style="display:flex; gap:6px; align-items:flex-start;">
+          <div style="width:22px; height:22px; border-radius:50%; background:#6366f1; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:9px; color:white;">JD</div>
+          <div>
+            <div style="font-size:9px; color:#64748b; margin-bottom:2px;">Juan Dela Cruz · 10:24 AM</div>
+            <div style="background:#1e2535; border-radius:0 8px 8px 8px; padding:6px 8px; font-size:11px; color:#cbd5e1; max-width:220px;">Can we finalize the color palette today?</div>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:6px; align-items:flex-start;">
+          <div style="width:22px; height:22px; border-radius:50%; background:#f59e0b; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:9px; color:white;">MR</div>
+          <div>
+            <div style="font-size:9px; color:#64748b; margin-bottom:2px;">Maria Reyes · 10:31 AM</div>
+            <div style="background:#1e2535; border-radius:0 8px 8px 8px; padding:6px 8px; font-size:11px; color:#cbd5e1; max-width:220px;">
+              <div style="border-left:2px solid #374151; padding-left:6px; margin-bottom:4px; font-size:10px; color:#64748b;">↩ Can we finalize the color palette today?</div>
+              /task Finalize brand color palette
+            </div>
+            <div style="margin-top:3px; background:#14532d; border:1px solid #166534; border-radius:4px; padding:2px 6px; display:inline-flex; align-items:center; gap:4px;">
+              <span style="font-size:9px; color:#4ade80;">✅ Task created in board</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:6px; align-items:flex-start;">
+          <div style="width:22px; height:22px; border-radius:50%; background:#ec4899; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:9px; color:white;">AL</div>
+          <div>
+            <div style="font-size:9px; color:#64748b; margin-bottom:2px;">Anna Lim · 10:45 AM</div>
+            <div style="background:#1e2535; border-radius:0 8px 8px 8px; padding:6px 8px; font-size:11px; color:#cbd5e1; max-width:220px;">I'll send the revised deck by 3pm</div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Input (read-only indicator) -->
+      <div style="padding:8px 12px; background:#1a1f2e; border-top:1px solid rgba(255,255,255,0.06); display:flex; align-items:center; gap:8px;">
+        <div style="flex:1; background:#0f1117; border-radius:20px; padding:6px 10px; font-size:10px; color:#475569;">Read-only — reply via WhatsApp</div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:16px;">The feed is read-only in the app — team members reply using WhatsApp directly. Type <code style="background:#1e293b;padding:2px 5px;border-radius:3px;color:#25d366;">/task</code> in WhatsApp to create a task from any message.</p>
