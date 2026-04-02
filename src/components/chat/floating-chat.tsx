@@ -71,6 +71,7 @@ export function FloatingChat({
       {/* Tab switcher row */}
       <div className="flex gap-0 px-2 pb-0">
         <button
+          type="button"
           onClick={() => setActiveTab("team")}
           className={cn(
             "px-3 py-1.5 text-xs font-medium rounded-t-md transition-colors",
@@ -82,6 +83,7 @@ export function FloatingChat({
           💬 Team
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab("whatsapp")}
           className={cn(
             "px-3 py-1.5 text-xs font-medium rounded-t-md transition-colors",
@@ -96,27 +98,32 @@ export function FloatingChat({
     </div>
   );
 
+  const renderPanel =
+    activeTab === "team" ? (
+      <ProjectChatPanel
+        projectId={projectId}
+        projectMembers={projectMembers}
+        initialMessages={initialMessages}
+        currentUserId={currentUserId}
+        currentUserRole={currentUserRole}
+        hasDriveFolder={hasDriveFolder}
+      />
+    ) : (
+      <WhatsappChatPanel projectId={projectId} />
+    );
+
   return (
     <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-3">
       {/* Mobile: fullscreen Sheet from bottom */}
       {isMobile && (
         <Sheet open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
           <SheetContent side="bottom" className="h-[90dvh] p-0 flex flex-col rounded-t-2xl">
-            <SheetTitle className="sr-only">Team Chat</SheetTitle>
+            <SheetTitle className="sr-only">
+              {activeTab === "team" ? "Team Chat" : "WhatsApp Chat"}
+            </SheetTitle>
             {chatHeader(handleClose)}
             <div className="flex-1 min-h-0">
-              {activeTab === "team" ? (
-                <ProjectChatPanel
-                  projectId={projectId}
-                  projectMembers={projectMembers}
-                  initialMessages={initialMessages}
-                  currentUserId={currentUserId}
-                  currentUserRole={currentUserRole}
-                  hasDriveFolder={hasDriveFolder}
-                />
-              ) : (
-                <WhatsappChatPanel projectId={projectId} />
-              )}
+              {renderPanel}
             </div>
           </SheetContent>
         </Sheet>
@@ -127,18 +134,7 @@ export function FloatingChat({
         <div className="w-[26rem] h-[34rem] rounded-2xl border bg-card shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200">
           {chatHeader(handleClose)}
           <div className="flex-1 min-h-0">
-            {activeTab === "team" ? (
-              <ProjectChatPanel
-                projectId={projectId}
-                projectMembers={projectMembers}
-                initialMessages={initialMessages}
-                currentUserId={currentUserId}
-                currentUserRole={currentUserRole}
-                hasDriveFolder={hasDriveFolder}
-              />
-            ) : (
-              <WhatsappChatPanel projectId={projectId} />
-            )}
+            {renderPanel}
           </div>
         </div>
       )}
