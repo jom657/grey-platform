@@ -678,4 +678,6 @@ model WhatsappMessage {
 
   group WhatsappGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   task  Task?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([groupId, timestamp])
 }
