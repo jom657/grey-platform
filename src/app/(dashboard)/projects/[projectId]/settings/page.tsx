@@ -3,7 +3,7 @@
 import { use, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateProject, deleteProject } from "@/actions/projects";
-import { getProjectWhatsappGroup, getAvailableGroups, linkGroupToProject, unlinkGroupFromProject } from "@/actions/whatsapp";
+import { getProjectWhatsappGroup, getAvailableGroups, linkGroupToProject, unlinkGroupFromProject, updateGroupDefaultSubproject, getProjectSubprojects } from "@/actions/whatsapp";
 import {
   validateDriveFolder,
   updateProjectDriveFolder,
@@ -58,11 +58,13 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
   const [success, setSuccess] = useState(false);
 
   // WhatsApp state
-  const [waGroup, setWaGroup] = useState<{ id: string; waGroupId: string; name: string } | null>(null);
+  const [waGroup, setWaGroup] = useState<{ id: string; waGroupId: string; name: string; defaultSubprojectId: string | null } | null>(null);
   const [waGroups, setWaGroups] = useState<{ id: string; name: string }[]>([]);
   const [selectedWaGroup, setSelectedWaGroup] = useState("");
+  const [selectedSubproject, setSelectedSubproject] = useState("");
   const [waLoading, setWaLoading] = useState(false);
   const [waError, setWaError] = useState("");
+  const [subprojects, setSubprojects] = useState<{ id: string; name: string }[]>([]);
 
   // Drive folder state
   const [driveFolderId, setDriveFolderId] = useState<string | null>(null);
@@ -85,11 +87,13 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
           setDescription(data.project.description || "");
           setDriveFolderId(data.project.googleDriveFolderId ?? null);
         }
-        const [g, groups] = await Promise.all([
+        const [g, groups, subs] = await Promise.all([
           getProjectWhatsappGroup(projectId),
           getAvailableGroups(),
+          getProjectSubprojects(projectId),
         ]);
-        setWaGroup(g);
+        setWaGroup(g ? { ...g, defaultSubprojectId: g.defaultSubprojectId ?? null } : null);
+        setSubprojects(subs);
         if ("groups" in groups) {
           setWaGroups(groups.groups);
         } else if (groups.error && groups.error !== "WhatsApp not connected") {
@@ -411,61 +415,105 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
             )}
 
             {waGroup ? (
-              <div className="flex items-center justify-between rounded-lg border p-3">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-green-500" />
-                  <span className="text-sm font-medium">{waGroup.name}</span>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between rounded-lg border p-3">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-green-500" />
+                    <span className="text-sm font-medium">{waGroup.name}</span>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={waLoading}
+                    onClick={async () => {
+                      setWaLoading(true);
+                      setWaError("");
+                      const res = await unlinkGroupFromProject(projectId);
+                      if (res.error) setWaError(res.error);
+                      else setWaGroup(null);
+                      setWaLoading(false);
+                    }}
+                  >
+                    {waLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Unlink
+                  </Button>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={waLoading}
-                  onClick={async () => {
-                    setWaLoading(true);
-                    setWaError("");
-                    const res = await unlinkGroupFromProject(projectId);
-                    if (res.error) setWaError(res.error);
-                    else setWaGroup(null);
-                    setWaLoading(false);
-                  }}
-                >
-                  {waLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Unlink
-                </Button>
+                {subprojects.length > 0 && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-muted-foreground">Tasks go to subproject</Label>
+                    <select
+                      className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                      value={waGroup.defaultSubprojectId ?? ""}
+                      disabled={waLoading}
+                      onChange={async (e) => {
+                        const val = e.target.value || null;
+                        setWaLoading(true);
+                        setWaError("");
+                        const res = await updateGroupDefaultSubproject(projectId, val);
+                        if (res.error) setWaError(res.error);
+                        else setWaGroup((prev) => prev ? { ...prev, defaultSubprojectId: val } : prev);
+                        setWaLoading(false);
+                      }}
+                    >
+                      <option value="">First subproject (default)</option>
+                      {subprojects.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="flex gap-2">
-                <select
-                  className="flex-1 rounded-md border bg-background px-3 py-2 text-sm"
-                  value={selectedWaGroup}
-                  onChange={(e) => setSelectedWaGroup(e.target.value)}
-                  disabled={waGroups.length === 0}
-                >
-                  <option value="">
-                    {waGroups.length === 0
-                      ? "No groups available (connect WhatsApp in Admin)"
-                      : "Select a group…"}
-                  </option>
-                  {waGroups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
+              <div className="space-y-3">
+                <div className="flex gap-2">
+                  <select
+                    className="flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+                    value={selectedWaGroup}
+                    onChange={(e) => setSelectedWaGroup(e.target.value)}
+                    disabled={waGroups.length === 0}
+                  >
+                    <option value="">
+                      {waGroups.length === 0
+                        ? "No groups available (connect WhatsApp in Admin)"
+                        : "Select a group…"}
                     </option>
-                  ))}
-                </select>
+                    {waGroups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {subprojects.length > 0 && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-muted-foreground">Tasks go to subproject</Label>
+                    <select
+                      className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                      value={selectedSubproject}
+                      onChange={(e) => setSelectedSubproject(e.target.value)}
+                    >
+                      <option value="">First subproject (default)</option>
+                      {subprojects.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <Button
                   disabled={!selectedWaGroup || waLoading}
                   onClick={async () => {
                     setWaLoading(true);
                     setWaError("");
-                    const res = await linkGroupToProject(selectedWaGroup, projectId);
+                    const res = await linkGroupToProject(selectedWaGroup, projectId, selectedSubproject || null);
                     if (res.error) {
                       setWaError(res.error);
                     } else {
                       const linked = waGroups.find((g) => g.id === selectedWaGroup);
                       if (linked) {
-                        setWaGroup({ id: linked.id, waGroupId: linked.id, name: linked.name });
+                        setWaGroup({ id: linked.id, waGroupId: linked.id, name: linked.name, defaultSubprojectId: selectedSubproject || null });
                       }
                       setSelectedWaGroup("");
+                      setSelectedSubproject("");
                     }
                     setWaLoading(false);
                   }}

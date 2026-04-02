@@ -38,7 +38,8 @@ export async function handleIncomingMessages({
                 group.projectId,
                 targetMessage.id,
                 targetMessage.content,
-                waGroupId
+                waGroupId,
+                group.defaultSubprojectId ?? null
               );
             }
           }
@@ -92,7 +93,7 @@ export async function handleIncomingMessages({
             ?.extendedTextMessage?.text;
 
         if (quoted?.trim()) {
-          await createTaskFromMessage(group.projectId, saved.id, quoted.trim(), waGroupId);
+          await createTaskFromMessage(group.projectId, saved.id, quoted.trim(), waGroupId, group.defaultSubprojectId ?? null);
         }
       }
     } catch (err) {
@@ -105,11 +106,12 @@ async function createTaskFromMessage(
   projectId: string,
   messageId: string,
   title: string,
-  waGroupId: string
+  waGroupId: string,
+  defaultSubprojectId: string | null
 ) {
-  // Find first subproject → first column of project
+  // Use configured subproject, or fall back to first subproject
   const subproject = await prisma.subproject.findFirst({
-    where: { projectId },
+    where: defaultSubprojectId ? { id: defaultSubprojectId } : { projectId },
     orderBy: { position: "asc" },
     include: {
       columns: { orderBy: { position: "asc" }, take: 1 },

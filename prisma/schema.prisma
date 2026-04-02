@@ -103,6 +103,7 @@ model Subproject {
   columns      Column[]
   tasks        Task[]
   activityLogs ActivityLog[]
+  waGroupDefaults WhatsappGroup[] @relation("WaGroupDefaultSubproject")
 
   @@index([projectId])
 }
@@ -653,15 +654,17 @@ model WhatsappConnection {
 }
 
 model WhatsappGroup {
-  id        String            @id @default(cuid())
-  waGroupId String            @unique
-  name      String
-  projectId String            @unique
-  syncedAt  DateTime?
-  createdAt DateTime          @default(now())
+  id                  String     @id @default(cuid())
+  waGroupId           String     @unique
+  name                String
+  projectId           String     @unique
+  defaultSubprojectId String?
+  syncedAt            DateTime?
+  createdAt           DateTime   @default(now())
 
-  project  Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  messages WhatsappMessage[]
+  project            Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  defaultSubproject  Subproject?       @relation("WaGroupDefaultSubproject", fields: [defaultSubprojectId], references: [id], onDelete: SetNull)
+  messages           WhatsappMessage[]
 }
 
 model WhatsappMessage {
