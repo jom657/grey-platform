@@ -7,9 +7,9 @@ async function handleDigest(request: Request) {
     const authHeader = request.headers.get("authorization");
     const isVercelCron = request.headers.get("x-vercel-cron") === "1";
 
-    // In production, require authentication
-    if (process.env.NODE_ENV === "production" && cronSecret) {
-      const validSecret = authHeader === `Bearer ${cronSecret}`;
+    // In production, require authentication via CRON_SECRET or Vercel cron header
+    if (process.env.NODE_ENV === "production") {
+      const validSecret = cronSecret && authHeader === `Bearer ${cronSecret}`;
       if (!validSecret && !isVercelCron) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }
