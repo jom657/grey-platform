@@ -34,9 +34,10 @@ export function broadcastConnected(phoneNumber: string) {
     try {
       ctrl.enqueue(payload);
     } catch {
-      qrClients.delete(ctrl);
+      // already stale — removal handled below
     }
   }
+  qrClients.clear();
 }
 
 // ── Feed SSE clients (per-project message feed) ────────────────────────────
@@ -48,7 +49,10 @@ export function subscribeFeed(projectId: string, ctrl: SSEController) {
 }
 
 export function unsubscribeFeed(projectId: string, ctrl: SSEController) {
-  feedClients.get(projectId)?.delete(ctrl);
+  const clients = feedClients.get(projectId);
+  if (!clients) return;
+  clients.delete(ctrl);
+  if (clients.size === 0) feedClients.delete(projectId);
 }
 
 export function broadcastMessage(
