@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { MessageSquare, X, Users } from "lucide-react";
+import { MessageSquare, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ProjectChatPanel } from "./project-chat-panel";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore — WhatsappChatPanel created in Task 10
+import { WhatsappChatPanel } from "./whatsapp-chat-panel";
 import { MessageEntry, markChatAsRead } from "@/actions/chat";
 import { useChatNotificationStore } from "@/stores/chat-notification-store";
 import { useIsMobile } from "@/hooks/use-is-mobile";
@@ -38,6 +41,7 @@ export function FloatingChat({
 }: FloatingChatProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(initialUnreadCount);
+  const [activeTab, setActiveTab] = useState<"team" | "whatsapp">("team");
   const clearProjectUnread = useChatNotificationStore((s) => s.clearProjectUnread);
   const isMobile = useIsMobile();
 
@@ -50,34 +54,45 @@ export function FloatingChat({
 
   const handleClose = () => setIsOpen(false);
 
-  const chatPanel = (
-    <ProjectChatPanel
-      projectId={projectId}
-      projectMembers={projectMembers}
-      initialMessages={initialMessages}
-      currentUserId={currentUserId}
-      currentUserRole={currentUserRole}
-      hasDriveFolder={hasDriveFolder}
-    />
-  );
-
   const chatHeader = (onClose: () => void) => (
-    <div className="flex items-center justify-between px-4 py-3 border-b bg-gradient-to-r from-primary/10 to-transparent flex-shrink-0">
-      <div className="flex items-center gap-2.5">
-        <div className="h-8 w-8 rounded-full bg-primary/15 flex items-center justify-center flex-shrink-0">
-          <MessageSquare className="h-4 w-4 text-primary" />
+    <div className="flex flex-col border-b flex-shrink-0">
+      {/* Top row: icon + title + close */}
+      <div className="flex items-center justify-between px-4 py-2 bg-gradient-to-r from-primary/10 to-transparent">
+        <div className="flex items-center gap-2">
+          <div className="h-7 w-7 rounded-full bg-primary/15 flex items-center justify-center flex-shrink-0">
+            <MessageSquare className="h-3.5 w-3.5 text-primary" />
+          </div>
+          <p className="font-semibold text-sm leading-tight">Chat</p>
         </div>
-        <div>
-          <p className="font-semibold text-sm leading-tight">Team Chat</p>
-          <p className="text-[11px] text-muted-foreground flex items-center gap-1 leading-tight mt-0.5">
-            <Users className="h-2.5 w-2.5" />
-            {projectMembers.length} member{projectMembers.length !== 1 ? "s" : ""}
-          </p>
-        </div>
+        <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full hover:bg-muted/60" onClick={onClose}>
+          <X className="h-3.5 w-3.5" />
+        </Button>
       </div>
-      <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full hover:bg-muted/60" onClick={onClose}>
-        <X className="h-3.5 w-3.5" />
-      </Button>
+      {/* Tab switcher row */}
+      <div className="flex gap-0 px-2 pb-0">
+        <button
+          onClick={() => setActiveTab("team")}
+          className={cn(
+            "px-3 py-1.5 text-xs font-medium rounded-t-md transition-colors",
+            activeTab === "team"
+              ? "bg-primary/10 text-primary border-b-2 border-primary"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          💬 Team
+        </button>
+        <button
+          onClick={() => setActiveTab("whatsapp")}
+          className={cn(
+            "px-3 py-1.5 text-xs font-medium rounded-t-md transition-colors",
+            activeTab === "whatsapp"
+              ? "bg-green-500/10 text-green-600 dark:text-green-400 border-b-2 border-green-500"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          📱 WhatsApp
+        </button>
+      </div>
     </div>
   );
 
@@ -89,7 +104,20 @@ export function FloatingChat({
           <SheetContent side="bottom" className="h-[90dvh] p-0 flex flex-col rounded-t-2xl">
             <SheetTitle className="sr-only">Team Chat</SheetTitle>
             {chatHeader(handleClose)}
-            <div className="flex-1 min-h-0">{chatPanel}</div>
+            <div className="flex-1 min-h-0">
+              {activeTab === "team" ? (
+                <ProjectChatPanel
+                  projectId={projectId}
+                  projectMembers={projectMembers}
+                  initialMessages={initialMessages}
+                  currentUserId={currentUserId}
+                  currentUserRole={currentUserRole}
+                  hasDriveFolder={hasDriveFolder}
+                />
+              ) : (
+                <WhatsappChatPanel projectId={projectId} />
+              )}
+            </div>
           </SheetContent>
         </Sheet>
       )}
@@ -98,7 +126,20 @@ export function FloatingChat({
       {!isMobile && isOpen && (
         <div className="w-[26rem] h-[34rem] rounded-2xl border bg-card shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200">
           {chatHeader(handleClose)}
-          <div className="flex-1 min-h-0">{chatPanel}</div>
+          <div className="flex-1 min-h-0">
+            {activeTab === "team" ? (
+              <ProjectChatPanel
+                projectId={projectId}
+                projectMembers={projectMembers}
+                initialMessages={initialMessages}
+                currentUserId={currentUserId}
+                currentUserRole={currentUserRole}
+                hasDriveFolder={hasDriveFolder}
+              />
+            ) : (
+              <WhatsappChatPanel projectId={projectId} />
+            )}
+          </div>
         </div>
       )}
 
