@@ -76,7 +76,8 @@ export async function getAvailableGroups(): Promise<
 
 export async function linkGroupToProject(
   waGroupId: string,
-  projectId: string
+  projectId: string,
+  defaultSubprojectId?: string | null
 ): Promise<{ error?: string; success?: boolean }> {
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
@@ -107,8 +108,36 @@ export async function linkGroupToProject(
 
   await prisma.whatsappGroup.upsert({
     where: { projectId },
-    create: { waGroupId, name, projectId },
-    update: { waGroupId, name },
+    create: { waGroupId, name, projectId, defaultSubprojectId: defaultSubprojectId ?? null },
+    update: { waGroupId, name, defaultSubprojectId: defaultSubprojectId ?? null },
+  });
+
+  revalidatePath(`/projects/${projectId}/settings`);
+  return { success: true };
+}
+
+export async function updateGroupDefaultSubproject(
+  projectId: string,
+  defaultSubprojectId: string | null
+): Promise<{ error?: string; success?: boolean }> {
+  const session = await auth();
+  if (!session?.user) return { error: "Unauthorized" };
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (user?.role !== "ADMIN") {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { ownerId: true },
+    });
+    if (project?.ownerId !== session.user.id) return { error: "Forbidden" };
+  }
+
+  await prisma.whatsappGroup.update({
+    where: { projectId },
+    data: { defaultSubprojectId },
   });
 
   revalidatePath(`/projects/${projectId}/settings`);
@@ -142,6 +171,16 @@ export async function getProjectWhatsappGroup(projectId: string) {
   const session = await auth();
   if (!session?.user) return null;
   return prisma.whatsappGroup.findUnique({ where: { projectId } });
+}
+
+export async function getProjectSubprojects(projectId: string) {
+  const session = await auth();
+  if (!session?.user) return [];
+  return prisma.subproject.findMany({
+    where: { projectId },
+    orderBy: { position: "asc" },
+    select: { id: true, name: true },
+  });
 }
 
 // ── Messages ──────────────────────────────────────────────────────────────
