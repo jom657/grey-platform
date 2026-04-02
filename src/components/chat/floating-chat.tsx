@@ -6,8 +6,6 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ProjectChatPanel } from "./project-chat-panel";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore — WhatsappChatPanel created in Task 10
 import { WhatsappChatPanel } from "./whatsapp-chat-panel";
 import { MessageEntry, markChatAsRead } from "@/actions/chat";
 import { useChatNotificationStore } from "@/stores/chat-notification-store";
