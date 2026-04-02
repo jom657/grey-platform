@@ -2,6 +2,9 @@ import type { proto } from "@whiskeysockets/baileys";
 import prisma from "@/lib/prisma";
 import { broadcastMessage } from "./broadcaster";
 import { getSocket } from "./connection";
+import { generateTaskFromMessages } from "./ai-task-agent";
+
+const CONTEXT_WINDOW = 5; // messages before and after the target to feed AI
 
 export async function handleIncomingMessages({
   messages,
@@ -36,8 +39,10 @@ export async function handleIncomingMessages({
             if (targetMessage && !targetMessage.isTaskCreated) {
               await createTaskFromMessage(
                 group.projectId,
+                group.id,
                 targetMessage.id,
                 targetMessage.content,
+                targetMessage.timestamp,
                 waGroupId,
                 group.defaultSubprojectId ?? null
               );
@@ -93,7 +98,15 @@ export async function handleIncomingMessages({
             ?.extendedTextMessage?.text;
 
         if (quoted?.trim()) {
-          await createTaskFromMessage(group.projectId, saved.id, quoted.trim(), waGroupId, group.defaultSubprojectId ?? null);
+          await createTaskFromMessage(
+            group.projectId,
+            group.id,
+            saved.id,
+            quoted.trim(),
+            saved.timestamp,
+            waGroupId,
+            group.defaultSubprojectId ?? null
+          );
         }
       }
     } catch (err) {
@@ -104,8 +117,10 @@ export async function handleIncomingMessages({
 
 async function createTaskFromMessage(
   projectId: string,
+  groupId: string,
   messageId: string,
-  title: string,
+  rawContent: string,
+  targetTimestamp: Date,
   waGroupId: string,
   defaultSubprojectId: string | null
 ) {
@@ -128,14 +143,51 @@ async function createTaskFromMessage(
   ]);
   if (!project) return;
 
+  // ── AI enrichment ────────────────────────────────────────────────────────
+  // Fetch surrounding messages for context
+  const [before, after] = await Promise.all([
+    prisma.whatsappMessage.findMany({
+      where: { groupId, timestamp: { lte: targetTimestamp } },
+      orderBy: { timestamp: "desc" },
+      take: CONTEXT_WINDOW,
+      select: { senderName: true, content: true, timestamp: true },
+    }),
+    prisma.whatsappMessage.findMany({
+      where: { groupId, timestamp: { gt: targetTimestamp } },
+      orderBy: { timestamp: "asc" },
+      take: CONTEXT_WINDOW,
+      select: { senderName: true, content: true, timestamp: true },
+    }),
+  ]);
+
+  const surroundingMessages = [...before.reverse(), ...after];
+  const targetMessage = { senderName: "", content: rawContent, timestamp: targetTimestamp };
+
+  const ai = await generateTaskFromMessages(targetMessage, surroundingMessages);
+
+  const title = ai?.title ?? rawContent.slice(0, 255);
+  const description = ai?.description ?? "";
+  const subtaskTitles = ai?.subtasks ?? [];
+
+  // ── Create task + subtasks ───────────────────────────────────────────────
   const task = await prisma.task.create({
     data: {
-      title: title.slice(0, 255),
+      title,
+      description: description || undefined,
       columnId: column.id,
       projectId,
       subprojectId: subproject.id,
       creatorId: project.ownerId,
       position: (lastTask?.position ?? 0) + 1000,
+      subtasks: subtaskTitles.length > 0
+        ? {
+            create: subtaskTitles.map((t, i) => ({
+              title: t,
+              position: (i + 1) * 1000,
+              completed: false,
+            })),
+          }
+        : undefined,
     },
   });
 
@@ -144,11 +196,14 @@ async function createTaskFromMessage(
     data: { isTaskCreated: true, taskId: task.id },
   });
 
-  // Confirm in WhatsApp GC
+  // Confirm in WhatsApp GC — mention subtasks if any were created
   const sock = getSocket();
   if (sock) {
+    const subtaskNote = subtaskTitles.length > 0
+      ? ` with ${subtaskTitles.length} subtask${subtaskTitles.length > 1 ? "s" : ""}`
+      : "";
     await sock
-      .sendMessage(waGroupId, { text: `✅ Task created: *${title.slice(0, 100)}*` })
+      .sendMessage(waGroupId, { text: `✅ Task created${subtaskNote}: *${title.slice(0, 100)}*` })
       .catch(() => {}); // non-fatal
   }
 
