@@ -24,6 +24,28 @@ export async function handleIncomingMessages({
       const group = await prisma.whatsappGroup.findUnique({ where: { waGroupId } });
       if (!group) continue;
 
+      // ── 📌 reaction → create task ───────────────────────────────────────
+      const reactionMsg = msg.message?.reactionMessage;
+      if (reactionMsg) {
+        if (reactionMsg.text === "📌") {
+          const targetWaMessageId = reactionMsg.key?.id;
+          if (targetWaMessageId) {
+            const targetMessage = await prisma.whatsappMessage.findFirst({
+              where: { waMessageId: targetWaMessageId },
+            });
+            if (targetMessage && !targetMessage.isTaskCreated) {
+              await createTaskFromMessage(
+                group.projectId,
+                targetMessage.id,
+                targetMessage.content,
+                waGroupId
+              );
+            }
+          }
+        }
+        continue; // reactions are never stored as messages themselves
+      }
+
       const senderJid = msg.key.participant ?? "";
       const senderPhone = senderJid.split("@")[0];
       const senderName = msg.pushName ?? senderPhone;
