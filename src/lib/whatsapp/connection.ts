@@ -55,7 +55,7 @@ export async function connect() {
     sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
       if (qr) {
         await upsertConnection("QR_PENDING");
-        broadcastQR(qr);
+        await broadcastQR(qr);
       }
 
       if (connection === "open") {
