@@ -13,7 +13,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Real-time team chat widget (floating, bottom-right) with Team and WhatsApp tabs
 - Google Drive integration for task file storage per project
 - Email notifications with instant and daily/weekly digest modes — digests proactively include overdue and due-soon tasks
-- In-app notifications, reminders, and browser push support
 - Admin controls for WhatsApp pairing, user management, and project templates
 - JWT-based authentication with role-based access (ADMIN / MANAGER / MEMBER / CLIENT)
 
