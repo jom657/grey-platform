@@ -19,17 +19,26 @@ export async function handleIncomingMessages({
     try {
       if (!msg.key) continue;
 
-      // Only handle group messages, skip our own
-      if (!msg.key.remoteJid?.endsWith("@g.us")) continue;
-      if (msg.key.fromMe) continue;
+      const remoteJid = msg.key.remoteJid ?? "";
 
-      const waGroupId = msg.key.remoteJid;
+      // Only handle group messages
+      if (!remoteJid.endsWith("@g.us")) continue;
+
+      console.log(`[WA-MSG] Incoming group message from ${remoteJid} (fromMe=${msg.key.fromMe})`);
+
+      const waGroupId = remoteJid;
       const group = await prisma.whatsappGroup.findUnique({ where: { waGroupId } });
-      if (!group) continue;
+      if (!group) {
+        console.log(`[WA-MSG] Group ${waGroupId} not linked to any project — skipping`);
+        continue;
+      }
+
+      console.log(`[WA-MSG] Matched project ${group.projectId}`);
 
       // ── 📌 reaction → create task ───────────────────────────────────────
       const reactionMsg = msg.message?.reactionMessage;
       if (reactionMsg) {
+        console.log(`[WA-MSG] Reaction "${reactionMsg.text}" received`);
         if (reactionMsg.text === "📌") {
           const targetWaMessageId = reactionMsg.key?.id;
           if (targetWaMessageId) {
@@ -64,7 +73,13 @@ export async function handleIncomingMessages({
         msg.message?.extendedTextMessage?.text ??
         msg.message?.ephemeralMessage?.message?.conversation ??
         "";
-      if (!content.trim()) continue;
+
+      if (!content.trim()) {
+        console.log(`[WA-MSG] Empty content (type=${Object.keys(msg.message ?? {}).join(",")||"none"}) — skipping`);
+        continue;
+      }
+
+      console.log(`[WA-MSG] Saving message from "${senderName}": "${content.slice(0, 60)}..."`);
 
       // Upsert message (idempotent)
       const saved = await prisma.whatsappMessage.upsert({
@@ -88,6 +103,8 @@ export async function handleIncomingMessages({
         isTaskCreated: saved.isTaskCreated,
         taskId: saved.taskId,
       });
+
+      console.log(`[WA-MSG] Broadcast message ${saved.id} to project ${group.projectId}`);
 
       // ── /task detection ───────────────────────────────────────────────────
       if (content.trim().toLowerCase() === "/task") {
