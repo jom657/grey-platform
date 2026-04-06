@@ -7,6 +7,7 @@ import makeWASocket, {
 import { Boom } from "@hapi/boom";
 import pino from "pino";
 import path from "path";
+import fs from "fs";
 import prisma from "@/lib/prisma";
 import { broadcastQR, broadcastConnected } from "./broadcaster";
 
@@ -79,6 +80,7 @@ export async function connect() {
     // Message handler registered after import to avoid circular dep
     const { handleIncomingMessages } = await import("./message-handler");
     sock.ev.on("messages.upsert", handleIncomingMessages);
+    console.log("[WhatsApp] messages.upsert handler registered");
   } catch (err) {
     g._waConnecting = false;
     console.error("[WhatsApp] connect() error:", err);
@@ -105,12 +107,25 @@ export async function getStatus() {
 /** Call once on server start — reconnects if credentials already exist */
 export async function autoConnect() {
   if (g._waSocket) return; // already connected
+
+  // If auth credentials exist on disk, always reconnect regardless of DB status.
+  // The DB status is set to DISCONNECTED on every socket close (including Railway
+  // restarts), so we can't rely on it to know whether the user intentionally
+  // logged out. The presence of credentials on disk is the reliable signal.
+  const hasCredentials =
+    fs.existsSync(AUTH_DIR) && fs.readdirSync(AUTH_DIR).length > 0;
+
+  if (hasCredentials) {
+    console.log("[WhatsApp] Credentials found — auto-connecting...");
+    await connect();
+    return;
+  }
+
+  // No credentials on disk — only connect if DB status says we should
   const row = await prisma.whatsappConnection
     .findUnique({ where: { id: "default" } })
     .catch(() => null);
-  // Only reconnect if there was a prior session (QR_PENDING or CONNECTED)
-  // DISCONNECTED means the user explicitly disconnected — don't auto-reconnect
-  if (!row || row.status !== "DISCONNECTED") {
+  if (row && row.status !== "DISCONNECTED") {
     await connect();
   }
 }
