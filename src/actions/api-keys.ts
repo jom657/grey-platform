@@ -22,7 +22,7 @@ export async function getApiKeys() {
   const admin = await requireAdmin();
   if (!admin) return [];
 
-  return prisma.apiKey.findMany({
+  return prisma.agentAccessKey.findMany({
     orderBy: { createdAt: "desc" },
     include: {
       createdBy: { select: { name: true, email: true } },
@@ -40,7 +40,7 @@ export async function createApiKey(name: string) {
 
   const key = `mm_${randomBytes(32).toString("hex")}`;
 
-  await prisma.apiKey.create({
+  await prisma.agentAccessKey.create({
     data: {
       name: name.trim(),
       key,
@@ -58,7 +58,7 @@ export async function deleteApiKey(id: string) {
   const admin = await requireAdmin();
   if (!admin) return { error: "Unauthorized" };
 
-  await prisma.apiKey.delete({ where: { id } });
+  await prisma.agentAccessKey.delete({ where: { id } });
 
   revalidatePath("/admin/api-keys");
   return { success: true };
