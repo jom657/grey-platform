@@ -19,7 +19,7 @@ export default async function AdminApiKeysPage() {
     redirect("/dashboard");
   }
 
-  const apiKeys = await prisma.apiKey.findMany({
+  const apiKeys = await prisma.agentAccessKey.findMany({
     orderBy: { createdAt: "desc" },
     include: {
       createdBy: { select: { name: true, email: true } },

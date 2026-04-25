@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
+  Bot,
   CheckSquare,
   FolderKanban,
   Home,
@@ -68,6 +69,10 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
     { title: "Projects", href: "/projects", icon: FolderKanban },
     ...(userRole === "ADMIN" || userRole === "MANAGER"
       ? [{ title: "Templates", href: "/templates", icon: LayoutTemplate }]
+      : []),
+    ...(process.env.NEXT_PUBLIC_AGENTS_ENABLED === "true" &&
+    (userRole === "ADMIN" || userRole === "MANAGER")
+      ? [{ title: "Agents", href: "/agents", icon: Bot }]
       : []),
   ];
 
