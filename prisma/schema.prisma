@@ -827,8 +827,7 @@ model KnowledgeChunk {
   chunkIndex  Int
   content     String                       @db.Text
   tokenCount  Int
-  // embedding added in Phase 2 migration after pgvector is enabled on the PostgreSQL instance
-  // embedding   Unsupported("vector(1024)")?
+  embedding   Json?  // float[] stored as JSONB; migrate to vector(1024) when pgvector available
   metadata    Json?
   contentHash String
   createdAt   DateTime                     @default(now())

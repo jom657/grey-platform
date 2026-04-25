@@ -1,15 +1,20 @@
 import { Worker } from 'bullmq'
 import { getRedisConnection } from '@/lib/agents/queue'
+import { ingestDocument } from '@/lib/agents/ingestion/pipeline'
 
 export function startIngestionWorker() {
   const worker = new Worker(
     'doc-ingestion',
     async (job) => {
-      console.log('[ingestion-worker] job received:', job.name, job.id)
-      // Phase 2: implement PDF, DOCX, URL, video ingestion
+      const { documentId } = job.data as { documentId: string }
+      console.log('[ingestion-worker] processing document:', documentId)
+      await ingestDocument(documentId)
+      console.log('[ingestion-worker] done:', documentId)
     },
-    { connection: getRedisConnection() }
+    { connection: getRedisConnection(), concurrency: 2 }
   )
-  worker.on('failed', (job, err) => console.error('[ingestion-worker] failed:', job?.id, err))
+  worker.on('failed', (job, err) =>
+    console.error('[ingestion-worker] failed:', job?.id, err.message)
+  )
   return worker
 }
