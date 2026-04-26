@@ -5,6 +5,7 @@ import { extractPdf } from './extractors/pdf'
 import { extractDocx } from './extractors/docx'
 import { extractXlsx } from './extractors/xlsx'
 import { extractUrl, extractTxt } from './extractors/url'
+import { extractVideo, extractAudio } from './extractors/video'
 import { createHash } from 'crypto'
 import * as fs from 'fs/promises'
 
@@ -113,6 +114,14 @@ async function extractText(
       if (sourceType === 'DOCX') return extractDocx(buffer)
       if (sourceType === 'XLSX') return await extractXlsx(buffer)
       return extractTxt(buffer)
+    }
+    case 'VIDEO': {
+      if (!filePath) throw new Error('No file path for video document')
+      return extractVideo(filePath)
+    }
+    case 'AUDIO': {
+      if (!filePath) throw new Error('No file path for audio document')
+      return extractAudio(filePath)
     }
     default:
       throw new Error(`Unsupported source type: ${sourceType}`)

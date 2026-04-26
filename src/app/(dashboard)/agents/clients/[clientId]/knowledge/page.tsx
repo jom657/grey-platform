@@ -34,7 +34,10 @@ export default async function KnowledgePage({
           <CardTitle className="text-base">Add Document</CardTitle>
         </CardHeader>
         <CardContent>
-          <KnowledgeUploadForm clientId={clientId} />
+          <KnowledgeUploadForm
+            clientId={clientId}
+            videoEnabled={process.env.AGENTS_VIDEO_INGESTION_ENABLED === 'true'}
+          />
         </CardContent>
       </Card>
 

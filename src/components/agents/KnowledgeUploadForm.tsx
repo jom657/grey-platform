@@ -8,17 +8,19 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Upload, Link, FileText } from 'lucide-react'
+import { Upload, Link, FileText, Video } from 'lucide-react'
 import { createDocument } from '@/actions/agents/knowledge'
 
 interface Props {
   clientId: string
+  videoEnabled?: boolean
 }
 
-export function KnowledgeUploadForm({ clientId }: Props) {
+export function KnowledgeUploadForm({ clientId, videoEnabled = false }: Props) {
   const router = useRouter()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [tab, setTab] = useState<'file' | 'url' | 'paste'>('file')
+  const videoRef = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<'file' | 'url' | 'paste' | 'video'>('file')
   const [loading, setLoading] = useState(false)
 
   const [url, setUrl] = useState('')
@@ -90,12 +92,37 @@ export function KnowledgeUploadForm({ clientId }: Props) {
     }
   }
 
+  const handleVideoSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const file = videoRef.current?.files?.[0]
+    if (!file) { toast.error('Select a video or audio file first'); return }
+
+    setLoading(true)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('clientId', clientId)
+      fd.append('title', file.name)
+
+      const res = await fetch('/api/agents/knowledge/upload', { method: 'POST', body: fd })
+      const json = await res.json()
+      if (!res.ok) { toast.error(json.error ?? 'Upload failed'); return }
+
+      toast.success('File queued for transcription and ingestion')
+      if (videoRef.current) videoRef.current.value = ''
+      router.refresh()
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
       <TabsList>
         <TabsTrigger value="file"><Upload className="w-3.5 h-3.5 mr-1.5" />File</TabsTrigger>
         <TabsTrigger value="url"><Link className="w-3.5 h-3.5 mr-1.5" />URL</TabsTrigger>
         <TabsTrigger value="paste"><FileText className="w-3.5 h-3.5 mr-1.5" />Paste</TabsTrigger>
+        <TabsTrigger value="video"><Video className="w-3.5 h-3.5 mr-1.5" />Video / Audio</TabsTrigger>
       </TabsList>
 
       <TabsContent value="file">
@@ -139,6 +166,32 @@ export function KnowledgeUploadForm({ clientId }: Props) {
           </div>
           <Button type="submit" disabled={loading}>{loading ? 'Adding…' : 'Add Text'}</Button>
         </form>
+      </TabsContent>
+      <TabsContent value="video">
+        {videoEnabled ? (
+          <form onSubmit={handleVideoSubmit} className="space-y-3 mt-3">
+            <div className="space-y-1">
+              <Label>Video or Audio file (MP4, MOV, WebM, MKV, MP3, WAV, M4A — max 500 MB)</Label>
+              <Input ref={videoRef} type="file"
+                accept="video/mp4,video/webm,video/quicktime,video/x-msvideo,video/x-matroska,audio/mpeg,audio/mp4,audio/wav,audio/ogg,audio/webm,audio/flac,audio/x-m4a" />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Audio is extracted via ffmpeg and transcribed using OpenAI Whisper.
+              Transcripts are then chunked and embedded like any other document.
+            </p>
+            <Button type="submit" disabled={loading}>{loading ? 'Uploading…' : 'Upload & Transcribe'}</Button>
+          </form>
+        ) : (
+          <div className="mt-3 rounded-lg border border-dashed p-6 text-center space-y-2">
+            <Video className="w-8 h-8 mx-auto text-muted-foreground" />
+            <p className="text-sm font-medium">Video ingestion is disabled</p>
+            <p className="text-xs text-muted-foreground">
+              Set <code className="bg-muted px-1 rounded">AGENTS_VIDEO_INGESTION_ENABLED=true</code> and{' '}
+              <code className="bg-muted px-1 rounded">OPENAI_API_KEY</code> in your environment to enable
+              ffmpeg + Whisper transcription.
+            </p>
+          </div>
+        )}
       </TabsContent>
     </Tabs>
   )

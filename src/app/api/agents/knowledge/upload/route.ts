@@ -7,8 +7,8 @@ import { randomUUID } from 'crypto'
 import prisma from '@/lib/prisma'
 import { createDocument } from '@/actions/agents/knowledge'
 
-const MAX_FILE_SIZE = 50 * 1024 * 1024 // 50 MB
-const ALLOWED_TYPES: Record<string, 'PDF' | 'DOCX' | 'XLSX' | 'TXT'> = {
+const MAX_FILE_SIZE = 500 * 1024 * 1024 // 500 MB (video files can be large)
+const ALLOWED_TYPES: Record<string, 'PDF' | 'DOCX' | 'XLSX' | 'TXT' | 'VIDEO' | 'AUDIO'> = {
   'application/pdf': 'PDF',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'DOCX',
   'application/msword': 'DOCX',
@@ -16,6 +16,20 @@ const ALLOWED_TYPES: Record<string, 'PDF' | 'DOCX' | 'XLSX' | 'TXT'> = {
   'application/vnd.ms-excel': 'XLSX',
   'text/plain': 'TXT',
   'text/csv': 'TXT',
+  // Video
+  'video/mp4': 'VIDEO',
+  'video/webm': 'VIDEO',
+  'video/quicktime': 'VIDEO',
+  'video/x-msvideo': 'VIDEO',
+  'video/x-matroska': 'VIDEO',
+  // Audio
+  'audio/mpeg': 'AUDIO',
+  'audio/mp4': 'AUDIO',
+  'audio/wav': 'AUDIO',
+  'audio/ogg': 'AUDIO',
+  'audio/webm': 'AUDIO',
+  'audio/flac': 'AUDIO',
+  'audio/x-m4a': 'AUDIO',
 }
 
 export async function POST(req: NextRequest) {
@@ -65,7 +79,7 @@ export async function POST(req: NextRequest) {
 
   const result = await createDocument({
     clientId,
-    sourceType,
+    sourceType: sourceType as Parameters<typeof createDocument>[0]['sourceType'],
     sourceRef: file.name,
     title: title || file.name,
     originalFilePath: filePath,

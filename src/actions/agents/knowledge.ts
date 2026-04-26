@@ -18,7 +18,7 @@ export async function getDocuments(clientId: string): Promise<KnowledgeDocumentW
 
 export async function createDocument(data: {
   clientId: string
-  sourceType: 'PDF' | 'DOCX' | 'XLSX' | 'TXT' | 'URL' | 'PASTED'
+  sourceType: 'PDF' | 'DOCX' | 'XLSX' | 'TXT' | 'URL' | 'PASTED' | 'VIDEO' | 'AUDIO'
   sourceRef: string
   title: string
   originalFilePath?: string
