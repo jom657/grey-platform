@@ -12,37 +12,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { createAgent, updateAgent } from '@/actions/agents/agents'
+import { MODELS_BY_PROVIDER, PROVIDERS } from '@/lib/agents/model-constants'
 import type { Agent } from '@/types/agents'
-
-const MODELS_BY_PROVIDER: Record<string, { value: string; label: string }[]> = {
-  ANTHROPIC: [
-    { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 (Recommended)' },
-    { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5 (Fast & cheap)' },
-    { value: 'claude-opus-4-7', label: 'Claude Opus 4.7 (Most capable)' },
-  ],
-  OPENAI: [
-    { value: 'gpt-4.1', label: 'GPT-4.1 (Recommended)' },
-    { value: 'gpt-4.1-mini', label: 'GPT-4.1 Mini (Fast & cheap)' },
-    { value: 'gpt-4o', label: 'GPT-4o' },
-    { value: 'gpt-4o-mini', label: 'GPT-4o Mini' },
-    { value: 'o3-mini', label: 'o3-mini (Reasoning)' },
-  ],
-  OPENROUTER: [
-    { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4 (via OpenRouter)' },
-    { value: 'anthropic/claude-haiku-4', label: 'Claude Haiku 4 (via OpenRouter)' },
-    { value: 'openai/gpt-4o', label: 'GPT-4o (via OpenRouter)' },
-    { value: 'openai/gpt-4.1', label: 'GPT-4.1 (via OpenRouter)' },
-    { value: 'google/gemini-2.5-pro', label: 'Gemini 2.5 Pro (via OpenRouter)' },
-    { value: 'google/gemini-2.0-flash', label: 'Gemini 2.0 Flash (via OpenRouter)' },
-    { value: 'meta-llama/llama-4-maverick', label: 'Llama 4 Maverick (via OpenRouter)' },
-  ],
-}
-
-const PROVIDERS = [
-  { value: 'ANTHROPIC', label: 'Anthropic' },
-  { value: 'OPENAI', label: 'OpenAI' },
-  { value: 'OPENROUTER', label: 'OpenRouter' },
-]
 
 const schema = z.object({
   name: z.string().min(1, 'Name is required').max(100),
