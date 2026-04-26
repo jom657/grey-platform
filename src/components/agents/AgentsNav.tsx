@@ -9,6 +9,7 @@ const links = [
   { label: 'Skills', href: '/agents/skills' },
   { label: 'Tasks', href: '/agents/tasks' },
   { label: 'API Keys', href: '/agents/settings/api-keys' },
+  { label: '? Help', href: '/agents/help' },
 ]
 
 export function AgentsNav() {
