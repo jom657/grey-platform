@@ -4,16 +4,14 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Badge } from '@/components/ui/badge'
 import {
-  Sparkles, Send, Loader2, Bot, User, Plus, ChevronDown, Zap, RotateCcw,
+  Sparkles, Send, Loader2, User, Plus, ChevronDown, Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { startNewAssistantConversation, updateAssistantModel } from '@/actions/agents/assistant'
 import { MODELS_BY_PROVIDER, PROVIDERS } from '@/lib/agents/model-constants'
 import { formatCostCents } from '@/lib/agents/cost-calculator'
-import type { Agent, AgentMessage } from '@/types/agents'
+import type { Agent } from '@/types/agents'
 
 interface UIMessage {
   id: string
@@ -30,18 +28,15 @@ interface UIMessage {
 interface Props {
   clientId: string
   agent: Agent
-  conversationId: string
-  initialMessages: AgentMessage[]
 }
 
-export function ClientAssistantPanel({ clientId, agent, conversationId: initialConvId, initialMessages }: Props) {
+export function ClientAssistantPanel({ clientId, agent }: Props) {
   const [open, setOpen] = useState(false)
-  const [convId, setConvId] = useState(initialConvId)
-  const [messages, setMessages] = useState<UIMessage[]>(
-    initialMessages.filter((m) => m.role === 'USER' || m.role === 'ASSISTANT') as UIMessage[]
-  )
+  const [convId, setConvId] = useState<string | null>(null)
+  const [messages, setMessages] = useState<UIMessage[]>([])
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
+  const [isInitializing, setIsInitializing] = useState(false)
   const [showModelPicker, setShowModelPicker] = useState(false)
   const [selectedProvider, setSelectedProvider] = useState<string>(agent.provider)
   const [selectedModel, setSelectedModel] = useState<string>(agent.model)
@@ -49,13 +44,23 @@ export function ClientAssistantPanel({ clientId, agent, conversationId: initialC
   const bottomRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
+  // Create conversation lazily the first time the panel opens
+  useEffect(() => {
+    if (!open || convId) return
+    setIsInitializing(true)
+    startNewAssistantConversation(clientId)
+      .then(({ conversation }) => setConvId(conversation.id))
+      .catch(() => toast.error('Failed to initialize assistant'))
+      .finally(() => setIsInitializing(false))
+  }, [open, clientId, convId])
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
   const sendMessage = async () => {
     const text = input.trim()
-    if (!text || isStreaming) return
+    if (!text || isStreaming || !convId) return
 
     setInput('')
     setIsStreaming(true)
@@ -307,7 +312,14 @@ export function ClientAssistantPanel({ clientId, agent, conversationId: initialC
 
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
-            {messages.length === 0 && (
+            {messages.length === 0 && isInitializing && (
+              <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
+                <Loader2 className="w-6 h-6 animate-spin text-violet-400" />
+                <p className="text-xs text-white/30">Starting assistant…</p>
+              </div>
+            )}
+
+            {messages.length === 0 && !isInitializing && (
               <div className="flex flex-col items-center justify-center h-full gap-4 text-center px-6">
                 <div
                   className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl"
@@ -422,7 +434,7 @@ export function ClientAssistantPanel({ clientId, agent, conversationId: initialC
               <Button
                 size="icon"
                 onClick={sendMessage}
-                disabled={isStreaming || !input.trim()}
+                disabled={isStreaming || isInitializing || !input.trim() || !convId}
                 className="shrink-0 bg-violet-600 hover:bg-violet-500 disabled:opacity-30"
               >
                 {isStreaming ? (

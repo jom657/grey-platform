@@ -20,9 +20,9 @@ Your job is to help the team with anything related to this client:
 Always respond in the context of this specific client. Do not bring in knowledge about other clients.`
 
 export async function getOrCreateClientAssistant(clientId: string) {
-  const { userId } = await requireAdminOrManager()
+  await requireAdminOrManager()
 
-  // Find existing built-in assistant agent
+  // Find existing built-in assistant agent — create if first time
   let agent = await prisma.agent.findFirst({
     where: { clientId, isBuiltIn: true },
   })
@@ -47,29 +47,8 @@ export async function getOrCreateClientAssistant(clientId: string) {
     })
   }
 
-  // Reuse the most recent conversation or create a new one
-  let conversation = await prisma.agentConversation.findFirst({
-    where: { agentId: agent.id, clientId },
-    orderBy: { updatedAt: 'desc' },
-    include: {
-      messages: {
-        where: { role: { in: ['USER', 'ASSISTANT'] } },
-        orderBy: { createdAt: 'asc' },
-        take: 60,
-      },
-    },
-  })
-
-  if (!conversation) {
-    conversation = await prisma.agentConversation.create({
-      data: { clientId, agentId: agent.id, startedById: userId },
-      include: {
-        messages: true,
-      },
-    })
-  }
-
-  return { agent, conversation }
+  // Do NOT create a conversation here — the panel creates one lazily on first open
+  return { agent }
 }
 
 export async function startNewAssistantConversation(clientId: string) {

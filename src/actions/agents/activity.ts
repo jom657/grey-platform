@@ -28,7 +28,7 @@ export async function getClientActivity(clientId: string, limit = 30): Promise<A
       },
     }),
     prisma.agentConversation.findMany({
-      where: { clientId },
+      where: { clientId, agent: { isBuiltIn: false } },
       orderBy: { createdAt: 'desc' },
       take: limit,
       select: {

@@ -382,8 +382,6 @@ export default async function ClientDetailPage({
         <ClientAssistantPanel
           clientId={clientId}
           agent={assistantData.agent}
-          conversationId={assistantData.conversation.id}
-          initialMessages={assistantData.conversation.messages}
         />
       )}
     </div>
