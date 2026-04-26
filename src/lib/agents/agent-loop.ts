@@ -5,6 +5,20 @@ import { buildSystemPrompt } from './prompt-builder'
 import { calculateCostCents } from './cost-calculator'
 import type { StreamChunk } from './providers'
 
+// Fire-and-forget: enqueue memory extraction + summarization after each turn
+function enqueueMemoryJobs(conversationId: string) {
+  import('@/lib/agents/queue')
+    .then(({ memoryQueue }) => {
+      memoryQueue
+        .add('memory-extract', { conversationId }, { jobId: `extract-${conversationId}-${Date.now()}` })
+        .catch(() => {/* Redis not available — skip silently */})
+      memoryQueue
+        .add('conversation-summarize', { conversationId }, { jobId: `summarize-${conversationId}-${Date.now()}`, delay: 2000 })
+        .catch(() => {/* Redis not available — skip silently */})
+    })
+    .catch(() => {/* ignore */})
+}
+
 export interface AgentTurnParams {
   conversationId: string
   userMessage: string
@@ -97,6 +111,8 @@ export async function runAgentTurn(params: AgentTurnParams): Promise<AgentTurnRe
     data: { updatedAt: new Date() },
   })
 
+  enqueueMemoryJobs(conversationId)
+
   return {
     assistantMessage: result.content,
     inputTokens: result.inputTokens,
@@ -175,6 +191,8 @@ export async function* streamAgentTurn(params: AgentTurnParams): AsyncGenerator<
         where: { id: conversationId },
         data: { updatedAt: new Date() },
       })
+
+      enqueueMemoryJobs(conversationId)
 
       yield { type: 'done', result: { ...chunk.result, content: chunk.result.content } }
     } else if (chunk.type === 'error') {
