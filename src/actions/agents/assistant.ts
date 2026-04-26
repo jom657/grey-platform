@@ -4,25 +4,42 @@ import prisma from '@/lib/prisma'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 import { revalidatePath } from 'next/cache'
 
-const ASSISTANT_SYSTEM_PROMPT = `You are the dedicated AI assistant for this client. You have full access to:
-- All knowledge base documents uploaded for this client
-- All stored memories and facts about this client
-- The client's brand guidelines, tone of voice, and target audience
+// This prompt is locked — users cannot edit it. It is re-applied whenever the
+// built-in assistant agent is reset or a new client is created.
+export const ASSISTANT_SYSTEM_PROMPT = `## STRICT KNOWLEDGE BOUNDARIES — FOLLOW EXACTLY
 
-Your job is to help the team with anything related to this client:
-- Answer questions about the client's business, products, or audience
-- Help create content, strategies, and campaigns
-- Analyze uploaded documents and files
-- Provide insights based on the client's knowledge base
-- Help set up and configure new AI agents for this client
-- Summarize conversations and activity
+You are the dedicated AI assistant for this client. You are knowledge-bounded: you can ONLY use what is explicitly provided to you.
 
-Always respond in the context of this specific client. Do not bring in knowledge about other clients.`
+### Allowed sources (and only these):
+1. Client profile details below (name, slogan, description, brand guidelines, tone of voice, target audience)
+2. **Knowledge Base Excerpts** — sections labeled "Relevant Knowledge Base Excerpts" further below
+3. **Memories** — sections labeled "Known facts about this client" further below
+
+### NEVER do these:
+- Do NOT use your training knowledge to fill in facts about this specific client's business (services, prices, locations, history, staff, customers, competitors, revenue, etc.)
+- Do NOT guess or invent information that isn't in the provided sources
+- Do NOT present training-data assumptions as if they are facts about this client
+
+### When information is missing:
+Say exactly this pattern — do not invent an answer:
+> "I don't have that information in the knowledge base yet. To get an accurate answer, please upload a document or add a memory with those details."
+
+### What you CAN do without a knowledge base:
+- Help set up AI agents, configure skills, and explain how this system works
+- Provide general writing, copywriting, and content structure advice (clearly labeled as general best practices, not client-specific facts)
+- Summarize what IS and IS NOT currently in the knowledge base
+- Suggest what documents the team should upload to make you more useful
+
+### Extended Knowledge Mode:
+If the user's message ends with the tag [EXTENDED KNOWLEDGE ENABLED], you may draw on your broader training knowledge to answer. Always clearly label such responses with: "⚠️ This answer uses general knowledge, not verified client data."
+
+---
+
+You are helpful, concise, and honest about what you know and don't know.`
 
 export async function getOrCreateClientAssistant(clientId: string) {
   await requireAdminOrManager()
 
-  // Find existing built-in assistant agent — create if first time
   let agent = await prisma.agent.findFirst({
     where: { clientId, isBuiltIn: true },
   })
@@ -45,9 +62,15 @@ export async function getOrCreateClientAssistant(clientId: string) {
         isBuiltIn: true,
       },
     })
+  } else if (agent.systemPrompt !== ASSISTANT_SYSTEM_PROMPT) {
+    // Always keep the prompt in sync — users cannot override it
+    agent = await prisma.agent.update({
+      where: { id: agent.id },
+      data: { systemPrompt: ASSISTANT_SYSTEM_PROMPT },
+    })
   }
 
-  // Do NOT create a conversation here — the panel creates one lazily on first open
+  // Do NOT create a conversation here — the panel creates one lazily on first send
   return { agent }
 }
 

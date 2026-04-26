@@ -55,6 +55,14 @@ export async function updateAgent(id: string, data: Partial<z.infer<typeof agent
   await requireAdminOrManager()
   const parsed = agentSchema.partial().parse(data)
 
+  // Built-in agent: strip prompt fields — they are managed by the system
+  const existing = await prisma.agent.findUniqueOrThrow({ where: { id }, select: { isBuiltIn: true } })
+  if (existing.isBuiltIn) {
+    delete parsed.systemPrompt
+    delete parsed.name
+    delete parsed.role
+  }
+
   const agent = await prisma.agent.update({ where: { id }, data: parsed })
 
   revalidatePath(`/agents/clients/${agent.clientId}`)

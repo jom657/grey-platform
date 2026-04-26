@@ -38,5 +38,23 @@ export function buildSystemPrompt(params: {
     parts.push(`## Relevant Knowledge Base Excerpts\n${chunkBlocks.join('\n\n')}`)
   }
 
+  // For built-in assistant: explicitly state KB status so it cannot hallucinate
+  if (agent.isBuiltIn) {
+    if (ragChunks.length === 0 && memories.length === 0) {
+      parts.push(
+        `## ⚠️ Knowledge Base Status: EMPTY\n` +
+        `No documents have been uploaded and no memories have been saved for this client yet.\n` +
+        `You MUST NOT invent or assume any facts about this client's specific business.\n` +
+        `When asked about client-specific details, respond: "The knowledge base is empty — I don't have verified information about this yet. Please upload documents or add memories to get started."`
+      )
+    } else if (ragChunks.length === 0) {
+      parts.push(
+        `## ⚠️ Knowledge Base Status: NO MATCHING DOCUMENTS\n` +
+        `No knowledge base documents matched this query. Only the memories above are available.\n` +
+        `Do not invent facts — only use what is in the memories and client profile.`
+      )
+    }
+  }
+
   return parts.join('\n\n')
 }

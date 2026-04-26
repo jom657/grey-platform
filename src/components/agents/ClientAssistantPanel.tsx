@@ -38,6 +38,7 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
   const [isStreaming, setIsStreaming] = useState(false)
   const [isInitializing, setIsInitializing] = useState(false)
   const [showModelPicker, setShowModelPicker] = useState(false)
+  const [extendedKnowledge, setExtendedKnowledge] = useState(false)
   const [selectedProvider, setSelectedProvider] = useState<string>(agent.provider)
   const [selectedModel, setSelectedModel] = useState<string>(agent.model)
   const [isPending, startTransition] = useTransition()
@@ -72,6 +73,10 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
       setIsInitializing(false)
     }
 
+    const messageToSend = extendedKnowledge
+      ? `${text}\n\n[EXTENDED KNOWLEDGE ENABLED]`
+      : text
+
     const tempUserId = `temp-user-${Date.now()}`
     setMessages((prev) => [...prev, { id: tempUserId, role: 'USER', content: text }])
 
@@ -85,7 +90,7 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
       const res = await fetch('/api/agents/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversationId: activeConvId, message: text }),
+        body: JSON.stringify({ conversationId: activeConvId, message: messageToSend }),
       })
 
       if (!res.ok || !res.body) {
@@ -417,16 +422,49 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
 
           {/* Input */}
           <div
-            className="p-3"
+            className="p-3 space-y-2"
             style={{ borderTop: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.02)' }}
           >
+            {/* Mode toggle bar */}
+            <div className="flex items-center justify-between px-0.5">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setExtendedKnowledge(false)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
+                    !extendedKnowledge
+                      ? 'bg-emerald-600/20 text-emerald-400 ring-1 ring-emerald-500/30'
+                      : 'text-white/30 hover:text-white/50'
+                  }`}
+                  title="Only use uploaded knowledge base and memories"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
+                  KB Only
+                </button>
+                <button
+                  onClick={() => setExtendedKnowledge(true)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
+                    extendedKnowledge
+                      ? 'bg-amber-600/20 text-amber-400 ring-1 ring-amber-500/30'
+                      : 'text-white/30 hover:text-white/50'
+                  }`}
+                  title="Allow the AI to use its broader training knowledge when KB has no answer"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
+                  Extended Knowledge
+                </button>
+              </div>
+              <span className="text-[10px] text-white/20">
+                {extendedKnowledge ? '⚠️ Using AI training data' : '🔒 Strict KB mode'}
+              </span>
+            </div>
+
             <div className="flex gap-2 items-end">
               <Textarea
                 ref={textareaRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask anything about this client…"
+                placeholder={extendedKnowledge ? 'Ask anything — AI will use both KB and training knowledge…' : 'Ask based on knowledge base only…'}
                 rows={2}
                 className="resize-none text-sm border-white/10 bg-white/05 text-white placeholder:text-white/30 focus-visible:ring-violet-500/50"
                 disabled={isStreaming}
