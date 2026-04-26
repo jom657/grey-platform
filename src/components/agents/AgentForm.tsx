@@ -14,10 +14,34 @@ import { Switch } from '@/components/ui/switch'
 import { createAgent, updateAgent } from '@/actions/agents/agents'
 import type { Agent } from '@/types/agents'
 
-const ANTHROPIC_MODELS = [
-  { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 (Recommended)' },
-  { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5 (Fast & cheap)' },
-  { value: 'claude-opus-4-7', label: 'Claude Opus 4.7 (Most capable)' },
+const MODELS_BY_PROVIDER: Record<string, { value: string; label: string }[]> = {
+  ANTHROPIC: [
+    { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 (Recommended)' },
+    { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5 (Fast & cheap)' },
+    { value: 'claude-opus-4-7', label: 'Claude Opus 4.7 (Most capable)' },
+  ],
+  OPENAI: [
+    { value: 'gpt-4.1', label: 'GPT-4.1 (Recommended)' },
+    { value: 'gpt-4.1-mini', label: 'GPT-4.1 Mini (Fast & cheap)' },
+    { value: 'gpt-4o', label: 'GPT-4o' },
+    { value: 'gpt-4o-mini', label: 'GPT-4o Mini' },
+    { value: 'o3-mini', label: 'o3-mini (Reasoning)' },
+  ],
+  OPENROUTER: [
+    { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4 (via OpenRouter)' },
+    { value: 'anthropic/claude-haiku-4', label: 'Claude Haiku 4 (via OpenRouter)' },
+    { value: 'openai/gpt-4o', label: 'GPT-4o (via OpenRouter)' },
+    { value: 'openai/gpt-4.1', label: 'GPT-4.1 (via OpenRouter)' },
+    { value: 'google/gemini-2.5-pro', label: 'Gemini 2.5 Pro (via OpenRouter)' },
+    { value: 'google/gemini-2.0-flash', label: 'Gemini 2.0 Flash (via OpenRouter)' },
+    { value: 'meta-llama/llama-4-maverick', label: 'Llama 4 Maverick (via OpenRouter)' },
+  ],
+}
+
+const PROVIDERS = [
+  { value: 'ANTHROPIC', label: 'Anthropic' },
+  { value: 'OPENAI', label: 'OpenAI' },
+  { value: 'OPENROUTER', label: 'OpenRouter' },
 ]
 
 const schema = z.object({
@@ -26,6 +50,7 @@ const schema = z.object({
   description: z.string().max(2000).optional(),
   systemPrompt: z.string().min(1, 'System prompt is required'),
   avatarEmoji: z.string().max(8),
+  provider: z.enum(['ANTHROPIC', 'OPENAI', 'OPENROUTER']),
   model: z.string().min(1, 'Model is required'),
   temperature: z.number().min(0).max(2),
   maxTokens: z.number().int().min(256).max(32000),
@@ -57,6 +82,7 @@ export function AgentForm({ clientId, agent }: Props) {
           description: agent.description ?? '',
           systemPrompt: agent.systemPrompt,
           avatarEmoji: agent.avatarEmoji ?? '🤖',
+          provider: (agent.provider as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER') ?? 'ANTHROPIC',
           model: agent.model,
           temperature: agent.temperature,
           maxTokens: agent.maxTokens,
@@ -65,6 +91,7 @@ export function AgentForm({ clientId, agent }: Props) {
         }
       : {
           avatarEmoji: '🤖',
+          provider: 'ANTHROPIC',
           model: 'claude-sonnet-4-6',
           temperature: 1.0,
           maxTokens: 4096,
@@ -75,11 +102,19 @@ export function AgentForm({ clientId, agent }: Props) {
 
   const enableMemory = watch('enableMemory')
   const enableRag = watch('enableRag')
+  const selectedProvider = watch('provider')
+  const modelsForProvider = MODELS_BY_PROVIDER[selectedProvider] ?? MODELS_BY_PROVIDER.ANTHROPIC
+
+  const handleProviderChange = (p: string) => {
+    setValue('provider', p as FormData['provider'])
+    const firstModel = MODELS_BY_PROVIDER[p]?.[0]?.value
+    if (firstModel) setValue('model', firstModel)
+  }
 
   const onSubmit = async (data: FormData) => {
     const result = agent
-      ? await updateAgent(agent.id, { ...data, provider: 'ANTHROPIC' })
-      : await createAgent(clientId, { ...data, provider: 'ANTHROPIC', enableToolUse: true })
+      ? await updateAgent(agent.id, data)
+      : await createAgent(clientId, { ...data, enableToolUse: true })
 
     if ('error' in result) {
       toast.error(result.error as string)
@@ -119,24 +154,41 @@ export function AgentForm({ clientId, agent }: Props) {
         <Input id="description" {...register('description')} placeholder="Short description of what this agent does" />
       </div>
 
-      <div className="space-y-1">
-        <Label>Model *</Label>
-        <Select
-          defaultValue={agent?.model ?? 'claude-sonnet-4-6'}
-          onValueChange={(v) => setValue('model', v)}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {ANTHROPIC_MODELS.map((m) => (
-              <SelectItem key={m.value} value={m.value}>
-                {m.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {errors.model && <p className="text-xs text-destructive">{errors.model.message}</p>}
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-1">
+          <Label>Provider *</Label>
+          <Select
+            defaultValue={agent?.provider ?? 'ANTHROPIC'}
+            onValueChange={handleProviderChange}
+          >
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PROVIDERS.map((p) => (
+                <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1">
+          <Label>Model *</Label>
+          <Select
+            key={selectedProvider}
+            defaultValue={agent?.model ?? 'claude-sonnet-4-6'}
+            onValueChange={(v) => setValue('model', v)}
+          >
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {modelsForProvider.map((m) => (
+                <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {errors.model && <p className="text-xs text-destructive">{errors.model.message}</p>}
+        </div>
       </div>
 
       <div className="space-y-1">

@@ -40,7 +40,7 @@ export async function getProvider(
     // Try DB-stored key first, then env fallback
     try {
       const { getDecryptedApiKey } = await import('@/actions/agents/api-keys')
-      apiKey = (await getDecryptedApiKey(provider as 'ANTHROPIC')) ?? undefined
+      apiKey = (await getDecryptedApiKey(provider)) ?? undefined
     } catch {
       // Not in a server action context — use env only
     }
@@ -58,5 +58,15 @@ export async function getProvider(
     return new AnthropicProvider(apiKey)
   }
 
-  throw new Error(`Provider ${provider} not yet implemented — coming in Phase 6`)
+  if (provider === 'OPENAI') {
+    const { OpenAIProvider } = await import('./openai')
+    return new OpenAIProvider(apiKey)
+  }
+
+  if (provider === 'OPENROUTER') {
+    const { OpenRouterProvider } = await import('./openrouter')
+    return new OpenRouterProvider(apiKey)
+  }
+
+  throw new Error(`Unknown provider: ${provider}`)
 }
