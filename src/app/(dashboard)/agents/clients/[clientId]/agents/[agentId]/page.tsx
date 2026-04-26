@@ -75,7 +75,7 @@ export default async function AgentDetailPage({
             >
               {conv.title ?? `Chat ${new Date(conv.createdAt).toLocaleDateString()}`}
               <span className="block text-muted-foreground">
-                {conv._count.messages} messages
+                {conv.messageCount} messages
               </span>
             </Link>
           ))}

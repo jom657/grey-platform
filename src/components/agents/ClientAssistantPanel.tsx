@@ -44,26 +44,33 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  // Create conversation lazily the first time the panel opens
-  useEffect(() => {
-    if (!open || convId) return
-    setIsInitializing(true)
-    startNewAssistantConversation(clientId)
-      .then(({ conversation }) => setConvId(conversation.id))
-      .catch(() => toast.error('Failed to initialize assistant'))
-      .finally(() => setIsInitializing(false))
-  }, [open, clientId, convId])
-
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
   const sendMessage = async () => {
     const text = input.trim()
-    if (!text || isStreaming || !convId) return
+    if (!text || isStreaming) return
 
     setInput('')
     setIsStreaming(true)
+
+    // Create conversation on first send (lazy — no empty conversations in DB)
+    let activeConvId = convId
+    if (!activeConvId) {
+      setIsInitializing(true)
+      try {
+        const { conversation } = await startNewAssistantConversation(clientId)
+        activeConvId = conversation.id
+        setConvId(conversation.id)
+      } catch {
+        toast.error('Failed to initialize assistant')
+        setIsStreaming(false)
+        setIsInitializing(false)
+        return
+      }
+      setIsInitializing(false)
+    }
 
     const tempUserId = `temp-user-${Date.now()}`
     setMessages((prev) => [...prev, { id: tempUserId, role: 'USER', content: text }])
@@ -78,7 +85,7 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
       const res = await fetch('/api/agents/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversationId: convId, message: text }),
+        body: JSON.stringify({ conversationId: activeConvId, message: text }),
       })
 
       if (!res.ok || !res.body) {
@@ -312,14 +319,7 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
 
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
-            {messages.length === 0 && isInitializing && (
-              <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
-                <Loader2 className="w-6 h-6 animate-spin text-violet-400" />
-                <p className="text-xs text-white/30">Starting assistant…</p>
-              </div>
-            )}
-
-            {messages.length === 0 && !isInitializing && (
+            {messages.length === 0 && (
               <div className="flex flex-col items-center justify-center h-full gap-4 text-center px-6">
                 <div
                   className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl"
@@ -434,7 +434,7 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
               <Button
                 size="icon"
                 onClick={sendMessage}
-                disabled={isStreaming || isInitializing || !input.trim() || !convId}
+                disabled={isStreaming || isInitializing || !input.trim()}
                 className="shrink-0 bg-violet-600 hover:bg-violet-500 disabled:opacity-30"
               >
                 {isStreaming ? (

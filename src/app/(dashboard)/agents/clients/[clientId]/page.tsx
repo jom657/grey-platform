@@ -307,29 +307,6 @@ export default async function ClientDetailPage({
               </div>
             )}
 
-            {/* Quick links */}
-            <div className="grid grid-cols-3 gap-2 mt-2">
-              {[
-                { label: 'Knowledge Base', href: `/agents/clients/${clientId}/knowledge`, icon: BookOpen, color: '#0ea5e9' },
-                { label: 'Content Library', href: `/agents/clients/${clientId}/content`, icon: Library, color: '#f59e0b' },
-                { label: 'Conversations', href: `/agents/clients/${clientId}/conversations`, icon: MessageSquare, color: '#10b981' },
-              ].map(({ label, href, icon: Icon, color }) => (
-                <Link
-                  key={label}
-                  href={href}
-                  className="group flex items-center gap-2 px-3 py-2.5 rounded-xl transition-all hover:scale-[1.02]"
-                  style={{
-                    background: 'rgba(255,255,255,0.02)',
-                    border: '1px solid rgba(255,255,255,0.06)',
-                  }}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" style={{ color }} />
-                  <span className="text-xs text-white/40 group-hover:text-white/70 transition-colors font-medium truncate">
-                    {label}
-                  </span>
-                </Link>
-              ))}
-            </div>
           </div>
 
           {/* Activity feed */}

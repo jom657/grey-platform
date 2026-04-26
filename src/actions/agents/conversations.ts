@@ -4,17 +4,55 @@ import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 
-export async function getConversations(clientId: string, agentId?: string) {
+export interface ConversationRow {
+  id: string
+  title: string | null
+  agentId: string
+  agentName: string
+  agentEmoji: string | null
+  messageCount: number
+  totalTokens: number
+  totalCostCents: number
+  updatedAt: Date
+  createdAt: Date
+}
+
+export async function getConversations(clientId: string, agentId?: string): Promise<ConversationRow[]> {
   await requireAdminOrManager()
-  return prisma.agentConversation.findMany({
-    where: { clientId, ...(agentId ? { agentId } : {}) },
+
+  const rows = await prisma.agentConversation.findMany({
+    where: {
+      clientId,
+      ...(agentId ? { agentId } : {}),
+      agent: { isBuiltIn: false },  // exclude built-in assistant sessions
+    },
     include: {
-      agent: { select: { name: true, avatarEmoji: true } },
+      agent: { select: { id: true, name: true, avatarEmoji: true } },
+      messages: {
+        where: { role: 'ASSISTANT' },
+        select: { inputTokens: true, outputTokens: true, costCents: true },
+      },
       _count: { select: { messages: true } },
     },
     orderBy: { updatedAt: 'desc' },
-    take: 50,
+    take: 500,
   })
+
+  return rows.map((conv) => ({
+    id: conv.id,
+    title: conv.title,
+    agentId: conv.agent.id,
+    agentName: conv.agent.name,
+    agentEmoji: conv.agent.avatarEmoji,
+    messageCount: conv._count.messages,
+    totalTokens: conv.messages.reduce(
+      (sum, m) => sum + (m.inputTokens ?? 0) + (m.outputTokens ?? 0),
+      0
+    ),
+    totalCostCents: conv.messages.reduce((sum, m) => sum + (m.costCents ?? 0), 0),
+    updatedAt: conv.updatedAt,
+    createdAt: conv.createdAt,
+  }))
 }
 
 export async function getConversation(id: string) {

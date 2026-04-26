@@ -66,6 +66,15 @@ export async function runAgentTurn(params: AgentTurnParams): Promise<AgentTurnRe
 
   const systemPrompt = buildSystemPrompt({ agent, client, ragChunks, memories })
 
+  // Auto-title from first user message
+  if (!conversation.title && conversation.messages.length === 0) {
+    const title = userMessage.replace(/\s+/g, ' ').trim().slice(0, 80)
+    await prisma.agentConversation.update({
+      where: { id: conversationId },
+      data: { title },
+    })
+  }
+
   await prisma.agentMessage.create({
     data: { conversationId, role: 'USER', content: userMessage },
   })
@@ -141,6 +150,15 @@ export async function* streamAgentTurn(params: AgentTurnParams): AsyncGenerator<
   ])
 
   const systemPrompt = buildSystemPrompt({ agent, client, ragChunks, memories })
+
+  // Auto-title from first user message
+  if (!conversation.title && conversation.messages.length === 0) {
+    const title = userMessage.replace(/\s+/g, ' ').trim().slice(0, 80)
+    await prisma.agentConversation.update({
+      where: { id: conversationId },
+      data: { title },
+    })
+  }
 
   const userMsg = await prisma.agentMessage.create({
     data: { conversationId, role: 'USER', content: userMessage },
