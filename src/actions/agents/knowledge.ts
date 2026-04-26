@@ -4,9 +4,8 @@ import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 import { docIngestionQueue } from '@/lib/agents/queue'
-import { embedText, cosineSimilarity, isEmbeddingAvailable } from '@/lib/agents/embeddings'
+import { embedText, isEmbeddingAvailable } from '@/lib/agents/embeddings'
 import type { KnowledgeDocumentWithChunkCount } from '@/types/agents'
-import { Prisma } from '@prisma/client'
 
 export async function getDocuments(clientId: string): Promise<KnowledgeDocumentWithChunkCount[]> {
   await requireAdminOrManager()
@@ -119,31 +118,26 @@ export async function searchKnowledge(
   }
 
   const queryEmbedding = await embedText(query)
+  const vec = JSON.stringify(queryEmbedding)
 
-  // Fetch all embedded chunks for this client and rank in memory
-  const chunks = await prisma.knowledgeChunk.findMany({
-    where: { clientId, NOT: { embedding: { equals: Prisma.DbNull } } },
-    select: {
-      id: true,
-      documentId: true,
-      content: true,
-      tokenCount: true,
-      embedding: true,
-      document: { select: { title: true } },
-    },
-  })
+  const rows = await prisma.$queryRaw<
+    { id: string; documentId: string; documentTitle: string; content: string; tokenCount: number; similarity: number }[]
+  >`
+    SELECT kc.id, kc."documentId", kd.title AS "documentTitle", kc.content, kc."tokenCount",
+           1 - (kc.embedding <=> ${vec}::vector) AS similarity
+    FROM "KnowledgeChunk" kc
+    JOIN "KnowledgeDocument" kd ON kd.id = kc."documentId"
+    WHERE kc."clientId" = ${clientId} AND kc.embedding IS NOT NULL
+    ORDER BY kc.embedding <=> ${vec}::vector
+    LIMIT ${k}
+  `
 
-  const scored = chunks
-    .map((c) => ({
-      chunkId: c.id,
-      documentId: c.documentId,
-      documentTitle: c.document.title,
-      content: c.content,
-      tokenCount: c.tokenCount,
-      similarity: cosineSimilarity(queryEmbedding, c.embedding as number[]),
-    }))
-    .sort((a, b) => b.similarity - a.similarity)
-    .slice(0, k)
-
-  return scored
+  return rows.map((r) => ({
+    chunkId: r.id,
+    documentId: r.documentId,
+    documentTitle: r.documentTitle,
+    content: r.content,
+    similarity: Number(r.similarity),
+    tokenCount: Number(r.tokenCount),
+  }))
 }

@@ -36,9 +36,12 @@ export async function ingestDocument(documentId: string): Promise<void> {
     // Delete existing chunks (re-ingestion support)
     await prisma.knowledgeChunk.deleteMany({ where: { documentId } })
 
-    // Upsert chunks in batches of 50
+    // Insert chunks in batches of 50
+    // Prisma cannot write Unsupported("vector") fields directly — use $executeRaw for embeddings
     for (let i = 0; i < chunks.length; i += 50) {
       const batch = chunks.slice(i, i + 50)
+
+      // Create chunks without embedding first
       await prisma.$transaction(
         batch.map((chunk, j) =>
           prisma.knowledgeChunk.create({
@@ -48,13 +51,26 @@ export async function ingestDocument(documentId: string): Promise<void> {
               chunkIndex: chunk.index,
               content: chunk.content,
               tokenCount: chunk.tokenCount,
-              embedding: embeddings ? (embeddings[i + j] as unknown as import('@prisma/client').Prisma.InputJsonValue) : undefined,
               contentHash: createHash('sha256').update(chunk.content).digest('hex'),
               metadata: { sourceType: doc.sourceType, title: doc.title },
             },
           })
         )
       )
+
+      // Set embeddings via raw SQL (vector type not writable through Prisma client)
+      if (embeddings) {
+        for (let j = 0; j < batch.length; j++) {
+          const chunk = batch[j]
+          const vec = JSON.stringify(embeddings[i + j])
+          await prisma.$executeRaw`
+            UPDATE "KnowledgeChunk"
+            SET embedding = ${vec}::vector
+            WHERE "documentId" = ${documentId}
+              AND "chunkIndex" = ${chunk.index}
+          `
+        }
+      }
     }
 
     await prisma.knowledgeDocument.update({

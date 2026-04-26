@@ -827,7 +827,7 @@ model KnowledgeChunk {
   chunkIndex  Int
   content     String                       @db.Text
   tokenCount  Int
-  embedding   Json?  // float[] stored as JSONB; migrate to vector(1024) when pgvector available
+  embedding   Unsupported("vector(1024)")?
   metadata    Json?
   contentHash String
   createdAt   DateTime                     @default(now())
