@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from 'react'
 import Link from 'next/link'
-import { MessageSquare, Search, ChevronDown, Zap, ExternalLink } from 'lucide-react'
+import { MessageSquare, Search, Zap, ExternalLink, Sparkles } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import type { ConversationRow } from '@/actions/agents/conversations'
 import { formatCostCents } from '@/lib/agents/cost-calculator'
@@ -33,9 +33,9 @@ export function ConversationsTable({ clientId, conversations }: Props) {
 
   // Unique agents for filter
   const agents = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; emoji: string | null }>()
+    const map = new Map<string, { id: string; name: string; emoji: string | null; isBuiltIn: boolean }>()
     for (const c of conversations) {
-      if (!map.has(c.agentId)) map.set(c.agentId, { id: c.agentId, name: c.agentName, emoji: c.agentEmoji })
+      if (!map.has(c.agentId)) map.set(c.agentId, { id: c.agentId, name: c.agentName, emoji: c.agentEmoji, isBuiltIn: c.isBuiltIn })
     }
     return Array.from(map.values())
   }, [conversations])
@@ -96,8 +96,8 @@ export function ConversationsTable({ clientId, conversations }: Props) {
                     : 'bg-white/05 text-white/50 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                <span>{a.emoji ?? '🤖'}</span>
-                {a.name}
+                {a.isBuiltIn ? <Sparkles className="w-3 h-3" /> : <span>{a.emoji ?? '🤖'}</span>}
+                {a.isBuiltIn ? 'Client Assistant' : a.name}
               </button>
             ))}
           </div>
@@ -155,8 +155,13 @@ export function ConversationsTable({ clientId, conversations }: Props) {
 
                 {/* Agent */}
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-sm shrink-0">{conv.agentEmoji ?? '🤖'}</span>
-                  <span className="text-xs text-white/50 truncate">{conv.agentName}</span>
+                  {conv.isBuiltIn
+                    ? <Sparkles className="w-3.5 h-3.5 shrink-0 text-violet-400" />
+                    : <span className="text-sm shrink-0">{conv.agentEmoji ?? '🤖'}</span>
+                  }
+                  <span className={`text-xs truncate ${conv.isBuiltIn ? 'text-violet-400/80' : 'text-white/50'}`}>
+                    {conv.isBuiltIn ? 'Client Assistant' : conv.agentName}
+                  </span>
                 </div>
 
                 {/* Messages */}

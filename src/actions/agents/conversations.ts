@@ -10,6 +10,7 @@ export interface ConversationRow {
   agentId: string
   agentName: string
   agentEmoji: string | null
+  isBuiltIn: boolean
   messageCount: number
   totalTokens: number
   totalCostCents: number
@@ -24,10 +25,11 @@ export async function getConversations(clientId: string, agentId?: string): Prom
     where: {
       clientId,
       ...(agentId ? { agentId } : {}),
-      agent: { isBuiltIn: false },  // exclude built-in assistant sessions
+      // Only show conversations that have at least one message
+      messages: { some: {} },
     },
     include: {
-      agent: { select: { id: true, name: true, avatarEmoji: true } },
+      agent: { select: { id: true, name: true, avatarEmoji: true, isBuiltIn: true } },
       messages: {
         where: { role: 'ASSISTANT' },
         select: { inputTokens: true, outputTokens: true, costCents: true },
@@ -44,6 +46,7 @@ export async function getConversations(clientId: string, agentId?: string): Prom
     agentId: conv.agent.id,
     agentName: conv.agent.name,
     agentEmoji: conv.agent.avatarEmoji,
+    isBuiltIn: conv.agent.isBuiltIn,
     messageCount: conv._count.messages,
     totalTokens: conv.messages.reduce(
       (sum, m) => sum + (m.inputTokens ?? 0) + (m.outputTokens ?? 0),
