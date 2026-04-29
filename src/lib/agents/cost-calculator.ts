@@ -20,6 +20,8 @@ const PRICING: Record<string, { input: number; output: number; cacheRead: number
   'google/gemini-2.0-flash':   { input: 0.10, output: 0.40,  cacheRead: 0.025, cacheWrite: 0.10 },
   'google/gemini-2.5-pro':     { input: 1.25, output: 10.00, cacheRead: 0.31, cacheWrite: 1.25 },
   'meta-llama/llama-4-maverick': { input: 0.20, output: 0.60, cacheRead: 0.10, cacheWrite: 0.20 },
+  'moonshotai/kimi-k2':        { input: 0.55, output: 2.20,  cacheRead: 0.14, cacheWrite: 0.55 },
+  'moonshotai/kimi-k2.6':      { input: 0.60, output: 2.50,  cacheRead: 0.15, cacheWrite: 0.60 },
 }
 
 const DEFAULT_PRICING = { input: 3.00, output: 15.00, cacheRead: 0.30, cacheWrite: 3.75 }

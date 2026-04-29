@@ -1,6 +1,13 @@
+import type { ToolDefinition, ProposedToolCall } from '../tools/types'
+
 export interface ChatMessage {
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'tool'
   content: string
+  // For role='assistant' messages that contain tool calls
+  toolCalls?: ProposedToolCall[]
+  // For role='tool' messages — id of the tool_call this is responding to
+  toolCallId?: string
+  toolName?: string
 }
 
 export interface ChatParams {
@@ -10,10 +17,13 @@ export interface ChatParams {
   maxTokens: number
   temperature: number
   enablePromptCaching: boolean
+  tools?: ToolDefinition[]
 }
 
 export interface ChatResult {
   content: string
+  toolCalls?: ProposedToolCall[]
+  stopReason?: 'end_turn' | 'tool_use' | 'max_tokens' | 'other'
   inputTokens: number
   outputTokens: number
   cachedTokens: number
@@ -37,7 +47,6 @@ export async function getProvider(
   apiKey?: string
 ): Promise<LLMProvider> {
   if (!apiKey) {
-    // Try DB-stored key first, then env fallback
     try {
       const { getDecryptedApiKey } = await import('@/actions/agents/api-keys')
       apiKey = (await getDecryptedApiKey(provider)) ?? undefined

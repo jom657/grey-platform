@@ -23,11 +23,12 @@ export default async function ClientDetailPage({
 }) {
   const { clientId } = await params
 
-  const [client, memories, activity, contentCount, assistantData] = await Promise.all([
+  const [client, memories, activity, contentCount, conversationCount, assistantData] = await Promise.all([
     getClient(clientId),
     getMemories(clientId),
     getClientActivity(clientId, 20),
     prisma.contentOutput.count({ where: { clientId } }).catch(() => 0),
+    prisma.agentConversation.count({ where: { clientId, messages: { some: {} } } }).catch(() => 0),
     getOrCreateClientAssistant(clientId).catch(() => null),
   ])
 
@@ -55,7 +56,7 @@ export default async function ClientDetailPage({
     {
       icon: MessageSquare,
       label: 'Conversations',
-      count: client._count.conversations,
+      count: conversationCount,
       href: `/agents/clients/${clientId}/conversations`,
       color: '#10b981',
       bg: 'rgba(16,185,129,0.12)',

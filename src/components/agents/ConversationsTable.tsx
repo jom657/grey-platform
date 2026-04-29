@@ -1,11 +1,13 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useTransition } from 'react'
 import Link from 'next/link'
-import { MessageSquare, Search, Zap, ExternalLink, Sparkles } from 'lucide-react'
+import { MessageSquare, Search, Zap, ExternalLink, Sparkles, Trash2 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import type { ConversationRow } from '@/actions/agents/conversations'
+import { deleteConversation } from '@/actions/agents/conversations'
 import { formatCostCents } from '@/lib/agents/cost-calculator'
+import { toast } from 'sonner'
 
 interface Props {
   clientId: string
@@ -30,24 +32,43 @@ function timeAgo(date: Date) {
 export function ConversationsTable({ clientId, conversations }: Props) {
   const [search, setSearch] = useState('')
   const [agentFilter, setAgentFilter] = useState<string>('all')
+  const [rows, setRows] = useState(conversations)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [, startTransition] = useTransition()
+
+  const handleDelete = (id: string) => {
+    if (!confirm('Delete this conversation? This cannot be undone.')) return
+    setDeletingId(id)
+    startTransition(async () => {
+      try {
+        await deleteConversation(id)
+        setRows((prev) => prev.filter((c) => c.id !== id))
+        toast.success('Conversation deleted')
+      } catch {
+        toast.error('Failed to delete conversation')
+      } finally {
+        setDeletingId(null)
+      }
+    })
+  }
 
   // Unique agents for filter
   const agents = useMemo(() => {
     const map = new Map<string, { id: string; name: string; emoji: string | null; isBuiltIn: boolean }>()
-    for (const c of conversations) {
+    for (const c of rows) {
       if (!map.has(c.agentId)) map.set(c.agentId, { id: c.agentId, name: c.agentName, emoji: c.agentEmoji, isBuiltIn: c.isBuiltIn })
     }
     return Array.from(map.values())
-  }, [conversations])
+  }, [rows])
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase()
-    return conversations.filter((c) => {
+    return rows.filter((c) => {
       if (agentFilter !== 'all' && c.agentId !== agentFilter) return false
       if (q && !c.title?.toLowerCase().includes(q) && !c.agentName.toLowerCase().includes(q)) return false
       return true
     })
-  }, [conversations, search, agentFilter])
+  }, [rows, search, agentFilter])
 
   const totals = useMemo(
     () => ({
@@ -117,7 +138,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
         >
           <MessageSquare className="w-8 h-8 text-white/15 mx-auto mb-3" />
           <p className="text-sm text-white/30">
-            {conversations.length === 0 ? 'No conversations yet.' : 'No results match your search.'}
+            {rows.length === 0 ? 'No conversations yet.' : 'No results match your search.'}
           </p>
         </div>
       ) : (
@@ -127,7 +148,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
         >
           {/* Header */}
           <div
-            className="grid grid-cols-[1fr_140px_80px_100px_100px_36px] gap-4 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-white/30"
+            className="grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-white/30"
             style={{ background: 'rgba(255,255,255,0.03)', borderBottom: '1px solid rgba(255,255,255,0.06)' }}
           >
             <span>Conversation</span>
@@ -143,7 +164,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
             {filtered.map((conv) => (
               <div
                 key={conv.id}
-                className="grid grid-cols-[1fr_140px_80px_100px_100px_36px] gap-4 px-5 py-3.5 items-center group hover:bg-white/[0.025] transition-colors"
+                className="grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3.5 items-center group hover:bg-white/[0.025] transition-colors"
               >
                 {/* Title */}
                 <div className="min-w-0">
@@ -192,8 +213,8 @@ export function ConversationsTable({ clientId, conversations }: Props) {
                   )}
                 </div>
 
-                {/* Link */}
-                <div className="flex justify-end">
+                {/* Actions */}
+                <div className="flex items-center justify-end gap-1">
                   <Link
                     href={`/agents/clients/${clientId}/agents/${conv.agentId}?conversationId=${conv.id}`}
                     className="p-1.5 rounded-lg text-white/20 hover:text-violet-400 hover:bg-violet-500/10 transition-colors"
@@ -201,6 +222,14 @@ export function ConversationsTable({ clientId, conversations }: Props) {
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
+                  <button
+                    onClick={() => handleDelete(conv.id)}
+                    disabled={deletingId === conv.id}
+                    className="p-1.5 rounded-lg text-white/20 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    title="Delete conversation"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             ))}
@@ -209,7 +238,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
           {/* Totals footer */}
           {filtered.length > 1 && (
             <div
-              className="grid grid-cols-[1fr_140px_80px_100px_100px_36px] gap-4 px-5 py-3 items-center"
+              className="grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3 items-center"
               style={{
                 background: 'rgba(255,255,255,0.03)',
                 borderTop: '1px solid rgba(255,255,255,0.06)',

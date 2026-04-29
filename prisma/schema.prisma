@@ -89,6 +89,7 @@ model Project {
   messages           ProjectMessage[]
   messageReadCursors ProjectMessageReadCursor[]
   whatsappGroup      WhatsappGroup?
+  clientLinks        ClientProjectLink[]
 }
 
 model Subproject {
@@ -737,6 +738,7 @@ model Client {
   conversations AgentConversation[]
   skillRuns     SkillRun[]
   memories      AgentMemory[]
+  projectLink   ClientProjectLink?
 
   @@index([slug])
 }
@@ -775,6 +777,19 @@ model Agent {
   skillRuns     SkillRun[]
 
   @@index([clientId])
+}
+
+// One project per client, shared by ALL agents inside that client.
+model ClientProjectLink {
+  id        String   @id @default(cuid())
+  clientId  String   @unique
+  projectId String
+  createdAt DateTime @default(now())
+
+  client  Client  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
 }
 
 enum DocSourceType {

@@ -1,22 +1,25 @@
 'use client'
 
-import { useEffect, useRef, useState, useTransition } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import {
-  Sparkles, Send, Loader2, User, Plus, ChevronDown, Zap,
+  Sparkles, Send, Loader2, User, Plus, ChevronDown, Zap, BookOpen,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { startNewAssistantConversation, updateAssistantModel } from '@/actions/agents/assistant'
 import { MODELS_BY_PROVIDER, PROVIDERS } from '@/lib/agents/model-constants'
 import { formatCostCents } from '@/lib/agents/cost-calculator'
+import { ToolCallCard, type ToolCallUI } from '@/components/agents/ToolCallCard'
 import type { Agent } from '@/types/agents'
 
 interface UIMessage {
   id: string
   role: 'USER' | 'ASSISTANT'
   content: string
+  toolCalls?: ToolCallUI[]
+  awaitingApproval?: boolean
   inputTokens?: number | null
   outputTokens?: number | null
   cachedTokens?: number | null
@@ -38,7 +41,7 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
   const [isStreaming, setIsStreaming] = useState(false)
   const [isInitializing, setIsInitializing] = useState(false)
   const [showModelPicker, setShowModelPicker] = useState(false)
-  const [extendedKnowledge, setExtendedKnowledge] = useState(false)
+  const [approvingId, setApprovingId] = useState<string | null>(null)
   const [selectedProvider, setSelectedProvider] = useState<string>(agent.provider)
   const [selectedModel, setSelectedModel] = useState<string>(agent.model)
   const [isPending, startTransition] = useTransition()
@@ -48,6 +51,79 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  const applyToolEvent = useCallback((targetId: string, ev: { type: string; id?: string; name?: string; args?: Record<string, unknown>; ok?: boolean; summary?: string; sources?: { title: string; url?: string }[] }) => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== targetId) return m
+        const calls = m.toolCalls ? [...m.toolCalls] : []
+        const idx = calls.findIndex((c) => c.id === ev.id)
+        if (ev.type === 'tool_call_proposed' && ev.id && ev.name) {
+          if (idx === -1) calls.push({ id: ev.id, name: ev.name, args: ev.args ?? {}, state: 'proposed' })
+        } else if (ev.type === 'tool_call_running' && ev.id) {
+          if (idx === -1) calls.push({ id: ev.id, name: ev.name ?? '', args: ev.args ?? {}, state: 'running' })
+          else calls[idx] = { ...calls[idx], state: 'running' }
+        } else if (ev.type === 'tool_call_result' && ev.id) {
+          const next = { state: (ev.ok ? 'done' : 'error') as ToolCallUI['state'], summary: ev.summary, sources: ev.sources }
+          if (idx === -1) calls.push({ id: ev.id, name: ev.name ?? '', args: ev.args ?? {}, ...next })
+          else calls[idx] = { ...calls[idx], ...next }
+        }
+        return { ...m, toolCalls: calls }
+      })
+    )
+  }, [])
+
+  const consumeStream = useCallback(async (res: Response, targetId: string): Promise<{ awaitingApproval: boolean; final: UIMessage | null }> => {
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}: ${await res.text()}`)
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let accumulatedContent = ''
+    let finalResult: UIMessage | null = null
+    let awaitingApproval = false
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue
+        const raw = line.slice(6).trim()
+        if (raw === '[DONE]') continue
+        let chunk: { type: string; delta?: string; result?: UIMessage; error?: string; id?: string; name?: string; args?: Record<string, unknown>; ok?: boolean; summary?: string; sources?: { title: string; url?: string }[]; toolCallIds?: string[]; from?: string; to?: string; reason?: string }
+        try { chunk = JSON.parse(raw) } catch { continue }
+
+        if (chunk.type === 'delta' && chunk.delta) {
+          accumulatedContent += chunk.delta
+          setMessages((prev) => prev.map((m) => m.id === targetId ? { ...m, content: accumulatedContent } : m))
+        } else if (chunk.type === 'tool_call_proposed' || chunk.type === 'tool_call_running' || chunk.type === 'tool_call_result') {
+          applyToolEvent(targetId, chunk)
+        } else if (chunk.type === 'paused_for_approval') {
+          awaitingApproval = true
+          setMessages((prev) => prev.map((m) => m.id === targetId ? { ...m, awaitingApproval: true, streaming: false } : m))
+        } else if (chunk.type === 'model_escalated') {
+          toast.info(`↑ Escalated to ${chunk.to ?? 'stronger model'}`, { description: chunk.reason })
+        } else if (chunk.type === 'done' && chunk.result) {
+          finalResult = {
+            id: targetId,
+            role: 'ASSISTANT',
+            content: chunk.result.content ?? accumulatedContent,
+            inputTokens: chunk.result.inputTokens,
+            outputTokens: chunk.result.outputTokens,
+            cachedTokens: chunk.result.cachedTokens,
+            costCents: chunk.result.costCents,
+            modelUsed: chunk.result.modelUsed,
+            streaming: false,
+          }
+        } else if (chunk.type === 'error') {
+          throw new Error(chunk.error ?? 'Stream error')
+        }
+      }
+    }
+    return { awaitingApproval, final: finalResult }
+  }, [applyToolEvent])
 
   const sendMessage = async () => {
     const text = input.trim()
@@ -73,10 +149,6 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
       setIsInitializing(false)
     }
 
-    const messageToSend = extendedKnowledge
-      ? `${text}\n\n[EXTENDED KNOWLEDGE ENABLED]`
-      : text
-
     const tempUserId = `temp-user-${Date.now()}`
     setMessages((prev) => [...prev, { id: tempUserId, role: 'USER', content: text }])
 
@@ -90,65 +162,14 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
       const res = await fetch('/api/agents/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversationId: activeConvId, message: messageToSend }),
+        body: JSON.stringify({ conversationId: activeConvId, message: text }),
       })
-
-      if (!res.ok || !res.body) {
-        throw new Error(`HTTP ${res.status}: ${await res.text()}`)
-      }
-
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      let accumulatedContent = ''
-      let finalResult: UIMessage | null = null
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() ?? ''
-
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue
-          const raw = line.slice(6).trim()
-          if (raw === '[DONE]') continue
-
-          let chunk: { type: string; delta?: string; result?: UIMessage; error?: string }
-          try { chunk = JSON.parse(raw) } catch { continue }
-
-          if (chunk.type === 'delta' && chunk.delta) {
-            accumulatedContent += chunk.delta
-            setMessages((prev) =>
-              prev.map((m) => m.id === tempAsstId ? { ...m, content: accumulatedContent } : m)
-            )
-          } else if (chunk.type === 'done' && chunk.result) {
-            finalResult = {
-              id: tempAsstId,
-              role: 'ASSISTANT',
-              content: chunk.result.content ?? accumulatedContent,
-              inputTokens: chunk.result.inputTokens,
-              outputTokens: chunk.result.outputTokens,
-              cachedTokens: chunk.result.cachedTokens,
-              costCents: chunk.result.costCents,
-              modelUsed: chunk.result.modelUsed,
-              streaming: false,
-            }
-          } else if (chunk.type === 'error') {
-            throw new Error(chunk.error ?? 'Stream error')
-          }
-        }
-      }
-
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === tempAsstId
-            ? (finalResult ? { ...finalResult, streaming: false } : { ...m, streaming: false })
-            : m
-        )
-      )
+      const { final, awaitingApproval } = await consumeStream(res, tempAsstId)
+      setMessages((prev) => prev.map((m) => {
+        if (m.id !== tempAsstId) return m
+        if (final) return { ...final, toolCalls: m.toolCalls, awaitingApproval }
+        return { ...m, streaming: false, awaitingApproval }
+      }))
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err)
       setMessages((prev) =>
@@ -161,6 +182,43 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
       textareaRef.current?.focus()
     }
   }
+
+  const handleApproveTool = useCallback(async (toolCallId: string, approve: boolean) => {
+    if (!convId) return
+    setApprovingId(toolCallId)
+    setMessages((prev) => prev.map((m) => {
+      if (!m.toolCalls) return m
+      const calls = m.toolCalls.map((c) => c.id === toolCallId ? { ...c, state: (approve ? 'running' : 'declined') as ToolCallUI['state'] } : c)
+      return { ...m, toolCalls: calls }
+    }))
+
+    const ownerMsgId = messages.find((m) => m.toolCalls?.some((c) => c.id === toolCallId))?.id
+    setIsStreaming(true)
+    try {
+      const res = await fetch('/api/agents/tool-approval', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: convId, decisions: { [toolCallId]: { approve } } }),
+      })
+      const targetId = ownerMsgId ?? `temp-asst-resume-${Date.now()}`
+      if (!ownerMsgId) {
+        setMessages((prev) => [...prev, { id: targetId, role: 'ASSISTANT', content: '', streaming: true }])
+      } else {
+        setMessages((prev) => prev.map((m) => m.id === targetId ? { ...m, awaitingApproval: false, streaming: true, content: '' } : m))
+      }
+      const { final, awaitingApproval } = await consumeStream(res, targetId)
+      setMessages((prev) => prev.map((m) => {
+        if (m.id !== targetId) return m
+        if (final) return { ...final, toolCalls: m.toolCalls, awaitingApproval }
+        return { ...m, streaming: false, awaitingApproval }
+      }))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      setIsStreaming(false)
+      setApprovingId(null)
+    }
+  }, [convId, messages, consumeStream])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -394,6 +452,20 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
                     )}
                   </div>
 
+                  {/* Tool calls */}
+                  {msg.role === 'ASSISTANT' && msg.toolCalls && msg.toolCalls.length > 0 && (
+                    <div className="space-y-1.5 w-full mt-2">
+                      {msg.toolCalls.map((tc) => (
+                        <ToolCallCard
+                          key={tc.id}
+                          call={tc}
+                          onApprove={tc.state === 'proposed' ? handleApproveTool : undefined}
+                          approving={approvingId === tc.id}
+                        />
+                      ))}
+                    </div>
+                  )}
+
                   {msg.role === 'ASSISTANT' && !msg.streaming && msg.inputTokens != null && (
                     <div className="flex gap-2 text-[10px] text-white/25 px-1">
                       <span>{msg.inputTokens}↑ {msg.outputTokens}↓</span>
@@ -425,37 +497,22 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
             className="p-3 space-y-2"
             style={{ borderTop: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.02)' }}
           >
-            {/* Mode toggle bar */}
-            <div className="flex items-center justify-between px-0.5">
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setExtendedKnowledge(false)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
-                    !extendedKnowledge
-                      ? 'bg-emerald-600/20 text-emerald-400 ring-1 ring-emerald-500/30'
-                      : 'text-white/30 hover:text-white/50'
-                  }`}
-                  title="Only use uploaded knowledge base and memories"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-                  KB Only
-                </button>
-                <button
-                  onClick={() => setExtendedKnowledge(true)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
-                    extendedKnowledge
-                      ? 'bg-amber-600/20 text-amber-400 ring-1 ring-amber-500/30'
-                      : 'text-white/30 hover:text-white/50'
-                  }`}
-                  title="Allow the AI to use its broader training knowledge when KB has no answer"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
-                  Extended Knowledge
-                </button>
+            {/* Streaming indicator */}
+            {isStreaming && (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs" style={{ background: 'rgba(124,58,237,0.1)', border: '1px solid rgba(124,58,237,0.2)' }}>
+                <span className="flex gap-0.5 items-center shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce" style={{ animationDelay: '0ms' }} />
+                  <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce" style={{ animationDelay: '150ms' }} />
+                  <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce" style={{ animationDelay: '300ms' }} />
+                </span>
+                <span className="text-violet-300/80">AI is thinking…</span>
               </div>
-              <span className="text-[10px] text-white/20">
-                {extendedKnowledge ? '⚠️ Using AI training data' : '🔒 Strict KB mode'}
-              </span>
+            )}
+
+            {/* Tool hint */}
+            <div className="flex items-center gap-2 text-[10px] text-white/25 px-0.5">
+              <BookOpen className="w-3 h-3" />
+              <span>Searches KB automatically. Asks before web search or saving memory.</span>
             </div>
 
             <div className="flex gap-2 items-end">
@@ -464,7 +521,7 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder={extendedKnowledge ? 'Ask anything — AI will use both KB and training knowledge…' : 'Ask based on knowledge base only…'}
+                placeholder="Ask anything about this client…"
                 rows={2}
                 className="resize-none text-sm border-white/10 bg-white/05 text-white placeholder:text-white/30 focus-visible:ring-violet-500/50"
                 disabled={isStreaming}

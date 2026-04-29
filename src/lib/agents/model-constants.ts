@@ -12,7 +12,8 @@ export const MODELS_BY_PROVIDER: Record<string, { value: string; label: string }
     { value: 'o3-mini', label: 'o3-mini (Reasoning)' },
   ],
   OPENROUTER: [
-    { value: 'moonshotai/kimi-k2', label: 'Kimi K2 (Default — Fast & smart)' },
+    { value: 'moonshotai/kimi-k2.6', label: 'Kimi K2.6 (Default — Best agent + cheap)' },
+    { value: 'moonshotai/kimi-k2', label: 'Kimi K2 (Previous gen)' },
     { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4 (via OpenRouter)' },
     { value: 'anthropic/claude-haiku-4', label: 'Claude Haiku 4 (via OpenRouter)' },
     { value: 'openai/gpt-4o', label: 'GPT-4o (via OpenRouter)' },

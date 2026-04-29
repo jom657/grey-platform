@@ -1,39 +1,44 @@
 import { getClients } from '@/actions/agents/clients'
-import { ClientCard } from '@/components/agents/ClientCard'
+import { ClientsTable } from '@/components/agents/ClientsTable'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
-import { Plus } from 'lucide-react'
+import { Plus, Users } from 'lucide-react'
+
+export const dynamic = 'force-dynamic'
 
 export default async function AgentsPage() {
   const clients = await getClients()
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Agents</h1>
-          <p className="text-muted-foreground">Manage AI agents for your clients</p>
+    <div className="min-h-screen p-8" style={{ background: '#09090b' }}>
+      {/* Header */}
+      <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center gap-4">
+          <div
+            className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+            style={{ background: 'rgba(124,58,237,0.15)', border: '1px solid rgba(124,58,237,0.25)' }}
+          >
+            <Users className="w-5 h-5 text-violet-400" />
+          </div>
+          <div>
+            <h1 className="text-xl font-semibold text-white/95 tracking-tight">Clients</h1>
+            <p className="text-xs text-white/35 mt-0.5">
+              {clients.length} client{clients.length !== 1 ? 's' : ''} · AI agents workspace
+            </p>
+          </div>
         </div>
-        <Button asChild>
+        <Button
+          asChild
+          className="h-8 text-xs bg-violet-600 hover:bg-violet-500 text-white border-0 gap-1.5"
+        >
           <Link href="/agents/clients/new">
-            <Plus className="w-4 h-4 mr-2" />
+            <Plus className="w-3.5 h-3.5" />
             New Client
           </Link>
         </Button>
       </div>
 
-      {clients.length === 0 ? (
-        <div className="text-center py-20 text-muted-foreground">
-          <p className="text-lg">No clients yet</p>
-          <p className="text-sm">Create your first client to get started</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {clients.map((client) => (
-            <ClientCard key={client.id} client={client} />
-          ))}
-        </div>
-      )}
+      <ClientsTable clients={clients} />
     </div>
   )
 }

@@ -35,7 +35,10 @@
       "Bash(npx prisma *)",
       "Bash(npm test *)",
       "Bash(npx jest *)",
-      "Bash(python -c \"import json,sys; d=json.load\\(sys.stdin\\); deps={**d.get\\('dependencies',{}\\), **d.get\\('devDependencies',{}\\)}; pkgs=['pdf-parse','mammoth','xlsx','tiktoken','voyageai','openai']; [print\\(f'{p}: {deps.get\\(p,\\\\\"NOT INSTALLED\\\\\"\\)}'\\) for p in pkgs]\")"
+      "Bash(python -c \"import json,sys; d=json.load\\(sys.stdin\\); deps={**d.get\\('dependencies',{}\\), **d.get\\('devDependencies',{}\\)}; pkgs=['pdf-parse','mammoth','xlsx','tiktoken','voyageai','openai']; [print\\(f'{p}: {deps.get\\(p,\\\\\"NOT INSTALLED\\\\\"\\)}'\\) for p in pkgs]\")",
+      "Bash(npx next *)",
+      "Bash(npm run *)",
+      "Bash(grep -A4 \"agents\\\\\\\\\\\\\\\\agent-loop\\\\|agents\\\\\\\\\\\\\\\\providers\\\\|agents\\\\\\\\\\\\\\\\tools\\\\|components\\\\\\\\\\\\\\\\agents\")"
     ]
   }
 }

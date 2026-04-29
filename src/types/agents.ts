@@ -44,6 +44,8 @@ export type {
 
 export type ClientWithStats = Client & {
   _count: { agents: number; documents: number; conversations: number }
+  totalTokens: number
+  totalCostCents: number
 }
 
 export type AgentWithSkills = Agent & {

@@ -4,11 +4,8 @@ import prisma from '@/lib/prisma'
 
 export async function POST(req: Request) {
   const session = await auth()
-  if (!session?.user?.id) {
-    return new Response('Unauthorized', { status: 401 })
-  }
+  if (!session?.user?.id) return new Response('Unauthorized', { status: 401 })
 
-  // Verify role via DB
   const user = await prisma.user.findUnique({
     where: { id: session.user.id as string },
     select: { role: true },
@@ -29,29 +26,22 @@ export async function POST(req: Request) {
     return new Response('conversationId and message are required', { status: 400 })
   }
 
-  // Verify conversation belongs to an accessible client
   const conversation = await prisma.agentConversation.findUnique({
     where: { id: conversationId },
     select: { id: true },
   })
-  if (!conversation) {
-    return new Response('Conversation not found', { status: 404 })
-  }
+  if (!conversation) return new Response('Conversation not found', { status: 404 })
 
   const encoder = new TextEncoder()
-
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        for await (const chunk of streamAgentTurn({ conversationId, userMessage: message.trim() })) {
-          const data = JSON.stringify(chunk)
-          controller.enqueue(encoder.encode(`data: ${data}\n\n`))
+        for await (const ev of streamAgentTurn({ conversationId, userMessage: message.trim() })) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(ev)}\n\n`))
         }
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err)
-        controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify({ type: 'error', error: errMsg })}\n\n`)
-        )
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'error', error: errMsg })}\n\n`))
       } finally {
         controller.enqueue(encoder.encode('data: [DONE]\n\n'))
         controller.close()

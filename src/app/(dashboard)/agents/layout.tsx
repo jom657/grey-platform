@@ -26,7 +26,7 @@ export default async function AgentsLayout({
   return (
     <div className="flex flex-col h-full">
       <AgentsNav />
-      <div className="flex-1 overflow-auto">{children}</div>
+      <div className="flex-1 overflow-y-auto min-h-0">{children}</div>
     </div>
   )
 }

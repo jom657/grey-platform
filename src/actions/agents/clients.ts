@@ -41,12 +41,41 @@ const clientSchema = z.object({
 
 export async function getClients(): Promise<ClientWithStats[]> {
   await requireAdminOrManager()
-  return prisma.client.findMany({
-    include: {
-      _count: { select: { agents: true, documents: true, conversations: true } },
-    },
-    orderBy: { createdAt: 'desc' },
-  })
+
+  type TokenRow = { clientId: string; tokens: bigint; costCents: bigint }
+
+  const [clients, tokenAgg] = await Promise.all([
+    prisma.client.findMany({
+      include: {
+        _count: { select: { agents: { where: { isBuiltIn: false } }, documents: true, conversations: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.$queryRaw<TokenRow[]>`
+      SELECT c."clientId",
+             COALESCE(SUM(m."inputTokens"), 0) + COALESCE(SUM(m."outputTokens"), 0) AS tokens,
+             COALESCE(SUM(m."costCents"), 0) AS "costCents"
+      FROM "AgentConversation" c
+      JOIN "AgentMessage" m ON m."conversationId" = c.id
+      GROUP BY c."clientId"
+    `,
+  ])
+
+  const tokenMap = new Map(
+    tokenAgg.map((row) => [
+      row.clientId,
+      {
+        tokens: Number(row.tokens),
+        costCents: Number(row.costCents),
+      },
+    ])
+  )
+
+  return clients.map((c) => ({
+    ...c,
+    totalTokens: tokenMap.get(c.id)?.tokens ?? 0,
+    totalCostCents: tokenMap.get(c.id)?.costCents ?? 0,
+  }))
 }
 
 export async function getClient(id: string) {
