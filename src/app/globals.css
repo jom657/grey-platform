@@ -398,6 +398,187 @@
   }
 }
 
+/* ─── Landing page interactive animations ──────────────────────── */
+
+/* Reveal-on-scroll: triggered when .is-revealed class is added */
+.reveal-up {
+  opacity: 0;
+  transform: translateY(28px);
+  transition: opacity 0.9s cubic-bezier(0.2, 0.8, 0.2, 1),
+              transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: opacity, transform;
+}
+.reveal-up.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Hue-cycling gradient text — for the italic accent words */
+@keyframes gradientShift {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.text-brand-gradient-anim {
+  background: linear-gradient(
+    100deg,
+    oklch(0.78 0.18 230) 0%,
+    oklch(0.82 0.15 200) 35%,
+    oklch(0.74 0.16 240) 70%,
+    oklch(0.78 0.18 230) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: gradientShift 8s ease-in-out infinite;
+}
+
+/* Breathing glow — for hero halo */
+@keyframes breathGlow {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.05);
+  }
+}
+.breath-glow {
+  animation: breathGlow 7s ease-in-out infinite;
+}
+
+/* Marquee scroll for tech-stack strip */
+@keyframes marqueeSlide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.animate-marquee {
+  animation: marqueeSlide 32s linear infinite;
+}
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Auto-drag kanban card loop — moves a card across columns */
+@keyframes kanbanDrag {
+  /* Sit in column 1 (To Do) */
+  0%, 16% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  /* Lift + tilt as user grabs */
+  20% {
+    transform: translate(0, -4px) rotate(-1.5deg) scale(1.04);
+  }
+  /* Glide to column 2 (In Progress) */
+  46% {
+    transform: translate(calc(100% + 16px), 12px) rotate(0.8deg) scale(1.04);
+  }
+  /* Settle */
+  52%, 70% {
+    transform: translate(calc(100% + 16px), 12px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  /* Briefly invisible while it returns to start */
+  74% {
+    opacity: 0;
+    transform: translate(calc(100% + 16px), 12px) rotate(0deg) scale(1);
+  }
+  76% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+  /* Reappear in column 1 for next cycle */
+  82%, 100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+}
+.kanban-drag-card {
+  animation: kanbanDrag 9s cubic-bezier(0.55, 0.06, 0.30, 0.95) infinite;
+  will-change: transform, opacity;
+}
+
+/* Typing dots for chat */
+@keyframes typingDot {
+  0%, 80%, 100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+.typing-dot {
+  animation: typingDot 1.4s ease-in-out infinite both;
+}
+.typing-dot-1 { animation-delay: 0s; }
+.typing-dot-2 { animation-delay: 0.18s; }
+.typing-dot-3 { animation-delay: 0.36s; }
+
+/* Slide-up message reveal — for chat bubbles */
+@keyframes msgPop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.msg-pop {
+  animation: msgPop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Floating drift — gentle vertical loop for hero card */
+@keyframes drift {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-6px); }
+}
+.drift-soft {
+  animation: drift 8s ease-in-out infinite;
+}
+
+/* Spotlight cursor effect — controlled via CSS variables --mx --my */
+.spotlight-cursor {
+  background: radial-gradient(
+    600px circle at var(--mx, 50%) var(--my, 50%),
+    oklch(0.78 0.18 230 / 0.10),
+    transparent 40%
+  );
+  transition: opacity 0.4s ease;
+}
+
+/* Reduce motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .text-brand-gradient-anim,
+  .breath-glow,
+  .animate-marquee,
+  .kanban-drag-card,
+  .typing-dot,
+  .msg-pop,
+  .drift-soft {
+    animation: none !important;
+  }
+  .reveal-up {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
 /* Dark landing page feature cards */
 .feature-card-dark {
   background: rgba(255, 255, 255, 0.03);
