@@ -1,7 +1,6 @@
 import { auth } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import prisma from '@/lib/prisma'
-import { AgentsNav } from '@/components/agents/AgentsNav'
 
 export default async function AgentsLayout({
   children,
@@ -23,10 +22,5 @@ export default async function AgentsLayout({
     redirect('/dashboard')
   }
 
-  return (
-    <div className="flex flex-col h-full">
-      <AgentsNav />
-      <div className="flex-1 overflow-y-auto min-h-0">{children}</div>
-    </div>
-  )
+  return <div className="flex flex-col h-full">{children}</div>
 }

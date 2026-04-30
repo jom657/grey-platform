@@ -12,7 +12,17 @@ import {
   LayoutTemplate,
   PanelLeftClose,
   PanelLeft,
-  Dot,
+  ChevronDown,
+  Users,
+  Building2,
+  Settings,
+  MessageSquareMore,
+  Key,
+  BookOpen,
+  Zap,
+  ListTodo,
+  KeyRound,
+  HelpCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -22,33 +32,104 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  Sheet,
-  SheetContent,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
 const STORAGE_KEY = "sidebar-collapsed";
 
+interface NavItemDef {
+  title: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
 interface SidebarProps {
-  projects?: { id: string; name: string; chatUnread?: number }[];
   userRole?: string;
 }
 
-export function Sidebar({ projects = [], userRole }: SidebarProps) {
+function NavItem({
+  href,
+  icon: Icon,
+  title,
+  isActive,
+  collapsed,
+  indent = false,
+  onClick,
+}: {
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  isActive: boolean;
+  collapsed?: boolean;
+  indent?: boolean;
+  onClick?: () => void;
+}) {
+  const activeClass = "bg-primary/10 text-primary shadow-sm";
+  const inactiveClass =
+    "text-foreground/70 dark:text-foreground/80 hover:bg-accent/60 hover:text-foreground";
+
+  if (collapsed) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Link href={href} onClick={onClick}>
+            <span
+              className={cn(
+                "flex h-9 w-full items-center justify-center rounded-md transition-all duration-200",
+                isActive ? activeClass : inactiveClass
+              )}
+            >
+              <Icon className="h-4 w-4" />
+            </span>
+          </Link>
+        </TooltipTrigger>
+        <TooltipContent side="right" sideOffset={8}>
+          {title}
+        </TooltipContent>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <Link href={href} onClick={onClick}>
+      <span
+        className={cn(
+          "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-all duration-200",
+          indent && "pl-7",
+          isActive ? activeClass : inactiveClass
+        )}
+      >
+        <Icon className="h-4 w-4 shrink-0" />
+        <span className="truncate">{title}</span>
+      </span>
+    </Link>
+  );
+}
+
+export function Sidebar({ userRole }: SidebarProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(true);
 
-  // Restore collapsed state from sessionStorage on mount
+  const isAdminOrManager = userRole === "ADMIN" || userRole === "MANAGER";
+  const isAdmin = userRole === "ADMIN";
+  const agentsEnabled = process.env.NEXT_PUBLIC_AGENTS_ENABLED === "true";
+  const isAgentsActive = pathname.startsWith("/agents");
+  const isSettingsActive = pathname.startsWith("/admin");
+
+  useEffect(() => {
+    if (pathname.startsWith("/agents")) setAgentsOpen(true);
+    if (pathname.startsWith("/admin")) setSettingsOpen(true);
+  }, [pathname]);
+
   useEffect(() => {
     const stored = sessionStorage.getItem(STORAGE_KEY);
     if (stored === "true") setCollapsed(true);
     setMounted(true);
   }, []);
 
-  // Listen for hamburger toggle event from Navbar
   useEffect(() => {
     const handler = () => setMobileOpen((prev) => !prev);
     window.addEventListener("toggle-mobile-sidebar", handler);
@@ -63,272 +144,299 @@ export function Sidebar({ projects = [], userRole }: SidebarProps) {
     });
   };
 
-  const navItems = [
+  const pmItems: NavItemDef[] = [
     { title: "Dashboard", href: "/dashboard", icon: Home },
     { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
     { title: "Projects", href: "/projects", icon: FolderKanban },
-    ...(userRole === "ADMIN" || userRole === "MANAGER"
+    ...(isAdminOrManager
       ? [{ title: "Templates", href: "/templates", icon: LayoutTemplate }]
-      : []),
-    ...(process.env.NEXT_PUBLIC_AGENTS_ENABLED === "true" &&
-    (userRole === "ADMIN" || userRole === "MANAGER")
-      ? [{ title: "Agents", href: "/agents", icon: Bot }]
       : []),
   ];
 
-  // Avoid layout flash while reading sessionStorage
+  const agentChildren: NavItemDef[] = [
+    { title: "Clients", href: "/agents", icon: Bot },
+    { title: "Skills", href: "/agents/skills", icon: Zap },
+    { title: "Tasks", href: "/agents/tasks", icon: ListTodo },
+    { title: "API Keys", href: "/agents/settings/api-keys", icon: KeyRound },
+    { title: "Documentation", href: "/agents/help", icon: HelpCircle },
+  ];
+
+  const settingsItems: NavItemDef[] = [
+    { title: "Users", href: "/admin/users", icon: Users },
+    { title: "Departments", href: "/admin/departments", icon: Building2 },
+    { title: "System", href: "/admin/settings", icon: Settings },
+    { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquareMore },
+    { title: "API Keys", href: "/admin/api-keys", icon: Key },
+    { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
+  ];
+
   if (!mounted) {
-    return <div className="hidden md:block md:w-64 border-r" />;
+    return <div className="hidden md:block md:w-16 border-r" />;
   }
+
+  // ─── Shared section fragments ─────────────────────────────────────────────
+
+  const pmSection = (onNavigate?: () => void) => (
+    <div className="px-2 py-2">
+      <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
+        Project Management
+      </p>
+      <div className="space-y-0.5">
+        {pmItems.map((item) => (
+          <NavItem
+            key={item.href}
+            href={item.href}
+            icon={item.icon}
+            title={item.title}
+            isActive={pathname === item.href}
+            onClick={onNavigate}
+          />
+        ))}
+      </div>
+    </div>
+  );
+
+  const agentsExpandedSection = (onNavigate?: () => void) => (
+    <div className="px-2 py-2">
+      <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
+        AI
+      </p>
+      <button
+        onClick={() => setAgentsOpen((o) => !o)}
+        className={cn(
+          "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-all duration-200",
+          isAgentsActive
+            ? "text-primary"
+            : "text-foreground/70 dark:text-foreground/80 hover:bg-accent/60 hover:text-foreground"
+        )}
+      >
+        <Bot className="h-4 w-4 shrink-0" />
+        <span className="flex-1 text-left truncate">Agents</span>
+        <ChevronDown
+          className={cn(
+            "h-3.5 w-3.5 shrink-0 transition-transform duration-200",
+            agentsOpen ? "rotate-0" : "-rotate-90"
+          )}
+        />
+      </button>
+      {agentsOpen && (
+        <div className="mt-0.5 space-y-0.5">
+          {agentChildren.map((item) => {
+            const isChildActive =
+              item.href === "/agents"
+                ? pathname === "/agents"
+                : pathname.startsWith(item.href);
+            return (
+              <NavItem
+                key={item.href}
+                href={item.href}
+                icon={item.icon}
+                title={item.title}
+                isActive={isChildActive}
+                indent
+                onClick={onNavigate}
+              />
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const settingsExpandedSection = (onNavigate?: () => void) => (
+    <div className="px-2 py-2">
+      <button
+        onClick={() => setSettingsOpen((o) => !o)}
+        className="w-full mb-1 px-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+      >
+        <span>Settings</span>
+        <ChevronDown
+          className={cn(
+            "h-3 w-3 transition-transform duration-200",
+            settingsOpen ? "rotate-0" : "-rotate-90"
+          )}
+        />
+      </button>
+      {settingsOpen && (
+        <div className="space-y-0.5">
+          {settingsItems.map((item) => (
+            <NavItem
+              key={item.href}
+              href={item.href}
+              icon={item.icon}
+              title={item.title}
+              isActive={pathname === item.href}
+              onClick={onNavigate}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const divider = (
+    <div className="my-2 px-4">
+      <div className="h-px bg-border/50" />
+    </div>
+  );
+
+  // ─── Mobile nav (never collapsed) ─────────────────────────────────────────
+
+  const mobileNav = (
+    <ScrollArea className="flex-1">
+      {pmSection(() => setMobileOpen(false))}
+      {isAdminOrManager && agentsEnabled && (
+        <>
+          {divider}
+          {agentsExpandedSection(() => setMobileOpen(false))}
+        </>
+      )}
+      {isAdmin && (
+        <>
+          {divider}
+          {settingsExpandedSection(() => setMobileOpen(false))}
+        </>
+      )}
+    </ScrollArea>
+  );
+
+  // ─── Desktop nav (respects collapsed state) ────────────────────────────────
+
+  const desktopNav = (
+    <ScrollArea className="flex-1">
+      {/* PROJECT MANAGEMENT */}
+      {collapsed ? (
+        <div className="px-2 py-2 space-y-0.5">
+          {pmItems.map((item) => (
+            <NavItem
+              key={item.href}
+              href={item.href}
+              icon={item.icon}
+              title={item.title}
+              isActive={pathname === item.href}
+              collapsed
+            />
+          ))}
+        </div>
+      ) : (
+        pmSection()
+      )}
+
+      {/* AI */}
+      {isAdminOrManager && agentsEnabled && (
+        <>
+          {divider}
+          {collapsed ? (
+            <div className="px-2 py-2">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link href="/agents">
+                    <span
+                      className={cn(
+                        "flex h-9 w-full items-center justify-center rounded-md transition-all duration-200",
+                        isAgentsActive
+                          ? "bg-primary/10 text-primary shadow-sm"
+                          : "text-foreground/50 dark:text-foreground/65 hover:bg-accent/60 hover:text-foreground"
+                      )}
+                    >
+                      <Bot className="h-4 w-4" />
+                    </span>
+                  </Link>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>
+                  Agents
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          ) : (
+            agentsExpandedSection()
+          )}
+        </>
+      )}
+
+      {/* SETTINGS */}
+      {isAdmin && (
+        <>
+          {divider}
+          {collapsed ? (
+            <div className="px-2 py-2">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link href="/admin/users">
+                    <span
+                      className={cn(
+                        "flex h-9 w-full items-center justify-center rounded-md transition-all duration-200",
+                        isSettingsActive
+                          ? "bg-primary/10 text-primary shadow-sm"
+                          : "text-foreground/50 dark:text-foreground/65 hover:bg-accent/60 hover:text-foreground"
+                      )}
+                    >
+                      <Settings className="h-4 w-4" />
+                    </span>
+                  </Link>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>
+                  Settings
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          ) : (
+            settingsExpandedSection()
+          )}
+        </>
+      )}
+    </ScrollArea>
+  );
 
   return (
     <>
-      {/* Mobile slide-in drawer */}
+      {/* Mobile drawer */}
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent side="left" className="w-[240px] p-0 flex flex-col">
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <div className="flex h-14 items-center px-4 border-b shrink-0">
             <span className="text-sm font-semibold tracking-tight">MagnetOS</span>
           </div>
-          <ScrollArea className="flex-1">
-            <nav className="space-y-0.5 px-2 py-2">
-              <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
-                Menu
-              </p>
-              {navItems.map((item) => {
-                const isActive = pathname === item.href;
-                return (
-                  <Link key={item.href} href={item.href} onClick={() => setMobileOpen(false)}>
-                    <span
-                      className={cn(
-                        "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
-                        isActive
-                          ? "bg-primary/10 text-primary"
-                          : "text-foreground/70 hover:bg-accent/60 hover:text-foreground"
-                      )}
-                    >
-                      <item.icon className="h-4 w-4 shrink-0" />
-                      {item.title}
-                    </span>
-                  </Link>
-                );
-              })}
-            </nav>
-            {projects.length > 0 && (
-              <>
-                <div className="mx-4 my-1 h-px bg-border/50" />
-                <div className="px-2 py-2">
-                  <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
-                    Recent Projects
-                  </p>
-                  <div className="space-y-0.5">
-                    {projects.map((project) => {
-                      const isActive = pathname === `/projects/${project.id}`;
-                      return (
-                        <Link
-                          key={project.id}
-                          href={`/projects/${project.id}`}
-                          onClick={() => setMobileOpen(false)}
-                        >
-                          <span
-                            className={cn(
-                              "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
-                              isActive
-                                ? "bg-primary/10 text-primary"
-                                : "text-foreground/70 hover:bg-accent/60 hover:text-foreground"
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                "h-1.5 w-1.5 rounded-full shrink-0",
-                                isActive ? "bg-primary" : "bg-foreground/30"
-                              )}
-                            />
-                            <span className="truncate flex-1">{project.name}</span>
-                            {(project.chatUnread ?? 0) > 0 && (
-                              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold px-1">
-                                {(project.chatUnread ?? 0) > 9 ? "9+" : project.chatUnread}
-                              </span>
-                            )}
-                          </span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </div>
-              </>
-            )}
-          </ScrollArea>
+          {mobileNav}
         </SheetContent>
       </Sheet>
 
       {/* Desktop sidebar */}
       <TooltipProvider delayDuration={0}>
-      <div
-        className={cn(
-          "hidden border-r bg-gradient-to-b from-sidebar/50 to-sidebar md:flex md:flex-col overflow-hidden transition-all duration-300 ease-in-out",
-          collapsed ? "md:w-16" : "md:w-56"
-        )}
-      >
-        {/* Toggle button */}
         <div
           className={cn(
-            "flex h-10 items-center shrink-0 px-2",
-            collapsed ? "justify-center" : "justify-end"
+            "hidden border-r bg-gradient-to-b from-sidebar/50 to-sidebar md:flex md:flex-col overflow-hidden transition-all duration-300 ease-in-out",
+            collapsed ? "md:w-16" : "md:w-56"
           )}
         >
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                onClick={toggle}
-              >
-                {collapsed ? (
-                  <PanelLeft className="h-4 w-4" />
-                ) : (
-                  <PanelLeftClose className="h-4 w-4" />
-                )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right" sideOffset={8}>
-              {collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            </TooltipContent>
-          </Tooltip>
-        </div>
-
-        <ScrollArea className="flex-1">
-          {/* Main navigation */}
-          <nav className={cn("space-y-0.5 py-2", collapsed ? "px-2" : "px-2")}>
-            {!collapsed && (
-              <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
-                Menu
-              </p>
+          <div
+            className={cn(
+              "flex h-10 items-center shrink-0 px-2",
+              collapsed ? "justify-center" : "justify-end"
             )}
-            {navItems.map((item) => {
-              const isActive = pathname === item.href;
-
-              if (collapsed) {
-                return (
-                  <Tooltip key={item.href}>
-                    <TooltipTrigger asChild>
-                      <Link href={item.href}>
-                        <span
-                          className={cn(
-                            "flex h-9 w-full items-center justify-center rounded-md transition-all duration-200",
-                            isActive
-                              ? "bg-primary/10 text-primary shadow-sm"
-                              : "text-foreground/50 dark:text-foreground/65 hover:bg-accent/60 hover:text-foreground"
-                          )}
-                        >
-                          <item.icon className="h-4 w-4" />
-                        </span>
-                      </Link>
-                    </TooltipTrigger>
-                    <TooltipContent side="right" sideOffset={8}>
-                      {item.title}
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              }
-
-              return (
-                <Link key={item.href} href={item.href}>
-                  <span
-                    className={cn(
-                      "group flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-all duration-200",
-                      isActive
-                        ? "bg-primary/10 text-primary shadow-sm"
-                        : "text-foreground/70 dark:text-foreground/80 hover:bg-accent/60 hover:text-foreground"
-                    )}
-                  >
-                    <item.icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{item.title}</span>
-                  </span>
-                </Link>
-              );
-            })}
-          </nav>
-
-          {/* Divider */}
-          {projects.length > 0 && (
-            <div className={cn("my-1", collapsed ? "px-3" : "px-4")}>
-              <div className="h-px bg-border/50" />
-            </div>
-          )}
-
-          {/* Project links */}
-          {projects.length > 0 && (
-            <div className={cn("py-2", collapsed ? "px-2" : "px-2")}>
-              {!collapsed && (
-                <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
-                  Recent Projects
-                </p>
-              )}
-              <div className="space-y-0.5">
-                {projects.map((project) => {
-                  const isActive = pathname === `/projects/${project.id}`;
-
-                  if (collapsed) {
-                    return (
-                      <Tooltip key={project.id}>
-                        <TooltipTrigger asChild>
-                          <Link href={`/projects/${project.id}`}>
-                            <span
-                              className={cn(
-                                "relative flex h-9 w-full items-center justify-center rounded-md transition-all duration-200",
-                                isActive
-                                  ? "bg-primary/10 text-primary shadow-sm"
-                                  : "text-foreground/50 dark:text-foreground/65 hover:bg-accent/60 hover:text-foreground"
-                              )}
-                            >
-                              <Dot className="h-5 w-5" />
-                              {(project.chatUnread ?? 0) > 0 && (
-                                <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-destructive" />
-                              )}
-                            </span>
-                          </Link>
-                        </TooltipTrigger>
-                        <TooltipContent side="right" sideOffset={8}>
-                          {project.name}
-                          {(project.chatUnread ?? 0) > 0 && ` (${project.chatUnread} unread)`}
-                        </TooltipContent>
-                      </Tooltip>
-                    );
-                  }
-
-                  return (
-                    <Link key={project.id} href={`/projects/${project.id}`}>
-                      <span
-                        className={cn(
-                          "group flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-all duration-200",
-                          isActive
-                            ? "bg-primary/10 text-primary shadow-sm"
-                            : "text-foreground/70 dark:text-foreground/80 hover:bg-accent/60 hover:text-foreground"
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "h-1.5 w-1.5 rounded-full shrink-0",
-                            isActive ? "bg-primary" : "bg-foreground/30"
-                          )}
-                        />
-                        <span className="truncate flex-1">{project.name}</span>
-                        {(project.chatUnread ?? 0) > 0 && (
-                          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold px-1">
-                            {(project.chatUnread ?? 0) > 9 ? "9+" : project.chatUnread}
-                          </span>
-                        )}
-                      </span>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </ScrollArea>
-      </div>
+          >
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  onClick={toggle}
+                >
+                  {collapsed ? (
+                    <PanelLeft className="h-4 w-4" />
+                  ) : (
+                    <PanelLeftClose className="h-4 w-4" />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="right" sideOffset={8}>
+                {collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+          {desktopNav}
+        </div>
       </TooltipProvider>
     </>
   );
