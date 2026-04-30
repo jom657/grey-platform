@@ -97,7 +97,7 @@ function NavItem({
           "flex items-center gap-2.5 rounded-md transition-all duration-150",
           depth === 0
             ? isActive ? "border-l-[3px] border-sidebar-primary pl-[9px] pr-3 py-[7px]" : "px-3 py-[7px]"
-            : "pl-9 pr-3 py-[6px]",
+            : "pl-7 pr-3 py-[6.5px]",
           isActive
             ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
             : "text-sidebar-foreground/78 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground font-normal"
@@ -106,14 +106,13 @@ function NavItem({
         <Icon
           className={cn(
             "shrink-0 stroke-[1.5]",
-            depth === 0 ? "h-[15px] w-[15px]" : "h-3.5 w-3.5",
+            depth === 0 ? "h-[15px] w-[15px]" : "h-[14px] w-[14px]",
             isActive ? "text-sidebar-primary" : "text-sidebar-foreground/60"
           )}
         />
         <span
           className={cn(
-            "truncate leading-none",
-            depth === 0 ? "text-[13px]" : "text-[12.5px]"
+            "truncate leading-none text-[13px]"
           )}
         >
           {title}
@@ -145,7 +144,7 @@ export function Sidebar({ userRole }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [agentsOpen, setAgentsOpen] = useState(true);
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const isAdminOrManager = userRole === "ADMIN" || userRole === "MANAGER";
@@ -326,6 +325,7 @@ export function Sidebar({ userRole }: SidebarProps) {
                       icon={item.icon}
                       title={item.title}
                       isActive={pathname === item.href}
+                      depth={1}
                       onClick={onNavigate}
                     />
                   ))}
