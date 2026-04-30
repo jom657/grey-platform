@@ -73,13 +73,13 @@ function NavItem({
           <Link href={href} onClick={onClick} className="block">
             <span
               className={cn(
-                "flex h-8 w-8 mx-auto items-center justify-center rounded-lg transition-colors duration-150",
+                "flex h-8 w-8 mx-auto items-center justify-center rounded-lg transition-all duration-150",
                 isActive
                   ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                  : "text-sidebar-foreground/50 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground/90"
+                  : "text-sidebar-foreground/65 hover:bg-sidebar-accent/80 hover:text-sidebar-foreground"
               )}
             >
-              <Icon className="h-4 w-4 stroke-[1.6]" />
+              <Icon className="h-[15px] w-[15px] stroke-[1.5]" />
             </span>
           </Link>
         </TooltipTrigger>
@@ -94,24 +94,26 @@ function NavItem({
     <Link href={href} onClick={onClick} className="block">
       <span
         className={cn(
-          "flex items-center gap-2.5 rounded-lg transition-colors duration-150",
-          depth === 0 ? "px-2.5 py-[7px]" : "pl-8 pr-2.5 py-[6px]",
+          "flex items-center gap-2.5 rounded-md transition-all duration-150",
+          depth === 0
+            ? isActive ? "border-l-[3px] border-sidebar-primary pl-[9px] pr-3 py-[7px]" : "px-3 py-[7px]"
+            : "pl-9 pr-3 py-[6px]",
           isActive
-            ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-            : "text-sidebar-foreground/55 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground/90 font-normal"
+            ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+            : "text-sidebar-foreground/78 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground font-normal"
         )}
       >
         <Icon
           className={cn(
-            "shrink-0 stroke-[1.6]",
-            depth === 0 ? "h-4 w-4" : "h-[13px] w-[13px]",
-            isActive ? "text-sidebar-primary" : "text-sidebar-foreground/45"
+            "shrink-0 stroke-[1.5]",
+            depth === 0 ? "h-[15px] w-[15px]" : "h-3.5 w-3.5",
+            isActive ? "text-sidebar-primary" : "text-sidebar-foreground/60"
           )}
         />
         <span
           className={cn(
-            "truncate leading-none tracking-[-0.01em]",
-            depth === 0 ? "text-[13.5px]" : "text-[13px]"
+            "truncate leading-none",
+            depth === 0 ? "text-[13px]" : "text-[12.5px]"
           )}
         >
           {title}
@@ -121,14 +123,14 @@ function NavItem({
   );
 }
 
-// ─── Section label — normal case, muted, like "Tools" in the reference ─────────
+// ─── Section label — uppercase, tracked, premium SaaS style ──────────────────
 
 function SectionLabel({ children, first = false }: { children: React.ReactNode; first?: boolean }) {
   return (
     <p
       className={cn(
-        "px-2.5 pb-1 text-[11.5px] font-medium tracking-[0.005em] text-sidebar-foreground/35 select-none",
-        first ? "pt-1" : "pt-5"
+        "px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/58 select-none",
+        first ? "pt-2" : "pt-6"
       )}
     >
       {children}
@@ -205,7 +207,7 @@ export function Sidebar({ userRole }: SidebarProps) {
 
   if (!mounted) {
     return (
-      <div className="hidden md:block md:w-[52px] shrink-0 border-r border-sidebar-border bg-sidebar" />
+      <div className="hidden md:block md:w-[52px] shrink-0 border-r border-sidebar-border bg-sidebar sidebar-panel" />
     );
   }
 
@@ -217,7 +219,7 @@ export function Sidebar({ userRole }: SidebarProps) {
 
         {/* Project Management */}
         <SectionLabel first>Project Management</SectionLabel>
-        <div className="space-y-px">
+        <div className="space-y-[1px]">
           {pmItems.map((item) => (
             <NavItem
               key={item.href}
@@ -234,33 +236,33 @@ export function Sidebar({ userRole }: SidebarProps) {
         {isAdminOrManager && agentsEnabled && (
           <>
             <SectionLabel>AI Features</SectionLabel>
-            <div className="space-y-px">
+            <div className="space-y-[1px]">
               <button
                 onClick={() => setAgentsOpen((o) => !o)}
                 className={cn(
-                  "w-full flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[13.5px] tracking-[-0.01em] transition-colors duration-150",
+                  "w-full flex items-center gap-2.5 rounded-md px-3 py-[7px] text-[13px] leading-none transition-all duration-150",
                   isAgentsActive
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                    : "text-sidebar-foreground/55 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground/90 font-normal"
+                    ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+                    : "text-sidebar-foreground/78 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground font-normal"
                 )}
               >
                 <Bot
                   className={cn(
-                    "h-4 w-4 shrink-0 stroke-[1.6]",
-                    isAgentsActive ? "text-sidebar-primary" : "text-sidebar-foreground/45"
+                    "h-[15px] w-[15px] shrink-0 stroke-[1.5]",
+                    isAgentsActive ? "text-sidebar-primary" : "text-sidebar-foreground/60"
                   )}
                 />
-                <span className="flex-1 text-left leading-none">Agents</span>
+                <span className="flex-1 text-left">Agents</span>
                 <ChevronRight
                   className={cn(
-                    "h-3.5 w-3.5 shrink-0 stroke-[1.5] text-sidebar-foreground/25 transition-transform duration-200",
+                    "h-3.5 w-3.5 shrink-0 stroke-[1.5] text-sidebar-foreground/45 transition-transform duration-200",
                     agentsOpen && "rotate-90"
                   )}
                 />
               </button>
 
               {agentsOpen && (
-                <div className="space-y-px">
+                <div className="space-y-[1px]">
                   {agentChildren.map((item) => {
                     const isChildActive =
                       item.href === "/agents"
@@ -284,40 +286,40 @@ export function Sidebar({ userRole }: SidebarProps) {
           </>
         )}
 
-        {/* Settings — divider + Shield mother tab, collapsed by default */}
+        {/* Settings — divider + Shield mother tab */}
         {isAdmin && (
           <>
-            <div className="my-4 mx-1 h-px bg-sidebar-border" />
+            <div className="my-4 mx-1 h-px bg-sidebar-border/70" />
 
-            <div className="space-y-px">
+            <div className="space-y-[1px]">
               <button
                 onClick={() => setSettingsOpen((o) => !o)}
                 className={cn(
-                  "w-full flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] transition-colors duration-150",
+                  "w-full flex items-center gap-2 rounded-md px-3 py-[6px] transition-all duration-150",
                   isSettingsActive
-                    ? "text-sidebar-foreground/70"
-                    : "text-sidebar-foreground/30 hover:text-sidebar-foreground/55"
+                    ? "text-sidebar-foreground/88"
+                    : "text-sidebar-foreground/55 hover:text-sidebar-foreground/80"
                 )}
               >
                 <Shield
                   className={cn(
-                    "h-[13px] w-[13px] shrink-0 stroke-[1.7]",
-                    isSettingsActive ? "text-sidebar-primary/70" : "text-sidebar-foreground/28"
+                    "h-[12px] w-[12px] shrink-0 stroke-[1.8]",
+                    isSettingsActive ? "text-sidebar-primary/80" : "text-sidebar-foreground/50"
                   )}
                 />
-                <span className="flex-1 text-left text-[11.5px] font-medium tracking-[0.005em] leading-none">
+                <span className="flex-1 text-left text-[10px] font-semibold uppercase tracking-[0.12em] leading-none">
                   Settings
                 </span>
                 <ChevronRight
                   className={cn(
-                    "h-3 w-3 shrink-0 stroke-[1.5] text-sidebar-foreground/20 transition-transform duration-200",
+                    "h-3 w-3 shrink-0 stroke-[1.5] text-sidebar-foreground/45 transition-transform duration-200",
                     settingsOpen && "rotate-90"
                   )}
                 />
               </button>
 
               {settingsOpen && (
-                <div className="space-y-px">
+                <div className="space-y-[1px]">
                   {settingsItems.map((item) => (
                     <NavItem
                       key={item.href}
@@ -361,13 +363,13 @@ export function Sidebar({ userRole }: SidebarProps) {
                 <Link href="/agents" className="block">
                   <span
                     className={cn(
-                      "flex h-8 w-8 mx-auto items-center justify-center rounded-lg transition-colors duration-150",
+                      "flex h-8 w-8 mx-auto items-center justify-center rounded-lg transition-all duration-150",
                       isAgentsActive
                         ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                        : "text-sidebar-foreground/50 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground/90"
+                        : "text-sidebar-foreground/40 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground/80"
                     )}
                   >
-                    <Bot className="h-4 w-4 stroke-[1.6]" />
+                    <Bot className="h-[15px] w-[15px] stroke-[1.5]" />
                   </span>
                 </Link>
               </TooltipTrigger>
@@ -386,13 +388,13 @@ export function Sidebar({ userRole }: SidebarProps) {
                 <Link href="/admin/users" className="block">
                   <span
                     className={cn(
-                      "flex h-8 w-8 mx-auto items-center justify-center rounded-lg transition-colors duration-150",
+                      "flex h-8 w-8 mx-auto items-center justify-center rounded-lg transition-all duration-150",
                       isSettingsActive
                         ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                        : "text-sidebar-foreground/50 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground/90"
+                        : "text-sidebar-foreground/40 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground/80"
                     )}
                   >
-                    <Shield className="h-4 w-4 stroke-[1.7]" />
+                    <Shield className="h-[15px] w-[15px] stroke-[1.8]" />
                   </span>
                 </Link>
               </TooltipTrigger>
@@ -412,15 +414,11 @@ export function Sidebar({ userRole }: SidebarProps) {
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           side="left"
-          className="w-[220px] p-0 flex flex-col bg-sidebar border-r border-sidebar-border"
+          className="w-[220px] p-0 flex flex-col bg-sidebar sidebar-panel border-r border-sidebar-border"
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
-          <div className="flex h-11 items-center px-4 shrink-0 border-b border-sidebar-border/60">
-            <span className="text-[13px] font-semibold tracking-tight text-sidebar-foreground/70">
-              MagnetOS
-            </span>
-          </div>
-          <ScrollArea className="flex-1 pt-1">
+          <div className="h-3 shrink-0" />
+          <ScrollArea className="flex-1">
             <NavContent onNavigate={() => setMobileOpen(false)} />
           </ScrollArea>
         </SheetContent>
@@ -430,16 +428,16 @@ export function Sidebar({ userRole }: SidebarProps) {
       <TooltipProvider delayDuration={0}>
         <div
           className={cn(
-            "hidden border-r border-sidebar-border bg-sidebar md:flex md:flex-col shrink-0 overflow-hidden",
+            "hidden border-r border-sidebar-border bg-sidebar sidebar-panel md:flex md:flex-col shrink-0 overflow-hidden",
             "transition-[width] duration-200 ease-in-out",
             collapsed ? "md:w-[52px]" : "md:w-[210px]"
           )}
         >
-          {/* Toggle */}
+          {/* Header — matches navbar h-14, hosts only the collapse button */}
           <div
             className={cn(
-              "flex h-10 shrink-0 items-center",
-              collapsed ? "justify-center px-[7px]" : "justify-end px-2"
+              "flex h-14 shrink-0 items-center",
+              collapsed ? "justify-center px-[7px]" : "justify-end px-3"
             )}
           >
             <Tooltip>
@@ -448,7 +446,7 @@ export function Sidebar({ userRole }: SidebarProps) {
                   variant="ghost"
                   size="icon"
                   onClick={toggle}
-                  className="h-7 w-7 rounded-lg text-sidebar-foreground/25 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground/60"
+                  className="h-7 w-7 rounded-lg text-sidebar-foreground/45 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground/80 shrink-0"
                 >
                   {collapsed
                     ? <PanelLeft className="h-3.5 w-3.5 stroke-[1.5]" />

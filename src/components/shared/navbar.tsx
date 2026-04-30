@@ -52,16 +52,13 @@ export function Navbar() {
   }, []);
 
   return (
-    <header className="relative z-50 w-full shrink-0 border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      {/* Brand accent line */}
-      <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-primary/20 to-transparent" />
-
+    <header className="relative z-50 w-full shrink-0 bg-transparent">
       <div className="flex h-14 items-center px-4 md:px-6">
         {/* Hamburger — mobile only */}
         <Button
           variant="ghost"
           size="icon"
-          className="mr-2 h-8 w-8 md:hidden"
+          className="mr-2 h-8 w-8 md:hidden rounded-lg hover:bg-muted"
           onClick={() => window.dispatchEvent(new Event("toggle-mobile-sidebar"))}
           aria-label="Open navigation"
         >
@@ -77,37 +74,39 @@ export function Navbar() {
         </Link>
 
         {/* Actions */}
-        <div className="ml-auto flex items-center gap-1">
-          <ThemeToggle />
-
+        <div className="ml-auto flex items-center gap-2.5">
           {status === "loading" ? (
-            <Skeleton className="h-8 w-8 rounded-full" />
+            <Skeleton className="h-9 w-9 rounded-full" />
           ) : session?.user ? (
             <>
-              <NotificationCenter
-                onOpenSettings={() => setIsSettingsOpen(true)}
-              />
-              <ChatNotificationCenter />
+              {/* Utility pill — frosted, subtle border, groups quick actions */}
+              <div className="flex items-center gap-0.5 rounded-full border border-border/60 bg-card/40 backdrop-blur-md px-1 py-0.5 shadow-xs">
+                <ThemeToggle />
+                <NotificationCenter
+                  onOpenSettings={() => setIsSettingsOpen(true)}
+                />
+                <ChatNotificationCenter />
+              </div>
               <NotificationSettings
                 open={isSettingsOpen}
                 onOpenChange={setIsSettingsOpen}
               />
 
-              {/* Separator */}
-              <div className="mx-1.5 h-5 w-px bg-border/60 hidden sm:block" />
-
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
-                    className="relative h-8 gap-2 rounded-full px-1 sm:pr-3 hover:bg-accent/50"
+                    className="group relative h-9 gap-2 rounded-full pl-1 pr-2 sm:pr-3.5 hover:bg-card/60 transition-all"
                   >
-                    <UserAvatar
-                      name={session.user.name}
-                      image={navImage !== undefined ? navImage : (session.user.image ?? null)}
-                      className="h-7 w-7"
-                    />
-                    <span className="hidden sm:block text-sm font-medium truncate max-w-[120px]">
+                    <span className="relative inline-flex shrink-0">
+                      <UserAvatar
+                        name={session.user.name}
+                        image={navImage !== undefined ? navImage : (session.user.image ?? null)}
+                        className="h-7 w-7 ring-2 ring-border/60 transition-all group-hover:ring-primary/50"
+                      />
+                      <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-background" />
+                    </span>
+                    <span className="hidden sm:block text-[13px] font-medium tracking-tight truncate max-w-[120px]">
                       {session.user.name}
                     </span>
                   </Button>

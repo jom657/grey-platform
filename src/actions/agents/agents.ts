@@ -79,3 +79,49 @@ export async function deleteAgent(id: string) {
   revalidatePath(`/agents/clients/${agent.clientId}`)
   return { success: true }
 }
+
+export type AgentUsageStat = {
+  agentId: string
+  totalTokens: number
+  totalCostCents: number
+  conversationCount: number
+  lastActive: Date | null
+}
+
+export async function getAgentUsageStats(clientId: string): Promise<AgentUsageStat[]> {
+  await requireAdminOrManager()
+
+  type Row = {
+    agentId: string
+    totalTokens: bigint
+    totalCostCents: bigint
+    conversationCount: bigint
+    lastActive: Date | null
+  }
+
+  const rows = await prisma.$queryRaw<Row[]>`
+    SELECT
+      a.id                                                          AS "agentId",
+      COALESCE(SUM(m."inputTokens"), 0)
+        + COALESCE(SUM(m."outputTokens"), 0)
+        + COALESCE(SUM(sr."tokensUsed"), 0)                        AS "totalTokens",
+      COALESCE(SUM(m."costCents"), 0)
+        + COALESCE(SUM(sr."costCents"), 0)                         AS "totalCostCents",
+      COUNT(DISTINCT c.id)                                         AS "conversationCount",
+      GREATEST(MAX(m."createdAt"), MAX(sr."completedAt"))          AS "lastActive"
+    FROM "Agent" a
+    LEFT JOIN "AgentConversation" c  ON c."agentId" = a.id
+    LEFT JOIN "AgentMessage"      m  ON m."conversationId" = c.id
+    LEFT JOIN "SkillRun"          sr ON sr."agentId" = a.id
+    WHERE a."clientId" = ${clientId}
+    GROUP BY a.id
+  `
+
+  return rows.map((r) => ({
+    agentId: r.agentId,
+    totalTokens: Number(r.totalTokens),
+    totalCostCents: Number(r.totalCostCents),
+    conversationCount: Number(r.conversationCount),
+    lastActive: r.lastActive,
+  }))
+}

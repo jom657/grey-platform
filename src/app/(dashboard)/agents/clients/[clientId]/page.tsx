@@ -2,15 +2,18 @@ import { getClient } from '@/actions/agents/clients'
 import { getMemories } from '@/actions/agents/memories'
 import { getClientActivity } from '@/actions/agents/activity'
 import { getOrCreateClientAssistant } from '@/actions/agents/assistant'
+import { getAgentUsageStats } from '@/actions/agents/agents'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import {
   Settings, Bot, BookOpen, MessageSquare, Brain, Library,
-  Activity, Plus, ArrowRight, Sparkles, ExternalLink,
+  Activity, Plus, ArrowRight, ExternalLink, Sparkles,
 } from 'lucide-react'
 import { MemoryList } from '@/components/agents/MemoryList'
 import { ActivityFeed } from '@/components/agents/ActivityFeed'
+import { AgentsTable } from '@/components/agents/AgentsTable'
 import { ClientAssistantPanel } from '@/components/agents/ClientAssistantPanel'
 import prisma from '@/lib/prisma'
 
@@ -23,13 +26,14 @@ export default async function ClientDetailPage({
 }) {
   const { clientId } = await params
 
-  const [client, memories, activity, contentCount, conversationCount, assistantData] = await Promise.all([
+  const [client, memories, activity, contentCount, conversationCount, assistantData, agentStats] = await Promise.all([
     getClient(clientId),
     getMemories(clientId),
     getClientActivity(clientId, 20),
     prisma.contentOutput.count({ where: { clientId } }).catch(() => 0),
     prisma.agentConversation.count({ where: { clientId, messages: { some: {} } } }).catch(() => 0),
     getOrCreateClientAssistant(clientId).catch(() => null),
+    getAgentUsageStats(clientId).catch(() => []),
   ])
 
   if (!client) notFound()
@@ -42,40 +46,40 @@ export default async function ClientDetailPage({
       label: 'Agents',
       count: client.agents.filter((a) => !a.isBuiltIn).length,
       href: `/agents/clients/${clientId}/agents/new`,
-      color: '#7c3aed',
-      bg: 'rgba(124,58,237,0.12)',
+      iconClass: 'text-primary bg-primary/12 ring-primary/20',
+      glow: 'bg-primary/15',
     },
     {
       icon: BookOpen,
       label: 'KB Docs',
       count: client._count.documents,
       href: `/agents/clients/${clientId}/knowledge`,
-      color: '#0ea5e9',
-      bg: 'rgba(14,165,233,0.12)',
+      iconClass: 'text-accent bg-accent/12 ring-accent/20',
+      glow: 'bg-accent/15',
     },
     {
       icon: MessageSquare,
       label: 'Conversations',
       count: conversationCount,
       href: `/agents/clients/${clientId}/conversations`,
-      color: '#10b981',
-      bg: 'rgba(16,185,129,0.12)',
+      iconClass: 'text-emerald-500 bg-emerald-500/12 ring-emerald-500/20',
+      glow: 'bg-emerald-500/15',
     },
     {
       icon: Library,
       label: 'Content',
       count: contentCount,
       href: `/agents/clients/${clientId}/content`,
-      color: '#f59e0b',
-      bg: 'rgba(245,158,11,0.12)',
+      iconClass: 'text-amber-500 bg-amber-500/12 ring-amber-500/20',
+      glow: 'bg-amber-500/15',
     },
     {
       icon: Brain,
       label: 'Memories',
       count: activeMemories,
       href: null,
-      color: '#ec4899',
-      bg: 'rgba(236,72,153,0.12)',
+      iconClass: 'text-rose-500 bg-rose-500/12 ring-rose-500/20',
+      glow: 'bg-rose-500/15',
     },
   ]
 
@@ -83,277 +87,174 @@ export default async function ClientDetailPage({
   const userAgents = client.agents.filter((a) => !a.isBuiltIn)
 
   return (
-    <div className="min-h-screen" style={{ background: '#09090b' }}>
-      {/* Hero header */}
-      <div
-        className="relative px-8 pt-8 pb-6 overflow-hidden"
-        style={{
-          background: 'linear-gradient(135deg, rgba(124,58,237,0.08) 0%, rgba(79,70,229,0.05) 50%, transparent 100%)',
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
-        }}
-      >
-        {/* Subtle radial glow */}
-        <div
-          className="absolute top-0 left-0 w-[500px] h-[200px] pointer-events-none"
-          style={{
-            background: 'radial-gradient(ellipse at top left, rgba(124,58,237,0.12) 0%, transparent 70%)',
-          }}
-        />
-
-        <div className="relative flex items-start justify-between gap-4">
-          <div className="flex items-center gap-4">
-            {/* Avatar */}
-            <div
-              className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl font-bold shrink-0"
-              style={{
-                background: 'linear-gradient(135deg, rgba(124,58,237,0.3), rgba(79,70,229,0.2))',
-                border: '1px solid rgba(124,58,237,0.3)',
-              }}
-            >
-              {client.name.charAt(0).toUpperCase()}
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-white tracking-tight">{client.name}</h1>
-              {client.slogan && (
-                <p className="text-sm text-white/40 mt-0.5">{client.slogan}</p>
-              )}
-              {client.websiteUrl && (
-                <a
-                  href={client.websiteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 text-xs text-violet-400/70 hover:text-violet-400 mt-1 transition-colors"
-                >
-                  <ExternalLink className="w-3 h-3" />
-                  {client.websiteUrl.replace(/^https?:\/\//, '')}
-                </a>
-              )}
-            </div>
-          </div>
-
-          <Button
-            asChild
-            variant="outline"
-            size="sm"
-            className="shrink-0 border-white/10 bg-white/05 text-white/70 hover:text-white hover:bg-white/10"
+    <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div className="flex items-start gap-4 min-w-0">
+          <div
+            className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl text-2xl font-bold shrink-0 select-none ring-1 ring-inset"
+            style={{
+              background: client.primaryColor
+                ? `${client.primaryColor}22`
+                : 'oklch(from var(--primary) l c h / 0.16)',
+              color: client.primaryColor ?? 'oklch(from var(--primary) l c h)',
+              borderColor: client.primaryColor ? `${client.primaryColor}33` : 'oklch(from var(--primary) l c h / 0.25)',
+            }}
           >
-            <Link href={`/agents/clients/${clientId}/settings`}>
-              <Settings className="w-4 h-4 mr-2" />
-              Settings
+            {client.name.charAt(0).toUpperCase()}
+          </div>
+          <div className="min-w-0 space-y-1.5">
+            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+              <Sparkles className="h-3 w-3 text-primary" />
+              <span>AI Agents · Client</span>
+            </p>
+            <h1 className="text-[24px] sm:text-[28px] lg:text-[30px] font-bold tracking-tight leading-tight">
+              {client.name}
+            </h1>
+            {client.slogan && (
+              <p className="text-sm text-muted-foreground">{client.slogan}</p>
+            )}
+            {client.websiteUrl && (
+              <a
+                href={client.websiteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-primary/85 hover:text-primary transition-colors"
+              >
+                <ExternalLink className="h-3 w-3" />
+                {client.websiteUrl.replace(/^https?:\/\//, '')}
+              </a>
+            )}
+          </div>
+        </div>
+
+        <Button asChild variant="outline" size="sm" className="shrink-0 rounded-lg gap-1.5">
+          <Link href={`/agents/clients/${clientId}/settings`}>
+            <Settings className="h-4 w-4" />
+            Settings
+          </Link>
+        </Button>
+      </div>
+
+      {/* Stats row */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+        {stats.map(({ icon: Icon, label, count, href, iconClass, glow }) => {
+          const card = (
+            <Card className="group relative overflow-hidden h-full !py-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md">
+              <div className={`pointer-events-none absolute -top-12 -right-12 h-32 w-32 rounded-full blur-3xl opacity-50 transition-opacity group-hover:opacity-80 ${glow}`} />
+              <div className="relative p-4">
+                <div className={`flex h-9 w-9 items-center justify-center rounded-xl mb-3 ring-1 ring-inset ${iconClass}`}>
+                  <Icon className="h-[17px] w-[17px]" strokeWidth={2} />
+                </div>
+                <p className="text-[28px] font-bold tabular-nums tracking-tight text-foreground leading-none">{count}</p>
+                <p className="text-xs text-muted-foreground mt-1.5">{label}</p>
+                {href && (
+                  <ArrowRight className="absolute top-4 right-4 h-3.5 w-3.5 text-muted-foreground/40 transition-all group-hover:text-foreground group-hover:translate-x-0.5" />
+                )}
+              </div>
+            </Card>
+          )
+          return href ? (
+            <Link key={label} href={href} className="block">
+              {card}
+            </Link>
+          ) : (
+            <div key={label}>{card}</div>
+          )
+        })}
+      </div>
+
+      {/* Agents section */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+              <Bot className="h-[15px] w-[15px]" />
+            </div>
+            <h2 className="text-[15px] font-semibold tracking-tight">Agents</h2>
+          </div>
+          <Button asChild size="sm" variant="outline" className="rounded-lg gap-1.5 h-8">
+            <Link href={`/agents/clients/${clientId}/agents/new`}>
+              <Plus className="h-3.5 w-3.5" />
+              New Agent
             </Link>
           </Button>
         </div>
-      </div>
 
-      <div className="px-8 py-6 space-y-8">
-        {/* Stats row */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          {stats.map(({ icon: Icon, label, count, href, color, bg }) => {
-            const card = (
-              <div
-                className="rounded-2xl p-4 transition-all duration-200 group relative overflow-hidden"
-                style={{
-                  background: 'rgba(255,255,255,0.03)',
-                  border: '1px solid rgba(255,255,255,0.07)',
-                }}
-              >
-                <div
-                  className="w-8 h-8 rounded-xl flex items-center justify-center mb-3"
-                  style={{ background: bg }}
-                >
-                  <Icon className="w-4 h-4" style={{ color }} />
-                </div>
-                <p className="text-2xl font-bold text-white">{count}</p>
-                <p className="text-xs text-white/40 mt-0.5">{label}</p>
-                {href && (
-                  <ArrowRight
-                    className="w-3.5 h-3.5 absolute top-4 right-4 opacity-0 group-hover:opacity-40 transition-opacity"
-                    style={{ color }}
-                  />
-                )}
+        {userAgents.length === 0 ? (
+          <Card className="!py-0">
+            <div className="flex flex-col items-center justify-center text-center py-12 px-6">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/12 text-primary mb-3 ring-1 ring-inset ring-primary/20">
+                <Bot className="h-6 w-6" strokeWidth={2} />
               </div>
-            )
-            return href ? (
-              <Link key={label} href={href} className="hover:scale-[1.02] transition-transform duration-200">
-                {card}
-              </Link>
-            ) : (
-              <div key={label}>{card}</div>
-            )
-          })}
-        </div>
-
-        {/* Main content grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Agents section */}
-          <div className="lg:col-span-2 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-white/80 flex items-center gap-2">
-                <Bot className="w-4 h-4 text-violet-400" />
-                Agents
-              </h2>
-              <Button
-                asChild
-                size="sm"
-                variant="outline"
-                className="h-7 text-xs border-white/10 bg-white/03 text-white/50 hover:text-white hover:bg-white/08"
-              >
+              <p className="text-sm font-semibold text-foreground">No agents yet</p>
+              <p className="text-xs text-muted-foreground mt-1">Create the first agent for this client.</p>
+              <Button asChild size="sm" className="mt-4 rounded-lg gap-1.5">
                 <Link href={`/agents/clients/${clientId}/agents/new`}>
-                  <Plus className="w-3 h-3 mr-1" />
-                  New Agent
+                  <Plus className="h-3.5 w-3.5" />
+                  Create first agent
                 </Link>
               </Button>
             </div>
+          </Card>
+        ) : (
+          <AgentsTable agents={userAgents} stats={agentStats} clientId={clientId} />
+        )}
+      </div>
 
-            {userAgents.length === 0 ? (
-              <div
-                className="rounded-2xl p-10 text-center"
-                style={{
-                  background: 'rgba(255,255,255,0.02)',
-                  border: '1px dashed rgba(255,255,255,0.08)',
-                }}
-              >
-                <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center mx-auto mb-3"
-                  style={{ background: 'rgba(124,58,237,0.15)' }}
-                >
-                  <Bot className="w-6 h-6 text-violet-400" />
-                </div>
-                <p className="text-sm text-white/40 mb-4">No agents yet for this client</p>
-                <Button
-                  asChild
-                  size="sm"
-                  className="bg-violet-600 hover:bg-violet-500 text-white"
-                >
-                  <Link href={`/agents/clients/${clientId}/agents/new`}>Create first agent</Link>
-                </Button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {userAgents.map((agent) => (
-                  <Link
-                    key={agent.id}
-                    href={`/agents/clients/${clientId}/agents/${agent.id}`}
-                    className="group block"
-                  >
-                    <div
-                      className="rounded-2xl p-4 transition-all duration-200 hover:scale-[1.02]"
-                      style={{
-                        background: 'rgba(255,255,255,0.03)',
-                        border: '1px solid rgba(255,255,255,0.07)',
-                      }}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div
-                          className="w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0"
-                          style={{ background: 'rgba(124,58,237,0.15)' }}
-                        >
-                          {agent.avatarEmoji ?? '🤖'}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold text-white group-hover:text-violet-300 transition-colors truncate">
-                            {agent.name}
-                          </p>
-                          <p className="text-xs text-white/40 truncate mt-0.5">{agent.role}</p>
-                        </div>
-                        <ArrowRight className="w-3.5 h-3.5 text-white/20 group-hover:text-violet-400 transition-colors shrink-0 mt-1" />
-                      </div>
-
-                      <div className="flex gap-1.5 mt-3">
-                        <span
-                          className="px-2 py-0.5 rounded-full text-[10px] font-medium"
-                          style={{ background: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.4)' }}
-                        >
-                          {agent.provider}
-                        </span>
-                        {agent.enableRag && (
-                          <span
-                            className="px-2 py-0.5 rounded-full text-[10px] font-medium"
-                            style={{ background: 'rgba(14,165,233,0.12)', color: '#38bdf8' }}
-                          >
-                            RAG
-                          </span>
-                        )}
-                        {agent.enableMemory && (
-                          <span
-                            className="px-2 py-0.5 rounded-full text-[10px] font-medium"
-                            style={{ background: 'rgba(236,72,153,0.12)', color: '#f472b6' }}
-                          >
-                            Memory
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </Link>
-                ))}
-
-                {/* Add agent card */}
-                <Link
-                  href={`/agents/clients/${clientId}/agents/new`}
-                  className="group"
-                >
-                  <div
-                    className="rounded-2xl p-4 flex items-center justify-center gap-2 h-full min-h-[90px] transition-all duration-200 hover:scale-[1.02]"
-                    style={{
-                      background: 'transparent',
-                      border: '1px dashed rgba(255,255,255,0.08)',
-                    }}
-                  >
-                    <Plus className="w-4 h-4 text-white/20 group-hover:text-violet-400 transition-colors" />
-                    <span className="text-xs text-white/20 group-hover:text-violet-400 transition-colors font-medium">
-                      Add agent
-                    </span>
-                  </div>
-                </Link>
-              </div>
-            )}
-
-          </div>
-
-          {/* Activity feed */}
-          <div className="space-y-4">
-            <h2 className="text-base font-semibold text-white/80 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-emerald-400" />
-              Recent Activity
-            </h2>
-            <div
-              className="rounded-2xl p-4"
-              style={{
-                background: 'rgba(255,255,255,0.02)',
-                border: '1px solid rgba(255,255,255,0.06)',
-              }}
-            >
-              <ActivityFeed events={activity} />
+      {/* Memory section */}
+      <Card className="relative overflow-hidden !py-0">
+        <div className="pointer-events-none absolute -top-16 -right-16 h-36 w-36 rounded-full bg-rose-500/10 blur-3xl" />
+        <div className="relative">
+          <div className="flex items-center gap-2.5 px-5 pt-5 pb-3 flex-wrap">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/12 text-rose-500 ring-1 ring-inset ring-rose-500/20">
+              <Brain className="h-[15px] w-[15px]" />
             </div>
-          </div>
-        </div>
-
-        {/* Memory section */}
-        <div
-          className="rounded-2xl p-5"
-          style={{
-            background: 'rgba(255,255,255,0.02)',
-            border: '1px solid rgba(255,255,255,0.06)',
-          }}
-        >
-          <div className="flex items-center gap-2 mb-1">
-            <Brain className="w-4 h-4 text-pink-400" />
-            <h2 className="text-base font-semibold text-white/80">Memory</h2>
+            <h2 className="text-[15px] font-semibold tracking-tight">Memory</h2>
             {activeMemories > 0 && (
-              <span
-                className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                style={{ background: 'rgba(236,72,153,0.15)', color: '#f472b6' }}
-              >
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/12 text-rose-500 ring-1 ring-inset ring-rose-500/20">
                 {activeMemories} active
               </span>
             )}
+            <p className="ml-auto text-[11px] text-muted-foreground/80 hidden sm:block">
+              Auto-extracted after conversations · injected into every agent&apos;s context
+            </p>
           </div>
-          <p className="text-xs text-white/30 mb-4">
-            Automatically extracted after conversations and injected into every agent&apos;s context.
-          </p>
-          <MemoryList clientId={clientId} initialMemories={memories} />
+
+          <div className="relative">
+            <div className="scroll-modern px-5 pb-5" style={{ maxHeight: '300px', overflowY: 'auto' }}>
+              <MemoryList clientId={clientId} initialMemories={memories} />
+            </div>
+            <div
+              className="absolute bottom-0 left-0 right-0 h-8 pointer-events-none rounded-b-2xl"
+              style={{ background: 'linear-gradient(to top, oklch(from var(--card) l c h) 0%, transparent 100%)' }}
+            />
+          </div>
         </div>
-      </div>
+      </Card>
+
+      {/* Activity section */}
+      <Card className="relative overflow-hidden !py-0">
+        <div className="pointer-events-none absolute -top-16 -right-16 h-36 w-36 rounded-full bg-emerald-500/10 blur-3xl" />
+        <div className="relative">
+          <div className="flex items-center gap-2.5 px-5 pt-5 pb-3">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-500 ring-1 ring-inset ring-emerald-500/20">
+              <Activity className="h-[15px] w-[15px]" />
+            </div>
+            <h2 className="text-[15px] font-semibold tracking-tight">Recent Activity</h2>
+          </div>
+
+          <div className="relative">
+            <div className="scroll-modern px-5 pb-5" style={{ maxHeight: '340px', overflowY: 'auto' }}>
+              <ActivityFeed events={activity} />
+            </div>
+            <div
+              className="absolute bottom-0 left-0 right-0 h-8 pointer-events-none rounded-b-2xl"
+              style={{ background: 'linear-gradient(to top, oklch(from var(--card) l c h) 0%, transparent 100%)' }}
+            />
+          </div>
+        </div>
+      </Card>
 
       {/* Floating Client Assistant */}
       {assistantData && (

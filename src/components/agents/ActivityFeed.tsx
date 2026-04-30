@@ -3,20 +3,20 @@ import { Zap, MessageSquare, FileText, Brain } from 'lucide-react'
 import type { ActivityEvent } from '@/actions/agents/activity'
 
 const TYPE_CONFIG = {
-  skill_run: { icon: Zap, color: 'text-amber-500' },
-  conversation: { icon: MessageSquare, color: 'text-blue-500' },
-  document: { icon: FileText, color: 'text-green-500' },
-  memory: { icon: Brain, color: 'text-purple-500' },
+  skill_run:    { icon: Zap,          bg: 'rgba(245,158,11,0.15)',  color: '#fbbf24' },
+  conversation: { icon: MessageSquare, bg: 'rgba(59,130,246,0.15)', color: '#60a5fa' },
+  document:     { icon: FileText,      bg: 'rgba(16,185,129,0.15)', color: '#34d399' },
+  memory:       { icon: Brain,         bg: 'rgba(139,92,246,0.15)', color: '#a78bfa' },
 }
 
 const STATUS_COLORS: Record<string, string> = {
-  COMPLETED: 'text-green-600 dark:text-green-400',
-  FAILED: 'text-red-600 dark:text-red-400',
-  RUNNING: 'text-blue-600 dark:text-blue-400',
-  QUEUED: 'text-gray-500',
-  CANCELLED: 'text-amber-600 dark:text-amber-400',
-  READY: 'text-green-600 dark:text-green-400',
-  PROCESSING: 'text-blue-600 dark:text-blue-400',
+  COMPLETED:  '#34d399',
+  FAILED:     '#f87171',
+  RUNNING:    '#60a5fa',
+  QUEUED:     'rgba(255,255,255,0.3)',
+  CANCELLED:  '#fbbf24',
+  READY:      '#34d399',
+  PROCESSING: '#60a5fa',
 }
 
 function timeAgo(date: Date): string {
@@ -34,7 +34,7 @@ interface Props {
 export function ActivityFeed({ events }: Props) {
   if (events.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground text-center py-6">
+      <p className="text-xs text-center py-6" style={{ color: 'rgba(255,255,255,0.2)' }}>
         No activity yet.
       </p>
     )
@@ -43,45 +43,67 @@ export function ActivityFeed({ events }: Props) {
   return (
     <div className="space-y-0">
       {events.map((event, i) => {
-        const { icon: Icon, color } = TYPE_CONFIG[event.type]
+        const cfg = TYPE_CONFIG[event.type] ?? TYPE_CONFIG.conversation
+        const { icon: Icon } = cfg
         const isLast = i === events.length - 1
 
         const content = (
-          <div className={`flex gap-3 pb-4 ${!isLast ? 'border-l border-border ml-[11px] pl-5' : 'pl-[28px]'}`}>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-baseline gap-2">
-                <span className="text-sm font-medium truncate">{event.label}</span>
-                {event.status && (
-                  <span className={`text-xs shrink-0 ${STATUS_COLORS[event.status] ?? 'text-muted-foreground'}`}>
-                    {event.status.toLowerCase()}
-                  </span>
-                )}
-              </div>
-              {event.detail && (
-                <p className="text-xs text-muted-foreground mt-0.5">{event.detail}</p>
+          <div className="flex-1 min-w-0 pb-3.5">
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span
+                className="text-xs font-medium truncate"
+                style={{ color: 'rgba(255,255,255,0.75)' }}
+              >
+                {event.label}
+              </span>
+              {event.status && (
+                <span
+                  className="text-[10px] shrink-0 font-medium"
+                  style={{ color: STATUS_COLORS[event.status] ?? 'rgba(255,255,255,0.3)' }}
+                >
+                  {event.status.toLowerCase()}
+                </span>
               )}
             </div>
-            <span className="text-xs text-muted-foreground shrink-0 mt-0.5">
-              {timeAgo(event.createdAt)}
-            </span>
+            {event.detail && (
+              <p className="text-[11px] mt-0.5 truncate" style={{ color: 'rgba(255,255,255,0.3)' }}>
+                {event.detail}
+              </p>
+            )}
           </div>
         )
 
         return (
           <div key={event.id} className="flex gap-3">
+            {/* Icon + connector line */}
             <div className="flex flex-col items-center shrink-0">
-              <div className={`w-6 h-6 rounded-full bg-muted flex items-center justify-center ${color}`}>
-                <Icon className="w-3 h-3" />
+              <div
+                className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                style={{ background: cfg.bg }}
+              >
+                <Icon className="w-2.5 h-2.5" style={{ color: cfg.color }} />
               </div>
-              {!isLast && <div className="w-px flex-1 bg-border mt-1" />}
+              {!isLast && (
+                <div className="w-px flex-1 mt-1" style={{ background: 'rgba(255,255,255,0.06)' }} />
+              )}
             </div>
-            {event.href ? (
-              <Link href={event.href} className="flex-1 min-w-0 hover:opacity-80 transition-opacity">
-                {content}
-              </Link>
-            ) : (
-              <div className="flex-1 min-w-0">{content}</div>
-            )}
+
+            {/* Content */}
+            <div className="flex flex-1 min-w-0 gap-2 items-start">
+              {event.href ? (
+                <Link href={event.href} className="flex-1 min-w-0 hover:opacity-75 transition-opacity">
+                  {content}
+                </Link>
+              ) : (
+                <div className="flex-1 min-w-0">{content}</div>
+              )}
+              <span
+                className="text-[10px] shrink-0 mt-0.5 whitespace-nowrap"
+                style={{ color: 'rgba(255,255,255,0.2)' }}
+              >
+                {timeAgo(event.createdAt)}
+              </span>
+            </div>
           </div>
         )
       })}

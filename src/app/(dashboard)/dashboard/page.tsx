@@ -10,6 +10,8 @@ import {
   AlertTriangle,
   Calendar,
   ArrowRight,
+  ArrowUpRight,
+  Sparkles,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { DashboardStats, type DashboardStatsData } from "@/components/dashboard/dashboard-stats";
@@ -224,134 +226,138 @@ export default async function DashboardPage() {
 
   const statsLabel = isAdminOrManager ? "All Projects Overview" : "My Projects Overview";
 
+  const today = new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+
+  const statCards = [
+    {
+      label: "Active Projects",
+      value: projectCount,
+      sub: "In progress now",
+      href: "/projects",
+      icon: FolderKanban,
+      iconClass: "text-primary bg-primary/12",
+      glow: "bg-primary/25",
+    },
+    {
+      label: "Total Tasks",
+      value: totalTaskCount,
+      sub: "Assigned to you",
+      href: "/my-tasks?completion=pending",
+      icon: CheckCircle2,
+      iconClass: "text-accent bg-accent/12",
+      glow: "bg-accent/25",
+    },
+    {
+      label: "Urgent / High",
+      value: urgentHighCount,
+      sub: "Needs attention",
+      href: "/my-tasks?priority=URGENT,HIGH",
+      icon: AlertTriangle,
+      iconClass: "text-amber-500 bg-amber-500/12",
+      glow: "bg-amber-500/25",
+    },
+    {
+      label: "Overdue",
+      value: overdueCount,
+      sub: "Past due date",
+      href: "/my-tasks?dueDate=overdue",
+      icon: Clock,
+      iconClass: "text-rose-500 bg-rose-500/12",
+      glow: "bg-rose-500/25",
+    },
+  ];
+
   return (
-    <div className="p-6 space-y-6">
+    <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
       {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold">
-          Welcome back, {session.user.name?.split(" ")[0]}!
-        </h1>
-        <p className="text-muted-foreground">
-          Here&apos;s an overview of your work.
-        </p>
+      <div className="flex items-end justify-between gap-4 flex-wrap">
+        <div className="space-y-1.5">
+          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+            <Sparkles className="h-3 w-3 text-primary" />
+            <span>{today}</span>
+          </p>
+          <h1 className="text-[28px] sm:text-[32px] lg:text-[34px] font-bold tracking-tight leading-tight">
+            Welcome back, <span className="text-brand-gradient">{session.user.name?.split(" ")[0]}</span>
+          </h1>
+          <p className="text-sm text-muted-foreground max-w-prose">
+            Here&apos;s a snapshot of your projects, priorities, and what needs attention today.
+          </p>
+        </div>
       </div>
 
-      {/* Stat Cards */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        <Link href="/projects" className="block">
-          <Card className="border-t-4 border-t-primary shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">
-                Active Projects
-              </CardTitle>
-              <div className="rounded-full bg-primary/10 p-2">
-                <FolderKanban className="h-5 w-5 text-primary" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-brand-gradient">
-                {projectCount}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Active projects
-              </p>
-            </CardContent>
-          </Card>
-        </Link>
+      {/* Rich stat cards — responsive grid, luminous corner accents */}
+      <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+        {statCards.map(({ label, value, sub, href, icon: Icon, iconClass, glow }) => (
+          <Link key={label} href={href} className="group block">
+            <Card className="relative overflow-hidden h-full !py-0 transition-all duration-300 group-hover:-translate-y-0.5 group-hover:border-primary/30 group-hover:shadow-md cursor-pointer">
+              {/* Luminous corner accent */}
+              <div className={`pointer-events-none absolute -top-14 -right-14 h-36 w-36 rounded-full blur-3xl opacity-60 transition-opacity duration-500 group-hover:opacity-90 ${glow}`} />
 
-        <Link href="/my-tasks?completion=pending" className="block">
-          <Card className="border-t-4 border-t-accent shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Tasks</CardTitle>
-              <div className="rounded-full bg-accent/10 p-2">
-                <CheckCircle2 className="h-5 w-5 text-accent" />
+              <div className="relative px-5 py-5">
+                <div className="flex items-start justify-between mb-5">
+                  <div className={`flex h-11 w-11 items-center justify-center rounded-xl shadow-sm ring-1 ring-inset ring-border/40 ${iconClass}`}>
+                    <Icon className="h-[19px] w-[19px]" strokeWidth={2} />
+                  </div>
+                  <ArrowUpRight className="h-4 w-4 text-muted-foreground/40 transition-all group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                </div>
+                <p className="text-[40px] leading-none font-bold tabular-nums tracking-tight text-foreground">
+                  {value}
+                </p>
+                <div className="mt-3 space-y-0.5">
+                  <p className="text-[13px] font-semibold tracking-tight text-foreground/90">
+                    {label}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground/80">{sub}</p>
+                </div>
               </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-brand-gradient">
-                {totalTaskCount}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">All your tasks</p>
-            </CardContent>
-          </Card>
-        </Link>
-
-        <Link href="/my-tasks?priority=URGENT,HIGH" className="block">
-          <Card className="border-t-4 border-t-orange-500 shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">
-                Urgent / High
-              </CardTitle>
-              <div className="rounded-full bg-orange-500/10 p-2">
-                <AlertTriangle className="h-5 w-5 text-orange-500" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-orange-500">
-                {urgentHighCount}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Needs attention
-              </p>
-            </CardContent>
-          </Card>
-        </Link>
-
-        <Link href="/my-tasks?dueDate=overdue" className="block">
-          <Card className="border-t-4 border-t-red-500 shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Overdue</CardTitle>
-              <div className="rounded-full bg-red-500/10 p-2">
-                <Clock className="h-5 w-5 text-red-500" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-red-500">
-                {overdueCount}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">Past due date</p>
-            </CardContent>
-          </Card>
-        </Link>
+            </Card>
+          </Link>
+        ))}
       </div>
 
       {/* Urgent/High Priority + Overdue Tasks */}
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
         {/* Urgent & High Priority Tasks */}
-        <Card className="border-l-4 border-l-orange-500 shadow-md overflow-hidden">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="rounded-lg bg-orange-500/10 p-1.5">
-                  <AlertTriangle className="h-4 w-4 text-orange-500" />
+        <Card className="relative overflow-hidden !py-0">
+          <div className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/15 blur-3xl" />
+          <CardHeader className="relative px-5 pt-5 pb-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500 shrink-0 ring-1 ring-inset ring-amber-500/20">
+                  <AlertTriangle className="h-[17px] w-[17px]" />
                 </div>
-                <div>
-                  <CardTitle className="text-base">Urgent & High Priority</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                <div className="min-w-0">
+                  <CardTitle className="text-[15px] font-semibold tracking-tight">Urgent &amp; High Priority</CardTitle>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
                     {urgentHighTasks.length} task{urgentHighTasks.length !== 1 ? "s" : ""} need attention
                   </p>
                 </div>
               </div>
               <Link
                 href="/my-tasks"
-                className="text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
+                className="rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
               >
                 View all
                 <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="relative p-0">
             {urgentHighTasks.length === 0 ? (
-              <div className="text-center py-8 px-6">
-                <CheckCircle2 className="h-10 w-10 text-green-500/30 mx-auto mb-2" />
-                <p className="text-sm text-muted-foreground">
-                  No urgent tasks — you&apos;re all caught up!
-                </p>
+              <div className="flex flex-col items-center justify-center text-center py-12 px-6">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10 mb-3 ring-1 ring-inset ring-emerald-500/20">
+                  <CheckCircle2 className="h-6 w-6 text-emerald-500" strokeWidth={2} />
+                </div>
+                <p className="text-sm font-semibold text-foreground/90">All caught up</p>
+                <p className="text-[12px] text-muted-foreground mt-1">No urgent tasks right now.</p>
               </div>
             ) : (
-              <div className="max-h-[400px] overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25">
-              <div className="space-y-1.5 px-6 pb-6">
+              <div className="max-h-[420px] overflow-y-auto scroll-modern">
+              <div className="space-y-0.5 px-3 pb-4">
                 {urgentHighTasks.map((task) => {
                   const isOverdue =
                     task.dueDate && new Date(task.dueDate) < now;
@@ -359,26 +365,26 @@ export default async function DashboardPage() {
                     <Link
                       key={task.id}
                       href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
-                      className="flex items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 hover:bg-muted/60 hover:border-border/50 transition-all group"
+                      className="flex items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-muted/60 transition-colors group"
                     >
                       <div
-                        className={`h-2.5 w-2.5 rounded-full shrink-0 ring-4 ${
+                        className={`h-2 w-2 rounded-full shrink-0 ${
                           task.priority === "URGENT"
-                            ? "bg-red-500 ring-red-500/10"
-                            : "bg-orange-500 ring-orange-500/10"
+                            ? "bg-rose-500"
+                            : "bg-amber-500"
                         }`}
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium truncate">
+                          <p className="text-[13px] font-medium truncate">
                             {task.title}
                           </p>
                           <Badge
                             variant="secondary"
-                            className={`shrink-0 text-[10px] px-1.5 py-0 h-4 ${
+                            className={`shrink-0 text-[10px] font-medium px-1.5 py-0 h-[18px] border-0 ${
                               task.priority === "URGENT"
-                                ? "bg-red-500/10 text-red-500 border-red-500/20"
-                                : "bg-orange-500/10 text-orange-500 border-orange-500/20"
+                                ? "bg-rose-500/10 text-rose-500"
+                                : "bg-amber-500/10 text-amber-500"
                             }`}
                           >
                             {task.priority.toLowerCase()}
@@ -386,13 +392,13 @@ export default async function DashboardPage() {
                         </div>
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <FolderKanban className="h-3 w-3 text-muted-foreground/60 shrink-0" />
-                          <p className="text-xs text-muted-foreground truncate">
+                          <p className="text-[11px] text-muted-foreground truncate">
                             {task.project.name}
                           </p>
                           {task.subproject && (
                             <>
-                              <span className="text-muted-foreground/40">›</span>
-                              <p className="text-xs text-muted-foreground truncate">
+                              <span className="text-muted-foreground/40">/</span>
+                              <p className="text-[11px] text-muted-foreground truncate">
                                 {task.subproject.name}
                               </p>
                             </>
@@ -401,10 +407,10 @@ export default async function DashboardPage() {
                       </div>
                       {task.dueDate && (
                         <span
-                          className={`text-[11px] shrink-0 flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
+                          className={`text-[11px] font-medium shrink-0 flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
                             isOverdue
-                              ? "bg-red-500/10 text-red-500"
-                              : "bg-muted text-muted-foreground"
+                              ? "bg-rose-500/10 text-rose-500"
+                              : "bg-muted/70 text-muted-foreground"
                           }`}
                         >
                           <Calendar className="h-3 w-3" />
@@ -414,7 +420,7 @@ export default async function DashboardPage() {
                           })}
                         </span>
                       )}
-                      <ArrowRight className="h-4 w-4 text-muted-foreground/0 group-hover:text-muted-foreground transition-colors shrink-0" />
+                      <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/0 group-hover:text-muted-foreground transition-colors shrink-0" />
                     </Link>
                   );
                 })}
@@ -425,75 +431,75 @@ export default async function DashboardPage() {
         </Card>
 
         {/* Overdue Tasks */}
-        <Card className="border-l-4 border-l-red-500 shadow-md overflow-hidden">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="rounded-lg bg-red-500/10 p-1.5">
-                  <Clock className="h-4 w-4 text-red-500" />
+        <Card className="relative overflow-hidden !py-0">
+          <div className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-rose-500/15 blur-3xl" />
+          <CardHeader className="relative px-5 pt-5 pb-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-500/12 text-rose-500 shrink-0 ring-1 ring-inset ring-rose-500/20">
+                  <Clock className="h-[17px] w-[17px]" />
                 </div>
-                <div>
-                  <CardTitle className="text-base">Overdue Tasks</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                <div className="min-w-0">
+                  <CardTitle className="text-[15px] font-semibold tracking-tight">Overdue Tasks</CardTitle>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
                     {overdueTasks.length} task{overdueTasks.length !== 1 ? "s" : ""} past due date
                   </p>
                 </div>
               </div>
               <Link
                 href="/my-tasks"
-                className="text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
+                className="rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
               >
                 View all
                 <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="relative p-0">
             {overdueTasks.length === 0 ? (
-              <div className="text-center py-8 px-6">
-                <CheckCircle2 className="h-10 w-10 text-green-500/30 mx-auto mb-2" />
-                <p className="text-sm text-muted-foreground">
-                  No overdue tasks — great job!
-                </p>
+              <div className="flex flex-col items-center justify-center text-center py-12 px-6">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10 mb-3 ring-1 ring-inset ring-emerald-500/20">
+                  <CheckCircle2 className="h-6 w-6 text-emerald-500" strokeWidth={2} />
+                </div>
+                <p className="text-sm font-semibold text-foreground/90">Nothing overdue</p>
+                <p className="text-[12px] text-muted-foreground mt-1">Great job staying on top of things.</p>
               </div>
             ) : (
-              <div className="max-h-[400px] overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25">
-              <div className="space-y-1.5 px-6 pb-6">
+              <div className="max-h-[420px] overflow-y-auto scroll-modern">
+              <div className="space-y-0.5 px-3 pb-4">
                 {overdueTasks.map((task) => (
                   <Link
                     key={task.id}
                     href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
-                    className="flex items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 hover:bg-muted/60 hover:border-border/50 transition-all group"
+                    className="flex items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-muted/60 transition-colors group"
                   >
-                    <div className="rounded-full bg-red-500/10 p-1 shrink-0">
-                      <AlertTriangle className="h-3.5 w-3.5 text-red-500" />
-                    </div>
+                    <div className="h-2 w-2 rounded-full shrink-0 bg-rose-500" />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">
+                      <p className="text-[13px] font-medium truncate">
                         {task.title}
                       </p>
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <FolderKanban className="h-3 w-3 text-muted-foreground/60 shrink-0" />
-                        <p className="text-xs text-muted-foreground truncate">
+                        <p className="text-[11px] text-muted-foreground truncate">
                           {task.project.name}
                         </p>
                         {task.subproject && (
                           <>
-                            <span className="text-muted-foreground/40">›</span>
-                            <p className="text-xs text-muted-foreground truncate">
+                            <span className="text-muted-foreground/40">/</span>
+                            <p className="text-[11px] text-muted-foreground truncate">
                               {task.subproject.name}
                             </p>
                           </>
                         )}
                       </div>
                     </div>
-                    <span className="text-[11px] text-red-500 shrink-0 whitespace-nowrap bg-red-500/10 rounded-md px-1.5 py-0.5">
+                    <span className="text-[11px] font-medium text-rose-500 shrink-0 whitespace-nowrap bg-rose-500/10 rounded-md px-1.5 py-0.5">
                       {formatDistanceToNow(new Date(task.dueDate!), {
                         addSuffix: false,
                       })}{" "}
                       overdue
                     </span>
-                    <ArrowRight className="h-4 w-4 text-muted-foreground/0 group-hover:text-muted-foreground transition-colors shrink-0" />
+                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/0 group-hover:text-muted-foreground transition-colors shrink-0" />
                   </Link>
                 ))}
               </div>
@@ -504,8 +510,14 @@ export default async function DashboardPage() {
       </div>
 
       {/* ── Project-wide stats ── */}
-      <div>
-        <h2 className="text-xl font-semibold mb-4">{statsLabel}</h2>
+      <div className="pt-2">
+        <div className="mb-4 flex items-center gap-3">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-inset ring-primary/20">
+            <FolderKanban className="h-[15px] w-[15px]" />
+          </div>
+          <h2 className="text-[15px] font-semibold tracking-tight">{statsLabel}</h2>
+          <div className="flex-1 h-px bg-border/60" />
+        </div>
         <DashboardStats stats={dashboardStats} />
       </div>
     </div>

@@ -47,6 +47,22 @@ export async function toggleMemory(id: string) {
   return { success: true }
 }
 
+export async function updateMemory(id: string, data: {
+  content: string
+  memoryType: z.infer<typeof memoryTypeEnum>
+}) {
+  await requireAdminOrManager()
+  const { content, memoryType } = data
+  memoryTypeEnum.parse(memoryType)
+  if (!content.trim()) return { error: 'Content is required' }
+  const memory = await prisma.agentMemory.update({
+    where: { id },
+    data: { content: content.trim(), memoryType },
+  })
+  revalidatePath(`/agents/clients/${memory.clientId}`)
+  return { memory }
+}
+
 export async function deleteMemory(id: string) {
   await requireAdminOrManager()
   const memory = await prisma.agentMemory.findUniqueOrThrow({ where: { id } })
