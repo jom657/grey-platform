@@ -150,7 +150,6 @@ export function Sidebar({ userRole }: SidebarProps) {
 
   const isAdminOrManager = userRole === "ADMIN" || userRole === "MANAGER";
   const isAdmin = userRole === "ADMIN";
-  const agentsEnabled = process.env.NEXT_PUBLIC_AGENTS_ENABLED === "true";
   const isAgentsActive = pathname.startsWith("/agents");
   const isSettingsActive = pathname.startsWith("/admin");
 
@@ -232,8 +231,8 @@ export function Sidebar({ userRole }: SidebarProps) {
           ))}
         </div>
 
-        {/* AI Features */}
-        {isAdminOrManager && agentsEnabled && (
+        {/* AI Features — admin-only for now */}
+        {isAdmin && (
           <>
             <SectionLabel>AI Features</SectionLabel>
             <div className="space-y-[1px]">
@@ -355,7 +354,7 @@ export function Sidebar({ userRole }: SidebarProps) {
           />
         ))}
 
-        {isAdminOrManager && agentsEnabled && (
+        {isAdmin && (
           <>
             <div className="my-2 mx-0.5 h-px bg-sidebar-border/60" />
             <Tooltip>
