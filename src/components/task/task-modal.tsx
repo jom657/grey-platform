@@ -179,7 +179,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
 
   return (
     <Dialog open={isTaskModalOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-h-[90vh] w-[96vw] max-w-[calc(100%-2rem)] sm:max-w-[1100px] overflow-y-auto lg:overflow-hidden p-0 gap-0" showCloseButton={false}>
+      <DialogContent className="max-h-[90vh] w-[96vw] max-w-[calc(100%-2rem)] sm:max-w-[1100px] overflow-x-hidden overflow-y-auto lg:overflow-hidden p-0 gap-0" showCloseButton={false}>
         <DialogTitle className="sr-only">
           {task ? `Edit Task: ${task.title}` : "Task Details"}
         </DialogTitle>
@@ -188,7 +188,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
         ) : task ? (
-          <div className="flex flex-col lg:flex-row lg:h-[85vh] lg:max-h-[820px]">
+          <div className="flex flex-col w-full lg:flex-row lg:h-[85vh] lg:max-h-[820px] lg:overflow-hidden">
             {/* Left Panel - Task Details */}
             <div className="flex-1 min-w-0 overflow-x-hidden lg:overflow-y-auto lg:border-r border-b lg:border-b-0">
               <div className="p-5 space-y-5">
@@ -712,13 +712,13 @@ function TaskLinksSection({
                 </Button>
               </div>
             ) : (
-              <div key={link.id} className="flex items-center gap-1.5 group">
+              <div key={link.id} className="flex items-center gap-1.5 min-w-0 group">
                 <ExternalLink className="h-3 w-3 text-muted-foreground shrink-0" />
                 <a
                   href={link.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-xs text-primary hover:underline truncate flex-1"
+                  className="text-xs text-primary hover:underline truncate flex-1 min-w-0"
                 >
                   {link.title || link.url}
                 </a>
