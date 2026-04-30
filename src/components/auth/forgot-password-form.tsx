@@ -6,7 +6,7 @@ import { requestPasswordReset, AuthState } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, CheckCircle2, Loader2, Mail } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Loader2, Mail } from "lucide-react";
 
 const initialState: AuthState = {};
 
@@ -16,24 +16,43 @@ export function ForgotPasswordForm() {
   if (state.success) {
     return (
       <div className="space-y-8">
-        <div className="space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight">Check your email</h1>
-          <p className="text-muted-foreground">
+        <div className="space-y-2.5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+            Reset link sent
+          </p>
+          <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
+            Check your{" "}
+            <span
+              className="text-brand-gradient"
+              style={{
+                fontFamily: "var(--font-serif)",
+                fontStyle: "italic",
+                fontWeight: 400,
+                letterSpacing: "-0.02em",
+              }}
+            >
+              inbox
+            </span>
+          </h1>
+          <p className="text-sm text-muted-foreground">
             If an account exists for that address, we&apos;ve sent a password reset link.
           </p>
         </div>
-        <div className="flex items-center gap-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400">
+
+        <div className="flex items-center gap-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
-          Password reset email sent. Check your inbox and spam folder.
+          <span>Check your inbox and spam folder.</span>
         </div>
-        <p className="text-center text-sm text-muted-foreground">
-          <Link
-            href="/login"
-            className="font-medium text-primary hover:text-primary/80 underline-offset-4 hover:underline transition-colors"
-          >
+
+        <Link
+          href="/login"
+          className="group flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 text-muted-foreground/60 group-hover:text-primary group-hover:-translate-x-0.5 transition-all" />
+          <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
             Back to sign in
-          </Link>
-        </p>
+          </span>
+        </Link>
       </div>
     );
   }
@@ -41,58 +60,86 @@ export function ForgotPasswordForm() {
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Forgot password?</h1>
-        <p className="text-muted-foreground">
+      <div className="space-y-2.5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+          Recover account
+        </p>
+        <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
+          Forgot your{" "}
+          <span
+            className="text-brand-gradient"
+            style={{
+              fontFamily: "var(--font-serif)",
+              fontStyle: "italic",
+              fontWeight: 400,
+              letterSpacing: "-0.02em",
+            }}
+          >
+            password?
+          </span>
+        </h1>
+        <p className="text-sm text-muted-foreground">
           Enter your email and we&apos;ll send you a reset link.
         </p>
       </div>
 
       {/* Error */}
       {state.error && (
-        <div className="flex items-center gap-2.5 rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-sm text-destructive">
+        <div className="flex items-center gap-2.5 rounded-xl bg-destructive/10 border border-destructive/25 px-4 py-3 text-sm text-destructive">
           <AlertCircle className="h-4 w-4 shrink-0" />
-          {state.error}
+          <span>{state.error}</span>
         </div>
       )}
 
       {/* Form */}
-      <form action={formAction} className="space-y-5">
-        <div className="space-y-2">
-          <Label htmlFor="email" className="text-sm font-medium">
+      <form action={formAction} className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="email" className="text-xs font-medium text-foreground/85">
             Email address
           </Label>
-          <Input
-            id="email"
-            name="email"
-            type="email"
-            placeholder="name@company.com"
-            required
-            disabled={isPending}
-            className="h-11"
-            autoComplete="email"
-          />
+          <div className="relative">
+            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
+            <Input
+              id="email"
+              name="email"
+              type="email"
+              placeholder="name@company.com"
+              required
+              disabled={isPending}
+              className="h-11 pl-10 rounded-xl bg-card/60 border-border/70 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
+              autoComplete="email"
+            />
+          </div>
         </div>
 
-        <Button type="submit" className="w-full h-11 text-sm font-medium" disabled={isPending}>
+        <Button
+          type="submit"
+          disabled={isPending}
+          className="group relative w-full h-11 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_8px_24px_-8px_oklch(from_var(--primary)_l_c_h_/_0.55)] hover:shadow-[0_12px_28px_-8px_oklch(from_var(--primary)_l_c_h_/_0.7)] hover:opacity-95 transition-all"
+        >
           {isPending ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
-            <Mail className="mr-2 h-4 w-4" />
+            <>
+              Send reset link
+              <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            </>
           )}
-          Send reset link
         </Button>
       </form>
 
-      <p className="text-center text-sm text-muted-foreground">
-        Remember your password?{" "}
-        <Link
-          href="/login"
-          className="font-medium text-primary hover:text-primary/80 underline-offset-4 hover:underline transition-colors"
-        >
-          Back to sign in
-        </Link>
-      </p>
+      <Link
+        href="/login"
+        className="group flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+      >
+        <ArrowLeft className="h-3.5 w-3.5 text-muted-foreground/60 group-hover:text-primary group-hover:-translate-x-0.5 transition-all" />
+        <span>
+          Remember it?{" "}
+          <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
+            Back to sign in
+          </span>
+        </span>
+      </Link>
     </div>
   );
 }

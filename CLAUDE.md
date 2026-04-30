@@ -13,6 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Real-time team chat widget (floating, bottom-right) with Team and WhatsApp tabs
 - Google Drive integration for task file storage per project
 - Email notifications with instant and daily/weekly digest modes — digests proactively include overdue and due-soon tasks
+- **AI Agents module** (`/agents`) — multi-tenant client workspaces with custom agents, knowledge base (RAG via pgvector), conversations, no-code skills, content library, and auto-extracted memories. Multi-provider (Anthropic / OpenAI / OpenRouter). See "AI Agents Module" section below.
 - Admin controls for WhatsApp pairing, user management, and project templates
 - JWT-based authentication with role-based access (ADMIN / MANAGER / MEMBER / CLIENT)
 
@@ -36,8 +37,11 @@ npm run db:seed      # Seed database with demo data
 - **UI:** shadcn/ui (Radix-based), Tailwind CSS 4
 - **DnD:** @dnd-kit (drag-and-drop)
 - **WhatsApp:** @whiskeysockets/baileys v7 (WebSocket-based WA client)
-- **AI:** @anthropic-ai/sdk (Claude Haiku for task enrichment)
+- **AI:** @anthropic-ai/sdk, OpenAI SDK, OpenRouter (multi-provider for AI Agents module). Claude Haiku used for WhatsApp task enrichment and as utility model in agents.
+- **Vector / RAG:** pgvector (`vector(1024)`) for knowledge base embeddings
+- **Background jobs:** BullMQ + Redis (ingestion, memory extraction, skill execution workers booted from `instrumentation.ts`)
 - **Scheduler:** node-cron (in-process cron for Railway deployment)
+- **Theme:** next-themes (class-based dark mode), Tailwind CSS v4 `@theme inline` tokens in `oklch` color space, Plus Jakarta Sans (next/font)
 
 ## Architecture
 
@@ -57,24 +61,30 @@ Supabase PostgreSQL Database
   - `(auth)/` - Login and register pages
   - `(dashboard)/` - Protected dashboard, projects, kanban board
   - `(dashboard)/admin/whatsapp/` - WhatsApp QR pairing admin page
+  - `(dashboard)/agents/` - AI Agents module (clients, agents, conversations, knowledge, skills, content, tasks, settings, help)
   - `api/` - API routes (NextAuth, email, WhatsApp SSE feeds)
   - `api/whatsapp/` - QR stream, status, groups, link/unlink, SSE feed
+  - `api/agents/` - Agent chat (SSE), KB upload, queue events, tool approval
 - **src/actions/** - Server actions for all data mutations
+  - `agents/` - Per-feature server actions for the AI Agents module (clients, agents, knowledge, conversations, memories, skills, content, queue, activity, assistant, agent-projects, api-keys)
 - **src/components/** - React components
   - `ui/` - shadcn/ui components
   - `board/` - Kanban board components
   - `task/` - Task modal, subtasks, comments
   - `project/` - Project cards and modals
-  - `shared/` - Navbar, sidebar, avatar
+  - `shared/` - Navbar, sidebar, brand-logo, avatar
   - `chat/` - Floating chat widget (team + WhatsApp tabs)
   - `admin/` - Admin settings components (WhatsApp pairing UI)
+  - `agents/` - All AI Agents UI: AgentChat, ClientsTable, AgentsTable, ConversationsTable, MemoryList, ActivityFeed, KnowledgeUploadForm, ContentLibrary, SkillBuilder, ClientAssistantPanel (floating), ToolCallCard, etc.
 - **src/stores/** - Zustand stores (board-store.ts)
 - **src/lib/** - Utilities (auth config, prisma client, helpers)
   - `whatsapp/` - baileys connection, message handler, SSE broadcaster, AI agent
+  - `agents/` - AI Agents core: agent-loop, prompt-builder, providers (anthropic/openai/openrouter), tools (registry, project-tools, self-management, web-search), retrieval (RAG), memory (extractor, summarizer), skills (executor, sandbox), ingestion (chunker, extractors, pipeline), embeddings, queue, workers, cost-calculator, model-constants, security/crypto
   - `scheduler.ts` - node-cron jobs (email digests)
-- **src/types/** - TypeScript type definitions
+- **src/types/** - TypeScript type definitions (`agents.ts` for the agents module)
 - **prisma/** - Schema, migrations, seed script
-- **instrumentation.ts** - Server startup: WhatsApp auto-connect + scheduler boot
+- **instrumentation.ts** - Server startup: WhatsApp auto-connect + scheduler boot + BullMQ workers (ingestion / memory / skill)
+- **docker-compose.yml** - Local Redis + pgvector-enabled Postgres for development
 
 ### Database Models
 - **User** - id, email, name, password, role (ADMIN/MEMBER)
@@ -91,6 +101,19 @@ Supabase PostgreSQL Database
 - **WhatsappConnection** - singleton row (id="default"), status (DISCONNECTED/QR_PENDING/CONNECTED), phoneNumber
 - **WhatsappGroup** - waGroupId (unique), name, projectId (unique), defaultSubprojectId — links a WA group to a project
 - **WhatsappMessage** - waMessageId (dedup key), groupId, senderName, senderPhone, content, isTaskCreated, taskId, timestamp
+
+**AI Agents Module models:**
+- **Client** - tenant for the agents module (name, slug, slogan, websiteUrl, primaryColor, etc.)
+- **Agent** - per-client agent: name, role, systemPrompt, provider, model, temperature, maxTokens, enableMemory/Rag/ToolUse, isBuiltIn (the always-on Client Assistant)
+- **AgentConversation** - clientId + agentId, title, summary; tracks chat sessions
+- **AgentMessage** - conversationId, role, content, toolCalls/toolResults, inputTokens/outputTokens/cachedTokens, costCents, modelUsed
+- **AgentMemory** - per-client memory (PREFERENCE / CORRECTION / FACT / STYLE_RULE / FORBIDDEN), content, confidence, active flag — auto-extracted after conversations and injected into every agent's context
+- **KnowledgeDocument** - per-client doc (URL/PDF/DOCX/XLSX/TXT/VIDEO/AUDIO/IMAGE/PASTED), status (QUEUED/PROCESSING/READY/FAILED), processedAt
+- **KnowledgeChunk** - documentId, chunkIndex, content, embedding (`vector(1024)`), tokenCount, contentHash
+- **AgentSkill / Skill / SkillRun** - no-code skills with sandboxed execution + run history
+- **ContentOutput** - artifacts produced by agents (writeups, social posts, etc.)
+- **AgentAccessKey** - encrypted API keys (AES-256-GCM) for external providers
+- **ClientProjectLink** - one project per client, shared by all agents in that client (so the agents can read/write tasks)
 
 ### Key Components
 - **KanbanBoard** (`src/components/board/kanban-board.tsx`) - Drag-and-drop orchestrator using @dnd-kit
@@ -144,6 +167,28 @@ Task attachments can be stored in Google Drive instead of locally:
 - **Service**: `src/lib/google-drive.ts` handles OAuth and Drive API calls
 - **Actions**: `src/actions/google-drive.ts` for folder validation and project settings
 
+### AI Agents Module
+A first-class part of MagnetOS. Each `Client` is an isolated workspace; agents inside that client share a knowledge base, memory, and a linked project.
+
+- **Routes (under `/agents`)**:
+  - `/agents/clients/[clientId]` — client dashboard (stat cards w/ 7d deltas, usage summary, agents table, memory, activity)
+  - `/agents/clients/[clientId]/agents/[agentId]` — chat surface (`AgentChat.tsx`)
+  - `/agents/clients/[clientId]/agents/[agentId]/settings` — per-agent config
+  - `/agents/clients/[clientId]/conversations` — list of all conversations
+  - `/agents/clients/[clientId]/knowledge` — KB doc upload + status
+  - `/agents/clients/[clientId]/content` — content library
+  - `/agents/clients/[clientId]/settings` — client + project link settings
+  - `/agents/skills`, `/agents/tasks`, `/agents/settings/api-keys`, `/agents/settings/models`, `/agents/help`
+- **Agent loop**: `src/lib/agents/agent-loop.ts` — multi-turn loop with tool use, RAG retrieval, memory injection, prompt caching, cost accounting per message
+- **Providers**: `src/lib/agents/providers/{anthropic,openai,openrouter}.ts` — unified interface with fallback support
+- **Tools**: `src/lib/agents/tools/registry.ts` collects: project-tools (read/write tasks for the linked project), self-management (memory CRUD), web-search. Tool calls render in chat via `ToolCallCard`.
+- **RAG**: pgvector-backed retrieval. Ingestion pipeline chunks docs, embeds via OpenAI, stores in `KnowledgeChunk.embedding`. Retrieved chunks inject into the system prompt at chat time.
+- **Memory**: After every conversation, a memory extractor (utility model) reads the transcript and emits typed memories (PREFERENCE/CORRECTION/FACT/STYLE_RULE/FORBIDDEN). Active memories are injected into every subsequent agent prompt for that client.
+- **Built-in Client Assistant**: Every client has an auto-created `isBuiltIn: true` agent (✨, OpenRouter `moonshotai/kimi-k2.6`). Surfaced as a floating panel via `ClientAssistantPanel`. Its system prompt lives in `src/lib/agents/assistant-prompt.ts`.
+- **Background workers** (`src/lib/agents/workers/`): ingestion (chunk + embed docs), memory (extract after conversations), skill (run no-code skills). Started from `instrumentation.ts`.
+- **Costs**: `src/lib/agents/cost-calculator.ts` — per-model pricing. `formatCostCents()` for display.
+- **Auth gate**: `requireAdminOrManager()` wraps every server action in `src/actions/agents/` — only ADMIN or MANAGER roles can manage agents.
+
 ## Environment Variables
 
 ```env
@@ -188,3 +233,66 @@ NextAuth.js with Credentials provider:
 - Passwords hashed with bcryptjs
 - JWT session strategy
 - Protected routes check `auth()` and redirect to `/login` if unauthenticated
+
+## UI / Theming Conventions
+
+The app supports both **dark mode** (primary aesthetic — deep navy + electric blue) and **light mode** (neutral whites). Always design and verify in both.
+
+### Color tokens (Tailwind v4 `@theme inline` in `src/app/globals.css`)
+- All theme colors are `oklch`. CSS variable-based — never hardcode hex / `rgb` / `rgba` values for theme-aware UI.
+- Dark `--background`: `oklch(0.115 0.045 248)` (deep navy). Light `--background`: `oklch(0.99 0 0)` (pure neutral white, zero chroma).
+- Use semantic tokens: `text-foreground`, `text-muted-foreground`, `bg-background`, `bg-card`, `bg-muted`, `border-border`, `text-primary`, `text-accent`, `text-destructive`.
+- For relative colors / opacity: `oklch(from var(--primary) l c h / 0.16)` is the pattern, or Tailwind's slash syntax `bg-primary/12`.
+- **NEVER** use `rgba(255, 255, 255, X)` — it disappears in light mode. Use `text-foreground/X` or `bg-card/X` instead.
+
+### Brand & gradient
+- `.bg-brand-gradient`, `.text-brand-gradient`, `.border-brand-gradient` are defined in `globals.css` for primary CTAs and accent text.
+- Sparkles icon (`Sparkles` from lucide) signals AI / agents context — used as eyebrow before titles and on built-in assistant indicators.
+
+### Typography
+- **Plus Jakarta Sans** (next/font, weights 400-800). Loaded in `src/app/layout.tsx`.
+- Body: 13–14 px. Section headers: 15–16 px, `font-semibold tracking-tight`. Page titles: 24–30 px `font-bold`.
+- Tabular numbers (`tabular-nums`) on all numeric stats / counters.
+
+### Component patterns
+- **Cards**: `rounded-2xl border border-border/60 py-6 shadow-xs` (default in `src/components/ui/card.tsx`). Use `!py-0` when controlling padding inside the card body.
+- **Header pattern**: icon chip (`h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-X/12 ring-1 ring-inset ring-X/20`) + sparkles-eyebrow uppercase tracking-wide label + title + subtitle.
+- **Stat cards**: corner glow (`pointer-events-none absolute -top-12 -right-12 h-32 w-32 rounded-full blur-3xl opacity-50 bg-X/15`) + ArrowRight on hover when card is a link.
+- **Chips / pills / badges**: `bg-X/12 text-X ring-1 ring-inset ring-X/25`. Semantic color map:
+  - `primary` (electric blue) — neutral / agent / RAG
+  - `emerald` — success / active / conversations / cost
+  - `amber` — warnings / tools / tokens
+  - `rose` — destructive / memory / forbidden
+  - `accent` — knowledge base / RAG / docs
+  - `sky` — preferences
+- **Section header pattern (cards w/ inner header)**: small icon chip + title + optional pill (e.g. "6 active") + secondary muted-foreground description on the right.
+- **Empty states**: centered icon chip + bold "No X yet" + muted explainer + primary CTA.
+
+### Light vs dark guardrails
+- Light-mode atmosphere (`body::before` blue radial) is set to `transparent`. Don't reintroduce.
+- Light-mode dims corner blobs via `:root:not(.dark) .pointer-events-none[class*="blur-3xl"] { filter: saturate(0.55) brightness(1.04); }` — keep that rule.
+- Sidebar in light mode matches the canvas (`oklch(0.985 0.002 250)`) — Linear-style, not contrasty.
+- Logo uses `mix-blend-mode: multiply` + `filter: brightness(0.7) contrast(1.15)` in light, `screen` in dark (`src/components/shared/brand-logo.tsx`). Don't change unless asked.
+- For utility pills that should stand off the canvas, use `bg-muted/85 dark:bg-card/40` (different surface per theme).
+
+## Dev Workflow
+
+### Branches
+- `main` — production / PR target.
+- `staging` — pre-production gate. Feature branches merge here first (fast-forward when possible).
+- `ai_feature` — current working branch for AI Agents module + UI polish work.
+
+### Commits
+- Lowercase prefixes: `feat:`, `feat(scope):`, `fix:`, `design:`, `refine:`, `chore:`, `docs:`. Match the recent log when in doubt.
+- Keep messages short; explain *why* in the body when helpful.
+- Always include the trailer: `Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>` (when Claude is paired).
+- **Never commit unless explicitly asked.** Prefer staging specific files (`git add path/to/file`) over `git add .`.
+
+### Pushing
+- Local merges to `staging` are fine without confirmation. **Never push to `origin/staging` or `origin/main` without explicit user approval** — pushing is observable to others.
+- Never force-push (`--force`, `--force-with-lease`) without explicit instruction.
+
+### Verification
+- For UI changes: open the page in a browser (npm run dev → localhost:3000) and visually verify in **both** light and dark modes before reporting done.
+- For type-safety: `npx tsc --noEmit` is the cheap check.
+- For lint: `npm run lint`.

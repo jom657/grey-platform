@@ -45,3 +45,6 @@ next-env.d.ts
 
 # WhatsApp auth session
 /.whatsapp-auth/
+
+# Claude Code local worktree scratch
+/.claude/worktrees/
