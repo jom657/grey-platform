@@ -214,8 +214,49 @@ export const getProjectOverview: ToolDefinition = {
       },
     })
     if (!overview) return { summary: 'No project overview set up for this project yet.', data: null }
+
+    // Parse Client Details fields from sectionData.frontPage
+    let frontPage: Record<string, string> = {}
+    try {
+      const sd = typeof overview.sectionData === 'string' ? JSON.parse(overview.sectionData) : (overview.sectionData as unknown as Record<string, unknown>)
+      if (sd && typeof sd === 'object' && 'frontPage' in sd) {
+        frontPage = (sd as Record<string, Record<string, string>>).frontPage ?? {}
+      }
+    } catch { /* sectionData not parseable */ }
+
+    const clientInfoLines: string[] = []
+    const labelMap: Record<string, string> = {
+      clientName: 'Client Name', projectType: 'Project Type', website: 'Website',
+      companyName: 'Company Name', businessAddress: 'Business Address', startDate: 'Start Date',
+      businessEmail: 'Business Email', serviceArea: 'Service Area', businessPhone: 'Business Phone',
+      services: 'Services', businessDescription: 'Business Description',
+      clientPhotos: 'Client Photos', customReviewUrl: 'Custom Review URL',
+      dashboardLink: 'Dashboard Reporting Link', gmbUrl: 'GMB URL',
+      bingPlacesUrl: 'Bing Places URL', appleMapsUrl: 'Apple Maps URL',
+      googleDriveUrl: 'Google Drive', topKeywords: 'Top Target Keywords',
+      topCompetitors: 'Top Competitors', brandVoice: 'Brand Voice',
+      clientNotes: 'Notes',
+    }
+    for (const [key, label] of Object.entries(labelMap)) {
+      const val = frontPage[key]
+      if (val && val.trim()) clientInfoLines.push(`${label}: ${val.trim()}`)
+    }
+
+    const clientInfoSummary = clientInfoLines.length
+      ? `\n\nClient Details:\n${clientInfoLines.map((l) => `  • ${l}`).join('\n')}`
+      : '\n\nClient Details: (no fields filled in yet)'
+
+    const extraSummary = [
+      overview.brandNotes ? `\nBrand Notes: ${overview.brandNotes}` : '',
+      overview.onboardingNotes ? `\nOnboarding Notes: ${overview.onboardingNotes}` : '',
+      overview.notes ? `\nNotes: ${overview.notes}` : '',
+      overview.credentials.length ? `\nCredentials (${overview.credentials.length}): ${overview.credentials.map((c) => `${c.section} › ${c.label}`).join(', ')}` : '',
+      overview.checklist.length ? `\nChecklist (${overview.checklist.length} items): ${overview.checklist.map((c) => `${c.completed ? '✓' : '○'} ${c.title}`).join(', ')}` : '',
+      overview.links.length ? `\nLinks: ${overview.links.map((l) => `${l.title ?? l.url}`).join(', ')}` : '',
+    ].filter(Boolean).join('')
+
     return {
-      summary: `Project overview loaded — ${overview.credentials.length} credential(s), ${overview.checklist.length} checklist item(s), ${overview.links.length} link(s).`,
+      summary: `Project overview loaded.${clientInfoSummary}${extraSummary}`,
       data: { overview },
     }
   },
