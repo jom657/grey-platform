@@ -52,7 +52,7 @@ export function Navbar() {
   }, []);
 
   return (
-    <header className="relative z-50 w-full shrink-0 bg-transparent">
+    <header className="relative z-50 w-full shrink-0 bg-transparent border-b border-border/70 dark:border-transparent">
       <div className="flex h-14 items-center px-4 md:px-6">
         {/* Hamburger — mobile only */}
         <Button
@@ -80,7 +80,7 @@ export function Navbar() {
           ) : session?.user ? (
             <>
               {/* Utility pill — frosted, subtle border, groups quick actions */}
-              <div className="flex items-center gap-0.5 rounded-full border border-border/60 bg-card/40 backdrop-blur-md px-1 py-0.5 shadow-xs">
+              <div className="flex items-center gap-0.5 rounded-full border border-border/80 bg-muted/85 dark:bg-card/40 backdrop-blur-md px-1 py-0.5 shadow-sm dark:shadow-xs">
                 <ThemeToggle />
                 <NotificationCenter
                   onOpenSettings={() => setIsSettingsOpen(true)}
@@ -96,7 +96,7 @@ export function Navbar() {
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
-                    className="group relative h-9 gap-2 rounded-full pl-1 pr-2 sm:pr-3.5 hover:bg-card/60 transition-all"
+                    className="group relative h-9 gap-2 rounded-full pl-1 pr-2 sm:pr-3.5 hover:bg-muted dark:hover:bg-card/60 transition-all"
                   >
                     <span className="relative inline-flex shrink-0">
                       <UserAvatar
@@ -106,7 +106,7 @@ export function Navbar() {
                       />
                       <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-background" />
                     </span>
-                    <span className="hidden sm:block text-[13px] font-medium tracking-tight truncate max-w-[120px]">
+                    <span className="hidden sm:block text-[13px] font-semibold tracking-tight truncate max-w-[120px] text-foreground">
                       {session.user.name}
                     </span>
                   </Button>

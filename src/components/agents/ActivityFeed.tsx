@@ -3,20 +3,20 @@ import { Zap, MessageSquare, FileText, Brain } from 'lucide-react'
 import type { ActivityEvent } from '@/actions/agents/activity'
 
 const TYPE_CONFIG = {
-  skill_run:    { icon: Zap,          bg: 'rgba(245,158,11,0.15)',  color: '#fbbf24' },
-  conversation: { icon: MessageSquare, bg: 'rgba(59,130,246,0.15)', color: '#60a5fa' },
-  document:     { icon: FileText,      bg: 'rgba(16,185,129,0.15)', color: '#34d399' },
-  memory:       { icon: Brain,         bg: 'rgba(139,92,246,0.15)', color: '#a78bfa' },
+  skill_run:    { icon: Zap,           chip: 'bg-amber-500/12 text-amber-500 ring-amber-500/25' },
+  conversation: { icon: MessageSquare, chip: 'bg-primary/12 text-primary ring-primary/25' },
+  document:     { icon: FileText,      chip: 'bg-emerald-500/12 text-emerald-500 ring-emerald-500/25' },
+  memory:       { icon: Brain,         chip: 'bg-rose-500/12 text-rose-500 ring-rose-500/25' },
 }
 
 const STATUS_COLORS: Record<string, string> = {
-  COMPLETED:  '#34d399',
-  FAILED:     '#f87171',
-  RUNNING:    '#60a5fa',
-  QUEUED:     'rgba(255,255,255,0.3)',
-  CANCELLED:  '#fbbf24',
-  READY:      '#34d399',
-  PROCESSING: '#60a5fa',
+  COMPLETED:  'text-emerald-500',
+  FAILED:     'text-rose-500',
+  RUNNING:    'text-primary',
+  QUEUED:     'text-muted-foreground',
+  CANCELLED:  'text-amber-500',
+  READY:      'text-emerald-500',
+  PROCESSING: 'text-primary',
 }
 
 function timeAgo(date: Date): string {
@@ -34,7 +34,7 @@ interface Props {
 export function ActivityFeed({ events }: Props) {
   if (events.length === 0) {
     return (
-      <p className="text-xs text-center py-6" style={{ color: 'rgba(255,255,255,0.2)' }}>
+      <p className="text-xs text-center py-6 text-muted-foreground">
         No activity yet.
       </p>
     )
@@ -50,23 +50,21 @@ export function ActivityFeed({ events }: Props) {
         const content = (
           <div className="flex-1 min-w-0 pb-3.5">
             <div className="flex items-baseline gap-2 min-w-0">
-              <span
-                className="text-xs font-medium truncate"
-                style={{ color: 'rgba(255,255,255,0.75)' }}
-              >
+              <span className="text-xs font-medium truncate text-foreground/85">
                 {event.label}
               </span>
               {event.status && (
                 <span
-                  className="text-[10px] shrink-0 font-medium"
-                  style={{ color: STATUS_COLORS[event.status] ?? 'rgba(255,255,255,0.3)' }}
+                  className={`text-[10px] shrink-0 font-semibold uppercase tracking-wide ${
+                    STATUS_COLORS[event.status] ?? 'text-muted-foreground'
+                  }`}
                 >
                   {event.status.toLowerCase()}
                 </span>
               )}
             </div>
             {event.detail && (
-              <p className="text-[11px] mt-0.5 truncate" style={{ color: 'rgba(255,255,255,0.3)' }}>
+              <p className="text-[11px] mt-0.5 truncate text-muted-foreground">
                 {event.detail}
               </p>
             )}
@@ -77,14 +75,11 @@ export function ActivityFeed({ events }: Props) {
           <div key={event.id} className="flex gap-3">
             {/* Icon + connector line */}
             <div className="flex flex-col items-center shrink-0">
-              <div
-                className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
-                style={{ background: cfg.bg }}
-              >
-                <Icon className="w-2.5 h-2.5" style={{ color: cfg.color }} />
+              <div className={`h-5 w-5 rounded-full flex items-center justify-center shrink-0 ring-1 ring-inset ${cfg.chip}`}>
+                <Icon className="h-2.5 w-2.5" />
               </div>
               {!isLast && (
-                <div className="w-px flex-1 mt-1" style={{ background: 'rgba(255,255,255,0.06)' }} />
+                <div className="w-px flex-1 mt-1 bg-border/60" />
               )}
             </div>
 
@@ -97,10 +92,7 @@ export function ActivityFeed({ events }: Props) {
               ) : (
                 <div className="flex-1 min-w-0">{content}</div>
               )}
-              <span
-                className="text-[10px] shrink-0 mt-0.5 whitespace-nowrap"
-                style={{ color: 'rgba(255,255,255,0.2)' }}
-              >
+              <span className="text-[10px] shrink-0 mt-0.5 whitespace-nowrap text-muted-foreground/80">
                 {timeAgo(event.createdAt)}
               </span>
             </div>

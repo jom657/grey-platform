@@ -65,10 +65,10 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       onClick={copy}
-      className="p-1 rounded hover:bg-white/10 transition-colors text-white/20 hover:text-white/50"
+      className="p-1 rounded hover:bg-muted/70 transition-colors text-muted-foreground hover:text-foreground"
       title="Copy"
     >
-      {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+      {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
     </button>
   )
 }
@@ -87,39 +87,35 @@ function MessageBubble({
   return (
     <div className={`flex gap-3 group ${msg.role === 'USER' ? 'justify-end' : 'justify-start'}`}>
       {msg.role === 'ASSISTANT' && (
-        <div
-          className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-1 text-base"
-          style={{ background: 'linear-gradient(135deg, rgba(124,58,237,0.3), rgba(79,70,229,0.2))', border: '1px solid rgba(124,58,237,0.25)' }}
-        >
+        <div className="flex h-8 w-8 items-center justify-center rounded-xl shrink-0 mt-1 text-base bg-primary/12 ring-1 ring-inset ring-primary/25">
           {agentEmoji}
         </div>
       )}
 
       <div className={`max-w-[78%] min-w-0 flex flex-col gap-1.5 ${msg.role === 'USER' ? 'items-end' : 'items-start'}`}>
         <div
-          className="rounded-2xl px-4 py-3 text-sm leading-relaxed relative break-words min-w-0 w-full"
-          style={
+          className={`rounded-2xl px-4 py-3 text-sm leading-relaxed relative break-words min-w-0 w-full ${
             msg.role === 'USER'
-              ? { background: 'linear-gradient(135deg, #7c3aed, #4f46e5)', color: '#fff', borderBottomRightRadius: '4px' }
-              : { background: 'rgba(255,255,255,0.05)', color: 'rgba(255,255,255,0.87)', borderBottomLeftRadius: '4px', border: '1px solid rgba(255,255,255,0.08)' }
-          }
+              ? 'bg-brand-gradient text-white rounded-br-[4px]'
+              : 'bg-muted/60 text-foreground rounded-bl-[4px] border border-border/60'
+          }`}
         >
           {msg.role === 'ASSISTANT' ? (
-            <div className="prose prose-invert prose-sm max-w-none min-w-0 break-words
-              prose-p:my-1 prose-p:leading-relaxed prose-p:break-words
-              prose-headings:text-white/90 prose-headings:font-semibold prose-headings:mt-3 prose-headings:mb-1
-              prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5
-              prose-code:bg-white/10 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-violet-300 prose-code:text-xs prose-code:break-words
-              prose-pre:bg-black/40 prose-pre:border prose-pre:border-white/10 prose-pre:rounded-xl prose-pre:text-xs prose-pre:overflow-x-auto prose-pre:max-w-full prose-pre:whitespace-pre-wrap prose-pre:break-words
-              prose-blockquote:border-l-violet-500/50 prose-blockquote:text-white/50
-              prose-strong:text-white prose-em:text-white/70
-              prose-a:text-violet-400 prose-a:no-underline hover:prose-a:underline prose-a:break-words
+            <div className="prose prose-sm max-w-none min-w-0 break-words dark:prose-invert
+              prose-p:my-1 prose-p:leading-relaxed prose-p:break-words prose-p:text-foreground/90
+              prose-headings:text-foreground prose-headings:font-semibold prose-headings:mt-3 prose-headings:mb-1
+              prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-li:text-foreground/90
+              prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-primary prose-code:text-xs prose-code:break-words prose-code:before:content-none prose-code:after:content-none
+              prose-pre:bg-card prose-pre:border prose-pre:border-border/60 prose-pre:rounded-xl prose-pre:text-xs prose-pre:overflow-x-auto prose-pre:max-w-full prose-pre:whitespace-pre-wrap prose-pre:break-words
+              prose-blockquote:border-l-primary/50 prose-blockquote:text-muted-foreground
+              prose-strong:text-foreground prose-em:text-foreground/80
+              prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-a:break-words
             ">
               {msg.streaming && !msg.content ? (
                 <span className="flex items-center gap-1 py-0.5">
-                  <span className="w-2 h-2 rounded-full bg-violet-400/70 animate-bounce" style={{ animationDelay: '0ms' }} />
-                  <span className="w-2 h-2 rounded-full bg-violet-400/70 animate-bounce" style={{ animationDelay: '150ms' }} />
-                  <span className="w-2 h-2 rounded-full bg-violet-400/70 animate-bounce" style={{ animationDelay: '300ms' }} />
+                  <span className="h-2 w-2 rounded-full bg-primary/70 animate-bounce" style={{ animationDelay: '0ms' }} />
+                  <span className="h-2 w-2 rounded-full bg-primary/70 animate-bounce" style={{ animationDelay: '150ms' }} />
+                  <span className="h-2 w-2 rounded-full bg-primary/70 animate-bounce" style={{ animationDelay: '300ms' }} />
                 </span>
               ) : (
                 <>
@@ -141,7 +137,7 @@ function MessageBubble({
                     {msg.content}
                   </ReactMarkdown>
                   {msg.streaming && (
-                    <span className="inline-block w-1.5 h-4 ml-0.5 bg-violet-400 animate-pulse rounded-sm" />
+                    <span className="inline-block w-1.5 h-4 ml-0.5 bg-primary animate-pulse rounded-sm" />
                   )}
                 </>
               )}
@@ -174,12 +170,9 @@ function MessageBubble({
 
         {/* Web sources */}
         {msg.role === 'ASSISTANT' && !msg.streaming && msg.webSources && msg.webSources.length > 0 && (
-          <div
-            className="rounded-xl px-3 py-2 space-y-1.5 w-full"
-            style={{ background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.15)' }}
-          >
-            <div className="flex items-center gap-1.5 text-[10px] text-amber-400/80 font-medium">
-              <Globe className="w-3 h-3" /> {msg.webSources.length} web sources
+          <div className="rounded-xl px-3 py-2 space-y-1.5 w-full bg-amber-500/[0.06] border border-amber-500/20">
+            <div className="flex items-center gap-1.5 text-[10px] text-amber-500 font-semibold">
+              <Globe className="h-3 w-3" /> {msg.webSources.length} web sources
             </div>
             {msg.webSources.map((src, i) => (
               <a
@@ -187,9 +180,9 @@ function MessageBubble({
                 href={src.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-start gap-1.5 text-[11px] text-white/40 hover:text-amber-300 transition-colors leading-tight group/link"
+                className="flex items-start gap-1.5 text-[11px] text-muted-foreground hover:text-amber-500 transition-colors leading-tight group/link"
               >
-                <ExternalLink className="w-3 h-3 mt-0.5 shrink-0 group-hover/link:text-amber-400" />
+                <ExternalLink className="h-3 w-3 mt-0.5 shrink-0 group-hover/link:text-amber-500" />
                 <span className="truncate">{src.title || src.url}</span>
               </a>
             ))}
@@ -198,22 +191,22 @@ function MessageBubble({
 
         {/* Token/cost metadata */}
         {msg.role === 'ASSISTANT' && !msg.streaming && msg.inputTokens != null && (
-          <div className="flex items-center gap-2.5 text-[10px] text-white/20 px-1">
+          <div className="flex items-center gap-2.5 text-[10px] text-muted-foreground/80 px-1">
             <span>{msg.inputTokens?.toLocaleString()}↑ {msg.outputTokens?.toLocaleString()}↓</span>
             {(msg.cachedTokens ?? 0) > 0 && (
-              <span className="flex items-center gap-0.5 text-amber-500/50">
-                <Zap className="w-2.5 h-2.5" />{msg.cachedTokens?.toLocaleString()} cached
+              <span className="flex items-center gap-0.5 text-amber-500/80">
+                <Zap className="h-2.5 w-2.5" />{msg.cachedTokens?.toLocaleString()} cached
               </span>
             )}
             {msg.costCents != null && <span>{formatCostCents(msg.costCents)}</span>}
-            {msg.modelUsed && <span className="text-white/15 truncate max-w-[120px]">{msg.modelUsed}</span>}
+            {msg.modelUsed && <span className="text-muted-foreground/60 truncate max-w-[120px]">{msg.modelUsed}</span>}
           </div>
         )}
       </div>
 
       {msg.role === 'USER' && (
-        <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center shrink-0 mt-1">
-          <User className="w-4 h-4 text-white/50" />
+        <div className="flex h-8 w-8 items-center justify-center rounded-xl shrink-0 mt-1 bg-muted ring-1 ring-inset ring-border/60">
+          <User className="h-4 w-4 text-muted-foreground" />
         </div>
       )}
     </div>
@@ -374,12 +367,11 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
       return { ...m, toolCalls: calls }
     }))
 
-    // Find the message that owns this tool call so we can append the resumed stream's content/tool events to it
+    // Find the message that owns this tool call
     const ownerMsgId = messages.find((m) => m.toolCalls?.some((c) => c.id === toolCallId))?.id
 
     setIsStreaming(true)
     try {
-      // Build decisions map: this approval + leave others as proposed (only this one is being acted on right now)
       const decisions: Record<string, { approve: boolean }> = { [toolCallId]: { approve } }
 
       const res = await fetch('/api/agents/tool-approval', {
@@ -388,7 +380,6 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
         body: JSON.stringify({ conversationId: convId, decisions }),
       })
 
-      // The resumed stream may complete the existing message OR produce new content. Append to the same message bubble.
       const targetId = ownerMsgId ?? `temp-asst-resume-${Date.now()}`
       if (!ownerMsgId) {
         setMessages((prev) => [...prev, { id: targetId, role: 'ASSISTANT', content: '', streaming: true }])
@@ -442,51 +433,44 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
   const currentModelLabel = MODELS_BY_PROVIDER[agent.provider]?.find((m) => m.value === agent.model)?.label ?? agent.model
 
   return (
-    <div className="flex flex-col h-full" style={{ background: '#09090b' }}>
+    <div className="flex flex-col h-full bg-background">
       {/* Header */}
-      <div
-        className="px-5 py-3 flex items-center gap-3 shrink-0"
-        style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid rgba(255,255,255,0.07)' }}
-      >
-        <div
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0"
-          style={{ background: 'linear-gradient(135deg, rgba(124,58,237,0.25), rgba(79,70,229,0.15))', border: '1px solid rgba(124,58,237,0.2)' }}
-        >
+      <div className="px-5 py-3 flex items-center gap-3 shrink-0 bg-muted/40 border-b border-border/60">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl text-lg shrink-0 bg-primary/12 ring-1 ring-inset ring-primary/25">
           {agent.avatarEmoji ?? '🤖'}
         </div>
 
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-white truncate">{agent.name}</p>
-          <p className="text-xs text-white/40 truncate">{agent.role}</p>
+          <p className="text-sm font-semibold text-foreground truncate">{agent.name}</p>
+          <p className="text-xs text-muted-foreground truncate">{agent.role}</p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           {/* Model pill */}
           {agent.isBuiltIn ? (
-            <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] text-white/30" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' }}>
-              <Lock className="w-3 h-3" />
+            <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] text-muted-foreground bg-muted/60 ring-1 ring-inset ring-border/60">
+              <Lock className="h-3 w-3" />
               {currentModelLabel}
             </div>
           ) : (
             <button
               onClick={() => setShowModelPicker(!showModelPicker)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] text-white/50 hover:text-white transition-colors"
-              style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' }}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] text-foreground/80 hover:text-foreground bg-muted/60 hover:bg-muted ring-1 ring-inset ring-border/60 transition-colors"
             >
               <span className="max-w-[140px] truncate">{currentModelLabel}</span>
-              <ChevronDown className="w-3 h-3 shrink-0" />
+              <ChevronDown className="h-3 w-3 shrink-0" />
             </button>
           )}
 
           {/* RAG / Memory badges */}
           {agent.enableRag && (
-            <div className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium" style={{ background: 'rgba(14,165,233,0.12)', color: '#38bdf8' }}>
-              <BookOpen className="w-2.5 h-2.5" /> RAG
+            <div className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium bg-accent/12 text-accent ring-1 ring-inset ring-accent/20">
+              <BookOpen className="h-2.5 w-2.5" /> RAG
             </div>
           )}
           {agent.enableMemory && (
-            <div className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium" style={{ background: 'rgba(236,72,153,0.12)', color: '#f472b6' }}>
-              <Brain className="w-2.5 h-2.5" /> Memory
+            <div className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium bg-rose-500/12 text-rose-500 ring-1 ring-inset ring-rose-500/20">
+              <Brain className="h-2.5 w-2.5" /> Memory
             </div>
           )}
 
@@ -496,19 +480,16 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
             variant="ghost"
             onClick={handleNewChat}
             disabled={isPending}
-            className="h-7 px-2 text-xs text-white/40 hover:text-white hover:bg-white/08"
+            className="h-7 px-2 text-xs"
           >
-            {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+            {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
           </Button>
         </div>
       </div>
 
       {/* Model picker dropdown */}
       {showModelPicker && !agent.isBuiltIn && (
-        <div
-          className="px-4 py-3 space-y-2 shrink-0"
-          style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid rgba(255,255,255,0.06)' }}
-        >
+        <div className="px-4 py-3 space-y-2 shrink-0 bg-muted/30 border-b border-border/60">
           <div className="flex items-center gap-2 flex-wrap">
             {PROVIDERS.map((p) => (
               <button
@@ -518,8 +499,10 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
                   const first = MODELS_BY_PROVIDER[p.value]?.[0]?.value
                   if (first) setSelectedModel(first)
                 }}
-                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
-                  selectedProvider === p.value ? 'bg-violet-600 text-white' : 'bg-white/05 text-white/50 hover:bg-white/10 hover:text-white'
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ring-1 ring-inset ${
+                  selectedProvider === p.value
+                    ? 'bg-primary text-primary-foreground ring-primary/40'
+                    : 'bg-muted/60 text-muted-foreground ring-border/60 hover:bg-muted hover:text-foreground'
                 }`}
               >
                 {p.label}
@@ -529,17 +512,17 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
           <select
             value={selectedModel}
             onChange={(e) => setSelectedModel(e.target.value)}
-            className="w-full bg-white/05 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white appearance-none cursor-pointer"
+            className="w-full bg-card border border-border/70 rounded-lg px-3 py-1.5 text-xs text-foreground appearance-none cursor-pointer"
           >
             {modelsForProvider.map((m) => (
-              <option key={m.value} value={m.value} style={{ background: '#1a1a2e' }}>{m.label}</option>
+              <option key={m.value} value={m.value}>{m.label}</option>
             ))}
           </select>
           <div className="flex gap-2">
-            <Button size="sm" onClick={handleApplyModel} disabled={isPending} className="flex-1 h-7 text-xs bg-violet-600 hover:bg-violet-500">
+            <Button size="sm" onClick={handleApplyModel} disabled={isPending} className="flex-1 h-7 text-xs">
               Apply
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setShowModelPicker(false)} className="h-7 text-xs border-white/10 text-white/60 hover:text-white">
+            <Button size="sm" variant="outline" onClick={() => setShowModelPicker(false)} className="h-7 text-xs">
               Cancel
             </Button>
           </div>
@@ -547,24 +530,15 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
       )}
 
       {/* Messages */}
-      <div
-        className="flex-1 overflow-y-auto overflow-x-hidden px-5 py-5 space-y-5 min-h-0"
-        style={{
-          scrollbarWidth: 'thin',
-          scrollbarColor: 'rgba(124,58,237,0.25) transparent',
-        }}
-      >
+      <div className="flex-1 overflow-y-auto overflow-x-hidden scroll-modern px-5 py-5 space-y-5 min-h-0">
         {messages.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full gap-4 text-center">
-            <div
-              className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl"
-              style={{ background: 'linear-gradient(135deg, rgba(124,58,237,0.2), rgba(79,70,229,0.15))', border: '1px solid rgba(124,58,237,0.2)' }}
-            >
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl text-2xl bg-primary/12 ring-1 ring-inset ring-primary/25">
               {agent.avatarEmoji ?? '🤖'}
             </div>
             <div>
-              <p className="text-sm font-medium text-white/70">Ready to chat</p>
-              <p className="text-xs text-white/30 mt-1 max-w-xs">
+              <p className="text-sm font-semibold text-foreground">Ready to chat</p>
+              <p className="text-xs text-muted-foreground mt-1 max-w-xs">
                 {agent.enableRag ? 'This agent has access to the knowledge base.' : 'Type a message to begin.'}
               </p>
             </div>
@@ -584,15 +558,9 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
       </div>
 
       {/* Input area */}
-      <div
-        className="px-4 pt-2 pb-3 shrink-0"
-        style={{ borderTop: '1px solid rgba(255,255,255,0.07)', background: 'rgba(255,255,255,0.01)' }}
-      >
+      <div className="px-4 pt-2 pb-3 shrink-0 border-t border-border/60 bg-muted/20">
         {/* Compose box */}
-        <div
-          className="flex items-end gap-0 rounded-2xl overflow-hidden"
-          style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.09)' }}
-        >
+        <div className="flex items-end gap-0 rounded-2xl overflow-hidden bg-card border border-border/70 focus-within:border-primary/40 transition-colors">
           <Textarea
             ref={textareaRef}
             value={input}
@@ -600,27 +568,26 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
             onKeyDown={handleKeyDown}
             placeholder="Message… (Enter to send, Shift+Enter for newline)"
             rows={2}
-            className="flex-1 resize-none text-sm border-0 bg-transparent text-white placeholder:text-white/25 focus-visible:ring-0 focus-visible:ring-offset-0 px-4 py-3"
+            className="flex-1 resize-none text-sm border-0 bg-transparent text-foreground placeholder:text-muted-foreground focus-visible:ring-0 focus-visible:ring-offset-0 px-4 py-3"
             disabled={isStreaming}
           />
           <div className="flex items-end p-2 shrink-0">
             <button
               onClick={sendMessage}
               disabled={isStreaming || !input.trim()}
-              className="flex items-center justify-center w-9 h-9 rounded-xl transition-all disabled:opacity-25 disabled:cursor-not-allowed"
-              style={{ background: 'linear-gradient(135deg, #7c3aed, #4f46e5)' }}
+              className="flex items-center justify-center h-9 w-9 rounded-xl transition-all disabled:opacity-25 disabled:cursor-not-allowed bg-brand-gradient text-white shadow-sm"
             >
               {isStreaming
-                ? <Loader2 className="w-4 h-4 animate-spin text-white" />
-                : <Send className="w-4 h-4 text-white" style={{ transform: 'translateX(1px)' }} />
+                ? <Loader2 className="h-4 w-4 animate-spin" />
+                : <Send className="h-4 w-4" style={{ transform: 'translateX(1px)' }} />
               }
             </button>
           </div>
         </div>
 
         {/* Tool hint */}
-        <div className="flex items-center gap-1.5 mt-2 text-[10px] text-white/20 px-1">
-          <BookOpen className="w-3 h-3 shrink-0" />
+        <div className="flex items-center gap-1.5 mt-2 text-[10px] text-muted-foreground/80 px-1">
+          <BookOpen className="h-3 w-3 shrink-0" />
           <span>Searches KB automatically · asks before web search or saving memory</span>
         </div>
       </div>

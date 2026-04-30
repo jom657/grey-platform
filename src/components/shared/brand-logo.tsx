@@ -34,7 +34,11 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark = f
           sizes={`${px * 2}px`}
           style={{
             objectFit: "contain",
-            mixBlendMode: onDark ? "screen" : "normal",
+            // Dark bg: "screen" lifts the dark logo so it reads on navy.
+            // Light bg: "multiply" kills the halo + brightness/contrast darkens
+            //   the lighter strokes so the whole mark reads on white.
+            mixBlendMode: onDark ? "screen" : "multiply",
+            filter: onDark ? undefined : "brightness(0.7) contrast(1.15)",
           }}
           priority
         />

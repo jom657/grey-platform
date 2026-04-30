@@ -51,52 +51,54 @@
 :root {
   --radius: 0.875rem;
 
-  /* Brand — luminous deep-tech blue, single accent moment */
-  --brand-purple: oklch(0.62 0.18 250);
-  --brand-blue: oklch(0.78 0.16 230);
+  /* Brand — refined for light: deep enough to read on white */
+  --brand-purple: oklch(0.52 0.18 252);
+  --brand-blue: oklch(0.58 0.15 220);
 
-  /* Core (light) — soft cool canvas, harmonized with the navy dark mode */
-  --background: oklch(0.985 0.005 240);
-  --foreground: oklch(0.18 0.04 250);
+  /* Core (light) — pure neutral near-white, zero chroma so no perceptible
+     blue/cool tint in bare-canvas areas like the navbar */
+  --background: oklch(0.99 0 0);
+  --foreground: oklch(0.16 0.030 250);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.04 250);
+  --card-foreground: oklch(0.16 0.030 250);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.04 250);
-  --primary: oklch(0.55 0.18 240);
+  --popover-foreground: oklch(0.16 0.030 250);
+  --primary: oklch(0.50 0.17 248);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.95 0.01 240);
-  --secondary-foreground: oklch(0.22 0.04 250);
-  --muted: oklch(0.96 0.008 240);
-  --muted-foreground: oklch(0.52 0.025 245);
-  --accent: oklch(0.78 0.16 230);
-  --accent-foreground: oklch(0.13 0.05 250);
-  --destructive: oklch(0.60 0.22 25);
-  --border: oklch(0.91 0.012 240);
-  --input: oklch(0.94 0.012 240);
-  --ring: oklch(0.62 0.18 235);
+  --secondary: oklch(0.94 0.008 248);
+  --secondary-foreground: oklch(0.20 0.025 250);
+  --muted: oklch(0.95 0.006 248);
+  --muted-foreground: oklch(0.48 0.020 248);
+  --accent: oklch(0.55 0.13 218);
+  --accent-foreground: oklch(0.99 0 0);
+  --destructive: oklch(0.58 0.22 25);
+  --border: oklch(0.875 0.012 248);
+  --input: oklch(0.92 0.010 248);
+  --ring: oklch(0.55 0.17 245);
 
-  /* Charts — luminous tech palette */
-  --chart-1: oklch(0.72 0.18 235);
-  --chart-2: oklch(0.78 0.16 200);
-  --chart-3: oklch(0.74 0.16 165);
-  --chart-4: oklch(0.80 0.16 75);
-  --chart-5: oklch(0.68 0.22 25);
+  /* Charts — toned for light, still vivid enough on white */
+  --chart-1: oklch(0.55 0.18 245);
+  --chart-2: oklch(0.62 0.16 200);
+  --chart-3: oklch(0.62 0.16 165);
+  --chart-4: oklch(0.70 0.16 75);
+  --chart-5: oklch(0.62 0.22 25);
 
-  /* Sidebar (light) — deep navy panel matching the dark canvas language */
-  --sidebar: oklch(0.875 0.040 250);
-  --sidebar-foreground: oklch(0.20 0.07 250);
-  --sidebar-primary: oklch(0.55 0.18 240);
+  /* Sidebar (light) — blends into canvas, distinguished only by border-r,
+     hover states, and the active accent line. Linear/Notion idiom. */
+  --sidebar: oklch(0.985 0.002 250);
+  --sidebar-foreground: oklch(0.18 0.030 250);
+  --sidebar-primary: oklch(0.50 0.17 248);
   --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.825 0.045 248);
-  --sidebar-accent-foreground: oklch(0.12 0.07 250);
-  --sidebar-border: oklch(0.77 0.038 248);
-  --sidebar-ring: oklch(0.55 0.18 240);
+  --sidebar-accent: oklch(0.93 0.008 248);
+  --sidebar-accent-foreground: oklch(0.13 0.030 250);
+  --sidebar-border: oklch(0.91 0.005 248);
+  --sidebar-ring: oklch(0.50 0.17 248);
 
-  --shadow-xs: 0 1px 2px oklch(0.18 0.04 250 / 0.04);
-  --shadow-sm: 0 1px 2px oklch(0.18 0.04 250 / 0.05), 0 1px 3px oklch(0.18 0.04 250 / 0.04);
-  --shadow-md: 0 4px 12px -2px oklch(0.18 0.04 250 / 0.06), 0 2px 4px oklch(0.18 0.04 250 / 0.04);
-  --shadow-lg: 0 12px 28px -8px oklch(0.18 0.04 250 / 0.10), 0 4px 10px -2px oklch(0.18 0.04 250 / 0.05);
-  --shadow-xl: 0 24px 48px -12px oklch(0.18 0.04 250 / 0.16), 0 8px 16px -4px oklch(0.18 0.04 250 / 0.06);
+  --shadow-xs: 0 1px 2px oklch(0.18 0.04 250 / 0.05);
+  --shadow-sm: 0 1px 2px oklch(0.18 0.04 250 / 0.06), 0 1px 3px oklch(0.18 0.04 250 / 0.05);
+  --shadow-md: 0 4px 12px -2px oklch(0.18 0.04 250 / 0.08), 0 2px 4px oklch(0.18 0.04 250 / 0.05);
+  --shadow-lg: 0 12px 28px -8px oklch(0.18 0.04 250 / 0.12), 0 4px 10px -2px oklch(0.18 0.04 250 / 0.06);
+  --shadow-xl: 0 24px 48px -12px oklch(0.18 0.04 250 / 0.18), 0 8px 16px -4px oklch(0.18 0.04 250 / 0.08);
 }
 
 .dark {
@@ -163,19 +165,17 @@
     text-rendering: optimizeLegibility;
   }
 
-  /* Atmosphere — luminous top-center blue glow (image 2 signature) */
+  /* Atmosphere — luminous top-center glow (image 2 signature).
+     Disabled in light mode: a top-centered tint creates a visible color
+     band under the navbar that doesn't match the canvas below. Dark mode
+     keeps the glow because depth needs it on the navy canvas. */
   body::before {
     content: "";
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: -1;
-    background:
-      radial-gradient(
-        ellipse 60% 40% at 50% -10%,
-        oklch(0.62 0.18 235 / 0.05) 0%,
-        transparent 65%
-      );
+    background: transparent;
   }
 
   .dark body::before {
@@ -186,6 +186,13 @@
         oklch(0.62 0.18 235 / 0.06) 35%,
         transparent 70%
       );
+  }
+
+  /* Light mode: tame decorative corner blobs so they don't shout against white.
+     Dark mode keeps full saturation. Selector uses class attribute filter so
+     it still respects per-element opacity transitions. */
+  :root:not(.dark) .pointer-events-none[class*="blur-3xl"] {
+    filter: saturate(0.55) brightness(1.04);
   }
 
   /* Selection — subtle brand tint */
@@ -414,11 +421,11 @@
   animation: floatY 7s ease-in-out infinite;
 }
 
-/* Sidebar panel gradient — refined depth, deep navy in dark */
+/* Sidebar panel gradient — light: blends with canvas, dark: deep navy */
 .sidebar-panel {
-  background: linear-gradient(170deg,
-    oklch(0.885 0.045 248) 0%,
-    oklch(0.855 0.040 252) 100%
+  background: linear-gradient(180deg,
+    oklch(0.99 0 0) 0%,
+    oklch(0.978 0.002 250) 100%
   );
 }
 .dark .sidebar-panel {

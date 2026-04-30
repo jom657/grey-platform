@@ -4,6 +4,7 @@ import { useState, useMemo, useTransition } from 'react'
 import Link from 'next/link'
 import { MessageSquare, Search, Zap, ExternalLink, Sparkles, Trash2 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
+import { Card } from '@/components/ui/card'
 import type { ConversationRow } from '@/actions/agents/conversations'
 import { deleteConversation } from '@/actions/agents/conversations'
 import { formatCostCents } from '@/lib/agents/cost-calculator'
@@ -85,12 +86,12 @@ export function ConversationsTable({ clientId, conversations }: Props) {
       <div className="flex items-center gap-3 flex-wrap">
         {/* Search */}
         <div className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/30" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/70 pointer-events-none" />
           <Input
             placeholder="Search conversations…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-8 h-8 text-sm bg-white/03 border-white/10 text-white placeholder:text-white/30"
+            className="pl-8 h-9 text-sm rounded-lg"
           />
         </div>
 
@@ -99,10 +100,10 @@ export function ConversationsTable({ clientId, conversations }: Props) {
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               onClick={() => setAgentFilter('all')}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+              className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ring-1 ring-inset ${
                 agentFilter === 'all'
-                  ? 'bg-violet-600 text-white'
-                  : 'bg-white/05 text-white/50 hover:bg-white/10 hover:text-white'
+                  ? 'bg-primary text-primary-foreground ring-primary/40'
+                  : 'bg-muted/40 text-muted-foreground ring-border/60 hover:bg-muted hover:text-foreground'
               }`}
             >
               All agents
@@ -111,13 +112,13 @@ export function ConversationsTable({ clientId, conversations }: Props) {
               <button
                 key={a.id}
                 onClick={() => setAgentFilter(agentFilter === a.id ? 'all' : a.id)}
-                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ring-1 ring-inset ${
                   agentFilter === a.id
-                    ? 'bg-violet-600 text-white'
-                    : 'bg-white/05 text-white/50 hover:bg-white/10 hover:text-white'
+                    ? 'bg-primary text-primary-foreground ring-primary/40'
+                    : 'bg-muted/40 text-muted-foreground ring-border/60 hover:bg-muted hover:text-foreground'
                 }`}
               >
-                {a.isBuiltIn ? <Sparkles className="w-3 h-3" /> : <span>{a.emoji ?? '🤖'}</span>}
+                {a.isBuiltIn ? <Sparkles className="h-3 w-3" /> : <span>{a.emoji ?? '🤖'}</span>}
                 {a.isBuiltIn ? 'Client Assistant' : a.name}
               </button>
             ))}
@@ -125,32 +126,25 @@ export function ConversationsTable({ clientId, conversations }: Props) {
         )}
 
         {/* Count */}
-        <span className="text-xs text-white/30 ml-auto shrink-0">
+        <span className="text-xs text-muted-foreground ml-auto shrink-0">
           {filtered.length} conversation{filtered.length !== 1 ? 's' : ''}
         </span>
       </div>
 
       {/* Table */}
       {filtered.length === 0 ? (
-        <div
-          className="rounded-2xl py-16 text-center"
-          style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}
-        >
-          <MessageSquare className="w-8 h-8 text-white/15 mx-auto mb-3" />
-          <p className="text-sm text-white/30">
-            {rows.length === 0 ? 'No conversations yet.' : 'No results match your search.'}
-          </p>
-        </div>
+        <Card className="!py-0">
+          <div className="py-16 text-center">
+            <MessageSquare className="h-8 w-8 text-muted-foreground/50 mx-auto mb-3" />
+            <p className="text-sm text-muted-foreground">
+              {rows.length === 0 ? 'No conversations yet.' : 'No results match your search.'}
+            </p>
+          </div>
+        </Card>
       ) : (
-        <div
-          className="rounded-2xl overflow-hidden"
-          style={{ border: '1px solid rgba(255,255,255,0.07)' }}
-        >
+        <Card className="!py-0 overflow-hidden">
           {/* Header */}
-          <div
-            className="grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-white/30"
-            style={{ background: 'rgba(255,255,255,0.03)', borderBottom: '1px solid rgba(255,255,255,0.06)' }}
-          >
+          <div className="hidden md:grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/90 bg-muted/40 border-b border-border/60">
             <span>Conversation</span>
             <span>Agent</span>
             <span className="text-right">Messages</span>
@@ -160,56 +154,56 @@ export function ConversationsTable({ clientId, conversations }: Props) {
           </div>
 
           {/* Rows */}
-          <div className="divide-y divide-white/[0.04]">
+          <div className="divide-y divide-border/50">
             {filtered.map((conv) => (
               <div
                 key={conv.id}
-                className="grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3.5 items-center group hover:bg-white/[0.025] transition-colors"
+                className="grid grid-cols-1 md:grid-cols-[1fr_140px_80px_100px_100px_72px] gap-3 md:gap-4 px-4 sm:px-5 py-3.5 items-center group hover:bg-muted/30 transition-colors"
               >
                 {/* Title */}
                 <div className="min-w-0">
-                  <p className="text-sm text-white/80 truncate font-medium group-hover:text-white transition-colors">
-                    {conv.title ?? <span className="italic text-white/30">Untitled</span>}
+                  <p className="text-sm text-foreground truncate font-medium group-hover:text-primary transition-colors">
+                    {conv.title ?? <span className="italic text-muted-foreground">Untitled</span>}
                   </p>
-                  <p className="text-xs text-white/30 mt-0.5">{timeAgo(conv.updatedAt)}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{timeAgo(conv.updatedAt)}</p>
                 </div>
 
                 {/* Agent */}
                 <div className="flex items-center gap-1.5 min-w-0">
                   {conv.isBuiltIn
-                    ? <Sparkles className="w-3.5 h-3.5 shrink-0 text-violet-400" />
+                    ? <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
                     : <span className="text-sm shrink-0">{conv.agentEmoji ?? '🤖'}</span>
                   }
-                  <span className={`text-xs truncate ${conv.isBuiltIn ? 'text-violet-400/80' : 'text-white/50'}`}>
+                  <span className={`text-xs truncate ${conv.isBuiltIn ? 'text-primary font-medium' : 'text-muted-foreground'}`}>
                     {conv.isBuiltIn ? 'Client Assistant' : conv.agentName}
                   </span>
                 </div>
 
                 {/* Messages */}
                 <div className="text-right">
-                  <span className="text-sm text-white/60 tabular-nums">{conv.messageCount}</span>
+                  <span className="text-sm text-foreground/80 tabular-nums">{conv.messageCount}</span>
                 </div>
 
                 {/* Tokens */}
                 <div className="text-right">
                   {conv.totalTokens > 0 ? (
-                    <span className="text-sm text-white/60 tabular-nums flex items-center justify-end gap-1">
-                      <Zap className="w-3 h-3 text-amber-500/60 shrink-0" />
+                    <span className="text-sm text-foreground/80 tabular-nums inline-flex items-center justify-end gap-1">
+                      <Zap className="h-3 w-3 text-amber-500 shrink-0" />
                       {formatTokens(conv.totalTokens)}
                     </span>
                   ) : (
-                    <span className="text-xs text-white/20">—</span>
+                    <span className="text-xs text-muted-foreground/60">—</span>
                   )}
                 </div>
 
                 {/* Cost */}
                 <div className="text-right">
                   {conv.totalCostCents > 0 ? (
-                    <span className="text-xs text-white/50 tabular-nums">
+                    <span className="text-xs text-foreground/80 tabular-nums">
                       {formatCostCents(conv.totalCostCents)}
                     </span>
                   ) : (
-                    <span className="text-xs text-white/20">—</span>
+                    <span className="text-xs text-muted-foreground/60">—</span>
                   )}
                 </div>
 
@@ -217,18 +211,18 @@ export function ConversationsTable({ clientId, conversations }: Props) {
                 <div className="flex items-center justify-end gap-1">
                   <Link
                     href={`/agents/clients/${clientId}/agents/${conv.agentId}?conversationId=${conv.id}`}
-                    className="p-1.5 rounded-lg text-white/20 hover:text-violet-400 hover:bg-violet-500/10 transition-colors"
+                    className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
                     title="Open conversation"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="h-3.5 w-3.5" />
                   </Link>
                   <button
                     onClick={() => handleDelete(conv.id)}
                     disabled={deletingId === conv.id}
-                    className="p-1.5 rounded-lg text-white/20 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                     title="Delete conversation"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
@@ -237,31 +231,25 @@ export function ConversationsTable({ clientId, conversations }: Props) {
 
           {/* Totals footer */}
           {filtered.length > 1 && (
-            <div
-              className="grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3 items-center"
-              style={{
-                background: 'rgba(255,255,255,0.03)',
-                borderTop: '1px solid rgba(255,255,255,0.06)',
-              }}
-            >
-              <span className="text-xs text-white/30 font-semibold">
+            <div className="hidden md:grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3 items-center bg-muted/30 border-t border-border/60">
+              <span className="text-[11px] uppercase tracking-[0.08em] text-muted-foreground font-semibold">
                 Total ({filtered.length})
               </span>
               <span />
-              <span className="text-right text-xs font-semibold text-white/50 tabular-nums">
+              <span className="text-right text-xs font-semibold text-foreground/85 tabular-nums">
                 {totals.messages}
               </span>
-              <span className="text-right text-xs font-semibold text-white/50 tabular-nums flex items-center justify-end gap-1">
-                {totals.tokens > 0 && <Zap className="w-3 h-3 text-amber-500/60 shrink-0" />}
+              <span className="text-right text-xs font-semibold text-foreground/85 tabular-nums inline-flex items-center justify-end gap-1">
+                {totals.tokens > 0 && <Zap className="h-3 w-3 text-amber-500 shrink-0" />}
                 {totals.tokens > 0 ? formatTokens(totals.tokens) : '—'}
               </span>
-              <span className="text-right text-xs font-semibold text-white/50 tabular-nums">
+              <span className="text-right text-xs font-semibold text-foreground/85 tabular-nums">
                 {totals.cost > 0 ? formatCostCents(totals.cost) : '—'}
               </span>
               <span />
             </div>
           )}
-        </div>
+        </Card>
       )}
     </div>
   )
