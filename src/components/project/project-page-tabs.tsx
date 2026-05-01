@@ -7,14 +7,24 @@ import { UserAvatar } from "@/components/shared/user-avatar";
 import { SubprojectList } from "./subproject-list";
 import { ProjectOverview } from "./project-overview";
 import { ActivityFeed } from "@/components/activity/activity-feed";
+import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
 import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
+import type {
+  getProjectAiTabData,
+  getProjectUsageStats,
+  listProjectConversations,
+} from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
-import { Kanban, Settings, Activity, ListChecks, KeyRound, FileText, User } from "lucide-react";
+import { Kanban, Settings, Activity, ListChecks, KeyRound, FileText, User, Sparkles } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity";
+type Tab = "boards" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai";
+
+export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
+export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
+export type AiConversations = Awaited<ReturnType<typeof listProjectConversations>>;
 
 const STATUS_MAP: Record<string, { label: string; className: string }> = {
   ONBOARDING:  { label: "Onboarding",  className: "bg-blue-500/10 text-blue-500 border-blue-500/20" },
@@ -36,6 +46,10 @@ interface ProjectPageTabsProps {
   canManage: boolean;
   overview: FullOverview | null;
   initialActivity: ActivityEntry[];
+  aiTabData: AiTabData | null;
+  aiUsage: AiUsageStats | null;
+  aiConversations: AiConversations;
+  currentUserRole: string | null;
 }
 
 export function ProjectPageTabs({
@@ -50,6 +64,10 @@ export function ProjectPageTabs({
   canManage,
   overview,
   initialActivity,
+  aiTabData,
+  aiUsage,
+  aiConversations,
+  currentUserRole,
 }: ProjectPageTabsProps) {
   const [tab, setTab] = useState<Tab>("boards");
 
@@ -126,6 +144,7 @@ export function ProjectPageTabs({
               { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
               { id: "contentGmb",   label: "Content & GMB",  Icon: FileText   },
               { id: "activity",     label: "Activity",       Icon: Activity   },
+              { id: "ai",           label: "AI",             Icon: Sparkles   },
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
           ).map(({ id, label, Icon }) => (
             <button
@@ -171,6 +190,15 @@ export function ProjectPageTabs({
         )}
         {tab === "activity" && (
           <ActivityFeed entries={initialActivity} projectId={projectId} />
+        )}
+        {tab === "ai" && (
+          <ProjectAiTab
+            projectId={projectId}
+            data={aiTabData}
+            usage={aiUsage}
+            conversations={aiConversations}
+            currentUserRole={currentUserRole}
+          />
         )}
       </div>
     </div>

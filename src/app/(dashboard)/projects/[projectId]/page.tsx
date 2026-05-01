@@ -5,6 +5,11 @@ import { getSubprojectsForProject } from "@/actions/subprojects";
 import { getProjectOverview } from "@/actions/overview";
 import { getProjectActivity } from "@/actions/activity";
 import { getProjectMessages, getChatUnreadCount } from "@/actions/chat";
+import {
+  getProjectAiTabData,
+  getProjectUsageStats,
+  listProjectConversations,
+} from "@/actions/agents/project-invocation";
 import { ProjectPageTabs } from "@/components/project/project-page-tabs";
 import { FloatingChat } from "@/components/chat/floating-chat";
 
@@ -63,6 +68,21 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
     getChatUnreadCount(projectId),
   ]);
 
+  // AI tab data — best-effort. If no client is linked, or the user lacks
+  // access, we pass null and the AI tab renders an empty state.
+  let aiTabData: Awaited<ReturnType<typeof getProjectAiTabData>> | null = null;
+  let aiUsage: Awaited<ReturnType<typeof getProjectUsageStats>> | null = null;
+  let aiConversations: Awaited<ReturnType<typeof listProjectConversations>> = [];
+  try {
+    [aiTabData, aiUsage, aiConversations] = await Promise.all([
+      getProjectAiTabData(projectId),
+      getProjectUsageStats(projectId),
+      listProjectConversations(projectId),
+    ]);
+  } catch {
+    // No linked client or auth error — AI tab will show empty state.
+  }
+
   // Combine owner + members as selectable project members (deduplicated)
   const allMemberMap = new Map<string, { id: string; name: string | null; email: string; image: string | null }>();
   allMemberMap.set(project.owner.id, project.owner);
@@ -83,6 +103,10 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
         canManage={canManage}
         overview={overview}
         initialActivity={initialActivity}
+        aiTabData={aiTabData}
+        aiUsage={aiUsage}
+        aiConversations={aiConversations}
+        currentUserRole={currentUser?.role ?? null}
       />
       <FloatingChat
         projectId={projectId}
