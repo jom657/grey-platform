@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { createAgent, updateAgent } from '@/actions/agents/agents'
 import { MODELS_BY_PROVIDER, PROVIDERS } from '@/lib/agents/model-constants'
+import { EmojiPicker } from './EmojiPicker'
 import type { Agent } from '@/types/agents'
 
 const schema = z.object({
@@ -102,16 +103,17 @@ export function AgentForm({ clientId, agent }: Props) {
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 max-w-2xl">
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1">
-          <Label htmlFor="name">Name *</Label>
-          <Input id="name" {...register('name')} placeholder="Content Writer" />
-          {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="avatarEmoji">Emoji</Label>
-          <Input id="avatarEmoji" {...register('avatarEmoji')} className="w-20" />
-        </div>
+      <div className="space-y-1">
+        <Label htmlFor="name">Name *</Label>
+        <Input id="name" {...register('name')} placeholder="Content Writer" />
+        {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+      </div>
+      <div className="space-y-1">
+        <Label>Emoji</Label>
+        <EmojiPicker
+          value={watch('avatarEmoji') ?? '🤖'}
+          onChange={(v) => setValue('avatarEmoji', v, { shouldDirty: true })}
+        />
       </div>
 
       <div className="space-y-1">

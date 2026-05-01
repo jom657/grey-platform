@@ -15,6 +15,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { updateGlobalAgent } from '@/actions/agents/composer-config'
+import { MODELS_BY_PROVIDER, PROVIDERS } from '@/lib/agents/model-constants'
+import { EmojiPicker } from '@/components/agents/EmojiPicker'
 
 type Provider = 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'
 
@@ -75,21 +77,13 @@ export function GlobalAgentForm({
       <Card className="!py-0 overflow-hidden">
         <div className="p-5 space-y-5">
           {/* Identity */}
-          <div className="grid grid-cols-1 sm:grid-cols-[100px_1fr] gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="avatarEmoji">Emoji</Label>
-              <Input
-                id="avatarEmoji"
-                value={avatarEmoji}
-                onChange={(e) => setAvatarEmoji(e.target.value)}
-                maxLength={4}
-                className="text-center text-2xl h-[42px]"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="name">Name</Label>
-              <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
+          <div className="space-y-2">
+            <Label>Emoji</Label>
+            <EmojiPicker value={avatarEmoji} onChange={setAvatarEmoji} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="name">Name</Label>
+            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
 
           <div className="space-y-2">
@@ -111,26 +105,42 @@ export function GlobalAgentForm({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="provider">Provider</Label>
-              <Select value={provider} onValueChange={(v) => setProvider(v as Provider)}>
+              <Select
+                value={provider}
+                onValueChange={(v) => {
+                  const next = v as Provider
+                  setProvider(next)
+                  // Reset model to first available for this provider
+                  const first = MODELS_BY_PROVIDER[next]?.[0]?.value
+                  if (first) setModel(first)
+                }}
+              >
                 <SelectTrigger id="provider" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="ANTHROPIC">Anthropic</SelectItem>
-                  <SelectItem value="OPENAI">OpenAI</SelectItem>
-                  <SelectItem value="OPENROUTER">OpenRouter</SelectItem>
+                  {PROVIDERS.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="model">Model ID</Label>
-              <Input
-                id="model"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder="e.g. claude-haiku-4-5-20251001"
-                className="font-mono text-[13px]"
-              />
+              <Label htmlFor="model">Model</Label>
+              <Select key={provider} value={model} onValueChange={setModel}>
+                <SelectTrigger id="model" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(MODELS_BY_PROVIDER[provider] ?? []).map((m) => (
+                    <SelectItem key={m.value} value={m.value}>
+                      {m.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
