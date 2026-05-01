@@ -35,6 +35,13 @@ const skillSchema = z.object({
 
 export async function getSkills() {
   await requireAdminOrManager()
+  // Ensure built-in system skills (the generic client-update fallback) exist
+  // before listing — otherwise admins visiting an empty skills library wouldn't
+  // see them until someone happened to trigger a compose call.
+  const { getOrCreateGenericPatternSkill } = await import('@/lib/agents/client-updates/generic-skill')
+  await getOrCreateGenericPatternSkill().catch(() => {
+    // Non-fatal — skills page will still render, just without the fallback row
+  })
   return prisma.skill.findMany({
     where: { enabled: true },
     orderBy: [{ isBuiltIn: 'desc' }, { createdAt: 'asc' }],
