@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect, useTransition } from 'react'
+import { useState, useEffect, useMemo, useRef, useTransition } from 'react'
 import { toast } from 'sonner'
-import { Loader2, Send, X, Plus } from 'lucide-react'
+import { Loader2, Send, X, Plus, Eye, EyeOff } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,6 +46,10 @@ export function SendUpdateModal({
   const [ccEmails, setCcEmails] = useState<string[]>(defaultCcEmails)
   const [newCc, setNewCc] = useState('')
   const [pending, startTransition] = useTransition()
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewHtml, setPreviewHtml] = useState<string | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const previewSeq = useRef(0)
 
   useEffect(() => {
     if (!open) return
@@ -73,6 +77,66 @@ export function SendUpdateModal({
       })
       .finally(() => setLoading(false))
   }, [open, projectId])
+
+  // Build the preview payload from current modal state. Memo so the debounce
+  // dependency is stable; serialize once so the effect compares strings.
+  const previewPayload = useMemo(() => {
+    const includedNonSkip = taskBreakdown
+      .filter((t) => includedTaskIds.has(t.taskId) && t.category !== 'skip')
+      .map((t) => ({
+        taskId: t.taskId,
+        taskTitle: t.taskTitle,
+        category: t.category as 'completed' | 'ongoing' | 'issue',
+        columnName: t.columnName,
+        subtasksDone: t.subtasksDone,
+        subtasksTotal: t.subtasksTotal,
+        completedSubtaskTitles: t.completedSubtaskTitles,
+      }))
+    return {
+      projectId,
+      subject,
+      bodyMarkdown: body,
+      links: links.filter((l) => l.label.trim() && l.url.trim()),
+      inlineAttachmentIds: [] as string[],
+      taskBreakdown: includedNonSkip,
+    }
+  }, [projectId, subject, body, links, taskBreakdown, includedTaskIds])
+
+  // Debounced preview fetch — only fires while the preview pane is open.
+  useEffect(() => {
+    if (!previewOpen || loading || draftError) return
+    if (!subject.trim() || !body.trim() || previewPayload.taskBreakdown.length === 0) {
+      setPreviewHtml(null)
+      return
+    }
+    const seq = ++previewSeq.current
+    setPreviewLoading(true)
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/agents/client-updates/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(previewPayload),
+        })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = (await res.json()) as { html: string }
+        if (seq === previewSeq.current) {
+          setPreviewHtml(data.html)
+        }
+      } catch (err) {
+        if (seq === previewSeq.current) {
+          setPreviewHtml(
+            `<div style="padding:24px;color:#9ca3af;font:13px sans-serif">Preview failed: ${
+              err instanceof Error ? err.message : 'unknown error'
+            }</div>`,
+          )
+        }
+      } finally {
+        if (seq === previewSeq.current) setPreviewLoading(false)
+      }
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [previewOpen, loading, draftError, subject, body, previewPayload])
 
   function toggleTask(taskId: string) {
     setIncludedTaskIds((prev) => {
@@ -344,6 +408,58 @@ export function SendUpdateModal({
                   Add link
                 </Button>
               </div>
+            </div>
+
+            {/* Live preview */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                  Email preview
+                </Label>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setPreviewOpen((v) => !v)}
+                  className="gap-1.5 h-7 text-[12px]"
+                >
+                  {previewOpen ? (
+                    <>
+                      <EyeOff className="h-3.5 w-3.5" />
+                      Hide
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5" />
+                      Show
+                    </>
+                  )}
+                </Button>
+              </div>
+              {previewOpen && (
+                <div className="rounded-md border border-border/60 overflow-hidden bg-background">
+                  {previewLoading && !previewHtml && (
+                    <div className="flex items-center justify-center py-12 text-muted-foreground gap-2 text-sm">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Rendering...
+                    </div>
+                  )}
+                  {previewHtml && (
+                    <iframe
+                      title="Email preview"
+                      sandbox=""
+                      srcDoc={previewHtml}
+                      className="w-full bg-white"
+                      style={{ height: 520, border: 'none' }}
+                    />
+                  )}
+                  {!previewHtml && !previewLoading && (
+                    <div className="py-12 px-4 text-center text-[12px] text-muted-foreground">
+                      Add a subject, body, and at least one task to see a preview.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
