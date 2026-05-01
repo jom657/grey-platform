@@ -376,6 +376,95 @@ export async function getProjectUsageStats(projectId: string) {
   return { tokens, costCents, monthStart }
 }
 
+/**
+ * Look up attachment metadata for a set of IDs that belong to tasks in this
+ * project. Used by the Send Client Update modal to render the attachment
+ * picker and compute file-attach total size.
+ */
+export async function getProjectAttachmentMetadata(
+  projectId: string,
+  attachmentIds: string[],
+): Promise<Array<{
+  id: string
+  filename: string
+  mimeType: string
+  size: number
+  url: string | null
+  taskId: string
+  taskTitle: string
+}>> {
+  const ctx = await requireProjectMembership(projectId)
+  void ctx
+  if (attachmentIds.length === 0) return []
+  const rows = await prisma.attachment.findMany({
+    where: {
+      id: { in: attachmentIds },
+      task: { projectId },
+    },
+    select: {
+      id: true,
+      originalName: true,
+      mimeType: true,
+      size: true,
+      url: true,
+      taskId: true,
+      task: { select: { title: true } },
+    },
+  })
+  return rows.map((a) => ({
+    id: a.id,
+    filename: a.originalName,
+    mimeType: a.mimeType,
+    size: a.size,
+    url: a.url,
+    taskId: a.taskId,
+    taskTitle: a.task.title,
+  }))
+}
+
+/**
+ * List all attachments across the project's tasks. Used by the modal's
+ * "Add from project" picker so members can attach files from tasks the
+ * composer didn't suggest.
+ */
+export async function listProjectAttachments(projectId: string): Promise<
+  Array<{
+    id: string
+    filename: string
+    mimeType: string
+    size: number
+    url: string | null
+    taskId: string
+    taskTitle: string
+  }>
+> {
+  const ctx = await requireProjectMembership(projectId)
+  void ctx
+  const rows = await prisma.attachment.findMany({
+    where: { task: { projectId } },
+    orderBy: { createdAt: 'desc' },
+    take: 200,
+    select: {
+      id: true,
+      originalName: true,
+      mimeType: true,
+      size: true,
+      url: true,
+      taskId: true,
+      task: { select: { title: true } },
+    },
+  })
+  return rows.map((a) => ({
+    id: a.id,
+    filename: a.originalName,
+    mimeType: a.mimeType,
+    size: a.size,
+    url: a.url,
+    taskId: a.taskId,
+    taskTitle: a.task.title,
+  }))
+}
+
 export async function listProjectConversations(projectId: string) {
   const ctx = await requireProjectMembership(projectId)
   return prisma.agentConversation.findMany({

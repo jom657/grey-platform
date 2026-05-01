@@ -11,12 +11,39 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   draftClientUpdate,
   sendClientUpdate,
+  getProjectAttachmentMetadata,
+  listProjectAttachments,
 } from '@/actions/agents/project-invocation'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import type {
   DraftPayload,
   TaskBreakdownEntry,
   AttachmentRef,
+  AttachmentMode,
 } from '@/lib/agents/client-updates/types'
+
+interface AttachmentMeta {
+  id: string
+  filename: string
+  mimeType: string
+  size: number
+  url: string | null
+  taskId: string
+  taskTitle: string
+}
+
+const MAX_GMAIL_ATTACH_BYTES = 25 * 1024 * 1024
+const formatSize = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
 
 interface Props {
   open: boolean
@@ -50,13 +77,26 @@ export function SendUpdateModal({
   const [previewHtml, setPreviewHtml] = useState<string | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const previewSeq = useRef(0)
+  // Attachments: full metadata for what the composer suggested + state for
+  // include/mode per attachment id. Picker dialog adds to this from the
+  // full project attachment list.
+  const [attachments, setAttachments] = useState<Map<string, AttachmentMeta>>(
+    new Map(),
+  )
+  const [attachmentMode, setAttachmentMode] = useState<Map<string, AttachmentMode>>(
+    new Map(),
+  )
+  const [attachmentIncluded, setAttachmentIncluded] = useState<Set<string>>(new Set())
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [allProjectAttachments, setAllProjectAttachments] = useState<AttachmentMeta[]>([])
+  const [pickerLoading, setPickerLoading] = useState(false)
 
   useEffect(() => {
     if (!open) return
     setLoading(true)
     setDraftError(null)
     draftClientUpdate(projectId)
-      .then((draft: DraftPayload) => {
+      .then(async (draft: DraftPayload) => {
         setSubject(draft.subject)
         setBody(draft.bodyMarkdown)
         setLinks(draft.links)
@@ -69,6 +109,28 @@ export function SendUpdateModal({
           )
         )
         setSkillsUsed(draft.skillsUsed)
+        // Hydrate metadata for the composer's suggested attachments
+        if (draft.suggestedAttachmentIds.length > 0) {
+          try {
+            const meta = await getProjectAttachmentMetadata(
+              projectId,
+              draft.suggestedAttachmentIds,
+            )
+            const map = new Map<string, AttachmentMeta>()
+            const mode = new Map<string, AttachmentMode>()
+            const included = new Set<string>()
+            for (const m of meta) {
+              map.set(m.id, m)
+              mode.set(m.id, 'inline')
+              included.add(m.id)
+            }
+            setAttachments(map)
+            setAttachmentMode(mode)
+            setAttachmentIncluded(included)
+          } catch {
+            // Non-fatal; member can still send without attachments
+          }
+        }
       })
       .catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : 'Failed to draft update'
@@ -92,15 +154,18 @@ export function SendUpdateModal({
         subtasksTotal: t.subtasksTotal,
         completedSubtaskTitles: t.completedSubtaskTitles,
       }))
+    const inlineAttachmentIds = Array.from(attachmentIncluded).filter(
+      (id) => (attachmentMode.get(id) ?? 'inline') === 'inline',
+    )
     return {
       projectId,
       subject,
       bodyMarkdown: body,
       links: links.filter((l) => l.label.trim() && l.url.trim()),
-      inlineAttachmentIds: [] as string[],
+      inlineAttachmentIds,
       taskBreakdown: includedNonSkip,
     }
-  }, [projectId, subject, body, links, taskBreakdown, includedTaskIds])
+  }, [projectId, subject, body, links, taskBreakdown, includedTaskIds, attachmentIncluded, attachmentMode])
 
   // Debounced preview fetch — only fires while the preview pane is open.
   useEffect(() => {
@@ -194,7 +259,10 @@ export function SendUpdateModal({
     }
 
     const filteredLinks = links.filter((l) => l.label.trim() && l.url.trim())
-    const attachmentRefs: AttachmentRef[] = []  // attachments deferred to v1.1
+    const attachmentRefs: AttachmentRef[] = Array.from(attachmentIncluded).map((id) => ({
+      attachmentId: id,
+      mode: attachmentMode.get(id) ?? 'inline',
+    }))
     const cleanCc = ccEmails.filter((e) => e.includes('@'))
 
     startTransition(async () => {
@@ -225,6 +293,61 @@ export function SendUpdateModal({
   const includedCount = taskBreakdown.filter(
     (t) => includedTaskIds.has(t.taskId) && t.category !== 'skip'
   ).length
+
+  // File-attachment size total — only counts attachments in 'file' mode.
+  const fileAttachSize = Array.from(attachmentIncluded).reduce((sum, id) => {
+    if ((attachmentMode.get(id) ?? 'inline') !== 'file') return sum
+    return sum + (attachments.get(id)?.size ?? 0)
+  }, 0)
+  const overSizeLimit = fileAttachSize > MAX_GMAIL_ATTACH_BYTES
+
+  function toggleAttachment(id: string) {
+    setAttachmentIncluded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+  function setMode(id: string, mode: AttachmentMode) {
+    setAttachmentMode((prev) => {
+      const next = new Map(prev)
+      next.set(id, mode)
+      return next
+    })
+  }
+  async function openPicker() {
+    setPickerOpen(true)
+    if (allProjectAttachments.length > 0) return
+    setPickerLoading(true)
+    try {
+      const list = await listProjectAttachments(projectId)
+      setAllProjectAttachments(list)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load attachments')
+    } finally {
+      setPickerLoading(false)
+    }
+  }
+  function addFromPicker(meta: AttachmentMeta) {
+    setAttachments((prev) => {
+      if (prev.has(meta.id)) return prev
+      const next = new Map(prev)
+      next.set(meta.id, meta)
+      return next
+    })
+    setAttachmentMode((prev) => {
+      if (prev.has(meta.id)) return prev
+      const next = new Map(prev)
+      next.set(meta.id, 'inline')
+      return next
+    })
+    setAttachmentIncluded((prev) => {
+      const next = new Set(prev)
+      next.add(meta.id)
+      return next
+    })
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -410,6 +533,85 @@ export function SendUpdateModal({
               </div>
             </div>
 
+            {/* Attachments */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                  Attachments
+                </Label>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={openPicker}
+                  className="gap-1 h-7 text-[12px]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  From project
+                </Button>
+              </div>
+              {attachments.size === 0 ? (
+                <p className="text-[12px] text-muted-foreground">
+                  No attachments. Click "From project" to add files from any task.
+                </p>
+              ) : (
+                <div className="rounded-md border border-border/60 divide-y divide-border/50">
+                  {Array.from(attachments.values()).map((a) => {
+                    const included = attachmentIncluded.has(a.id)
+                    const mode = attachmentMode.get(a.id) ?? 'inline'
+                    const isImage = a.mimeType.startsWith('image/')
+                    return (
+                      <div
+                        key={a.id}
+                        className="flex items-center gap-2 px-3 py-2"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={included}
+                          onChange={() => toggleAttachment(a.id)}
+                          className="shrink-0"
+                        />
+                        <div className="text-base shrink-0" aria-hidden>
+                          {isImage ? '🖼️' : '📎'}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] truncate">{a.filename}</p>
+                          <p className="text-[10.5px] text-muted-foreground tabular-nums">
+                            {formatSize(a.size)} · from "{a.taskTitle}"
+                          </p>
+                        </div>
+                        <Select
+                          value={mode}
+                          onValueChange={(v) => setMode(a.id, v as AttachmentMode)}
+                          disabled={!included}
+                        >
+                          <SelectTrigger size="sm" className="w-32 text-[12px]">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="inline">Inline</SelectItem>
+                            <SelectItem value="file">Attach file</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+              {fileAttachSize > 0 && (
+                <p
+                  className={
+                    overSizeLimit
+                      ? 'text-[11px] text-rose-500 tabular-nums'
+                      : 'text-[11px] text-muted-foreground tabular-nums'
+                  }
+                >
+                  Total attached: {formatSize(fileAttachSize)} / 25 MB Gmail limit
+                  {overSizeLimit && ' — switch some to Inline to reduce'}
+                </p>
+              )}
+            </div>
+
             {/* Live preview */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -468,7 +670,11 @@ export function SendUpdateModal({
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>
             Cancel
           </Button>
-          <Button onClick={handleSend} disabled={pending || loading || !!draftError}>
+          <Button
+            onClick={handleSend}
+            disabled={pending || loading || !!draftError || overSizeLimit}
+            title={overSizeLimit ? 'Attached files exceed 25 MB' : undefined}
+          >
             {pending ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
@@ -483,6 +689,58 @@ export function SendUpdateModal({
           </Button>
         </div>
       </DialogContent>
+
+      {/* Attachment picker dialog (nested) */}
+      <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Add attachments from project</DialogTitle>
+          </DialogHeader>
+          {pickerLoading ? (
+            <div className="flex items-center justify-center py-12 gap-2 text-muted-foreground text-sm">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading...
+            </div>
+          ) : allProjectAttachments.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              No attachments on any task in this project.
+            </p>
+          ) : (
+            <ul className="divide-y divide-border/50 -mx-3">
+              {allProjectAttachments.map((a) => {
+                const already = attachments.has(a.id)
+                return (
+                  <li key={a.id} className="px-3 py-2 flex items-center gap-3">
+                    <div className="text-base shrink-0" aria-hidden>
+                      {a.mimeType.startsWith('image/') ? '🖼️' : '📎'}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] truncate">{a.filename}</p>
+                      <p className="text-[10.5px] text-muted-foreground tabular-nums">
+                        {formatSize(a.size)} · from "{a.taskTitle}"
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant={already ? 'ghost' : 'default'}
+                      size="sm"
+                      disabled={already}
+                      onClick={() => addFromPicker(a)}
+                    >
+                      {already ? 'Added' : 'Add'}
+                    </Button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          <div className="flex justify-end pt-3 border-t">
+            <Button variant="ghost" onClick={() => setPickerOpen(false)}>
+              Done
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   )
 }
