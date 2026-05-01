@@ -259,9 +259,9 @@ export async function getProjectAiTabData(projectId: string) {
   const ctx = await requireProjectMembership(projectId)
   const { client } = ctx
 
-  const [agents, skills, lastUpdate, recentUpdates] = await Promise.all([
+  const [perClientAgents, globalAgents, skills, lastUpdate, recentUpdates] = await Promise.all([
     prisma.agent.findMany({
-      where: { clientId: client.id },
+      where: { clientId: client.id, enabled: true },
       orderBy: [{ isBuiltIn: 'desc' }, { createdAt: 'asc' }],
       select: {
         id: true,
@@ -270,6 +270,20 @@ export async function getProjectAiTabData(projectId: string) {
         model: true,
         provider: true,
         isBuiltIn: true,
+        avatarEmoji: true,
+      },
+    }),
+    prisma.agent.findMany({
+      where: { clientId: null, enabled: true },
+      orderBy: [{ name: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        model: true,
+        provider: true,
+        isBuiltIn: true,
+        avatarEmoji: true,
       },
     }),
     prisma.skill.findMany({
@@ -303,6 +317,13 @@ export async function getProjectAiTabData(projectId: string) {
       },
     }),
   ])
+
+  // Combine per-client + global agents into a single grid for the UI.
+  // Members see both; global ones get a "Global" chip via isGlobal flag.
+  const agents = [
+    ...perClientAgents.map((a) => ({ ...a, isGlobal: false })),
+    ...globalAgents.map((a) => ({ ...a, isGlobal: true })),
+  ]
 
   return {
     client: {

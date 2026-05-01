@@ -14,11 +14,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { updateComposerAgent } from '@/actions/agents/composer-config'
+import { updateGlobalAgent } from '@/actions/agents/composer-config'
 
 type Provider = 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'
 
 interface Defaults {
+  name: string
+  role: string
+  description: string | null
+  avatarEmoji: string
   provider: Provider
   model: string
   temperature: number
@@ -26,13 +30,17 @@ interface Defaults {
   systemPrompt: string
 }
 
-export function ComposerConfigForm({
+export function GlobalAgentForm({
   agentId,
   defaults,
 }: {
   agentId: string
   defaults: Defaults
 }) {
+  const [name, setName] = useState(defaults.name)
+  const [role, setRole] = useState(defaults.role)
+  const [description, setDescription] = useState(defaults.description ?? '')
+  const [avatarEmoji, setAvatarEmoji] = useState(defaults.avatarEmoji)
   const [provider, setProvider] = useState<Provider>(defaults.provider)
   const [model, setModel] = useState(defaults.model)
   const [temperature, setTemperature] = useState(defaults.temperature)
@@ -44,8 +52,18 @@ export function ComposerConfigForm({
     e.preventDefault()
     startTransition(async () => {
       try {
-        await updateComposerAgent({ provider, model, temperature, maxTokens, systemPrompt })
-        toast.success('Composer config saved')
+        await updateGlobalAgent(agentId, {
+          name,
+          role,
+          description: description.trim() || null,
+          avatarEmoji,
+          provider,
+          model,
+          temperature,
+          maxTokens,
+          systemPrompt,
+        })
+        toast.success('Saved')
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Failed to save')
       }
@@ -56,6 +74,40 @@ export function ComposerConfigForm({
     <form onSubmit={handleSubmit}>
       <Card className="!py-0 overflow-hidden">
         <div className="p-5 space-y-5">
+          {/* Identity */}
+          <div className="grid grid-cols-1 sm:grid-cols-[100px_1fr] gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="avatarEmoji">Emoji</Label>
+              <Input
+                id="avatarEmoji"
+                value={avatarEmoji}
+                onChange={(e) => setAvatarEmoji(e.target.value)}
+                maxLength={4}
+                className="text-center text-2xl h-[42px]"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="name">Name</Label>
+              <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="role">Role (one-line)</Label>
+            <Input id="role" value={role} onChange={(e) => setRole(e.target.value)} />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="description">Description (optional, shown in UI)</Label>
+            <Textarea
+              id="description"
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+
+          {/* Model config */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="provider">Provider</Label>
@@ -79,13 +131,6 @@ export function ComposerConfigForm({
                 placeholder="e.g. claude-haiku-4-5-20251001"
                 className="font-mono text-[13px]"
               />
-              <p className="text-[11px] text-muted-foreground">
-                Any valid model ID for the selected provider. See{' '}
-                <a href="/agents/settings/models" className="text-primary hover:underline">
-                  available models
-                </a>
-                .
-              </p>
             </div>
           </div>
 
@@ -101,9 +146,6 @@ export function ComposerConfigForm({
                 value={temperature}
                 onChange={(e) => setTemperature(parseFloat(e.target.value))}
               />
-              <p className="text-[11px] text-muted-foreground">
-                Lower = more deterministic. Recommended 0.2–0.4 for client comms.
-              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="maxTokens">Max output tokens</Label>
@@ -123,17 +165,11 @@ export function ComposerConfigForm({
             <Label htmlFor="systemPrompt">System prompt</Label>
             <Textarea
               id="systemPrompt"
-              rows={8}
+              rows={10}
               value={systemPrompt}
               onChange={(e) => setSystemPrompt(e.target.value)}
-              placeholder="The agent's voice, role, and constraints…"
               className="font-mono text-[12.5px] leading-relaxed"
             />
-            <p className="text-[11px] text-muted-foreground">
-              Applied to the final-assembly LLM call. The categorizer and pattern-selector
-              calls have their own task-specific prompts and use only the model/temperature
-              settings above.
-            </p>
           </div>
         </div>
         <div className="flex items-center justify-between gap-3 px-5 py-3 border-t bg-muted/30">

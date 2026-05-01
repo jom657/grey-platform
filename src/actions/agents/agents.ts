@@ -55,9 +55,14 @@ export async function updateAgent(id: string, data: Partial<z.infer<typeof agent
   await requireAdminOrManager()
   const parsed = agentSchema.partial().parse(data)
 
-  // Built-in agent: strip prompt fields — they are managed by the system
-  const existing = await prisma.agent.findUniqueOrThrow({ where: { id }, select: { isBuiltIn: true } })
-  if (existing.isBuiltIn) {
+  // Per-client built-in agents have system-managed prompts (the auto-created
+  // Client Assistant). Global built-ins (clientId IS NULL) — like the Client
+  // Update Composer — are fully admin-editable.
+  const existing = await prisma.agent.findUniqueOrThrow({
+    where: { id },
+    select: { isBuiltIn: true, clientId: true },
+  })
+  if (existing.isBuiltIn && existing.clientId !== null) {
     delete parsed.systemPrompt
     delete parsed.name
     delete parsed.role

@@ -353,7 +353,11 @@ export async function* streamAgentTurn(params: AgentTurnParams): AsyncGenerator<
     where: { id: conversationId },
     data: { updatedAt: new Date() },
   })
-  enqueueMemoryJobs(conversationId)
+  // PM-tab conversations don't write training data back: members chatting from
+  // a project should not accumulate memories on the client. Reads still work.
+  if (origin !== 'PROJECT_TAB') {
+    enqueueMemoryJobs(conversationId)
+  }
 
   if (final && !final.pausedToolCallIds) {
     yield {
@@ -479,7 +483,11 @@ export async function* resumeAgentTurn(params: {
   }
 
   await prisma.agentConversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } })
-  enqueueMemoryJobs(conversationId)
+  // PM-tab conversations don't write training data back: members chatting from
+  // a project should not accumulate memories on the client. Reads still work.
+  if (origin !== 'PROJECT_TAB') {
+    enqueueMemoryJobs(conversationId)
+  }
 
   if (final && !final.pausedToolCallIds) {
     yield {
