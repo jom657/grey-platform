@@ -465,6 +465,83 @@ export async function listProjectAttachments(projectId: string): Promise<
   }))
 }
 
+// ─── PM-side conversation actions (member-accessible) ──────────────────────
+
+/**
+ * Verify the user has project membership AND the conversation belongs to the
+ * project's linked client. Throws if either fails.
+ */
+async function requireConversationAccess(projectId: string, conversationId: string) {
+  const ctx = await requireProjectMembership(projectId)
+  const conv = await prisma.agentConversation.findUnique({
+    where: { id: conversationId },
+    select: { id: true, clientId: true },
+  })
+  if (!conv) throw new Error('Conversation not found')
+  if (conv.clientId !== ctx.client.id) {
+    throw new Error('Conversation does not belong to this project')
+  }
+  return ctx
+}
+
+export async function pmListAgentConversations(projectId: string, agentId: string) {
+  const ctx = await requireProjectMembership(projectId)
+  return prisma.agentConversation.findMany({
+    where: { clientId: ctx.client.id, agentId },
+    orderBy: { updatedAt: 'desc' },
+    take: 30,
+    select: { id: true, title: true, summary: true, updatedAt: true },
+  })
+}
+
+export async function pmCreateConversation(projectId: string, agentId: string, title?: string) {
+  const ctx = await requireProjectMembership(projectId)
+  // Verify agent is reachable from this project: per-client agents must
+  // belong to the linked client; global agents (clientId IS NULL) are
+  // always allowed.
+  const agent = await prisma.agent.findUnique({
+    where: { id: agentId },
+    select: { id: true, clientId: true, enabled: true },
+  })
+  if (!agent || !agent.enabled) throw new Error('Agent not found')
+  if (agent.clientId !== null && agent.clientId !== ctx.client.id) {
+    throw new Error('Agent is not available on this project')
+  }
+
+  const conv = await prisma.agentConversation.create({
+    data: {
+      clientId: ctx.client.id,
+      agentId,
+      startedById: ctx.userId,
+      title: title ?? null,
+    },
+    select: { id: true, title: true },
+  })
+  return conv
+}
+
+export async function pmGetConversation(projectId: string, conversationId: string) {
+  await requireConversationAccess(projectId, conversationId)
+  const conv = await prisma.agentConversation.findUnique({
+    where: { id: conversationId },
+    include: {
+      agent: { select: { id: true, name: true, role: true, model: true, provider: true, avatarEmoji: true } },
+      messages: {
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true,
+          role: true,
+          content: true,
+          toolCalls: true,
+          toolResults: true,
+          createdAt: true,
+        },
+      },
+    },
+  })
+  return conv
+}
+
 export async function listProjectConversations(projectId: string) {
   const ctx = await requireProjectMembership(projectId)
   return prisma.agentConversation.findMany({
