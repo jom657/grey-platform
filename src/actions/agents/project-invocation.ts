@@ -253,6 +253,121 @@ export async function sendClientUpdate(
   }
 }
 
+// ─── Project AI tab data fetchers ───────────────────────────────────────────
+
+export async function getProjectAiTabData(projectId: string) {
+  const ctx = await requireProjectMembership(projectId)
+  const { client } = ctx
+
+  const [agents, skills, lastUpdate, recentUpdates] = await Promise.all([
+    prisma.agent.findMany({
+      where: { clientId: client.id },
+      orderBy: [{ isBuiltIn: 'desc' }, { createdAt: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        model: true,
+        provider: true,
+        isBuiltIn: true,
+      },
+    }),
+    prisma.skill.findMany({
+      where: {
+        enabled: true,
+        // Exclude statement-pattern skills — those are composer building blocks,
+        // not direct member-runnable.
+        NOT: { name: { startsWith: 'client-update-' } },
+      },
+      orderBy: { displayName: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        displayName: true,
+        description: true,
+        skillType: true,
+      },
+    }),
+    prisma.clientUpdate.findFirst({
+      where: { projectId, status: 'SENT' },
+      orderBy: { sentAt: 'desc' },
+      select: { sentAt: true, taskLinks: { select: { id: true } } },
+    }),
+    prisma.clientUpdate.findMany({
+      where: { projectId },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      include: {
+        triggeredBy: { select: { name: true, image: true } },
+        taskLinks: { select: { category: true } },
+      },
+    }),
+  ])
+
+  return {
+    client: {
+      id: client.id,
+      name: client.name,
+      contactEmail: client.contactEmail,
+      ccEmails: client.ccEmails,
+    },
+    canSendUpdate: !!client.contactEmail,
+    lastUpdate: lastUpdate
+      ? { sentAt: lastUpdate.sentAt, taskCount: lastUpdate.taskLinks.length }
+      : null,
+    agents,
+    skills,
+    recentUpdates,
+  }
+}
+
+export async function getProjectUsageStats(projectId: string) {
+  const ctx = await requireProjectMembership(projectId)
+  const { client } = ctx
+  const monthStart = new Date()
+  monthStart.setDate(1)
+  monthStart.setHours(0, 0, 0, 0)
+
+  const [msgAgg, runAgg] = await Promise.all([
+    prisma.agentMessage.aggregate({
+      where: {
+        origin: 'PROJECT_TAB',
+        conversation: { clientId: client.id },
+        createdAt: { gte: monthStart },
+      },
+      _sum: { inputTokens: true, outputTokens: true, costCents: true },
+    }),
+    prisma.skillRun.aggregate({
+      where: {
+        origin: 'PROJECT_TAB',
+        clientId: client.id,
+        queuedAt: { gte: monthStart },
+      },
+      _sum: { tokensUsed: true, costCents: true },
+    }),
+  ])
+
+  const tokens =
+    (msgAgg._sum.inputTokens ?? 0) +
+    (msgAgg._sum.outputTokens ?? 0) +
+    (runAgg._sum.tokensUsed ?? 0)
+  const costCents = (msgAgg._sum.costCents ?? 0) + (runAgg._sum.costCents ?? 0)
+  return { tokens, costCents, monthStart }
+}
+
+export async function listProjectConversations(projectId: string) {
+  const ctx = await requireProjectMembership(projectId)
+  return prisma.agentConversation.findMany({
+    where: {
+      clientId: ctx.client.id,
+      messages: { some: { origin: 'PROJECT_TAB' } },
+    },
+    orderBy: { updatedAt: 'desc' },
+    take: 10,
+    include: { agent: { select: { id: true, name: true, isBuiltIn: true } } },
+  })
+}
+
 async function fetchAttachmentBytes(url: string): Promise<Buffer | null> {
   try {
     // Allow relative URLs (local-storage attachments) by resolving against APP_URL
