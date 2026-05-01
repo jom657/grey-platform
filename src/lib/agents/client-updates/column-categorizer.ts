@@ -1,4 +1,5 @@
 import { getProvider } from '@/lib/agents/providers'
+import { getComposerLLMConfig } from './composer-agent'
 import type { TaskCategory } from './types'
 
 const VALID_CATEGORIES: ReadonlyArray<TaskCategory> = ['completed', 'ongoing', 'issue', 'skip']
@@ -56,9 +57,10 @@ export async function categorizeColumns(
   // Dedupe (a project can have multiple subprojects with same column name)
   const unique = Array.from(new Set(columnNames))
   try {
-    const provider = await getProvider('ANTHROPIC')
+    const config = await getComposerLLMConfig()
+    const provider = await getProvider(config.provider)
     const result = await provider.chat({
-      model: 'claude-haiku-4-5-20251001',
+      model: config.model,
       system:
         'You map kanban column names to ONE of these categories for client reporting: completed, ongoing, issue, skip. ' +
         'Use "completed" only for columns clearly meaning done/shipped. Use "ongoing" for active work. ' +

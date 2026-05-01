@@ -65,8 +65,12 @@ export async function updateAgent(id: string, data: Partial<z.infer<typeof agent
 
   const agent = await prisma.agent.update({ where: { id }, data: parsed })
 
-  revalidatePath(`/agents/clients/${agent.clientId}`)
-  revalidatePath(`/agents/clients/${agent.clientId}/agents/${id}`)
+  if (agent.clientId) {
+    revalidatePath(`/agents/clients/${agent.clientId}`)
+    revalidatePath(`/agents/clients/${agent.clientId}/agents/${id}`)
+  } else {
+    revalidatePath('/agents/settings/composer')
+  }
   return { agent }
 }
 
@@ -75,6 +79,9 @@ export async function deleteAgent(id: string) {
   if (role !== 'ADMIN') return { error: 'Only ADMINs can delete agents' }
 
   const agent = await prisma.agent.findUniqueOrThrow({ where: { id } })
+  if (!agent.clientId) {
+    return { error: 'System agents cannot be deleted' }
+  }
   await prisma.agent.delete({ where: { id } })
   revalidatePath(`/agents/clients/${agent.clientId}`)
   return { success: true }

@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma'
 import { getProvider } from '@/lib/agents/providers'
+import { getComposerLLMConfig } from './composer-agent'
 
 export function parseSelectorResponse(
   raw: string,
@@ -61,9 +62,10 @@ export async function selectPatternsForTasks(
     .join('\n')
 
   try {
-    const provider = await getProvider('ANTHROPIC')
+    const config = await getComposerLLMConfig()
+    const provider = await getProvider(config.provider)
     const result = await provider.chat({
-      model: 'claude-haiku-4-5-20251001',
+      model: config.model,
       system:
         'For each completed task, choose which client-update statement-pattern skills apply. ' +
         'Return JSON only — an object mapping each task id to an array of applicable skill ids. ' +

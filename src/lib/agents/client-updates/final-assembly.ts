@@ -1,4 +1,5 @@
 import { getProvider } from '@/lib/agents/providers'
+import { getComposerLLMConfig } from './composer-agent'
 import type { TaskBreakdownEntry, DraftLink } from './types'
 
 export interface AssemblyParsed {
@@ -100,13 +101,14 @@ addressed to the client by first name; close with a brief sign-off from the repo
 No code fences, no commentary outside the JSON.`
 
   try {
-    const provider = await getProvider('ANTHROPIC')
+    const config = await getComposerLLMConfig()
+    const provider = await getProvider(config.provider)
     const result = await provider.chat({
-      model: 'claude-haiku-4-5-20251001',
-      system: 'You compose a client progress email in the agency voice. Output JSON only.',
+      model: config.model,
+      system: `${config.systemPrompt}\n\nFor this turn: compose ONE client progress email in JSON only.`,
       messages: [{ role: 'user', content: userPrompt }],
-      maxTokens: 2048,
-      temperature: 0.3,
+      maxTokens: config.maxTokens,
+      temperature: config.temperature,
       enablePromptCaching: false,
     })
 
