@@ -1,0 +1,269 @@
+'use server'
+
+import * as React from 'react'
+import { revalidatePath } from 'next/cache'
+import prisma from '@/lib/prisma'
+import { requireProjectMembership } from '@/lib/agents/auth'
+import { composeClientUpdate } from '@/lib/agents/client-updates/composer'
+import { renderMarkdownToHtml, renderMarkdownToPlainText } from '@/lib/markdown'
+import { sendEmail, type SendEmailAttachment } from '@/lib/email'
+import { ClientUpdateEmail } from '@/lib/email-templates/client-update/client-update'
+import type { DraftPayload, AttachmentRef } from '@/lib/agents/client-updates/types'
+import type { Prisma } from '@prisma/client'
+
+const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
+const AGENCY_LOGO_URL = process.env.AGENCY_LOGO_URL ?? null
+const AGENCY_PRIMARY_COLOR = process.env.AGENCY_PRIMARY_COLOR ?? '#0EA5E9'
+const AGENCY_REPLY_TO = process.env.AGENCY_REPLY_TO ?? undefined
+const IDEMPOTENCY_WINDOW_MS = 30_000
+const MAX_GMAIL_ATTACH_BYTES = 25 * 1024 * 1024
+
+export async function draftClientUpdate(
+  projectId: string,
+  scope?: { since?: Date | null }
+): Promise<DraftPayload> {
+  const ctx = await requireProjectMembership(projectId)
+  return composeClientUpdate({
+    clientId: ctx.client.id,
+    projectId,
+    origin: ctx.origin,
+    triggeredById: ctx.userId,
+    scope,
+  })
+}
+
+export interface SendClientUpdateInput {
+  projectId: string
+  subject: string
+  bodyMarkdown: string
+  links: { label: string; url: string }[]
+  attachmentRefs: AttachmentRef[]
+  ccEmails: string[]
+  taskBreakdown: Array<{
+    taskId: string | null
+    taskTitle: string
+    category: 'completed' | 'ongoing' | 'issue'
+    columnName: string | null
+    subtasksDone: number
+    subtasksTotal: number
+    completedSubtaskTitles: string[]
+    statementHtml?: string
+    issueLine?: string
+  }>
+  scopeSince: Date | null
+  skillsUsed: string[]
+}
+
+export interface SendClientUpdateResult {
+  id: string
+  idempotent: boolean
+}
+
+export async function sendClientUpdate(
+  input: SendClientUpdateInput
+): Promise<SendClientUpdateResult> {
+  const ctx = await requireProjectMembership(input.projectId)
+  const { client, userId } = ctx
+
+  if (!client.contactEmail) {
+    throw new Error('Client has no contact email — set it in client settings.')
+  }
+  if (!input.subject.trim() || !input.bodyMarkdown.trim()) {
+    throw new Error('Subject and body are required.')
+  }
+  if (input.taskBreakdown.length === 0) {
+    throw new Error('At least one task must be included.')
+  }
+
+  // Soft idempotency: if a SENT row was created for this project within
+  // the last IDEMPOTENCY_WINDOW_MS, return it instead of re-sending.
+  const recent = await prisma.clientUpdate.findFirst({
+    where: { projectId: input.projectId, status: 'SENT' },
+    orderBy: { sentAt: 'desc' },
+  })
+  if (recent && recent.sentAt && Date.now() - recent.sentAt.getTime() < IDEMPOTENCY_WINDOW_MS) {
+    return { id: recent.id, idempotent: true }
+  }
+
+  // Resolve attachments
+  const ids = input.attachmentRefs.map((r) => r.attachmentId)
+  const attachments = ids.length
+    ? await prisma.attachment.findMany({ where: { id: { in: ids } } })
+    : []
+
+  const fileRefs = input.attachmentRefs.filter((r) => r.mode === 'file')
+  const fileAttachments: SendEmailAttachment[] = []
+  for (const ref of fileRefs) {
+    const a = attachments.find((x) => x.id === ref.attachmentId)
+    if (!a || !a.url) continue
+    const bytes = await fetchAttachmentBytes(a.url)
+    if (bytes) {
+      fileAttachments.push({ filename: a.originalName, mimeType: a.mimeType, bytes })
+    }
+  }
+  const totalFileSize = fileAttachments.reduce((s, a) => s + a.bytes.length, 0)
+  if (totalFileSize > MAX_GMAIL_ATTACH_BYTES) {
+    throw new Error(
+      `Attached files exceed 25MB Gmail limit (${(totalFileSize / 1024 / 1024).toFixed(1)}MB)`
+    )
+  }
+
+  // Inline attachments (rendered as <img>/link in email body)
+  const inlineRefIds = new Set(
+    input.attachmentRefs.filter((r) => r.mode === 'inline').map((r) => r.attachmentId)
+  )
+  const inlineAttachments = attachments
+    .filter((a) => inlineRefIds.has(a.id))
+    .map((a) => ({
+      id: a.id,
+      filename: a.originalName,
+      mimeType: a.mimeType,
+      size: a.size,
+      url: a.url ?? '',
+    }))
+
+  const bodyHtml = renderMarkdownToHtml(input.bodyMarkdown)
+  const triggeredBy = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { name: true },
+  })
+  const reactEl = React.createElement(ClientUpdateEmail, {
+    agencyName: AGENCY_NAME,
+    agencyLogoUrl: AGENCY_LOGO_URL,
+    agencyPrimaryColor: AGENCY_PRIMARY_COLOR,
+    clientName: client.name,
+    subject: input.subject,
+    bodyHtml,
+    completedEntries: input.taskBreakdown
+      .filter((t) => t.category === 'completed')
+      .map((t) => ({ taskTitle: t.taskTitle, statementHtml: t.statementHtml })),
+    ongoingEntries: input.taskBreakdown
+      .filter((t) => t.category === 'ongoing')
+      .map((t) => ({
+        taskTitle: t.taskTitle,
+        subtasksDone: t.subtasksDone,
+        subtasksTotal: t.subtasksTotal,
+        completedSubtaskTitles: t.completedSubtaskTitles,
+      })),
+    issueEntries: input.taskBreakdown
+      .filter((t) => t.category === 'issue')
+      .map((t) => ({ taskTitle: t.taskTitle, issueLine: t.issueLine })),
+    links: input.links,
+    inlineAttachments,
+    reporterName: triggeredBy?.name ?? `Your ${AGENCY_NAME} Team`,
+  })
+
+  // Pre-render HTML for snapshot persistence
+  const { render } = await import('@react-email/components')
+  const finalHtml = await render(reactEl)
+  const finalText = renderMarkdownToPlainText(input.bodyMarkdown)
+
+  try {
+    const sent = await sendEmail({
+      to: client.contactEmail,
+      cc: input.ccEmails.length ? input.ccEmails : undefined,
+      subject: input.subject,
+      react: reactEl,
+      text: finalText,
+      attachments: fileAttachments.length ? fileAttachments : undefined,
+      replyTo: AGENCY_REPLY_TO,
+      fromName: AGENCY_NAME,
+    })
+    if (!sent.success) {
+      throw new Error(sent.error ?? 'Unknown send error')
+    }
+
+    const created = await prisma.clientUpdate.create({
+      data: {
+        clientId: client.id,
+        projectId: input.projectId,
+        triggeredById: userId,
+        channel: 'EMAIL',
+        recipientEmail: client.contactEmail,
+        ccEmails: input.ccEmails,
+        subject: input.subject,
+        bodyMarkdown: input.bodyMarkdown,
+        bodyHtml: finalHtml,
+        links: input.links as unknown as Prisma.InputJsonValue,
+        attachmentRefs: input.attachmentRefs as unknown as Prisma.InputJsonValue,
+        skillsUsed: input.skillsUsed,
+        scopeSince: input.scopeSince,
+        status: 'SENT',
+        sentAt: new Date(),
+        taskLinks: {
+          create: input.taskBreakdown.map((t) => ({
+            taskId: t.taskId,
+            taskTitle: t.taskTitle,
+            category: t.category,
+            columnName: t.columnName,
+            subtasksDone: t.subtasksDone,
+            subtasksTotal: t.subtasksTotal,
+            completedSubtaskTitles: t.completedSubtaskTitles,
+          })),
+        },
+      },
+    })
+
+    // Best-effort activity log entry (don't fail the send if this errors)
+    await prisma.activityLog
+      .create({
+        data: {
+          projectId: input.projectId,
+          userId,
+          type: 'CLIENT_UPDATE_SENT',
+          metadata: JSON.stringify({
+            clientUpdateId: created.id,
+            taskCount: input.taskBreakdown.length,
+            recipientEmail: client.contactEmail,
+          }),
+        },
+      })
+      .catch((err: unknown) => {
+        console.warn('[client-update] activity log write failed:', err)
+      })
+
+    revalidatePath(`/projects/${input.projectId}`)
+    return { id: created.id, idempotent: false }
+  } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : String(err)
+    await prisma.clientUpdate
+      .create({
+        data: {
+          clientId: client.id,
+          projectId: input.projectId,
+          triggeredById: userId,
+          channel: 'EMAIL',
+          recipientEmail: client.contactEmail,
+          ccEmails: input.ccEmails,
+          subject: input.subject,
+          bodyMarkdown: input.bodyMarkdown,
+          bodyHtml: '',
+          links: input.links as unknown as Prisma.InputJsonValue,
+          attachmentRefs: input.attachmentRefs as unknown as Prisma.InputJsonValue,
+          skillsUsed: input.skillsUsed,
+          scopeSince: input.scopeSince,
+          status: 'FAILED',
+          errorMessage,
+        },
+      })
+      .catch((logErr: unknown) => {
+        console.error('[client-update] failure log write failed:', logErr)
+      })
+    throw new Error(errorMessage)
+  }
+}
+
+async function fetchAttachmentBytes(url: string): Promise<Buffer | null> {
+  try {
+    // Allow relative URLs (local-storage attachments) by resolving against APP_URL
+    const fullUrl = url.startsWith('http')
+      ? url
+      : `${process.env.NEXT_PUBLIC_APP_URL ?? process.env.NEXTAUTH_URL ?? 'http://localhost:3000'}${url}`
+    const res = await fetch(fullUrl)
+    if (!res.ok) return null
+    const ab = await res.arrayBuffer()
+    return Buffer.from(ab)
+  } catch {
+    return null
+  }
+}

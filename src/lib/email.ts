@@ -1,10 +1,16 @@
-import { sendEmailViaGmail } from './gmail';
+import { sendEmailViaGmail, type GmailAttachment } from './gmail';
+
+export type SendEmailAttachment = GmailAttachment;
 
 export interface SendEmailOptions {
   to: string | string[];
+  cc?: string[];
   subject: string;
   react: React.ReactElement;
   text?: string;
+  attachments?: SendEmailAttachment[];
+  replyTo?: string;
+  fromName?: string;
 }
 
 export interface SendEmailResult {
@@ -18,11 +24,15 @@ export interface SendEmailResult {
  */
 export async function sendEmail({
   to,
+  cc,
   subject,
   react,
   text,
+  attachments,
+  replyTo,
+  fromName,
 }: SendEmailOptions): Promise<SendEmailResult> {
-  const result = await sendEmailViaGmail({ to, subject, react, text });
+  const result = await sendEmailViaGmail({ to, cc, subject, react, text, attachments, replyTo, fromName });
   return {
     success: result.success,
     id: result.messageId,

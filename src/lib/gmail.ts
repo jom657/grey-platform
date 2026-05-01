@@ -24,44 +24,114 @@ function getGmailClient() {
   return google.gmail({ version: "v1", auth: oauth2Client });
 }
 
-// Build RFC 2822 formatted email
-function buildRawEmail(
-  to: string[],
-  subject: string,
-  html: string,
-  text?: string
-): string {
-  const fromEmail = process.env.GMAIL_USER_EMAIL || "noreply@example.com";
-  const boundary = `boundary_${Date.now()}`;
+export interface GmailAttachment {
+  filename: string;
+  mimeType: string;
+  bytes: Buffer;
+}
 
-  const messageParts = [
-    `From: MagnetOS <${fromEmail}>`,
+interface BuildArgs {
+  to: string[];
+  cc?: string[];
+  fromName: string;
+  fromEmail: string;
+  replyTo?: string;
+  subject: string;
+  html: string;
+  text?: string;
+  attachments?: GmailAttachment[];
+}
+
+// Build RFC 2822 formatted email. When attachments are present, wraps the
+// alternative (text/plain + text/html) in a multipart/mixed envelope so the
+// attachments sit alongside the body.
+function buildRawEmail({
+  to,
+  cc,
+  fromName,
+  fromEmail,
+  replyTo,
+  subject,
+  html,
+  text,
+  attachments,
+}: BuildArgs): string {
+  const altBoundary = `alt_${Date.now()}`;
+  const mixedBoundary = `mixed_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  const hasAttachments = attachments && attachments.length > 0;
+
+  const headers: string[] = [
+    `From: ${fromName} <${fromEmail}>`,
     `To: ${to.join(", ")}`,
-    `Subject: ${subject}`,
-    "MIME-Version: 1.0",
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    "",
-    `--${boundary}`,
+  ];
+  if (cc && cc.length) headers.push(`Cc: ${cc.join(", ")}`);
+  if (replyTo) headers.push(`Reply-To: ${replyTo}`);
+  headers.push(`Subject: ${subject}`);
+  headers.push("MIME-Version: 1.0");
+
+  const altPart = [
+    `--${altBoundary}`,
     'Content-Type: text/plain; charset="UTF-8"',
     "",
     text || "Please view this email in an HTML-capable client.",
     "",
-    `--${boundary}`,
+    `--${altBoundary}`,
     'Content-Type: text/html; charset="UTF-8"',
     "",
     html,
     "",
-    `--${boundary}--`,
+    `--${altBoundary}--`,
   ];
 
-  return messageParts.join("\r\n");
+  if (!hasAttachments) {
+    return [
+      ...headers,
+      `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+      "",
+      ...altPart,
+    ].join("\r\n");
+  }
+
+  // multipart/mixed wrapping the multipart/alternative + each attachment
+  const parts: string[] = [
+    ...headers,
+    `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
+    "",
+    `--${mixedBoundary}`,
+    `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+    "",
+    ...altPart,
+    "",
+  ];
+
+  for (const a of attachments!) {
+    const b64 = a.bytes.toString("base64");
+    // Wrap base64 at 76 chars per RFC 2045
+    const wrapped = b64.replace(/(.{76})/g, "$1\r\n");
+    parts.push(
+      `--${mixedBoundary}`,
+      `Content-Type: ${a.mimeType}; name="${a.filename}"`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; filename="${a.filename}"`,
+      "",
+      wrapped,
+      ""
+    );
+  }
+  parts.push(`--${mixedBoundary}--`);
+
+  return parts.join("\r\n");
 }
 
 export interface GmailSendOptions {
   to: string | string[];
+  cc?: string[];
   subject: string;
   react: ReactElement;
   text?: string;
+  attachments?: GmailAttachment[];
+  replyTo?: string;
+  fromName?: string;
 }
 
 export interface GmailSendResult {
@@ -72,9 +142,13 @@ export interface GmailSendResult {
 
 export async function sendEmailViaGmail({
   to,
+  cc,
   subject,
   react,
   text,
+  attachments,
+  replyTo,
+  fromName,
 }: GmailSendOptions): Promise<GmailSendResult> {
   const gmail = getGmailClient();
 
@@ -84,21 +158,27 @@ export async function sendEmailViaGmail({
   }
 
   try {
-    // Render React Email component to HTML
     const html = await render(react);
-
-    // Build raw email message
     const recipients = Array.isArray(to) ? to : [to];
-    const rawMessage = buildRawEmail(recipients, subject, html, text);
+    const fromEmail = process.env.GMAIL_USER_EMAIL || "noreply@example.com";
+    const rawMessage = buildRawEmail({
+      to: recipients,
+      cc,
+      fromName: fromName ?? "MagnetOS",
+      fromEmail,
+      replyTo,
+      subject,
+      html,
+      text,
+      attachments,
+    });
 
-    // Encode to base64url
     const encodedMessage = Buffer.from(rawMessage)
       .toString("base64")
       .replace(/\+/g, "-")
       .replace(/\//g, "_")
       .replace(/=+$/, "");
 
-    // Send via Gmail API
     const response = await gmail.users.messages.send({
       userId: "me",
       requestBody: { raw: encodedMessage },
