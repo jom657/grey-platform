@@ -192,7 +192,7 @@ export function Sidebar({ userRole }: SidebarProps) {
     { title: "Global Agents", href: "/agents/global", icon: Globe },
     { title: "Skills", href: "/agents/skills", icon: Zap },
     { title: "Tasks", href: "/agents/tasks", icon: ListTodo },
-    { title: "API Keys", href: "/agents/settings/api-keys", icon: KeyRound },
+    { title: "AI Settings", href: "/agents/settings", icon: Settings },
     { title: "Documentation", href: "/agents/help", icon: HelpCircle },
   ];
 
