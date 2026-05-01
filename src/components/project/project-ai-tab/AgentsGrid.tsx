@@ -16,9 +16,10 @@ interface Agent {
 interface Props {
   agents: Agent[]
   clientId: string
+  isAdmin: boolean
 }
 
-export function AgentsGrid({ agents, clientId }: Props) {
+export function AgentsGrid({ agents, clientId, isAdmin }: Props) {
   if (agents.length === 0) {
     return null
   }
@@ -36,12 +37,15 @@ export function AgentsGrid({ agents, clientId }: Props) {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {agents.map((agent) => {
-          // Per-client agents are chattable from PM. Global agents are
-          // visible-only here (invoked through specific actions like the
-          // Send Update CTA above).
+          // Per-client agents link to the agents tab (admin/manager only —
+          // chat-from-PM for members is a v1.1 follow-up). Global agents
+          // are visible-only here; they're invoked through specific
+          // actions like the Send Update CTA above.
           const href = agent.isGlobal
             ? null
-            : `/agents/clients/${clientId}/agents/${agent.id}`
+            : isAdmin
+              ? `/agents/clients/${clientId}/agents/${agent.id}`
+              : null
           const cardContent = (
             <div className="p-4 flex items-start gap-3 h-full relative">
               <span className="text-2xl shrink-0" aria-hidden>

@@ -84,7 +84,7 @@ export function ProjectAiTab({ projectId, data, usage, conversations, currentUse
 
       {usage && <UsageCard tokens={usage.tokens} costCents={usage.costCents} monthStart={usage.monthStart} />}
 
-      <AgentsGrid agents={data.agents} clientId={data.client.id} />
+      <AgentsGrid agents={data.agents} clientId={data.client.id} isAdmin={isAdmin} />
 
       <SkillsPanel skills={data.skills} clientId={data.client.id} />
 
