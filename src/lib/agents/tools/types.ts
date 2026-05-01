@@ -11,11 +11,14 @@ export interface JsonSchema {
   required?: string[]
 }
 
+import type { UsageOrigin } from '@prisma/client'
+
 export interface ToolContext {
   conversationId: string
   clientId: string
   agentId: string
   userId: string
+  origin: UsageOrigin
 }
 
 export interface ToolSourceLink {

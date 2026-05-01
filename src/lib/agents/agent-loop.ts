@@ -6,6 +6,7 @@ import { calculateCostCents } from './cost-calculator'
 import { getToolsForAgent, getToolByName } from './tools/registry'
 import type { ChatMessage, ChatResult } from './providers'
 import type { ProposedToolCall, ToolContext } from './tools/types'
+import type { UsageOrigin } from '@prisma/client'
 
 // Models considered "premium" for auto-escalation when handling mutating tools
 const ESCALATION_MODEL = 'claude-sonnet-4-6'
@@ -25,10 +26,12 @@ function enqueueMemoryJobs(conversationId: string) {
 export interface AgentTurnParams {
   conversationId: string
   userMessage: string
+  origin?: UsageOrigin
 }
 
 export interface AgentResumeParams {
   conversationId: string
+  origin?: UsageOrigin
 }
 
 export type AgentStreamEvent =
@@ -86,7 +89,7 @@ function dbMessagesToHistory(messages: Array<{ role: string; content: string; to
   return out
 }
 
-async function prepareContext(conversationId: string, includeUserMessage?: string): Promise<ConvCtx> {
+async function prepareContext(conversationId: string, origin: UsageOrigin, includeUserMessage?: string): Promise<ConvCtx> {
   const conversation = await loadConversationContext(conversationId)
   const { agent, client } = conversation
 
@@ -109,6 +112,7 @@ async function prepareContext(conversationId: string, includeUserMessage?: strin
     clientId: client.id,
     agentId: agent.id,
     userId,
+    origin,
   }
 
   return { conversation, systemPrompt, history, toolCtx, userId }
@@ -180,6 +184,7 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
           cachedTokens: result.cachedTokens,
           costCents: turnCost,
           modelUsed: result.modelUsed,
+          origin: toolCtx.origin,
         },
       })
       yield { type: 'delta', delta: result.content }
@@ -210,6 +215,7 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
         cachedTokens: result.cachedTokens,
         costCents: turnCost,
         modelUsed: result.modelUsed,
+        origin: toolCtx.origin,
       },
     })
 
@@ -268,6 +274,7 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
           role: 'TOOL',
           content: toolResultContent,
           toolCalls: { toolCallId: tc.id, toolName: tc.name } as unknown as object,
+          origin: toolCtx.origin,
         },
       })
       history.push({ role: 'tool', content: toolResultContent, toolCallId: tc.id, toolName: tc.name })
@@ -291,6 +298,7 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
       conversationId: toolCtx.conversationId,
       role: 'ASSISTANT',
       content: fallback,
+      origin: toolCtx.origin,
     },
   })
   yield { type: 'delta', delta: fallback }
@@ -306,9 +314,10 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
 
 export async function* streamAgentTurn(params: AgentTurnParams): AsyncGenerator<AgentStreamEvent> {
   const { conversationId, userMessage } = params
+  const origin: UsageOrigin = params.origin ?? 'AGENTS_TAB'
   // Persist the user message first so subsequent loads see it
   await prisma.agentMessage.create({
-    data: { conversationId, role: 'USER', content: userMessage },
+    data: { conversationId, role: 'USER', content: userMessage, origin },
   })
 
   // Auto-title from first user message
@@ -321,7 +330,7 @@ export async function* streamAgentTurn(params: AgentTurnParams): AsyncGenerator<
     await prisma.agentConversation.update({ where: { id: conversationId }, data: { title } })
   }
 
-  const ctx = await prepareContext(conversationId)
+  const ctx = await prepareContext(conversationId, origin)
 
   let final: RunResult | undefined
   try {
@@ -367,8 +376,10 @@ export async function* streamAgentTurn(params: AgentTurnParams): AsyncGenerator<
 export async function* resumeAgentTurn(params: {
   conversationId: string
   decisions: Record<string, { approve: boolean }>
+  origin?: UsageOrigin
 }): AsyncGenerator<AgentStreamEvent> {
   const { conversationId, decisions } = params
+  const origin: UsageOrigin = params.origin ?? 'AGENTS_TAB'
 
   const conversation = await loadConversationContext(conversationId)
   const lastAssistant = [...conversation.messages].reverse().find((m) => m.role === 'ASSISTANT')
@@ -383,6 +394,7 @@ export async function* resumeAgentTurn(params: {
     clientId: conversation.clientId,
     agentId: conversation.agentId,
     userId: conversation.startedById ?? '',
+    origin,
   }
 
   // Execute (or reject) each pending tool call
@@ -397,6 +409,7 @@ export async function* resumeAgentTurn(params: {
           role: 'TOOL',
           content: msg,
           toolCalls: { toolCallId: tc.id, toolName: tc.name } as unknown as object,
+          origin,
         },
       })
       yield { type: 'tool_call_result', id: tc.id, name: tc.name, ok: false, summary: msg }
@@ -411,6 +424,7 @@ export async function* resumeAgentTurn(params: {
           role: 'TOOL',
           content: msg,
           toolCalls: { toolCallId: tc.id, toolName: tc.name } as unknown as object,
+          origin,
         },
       })
       yield { type: 'tool_call_result', id: tc.id, name: tc.name, ok: false, summary: msg }
@@ -427,6 +441,7 @@ export async function* resumeAgentTurn(params: {
           role: 'TOOL',
           content: res.summary,
           toolCalls: { toolCallId: tc.id, toolName: tc.name } as unknown as object,
+          origin,
         },
       })
       yield { type: 'tool_call_result', id: tc.id, name: tc.name, ok: true, summary: res.summary, sources: res.sources }
@@ -438,6 +453,7 @@ export async function* resumeAgentTurn(params: {
           role: 'TOOL',
           content: `Tool error: ${errMsg}`,
           toolCalls: { toolCallId: tc.id, toolName: tc.name } as unknown as object,
+          origin,
         },
       })
       yield { type: 'tool_call_result', id: tc.id, name: tc.name, ok: false, summary: errMsg }
@@ -445,7 +461,7 @@ export async function* resumeAgentTurn(params: {
   }
 
   // Continue the loop with the new tool results in context
-  const ctx = await prepareContext(conversationId)
+  const ctx = await prepareContext(conversationId, origin)
   let final: RunResult | undefined
   try {
     const gen = runToolLoop(ctx)
