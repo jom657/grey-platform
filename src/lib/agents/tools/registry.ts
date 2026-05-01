@@ -9,6 +9,7 @@ import {
   getProjectOverview, getProjectProgress, searchProjectFiles, listProjectFiles,
   createProjectTask, updateProjectTask, addTaskComment,
 } from './project-tools'
+import { draftClientUpdateTool } from './client-update-tool'
 import type { ToolDefinition } from './types'
 
 const searchKnowledgeBase: ToolDefinition = {
@@ -136,6 +137,8 @@ export const TOOL_REGISTRY: Record<string, ToolDefinition> = {
   createProjectTask,
   updateProjectTask,
   addTaskComment,
+  // Client update composer (chat-triggered draft)
+  draft_client_update: draftClientUpdateTool,
 }
 
 export function getToolsForAgent(opts: { isBuiltIn: boolean; enableRag: boolean; enableMemory: boolean }): ToolDefinition[] {
@@ -162,6 +165,8 @@ export function getToolsForAgent(opts: { isBuiltIn: boolean; enableRag: boolean;
     updateProjectTask,
     addTaskComment,
   )
+  // Client update composer
+  tools.push(draftClientUpdateTool)
   return tools
 }
 
