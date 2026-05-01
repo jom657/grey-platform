@@ -97,9 +97,9 @@ Candidate attachment IDs available: ${JSON.stringify(input.candidateAttachmentId
 Return ONE JSON object with keys: subject (string), bodyMarkdown (string),
 links (array of {label, url}), suggestedAttachmentIds (array of attachment id strings).
 Use the pre-written voice statements verbatim where given. Do NOT include a greeting
-("Hi {name},") — the email template already adds one. Start the body with a short
-warm intro paragraph, then weave the per-task explanations in. Close with a brief
-sign-off from the reporter.
+("Hi {name},") and do NOT include a sign-off line ("Best, ..."). The email template
+adds both. Start the body directly with a short warm intro paragraph, then weave the
+per-task explanations in. End the body with a closing thought (no signature).
 No code fences, no commentary outside the JSON.`
 
   try {
@@ -157,7 +157,8 @@ No code fences, no commentary outside the JSON.`
   if (completedLines) sections.push(`### What we completed\n\n${completedLines}`)
   if (ongoingLines) sections.push(`### What's in progress\n\n${ongoingLines}`)
   if (issueLines) sections.push(`### Heads up\n\n${issueLines}`)
-  sections.push(`Reach out if you have questions on any of the above.\n\n— ${input.triggeredByName ?? input.agencyName}`)
+  // No sign-off — the email template adds "Best, {agency}" automatically.
+  sections.push(`Reach out if you have questions on any of the above.`)
 
   return {
     subject: `${input.clientName} — Progress Update`,

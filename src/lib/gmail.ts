@@ -30,6 +30,22 @@ export interface GmailAttachment {
   bytes: Buffer;
 }
 
+// RFC 2047 encoded-word for non-ASCII header values. Without this, characters
+// like em-dashes, smart quotes, and accented letters get sent as raw UTF-8
+// bytes which mail clients render as mojibake (Ã¢Â€Â") and which spam
+// filters flag.
+function encodeHeaderValue(s: string): string {
+  // eslint-disable-next-line no-control-regex
+  if (/^[\x00-\x7F]*$/.test(s)) return s;
+  return `=?UTF-8?B?${Buffer.from(s, "utf8").toString("base64")}?=`;
+}
+
+// Encode a "Display Name <email>" address. The display name half may contain
+// non-ASCII; the email half is always ASCII.
+function encodeAddress(displayName: string, email: string): string {
+  return `${encodeHeaderValue(displayName)} <${email}>`;
+}
+
 interface BuildArgs {
   to: string[];
   cc?: string[];
@@ -61,12 +77,12 @@ function buildRawEmail({
   const hasAttachments = attachments && attachments.length > 0;
 
   const headers: string[] = [
-    `From: ${fromName} <${fromEmail}>`,
+    `From: ${encodeAddress(fromName, fromEmail)}`,
     `To: ${to.join(", ")}`,
   ];
   if (cc && cc.length) headers.push(`Cc: ${cc.join(", ")}`);
   if (replyTo) headers.push(`Reply-To: ${replyTo}`);
-  headers.push(`Subject: ${subject}`);
+  headers.push(`Subject: ${encodeHeaderValue(subject)}`);
   headers.push("MIME-Version: 1.0");
 
   const altPart = [

@@ -123,10 +123,10 @@ export async function sendClientUpdate(
     }))
 
   const bodyHtml = renderMarkdownToHtml(input.bodyMarkdown)
-  const triggeredBy = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { name: true },
-  })
+  // Reporter on the email closing — defaults to the AGENCY name (the email
+  // is from the agency, not from the individual sending it). Triggering
+  // user is tracked in audit log via triggeredById, not in the email body.
+  const reporterName = AGENCY_NAME
   const reactEl = React.createElement(ClientUpdateEmail, {
     agencyName: AGENCY_NAME,
     agencyLogoUrl: AGENCY_LOGO_URL,
@@ -150,7 +150,7 @@ export async function sendClientUpdate(
       .map((t) => ({ taskTitle: t.taskTitle, issueLine: t.issueLine })),
     links: input.links,
     inlineAttachments,
-    reporterName: triggeredBy?.name ?? `Your ${AGENCY_NAME} Team`,
+    reporterName,
   })
 
   // Pre-render HTML for snapshot persistence
