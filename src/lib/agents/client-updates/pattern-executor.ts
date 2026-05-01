@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma'
 import { executeSkill } from '@/lib/agents/skills/executor'
+import { getComposerAgent } from './composer-agent'
 import type { UsageOrigin } from '@prisma/client'
 
 export interface PatternExecuteInput {
@@ -41,12 +42,19 @@ export async function executePatterns(
   })
   const skillNameById = new Map(skills.map((s) => [s.id, s.name]))
 
+  // Resolve the Composer agent so its provider/model/temperature drive the
+  // per-skill LLM calls (executeSkill falls back to run.agent when the skill
+  // itself has no providerOverride/modelOverride). Without this, the executor
+  // defaults to Anthropic/Haiku regardless of what the admin configured.
+  const composer = await getComposerAgent().catch(() => null)
+
   // Create SkillRun rows up front (queued state), then execute in parallel.
   const runs = await Promise.all(
     jobs.map((job) =>
       prisma.skillRun.create({
         data: {
           clientId: input.clientId,
+          agentId: composer?.id ?? null,
           skillId: job.skillId,
           skillName: skillNameById.get(job.skillId) ?? '',
           input: input.taskInputs[job.taskId] as
