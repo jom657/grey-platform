@@ -37,6 +37,8 @@ const clientSchema = z.object({
   targetAudience: z.string().max(2000).optional(),
   forbiddenTopics: z.array(z.string()).optional(),
   logoUrl: z.string().url().optional().or(z.literal('')),
+  contactEmail: z.string().email().optional().or(z.literal('')),
+  ccEmails: z.array(z.string().email()).optional(),
 })
 
 export async function getClients(): Promise<ClientWithStats[]> {
@@ -104,6 +106,8 @@ export async function createClient(data: z.infer<typeof clientSchema>) {
       primaryColor: parsed.primaryColor || null,
       secondaryColor: parsed.secondaryColor || null,
       accentColor: parsed.accentColor || null,
+      contactEmail: parsed.contactEmail || null,
+      ccEmails: parsed.ccEmails ?? [],
       forbiddenTopics: parsed.forbiddenTopics ?? [],
       createdById: userId,
     },
@@ -127,7 +131,14 @@ export async function updateClient(
     if (existing) return { error: 'A client with this slug already exists' }
   }
 
-  const client = await prisma.client.update({ where: { id }, data: parsed })
+  // Normalize empty-string contactEmail to null so the "no contact email"
+  // check in sendClientUpdate works correctly.
+  const cleaned = {
+    ...parsed,
+    ...(parsed.contactEmail !== undefined ? { contactEmail: parsed.contactEmail || null } : {}),
+  }
+
+  const client = await prisma.client.update({ where: { id }, data: cleaned })
 
   revalidatePath('/agents')
   revalidatePath(`/agents/clients/${id}`)

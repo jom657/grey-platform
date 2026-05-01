@@ -49,6 +49,12 @@ const schema = z.object({
   primaryColor: z.string().optional(),
   toneOfVoice: z.string().optional(),
   targetAudience: z.string().optional(),
+  contactEmail: z
+    .string()
+    .email('Must be a valid email')
+    .optional()
+    .or(z.literal('')),
+  ccEmailsRaw: z.string().optional(),
 })
 
 type FormData = z.infer<typeof schema>
@@ -75,14 +81,36 @@ export function ClientForm({ client }: Props) {
           primaryColor: client.primaryColor ?? '',
           toneOfVoice: client.toneOfVoice ?? '',
           targetAudience: client.targetAudience ?? '',
+          contactEmail: client.contactEmail ?? '',
+          ccEmailsRaw: (client.ccEmails ?? []).join(', '),
         }
       : {},
   })
 
   const onSubmit = async (data: FormData) => {
+    // Parse comma-separated CC emails into array; drop blanks + dedupe.
+    const ccEmails = (data.ccEmailsRaw ?? '')
+      .split(/[,\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .filter((v, i, arr) => arr.indexOf(v) === i)
+
+    const payload = {
+      name: data.name,
+      slug: data.slug,
+      slogan: data.slogan,
+      websiteUrl: data.websiteUrl,
+      description: data.description,
+      primaryColor: data.primaryColor,
+      toneOfVoice: data.toneOfVoice,
+      targetAudience: data.targetAudience,
+      contactEmail: data.contactEmail,
+      ccEmails,
+    }
+
     const result = client
-      ? await updateClient(client.id, data)
-      : await createClient(data)
+      ? await updateClient(client.id, payload)
+      : await createClient(payload)
 
     if ('error' in result) {
       toast.error(result.error)
@@ -153,6 +181,31 @@ export function ClientForm({ client }: Props) {
           />
         </div>
       </Field>
+
+      {/* Client-comms recipient — used by Send Client Update */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Field
+          label="Contact Email"
+          hint="Recipient for client updates"
+          error={errors.contactEmail?.message}
+        >
+          <Input
+            id="contactEmail"
+            type="email"
+            {...register('contactEmail')}
+            placeholder="client@example.com"
+            className="bg-white/[0.04] border-white/10 focus:border-white/25"
+          />
+        </Field>
+        <Field label="CC Emails" hint="Comma-separated, optional">
+          <Input
+            id="ccEmailsRaw"
+            {...register('ccEmailsRaw')}
+            placeholder="manager@client.com, owner@client.com"
+            className="bg-white/[0.04] border-white/10 focus:border-white/25"
+          />
+        </Field>
+      </div>
 
       <div className="pt-1">
         <button
