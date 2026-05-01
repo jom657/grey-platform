@@ -509,8 +509,13 @@ model TemplateSubtaskLink {
 
 // System-level settings singleton
 model SystemSettings {
-  id                   String  @id @default("singleton")
+  id                   String     @id @default("singleton")
   generalDriveFolderId String?
+  // System-wide default LLM used as the deepest fallback when a skill has no
+  // providerOverride/modelOverride and no SkillRun-attached agent. Admin-
+  // editable at /agents/settings/models.
+  defaultLlmProvider   AiProvider @default(ANTHROPIC)
+  defaultLlmModel      String     @default("claude-haiku-4-5-20251001")
 }
 
 // Project Overview Models

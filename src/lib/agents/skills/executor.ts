@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma'
 import { assertSafeUrl, fillTemplate } from '@/lib/agents/security/sandbox'
 import { getProvider } from '@/lib/agents/providers'
+import { getSystemDefaultLLM } from '@/lib/agents/system-defaults'
 import type { Prisma } from '@prisma/client'
 
 export interface SkillInput {
@@ -70,9 +71,14 @@ async function executePromptSkill(
 
   const prompt = fillTemplate(skill.promptTemplate, input)
 
-  // Resolve provider
-  const providerName = (skill.providerOverride ?? run.agent?.provider ?? 'ANTHROPIC') as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'
-  const model = skill.modelOverride ?? run.agent?.model ?? 'claude-haiku-4-5-20251001'
+  // Resolve provider + model: skill-level overrides win, then SkillRun's
+  // attached agent, then the admin-editable system default (NOT a
+  // hardcoded constant).
+  const systemDefault = await getSystemDefaultLLM()
+  const providerName = (skill.providerOverride ??
+    run.agent?.provider ??
+    systemDefault.provider) as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'
+  const model = skill.modelOverride ?? run.agent?.model ?? systemDefault.model
 
   const provider = await getProvider(providerName)
   const result = await provider.chat({

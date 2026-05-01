@@ -1,6 +1,8 @@
 import { Card } from '@/components/ui/card'
 import { Cpu, Sparkles } from 'lucide-react'
 import Link from 'next/link'
+import { getSystemDefaultLLMForAdmin } from '@/actions/agents/system-defaults'
+import { SystemDefaultLLMForm } from './system-default-llm-form'
 
 const PROVIDERS = [
   {
@@ -55,7 +57,10 @@ const TIER_CHIPS: Record<string, string> = {
   Reasoning: 'bg-amber-500/12 text-amber-500 ring-amber-500/20',
 }
 
-export default function ModelsPage() {
+export const dynamic = 'force-dynamic'
+
+export default async function ModelsPage() {
+  const systemDefault = await getSystemDefaultLLMForAdmin()
   return (
     <div className="mx-auto w-full max-w-[1100px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
       {/* Header */}
@@ -80,6 +85,11 @@ export default function ModelsPage() {
           </p>
         </div>
       </div>
+
+      <SystemDefaultLLMForm
+        defaultProvider={systemDefault.provider}
+        defaultModel={systemDefault.model}
+      />
 
       {PROVIDERS.map((provider) => (
         <section key={provider.key} className="space-y-3">
