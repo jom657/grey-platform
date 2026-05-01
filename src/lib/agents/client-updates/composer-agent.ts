@@ -2,8 +2,8 @@ import prisma from '@/lib/prisma'
 import type { Agent, AiProvider } from '@prisma/client'
 
 export const COMPOSER_AGENT_NAME = 'Client Update Composer'
-const DEFAULT_MODEL = 'claude-haiku-4-5-20251001'
-const DEFAULT_PROVIDER: AiProvider = 'ANTHROPIC'
+const DEFAULT_MODEL = 'anthropic/claude-haiku-4'
+const DEFAULT_PROVIDER: AiProvider = 'OPENROUTER'
 
 const DEFAULT_SYSTEM_PROMPT = `You are the Client Update Composer for a marketing agency.
 
