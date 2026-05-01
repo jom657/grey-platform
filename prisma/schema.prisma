@@ -64,6 +64,7 @@ model User {
   activityLogs           ActivityLog[]
   chatMessages           ProjectMessage[]            @relation("ChatMessageAuthor")
   messageReadCursors     ProjectMessageReadCursor[]
+  triggeredClientUpdates ClientUpdate[]              @relation("ClientUpdateTrigger")
 }
 
 model Project {
@@ -90,6 +91,7 @@ model Project {
   messageReadCursors ProjectMessageReadCursor[]
   whatsappGroup      WhatsappGroup?
   clientLinks        ClientProjectLink[]
+  clientUpdates      ClientUpdate[]
 }
 
 model Subproject {
@@ -143,21 +145,22 @@ model Task {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  column           Column            @relation(fields: [columnId], references: [id], onDelete: Cascade)
-  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  subproject       Subproject        @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
-  assignees        User[]            @relation("TaskAssignees")
-  creator          User              @relation("TaskCreator", fields: [creatorId], references: [id])
-  departments      Department[]      @relation("TaskDepartments")
-  links            TaskLink[]
-  subtasks         Subtask[]
-  comments         Comment[]
-  notifications    Notification[]
-  reminders        Reminder[]
-  attachments      Attachment[]
-  emailQueue       EmailQueue[]
-  activityLogs     ActivityLog[]
-  whatsappMessages WhatsappMessage[]
+  column            Column             @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  project           Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subproject        Subproject         @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
+  assignees         User[]             @relation("TaskAssignees")
+  creator           User               @relation("TaskCreator", fields: [creatorId], references: [id])
+  departments       Department[]       @relation("TaskDepartments")
+  links             TaskLink[]
+  subtasks          Subtask[]
+  comments          Comment[]
+  notifications     Notification[]
+  reminders         Reminder[]
+  attachments       Attachment[]
+  emailQueue        EmailQueue[]
+  activityLogs      ActivityLog[]
+  whatsappMessages  WhatsappMessage[]
+  clientUpdateLinks ClientUpdateTask[]
 
   @@index([subprojectId])
 }
@@ -713,25 +716,28 @@ model ApiKey {
 }
 
 model Client {
-  id              String   @id @default(cuid())
-  name            String
-  slug            String   @unique
-  slogan          String?
-  websiteUrl      String?
-  description     String?
-  primaryColor    String?
-  secondaryColor  String?
-  accentColor     String?
-  fontPrimary     String?
-  fontSecondary   String?
-  toneOfVoice     String?  @db.Text
-  targetAudience  String?  @db.Text
-  forbiddenTopics String[]
-  logoUrl         String?
-  createdById     String
-  createdBy       User     @relation("ClientCreator", fields: [createdById], references: [id])
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  slogan           String?
+  websiteUrl       String?
+  description      String?
+  primaryColor     String?
+  secondaryColor   String?
+  accentColor      String?
+  fontPrimary      String?
+  fontSecondary    String?
+  toneOfVoice      String?  @db.Text
+  targetAudience   String?  @db.Text
+  forbiddenTopics  String[]
+  logoUrl          String?
+  contactEmail     String?
+  ccEmails         String[] @default([])
+  preferredChannel String   @default("EMAIL")
+  createdById      String
+  createdBy        User     @relation("ClientCreator", fields: [createdById], references: [id])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   agents        Agent[]
   documents     KnowledgeDocument[]
@@ -739,6 +745,7 @@ model Client {
   skillRuns     SkillRun[]
   memories      AgentMemory[]
   projectLink   ClientProjectLink?
+  clientUpdates ClientUpdate[]
 
   @@index([slug])
 }
@@ -893,6 +900,7 @@ model AgentMessage {
   cachedTokens   Int?
   costCents      Int?
   modelUsed      String?
+  origin         UsageOrigin       @default(AGENTS_TAB)
   createdAt      DateTime          @default(now())
 
   @@index([conversationId])
@@ -1001,6 +1009,7 @@ model SkillRun {
   tokensUsed     Int?
   costCents      Int?
   queueJobId     String?
+  origin         UsageOrigin        @default(AGENTS_TAB)
 
   @@index([clientId, status])
   @@index([status, queuedAt])
@@ -1022,4 +1031,61 @@ model ContentOutput {
   createdAt      DateTime @default(now())
 
   @@index([clientId])
+}
+
+enum UsageOrigin {
+  AGENTS_TAB
+  PROJECT_TAB
+}
+
+enum ClientUpdateStatus {
+  SENT
+  FAILED
+}
+
+model ClientUpdate {
+  id             String             @id @default(cuid())
+  clientId       String
+  projectId      String
+  triggeredById  String
+  channel        String             @default("EMAIL")
+  recipientEmail String
+  ccEmails       String[]           @default([])
+  subject        String
+  bodyMarkdown   String             @db.Text
+  bodyHtml       String             @db.Text
+  links          Json               @default("[]")
+  attachmentRefs Json               @default("[]")
+  skillsUsed     String[]           @default([])
+  scopeSince     DateTime?
+  status         ClientUpdateStatus
+  errorMessage   String?
+  sentAt         DateTime?
+  createdAt      DateTime           @default(now())
+
+  client      Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project     Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  triggeredBy User               @relation("ClientUpdateTrigger", fields: [triggeredById], references: [id])
+  taskLinks   ClientUpdateTask[]
+
+  @@index([projectId, createdAt])
+  @@index([clientId, status])
+}
+
+model ClientUpdateTask {
+  id                     String   @id @default(cuid())
+  clientUpdateId         String
+  taskId                 String?
+  taskTitle              String
+  category               String
+  columnName             String?
+  subtasksDone           Int      @default(0)
+  subtasksTotal          Int      @default(0)
+  completedSubtaskTitles String[] @default([])
+
+  clientUpdate ClientUpdate @relation(fields: [clientUpdateId], references: [id], onDelete: Cascade)
+  task         Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@unique([clientUpdateId, taskId])
+  @@index([taskId])
 }

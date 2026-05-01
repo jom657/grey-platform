@@ -48,3 +48,6 @@ next-env.d.ts
 
 # Claude Code local worktree scratch
 /.claude/worktrees/
+
+# DB / migration backups (working directory, do not commit)
+/.backups/
