@@ -96,8 +96,10 @@ Candidate attachment IDs available: ${JSON.stringify(input.candidateAttachmentId
 
 Return ONE JSON object with keys: subject (string), bodyMarkdown (string),
 links (array of {label, url}), suggestedAttachmentIds (array of attachment id strings).
-Use the pre-written voice statements verbatim where given. Open with one warm sentence
-addressed to the client by first name; close with a brief sign-off from the reporter.
+Use the pre-written voice statements verbatim where given. Do NOT include a greeting
+("Hi {name},") — the email template already adds one. Start the body with a short
+warm intro paragraph, then weave the per-task explanations in. Close with a brief
+sign-off from the reporter.
 No code fences, no commentary outside the JSON.`
 
   try {
@@ -114,16 +116,52 @@ No code fences, no commentary outside the JSON.`
 
     const parsed = parseAssemblyResponse(result.content)
     if (parsed) return parsed
-  } catch {
-    // Fall through to safe fallback below.
+    console.warn(
+      '[client-update] final-assembly: LLM returned content that did not parse as JSON. Raw output:',
+      result.content?.slice(0, 500),
+    )
+  } catch (err) {
+    console.warn(
+      '[client-update] final-assembly: LLM call threw —',
+      err instanceof Error ? err.message : String(err),
+    )
   }
 
-  // Fallback: minimal draft the member can edit.
+  // Fallback: build a usable draft from the data we have. This is what the
+  // member sees if the assembly LLM fails — better than a one-line stub.
+  const completedLines = completed
+    .map((t) => {
+      const stmts = input.patternStatements
+        .filter((s) => s.taskId === t.taskId)
+        .map((s) => s.text)
+        .join('\n')
+      return stmts
+        ? `**${t.taskTitle}**\n\n${stmts}`
+        : `**${t.taskTitle}** — completed.`
+    })
+    .join('\n\n')
+  const ongoingLines = ongoing
+    .map(
+      (t) =>
+        `**${t.taskTitle}** — ${t.subtasksDone} of ${t.subtasksTotal} steps done${
+          t.completedSubtaskTitles.length
+            ? ` (${t.completedSubtaskTitles.join('; ')})`
+            : ''
+        }`,
+    )
+    .join('\n\n')
+  const issueLines = issues.map((t) => `**${t.taskTitle}** — flagged.`).join('\n\n')
+
+  const intro = `Quick progress update on the work we've delivered for you.`
+  const sections: string[] = [intro]
+  if (completedLines) sections.push(`### What we completed\n\n${completedLines}`)
+  if (ongoingLines) sections.push(`### What's in progress\n\n${ongoingLines}`)
+  if (issueLines) sections.push(`### Heads up\n\n${issueLines}`)
+  sections.push(`Reach out if you have questions on any of the above.\n\n— ${input.triggeredByName ?? input.agencyName}`)
+
   return {
     subject: `${input.clientName} — Progress Update`,
-    bodyMarkdown:
-      `Hi ${input.clientName.split(' ')[0]},\n\nQuick update on progress this week.\n\n` +
-      `_Composer fallback: please edit before sending._`,
+    bodyMarkdown: sections.join('\n\n'),
     links: input.candidateLinks,
     suggestedAttachmentIds: input.candidateAttachmentIds,
   }

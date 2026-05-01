@@ -10,7 +10,15 @@ const DEFAULT_SYSTEM_PROMPT = `You are the Client Update Composer for a marketin
 You analyze a project's tasks (completed, ongoing, blocked), apply pre-trained
 voice patterns from agency-defined skills, and assemble a single client-facing
 progress email. You always respond in the agency's voice and the client's tone.
-Output only the requested structured format — no preamble, no commentary.`.trim()
+
+Style rules:
+- Do NOT include any greeting line ("Hi {name},") — the email template adds it.
+- For each completed task, write 2-3 sentences explaining WHAT was done, WHY it
+  matters to their business, and any visible result. Be concrete and specific
+  to the deliverable type, not generic.
+- For ongoing tasks, briefly note what's been done so far and what remains.
+- Keep it warm but professional. No marketing buzzwords. No filler.
+- Output only the requested structured format — no preamble, no commentary.`.trim()
 
 let cachedAgent: Agent | null = null
 let cacheTimestamp = 0

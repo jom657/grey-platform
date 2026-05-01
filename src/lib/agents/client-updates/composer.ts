@@ -3,6 +3,7 @@ import { categorizeColumns } from './column-categorizer'
 import { selectPatternsForTasks } from './pattern-selector'
 import { executePatterns } from './pattern-executor'
 import { runFinalAssembly } from './final-assembly'
+import { getOrCreateGenericPatternSkill } from './generic-skill'
 import type { ComposeInput, DraftPayload, TaskBreakdownEntry, TaskCategory } from './types'
 
 const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
@@ -71,6 +72,17 @@ export async function composeClientUpdate(input: ComposeInput): Promise<DraftPay
     return { id: t.taskId, title: t.taskTitle, description: full.description }
   })
   const taskSkillMap = await selectPatternsForTasks(taskInputsForSelector)
+
+  // Ensure every completed task has at least one skill to run. Tasks that
+  // didn't match any specialized client-update-* skill get the generic
+  // fallback explainer so the email always has a real per-task description
+  // (not just titles).
+  const genericSkillId = await getOrCreateGenericPatternSkill()
+  for (const t of completedEntries) {
+    if (!taskSkillMap[t.taskId] || taskSkillMap[t.taskId].length === 0) {
+      taskSkillMap[t.taskId] = [genericSkillId]
+    }
+  }
 
   // 5. Pattern execution (parallel SkillRun creation + executeSkill calls)
   const taskInputs: Record<string, Record<string, unknown>> = {}
