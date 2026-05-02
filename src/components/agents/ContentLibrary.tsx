@@ -121,8 +121,11 @@ export function ContentLibrary({ outputs }: Props) {
 
   if (outputs.length === 0) {
     return (
-      <div className="border rounded-lg p-10 text-center text-muted-foreground text-sm">
-        No content generated yet. Chat with an agent that produces output, or run a skill.
+      <div className="border rounded-lg p-10 text-center text-muted-foreground text-sm space-y-1">
+        <p>No content saved yet.</p>
+        <p className="text-xs">
+          Use <span className="text-foreground font-medium">Add to Library</span> above to paste in past social posts, emails, or ad copy. Agents will reference these to match the client&apos;s voice.
+        </p>
       </div>
     )
   }

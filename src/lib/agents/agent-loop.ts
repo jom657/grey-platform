@@ -4,8 +4,10 @@ import { retrieveContext } from './retrieval/rag'
 import { buildSystemPrompt } from './prompt-builder'
 import { calculateCostCents } from './cost-calculator'
 import { getToolsForAgent, getToolByName } from './tools/registry'
+import { getAttachedSkillTools } from './tools/skill-tools'
 import type { ChatMessage, ChatResult } from './providers'
-import type { ProposedToolCall, ToolContext } from './tools/types'
+import type { ProposedToolCall, ToolContext, ToolDefinition } from './tools/types'
+import type { UsageOrigin } from '@prisma/client'
 
 // Models considered "premium" for auto-escalation when handling mutating tools
 const ESCALATION_MODEL = 'claude-sonnet-4-6'
@@ -25,10 +27,12 @@ function enqueueMemoryJobs(conversationId: string) {
 export interface AgentTurnParams {
   conversationId: string
   userMessage: string
+  origin?: UsageOrigin
 }
 
 export interface AgentResumeParams {
   conversationId: string
+  origin?: UsageOrigin
 }
 
 export type AgentStreamEvent =
@@ -47,6 +51,18 @@ interface ConvCtx {
   history: ChatMessage[]
   toolCtx: ToolContext
   userId: string
+  // Per-agent runtime tools generated from attached skills. Resolved via
+  // `findToolDef` below so calls fall back from this list to the static
+  // registry. Empty when the agent has no skills attached or tool-use is
+  // disabled.
+  agentSkillTools: ToolDefinition[]
+}
+
+// Resolve a tool by name across both the global static registry and the
+// agent's attached-skill tools. Used everywhere the agent loop needs to
+// look up a tool the model has called.
+function findToolDef(name: string, dynamic: ToolDefinition[]): ToolDefinition | undefined {
+  return getToolByName(name) ?? dynamic.find((t) => t.name === name)
 }
 
 async function loadConversationContext(conversationId: string) {
@@ -86,19 +102,34 @@ function dbMessagesToHistory(messages: Array<{ role: string; content: string; to
   return out
 }
 
-async function prepareContext(conversationId: string, includeUserMessage?: string): Promise<ConvCtx> {
+async function prepareContext(conversationId: string, origin: UsageOrigin, includeUserMessage?: string): Promise<ConvCtx> {
   const conversation = await loadConversationContext(conversationId)
   const { agent, client } = conversation
 
   const queryForRag = includeUserMessage ?? conversation.messages.filter((m) => m.role === 'USER').slice(-1)[0]?.content ?? ''
-  const [ragChunks, memories] = await Promise.all([
+  const [ragChunks, memories, voiceLibrary, agentSkillTools] = await Promise.all([
     agent.enableRag && queryForRag ? retrieveContext(client.id, queryForRag) : Promise.resolve([]),
     agent.enableMemory
       ? prisma.agentMemory.findMany({ where: { clientId: client.id, active: true }, orderBy: { createdAt: 'desc' }, take: 20 })
       : Promise.resolve([]),
+    // Only built-in agents have tools, so only they benefit from the voice
+    // library hint. Cheap groupBy query — single index hit.
+    agent.isBuiltIn
+      ? prisma.contentOutput
+          .groupBy({
+            by: ['contentType'],
+            where: { clientId: client.id },
+            _count: { _all: true },
+            orderBy: { _count: { contentType: 'desc' } },
+          })
+          .then((rows) => rows.map((r) => ({ contentType: r.contentType, count: r._count._all })))
+      : Promise.resolve([]),
+    // Per-agent skill tools — only meaningful when the agent can use tools
+    // at all. Each attached skill becomes a callable `skill__<name>` tool.
+    agent.enableToolUse ? getAttachedSkillTools(agent.id) : Promise.resolve([]),
   ])
 
-  const systemPrompt = buildSystemPrompt({ agent, client, ragChunks, memories })
+  const systemPrompt = buildSystemPrompt({ agent, client, ragChunks, memories, voiceLibrary })
   const history = dbMessagesToHistory(conversation.messages)
   if (includeUserMessage) history.push({ role: 'user', content: includeUserMessage })
 
@@ -109,9 +140,10 @@ async function prepareContext(conversationId: string, includeUserMessage?: strin
     clientId: client.id,
     agentId: agent.id,
     userId,
+    origin,
   }
 
-  return { conversation, systemPrompt, history, toolCtx, userId }
+  return { conversation, systemPrompt, history, toolCtx, userId, agentSkillTools }
 }
 
 interface RunResult {
@@ -125,9 +157,17 @@ interface RunResult {
 }
 
 async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunResult> {
-  const { conversation, systemPrompt, history, toolCtx } = ctx
+  const { conversation, systemPrompt, history, toolCtx, agentSkillTools } = ctx
   const { agent } = conversation
-  const tools = getToolsForAgent({ isBuiltIn: agent.isBuiltIn, enableRag: agent.enableRag, enableMemory: agent.enableMemory })
+  const tools = [
+    ...getToolsForAgent({
+      isBuiltIn: agent.isBuiltIn,
+      enableRag: agent.enableRag,
+      enableMemory: agent.enableMemory,
+      enableToolUse: agent.enableToolUse,
+    }),
+    ...agentSkillTools,
+  ]
 
   const currentProvider = agent.provider as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'
   const currentModel = agent.model
@@ -180,6 +220,7 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
           cachedTokens: result.cachedTokens,
           costCents: turnCost,
           modelUsed: result.modelUsed,
+          origin: toolCtx.origin,
         },
       })
       yield { type: 'delta', delta: result.content }
@@ -194,7 +235,7 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
     }
 
     // Tool calls present — split into auto-execute vs confirm-required
-    const callsByDef = result.toolCalls.map((tc) => ({ tc, def: getToolByName(tc.name) }))
+    const callsByDef = result.toolCalls.map((tc) => ({ tc, def: findToolDef(tc.name, agentSkillTools) }))
     const validCalls = callsByDef.filter((c) => c.def !== undefined)
     const requiresConfirm = validCalls.some((c) => c.def!.requiresConfirm)
 
@@ -210,6 +251,7 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
         cachedTokens: result.cachedTokens,
         costCents: turnCost,
         modelUsed: result.modelUsed,
+        origin: toolCtx.origin,
       },
     })
 
@@ -268,6 +310,7 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
           role: 'TOOL',
           content: toolResultContent,
           toolCalls: { toolCallId: tc.id, toolName: tc.name } as unknown as object,
+          origin: toolCtx.origin,
         },
       })
       history.push({ role: 'tool', content: toolResultContent, toolCallId: tc.id, toolName: tc.name })
@@ -291,6 +334,7 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
       conversationId: toolCtx.conversationId,
       role: 'ASSISTANT',
       content: fallback,
+      origin: toolCtx.origin,
     },
   })
   yield { type: 'delta', delta: fallback }
@@ -306,9 +350,10 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
 
 export async function* streamAgentTurn(params: AgentTurnParams): AsyncGenerator<AgentStreamEvent> {
   const { conversationId, userMessage } = params
+  const origin: UsageOrigin = params.origin ?? 'AGENTS_TAB'
   // Persist the user message first so subsequent loads see it
   await prisma.agentMessage.create({
-    data: { conversationId, role: 'USER', content: userMessage },
+    data: { conversationId, role: 'USER', content: userMessage, origin },
   })
 
   // Auto-title from first user message
@@ -321,7 +366,7 @@ export async function* streamAgentTurn(params: AgentTurnParams): AsyncGenerator<
     await prisma.agentConversation.update({ where: { id: conversationId }, data: { title } })
   }
 
-  const ctx = await prepareContext(conversationId)
+  const ctx = await prepareContext(conversationId, origin)
 
   let final: RunResult | undefined
   try {
@@ -344,7 +389,11 @@ export async function* streamAgentTurn(params: AgentTurnParams): AsyncGenerator<
     where: { id: conversationId },
     data: { updatedAt: new Date() },
   })
-  enqueueMemoryJobs(conversationId)
+  // PM-tab conversations don't write training data back: members chatting from
+  // a project should not accumulate memories on the client. Reads still work.
+  if (origin !== 'PROJECT_TAB') {
+    enqueueMemoryJobs(conversationId)
+  }
 
   if (final && !final.pausedToolCallIds) {
     yield {
@@ -367,8 +416,10 @@ export async function* streamAgentTurn(params: AgentTurnParams): AsyncGenerator<
 export async function* resumeAgentTurn(params: {
   conversationId: string
   decisions: Record<string, { approve: boolean }>
+  origin?: UsageOrigin
 }): AsyncGenerator<AgentStreamEvent> {
   const { conversationId, decisions } = params
+  const origin: UsageOrigin = params.origin ?? 'AGENTS_TAB'
 
   const conversation = await loadConversationContext(conversationId)
   const lastAssistant = [...conversation.messages].reverse().find((m) => m.role === 'ASSISTANT')
@@ -378,17 +429,23 @@ export async function* resumeAgentTurn(params: {
   }
   const pending = lastAssistant.toolCalls as unknown as ProposedToolCall[]
 
+  // Resolve dynamic skill tools so resumed approvals can target them too.
+  const agentSkillTools = conversation.agent.enableToolUse
+    ? await getAttachedSkillTools(conversation.agentId)
+    : []
+
   const toolCtx: ToolContext = {
     conversationId,
     clientId: conversation.clientId,
     agentId: conversation.agentId,
     userId: conversation.startedById ?? '',
+    origin,
   }
 
   // Execute (or reject) each pending tool call
   for (const tc of pending) {
     const decision = decisions[tc.id]
-    const def = getToolByName(tc.name)
+    const def = findToolDef(tc.name, agentSkillTools)
     if (!def) {
       const msg = `Unknown tool: ${tc.name}`
       await prisma.agentMessage.create({
@@ -397,6 +454,7 @@ export async function* resumeAgentTurn(params: {
           role: 'TOOL',
           content: msg,
           toolCalls: { toolCallId: tc.id, toolName: tc.name } as unknown as object,
+          origin,
         },
       })
       yield { type: 'tool_call_result', id: tc.id, name: tc.name, ok: false, summary: msg }
@@ -411,6 +469,7 @@ export async function* resumeAgentTurn(params: {
           role: 'TOOL',
           content: msg,
           toolCalls: { toolCallId: tc.id, toolName: tc.name } as unknown as object,
+          origin,
         },
       })
       yield { type: 'tool_call_result', id: tc.id, name: tc.name, ok: false, summary: msg }
@@ -427,6 +486,7 @@ export async function* resumeAgentTurn(params: {
           role: 'TOOL',
           content: res.summary,
           toolCalls: { toolCallId: tc.id, toolName: tc.name } as unknown as object,
+          origin,
         },
       })
       yield { type: 'tool_call_result', id: tc.id, name: tc.name, ok: true, summary: res.summary, sources: res.sources }
@@ -438,6 +498,7 @@ export async function* resumeAgentTurn(params: {
           role: 'TOOL',
           content: `Tool error: ${errMsg}`,
           toolCalls: { toolCallId: tc.id, toolName: tc.name } as unknown as object,
+          origin,
         },
       })
       yield { type: 'tool_call_result', id: tc.id, name: tc.name, ok: false, summary: errMsg }
@@ -445,7 +506,7 @@ export async function* resumeAgentTurn(params: {
   }
 
   // Continue the loop with the new tool results in context
-  const ctx = await prepareContext(conversationId)
+  const ctx = await prepareContext(conversationId, origin)
   let final: RunResult | undefined
   try {
     const gen = runToolLoop(ctx)
@@ -463,7 +524,11 @@ export async function* resumeAgentTurn(params: {
   }
 
   await prisma.agentConversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } })
-  enqueueMemoryJobs(conversationId)
+  // PM-tab conversations don't write training data back: members chatting from
+  // a project should not accumulate memories on the client. Reads still work.
+  if (origin !== 'PROJECT_TAB') {
+    enqueueMemoryJobs(conversationId)
+  }
 
   if (final && !final.pausedToolCallIds) {
     yield {

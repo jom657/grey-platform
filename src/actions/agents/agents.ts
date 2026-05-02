@@ -51,13 +51,35 @@ export async function createAgent(clientId: string, data: z.infer<typeof agentSc
   return { agent }
 }
 
+/**
+ * Create a global agent (clientId: null). Global agents aren't scoped to a
+ * specific client — they're listed at /agents/global and surface in every
+ * project's AI tab. ADMIN/MANAGER only.
+ */
+export async function createGlobalAgent(data: z.infer<typeof agentSchema>) {
+  await requireAdminOrManager()
+  const parsed = agentSchema.parse(data)
+
+  const agent = await prisma.agent.create({
+    data: { ...parsed, clientId: null, isBuiltIn: false },
+  })
+
+  revalidatePath('/agents/global')
+  return { agent }
+}
+
 export async function updateAgent(id: string, data: Partial<z.infer<typeof agentSchema>>) {
   await requireAdminOrManager()
   const parsed = agentSchema.partial().parse(data)
 
-  // Built-in agent: strip prompt fields — they are managed by the system
-  const existing = await prisma.agent.findUniqueOrThrow({ where: { id }, select: { isBuiltIn: true } })
-  if (existing.isBuiltIn) {
+  // Per-client built-in agents have system-managed prompts (the auto-created
+  // Client Assistant). Global built-ins (clientId IS NULL) — like the Client
+  // Update Composer — are fully admin-editable.
+  const existing = await prisma.agent.findUniqueOrThrow({
+    where: { id },
+    select: { isBuiltIn: true, clientId: true },
+  })
+  if (existing.isBuiltIn && existing.clientId !== null) {
     delete parsed.systemPrompt
     delete parsed.name
     delete parsed.role
@@ -65,8 +87,12 @@ export async function updateAgent(id: string, data: Partial<z.infer<typeof agent
 
   const agent = await prisma.agent.update({ where: { id }, data: parsed })
 
-  revalidatePath(`/agents/clients/${agent.clientId}`)
-  revalidatePath(`/agents/clients/${agent.clientId}/agents/${id}`)
+  if (agent.clientId) {
+    revalidatePath(`/agents/clients/${agent.clientId}`)
+    revalidatePath(`/agents/clients/${agent.clientId}/agents/${id}`)
+  } else {
+    revalidatePath('/agents/settings/composer')
+  }
   return { agent }
 }
 
@@ -75,6 +101,9 @@ export async function deleteAgent(id: string) {
   if (role !== 'ADMIN') return { error: 'Only ADMINs can delete agents' }
 
   const agent = await prisma.agent.findUniqueOrThrow({ where: { id } })
+  if (!agent.clientId) {
+    return { error: 'System agents cannot be deleted' }
+  }
   await prisma.agent.delete({ where: { id } })
   revalidatePath(`/agents/clients/${agent.clientId}`)
   return { success: true }

@@ -26,20 +26,25 @@ export async function getOrCreateClientAssistant(clientId: string) {
         maxTokens: 8192,
         enableMemory: true,
         enableRag: true,
-        enableToolUse: false,
+        enableToolUse: true,
         isBuiltIn: true,
       },
     })
   } else {
-    // Sync prompt + auto-bump model when the canonical default changes
+    // Sync prompt + auto-bump model when the canonical default changes.
+    // Also backfill enableToolUse=true on existing Client Assistant rows
+    // — the registry now gates tools on this flag, and the original seed
+    // had it false (equivalent to legacy `isBuiltIn` gating).
     const needsPromptSync = agent.systemPrompt !== ASSISTANT_SYSTEM_PROMPT
     const stillOnLegacyModel = agent.provider === 'OPENROUTER' && agent.model === 'moonshotai/kimi-k2'
-    if (needsPromptSync || stillOnLegacyModel) {
+    const needsToolUseFix = !agent.enableToolUse
+    if (needsPromptSync || stillOnLegacyModel || needsToolUseFix) {
       agent = await prisma.agent.update({
         where: { id: agent.id },
         data: {
           ...(needsPromptSync ? { systemPrompt: ASSISTANT_SYSTEM_PROMPT } : {}),
           ...(stillOnLegacyModel ? { model: 'moonshotai/kimi-k2.6' } : {}),
+          ...(needsToolUseFix ? { enableToolUse: true } : {}),
         },
       })
     }

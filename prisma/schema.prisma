@@ -60,10 +60,12 @@ model User {
   kbDocuments            KnowledgeDocument[]         @relation("KbDocCreator")
   startedConversations   AgentConversation[]         @relation("ConversationStarter")
   createdSkills          Skill[]                     @relation("SkillCreator")
+  createdScheduledSkills ScheduledSkill[]            @relation("ScheduledSkillCreator")
   subprojectMemberships  Subproject[]                @relation("SubprojectMembers")
   activityLogs           ActivityLog[]
   chatMessages           ProjectMessage[]            @relation("ChatMessageAuthor")
   messageReadCursors     ProjectMessageReadCursor[]
+  triggeredClientUpdates ClientUpdate[]              @relation("ClientUpdateTrigger")
 }
 
 model Project {
@@ -90,6 +92,8 @@ model Project {
   messageReadCursors ProjectMessageReadCursor[]
   whatsappGroup      WhatsappGroup?
   clientLinks        ClientProjectLink[]
+  clientUpdates      ClientUpdate[]
+  agentConversations AgentConversation[]        @relation("ProjectConversations")
 }
 
 model Subproject {
@@ -143,21 +147,22 @@ model Task {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  column           Column            @relation(fields: [columnId], references: [id], onDelete: Cascade)
-  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  subproject       Subproject        @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
-  assignees        User[]            @relation("TaskAssignees")
-  creator          User              @relation("TaskCreator", fields: [creatorId], references: [id])
-  departments      Department[]      @relation("TaskDepartments")
-  links            TaskLink[]
-  subtasks         Subtask[]
-  comments         Comment[]
-  notifications    Notification[]
-  reminders        Reminder[]
-  attachments      Attachment[]
-  emailQueue       EmailQueue[]
-  activityLogs     ActivityLog[]
-  whatsappMessages WhatsappMessage[]
+  column            Column             @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  project           Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subproject        Subproject         @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
+  assignees         User[]             @relation("TaskAssignees")
+  creator           User               @relation("TaskCreator", fields: [creatorId], references: [id])
+  departments       Department[]       @relation("TaskDepartments")
+  links             TaskLink[]
+  subtasks          Subtask[]
+  comments          Comment[]
+  notifications     Notification[]
+  reminders         Reminder[]
+  attachments       Attachment[]
+  emailQueue        EmailQueue[]
+  activityLogs      ActivityLog[]
+  whatsappMessages  WhatsappMessage[]
+  clientUpdateLinks ClientUpdateTask[]
 
   @@index([subprojectId])
 }
@@ -506,8 +511,13 @@ model TemplateSubtaskLink {
 
 // System-level settings singleton
 model SystemSettings {
-  id                   String  @id @default("singleton")
+  id                   String     @id @default("singleton")
   generalDriveFolderId String?
+  // System-wide default LLM used as the deepest fallback when a skill has no
+  // providerOverride/modelOverride and no SkillRun-attached agent. Admin-
+  // editable at /agents/settings/models.
+  defaultLlmProvider   AiProvider @default(ANTHROPIC)
+  defaultLlmModel      String     @default("claude-haiku-4-5-20251001")
 }
 
 // Project Overview Models
@@ -713,40 +723,45 @@ model ApiKey {
 }
 
 model Client {
-  id              String   @id @default(cuid())
-  name            String
-  slug            String   @unique
-  slogan          String?
-  websiteUrl      String?
-  description     String?
-  primaryColor    String?
-  secondaryColor  String?
-  accentColor     String?
-  fontPrimary     String?
-  fontSecondary   String?
-  toneOfVoice     String?  @db.Text
-  targetAudience  String?  @db.Text
-  forbiddenTopics String[]
-  logoUrl         String?
-  createdById     String
-  createdBy       User     @relation("ClientCreator", fields: [createdById], references: [id])
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  slogan           String?
+  websiteUrl       String?
+  description      String?
+  primaryColor     String?
+  secondaryColor   String?
+  accentColor      String?
+  fontPrimary      String?
+  fontSecondary    String?
+  toneOfVoice      String?  @db.Text
+  targetAudience   String?  @db.Text
+  forbiddenTopics  String[]
+  logoUrl          String?
+  contactEmail     String?
+  ccEmails         String[] @default([])
+  preferredChannel String   @default("EMAIL")
+  createdById      String
+  createdBy        User     @relation("ClientCreator", fields: [createdById], references: [id])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
-  agents        Agent[]
-  documents     KnowledgeDocument[]
-  conversations AgentConversation[]
-  skillRuns     SkillRun[]
-  memories      AgentMemory[]
-  projectLink   ClientProjectLink?
+  agents          Agent[]
+  documents       KnowledgeDocument[]
+  conversations   AgentConversation[]
+  skillRuns       SkillRun[]
+  scheduledSkills ScheduledSkill[]
+  memories        AgentMemory[]
+  projectLink     ClientProjectLink?
+  clientUpdates   ClientUpdate[]
 
   @@index([slug])
 }
 
 model Agent {
   id                 String      @id @default(cuid())
-  clientId           String
-  client             Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId           String?
+  client             Client?     @relation(fields: [clientId], references: [id], onDelete: Cascade)
   name               String
   role               String
   description        String?
@@ -811,24 +826,33 @@ enum DocStatus {
   FAILED
 }
 
+enum DocProcessingStage {
+  EXTRACTING
+  CHUNKING
+  EMBEDDING
+  STORING
+}
+
 model KnowledgeDocument {
-  id               String        @id @default(cuid())
+  id               String              @id @default(cuid())
   clientId         String
-  client           Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client           Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
   sourceType       DocSourceType
   sourceRef        String
   title            String
   originalFilePath String?
   mimeType         String?
   sizeBytes        Int?
-  status           DocStatus     @default(QUEUED)
+  status           DocStatus           @default(QUEUED)
+  processingStage  DocProcessingStage?
+  chunksEmbedded   Int?
   error            String?
   tokenCount       Int?
   chunkCount       Int?
   processedAt      DateTime?
   createdById      String
-  createdBy        User          @relation("KbDocCreator", fields: [createdById], references: [id])
-  createdAt        DateTime      @default(now())
+  createdBy        User                @relation("KbDocCreator", fields: [createdById], references: [id])
+  createdAt        DateTime            @default(now())
 
   chunks KnowledgeChunk[]
 
@@ -854,18 +878,27 @@ model KnowledgeChunk {
 }
 
 model AgentConversation {
-  id                   String   @id @default(cuid())
+  id                   String       @id @default(cuid())
   clientId             String
-  client               Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client               Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
   agentId              String
-  agent                Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agent                Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  // Origin separates admin training conversations (AGENTS_TAB) from
+  // member-driven project chats (PROJECT_TAB). Old rows default to
+  // AGENTS_TAB so the existing admin Conversations page stays unchanged.
+  origin               UsageOrigin  @default(AGENTS_TAB)
+  // Set when the conversation is started from a specific project (PM tab
+  // or floating chat). Null for admin training conversations and any
+  // global-agent free-form chats not tied to a project.
+  projectId            String?
+  project              Project?     @relation("ProjectConversations", fields: [projectId], references: [id], onDelete: SetNull)
   title                String?
-  summary              String?  @db.Text
+  summary              String?      @db.Text
   summaryUpToMessageId String?
   startedById          String
-  startedBy            User     @relation("ConversationStarter", fields: [startedById], references: [id])
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  startedBy            User         @relation("ConversationStarter", fields: [startedById], references: [id])
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
 
   messages  AgentMessage[]
   skillRuns SkillRun[]
@@ -893,6 +926,7 @@ model AgentMessage {
   cachedTokens   Int?
   costCents      Int?
   modelUsed      String?
+  origin         UsageOrigin       @default(AGENTS_TAB)
   createdAt      DateTime          @default(now())
 
   @@index([conversationId])
@@ -927,6 +961,7 @@ enum SkillType {
   BUILT_IN
   PROMPT_ONLY
   HTTP
+  CHAIN
 }
 
 enum RunStatus {
@@ -953,6 +988,13 @@ model Skill {
   httpBodyTemplate   String?     @db.Text
   httpAuthType       String?
   inputSchema        Json
+  // Saved sample input for the in-builder Test Run panel — shape matches
+  // the inputSchema, with values pre-filled by the admin so a single
+  // click reproduces a known-good run.
+  sampleInput        Json?
+  // For skillType=CHAIN: ordered list of steps, each
+  // { skillId, skillName, inputBindings: { fieldName: '$inputs.x' | '$prev' | literal } }.
+  chainSteps         Json?
   estimatedCostCents Int?
   maxExecutionMs     Int         @default(60000)
   providerOverride   AiProvider?
@@ -963,8 +1005,39 @@ model Skill {
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
 
-  agentSkills AgentSkill[]
-  runs        SkillRun[]
+  agentSkills      AgentSkill[]
+  runs             SkillRun[]
+  scheduledRuns    ScheduledSkill[]
+}
+
+// One scheduled, recurring run of a skill. The in-process scheduler ticks
+// every minute, picks rows where nextRunAt <= now, runs the skill, and
+// recomputes nextRunAt from cronExpr. clientId is required because
+// SkillRun rows need a client for cost attribution.
+model ScheduledSkill {
+  id           String    @id @default(cuid())
+  name         String
+  skillId      String
+  skill        Skill     @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  clientId     String
+  client       Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  cronExpr     String
+  // Pre-filled inputs that will be passed to the skill on every tick.
+  // Shape matches the skill's inputSchema; same coercion as Test Run.
+  input        Json?
+  enabled      Boolean   @default(true)
+  lastRunAt    DateTime?
+  lastRunOk    Boolean?
+  lastRunError String?
+  nextRunAt    DateTime
+  createdById  String
+  createdBy    User      @relation("ScheduledSkillCreator", fields: [createdById], references: [id])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([enabled, nextRunAt])
+  @@index([clientId])
+  @@index([skillId])
 }
 
 model AgentSkill {
@@ -1001,6 +1074,7 @@ model SkillRun {
   tokensUsed     Int?
   costCents      Int?
   queueJobId     String?
+  origin         UsageOrigin        @default(AGENTS_TAB)
 
   @@index([clientId, status])
   @@index([status, queuedAt])
@@ -1022,4 +1096,61 @@ model ContentOutput {
   createdAt      DateTime @default(now())
 
   @@index([clientId])
+}
+
+enum UsageOrigin {
+  AGENTS_TAB
+  PROJECT_TAB
+}
+
+enum ClientUpdateStatus {
+  SENT
+  FAILED
+}
+
+model ClientUpdate {
+  id             String             @id @default(cuid())
+  clientId       String
+  projectId      String
+  triggeredById  String
+  channel        String             @default("EMAIL")
+  recipientEmail String
+  ccEmails       String[]           @default([])
+  subject        String
+  bodyMarkdown   String             @db.Text
+  bodyHtml       String             @db.Text
+  links          Json               @default("[]")
+  attachmentRefs Json               @default("[]")
+  skillsUsed     String[]           @default([])
+  scopeSince     DateTime?
+  status         ClientUpdateStatus
+  errorMessage   String?
+  sentAt         DateTime?
+  createdAt      DateTime           @default(now())
+
+  client      Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project     Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  triggeredBy User               @relation("ClientUpdateTrigger", fields: [triggeredById], references: [id])
+  taskLinks   ClientUpdateTask[]
+
+  @@index([projectId, createdAt])
+  @@index([clientId, status])
+}
+
+model ClientUpdateTask {
+  id                     String   @id @default(cuid())
+  clientUpdateId         String
+  taskId                 String?
+  taskTitle              String
+  category               String
+  columnName             String?
+  subtasksDone           Int      @default(0)
+  subtasksTotal          Int      @default(0)
+  completedSubtaskTitles String[] @default([])
+
+  clientUpdate ClientUpdate @relation(fields: [clientUpdateId], references: [id], onDelete: Cascade)
+  task         Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@unique([clientUpdateId, taskId])
+  @@index([taskId])
 }

@@ -3,10 +3,11 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
-import { Bot, Zap, ListTodo, KeyRound, HelpCircle } from 'lucide-react'
+import { Bot, Zap, ListTodo, KeyRound, HelpCircle, Globe } from 'lucide-react'
 
 const links = [
   { label: 'Clients', href: '/agents', icon: Bot },
+  { label: 'Global Agents', href: '/agents/global', icon: Globe },
   { label: 'Skills', href: '/agents/skills', icon: Zap },
   { label: 'Tasks', href: '/agents/tasks', icon: ListTodo },
   { label: 'API Keys', href: '/agents/settings/api-keys', icon: KeyRound },

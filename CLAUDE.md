@@ -110,7 +110,7 @@ Supabase PostgreSQL Database
 - **AgentMemory** - per-client memory (PREFERENCE / CORRECTION / FACT / STYLE_RULE / FORBIDDEN), content, confidence, active flag — auto-extracted after conversations and injected into every agent's context
 - **KnowledgeDocument** - per-client doc (URL/PDF/DOCX/XLSX/TXT/VIDEO/AUDIO/IMAGE/PASTED), status (QUEUED/PROCESSING/READY/FAILED), processedAt
 - **KnowledgeChunk** - documentId, chunkIndex, content, embedding (`vector(1024)`), tokenCount, contentHash
-- **AgentSkill / Skill / SkillRun** - no-code skills with sandboxed execution + run history
+- **AgentSkill / Skill / SkillRun** - no-code skills with sandboxed execution + run history. Three skillTypes: `PROMPT_ONLY` (one LLM call), `HTTP` (one outbound REST call with SSRF guard), `CHAIN` (sequence of sub-skills with input bindings). Skills carry `inputSchema` (typed fields incl. `string`/`number`/`boolean`/`url`/`file`), optional `sampleInput` for the in-builder Test Run panel, and optional `chainSteps` for `CHAIN` type. URL/file inputs are pre-extracted to text by the executor before template fill (uses the KB extractors: pdf-parse, mammoth, xlsx, ffmpeg + Whisper).
 - **ContentOutput** - artifacts produced by agents (writeups, social posts, etc.)
 - **AgentAccessKey** - encrypted API keys (AES-256-GCM) for external providers
 - **ClientProjectLink** - one project per client, shared by all agents in that client (so the agents can read/write tasks)
@@ -181,13 +181,34 @@ A first-class part of MagnetOS. Each `Client` is an isolated workspace; agents i
   - `/agents/skills`, `/agents/tasks`, `/agents/settings/api-keys`, `/agents/settings/models`, `/agents/help`
 - **Agent loop**: `src/lib/agents/agent-loop.ts` — multi-turn loop with tool use, RAG retrieval, memory injection, prompt caching, cost accounting per message
 - **Providers**: `src/lib/agents/providers/{anthropic,openai,openrouter}.ts` — unified interface with fallback support
-- **Tools**: `src/lib/agents/tools/registry.ts` collects: project-tools (read/write tasks for the linked project), self-management (memory CRUD), web-search. Tool calls render in chat via `ToolCallCard`.
+- **Tools**: `src/lib/agents/tools/registry.ts` collects: project-tools (read/write tasks for the linked project), self-management (memory CRUD), web-search, voice-examples (few-shot from Content Library), draft-client-update. Toolbox is gated by per-agent flags (`enableRag`, `enableMemory`, `enableToolUse`); built-in agents additionally get self-management + composer trigger. Attached skills are auto-registered as `skill__<name>` tools by `src/lib/agents/tools/skill-tools.ts` so the agent can call any attached skill mid-chat. Tool calls render in chat via `ToolCallCard`.
+- **Skills**: created at `/agents/skills/new` with three types (PROMPT_ONLY / HTTP / CHAIN). `inputSchema` supports typed fields including `url` (auto-fetched + HTML-stripped) and `file` (auto-extracted by MIME via the KB extractors). The skill edit page hosts a **Test Run** panel that auto-generates a form, supports file uploads via `/api/agents/skills/test-upload`, and lets admins save sample inputs for one-click reproduction. Chains use a small binding DSL: `$inputs.<field>`, `$prev`, `$steps[N].output`, or literal.
 - **RAG**: pgvector-backed retrieval. Ingestion pipeline chunks docs, embeds via OpenAI, stores in `KnowledgeChunk.embedding`. Retrieved chunks inject into the system prompt at chat time.
 - **Memory**: After every conversation, a memory extractor (utility model) reads the transcript and emits typed memories (PREFERENCE/CORRECTION/FACT/STYLE_RULE/FORBIDDEN). Active memories are injected into every subsequent agent prompt for that client.
 - **Built-in Client Assistant**: Every client has an auto-created `isBuiltIn: true` agent (✨, OpenRouter `moonshotai/kimi-k2.6`). Surfaced as a floating panel via `ClientAssistantPanel`. Its system prompt lives in `src/lib/agents/assistant-prompt.ts`.
 - **Background workers** (`src/lib/agents/workers/`): ingestion (chunk + embed docs), memory (extract after conversations), skill (run no-code skills). Started from `instrumentation.ts`.
 - **Costs**: `src/lib/agents/cost-calculator.ts` — per-model pricing. `formatCostCents()` for display.
 - **Auth gate**: `requireAdminOrManager()` wraps every server action in `src/actions/agents/` — only ADMIN or MANAGER roles can manage agents.
+
+#### Recipe: YouTube / video → multi-platform social posts
+A reference workflow showing how Skills + Chains compose end-to-end without code changes:
+
+1. **Build `transcribe_audio` skill** at `/agents/skills/new`:
+   - Type: PROMPT_ONLY
+   - `inputSchema`: one field `audio` of type `file`, `acceptedMimeTypes: audio/*,video/*`
+   - Prompt template: `Return the following transcript verbatim:\n\n{{audio}}`
+     (the `file` field is auto-routed through Whisper by the executor before fill, so `{{audio}}` ends up as the transcript text)
+2. **Build `generate_social_post` skill**:
+   - Type: PROMPT_ONLY
+   - `inputSchema`: `transcript` (string), `platform` (string)
+   - Prompt template includes the agency's voice rules, the transcript, and the target platform's tone
+3. **Build `youtube_to_social` chain**:
+   - Type: CHAIN
+   - Chain `inputSchema`: `audio` (file), `platform` (string)
+   - Step 1: `transcribe_audio` with bindings `{ audio: "$inputs.audio" }`
+   - Step 2: `generate_social_post` with bindings `{ transcript: "$prev", platform: "$inputs.platform" }`
+4. **Test** — open the chain's edit page, upload a sample MP4 in the Test Run panel, pick a platform, run; output is the final post. Save sample for repeat runs.
+5. **Attach to a per-client "Content Creator" agent** (Settings → Skills → +) so the agent can invoke `skill__youtube_to_social` mid-chat. Optionally save the result to the Content Library so future drafts have voice examples.
 
 ## Environment Variables
 

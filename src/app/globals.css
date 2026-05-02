@@ -165,6 +165,16 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* Lock the document to viewport height so only the dashboard's <main>
+     ever shows a scrollbar. Without this, a child that exceeds the
+     dashboard's `h-screen` cascade can leak scroll up to <body>, producing
+     a second scrollbar next to the main one. */
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+
   /* Atmosphere — luminous top-center glow (image 2 signature).
      Disabled in light mode: a top-centered tint creates a visible color
      band under the navbar that doesn't match the canvas below. Dark mode

@@ -94,6 +94,7 @@ export async function retrySkillRun(id: string) {
       skillName: run.skillName,
       input: run.input as import('@prisma/client').Prisma.InputJsonValue,
       status: 'QUEUED',
+      origin: run.origin,
     },
   })
 

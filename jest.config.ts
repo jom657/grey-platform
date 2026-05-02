@@ -5,8 +5,10 @@ const config: Config = {
   testEnvironment: 'node',
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
+    // marked v15+ ships ESM by default; use the UMD build (CJS-compatible) under jest
+    '^marked$': '<rootDir>/node_modules/marked/lib/marked.umd.js',
   },
-  testMatch: ['**/__tests__/**/*.test.ts'],
+  testMatch: ['**/src/**/__tests__/**/*.test.ts'],
   transform: {
     '^.+\\.tsx?$': ['ts-jest', { tsconfig: { module: 'commonjs' } }],
   },
