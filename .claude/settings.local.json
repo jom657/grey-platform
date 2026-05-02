@@ -43,7 +43,9 @@
       "Bash(git checkout *)",
       "Bash(echo \"exit=$?\")",
       "Bash(pg_dump --version)",
-      "Bash(echo \"tsc exit=$?\")"
+      "Bash(echo \"tsc exit=$?\")",
+      "Bash(git merge *)",
+      "Bash(git stash *)"
     ]
   }
 }
