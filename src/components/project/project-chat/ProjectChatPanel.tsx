@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useRef, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Send, Plus, Loader2, MessageSquare, Sparkles, Globe, ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
@@ -11,6 +10,7 @@ import { cn } from '@/lib/utils'
 import {
   pmCreateConversation,
   pmListAgentConversations,
+  pmGetConversation,
 } from '@/actions/agents/project-invocation'
 
 interface AgentInfo {
@@ -44,7 +44,9 @@ interface Props {
   initialConversationId: string
   initialMessages: MessageDb[]
   initialConversations: { id: string; title: string | null; updatedAt: Date | string }[]
-  backHref: string
+  // Omit when rendered inside a sheet/floating panel; the sheet has its
+  // own close button and a "back" link would be redundant.
+  backHref?: string
 }
 
 export function ProjectChatPanel({
@@ -55,7 +57,6 @@ export function ProjectChatPanel({
   initialConversations,
   backHref,
 }: Props) {
-  const router = useRouter()
   const [convId, setConvId] = useState(initialConversationId)
   const [conversations, setConversations] = useState(initialConversations)
   const [messages, setMessages] = useState<UIMessage[]>(
@@ -167,12 +168,30 @@ export function ProjectChatPanel({
         const c = await pmCreateConversation(projectId, agent.id)
         setConvId(c.id)
         setMessages([])
-        // Refresh sidebar list
+        // Refresh sidebar list. Stays in-place — no URL change so the chat
+        // works the same whether rendered in a sheet, a floating panel, or
+        // the dedicated page route.
         const list = await pmListAgentConversations(projectId, agent.id)
         setConversations(list)
-        router.push(`/projects/${projectId}/ai-chat/${agent.id}?c=${c.id}`)
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Failed to start conversation')
+      }
+    })
+  }
+
+  async function handleSwitchConversation(targetId: string) {
+    if (targetId === convId) return
+    startTransition(async () => {
+      try {
+        const conv = await pmGetConversation(projectId, targetId)
+        setConvId(conv.id)
+        setMessages(
+          conv.messages
+            .filter((m) => m.role === 'USER' || m.role === 'ASSISTANT' || m.role === 'TOOL')
+            .map((m) => ({ id: m.id, role: m.role as UIMessage['role'], content: m.content })),
+        )
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to load conversation')
       }
     })
   }
@@ -182,13 +201,15 @@ export function ProjectChatPanel({
       {/* Sidebar */}
       <aside className="w-64 border-r border-border/60 flex flex-col bg-muted/20">
         <div className="p-3 border-b border-border/60 space-y-2">
-          <Link
-            href={backHref}
-            className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to project
-          </Link>
+          {backHref && (
+            <Link
+              href={backHref}
+              className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to project
+            </Link>
+          )}
           <Button
             type="button"
             size="sm"
@@ -209,10 +230,12 @@ export function ProjectChatPanel({
             <ul>
               {conversations.map((c) => (
                 <li key={c.id}>
-                  <Link
-                    href={`/projects/${projectId}/ai-chat/${agent.id}?c=${c.id}`}
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchConversation(c.id)}
+                    disabled={pending && c.id !== convId}
                     className={cn(
-                      'block px-3 py-2 text-[13px] hover:bg-muted/40 transition-colors border-l-2',
+                      'block w-full text-left px-3 py-2 text-[13px] hover:bg-muted/40 transition-colors border-l-2 disabled:opacity-60 disabled:cursor-wait',
                       c.id === convId
                         ? 'border-primary bg-muted/40 text-foreground'
                         : 'border-transparent text-muted-foreground',
@@ -222,7 +245,7 @@ export function ProjectChatPanel({
                     <div className="text-[10px] text-muted-foreground/70">
                       {new Date(c.updatedAt).toLocaleString()}
                     </div>
-                  </Link>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -255,11 +278,29 @@ export function ProjectChatPanel({
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
           {messages.length === 0 ? (
-            <div className="text-center py-12 space-y-2">
-              <Sparkles className="h-6 w-6 text-muted-foreground/50 mx-auto" />
-              <p className="text-sm text-muted-foreground">
-                Start the conversation. Your messages don't add training data to this client.
-              </p>
+            <div className="mx-auto max-w-md text-center py-12 space-y-4">
+              <span
+                aria-hidden
+                className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/12 text-2xl ring-1 ring-inset ring-primary/25"
+              >
+                {agent.avatarEmoji ?? '✨'}
+              </span>
+              <div className="space-y-1.5">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+                  <Sparkles className="h-3 w-3 text-primary" />
+                  {agent.name}
+                </p>
+                <h3 className="text-base sm:text-[17px] font-semibold tracking-tight">
+                  {agent.isBuiltIn
+                    ? 'Ask anything about this project'
+                    : `Start a chat with ${agent.name}`}
+                </h3>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {agent.isBuiltIn
+                    ? 'Get a quick answer, a summary of where we’re at, or help drafting something — the assistant knows this client’s brand, voice, and project context.'
+                    : agent.role}
+                </p>
+              </div>
             </div>
           ) : (
             messages.map((m) => (

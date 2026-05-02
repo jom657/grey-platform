@@ -5,12 +5,33 @@ import { z } from 'zod'
 import prisma from '@/lib/prisma'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 
-// A simplified input variable definition stored in inputSchema
+// A simplified input variable definition stored in inputSchema.
+// Types beyond the JSON primitives are sugar that the executor resolves
+// before filling the prompt/HTTP template:
+//   - 'url'  → fetch + extract text from the URL
+//   - 'file' → read the uploaded file + extract text by MIME
+// The model only ever sees text; resolution is invisible to the prompt.
 export interface SkillVariable {
   name: string
-  type: 'string' | 'number' | 'boolean'
+  type: 'string' | 'number' | 'boolean' | 'url' | 'file'
   required: boolean
   description?: string
+  // For 'file' type: optional comma-separated MIME-type allowlist (e.g.,
+  // "application/pdf,audio/mpeg"). Empty = any.
+  acceptedMimeTypes?: string
+}
+
+// One step in a CHAIN skill. Binding values use a small DSL the executor
+// resolves before invoking the sub-skill:
+//   "$inputs.<field>"      → the chain's own input field
+//   "$prev"                → the previous step's full output (text)
+//   "$steps[N].output"     → step N's output (0-indexed)
+//   any other string       → literal value
+export interface ChainStep {
+  skillId: string
+  skillName: string
+  // Map sub-skill input field name → binding expression (see DSL above).
+  inputBindings: Record<string, string>
 }
 
 const skillSchema = z.object({
@@ -21,13 +42,18 @@ const skillSchema = z.object({
     .regex(/^[a-z0-9_]+$/, 'Lowercase letters, numbers, underscores only'),
   displayName: z.string().min(1).max(120),
   description: z.string().min(1).max(2000),
-  skillType: z.enum(['PROMPT_ONLY', 'HTTP']),
+  skillType: z.enum(['PROMPT_ONLY', 'HTTP', 'CHAIN']),
   promptTemplate: z.string().optional(),
   httpMethod: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
   httpUrlTemplate: z.string().url().optional().or(z.string().includes('{{').optional()),
   httpHeaders: z.record(z.string(), z.string()).optional(),
   httpBodyTemplate: z.string().optional(),
   inputSchema: z.unknown(), // stored as JSON (array of SkillVariable)
+  // Saved sample input for the Test Run panel — `{ field: value, ... }`
+  // matching the inputSchema. Optional and only updated explicitly.
+  sampleInput: z.unknown().optional(),
+  // For CHAIN skills: ordered list of sub-skill steps with input bindings.
+  chainSteps: z.unknown().optional(),
   providerOverride: z.enum(['ANTHROPIC', 'OPENAI', 'OPENROUTER']).optional(),
   modelOverride: z.string().optional(),
   maxExecutionMs: z.number().int().min(1000).max(120_000).default(30_000),
@@ -35,13 +61,18 @@ const skillSchema = z.object({
 
 export async function getSkills() {
   await requireAdminOrManager()
-  // Ensure built-in system skills (the generic client-update fallback) exist
-  // before listing — otherwise admins visiting an empty skills library wouldn't
-  // see them until someone happened to trigger a compose call.
-  const { getOrCreateGenericPatternSkill } = await import('@/lib/agents/client-updates/generic-skill')
-  await getOrCreateGenericPatternSkill().catch(() => {
-    // Non-fatal — skills page will still render, just without the fallback row
-  })
+  // Ensure built-in system skills exist before listing — otherwise admins
+  // visiting an empty skills library wouldn't see them until something
+  // happened to trigger their use.
+  const [{ getOrCreateGenericPatternSkill }, { seedSampleSkillsIfMissing }] =
+    await Promise.all([
+      import('@/lib/agents/client-updates/generic-skill'),
+      import('@/lib/agents/skills/sample-skills'),
+    ])
+  await Promise.all([
+    getOrCreateGenericPatternSkill().catch(() => {}),
+    seedSampleSkillsIfMissing().catch(() => {}),
+  ])
   return prisma.skill.findMany({
     where: { enabled: true },
     orderBy: [{ isBuiltIn: 'desc' }, { createdAt: 'asc' }],
@@ -66,6 +97,10 @@ export async function createSkill(data: z.infer<typeof skillSchema>) {
       ...parsed,
       isBuiltIn: false,
       inputSchema: (parsed.inputSchema as object) ?? [],
+      sampleInput:
+        parsed.sampleInput !== undefined ? (parsed.sampleInput as object) : undefined,
+      chainSteps:
+        parsed.chainSteps !== undefined ? (parsed.chainSteps as object) : undefined,
       httpHeaders: parsed.httpHeaders ?? {},
       createdById: userId,
     },
@@ -88,7 +123,12 @@ export async function updateSkill(id: string, data: Partial<z.infer<typeof skill
     where: { id },
     data: {
       ...parsed,
-      inputSchema: parsed.inputSchema !== undefined ? (parsed.inputSchema as object) : undefined,
+      inputSchema:
+        parsed.inputSchema !== undefined ? (parsed.inputSchema as object) : undefined,
+      sampleInput:
+        parsed.sampleInput !== undefined ? (parsed.sampleInput as object) : undefined,
+      chainSteps:
+        parsed.chainSteps !== undefined ? (parsed.chainSteps as object) : undefined,
       httpHeaders: parsed.httpHeaders !== undefined ? parsed.httpHeaders : undefined,
     },
   })
@@ -174,4 +214,53 @@ export async function runSkill(params: {
   }
 
   return { skillRunId: run.id }
+}
+
+/**
+ * Synchronous test run for the skill builder's Test Run panel. Skips the
+ * queue and returns the result directly so the admin sees output inline.
+ * Caps the executor's max execution time so a stuck run doesn't hang the UI.
+ */
+export async function testRunSkill(params: {
+  skillId: string
+  input: Record<string, unknown>
+}) {
+  await requireAdminOrManager()
+  const skill = await prisma.skill.findUniqueOrThrow({ where: { id: params.skillId } })
+
+  // Test runs aren't tied to a real client. We reuse the first client
+  // available for cost attribution. If there are no clients yet, surface a
+  // clear message — the SkillRun row requires a clientId FK.
+  const anyClient = await prisma.client.findFirst({ select: { id: true } })
+  if (!anyClient) {
+    return { error: 'Create a client before testing skills (cost attribution requires one).' }
+  }
+
+  const run = await prisma.skillRun.create({
+    data: {
+      clientId: anyClient.id,
+      skillId: params.skillId,
+      skillName: skill.name,
+      input: params.input as import('@prisma/client').Prisma.InputJsonValue,
+      status: 'QUEUED',
+    },
+  })
+
+  const { executeSkill } = await import('@/lib/agents/skills/executor')
+  const out = await executeSkill(run.id)
+  return { ...out, skillRunId: run.id }
+}
+
+/**
+ * Save the current Test Run input as the skill's saved sample for one-click
+ * reproduction later.
+ */
+export async function saveSkillSampleInput(skillId: string, sampleInput: Record<string, unknown>) {
+  await requireAdminOrManager()
+  await prisma.skill.update({
+    where: { id: skillId },
+    data: { sampleInput: sampleInput as import('@prisma/client').Prisma.InputJsonValue },
+  })
+  revalidatePath(`/agents/skills/${skillId}/edit`)
+  return { success: true }
 }

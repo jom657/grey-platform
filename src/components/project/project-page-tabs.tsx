@@ -212,7 +212,6 @@ export function ProjectPageTabs({
             projectId={projectId}
             data={aiTabData}
             usage={aiUsage}
-            conversations={aiConversations}
             currentUserRole={currentUserRole}
           />
         )}

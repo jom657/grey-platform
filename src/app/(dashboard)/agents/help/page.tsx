@@ -43,6 +43,30 @@ function Section({
   )
 }
 
+function RecipeStep({
+  n,
+  title,
+  children,
+}: {
+  n: number
+  title: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="rounded-xl border border-border/60 bg-card/40 p-4 space-y-2">
+      <div className="flex items-center gap-2.5">
+        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary/15 text-primary text-[11px] font-semibold tabular-nums ring-1 ring-inset ring-primary/25">
+          {n}
+        </span>
+        <h3 className="text-sm font-semibold tracking-tight">{title}</h3>
+      </div>
+      <div className="pl-8 text-[13px] text-muted-foreground space-y-2 leading-relaxed">
+        {children}
+      </div>
+    </div>
+  )
+}
+
 function Tip({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex gap-3 p-3.5 rounded-xl border border-accent/20 bg-accent/[0.06]">
@@ -299,12 +323,78 @@ export default function HelpPage() {
             </AccordionTrigger>
             <AccordionContent className="text-sm text-muted-foreground space-y-3 pb-4 leading-relaxed">
               <p>Skills are specific tasks you can attach to an agent and run on demand — without a full conversation. Think of them as reusable shortcuts.</p>
-              <p><strong className="text-foreground">Example skill:</strong> &ldquo;Summarize this article in 3 bullets: <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">{`{{article}}`}</code>&rdquo; — you run it, paste the article, get the summary instantly.</p>
-              <p>Skills are created in the <strong className="text-foreground">Skills</strong> tab and can be attached to multiple agents across different clients.</p>
-              <Tip>Start with simple prompt-based skills for repetitive tasks you do every week — rephrasing, summarizing, translating tone, generating hashtags.</Tip>
+              <p><strong className="text-foreground">Three types:</strong></p>
+              <ul className="list-disc list-inside space-y-1 ml-2">
+                <li><strong className="text-foreground">Prompt</strong> — one LLM call. Templated prompt, fills <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">{`{{variable}}`}</code> from inputs.</li>
+                <li><strong className="text-foreground">HTTP</strong> — one outbound REST call. URL/headers/body are templated. SSRF-guarded.</li>
+                <li><strong className="text-foreground">Chain</strong> — sequence of other skills wired together. Output of step N feeds step N+1 via bindings (<code className="bg-muted/70 px-1 rounded font-mono text-[11px]">$prev</code>, <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">$inputs.field</code>).</li>
+              </ul>
+              <p>Input fields support typed values: string, number, boolean, <strong className="text-foreground">url</strong> (auto-fetched + cleaned), <strong className="text-foreground">file</strong> (auto-extracted by MIME — PDF, DOCX, XLSX, audio, video).</p>
+              <p>Each skill&apos;s edit page has a <strong className="text-foreground">Test Run</strong> panel: auto-form from your input schema, optional saved sample input for one-click reproduction, sync execution with inline result.</p>
+              <Tip>Start with simple prompt skills for things you do weekly — rephrasing, summarizing, hashtags. Move to chains when a workflow has multiple steps.</Tip>
             </AccordionContent>
           </AccordionItem>
         </Accordion>
+      </Section>
+
+      {/* Recipe: YouTube → social posts */}
+      <Section icon={Lightbulb} title="Recipe: YouTube / video → social posts">
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          A reference workflow that turns a video file into a polished social post in
+          the client&apos;s voice. Builds entirely from the UI — no code.
+        </p>
+
+        <div className="space-y-3">
+          <RecipeStep n={1} title="Build the transcribe_audio skill">
+            <p>Type: <strong className="text-foreground">Prompt</strong>. Add one input variable <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">audio</code> of type <strong className="text-foreground">file</strong> (set Accepted MIME types to <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">audio/*,video/*</code>).</p>
+            <p>Prompt template:</p>
+            <pre className="p-3 text-xs leading-relaxed whitespace-pre-wrap font-mono bg-muted/30 border border-border/60 rounded-lg">{`Return the following transcript verbatim:
+
+{{audio}}`}</pre>
+            <p className="text-[12px] text-muted-foreground/80">
+              The executor routes file inputs through Whisper before filling, so <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">{`{{audio}}`}</code> arrives as the transcript text.
+            </p>
+          </RecipeStep>
+
+          <RecipeStep n={2} title="Build the generate_social_post skill">
+            <p>Type: <strong className="text-foreground">Prompt</strong>. Two input variables:</p>
+            <ul className="list-disc list-inside ml-2 space-y-0.5">
+              <li><code className="bg-muted/70 px-1 rounded font-mono text-[11px]">transcript</code> — string</li>
+              <li><code className="bg-muted/70 px-1 rounded font-mono text-[11px]">platform</code> — string (e.g., facebook, instagram, linkedin)</li>
+            </ul>
+            <p>Prompt template (sketch — adapt to your agency voice):</p>
+            <pre className="p-3 text-xs leading-relaxed whitespace-pre-wrap font-mono bg-muted/30 border border-border/60 rounded-lg">{`Write a {{platform}} post (under 280 chars for X, otherwise 1–3 short paragraphs)
+based on this transcript. Match the agency's voice: warm, direct, no buzzwords.
+End with one clear CTA.
+
+Transcript:
+{{transcript}}`}</pre>
+          </RecipeStep>
+
+          <RecipeStep n={3} title="Build the youtube_to_social chain">
+            <p>Type: <strong className="text-foreground">Chain</strong>. Chain inputs:</p>
+            <ul className="list-disc list-inside ml-2 space-y-0.5">
+              <li><code className="bg-muted/70 px-1 rounded font-mono text-[11px]">audio</code> — file</li>
+              <li><code className="bg-muted/70 px-1 rounded font-mono text-[11px]">platform</code> — string</li>
+            </ul>
+            <p>Add two steps:</p>
+            <ul className="list-disc list-inside ml-2 space-y-0.5">
+              <li><strong className="text-foreground">Step 1</strong> — <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">transcribe_audio</code>, binding <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">audio: $inputs.audio</code></li>
+              <li><strong className="text-foreground">Step 2</strong> — <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">generate_social_post</code>, bindings <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">transcript: $prev</code> and <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">platform: $inputs.platform</code></li>
+            </ul>
+          </RecipeStep>
+
+          <RecipeStep n={4} title="Test it">
+            <p>On the chain&apos;s edit page, scroll to <strong className="text-foreground">Try it</strong>. Upload a real MP4 / MP3, type the platform, click <strong className="text-foreground">Run test</strong>. The result panel shows both intermediate steps and the final post.</p>
+            <p>Click <strong className="text-foreground">Save as sample</strong> so the same inputs reload one-click next time.</p>
+          </RecipeStep>
+
+          <RecipeStep n={5} title="Attach to a Content Creator agent">
+            <p>Pick (or create) a per-client agent for content work. Open its <strong className="text-foreground">Settings → Skills</strong> and attach <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">youtube_to_social</code>.</p>
+            <p>From now on, the agent can call <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">skill__youtube_to_social</code> mid-chat — e.g., &ldquo;turn this week&apos;s podcast clip into a LinkedIn post&rdquo;.</p>
+            <Tip>Save approved outputs back to the Content Library (✨ button on the assistant message). Future drafts will reference them automatically via the voice-examples tool.</Tip>
+          </RecipeStep>
+        </div>
       </Section>
 
       {/* System prompt guide */}

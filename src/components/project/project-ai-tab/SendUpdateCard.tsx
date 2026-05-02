@@ -33,8 +33,8 @@ export function SendUpdateCard({
 
   if (!canSend) {
     return (
-      <Card className="!py-0 overflow-hidden">
-        <div className="p-5 flex items-start gap-4">
+      <Card className="!py-0 overflow-hidden h-full">
+        <div className="p-5 flex items-start gap-4 h-full">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted/60 text-muted-foreground shrink-0">
             <Send className="h-4 w-4" />
           </div>
@@ -63,29 +63,39 @@ export function SendUpdateCard({
 
   return (
     <>
-      <Card className="!py-0 overflow-hidden relative">
+      <Card className="!py-0 overflow-hidden relative h-full">
         <div
           className="pointer-events-none absolute -top-12 -right-12 h-32 w-32 rounded-full blur-3xl opacity-50 bg-primary/15"
           aria-hidden
         />
-        <div className="p-5 flex items-start gap-4 relative">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20 shrink-0">
-            <Send className="h-4 w-4" />
+        <div className="p-5 sm:p-6 flex flex-col gap-4 relative h-full">
+          <div className="flex items-start gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20 shrink-0">
+              <Send className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+                Composer
+              </p>
+              <p className="font-semibold text-base sm:text-[17px] tracking-tight">
+                Send Client Update
+              </p>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Auto-summarize project progress for {clientName} and review before sending to{' '}
+                <span className="text-foreground font-medium">{contactEmail}</span>.
+              </p>
+            </div>
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold text-[15px] tracking-tight">📤 Send Client Update</p>
-            <p className="text-[13px] text-muted-foreground mt-1">
-              Auto-summarize project progress for {clientName} and review before sending to{' '}
-              <span className="text-foreground font-medium">{contactEmail}</span>.
-            </p>
-            <p className="text-[12px] text-muted-foreground/80 mt-1.5 tabular-nums">
+
+          <div className="flex items-end justify-between gap-3 mt-auto">
+            <p className="text-[12px] text-muted-foreground/80 tabular-nums">
               {lastSentLabel}
             </p>
+            <Button onClick={() => setOpen(true)} className="gap-1.5 shrink-0">
+              Compose update
+              <ArrowRight className="h-4 w-4" />
+            </Button>
           </div>
-          <Button onClick={() => setOpen(true)} className="gap-1.5 shrink-0">
-            Compose update
-            <ArrowRight className="h-4 w-4" />
-          </Button>
         </div>
       </Card>
 

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Card } from '@/components/ui/card'
-import { Globe, Sparkles, ArrowRight, Lock } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Globe, Sparkles, ArrowRight, Lock, Plus } from 'lucide-react'
 import { listGlobalAgents } from '@/actions/agents/composer-config'
 
 export const dynamic = 'force-dynamic'
@@ -30,6 +31,12 @@ export default async function GlobalAgentsPage() {
             </p>
           </div>
         </div>
+        <Button asChild className="gap-1.5">
+          <Link href="/agents/global/new">
+            <Plus className="h-4 w-4" />
+            New global agent
+          </Link>
+        </Button>
       </div>
 
       <Card className="!py-0 overflow-hidden">

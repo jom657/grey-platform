@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
+import { auth } from '@/lib/auth'
 import { requireProjectMembership } from '@/lib/agents/auth'
 import { composeClientUpdate } from '@/lib/agents/client-updates/composer'
 import { renderMarkdownToHtml, renderMarkdownToPlainText } from '@/lib/markdown'
@@ -471,25 +472,155 @@ export async function listProjectAttachments(projectId: string): Promise<
  * Verify the user has project membership AND the conversation belongs to the
  * project's linked client. Throws if either fails.
  */
+/**
+ * Soft access check for the floating AI button — does not throw when the
+ * project has no AI client linked. Returns one of three shapes so the
+ * client can render: chat sheet, CTA sheet, or nothing at all.
+ */
+export async function pmGetFloatingAiState(projectId: string) {
+  const session = await auth()
+  if (!session?.user?.id) return { status: 'forbidden' as const }
+  const userId = session.user.id
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    include: {
+      members: { select: { id: true } },
+      clientLinks: { include: { client: { select: { id: true, name: true } } } },
+    },
+  })
+  if (!project) return { status: 'forbidden' as const }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: true },
+  })
+  const role = user?.role ?? ''
+  const isAdmin = role === 'ADMIN' || role === 'MANAGER'
+  const isMember =
+    project.ownerId === userId || project.members.some((m) => m.id === userId)
+  if (!isAdmin && !isMember) return { status: 'forbidden' as const }
+
+  if (project.clientLinks.length === 0) {
+    return { status: 'unlinked' as const, isAdmin }
+  }
+
+  const client = project.clientLinks[0].client
+  const builtIn = await prisma.agent.findFirst({
+    where: { clientId: client.id, isBuiltIn: true, enabled: true },
+    select: { id: true },
+  })
+  if (!builtIn) {
+    return { status: 'unlinked' as const, isAdmin }
+  }
+
+  return {
+    status: 'ready' as const,
+    isAdmin,
+    clientName: client.name,
+    clientId: client.id,
+    agentId: builtIn.id,
+  }
+}
+
+/**
+ * One-shot loader for the in-tab chat sheet. Resolves which conversation
+ * to show (explicit id → most recent → fresh create), returns everything
+ * `ProjectChatPanel` needs to render. Hidden from admin training origin.
+ */
+export async function pmLoadAgentChat(params: {
+  projectId: string
+  agentId: string
+  conversationId?: string
+}) {
+  const { projectId, agentId, conversationId } = params
+  const ctx = await requireProjectMembership(projectId)
+
+  const agent = await prisma.agent.findUnique({
+    where: { id: agentId },
+    select: {
+      id: true, name: true, role: true, model: true, provider: true,
+      avatarEmoji: true, isBuiltIn: true, clientId: true, enabled: true,
+    },
+  })
+  if (!agent || !agent.enabled) throw new Error('Agent not found')
+  if (agent.clientId !== null && agent.clientId !== ctx.client.id) {
+    throw new Error('Agent is not available on this project')
+  }
+
+  const conversations = await pmListAgentConversations(projectId, agentId)
+
+  let convId: string | null = null
+  if (conversationId) {
+    try {
+      await requireConversationAccess(projectId, conversationId)
+      convId = conversationId
+    } catch {
+      convId = null
+    }
+  }
+  if (!convId && conversations.length > 0) convId = conversations[0].id
+  if (!convId) {
+    const created = await pmCreateConversation(projectId, agentId)
+    convId = created.id
+  }
+
+  const conv = await pmGetConversation(projectId, convId)
+
+  return {
+    agent: {
+      id: agent.id,
+      name: agent.name,
+      role: agent.role,
+      model: agent.model,
+      provider: agent.provider,
+      avatarEmoji: agent.avatarEmoji,
+      isBuiltIn: agent.isBuiltIn,
+      isGlobal: agent.clientId === null,
+    },
+    conversationId: convId,
+    messages: conv.messages,
+    conversations: conversations.length > 0
+      ? conversations
+      : [{ id: convId, title: conv.title ?? null, summary: conv.summary ?? null, updatedAt: conv.updatedAt }],
+  }
+}
+
 async function requireConversationAccess(projectId: string, conversationId: string) {
   const ctx = await requireProjectMembership(projectId)
   const conv = await prisma.agentConversation.findUnique({
     where: { id: conversationId },
-    select: { id: true, clientId: true },
+    select: { id: true, clientId: true, origin: true, projectId: true },
   })
   if (!conv) throw new Error('Conversation not found')
   if (conv.clientId !== ctx.client.id) {
     throw new Error('Conversation does not belong to this project')
   }
+  // Block PM-side access to admin training conversations even when the
+  // client matches. Project chats must be PROJECT_TAB origin and scoped to
+  // this project.
+  if (conv.origin !== 'PROJECT_TAB' || conv.projectId !== projectId) {
+    throw new Error('Conversation does not belong to this project')
+  }
   return ctx
 }
+
+// PM-tab conversations are walled off from admin training conversations and
+// capped at this many newest per (project, agent). Any older PROJECT_TAB
+// conversation for the same pair is pruned on creation.
+const PM_CONVERSATIONS_PER_AGENT_CAP = 5
 
 export async function pmListAgentConversations(projectId: string, agentId: string) {
   const ctx = await requireProjectMembership(projectId)
   return prisma.agentConversation.findMany({
-    where: { clientId: ctx.client.id, agentId },
+    where: {
+      clientId: ctx.client.id,
+      agentId,
+      origin: 'PROJECT_TAB',
+      projectId,
+    },
     orderBy: { updatedAt: 'desc' },
-    take: 30,
+    take: PM_CONVERSATIONS_PER_AGENT_CAP,
     select: { id: true, title: true, summary: true, updatedAt: true },
   })
 }
@@ -512,17 +643,39 @@ export async function pmCreateConversation(projectId: string, agentId: string, t
     data: {
       clientId: ctx.client.id,
       agentId,
+      origin: 'PROJECT_TAB',
+      projectId,
       startedById: ctx.userId,
       title: title ?? null,
     },
     select: { id: true, title: true },
   })
+
+  // Enforce the per-(project, agent) cap so PM chat history doesn't grow
+  // unbounded. Keeps the newest CAP rows; deletes the rest. Cascades drop
+  // associated AgentMessage / SkillRun rows.
+  const overflow = await prisma.agentConversation.findMany({
+    where: {
+      agentId,
+      projectId,
+      origin: 'PROJECT_TAB',
+    },
+    orderBy: { updatedAt: 'desc' },
+    skip: PM_CONVERSATIONS_PER_AGENT_CAP,
+    select: { id: true },
+  })
+  if (overflow.length > 0) {
+    await prisma.agentConversation.deleteMany({
+      where: { id: { in: overflow.map((c) => c.id) } },
+    })
+  }
+
   return conv
 }
 
 export async function pmGetConversation(projectId: string, conversationId: string) {
   await requireConversationAccess(projectId, conversationId)
-  const conv = await prisma.agentConversation.findUnique({
+  const conv = await prisma.agentConversation.findUniqueOrThrow({
     where: { id: conversationId },
     include: {
       agent: { select: { id: true, name: true, role: true, model: true, provider: true, avatarEmoji: true } },
@@ -547,7 +700,8 @@ export async function listProjectConversations(projectId: string) {
   return prisma.agentConversation.findMany({
     where: {
       clientId: ctx.client.id,
-      messages: { some: { origin: 'PROJECT_TAB' } },
+      origin: 'PROJECT_TAB',
+      projectId,
     },
     orderBy: { updatedAt: 'desc' },
     take: 10,

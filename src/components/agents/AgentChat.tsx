@@ -17,6 +17,7 @@ import { createConversation } from '@/actions/agents/conversations'
 import { MODELS_BY_PROVIDER, PROVIDERS } from '@/lib/agents/model-constants'
 import { formatCostCents } from '@/lib/agents/cost-calculator'
 import { ToolCallCard, type ToolCallUI } from '@/components/agents/ToolCallCard'
+import { SaveToLibraryButton } from '@/components/agents/SaveToLibraryButton'
 import type { AgentMessage } from '@/types/agents'
 import type { WebSearchResult } from '@/lib/agents/tools/web-search'
 
@@ -78,11 +79,17 @@ function MessageBubble({
   agentEmoji,
   onApproveTool,
   approvingId,
+  clientId,
+  agentId,
+  conversationId,
 }: {
   msg: UIMessage
   agentEmoji: string
   onApproveTool?: (id: string, approve: boolean) => void
   approvingId?: string | null
+  clientId: string
+  agentId: string
+  conversationId?: string | null
 }) {
   return (
     <div className={`flex gap-3 group ${msg.role === 'USER' ? 'justify-end' : 'justify-start'}`}>
@@ -146,10 +153,16 @@ function MessageBubble({
             <p className="whitespace-pre-wrap break-words">{msg.content}</p>
           )}
 
-          {/* Copy button for assistant */}
+          {/* Copy + Save to Library buttons for assistant */}
           {msg.role === 'ASSISTANT' && !msg.streaming && msg.content && (
-            <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
               <CopyButton text={msg.content} />
+              <SaveToLibraryButton
+                clientId={clientId}
+                agentId={agentId}
+                conversationId={conversationId}
+                body={msg.content}
+              />
             </div>
           )}
         </div>
@@ -552,6 +565,9 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
             agentEmoji={agent.avatarEmoji ?? '🤖'}
             onApproveTool={handleApproveTool}
             approvingId={approvingId}
+            clientId={clientId}
+            agentId={agent.id}
+            conversationId={convId}
           />
         ))}
         <div ref={bottomRef} />

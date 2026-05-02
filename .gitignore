@@ -46,6 +46,9 @@ next-env.d.ts
 # WhatsApp auth session
 /.whatsapp-auth/
 
+# Uploaded files (KB documents, skill test inputs)
+/uploads/
+
 # Claude Code local worktree scratch
 /.claude/worktrees/
 

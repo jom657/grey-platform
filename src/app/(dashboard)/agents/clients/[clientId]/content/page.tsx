@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import { getClient } from '@/actions/agents/clients'
 import { getContentOutputs } from '@/actions/agents/content'
 import { ContentLibrary } from '@/components/agents/ContentLibrary'
+import { ContentLibraryAddForm } from '@/components/agents/ContentLibraryAddForm'
 import { AgentsBreadcrumb } from '@/components/agents/AgentsBreadcrumb'
 import { Library, Sparkles } from 'lucide-react'
 
@@ -47,6 +48,8 @@ export default async function ContentPage({
           </div>
         </div>
       </div>
+
+      <ContentLibraryAddForm clientId={clientId} />
 
       <ContentLibrary outputs={outputs} />
     </div>

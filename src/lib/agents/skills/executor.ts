@@ -2,7 +2,14 @@ import prisma from '@/lib/prisma'
 import { assertSafeUrl, fillTemplate } from '@/lib/agents/security/sandbox'
 import { getProvider } from '@/lib/agents/providers'
 import { getSystemDefaultLLM } from '@/lib/agents/system-defaults'
+import { extractUrl, extractTxt } from '@/lib/agents/ingestion/extractors/url'
+import { extractPdf } from '@/lib/agents/ingestion/extractors/pdf'
+import { extractDocx } from '@/lib/agents/ingestion/extractors/docx'
+import { extractXlsx } from '@/lib/agents/ingestion/extractors/xlsx'
+import { extractAudio, extractVideo } from '@/lib/agents/ingestion/extractors/video'
+import { readFile } from 'fs/promises'
 import type { Prisma } from '@prisma/client'
+import type { SkillVariable, ChainStep } from '@/actions/agents/skills'
 
 export interface SkillInput {
   [key: string]: unknown
@@ -19,7 +26,21 @@ type SkillRunWithRelations = Prisma.SkillRunGetPayload<{
   include: { skill: true; agent: true }
 }>
 
-export async function executeSkill(skillRunId: string): Promise<SkillOutput> {
+export interface ExecuteSkillOptions {
+  /**
+   * When true, prompt-skill model resolution skips both the skill-level
+   * override AND the calling agent's model, falling straight to the
+   * admin-set System Default LLM. The scheduler passes this so
+   * scheduled runs are always governed by one knob admins control in
+   * `/agents/settings`, not by per-skill or per-agent surprises.
+   */
+  forceSystemDefault?: boolean
+}
+
+export async function executeSkill(
+  skillRunId: string,
+  options: ExecuteSkillOptions = {},
+): Promise<SkillOutput> {
   const run: SkillRunWithRelations = await prisma.skillRun.findUniqueOrThrow({
     where: { id: skillRunId },
     include: { skill: true, agent: true },
@@ -33,13 +54,21 @@ export async function executeSkill(skillRunId: string): Promise<SkillOutput> {
   const startMs = Date.now()
 
   try {
-    const input = run.input as SkillInput
+    const rawInput = run.input as SkillInput
+    // Resolve url/file inputs into plain text BEFORE the existing executor
+    // sees them, so prompt/HTTP templates only ever interpolate strings.
+    const schema = Array.isArray(run.skill?.inputSchema)
+      ? (run.skill!.inputSchema as unknown as SkillVariable[])
+      : []
+    const input = await resolveInputs(rawInput, schema)
     let result: unknown
 
     if (run.skill?.skillType === 'PROMPT_ONLY') {
-      result = await executePromptSkill(run, input)
+      result = await executePromptSkill(run, input, options)
     } else if (run.skill?.skillType === 'HTTP') {
       result = await executeHttpSkill(run, input)
+    } else if (run.skill?.skillType === 'CHAIN') {
+      result = await executeChainSkill(run, input, options)
     } else {
       throw new Error(`Unsupported skill type: ${run.skill?.skillType}`)
     }
@@ -64,21 +93,28 @@ export async function executeSkill(skillRunId: string): Promise<SkillOutput> {
 
 async function executePromptSkill(
   run: SkillRunWithRelations,
-  input: SkillInput
+  input: SkillInput,
+  options: ExecuteSkillOptions = {},
 ): Promise<string> {
   const skill = run.skill!
   if (!skill.promptTemplate) throw new Error('PROMPT_ONLY skill has no promptTemplate')
 
   const prompt = fillTemplate(skill.promptTemplate, input)
 
-  // Resolve provider + model: skill-level overrides win, then SkillRun's
-  // attached agent, then the admin-editable system default (NOT a
-  // hardcoded constant).
+  // Resolve provider + model. Normal precedence: skill-level overrides win,
+  // then the calling agent, then the admin-editable system default. When
+  // `forceSystemDefault` is set (scheduler-triggered runs) we skip the
+  // first two and always use the system default — admins control all
+  // unattended runs from one place that way.
   const systemDefault = await getSystemDefaultLLM()
-  const providerName = (skill.providerOverride ??
-    run.agent?.provider ??
-    systemDefault.provider) as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'
-  const model = skill.modelOverride ?? run.agent?.model ?? systemDefault.model
+  const providerName = options.forceSystemDefault
+    ? systemDefault.provider
+    : ((skill.providerOverride ??
+        run.agent?.provider ??
+        systemDefault.provider) as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER')
+  const model = options.forceSystemDefault
+    ? systemDefault.model
+    : (skill.modelOverride ?? run.agent?.model ?? systemDefault.model)
 
   const provider = await getProvider(providerName)
   const result = await provider.chat({
@@ -146,4 +182,163 @@ async function executeHttpSkill(
   }
 
   return { status: response.status, body: responseBody }
+}
+
+// File-input shape (what test runner / future agent calls produce):
+// { path: string, mimeType: string, originalName?: string }
+interface FileInputValue {
+  path: string
+  mimeType: string
+  originalName?: string
+}
+
+function isFileInputValue(v: unknown): v is FileInputValue {
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    typeof (v as { path?: unknown }).path === 'string' &&
+    typeof (v as { mimeType?: unknown }).mimeType === 'string'
+  )
+}
+
+async function extractFromFile(file: FileInputValue): Promise<string> {
+  const buf = await readFile(file.path)
+  const mt = file.mimeType.toLowerCase()
+  if (mt === 'application/pdf') return extractPdf(buf)
+  if (mt === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    return extractDocx(buf)
+  }
+  if (
+    mt === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+    mt === 'application/vnd.ms-excel'
+  ) {
+    return extractXlsx(buf)
+  }
+  if (mt.startsWith('text/')) return extractTxt(buf)
+  if (mt.startsWith('audio/')) return extractAudio(file.path)
+  if (mt.startsWith('video/')) return extractVideo(file.path)
+  throw new Error(`Unsupported file MIME type: ${file.mimeType}`)
+}
+
+// Resolve a chain-step binding string against (chain inputs, prior outputs).
+// Strings beginning with `$` are treated as references; everything else is a
+// literal value passed through verbatim.
+function resolveBinding(
+  binding: string,
+  chainInputs: SkillInput,
+  stepOutputs: unknown[],
+): unknown {
+  if (typeof binding !== 'string' || !binding.startsWith('$')) return binding
+
+  if (binding === '$prev') {
+    return stepOutputs[stepOutputs.length - 1] ?? ''
+  }
+
+  // $inputs.<field>
+  const inputsMatch = binding.match(/^\$inputs\.([a-zA-Z0-9_]+)$/)
+  if (inputsMatch) return chainInputs[inputsMatch[1]] ?? ''
+
+  // $steps[N].output
+  const stepsMatch = binding.match(/^\$steps\[(\d+)\]\.output$/)
+  if (stepsMatch) {
+    const idx = Number(stepsMatch[1])
+    return stepOutputs[idx] ?? ''
+  }
+
+  // Unknown $ syntax — pass through literally so authoring mistakes are
+  // visible in the prompt rather than silently swallowed.
+  return binding
+}
+
+async function executeChainSkill(
+  run: SkillRunWithRelations,
+  chainInputs: SkillInput,
+  options: ExecuteSkillOptions = {},
+): Promise<{ steps: Array<{ skillName: string; result: unknown; durationMs: number }>; final: unknown }> {
+  const skill = run.skill!
+  const steps = Array.isArray(skill.chainSteps)
+    ? (skill.chainSteps as unknown as ChainStep[])
+    : []
+  if (steps.length === 0) throw new Error('CHAIN skill has no steps configured')
+
+  const stepOutputs: unknown[] = []
+  const stepRecords: Array<{ skillName: string; result: unknown; durationMs: number }> = []
+
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i]
+    const subSkill = await prisma.skill.findUnique({ where: { id: step.skillId } })
+    if (!subSkill) {
+      throw new Error(`Chain step ${i + 1} references unknown skill: ${step.skillName}`)
+    }
+    if (subSkill.skillType === 'CHAIN') {
+      throw new Error(`Chain step ${i + 1} cannot reference another chain ("${subSkill.name}")`)
+    }
+
+    // Resolve each sub-skill input from its binding expression.
+    const subInput: SkillInput = {}
+    for (const [field, binding] of Object.entries(step.inputBindings ?? {})) {
+      subInput[field] = resolveBinding(binding, chainInputs, stepOutputs)
+    }
+
+    const subRun = await prisma.skillRun.create({
+      data: {
+        clientId: run.clientId,
+        agentId: run.agentId,
+        conversationId: run.conversationId,
+        skillId: subSkill.id,
+        skillName: subSkill.name,
+        input: subInput as Prisma.InputJsonValue,
+        status: 'QUEUED',
+      },
+    })
+
+    const out = await executeSkill(subRun.id, options)
+    if (!out.success) {
+      throw new Error(`Chain step ${i + 1} ("${subSkill.name}") failed: ${out.error ?? 'unknown'}`)
+    }
+
+    stepOutputs.push(out.result)
+    stepRecords.push({
+      skillName: subSkill.name,
+      result: out.result,
+      durationMs: out.durationMs,
+    })
+  }
+
+  return {
+    steps: stepRecords,
+    final: stepOutputs[stepOutputs.length - 1],
+  }
+}
+
+// Walk the inputSchema. For each field of type 'url' or 'file', replace
+// the input value with its extracted text representation. All other types
+// pass through unchanged. Throws on extraction failure so the SkillRun
+// fails loudly with a useful error.
+async function resolveInputs(
+  input: SkillInput,
+  schema: SkillVariable[],
+): Promise<SkillInput> {
+  if (schema.length === 0) return input
+
+  const resolved: SkillInput = { ...input }
+  for (const field of schema) {
+    const value = resolved[field.name]
+    if (value === undefined || value === null || value === '') continue
+
+    if (field.type === 'url') {
+      if (typeof value !== 'string') {
+        throw new Error(`Field "${field.name}" expected URL string`)
+      }
+      resolved[field.name] = await extractUrl(value)
+    } else if (field.type === 'file') {
+      if (!isFileInputValue(value)) {
+        throw new Error(
+          `Field "${field.name}" expected file input { path, mimeType }`,
+        )
+      }
+      resolved[field.name] = await extractFromFile(value)
+    }
+  }
+  return resolved
 }

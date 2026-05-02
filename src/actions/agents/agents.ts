@@ -51,6 +51,23 @@ export async function createAgent(clientId: string, data: z.infer<typeof agentSc
   return { agent }
 }
 
+/**
+ * Create a global agent (clientId: null). Global agents aren't scoped to a
+ * specific client — they're listed at /agents/global and surface in every
+ * project's AI tab. ADMIN/MANAGER only.
+ */
+export async function createGlobalAgent(data: z.infer<typeof agentSchema>) {
+  await requireAdminOrManager()
+  const parsed = agentSchema.parse(data)
+
+  const agent = await prisma.agent.create({
+    data: { ...parsed, clientId: null, isBuiltIn: false },
+  })
+
+  revalidatePath('/agents/global')
+  return { agent }
+}
+
 export async function updateAgent(id: string, data: Partial<z.infer<typeof agentSchema>>) {
   await requireAdminOrManager()
   const parsed = agentSchema.partial().parse(data)

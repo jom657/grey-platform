@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { createAgent, updateAgent } from '@/actions/agents/agents'
+import { createAgent, createGlobalAgent, updateAgent } from '@/actions/agents/agents'
 import { MODELS_BY_PROVIDER, PROVIDERS } from '@/lib/agents/model-constants'
 import { EmojiPicker } from './EmojiPicker'
 import type { Agent } from '@/types/agents'
@@ -28,16 +28,20 @@ const schema = z.object({
   maxTokens: z.number().int().min(256).max(32000),
   enableMemory: z.boolean(),
   enableRag: z.boolean(),
+  enableToolUse: z.boolean(),
 })
 
 type FormData = z.infer<typeof schema>
 
 interface Props {
-  clientId: string
+  // Per-client agent form: pass clientId. Global agent form: omit
+  // clientId entirely (creates with clientId=null, lists at /agents/global).
+  clientId?: string
   agent?: Agent
 }
 
 export function AgentForm({ clientId, agent }: Props) {
+  const isGlobal = !clientId && !agent?.clientId
   const router = useRouter()
   const {
     register,
@@ -60,6 +64,7 @@ export function AgentForm({ clientId, agent }: Props) {
           maxTokens: agent.maxTokens,
           enableMemory: agent.enableMemory,
           enableRag: agent.enableRag,
+          enableToolUse: agent.enableToolUse,
         }
       : {
           avatarEmoji: '🤖',
@@ -69,11 +74,13 @@ export function AgentForm({ clientId, agent }: Props) {
           maxTokens: 4096,
           enableMemory: true,
           enableRag: true,
+          enableToolUse: true,
         },
   })
 
   const enableMemory = watch('enableMemory')
   const enableRag = watch('enableRag')
+  const enableToolUse = watch('enableToolUse')
   const selectedProvider = watch('provider')
   const modelsForProvider = MODELS_BY_PROVIDER[selectedProvider] ?? MODELS_BY_PROVIDER.ANTHROPIC
 
@@ -86,7 +93,9 @@ export function AgentForm({ clientId, agent }: Props) {
   const onSubmit = async (data: FormData) => {
     const result = agent
       ? await updateAgent(agent.id, data)
-      : await createAgent(clientId, { ...data, enableToolUse: true })
+      : isGlobal
+        ? await createGlobalAgent(data)
+        : await createAgent(clientId!, data)
 
     if ('error' in result) {
       toast.error(result.error as string)
@@ -94,11 +103,22 @@ export function AgentForm({ clientId, agent }: Props) {
     }
 
     toast.success(agent ? 'Agent updated' : 'Agent created')
-    router.push(
-      agent
-        ? `/agents/clients/${clientId}/agents/${agent.id}`
-        : `/agents/clients/${clientId}/agents/${'agent' in result ? result.agent.id : ''}`
-    )
+
+    // Route back to wherever this form was used. Per-client agents land
+    // on the agent's chat page; global agents go back to the global list
+    // (the only place admins manage them today).
+    const newAgentId = 'agent' in result ? result.agent.id : ''
+    if (agent) {
+      router.push(
+        agent.clientId
+          ? `/agents/clients/${agent.clientId}/agents/${agent.id}`
+          : `/agents/global/${agent.id}/settings`,
+      )
+    } else if (isGlobal) {
+      router.push(`/agents/global/${newAgentId}/settings`)
+    } else {
+      router.push(`/agents/clients/${clientId}/agents/${newAgentId}`)
+    }
   }
 
   return (
@@ -196,24 +216,59 @@ export function AgentForm({ clientId, agent }: Props) {
         </div>
       </div>
 
-      <div className="flex gap-6">
-        <div className="flex items-center gap-2">
+      <div className="space-y-3">
+        <div className="flex items-start gap-3">
           <Switch
             id="enableRag"
             checked={enableRag}
             onCheckedChange={(v) => setValue('enableRag', v)}
+            className="mt-0.5"
           />
-          <Label htmlFor="enableRag">RAG (Knowledge Base)</Label>
+          <div className="space-y-0.5">
+            <Label htmlFor="enableRag" className="cursor-pointer">RAG (Knowledge Base)</Label>
+            <p className="text-[12px] text-muted-foreground">
+              Pull facts from this client&apos;s uploaded documents at chat time.
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-start gap-3">
           <Switch
             id="enableMemory"
             checked={enableMemory}
             onCheckedChange={(v) => setValue('enableMemory', v)}
+            className="mt-0.5"
           />
-          <Label htmlFor="enableMemory">Memory</Label>
+          <div className="space-y-0.5">
+            <Label htmlFor="enableMemory" className="cursor-pointer">Memory</Label>
+            <p className="text-[12px] text-muted-foreground">
+              Remember preferences, corrections, and brand rules across conversations.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-start gap-3">
+          <Switch
+            id="enableToolUse"
+            checked={enableToolUse}
+            onCheckedChange={(v) => setValue('enableToolUse', v)}
+            className="mt-0.5"
+          />
+          <div className="space-y-0.5">
+            <Label htmlFor="enableToolUse" className="cursor-pointer">Agentic tools</Label>
+            <p className="text-[12px] text-muted-foreground">
+              Let the agent search the web, read project tasks, and create or update them
+              during chat. Turn off for chat-only personas.
+            </p>
+          </div>
         </div>
       </div>
+
+      {!agent && (
+        <p className="rounded-lg border border-dashed border-border/60 bg-muted/30 px-3 py-2 text-[12px] text-muted-foreground">
+          <span className="font-medium text-foreground">Tip:</span> after creating, open
+          this agent&apos;s <span className="text-foreground font-medium">Settings</span> tab
+          to attach skills (custom prompts or HTTP integrations the agent can call during chat).
+        </p>
+      )}
 
       <Button type="submit" disabled={isSubmitting}>
         {isSubmitting ? 'Saving...' : agent ? 'Update Agent' : 'Create Agent'}

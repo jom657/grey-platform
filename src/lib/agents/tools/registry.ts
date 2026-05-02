@@ -10,6 +10,7 @@ import {
   createProjectTask, updateProjectTask, addTaskComment,
 } from './project-tools'
 import { draftClientUpdateTool } from './client-update-tool'
+import { getVoiceExamples } from './voice-examples'
 import type { ToolDefinition } from './types'
 
 const searchKnowledgeBase: ToolDefinition = {
@@ -139,19 +140,37 @@ export const TOOL_REGISTRY: Record<string, ToolDefinition> = {
   addTaskComment,
   // Client update composer (chat-triggered draft)
   draft_client_update: draftClientUpdateTool,
+  // Voice library (few-shot examples for content generation)
+  getVoiceExamples,
 }
 
-export function getToolsForAgent(opts: { isBuiltIn: boolean; enableRag: boolean; enableMemory: boolean }): ToolDefinition[] {
-  // Only the built-in client assistant gets the agentic toolbox
-  if (!opts.isBuiltIn) return []
-
+export function getToolsForAgent(opts: {
+  isBuiltIn: boolean
+  enableRag: boolean
+  enableMemory: boolean
+  enableToolUse: boolean
+}): ToolDefinition[] {
   const tools: ToolDefinition[] = []
+
+  // Voice library — always available so any content agent can match the
+  // client's tone, regardless of other capability toggles.
+  tools.push(getVoiceExamples)
+
+  // RAG / memory follow their explicit toggles independently of the
+  // broader tool-use flag.
   if (opts.enableRag) tools.push(searchKnowledgeBase)
   if (opts.enableMemory) tools.push(saveMemory)
+
+  // Everything below requires the agent to be flagged tool-using. Custom
+  // agents created from the UI default to enableToolUse=true, but admins
+  // can turn this off for narrowly-scoped chat-only agents.
+  if (!opts.enableToolUse) return tools
+
+  // Research
   tools.push(webSearch)
-  // Self-management
-  tools.push(listAgents, listSkills, createAgent, updateAgent, attachSkill)
-  // Project integration
+
+  // Project integration — read + write tools the agent uses to answer
+  // questions and create/update tasks during chat.
   tools.push(
     listLinkedProjects,
     listProjectSubprojects,
@@ -165,8 +184,15 @@ export function getToolsForAgent(opts: { isBuiltIn: boolean; enableRag: boolean;
     updateProjectTask,
     addTaskComment,
   )
-  // Client update composer
-  tools.push(draftClientUpdateTool)
+
+  // Built-in (Client Assistant) only — these mutate the agents/skills
+  // system itself, plus the composer trigger. Surface them only to the
+  // assistant so members can't accidentally have a custom agent self-edit.
+  if (opts.isBuiltIn) {
+    tools.push(listAgents, listSkills, createAgent, updateAgent, attachSkill)
+    tools.push(draftClientUpdateTool)
+  }
+
   return tools
 }
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -13,9 +13,35 @@ interface Props {
   documents: KnowledgeDocumentWithChunkCount[]
 }
 
+function stageHint(stage: string | null | undefined): string {
+  switch (stage) {
+    case 'EXTRACTING':
+      return 'Reading the file and pulling out text…'
+    case 'CHUNKING':
+      return 'Splitting text into semantic chunks…'
+    case 'EMBEDDING':
+      return 'Generating vector embeddings for retrieval…'
+    case 'STORING':
+      return 'Saving chunks to the knowledge base…'
+    default:
+      return 'Working…'
+  }
+}
+
 export function DocumentList({ documents }: Props) {
   const router = useRouter()
   const [busy, setBusy] = useState<string | null>(null)
+
+  // Poll while any doc is still working — server action revalidatePath won't
+  // catch updates emitted by the background pipeline.
+  const hasInflight = documents.some(
+    (d) => d.status === 'QUEUED' || d.status === 'PROCESSING',
+  )
+  useEffect(() => {
+    if (!hasInflight) return
+    const interval = setInterval(() => router.refresh(), 2500)
+    return () => clearInterval(interval)
+  }, [hasInflight, router])
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this document and all its chunks?')) return
@@ -59,9 +85,19 @@ export function DocumentList({ documents }: Props) {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-medium text-sm truncate">{doc.title}</span>
-              <DocumentStatusBadge status={doc.status} />
+              <DocumentStatusBadge
+                status={doc.status}
+                processingStage={doc.processingStage}
+                chunksEmbedded={doc.chunksEmbedded}
+                chunkCount={doc.chunkCount}
+              />
               <span className="text-xs text-muted-foreground">{doc.sourceType}</span>
             </div>
+            {doc.status === 'PROCESSING' && (
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {stageHint(doc.processingStage)}
+              </p>
+            )}
             {doc.status === 'READY' && (
               <p className="text-xs text-muted-foreground mt-0.5">
                 {doc._count.chunks} chunks · {doc.tokenCount?.toLocaleString()} tokens
