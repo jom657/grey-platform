@@ -30,7 +30,7 @@ npm run db:seed      # Seed database with demo data
 ## Tech Stack
 
 - **Framework:** Next.js 16 (App Router), React 19, TypeScript
-- **Database:** Prisma 7 + PostgreSQL (hosted on Railway)
+- **Database:** Prisma 7 + PostgreSQL (self-managed VPS at `145.79.0.25`; same DB powers dev and prod). pgvector extension installed in a separate `extensions` schema (so Prisma's shadow-reset doesn't drop it). Uses a dedicated `mm_shadow` DB on the same VPS for `prisma migrate dev`.
 - **Auth:** NextAuth.js 5 (credentials provider, JWT sessions)
 - **State:** Zustand (optimistic UI updates)
 - **Forms:** React Hook Form + Zod validation
@@ -38,9 +38,9 @@ npm run db:seed      # Seed database with demo data
 - **DnD:** @dnd-kit (drag-and-drop)
 - **WhatsApp:** @whiskeysockets/baileys v7 (WebSocket-based WA client)
 - **AI:** @anthropic-ai/sdk, OpenAI SDK, OpenRouter (multi-provider for AI Agents module). Claude Haiku used for WhatsApp task enrichment and as utility model in agents.
-- **Vector / RAG:** pgvector (`vector(1024)`) for knowledge base embeddings
-- **Background jobs:** BullMQ + Redis (ingestion, memory extraction, skill execution workers booted from `instrumentation.ts`)
-- **Scheduler:** node-cron (in-process cron for Railway deployment)
+- **Vector / RAG:** pgvector (`vector(1024)`) for knowledge base embeddings. Embedding provider preference is Voyage (`voyage-3`) → OpenAI fallback (`text-embedding-3-small` w/ `dimensions: 1024`). **Voyage is called via direct REST `fetch`**, not the `voyageai` SDK — the SDK ships a broken ESM build with unresolved directory imports that crashes Node. See `src/lib/agents/embeddings/index.ts`.
+- **Background jobs:** BullMQ + Redis (ingestion, memory extraction, skill execution workers booted from `instrumentation.ts`). Falls back to in-process synchronous execution when Redis is unavailable.
+- **Scheduler:** node-cron (in-process cron for Railway deployment) — registers email digest crons + per-minute `tickScheduledSkills` for the skill scheduler. Single Railway instance only; multi-replica needs DB-level locking.
 - **Theme:** next-themes (class-based dark mode), Tailwind CSS v4 `@theme inline` tokens in `oklch` color space, Plus Jakarta Sans (next/font)
 
 ## Architecture
@@ -103,16 +103,17 @@ Supabase PostgreSQL Database
 - **WhatsappMessage** - waMessageId (dedup key), groupId, senderName, senderPhone, content, isTaskCreated, taskId, timestamp
 
 **AI Agents Module models:**
-- **Client** - tenant for the agents module (name, slug, slogan, websiteUrl, primaryColor, etc.)
-- **Agent** - per-client agent: name, role, systemPrompt, provider, model, temperature, maxTokens, enableMemory/Rag/ToolUse, isBuiltIn (the always-on Client Assistant)
-- **AgentConversation** - clientId + agentId, title, summary; tracks chat sessions
-- **AgentMessage** - conversationId, role, content, toolCalls/toolResults, inputTokens/outputTokens/cachedTokens, costCents, modelUsed
-- **AgentMemory** - per-client memory (PREFERENCE / CORRECTION / FACT / STYLE_RULE / FORBIDDEN), content, confidence, active flag — auto-extracted after conversations and injected into every agent's context
-- **KnowledgeDocument** - per-client doc (URL/PDF/DOCX/XLSX/TXT/VIDEO/AUDIO/IMAGE/PASTED), status (QUEUED/PROCESSING/READY/FAILED), processedAt
+- **Client** - tenant for the agents module (name, slug, slogan, websiteUrl, primaryColor, contactEmail, ccEmails, preferredChannel, etc.)
+- **Agent** - name, role, systemPrompt, provider, model, temperature, maxTokens, enableMemory/Rag/ToolUse, isBuiltIn. `clientId` is **nullable**: per-client agents have it set; **global agents** (`clientId = null`) live at `/agents/global` and surface in every project's AI tab. The auto-created per-client built-in is the Client Assistant; the auto-created global built-in is the Client Update Composer.
+- **AgentConversation** - clientId + agentId, title, summary, **`origin` (UsageOrigin: AGENTS_TAB | PROJECT_TAB)**, **`projectId` (nullable, set when origin=PROJECT_TAB)**. Strict isolation: PM-tab queries filter by `origin=PROJECT_TAB AND projectId=current` so admin training conversations never leak into the project chat surface. Capped at 5 newest per (project, agent) for PM-origin rows — older auto-prune on creation.
+- **AgentMessage** - conversationId, role, content, toolCalls/toolResults, inputTokens/outputTokens/cachedTokens, costCents, modelUsed, `origin` (UsageOrigin)
+- **AgentMemory** - per-client memory (PREFERENCE / CORRECTION / FACT / STYLE_RULE / FORBIDDEN), content, confidence, active flag — auto-extracted after AGENTS_TAB conversations only (PROJECT_TAB conversations skip memory writes), injected into every agent prompt for that client
+- **KnowledgeDocument** - per-client doc (URL/PDF/DOCX/XLSX/TXT/VIDEO/AUDIO/IMAGE/PASTED), status (QUEUED/PROCESSING/READY/FAILED), **`processingStage` (DocProcessingStage: EXTRACTING/CHUNKING/EMBEDDING/STORING)**, **`chunksEmbedded` (Int? — granular embed-loop progress)**, processedAt. The DocumentList UI polls every 2.5s while non-terminal and shows e.g. *"Embedding 32/420"*.
 - **KnowledgeChunk** - documentId, chunkIndex, content, embedding (`vector(1024)`), tokenCount, contentHash
-- **AgentSkill / Skill / SkillRun** - no-code skills with sandboxed execution + run history. Three skillTypes: `PROMPT_ONLY` (one LLM call), `HTTP` (one outbound REST call with SSRF guard), `CHAIN` (sequence of sub-skills with input bindings). Skills carry `inputSchema` (typed fields incl. `string`/`number`/`boolean`/`url`/`file`), optional `sampleInput` for the in-builder Test Run panel, and optional `chainSteps` for `CHAIN` type. URL/file inputs are pre-extracted to text by the executor before template fill (uses the KB extractors: pdf-parse, mammoth, xlsx, ffmpeg + Whisper).
-- **ContentOutput** - artifacts produced by agents (writeups, social posts, etc.)
-- **AgentAccessKey** - encrypted API keys (AES-256-GCM) for external providers
+- **AgentSkill / Skill / SkillRun** - no-code skills with sandboxed execution + run history. Three skillTypes: `PROMPT_ONLY` (one LLM call), `HTTP` (one outbound REST call with SSRF guard), `CHAIN` (sequence of sub-skills with input bindings). Skills carry `inputSchema` (typed fields incl. `string`/`number`/`boolean`/`url`/`file`), optional `sampleInput` for the in-builder Test Run panel, and optional `chainSteps` for `CHAIN` type. URL/file inputs are pre-extracted to text by the executor before template fill (uses the KB extractors: pdf-parse, mammoth, xlsx, ffmpeg + Whisper). Built-in seed skills include `client-update-generic`, `local_page_seo_audit`, `review_responder` — auto-created on first `/agents/skills` load.
+- **ScheduledSkill** - cron-driven skill execution: `cronExpr`, `input` (saved sample), `enabled`, `lastRunAt/lastRunOk/lastRunError`, `nextRunAt`. Per-minute tick worker registered in `src/lib/scheduler.ts` claims due rows (capped at 50/tick), runs them via `executeSkill({ forceSystemDefault: true })` so unattended runs always use the admin-set System Default LLM, then advances `nextRunAt` via `cron-parser`.
+- **ContentOutput** - artifacts produced by agents (writeups, social posts, etc.). Used as voice references via the `getVoiceExamples` agent tool. Save-to-Library button exists on every assistant message; admins can also paste past content via the Add Content form on `/agents/clients/[id]/content`.
+- **AgentAccessKey / ApiKey** - encrypted API keys (AES-256-GCM) for external providers
 - **ClientProjectLink** - one project per client, shared by all agents in that client (so the agents can read/write tasks)
 
 ### Key Components
@@ -133,8 +134,14 @@ All mutations go through `src/actions/`:
 - `attachments.ts` - File attachments with local/Google Drive storage
 - `google-drive.ts` - Google Drive folder configuration per project
 - `whatsapp.ts` - WA connection control, group listing, link/unlink project↔group, message fetching, subproject default
+- `agents/agents.ts` - per-client + global agent CRUD (`createAgent` / `createGlobalAgent` / `updateAgent`); built-in agents have name/role/systemPrompt locked
+- `agents/skills.ts` - skill CRUD, attach/detach to agent, manual `runSkill`, sync `testRunSkill` (used by Test Run panel), `saveSkillSampleInput`. Auto-seeds the generic + sample skills on first list.
+- `agents/scheduled-skills.ts` - `listScheduledSkills` / `createScheduledSkill` / `toggleScheduledSkill` / `deleteScheduledSkill`. cron-expr validated via `cron-parser` before insert.
+- `agents/project-invocation.ts` - the bridge from PM to AI: `pmLoadAgentChat` (one-shot loader for the floating sheet), `pmCreateConversation` (stamps origin=PROJECT_TAB + projectId, prunes overflow past 5), `pmListAgentConversations`, `pmGetConversation`, `pmGetFloatingAiState` (soft access check for the floating button — handles unlinked-project case), `getProjectAiTabData`, `draftClientUpdate`, `sendClientUpdate`.
+- `agents/composer-config.ts` - `listGlobalAgents` (drives `/agents/global`), composer agent config helpers
+- `agents/system-defaults.ts` (and `lib/agents/system-defaults.ts`) - admin-editable System Default LLM (provider + model) used by anything that has no agent context: Test Run, scheduled runs, fallback for skills with no override
 
-Actions check auth via `auth()`, validate inputs, and call `revalidatePath()` for ISR updates.
+Actions check auth via `auth()` or `requireAdminOrManager()` / `requireProjectMembership(projectId)`, validate inputs, and call `revalidatePath()` for ISR updates.
 
 ### Email Notifications
 Email notifications are powered by Resend with React Email templates:
@@ -172,13 +179,19 @@ A first-class part of MagnetOS. Each `Client` is an isolated workspace; agents i
 
 - **Routes (under `/agents`)**:
   - `/agents/clients/[clientId]` — client dashboard (stat cards w/ 7d deltas, usage summary, agents table, memory, activity)
+  - `/agents/clients/[clientId]/agents/new` — per-client agent create form (`AgentForm`)
   - `/agents/clients/[clientId]/agents/[agentId]` — chat surface (`AgentChat.tsx`)
-  - `/agents/clients/[clientId]/agents/[agentId]/settings` — per-agent config
-  - `/agents/clients/[clientId]/conversations` — list of all conversations
-  - `/agents/clients/[clientId]/knowledge` — KB doc upload + status
-  - `/agents/clients/[clientId]/content` — content library
+  - `/agents/clients/[clientId]/agents/[agentId]/settings` — per-agent config + attached skills (`AgentSkillsManager`)
+  - `/agents/clients/[clientId]/conversations` — admin training conversations list (PM-tab convs are filtered out)
+  - `/agents/clients/[clientId]/knowledge` — KB doc upload + granular processing status
+  - `/agents/clients/[clientId]/content` — content library (artifacts + Add Content form)
   - `/agents/clients/[clientId]/settings` — client + project link settings
-  - `/agents/skills`, `/agents/tasks`, `/agents/settings/api-keys`, `/agents/settings/models`, `/agents/help`
+  - `/agents/global` — list of global agents (cross-client utilities)
+  - `/agents/global/new` — create custom global agent (clientId=null)
+  - `/agents/global/[agentId]/settings` — configure global agent
+  - `/agents/skills`, `/agents/skills/new`, `/agents/skills/[id]/edit` — global skill library (used by all clients)
+  - `/agents/settings` — unified AI Settings: API keys, model picker, **System Default LLM** (the one knob that governs all unattended runs)
+  - `/agents/tasks`, `/agents/help` (in-app docs with the YouTube → social posts recipe)
 - **Agent loop**: `src/lib/agents/agent-loop.ts` — multi-turn loop with tool use, RAG retrieval, memory injection, prompt caching, cost accounting per message
 - **Providers**: `src/lib/agents/providers/{anthropic,openai,openrouter}.ts` — unified interface with fallback support
 - **Tools**: `src/lib/agents/tools/registry.ts` collects: project-tools (read/write tasks for the linked project), self-management (memory CRUD), web-search, voice-examples (few-shot from Content Library), draft-client-update. Toolbox is gated by per-agent flags (`enableRag`, `enableMemory`, `enableToolUse`); built-in agents additionally get self-management + composer trigger. Attached skills are auto-registered as `skill__<name>` tools by `src/lib/agents/tools/skill-tools.ts` so the agent can call any attached skill mid-chat. Tool calls render in chat via `ToolCallCard`.
@@ -186,9 +199,22 @@ A first-class part of MagnetOS. Each `Client` is an isolated workspace; agents i
 - **RAG**: pgvector-backed retrieval. Ingestion pipeline chunks docs, embeds via OpenAI, stores in `KnowledgeChunk.embedding`. Retrieved chunks inject into the system prompt at chat time.
 - **Memory**: After every conversation, a memory extractor (utility model) reads the transcript and emits typed memories (PREFERENCE/CORRECTION/FACT/STYLE_RULE/FORBIDDEN). Active memories are injected into every subsequent agent prompt for that client.
 - **Built-in Client Assistant**: Every client has an auto-created `isBuiltIn: true` agent (✨, OpenRouter `moonshotai/kimi-k2.6`). Surfaced as a floating panel via `ClientAssistantPanel`. Its system prompt lives in `src/lib/agents/assistant-prompt.ts`.
-- **Background workers** (`src/lib/agents/workers/`): ingestion (chunk + embed docs), memory (extract after conversations), skill (run no-code skills). Started from `instrumentation.ts`.
-- **Costs**: `src/lib/agents/cost-calculator.ts` — per-model pricing. `formatCostCents()` for display.
-- **Auth gate**: `requireAdminOrManager()` wraps every server action in `src/actions/agents/` — only ADMIN or MANAGER roles can manage agents.
+- **Scheduling** (`src/lib/agents/skills/scheduler.ts`): per-minute `node-cron` tick registered alongside the email digest crons in `src/lib/scheduler.ts`. Picks `ScheduledSkill` rows where `nextRunAt <= now`, runs each via `executeSkill({ forceSystemDefault: true })`, advances `nextRunAt` via `cron-parser`. Runs use the System Default LLM regardless of skill/agent overrides — admins control all unattended cost/behavior from one knob. UI lives on the skill edit page (`SkillSchedulesPanel`) and lets admins pick from cron presets (hourly/daily/weekly/monthly) or enter a raw expr. Caveat: single Railway instance only — multi-replica needs DB locking or replicas=1.
+- **Model resolution** (in `executor.ts`): `skill.providerOverride/modelOverride` → `run.agent.provider/model` → System Default. With `forceSystemDefault` (scheduler runs), only the System Default applies. With per-agent runs (chat-triggered), the agent's model wins.
+- **Voice library** (Content Library doubles as voice reference): `getVoiceExamples({ contentType, limit })` agent tool returns past `ContentOutput` rows for the client (preferring `userEdits` over `body`). The prompt-builder injects a "Voice Library available for: social_post (4), email_copy (2)…" hint when the client has any saved content, so the agent knows to call the tool before drafting matching content. Save-to-Library button on every assistant message; bulk Add via `ContentLibraryAddForm`.
+- **Background workers** (`src/lib/agents/workers/`): ingestion (chunk + embed docs), memory (extract after conversations — only AGENTS_TAB origin), skill (run no-code skills via BullMQ). Started from `instrumentation.ts`.
+- **Costs**: `src/lib/agents/cost-calculator.ts` — per-model pricing. `formatCostCents()` for display. SkillRun + AgentMessage both carry `costCents` for per-row attribution.
+- **Auth gate**: `requireAdminOrManager()` wraps every server action in `src/actions/agents/` — only ADMIN or MANAGER roles can manage agents. PM-side actions use `requireProjectMembership(projectId)` (looser — any project member can chat) and tag conversations `origin=PROJECT_TAB` for the isolation enforcement.
+
+### Project ↔ AI Integration
+Members interact with AI from inside the project (PM tool) without ever leaving the project context.
+
+- **Floating ✨ AI button** (`src/components/project/project-chat/FloatingProjectAi.tsx`) — circular FAB stacked above the existing team-chat FAB at `bottom-24 right-6`. Mounted by `src/app/(dashboard)/projects/[projectId]/layout.tsx` so it appears on **every** project sub-page (Board, Settings, subprojects, etc.). On click, opens `ProjectChatSheet` (right slide-over up to `min(960px, 90vw)` wide).
+- **Soft access state**: button always shows for project members. If no AI client is linked yet, the sheet opens to an `UnlinkedCta` panel with a link for admins to wire it up. If linked, it lazy-loads the Client Assistant chat.
+- **Sheet-based chat**: `ProjectChatSheet` calls `pmLoadAgentChat` server action which returns `{ agent, conversationId, messages, conversations }` for the built-in Client Assistant. Renders `ProjectChatPanel` inside.
+- **`ProjectChatPanel`** uses **local-state conversation switching** (no `router.push` / `<Link>`). New conversations and switching between past ones happen in-place — embedded contexts (sheet, dedicated page) all behave the same. The "Back to project" link is conditional on a `backHref` prop the sheet doesn't pass.
+- **AI tab redesign** (`ProjectAiTab.tsx`): slim header with hint about the floating button, full-width SendUpdateCard (composer trigger), optional grid of other custom per-client agents, RecentUpdatesPanel, admin-only fold-out for usage + configure links. Recent Conversations panel was removed — chat history lives in the floating sheet's sidebar now.
+- **Conversation isolation** is the critical guarantee: `pmListAgentConversations`, `listProjectConversations`, and `requireConversationAccess` ALL filter by `origin=PROJECT_TAB AND projectId=current`. Members never see admin training conversations even when querying with the right agentId. The AGENTS_TAB conversations remain admin-only at `/agents/clients/[id]/conversations`.
 
 #### Recipe: YouTube / video → multi-platform social posts
 A reference workflow showing how Skills + Chains compose end-to-end without code changes:
@@ -227,6 +253,16 @@ CRON_SECRET="your-cron-secret"
 
 # AI task enrichment - optional, falls back to raw message text if not set
 ANTHROPIC_API_KEY="sk-ant-..."
+
+# AI Agents — embeddings (one of these required for KB ingestion)
+VOYAGE_API_KEY="pa-..."        # preferred — voyage-3
+OPENAI_API_KEY="sk-..."        # fallback — text-embedding-3-small @ 1024 dim
+
+# AI Agents — agency identity, used in client update emails
+AGENCY_NAME="Magnet Marketing SEO"   # appears as the email sign-off
+
+# Prisma migrations — separate shadow DB on the same VPS
+SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"
 
 # Gmail OAuth (also used for Google Drive)
 GMAIL_CLIENT_ID="..."
@@ -288,6 +324,10 @@ The app supports both **dark mode** (primary aesthetic — deep navy + electric 
   - `sky` — preferences
 - **Section header pattern (cards w/ inner header)**: small icon chip + title + optional pill (e.g. "6 active") + secondary muted-foreground description on the right.
 - **Empty states**: centered icon chip + bold "No X yet" + muted explainer + primary CTA.
+
+### Layout / scroll
+- `globals.css` has a global `html, body { height: 100%; overflow: hidden; }` rule. The dashboard's `<main className="flex-1 overflow-auto">` is the **only** scroll container. Don't add `overflow-auto` on outer page wrappers — anything that needs its own scroll must be a fixed-height sub-container with explicit `min-h-0`.
+- Uploads (`/uploads/`) are gitignored. KB docs and skill-test files persist on the Railway container's disk; they're not synced anywhere yet.
 
 ### Light vs dark guardrails
 - Light-mode atmosphere (`body::before` blue radial) is set to `transparent`. Don't reintroduce.
