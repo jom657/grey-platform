@@ -1,0 +1,566 @@
+# UI Patterns — MagnetOS Design System
+
+This document captures the visual language used in the Projects Table and Dashboard Company Pulse. **Apply these patterns when building any new feature** so the app stays cohesive. Read it whole before adding new UI surfaces.
+
+> Foundation: Tailwind CSS v4 with `oklch` theme tokens (see `src/app/globals.css`), Plus Jakarta Sans, Lucide icons, shadcn/ui primitives. Always design and verify in **both** light and dark modes.
+
+---
+
+## Aesthetic direction — "flight-deck precision"
+
+- **Dark-first identity**: deep navy canvas + electric primary blue + atmospheric corner glows
+- **Hairline scaffolding**: 1px guides at edges, soft drop shadows, no heavy borders or boxed cards
+- **Semantic color discipline**: color carries *meaning* (overdue = rose, urgent = amber, complete = emerald, active = primary blue, almost-there = cyan). Neutrals dominate; accents punctuate.
+- **Tabular numerics everywhere** for stats / counts / dates / percentages — `tabular-nums tracking-tight`
+- **Generous space + tight typography** — small body sizes (10.5–13.5px) compensated by airy padding
+
+---
+
+## 1. Premium card surface (`PulseCard` / table wrapper)
+
+Used for the projects table wrapper and every Dashboard pulse card. Reuse this exact shell whenever you need a "lifted pane" that sits above the canvas.
+
+```tsx
+<div
+  className={[
+    "relative isolate overflow-hidden rounded-2xl p-5",
+    // Ring — softer in light, crisper in dark
+    "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
+    // Light surface: subtle blue wash on white
+    "bg-gradient-to-b from-primary/[0.04] via-card to-card",
+    // Dark surface: explicit oklch ladder, blends into canvas at bottom
+    "dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)]",
+    // Light shadow: clean, low-key
+    "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
+    // Dark shadow: layered insets + ambient drop
+    "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
+  ].join(" ")}
+>
+  {/* Top accent line — luminous brand edge */}
+  <span
+    aria-hidden
+    className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
+  />
+  {/* Soft corner glow — atmosphere */}
+  <span
+    aria-hidden
+    className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.06] dark:bg-primary/[0.08] blur-3xl"
+  />
+  <div className="relative">{children}</div>
+</div>
+```
+
+### Rules
+- **Always include** the top accent line — it's the signature detail
+- **Always include at least one corner glow** — without it the card feels flat
+- For tables: omit `p-5` (the table provides its own padding); add a second corner glow at `-bottom-24 -left-24` with `bg-cyan-500/[0.04]` for added depth
+- The dark gradient stops `0.17 → 0.15 → 0.135` are tuned to blend into `--background` (`0.115`) at the bottom — **don't change these without a reason**
+- `globals.css` already dims `blur-3xl` elements in light mode (`filter: saturate(0.55) brightness(1.04)`) — don't fight it
+
+---
+
+## 2. Section header
+
+Every card opens with this exact pattern: icon chip + title + optional subtitle + optional right-aligned action.
+
+```tsx
+function SectionHeader({
+  icon: Icon,
+  title,
+  subtitle,
+  iconClass = "bg-primary/12 text-primary ring-primary/20",
+  action,
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 mb-4">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div className={`flex h-9 w-9 items-center justify-center rounded-xl ring-1 ring-inset shrink-0 ${iconClass}`}>
+          <Icon className="h-[17px] w-[17px]" />
+        </div>
+        <div className="min-w-0">
+          <h3 className="text-[15px] font-semibold tracking-tight">{title}</h3>
+          {subtitle && (
+            <p className="text-[11px] text-muted-foreground mt-0.5">{subtitle}</p>
+          )}
+        </div>
+      </div>
+      {action}
+    </div>
+  );
+}
+```
+
+### Icon-chip semantic colors
+Match the chip color to the card's purpose:
+
+| Purpose | iconClass |
+|--|--|
+| Default / agent / RAG / neutral | `bg-primary/12 text-primary ring-primary/20` |
+| Overdue / destructive | `bg-rose-500/12 text-rose-500 ring-rose-500/25` |
+| Urgent / warning | `bg-amber-500/12 text-amber-500 ring-amber-500/25` |
+| Success / completed | `bg-emerald-500/12 text-emerald-500 ring-emerald-500/25` |
+| Memory / forbidden | `bg-rose-500/12 text-rose-500 ring-rose-500/25` |
+| Knowledge / accent | `bg-accent/12 text-accent ring-accent/20` |
+
+### Action slot patterns
+```tsx
+// "View all" link
+<Link href="..." className="rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1">
+  View all <ArrowRight className="h-3 w-3" />
+</Link>
+
+// Segmented toggle (Daily/Weekly/Monthly etc.)
+<div className="flex items-center gap-0.5 rounded-md p-0.5 bg-muted/50 ring-1 ring-inset ring-border/40">
+  {options.map((o) => (
+    <button
+      key={o}
+      onClick={() => setValue(o)}
+      className={`px-2 py-0.5 text-[10.5px] font-medium rounded-sm transition-colors ${
+        value === o
+          ? "bg-card text-foreground shadow-sm ring-1 ring-inset ring-border/60"
+          : "text-muted-foreground hover:text-foreground"
+      }`}
+    >
+      {label}
+    </button>
+  ))}
+</div>
+```
+
+---
+
+## 3. Section eyebrow (page-level)
+
+For grouping multiple cards under a labeled section (e.g., the Company Pulse heading):
+
+```tsx
+<div className="flex items-center gap-3">
+  <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-primary">
+    <Sparkles className="h-3 w-3" />
+    Section Name
+  </p>
+  <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
+  {/* Optional right-side summary chip */}
+</div>
+```
+
+The `Sparkles` icon signals AI/intelligent content. For non-AI sections, use a more specific lucide icon.
+
+---
+
+## 4. Status / semantic chips
+
+All chips share the same shape and weight; only color differs.
+
+```tsx
+// Generic chip
+<span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium leading-none ring-1 ring-inset ${chipClass}`}>
+  <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${dotClass}`} />
+  {label}
+</span>
+```
+
+### Chip color recipes (theme-aware)
+```ts
+const STATUS_CHIPS = {
+  ONBOARDING:  "bg-slate-500/10 text-slate-600 dark:text-slate-300 ring-slate-500/20",
+  IN_PROGRESS: "bg-blue-500/10 text-blue-700 dark:text-blue-300 ring-blue-500/25",
+  IN_REVIEW:   "bg-amber-500/12 text-amber-700 dark:text-amber-300 ring-amber-500/25",
+  COMPLETED:   "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 ring-emerald-500/25",
+  CANCELED:    "bg-rose-500/10 text-rose-600 dark:text-rose-300 ring-rose-500/20",
+};
+
+const STATUS_DOTS = {
+  ONBOARDING:  "bg-slate-400",
+  IN_PROGRESS: "bg-blue-500",
+  IN_REVIEW:   "bg-amber-500",
+  COMPLETED:   "bg-emerald-500",
+  CANCELED:    "bg-rose-400",
+};
+```
+
+### Neutral chip (no semantic color)
+For utility tags like department badges:
+
+```tsx
+const NEUTRAL_CHIP =
+  "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-medium leading-[1.4] whitespace-nowrap " +
+  // Light: muted with crisp ring
+  "bg-muted/80 text-foreground/75 ring-1 ring-inset ring-border/70 " +
+  // Dark: subtle translucent layer
+  "dark:bg-foreground/[0.06] dark:text-foreground/80 dark:ring-foreground/[0.09]";
+```
+
+---
+
+## 5. Avatar palette (per-id color hash)
+
+Avatars get diversified colors via deterministic hash. Always use this — never default to one color.
+
+```tsx
+const AVATAR_PALETTE = [
+  "bg-blue-500/15 text-blue-700 ring-blue-500/30 dark:text-blue-200",
+  "bg-emerald-500/15 text-emerald-700 ring-emerald-500/30 dark:text-emerald-200",
+  "bg-amber-500/20 text-amber-700 ring-amber-500/30 dark:text-amber-200",
+  "bg-violet-500/15 text-violet-700 ring-violet-500/30 dark:text-violet-200",
+  "bg-rose-500/15 text-rose-700 ring-rose-500/30 dark:text-rose-200",
+  "bg-cyan-500/15 text-cyan-700 ring-cyan-500/30 dark:text-cyan-200",
+  "bg-fuchsia-500/15 text-fuchsia-700 ring-fuchsia-500/30 dark:text-fuchsia-200",
+  "bg-teal-500/15 text-teal-700 ring-teal-500/30 dark:text-teal-200",
+];
+
+function memberColor(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash << 5) - hash + id.charCodeAt(i);
+    hash |= 0;
+  }
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
+}
+
+// Usage
+<Avatar className="h-7 w-7 ring-0">
+  <AvatarImage src={user.image ?? undefined} />
+  <AvatarFallback className={`text-[10px] font-semibold ring-1 ring-inset ${memberColor(user.id)}`}>
+    {getInitials(user.name)}
+  </AvatarFallback>
+</Avatar>
+```
+
+Avatar stacks (overlapping): `border-2 border-card` and negative `marginLeft: -8px` from index 1 onward. The "+N" overflow uses `bg-muted/70 text-muted-foreground`.
+
+---
+
+## 6. Three-tier progress bar
+
+For *any* progress visualization. Color encodes phase, width encodes value.
+
+```tsx
+function progressColors(progress: number) {
+  if (progress === 100) return {
+    fill: "from-emerald-500/80 to-emerald-400",
+    text: "text-emerald-500 dark:text-emerald-400",
+  };
+  if (progress >= 60) return {
+    fill: "from-cyan-500/75 to-cyan-400",
+    text: "text-cyan-600 dark:text-cyan-300",
+  };
+  return {
+    fill: "from-primary/70 to-primary",
+    text: "text-foreground/85",
+  };
+}
+
+// Render
+<div className="flex flex-col items-end gap-1.5 ml-auto">
+  <span className={`text-[10.5px] font-semibold tabular-nums tracking-[0.04em] ${text}`}>
+    {progress}%
+  </span>
+  <div className="h-[5px] w-full rounded-full bg-muted-foreground/15 overflow-hidden ring-1 ring-inset ring-foreground/[0.03]">
+    <div
+      className={`h-full rounded-full bg-gradient-to-r ${fill} transition-[width] duration-500 ease-out`}
+      style={{ width: `${progress}%` }}
+    />
+  </div>
+</div>
+```
+
+Bar height options:
+- `h-[3px]` — micro / list rows (workload distribution)
+- `h-[5px]` — standard (table rows, progress cells)
+- `h-1.5` (6px) — pipeline funnel / wider bars
+- `h-2` (8px) — segmented bars taking full row width
+
+---
+
+## 7. Modern data table
+
+When you need a table, follow the projects-table chrome:
+
+```tsx
+<div className={[
+  "relative isolate overflow-hidden rounded-2xl",
+  "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
+  "bg-gradient-to-b from-primary/[0.04] via-card to-card",
+  "dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)]",
+  "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
+  "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
+].join(" ")}>
+  {/* Top accent + corner glows (same as PulseCard) */}
+
+  <Table>
+    {/* Header: subtle gradient + hairline column dividers */}
+    <TableHeader>
+      <TableRow className="relative bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent hover:bg-transparent border-b border-border/50 [&_th]:h-11 [&_th+th]:border-l [&_th+th]:border-foreground/[0.04]">
+        {/* Header cells use text-[11px] uppercase tracking-[0.08em] text-muted-foreground */}
+      </TableRow>
+    </TableHeader>
+
+    {/* Body: uniform row height, hover tint, left-edge primary indicator on hover */}
+    <TableBody>
+      {rows.map((row) => (
+        <TableRow
+          key={row.id}
+          className="group relative h-[68px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30 after:content-[''] after:absolute after:left-0 after:top-1.5 after:bottom-1.5 after:w-[2px] after:rounded-r-full after:bg-gradient-to-b after:from-primary/0 after:via-primary after:to-primary/0 after:opacity-0 after:transition-opacity after:duration-300 hover:after:opacity-100 after:pointer-events-none after:z-[1]"
+        >
+          {/* First cell: Link with ::before pseudo spans the whole row for click target */}
+          <TableCell>
+            <Link
+              href={...}
+              className="block min-w-0 max-w-[320px] before:absolute before:inset-0 before:content-[''] before:cursor-pointer"
+            >
+              {/* Use truncate, NOT line-clamp-1, for stable height */}
+              <span className="block text-[13.5px] font-semibold truncate leading-tight group-hover:text-primary transition-colors">{row.name}</span>
+              <span className="mt-1 block text-[11.5px] truncate leading-tight text-muted-foreground">{row.description || "—"}</span>
+            </Link>
+          </TableCell>
+
+          {/* Cells with interactive children (dropdowns, menus) need relative z-10 to escape the row-link overlay */}
+          <TableCell className="relative z-10">
+            <DropdownMenu>...</DropdownMenu>
+          </TableCell>
+        </TableRow>
+      ))}
+    </TableBody>
+  </Table>
+</div>
+```
+
+### Table rules
+- **Always pin row height** (e.g., `h-[68px]`) to prevent jumpy rendering
+- **Use `truncate`** for stable single-line text — `line-clamp-1` is less deterministic
+- **Header column dividers ONLY** (`[&_th+th]:border-l`) — body cells stay airy, no Excel cage
+- **No zebra striping** — hover tint is enough
+- **Whole row clickable** via `::before` overlay on the first-cell link; interactive cells get `relative z-10`
+- **Cap multi-tag columns** at 2 visible + `+N` overflow chip with `title=""` for full list
+- **Right-align numeric columns** — progress, dates, counts
+
+---
+
+## 8. Top-N attention list (compact ranked card)
+
+For "top 5 X" lists (overdue projects, urgent projects, leaderboards):
+
+```tsx
+<ul className="-mx-2 divide-y divide-border/30">
+  {rows.map((r, idx) => (
+    <li key={r.id}>
+      <Link href={...} className="group flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-muted/40 transition-colors">
+        <span className="text-[10.5px] font-semibold tabular-nums text-muted-foreground/70 w-4">
+          {idx + 1}
+        </span>
+        <Avatar className="h-7 w-7 ring-0">{/* per-id color */}</Avatar>
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold truncate group-hover:text-primary transition-colors leading-tight">
+            {r.name}
+          </p>
+          <p className="text-[10.5px] text-muted-foreground truncate leading-tight mt-0.5">
+            {r.subtext}
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ring-1 ring-inset bg-{semantic}-500/12 text-{semantic}-600 dark:text-{semantic}-300 ring-{semantic}-500/25">
+          {r.count}
+        </span>
+      </Link>
+    </li>
+  ))}
+</ul>
+```
+
+---
+
+## 9. Interactive chart (sparkline with hover)
+
+Pattern from the Throughput card. Use this for any time-series visualization.
+
+```tsx
+const W = 480, H = 90, PAD_X = 8, PAD_Y = 8;
+const innerW = W - PAD_X * 2, innerH = H - PAD_Y * 2;
+const max = Math.max(...buckets.map((b) => b.count), 1);
+const stepX = buckets.length > 1 ? innerW / (buckets.length - 1) : 0;
+const points = buckets.map((b, i) => ({
+  x: PAD_X + i * stepX,
+  y: PAD_Y + innerH - (b.count / max) * innerH,
+  count: b.count,
+  iso: b.date,
+}));
+
+// Render
+<div className="relative">
+  <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-[90px] text-primary" onMouseLeave={() => setHoverIdx(null)}>
+    <defs>
+      <linearGradient id="chart-area" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="currentColor" stopOpacity="0.28" />
+        <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+      </linearGradient>
+    </defs>
+
+    <path d={areaPath} fill="url(#chart-area)" />
+    <path d={linePath} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+
+    {/* Hover state: dashed guideline + halo dot */}
+    {hovered && (
+      <>
+        <line x1={hovered.x} x2={hovered.x} y1={PAD_Y} y2={H - PAD_Y} stroke="currentColor" strokeWidth="1" strokeDasharray="2 3" opacity="0.4" />
+        <circle cx={hovered.x} cy={hovered.y} r="4" fill="currentColor" />
+        <circle cx={hovered.x} cy={hovered.y} r="6" fill="currentColor" fillOpacity="0.2" />
+      </>
+    )}
+
+    {/* End-cap dot when not hovering */}
+    {!hovered && points.length > 0 && (
+      <circle cx={points.at(-1).x} cy={points.at(-1).y} r="2.5" fill="currentColor" />
+    )}
+
+    {/* Invisible hit zones — one per data point, full height */}
+    {points.map((p, i) => {
+      const w = innerW / buckets.length;
+      const x = PAD_X + i * stepX - w / 2;
+      return (
+        <rect key={p.iso} x={Math.max(0, x)} y={0} width={w} height={H} fill="transparent" onMouseEnter={() => setHoverIdx(i)} className="cursor-crosshair" />
+      );
+    })}
+  </svg>
+
+  {/* Floating tooltip — bg-card with backdrop-blur for legibility */}
+  {hovered && (
+    <div
+      className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded-lg bg-card/95 backdrop-blur-sm ring-1 ring-border/60 shadow-lg px-2.5 py-1.5 z-10 dark:bg-[oklch(0.18_0.05_248)/0.95]"
+      style={{ left: `${(hovered.x / W) * 100}%`, top: `calc(${(hovered.y / H) * 100}% - 8px)` }}
+    >
+      <p className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
+        {formatBucketDate(hovered.iso)}
+      </p>
+      <p className="text-[15px] font-bold tabular-nums tracking-tight leading-tight">
+        {hovered.count} <span className="text-[10.5px] font-medium text-muted-foreground">tasks</span>
+      </p>
+    </div>
+  )}
+</div>
+```
+
+Don't use a charting library for simple cases — the SVG approach is cheaper and matches the aesthetic.
+
+---
+
+## 10. Trend indicator pill
+
+For "+12% vs last week" type readouts:
+
+```tsx
+<span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold tabular-nums ring-1 ring-inset ${
+  trending
+    ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 ring-emerald-500/25"
+    : "bg-rose-500/12 text-rose-600 dark:text-rose-300 ring-rose-500/25"
+}`}>
+  {trending ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+  {trending ? "+" : ""}{deltaPct}% vs {prevLabel}
+</span>
+```
+
+---
+
+## 11. Typography scale
+
+| Use | Class |
+|--|--|
+| Page title | `text-[28px] sm:text-[32px] font-bold tracking-tight` |
+| Section eyebrow | `text-[11px] font-medium uppercase tracking-[0.14em] text-primary` |
+| Card title | `text-[15px] font-semibold tracking-tight` |
+| Card subtitle / context | `text-[11px] text-muted-foreground` |
+| Body / row primary | `text-[13–13.5px] font-semibold` (titles in lists) |
+| Body / row secondary | `text-[11–11.5px] text-muted-foreground` |
+| Microcopy / meta | `text-[10–10.5px] text-muted-foreground/70` |
+| Big stat number | `text-[28px] font-bold tabular-nums tracking-tight` |
+| Stat % readout | `text-[10.5px] font-semibold tabular-nums tracking-[0.04em]` |
+| Header column labels | `text-[11px] uppercase tracking-[0.08em] text-muted-foreground` |
+
+**Always use `tabular-nums`** for any digit. **Always use `tracking-tight`** for headings and bold numerics.
+
+---
+
+## 12. Dark/light theme adaptation
+
+Don't use `bg-white` / `bg-black` / hex literals. Always use tokens.
+
+### Theme tokens (oklch)
+- Light bg: `--background: oklch(0.99 0 0)` (near-white, zero chroma)
+- Light card: `--card: oklch(1 0 0)` (pure white)
+- Dark bg: `--background: oklch(0.115 0.045 248)` (deep navy)
+- Dark card: `--card: oklch(0.155 0.050 248)` (slightly lighter navy)
+
+### Surface ladder (dark)
+For premium cards that need elevation above `--card`, use these explicit oklch stops:
+- Top of gradient: `oklch(0.17 0.05 248)`
+- Middle: `oklch(0.15 0.048 248)`
+- Bottom (blends into canvas): `oklch(0.135 0.046 248)`
+
+These match the `--card` family but ladder visibly distinct.
+
+### Dual-tone color classes
+Don't use single-tone colors that work in only one theme. Use the dual-tone pattern:
+
+```
+text-blue-700 dark:text-blue-200    ← initials, semantic numbers
+text-blue-600 dark:text-blue-300    ← body emphasis (status text)
+bg-blue-500/15                      ← chip background (single value works both modes)
+ring-blue-500/30                    ← chip ring (single value works)
+```
+
+### Shadow per theme
+Dark shadows can be heavy (`oklch(0/0.5)`); light shadows must be soft (`oklch(0/0.10)`). Always split:
+
+```
+shadow-[<light-shadow>] dark:shadow-[<dark-shadow>]
+```
+
+### Light-mode atmosphere guard
+`globals.css` already dims `blur-3xl` corner glows in light mode. Don't fight it. Don't add `body::before` blue radials.
+
+### Forbidden
+- `rgba(255, 255, 255, X)` — disappears in light mode. Use `bg-foreground/X` or `bg-card/X`.
+- Hardcoded hex/`rgb` for theme-aware UI
+- `text-{color}-300` without a `text-{color}-700` light variant — initials become unreadable on light bg
+
+---
+
+## 13. Spacing rhythm
+
+- Card padding: `p-5`
+- Section header gap: `gap-2.5` (icon to title), `gap-3` (header to action), `mb-4` (header to content)
+- List rows: `py-2.5 px-2` for ranked / compact lists
+- Table rows: `py-4 pl-5` with `h-[68px]` pinned
+- Card-to-card vertical gap: `gap-4` in grids, `space-y-6` in stacked sections
+- Page outer padding: `p-4 sm:p-6 lg:p-8`, max width `max-w-[1400px]`
+
+---
+
+## 14. Verification checklist
+
+Before reporting any UI change as done:
+
+1. ☐ Run `npx tsc --noEmit` — no errors
+2. ☐ Open the page in browser via `npm run dev`
+3. ☐ Test in **dark mode** — corner glows visible, surface lifts above canvas, no flat patches
+4. ☐ Test in **light mode** — chips legible, no `rgba(255...)` whites, shadows aren't oppressive
+5. ☐ Hover all interactive elements — row indicators slide in, tooltips position correctly
+6. ☐ Check truncation — long names/descriptions don't wrap
+7. ☐ Confirm row heights are uniform if it's a table
+8. ☐ Numbers use `tabular-nums` everywhere
+
+---
+
+## 15. Reference implementations
+
+When in doubt, read these files:
+
+- **Premium table chrome + status chip + 3-tier progress + per-id avatar palette + row-spanning click target**:
+  [`src/components/project/projects-table.tsx`](../src/components/project/projects-table.tsx)
+
+- **PulseCard wrapper + section header + ranked attention list + interactive sparkline + segmented toggle + workload bars + pipeline funnel**:
+  [`src/components/dashboard/company-pulse.tsx`](../src/components/dashboard/company-pulse.tsx)
+
+- **Stat cards with luminous corner accents + page eyebrow + dashboard layout**:
+  [`src/app/(dashboard)/dashboard/page.tsx`](../src/app/(dashboard)/dashboard/page.tsx)
+
+These are the canonical examples. Match their patterns exactly when adding similar surfaces.

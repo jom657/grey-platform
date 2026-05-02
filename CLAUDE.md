@@ -295,6 +295,8 @@ NextAuth.js with Credentials provider:
 
 The app supports both **dark mode** (primary aesthetic — deep navy + electric blue) and **light mode** (neutral whites). Always design and verify in both.
 
+> **For new UI work, read [`docs/ui-patterns.md`](docs/ui-patterns.md) first.** It documents the full design system used across the Projects Table and Dashboard Company Pulse — premium card surface (`PulseCard`), section headers, status/neutral chips, per-id avatar palette, three-tier progress bars, modern data table chrome, top-N attention lists, interactive SVG sparklines with hover, segmented toggles, and theme-adaptation rules. **Match these patterns when adding any new surface so the app stays cohesive.**
+
 ### Color tokens (Tailwind v4 `@theme inline` in `src/app/globals.css`)
 - All theme colors are `oklch`. CSS variable-based — never hardcode hex / `rgb` / `rgba` values for theme-aware UI.
 - Dark `--background`: `oklch(0.115 0.045 248)` (deep navy). Light `--background`: `oklch(0.99 0 0)` (pure neutral white, zero chroma).

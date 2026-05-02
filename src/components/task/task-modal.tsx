@@ -179,7 +179,35 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
 
   return (
     <Dialog open={isTaskModalOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-h-[90vh] w-[96vw] max-w-[calc(100%-2rem)] sm:max-w-[1100px] overflow-x-hidden overflow-y-auto lg:overflow-hidden p-0 gap-0" showCloseButton={false}>
+      <DialogContent
+        className="
+          scroll-modern isolate p-0 gap-0
+          max-h-[90vh] w-[96vw] max-w-[calc(100%-2rem)] sm:max-w-[1100px]
+          overflow-x-hidden overflow-y-auto lg:overflow-hidden
+          rounded-2xl border-0
+          ring-1 ring-border/70 dark:ring-foreground/[0.08]
+          bg-card!
+          dark:bg-gradient-to-b dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)]
+          shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_24px_60px_-20px_oklch(0_0_0_/_0.20)]
+          dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_24px_60px_-20px_oklch(0_0_0_/_0.6)]
+        "
+        showCloseButton={false}
+      >
+        {/* Top luminous accent line */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent z-10"
+        />
+        {/* Atmospheric corner glow — top-right */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -top-24 -right-24 h-56 w-56 rounded-full bg-primary/[0.06] dark:bg-primary/[0.10] blur-3xl"
+        />
+        {/* Atmospheric corner glow — bottom-left, cyan for depth */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -bottom-24 -left-24 h-56 w-56 rounded-full bg-cyan-500/[0.04] dark:bg-cyan-500/[0.07] blur-3xl"
+        />
         <DialogTitle className="sr-only">
           {task ? `Edit Task: ${task.title}` : "Task Details"}
         </DialogTitle>
@@ -190,7 +218,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
         ) : task ? (
           <div className="flex flex-col w-full lg:flex-row lg:h-[85vh] lg:max-h-[820px] lg:overflow-hidden">
             {/* Left Panel - Task Details */}
-            <div className="flex-1 min-w-0 overflow-x-hidden lg:overflow-y-auto lg:border-r border-b lg:border-b-0">
+            <div className="scroll-modern flex-1 min-w-0 overflow-x-hidden lg:overflow-y-auto lg:border-r border-b lg:border-b-0">
               <div className="p-5 space-y-5">
                 {/* Header: Title + Priority Badge */}
                 <div className="space-y-2">
@@ -345,7 +373,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                             className="h-8 pl-7 text-sm"
                           />
                         </div>
-                        <div className="space-y-1 max-h-48 overflow-y-auto">
+                        <div className="scroll-modern space-y-1 max-h-48 overflow-y-auto">
                           {projectMembers
                             .filter((m) => {
                               const q = assigneeSearch.toLowerCase();
@@ -437,7 +465,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                               className="h-8 pl-7 text-sm"
                             />
                           </div>
-                          <div className="space-y-1 max-h-48 overflow-y-auto">
+                          <div className="scroll-modern space-y-1 max-h-48 overflow-y-auto">
                             {projectDepartments
                               .filter((d) => d.name.toLowerCase().includes(deptSearch.toLowerCase()))
                               .map((dept) => {
@@ -556,7 +584,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                 </div>
 
                 <TabsContent value="comments" className="lg:flex-1 lg:overflow-hidden mt-0">
-                  <ScrollArea className="h-full">
+                  <ScrollArea className="scroll-modern h-full">
                     <div className="p-4">
                       <CommentSection
                         comments={task.comments}
@@ -569,7 +597,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                 </TabsContent>
 
                 <TabsContent value="attachments" className="lg:flex-1 lg:overflow-hidden mt-0">
-                  <ScrollArea className="h-full">
+                  <ScrollArea className="scroll-modern h-full">
                     <div className="p-4">
                       <AttachmentList taskId={task.id} projectId={projectId} onCountChange={setAttachmentCount} />
                     </div>
