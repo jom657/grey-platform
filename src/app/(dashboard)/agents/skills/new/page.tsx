@@ -1,8 +1,17 @@
 import { SkillBuilder } from '@/components/agents/SkillBuilder'
 import { AgentsBreadcrumb } from '@/components/agents/AgentsBreadcrumb'
 import { Zap, Sparkles } from 'lucide-react'
+import { getSkills } from '@/actions/agents/skills'
 
-export default function NewSkillPage() {
+export default async function NewSkillPage() {
+  const allSkills = await getSkills()
+  const availableSkills = allSkills.map((s) => ({
+    id: s.id,
+    name: s.name,
+    displayName: s.displayName,
+    skillType: s.skillType,
+    inputSchema: s.inputSchema,
+  }))
   return (
     <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
       <AgentsBreadcrumb
@@ -31,7 +40,7 @@ export default function NewSkillPage() {
         </div>
       </div>
 
-      <SkillBuilder />
+      <SkillBuilder availableSkills={availableSkills} />
     </div>
   )
 }

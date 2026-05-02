@@ -10,6 +10,8 @@ import {
   Calendar,
   ChevronDown,
   CircleDashed,
+  ArrowDownUp,
+  Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +30,29 @@ import type { MyTasksColumn } from "./my-tasks-board";
 
 type DueDateFilter = "all" | "overdue" | "today" | "this_week" | "no_date";
 
+export type MyTasksSortOption =
+  | "default"
+  | "priority-desc"
+  | "priority-asc"
+  | "due-asc"
+  | "due-desc"
+  | "created-desc"
+  | "created-asc"
+  | "title-asc"
+  | "title-desc";
+
+const SORT_OPTIONS: { value: MyTasksSortOption; label: string }[] = [
+  { value: "default", label: "Default (Position)" },
+  { value: "created-desc", label: "Date Added (Newest)" },
+  { value: "created-asc", label: "Date Added (Oldest)" },
+  { value: "priority-desc", label: "Priority (High to Low)" },
+  { value: "priority-asc", label: "Priority (Low to High)" },
+  { value: "due-asc", label: "Due Date (Earliest)" },
+  { value: "due-desc", label: "Due Date (Latest)" },
+  { value: "title-asc", label: "Title (A - Z)" },
+  { value: "title-desc", label: "Title (Z - A)" },
+];
+
 interface MyTasksFilterBarProps {
   columns: MyTasksColumn[];
   searchQuery: string;
@@ -40,6 +65,8 @@ interface MyTasksFilterBarProps {
   setDueDateFilter: (filter: DueDateFilter) => void;
   completionFilter: "all" | "pending" | "completed";
   setCompletionFilter: (v: "all" | "pending" | "completed") => void;
+  sortBy: MyTasksSortOption;
+  setSortBy: (v: MyTasksSortOption) => void;
 }
 
 const PRIORITY_OPTIONS: { value: Priority; label: string; color: string }[] = [
@@ -69,6 +96,8 @@ export function MyTasksFilterBar({
   setDueDateFilter,
   completionFilter,
   setCompletionFilter,
+  sortBy,
+  setSortBy,
 }: MyTasksFilterBarProps) {
   // Derive unique assignees from all tasks across all columns
   const allAssignees = useMemo(() => {
@@ -311,6 +340,46 @@ export function MyTasksFilterBar({
                   ? <div className={`h-2 w-2 rounded-full shrink-0 ${option.dot}`} />
                   : <div className="h-2 w-2 rounded-full shrink-0 bg-muted-foreground/30" />
                 }
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+
+      {/* Sort */}
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant={sortBy !== "default" ? "secondary" : "outline"}
+            size="sm"
+            className="h-9"
+          >
+            <ArrowDownUp className="h-4 w-4 mr-2" />
+            Sort
+            {sortBy !== "default" && (
+              <Badge variant="default" className="ml-2 h-5 px-1.5 text-xs">
+                1
+              </Badge>
+            )}
+            <ChevronDown className="h-4 w-4 ml-2" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-56 p-2" align="start">
+          <div className="space-y-1">
+            {SORT_OPTIONS.map((option) => (
+              <Button
+                key={option.value}
+                variant={sortBy === option.value ? "secondary" : "ghost"}
+                size="sm"
+                className="w-full justify-start"
+                onClick={() => setSortBy(option.value)}
+              >
+                {sortBy === option.value ? (
+                  <Check className="mr-2 h-4 w-4" />
+                ) : (
+                  <span className="mr-2 w-4" />
+                )}
                 {option.label}
               </Button>
             ))}

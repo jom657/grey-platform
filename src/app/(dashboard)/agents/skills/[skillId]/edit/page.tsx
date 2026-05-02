@@ -1,7 +1,11 @@
-import { getSkill } from '@/actions/agents/skills'
+import { getSkill, getSkills, type SkillVariable } from '@/actions/agents/skills'
+import { listScheduledSkills } from '@/actions/agents/scheduled-skills'
+import { getClients } from '@/actions/agents/clients'
 import { SkillBuilder } from '@/components/agents/SkillBuilder'
+import { SkillTestRunPanel } from '@/components/agents/SkillTestRunPanel'
+import { SkillSchedulesPanel } from '@/components/agents/SkillSchedulesPanel'
 import { AgentsBreadcrumb } from '@/components/agents/AgentsBreadcrumb'
-import { Zap, Sparkles } from 'lucide-react'
+import { Zap, Sparkles, Play, Clock } from 'lucide-react'
 import { notFound } from 'next/navigation'
 
 export default async function EditSkillPage({
@@ -10,8 +14,20 @@ export default async function EditSkillPage({
   params: Promise<{ skillId: string }>
 }) {
   const { skillId } = await params
-  const skill = await getSkill(skillId)
+  const [skill, allSkills, schedules, clients] = await Promise.all([
+    getSkill(skillId),
+    getSkills(),
+    listScheduledSkills(skillId),
+    getClients(),
+  ])
   if (!skill) notFound()
+  const availableSkills = allSkills.map((s) => ({
+    id: s.id,
+    name: s.name,
+    displayName: s.displayName,
+    skillType: s.skillType,
+    inputSchema: s.inputSchema,
+  }))
 
   return (
     <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
@@ -42,7 +58,49 @@ export default async function EditSkillPage({
         </div>
       </div>
 
-      <SkillBuilder skill={skill} />
+      <SkillBuilder skill={skill} availableSkills={availableSkills} />
+
+      <div className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-muted-foreground pt-4">
+        <Play className="h-3.5 w-3.5 text-primary" />
+        <span>Try it</span>
+        <div className="flex-1 h-px bg-border/60" />
+      </div>
+
+      <SkillTestRunPanel
+        skillId={skill.id}
+        schema={
+          Array.isArray(skill.inputSchema)
+            ? (skill.inputSchema as unknown as SkillVariable[])
+            : []
+        }
+        initialValues={
+          skill.sampleInput && typeof skill.sampleInput === 'object' && !Array.isArray(skill.sampleInput)
+            ? (skill.sampleInput as Record<string, unknown>)
+            : undefined
+        }
+      />
+
+      <div className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-muted-foreground pt-4">
+        <Clock className="h-3.5 w-3.5 text-primary" />
+        <span>Schedule</span>
+        <div className="flex-1 h-px bg-border/60" />
+      </div>
+
+      <SkillSchedulesPanel
+        skillId={skill.id}
+        schema={
+          Array.isArray(skill.inputSchema)
+            ? (skill.inputSchema as unknown as SkillVariable[])
+            : []
+        }
+        schedules={schedules}
+        clients={clients.map((c) => ({ id: c.id, name: c.name }))}
+        savedSampleInput={
+          skill.sampleInput && typeof skill.sampleInput === 'object' && !Array.isArray(skill.sampleInput)
+            ? (skill.sampleInput as Record<string, unknown>)
+            : undefined
+        }
+      />
     </div>
   )
 }

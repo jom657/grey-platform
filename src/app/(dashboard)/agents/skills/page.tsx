@@ -89,10 +89,13 @@ export default async function SkillsPage() {
                   </div>
 
                   {/* Name & slug */}
-                  <div className="flex-1 space-y-1">
-                    <h3 className="text-[14px] font-semibold text-foreground leading-snug tracking-tight">{skill.displayName}</h3>
+                  <Link
+                    href={`/agents/skills/${skill.id}/edit`}
+                    className="flex-1 space-y-1 hover:text-primary transition-colors"
+                  >
+                    <h3 className="text-[14px] font-semibold leading-snug tracking-tight">{skill.displayName}</h3>
                     <p className="text-[11px] text-muted-foreground/80 font-mono">{skill.name}</p>
-                  </div>
+                  </Link>
 
                   {/* Description */}
                   <p className="text-[12px] text-muted-foreground line-clamp-2 leading-relaxed">{skill.description}</p>
@@ -103,17 +106,15 @@ export default async function SkillsPage() {
                       <span className="text-[11px] text-muted-foreground">{agentCount} agent{agentCount !== 1 ? 's' : ''}</span>
                       <span className="text-[11px] text-muted-foreground">{runCount} run{runCount !== 1 ? 's' : ''}</span>
                     </div>
-                    {!skill.isBuiltIn && (
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <Link
-                          href={`/agents/skills/${skill.id}/edit`}
-                          className="px-2.5 py-1 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
-                        >
-                          Edit
-                        </Link>
-                        <DeleteSkillButton id={skill.id} />
-                      </div>
-                    )}
+                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <Link
+                        href={`/agents/skills/${skill.id}/edit`}
+                        className="px-2.5 py-1 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                      >
+                        Edit
+                      </Link>
+                      {!skill.isBuiltIn && <DeleteSkillButton id={skill.id} />}
+                    </div>
                   </div>
                 </div>
               </Card>

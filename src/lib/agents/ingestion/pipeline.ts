@@ -9,10 +9,20 @@ import { extractVideo, extractAudio } from './extractors/video'
 import { createHash } from 'crypto'
 import * as fs from 'fs/promises'
 
+// Embed in sub-batches so the UI can watch chunksEmbedded climb instead of
+// jumping from 0 to total in one step. The embeddings client itself batches
+// at BATCH_SIZE=128, so this just controls update granularity here.
+const EMBED_PROGRESS_BATCH = 32
+
 export async function ingestDocument(documentId: string): Promise<void> {
   await prisma.knowledgeDocument.update({
     where: { id: documentId },
-    data: { status: 'PROCESSING' },
+    data: {
+      status: 'PROCESSING',
+      processingStage: 'EXTRACTING',
+      chunksEmbedded: null,
+      error: null,
+    },
   })
 
   try {
@@ -26,13 +36,44 @@ export async function ingestDocument(documentId: string): Promise<void> {
       throw new Error('Extracted text is empty')
     }
 
+    await prisma.knowledgeDocument.update({
+      where: { id: documentId },
+      data: { processingStage: 'CHUNKING' },
+    })
     const chunks = chunkText(text, 512, 50)
 
     // Embed all chunks if provider is configured
     let embeddings: number[][] | null = null
     if (isEmbeddingAvailable()) {
-      embeddings = await embedBatch(chunks.map((c) => c.content))
+      await prisma.knowledgeDocument.update({
+        where: { id: documentId },
+        data: {
+          processingStage: 'EMBEDDING',
+          chunkCount: chunks.length,
+          chunksEmbedded: 0,
+        },
+      })
+      embeddings = []
+      for (let i = 0; i < chunks.length; i += EMBED_PROGRESS_BATCH) {
+        const slice = chunks.slice(i, i + EMBED_PROGRESS_BATCH)
+        const vecs = await embedBatch(slice.map((c) => c.content))
+        embeddings.push(...vecs)
+        await prisma.knowledgeDocument.update({
+          where: { id: documentId },
+          data: { chunksEmbedded: embeddings.length },
+        })
+      }
+    } else {
+      await prisma.knowledgeDocument.update({
+        where: { id: documentId },
+        data: { chunkCount: chunks.length },
+      })
     }
+
+    await prisma.knowledgeDocument.update({
+      where: { id: documentId },
+      data: { processingStage: 'STORING' },
+    })
 
     // Delete existing chunks (re-ingestion support)
     await prisma.knowledgeChunk.deleteMany({ where: { documentId } })
@@ -44,7 +85,7 @@ export async function ingestDocument(documentId: string): Promise<void> {
 
       // Create chunks without embedding first
       await prisma.$transaction(
-        batch.map((chunk, j) =>
+        batch.map((chunk) =>
           prisma.knowledgeChunk.create({
             data: {
               documentId,
@@ -78,6 +119,8 @@ export async function ingestDocument(documentId: string): Promise<void> {
       where: { id: documentId },
       data: {
         status: 'READY',
+        processingStage: null,
+        chunksEmbedded: null,
         tokenCount: chunks.reduce((s, c) => s + c.tokenCount, 0),
         chunkCount: chunks.length,
         processedAt: new Date(),
@@ -88,7 +131,12 @@ export async function ingestDocument(documentId: string): Promise<void> {
     const message = err instanceof Error ? err.message : String(err)
     await prisma.knowledgeDocument.update({
       where: { id: documentId },
-      data: { status: 'FAILED', error: message },
+      data: {
+        status: 'FAILED',
+        processingStage: null,
+        chunksEmbedded: null,
+        error: message,
+      },
     })
     throw err
   }

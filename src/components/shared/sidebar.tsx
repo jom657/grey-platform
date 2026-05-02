@@ -24,6 +24,7 @@ import {
   KeyRound,
   HelpCircle,
   Shield,
+  Globe,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -188,9 +189,10 @@ export function Sidebar({ userRole }: SidebarProps) {
 
   const agentChildren: NavItemDef[] = [
     { title: "Clients", href: "/agents", icon: Bot },
+    { title: "Global Agents", href: "/agents/global", icon: Globe },
     { title: "Skills", href: "/agents/skills", icon: Zap },
     { title: "Tasks", href: "/agents/tasks", icon: ListTodo },
-    { title: "API Keys", href: "/agents/settings/api-keys", icon: KeyRound },
+    { title: "AI Settings", href: "/agents/settings", icon: Settings },
     { title: "Documentation", href: "/agents/help", icon: HelpCircle },
   ];
 

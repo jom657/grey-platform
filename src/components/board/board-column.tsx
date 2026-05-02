@@ -37,10 +37,21 @@ import { ArrowDownUp, Check, GripVertical, MoreVertical, Plus, Trash2 } from "lu
 import { deleteColumn } from "@/actions/columns";
 import { toast } from "sonner";
 
-type SortOption = "default" | "priority-desc" | "priority-asc" | "due-asc" | "due-desc" | "title-asc" | "title-desc";
+type SortOption =
+  | "default"
+  | "priority-desc"
+  | "priority-asc"
+  | "due-asc"
+  | "due-desc"
+  | "created-desc"
+  | "created-asc"
+  | "title-asc"
+  | "title-desc";
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: "default", label: "Default (Position)" },
+  { value: "created-desc", label: "Date Added (Newest)" },
+  { value: "created-asc", label: "Date Added (Oldest)" },
   { value: "priority-desc", label: "Priority (High to Low)" },
   { value: "priority-asc", label: "Priority (Low to High)" },
   { value: "due-asc", label: "Due Date (Earliest)" },
@@ -76,6 +87,10 @@ function sortTasks(tasks: TaskWithDetails[], sort: SortOption): TaskWithDetails[
         if (!b.dueDate) return -1;
         return new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime();
       }
+      case "created-desc":
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      case "created-asc":
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
       case "title-asc":
         return a.title.localeCompare(b.title);
       case "title-desc":

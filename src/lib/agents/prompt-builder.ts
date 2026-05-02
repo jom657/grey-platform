@@ -1,13 +1,19 @@
 import type { Agent, Client, AgentMemory } from '@prisma/client'
 import type { RagChunk } from './retrieval/rag'
 
+export interface VoiceLibraryStat {
+  contentType: string
+  count: number
+}
+
 export function buildSystemPrompt(params: {
   agent: Agent
   client: Client
   ragChunks?: RagChunk[]
   memories?: AgentMemory[]
+  voiceLibrary?: VoiceLibraryStat[]
 }): string {
-  const { agent, client, ragChunks = [], memories = [] } = params
+  const { agent, client, ragChunks = [], memories = [], voiceLibrary = [] } = params
   const parts: string[] = []
 
   // Core agent identity + system prompt
@@ -28,6 +34,18 @@ export function buildSystemPrompt(params: {
   if (memories.length > 0) {
     const memLines = memories.map((m) => `- [${m.memoryType}] ${m.content}`)
     parts.push(`## Known facts about this client\n${memLines.join('\n')}`)
+  }
+
+  // Voice library hint — tells the agent which contentTypes have saved
+  // examples so it knows when to call the `getVoiceExamples` tool.
+  if (voiceLibrary.length > 0) {
+    const lines = voiceLibrary
+      .map((v) => `- ${v.contentType} (${v.count} example${v.count === 1 ? '' : 's'})`)
+      .join('\n')
+    parts.push(
+      `## Voice Library\n` +
+      `This client has past content saved in the library. Before drafting any new content of these types, call the \`getVoiceExamples\` tool to load the past examples and match the client's voice and cadence:\n${lines}`
+    )
   }
 
   // RAG-retrieved knowledge
