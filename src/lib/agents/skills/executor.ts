@@ -119,7 +119,10 @@ async function executePromptSkill(
   const provider = await getProvider(providerName)
   const result = await provider.chat({
     model,
-    system: 'You are a precise assistant executing a task. Return only the requested output, no preamble.',
+    system:
+      'You are a precise assistant executing a task. Return only the requested output, no preamble. ' +
+      'Format your response with Markdown: use ## or ### for section headings, "-" for bullet lists, ' +
+      '"1." for numbered lists, and **bold** for emphasis. If the user prompt specifies a format, follow it exactly.',
     messages: [{ role: 'user', content: prompt }],
     maxTokens: 2048,
     temperature: 0.3,
