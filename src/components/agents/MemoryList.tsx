@@ -11,11 +11,11 @@ import { createMemory, toggleMemory, deleteMemory, updateMemory } from '@/action
 import type { AgentMemory } from '@/types/agents'
 
 const TYPE_CONFIG: Record<string, { label: string; chip: string }> = {
-  PREFERENCE: { label: 'Preference', chip: 'bg-sky-500/12 text-sky-500 ring-sky-500/25' },
-  CORRECTION: { label: 'Correction', chip: 'bg-amber-500/12 text-amber-500 ring-amber-500/25' },
-  FACT:       { label: 'Fact',       chip: 'bg-emerald-500/12 text-emerald-500 ring-emerald-500/25' },
+  PREFERENCE: { label: 'Preference', chip: 'bg-sky-500/12 text-sky-600 dark:text-sky-300 ring-sky-500/25' },
+  CORRECTION: { label: 'Correction', chip: 'bg-amber-500/12 text-amber-600 dark:text-amber-300 ring-amber-500/25' },
+  FACT:       { label: 'Fact',       chip: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 ring-emerald-500/25' },
   STYLE_RULE: { label: 'Style Rule', chip: 'bg-primary/12 text-primary ring-primary/25' },
-  FORBIDDEN:  { label: 'Forbidden',  chip: 'bg-rose-500/12 text-rose-500 ring-rose-500/25' },
+  FORBIDDEN:  { label: 'Forbidden',  chip: 'bg-rose-500/12 text-rose-600 dark:text-rose-300 ring-rose-500/25' },
 }
 
 interface Props {
@@ -73,7 +73,7 @@ export function MemoryList({ clientId, initialMemories }: Props) {
   return (
     <div className="space-y-3">
       {/* Add new memory row */}
-      <div className="flex gap-2 p-3 rounded-xl bg-muted/40 border border-border/60">
+      <div className="relative isolate flex gap-2 p-3 rounded-xl ring-1 ring-inset ring-border/60 bg-gradient-to-b from-rose-500/[0.04] via-muted/30 to-muted/30 dark:from-rose-500/[0.06] dark:via-card/40 dark:to-card/40">
         <Select value={newType} onValueChange={setNewType}>
           <SelectTrigger className="h-8 w-32 shrink-0 text-xs bg-card border-border/70">
             <SelectValue />
@@ -142,9 +142,11 @@ export function MemoryList({ clientId, initialMemories }: Props) {
 
       {initialMemories.length === 0 && (
         <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
-          <Brain className="h-6 w-6 text-muted-foreground/50" />
-          <p className="text-xs text-muted-foreground">
-            No memories yet. They are extracted automatically after each conversation.
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-500/12 text-rose-500 ring-1 ring-inset ring-rose-500/20">
+            <Brain className="h-[18px] w-[18px]" />
+          </div>
+          <p className="text-xs text-muted-foreground max-w-xs">
+            No memories yet. They&apos;re extracted automatically after each conversation.
           </p>
         </div>
       )}
@@ -254,25 +256,25 @@ function MemoryRow({
 
   return (
     <div
-      className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl group/row transition-opacity bg-muted/30 border border-border/60 ${
+      className={`group/row relative flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-all ring-1 ring-inset ring-border/60 bg-muted/30 dark:bg-card/40 hover:ring-rose-500/30 hover:bg-rose-500/[0.03] dark:hover:bg-rose-500/[0.05] ${
         memory.active ? '' : 'opacity-50'
       }`}
     >
       {/* Type badge */}
       <span
-        className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 whitespace-nowrap ring-1 ring-inset ${cfg.chip}`}
+        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap ring-1 ring-inset ${cfg.chip}`}
       >
         {cfg.label}
       </span>
 
       {/* Content */}
-      <span className={`flex-1 text-xs leading-snug min-w-0 ${memory.active ? 'text-foreground/85' : 'text-muted-foreground'}`}>
+      <span className={`flex-1 text-[12.5px] leading-snug min-w-0 ${memory.active ? 'text-foreground/90' : 'text-muted-foreground'}`}>
         {memory.content}
       </span>
 
       {/* Confidence badge */}
       {memory.confidence < 1 && (
-        <span className="text-[10px] px-1.5 py-0.5 rounded shrink-0 bg-muted/70 text-muted-foreground">
+        <span className="text-[10px] tabular-nums px-1.5 py-0.5 rounded-full shrink-0 bg-muted/85 dark:bg-card/40 text-muted-foreground ring-1 ring-inset ring-border/60">
           {Math.round(memory.confidence * 100)}%
         </span>
       )}

@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { ArrowLeft, Globe, Sparkles } from 'lucide-react'
+import { Globe, Sparkles } from 'lucide-react'
 import { getGlobalAgent } from '@/actions/agents/composer-config'
+import { AgentsBreadcrumb } from '@/components/agents/AgentsBreadcrumb'
 import { GlobalAgentForm } from './global-agent-form'
 
 export const dynamic = 'force-dynamic'
@@ -20,14 +21,13 @@ export default async function GlobalAgentSettingsPage({ params }: Props) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[900px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
-      <Link
-        href="/agents/global"
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Back to Global Agents
-      </Link>
+    <div className="mx-auto w-full max-w-[1100px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
+      <AgentsBreadcrumb
+        crumbs={[
+          { label: 'Global Agents', href: '/agents/global' },
+          { label: agent.name },
+        ]}
+      />
 
       <div className="flex items-start gap-4 min-w-0">
         <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20 shadow-sm shrink-0">
@@ -38,8 +38,9 @@ export default async function GlobalAgentSettingsPage({ params }: Props) {
             <Sparkles className="h-3 w-3 text-primary" />
             <span>Global Agent · Admin</span>
           </p>
-          <h1 className="text-[24px] sm:text-[28px] lg:text-[30px] font-bold tracking-tight leading-tight">
-            {agent.avatarEmoji ?? '🤖'} {agent.name}
+          <h1 className="text-[24px] sm:text-[28px] lg:text-[30px] font-bold tracking-tight leading-tight inline-flex items-center gap-2.5">
+            <span aria-hidden className="text-2xl sm:text-[26px] leading-none">{agent.avatarEmoji ?? '🤖'}</span>
+            <span>{agent.name}</span>
           </h1>
           <p className="text-sm text-muted-foreground">{agent.role}</p>
         </div>
@@ -60,13 +61,13 @@ export default async function GlobalAgentSettingsPage({ params }: Props) {
         }}
       />
 
-      <p className="text-xs text-muted-foreground">
+      <p className="text-[11px] text-muted-foreground/80 italic">
         Reference:{' '}
-        <Link href="/agents/settings/models" className="text-primary hover:underline">
+        <Link href="/agents/settings#available-models" className="text-primary hover:underline">
           available models
         </Link>{' '}
         ·{' '}
-        <Link href="/agents/settings/api-keys" className="text-primary hover:underline">
+        <Link href="/agents/settings#api-keys" className="text-primary hover:underline">
           API keys
         </Link>
       </p>

@@ -1,5 +1,4 @@
 import Link from 'next/link'
-import { Card } from '@/components/ui/card'
 import {
   Settings,
   Sparkles,
@@ -153,15 +152,16 @@ export default async function AiSettingsPage() {
           Encrypted with AES-256-GCM. Once saved, keys cannot be read back — only replaced.
         </p>
 
-        <Card className="!py-0 relative overflow-hidden">
-          <div className="pointer-events-none absolute -top-16 -right-16 h-36 w-36 rounded-full bg-primary/12 blur-3xl" />
+        <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+          <span aria-hidden className="pointer-events-none absolute -top-16 -right-16 h-36 w-36 rounded-full bg-primary/12 blur-3xl" />
           <div className="relative p-5 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
-                <KeyRound className="h-4 w-4" />
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+                <KeyRound className="h-[17px] w-[17px]" />
               </div>
               <div>
-                <h3 className="text-[14px] font-semibold tracking-tight">Add new key</h3>
+                <h3 className="text-[15px] font-semibold tracking-tight">Add new key</h3>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
                   Provide your provider key — encrypted at rest.
                 </p>
@@ -169,7 +169,7 @@ export default async function AiSettingsPage() {
             </div>
             <ApiKeyForm />
           </div>
-        </Card>
+        </div>
 
         <div className="space-y-5">
           {PROVIDERS.map((provider) => {
@@ -197,22 +197,22 @@ export default async function AiSettingsPage() {
                     No keys configured.
                   </p>
                 ) : (
-                  <Card className="!py-0 overflow-hidden">
-                    <div className="divide-y divide-border/60">
+                  <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-card dark:bg-[oklch(0.155_0.05_248)]">
+                    <div className="divide-y divide-border/40">
                       {list.map((key) => (
                         <div
                           key={key.id}
-                          className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-muted/40 transition-colors"
+                          className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/30 transition-colors"
                         >
                           <div className="flex items-center gap-3 min-w-0 flex-wrap">
                             <span className="text-[13px] font-medium truncate">
                               {key.keyName}
                             </span>
-                            <span className="text-[11px] text-muted-foreground font-mono px-2 py-0.5 rounded-md bg-muted/60 ring-1 ring-inset ring-border/60">
+                            <span className="text-[11px] text-muted-foreground font-mono px-2 py-0.5 rounded-md bg-muted/85 dark:bg-card/40 ring-1 ring-inset ring-border/60">
                               {key.maskedKey}
                             </span>
                             {key.isDefault && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider font-semibold bg-amber-500/12 text-amber-500 ring-1 ring-inset ring-amber-500/20">
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] uppercase tracking-wider font-semibold bg-amber-500/12 text-amber-600 dark:text-amber-300 ring-1 ring-inset ring-amber-500/25">
                                 default
                               </span>
                             )}
@@ -221,7 +221,7 @@ export default async function AiSettingsPage() {
                         </div>
                       ))}
                     </div>
-                  </Card>
+                  </div>
                 )}
               </div>
             )
@@ -249,32 +249,38 @@ export default async function AiSettingsPage() {
               <h3 className="text-[14px] font-semibold tracking-tight">{provider.name}</h3>
               <div className="flex-1 h-px bg-border/60" />
             </div>
-            <Card className="!py-0 overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40 border-b border-border/60">
-                  <tr>
-                    <th className="text-left px-4 py-2 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-[0.1em]">
+            <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
+              <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+              <span aria-hidden className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.06] dark:bg-primary/[0.08] blur-3xl" />
+
+              <table className="relative w-full text-sm">
+                <thead>
+                  <tr className="relative bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent border-b border-border/50 [&_th]:h-10 [&_th+th]:border-l [&_th+th]:border-foreground/[0.04]">
+                    <th className="text-left px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">
                       Model
                     </th>
-                    <th className="text-left px-4 py-2 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-[0.1em]">
+                    <th className="text-left px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">
                       ID
                     </th>
-                    <th className="text-right px-4 py-2 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-[0.1em]">
+                    <th className="text-right px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">
                       In / 1M
                     </th>
-                    <th className="text-right px-4 py-2 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-[0.1em]">
+                    <th className="text-right px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">
                       Out / 1M
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/50">
+                <tbody>
                   {provider.models.map((model) => (
-                    <tr key={model.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="px-4 py-2.5">
+                    <tr
+                      key={model.id}
+                      className="border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30"
+                    >
+                      <td className="px-4 py-3">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-medium">{model.label}</span>
+                          <span className="font-medium text-[13px]">{model.label}</span>
                           <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ring-1 ring-inset ${
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ring-1 ring-inset ${
                               TIER_CHIPS[model.tier] ??
                               'bg-muted/60 text-muted-foreground ring-border/60'
                             }`}
@@ -283,22 +289,22 @@ export default async function AiSettingsPage() {
                           </span>
                         </div>
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-4 py-3">
                         <code className="text-[11px] text-muted-foreground font-mono">
                           {model.id}
                         </code>
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-foreground/85 font-mono text-[12px]">
+                      <td className="px-4 py-3 text-right tabular-nums text-foreground/85 font-mono text-[12px]">
                         {model.inputPer1M}
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-foreground/85 font-mono text-[12px]">
+                      <td className="px-4 py-3 text-right tabular-nums text-foreground/85 font-mono text-[12px]">
                         {model.outputPer1M}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </Card>
+            </div>
           </div>
         ))}
       </section>

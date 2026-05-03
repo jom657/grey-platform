@@ -3,7 +3,6 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import {
   RefreshCw, XCircle, RotateCcw, Activity, Inbox, Loader2,
   CheckCircle2, AlertTriangle, Ban, Timer,
@@ -110,9 +109,13 @@ export function TaskQueueTable({ initialRuns }: Props) {
   const filteredRuns = runs.filter((r) => FILTERS.find((f) => f.key === filter)!.match(r.status))
 
   return (
-    <Card className="!py-0 overflow-hidden">
+    <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
+      <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+      <span aria-hidden className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.06] dark:bg-primary/[0.08] blur-3xl" />
+      <span aria-hidden className="pointer-events-none absolute -bottom-24 -left-24 h-44 w-44 rounded-full bg-cyan-500/[0.04] blur-3xl" />
+
       {/* Section header */}
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-4 border-b border-border/60 flex-wrap">
+      <div className="relative flex items-center justify-between gap-3 px-4 sm:px-5 py-4 border-b border-border/50 flex-wrap">
         <div className="flex items-center gap-2.5">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
             <Activity className="h-[15px] w-[15px]" />
@@ -169,7 +172,7 @@ export function TaskQueueTable({ initialRuns }: Props) {
 
       {/* Empty state */}
       {filteredRuns.length === 0 ? (
-        <div className="flex flex-col items-center justify-center text-center py-16 px-6">
+        <div className="relative flex flex-col items-center justify-center text-center py-16 px-6">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 mb-3 ring-1 ring-inset ring-primary/20">
             <Inbox className="h-6 w-6 text-primary" strokeWidth={2} />
           </div>
@@ -183,26 +186,29 @@ export function TaskQueueTable({ initialRuns }: Props) {
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto scroll-modern">
+        <div className="relative overflow-x-auto scroll-modern">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 border-b border-border/60">
-              <tr>
-                <th className="text-left px-4 sm:px-5 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-[0.1em]">Skill</th>
-                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-[0.1em]">Agent / Client</th>
-                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-[0.1em]">Status</th>
-                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-[0.1em]">Queued</th>
-                <th className="text-right px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-[0.1em]">Duration</th>
-                <th className="text-right px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-[0.1em]">Cost</th>
-                <th className="px-4 py-2.5" />
+            <thead>
+              <tr className="relative bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent border-b border-border/50 [&_th]:h-11 [&_th+th]:border-l [&_th+th]:border-foreground/[0.04]">
+                <th className="text-left px-4 sm:px-5 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">Skill</th>
+                <th className="text-left px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">Agent / Client</th>
+                <th className="text-left px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">Status</th>
+                <th className="text-left px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">Queued</th>
+                <th className="text-right px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">Duration</th>
+                <th className="text-right px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">Cost</th>
+                <th className="px-4" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/50">
+            <tbody>
               {filteredRuns.map((run) => {
                 const meta = STATUS_META[run.status]
                 const StatusIcon = meta.icon
                 return (
-                  <tr key={run.id} className="group hover:bg-muted/30 transition-colors">
-                    <td className="px-4 sm:px-5 py-3">
+                  <tr
+                    key={run.id}
+                    className="group relative h-[64px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30 after:content-[''] after:absolute after:left-0 after:top-1.5 after:bottom-1.5 after:w-[2px] after:rounded-r-full after:bg-gradient-to-b after:from-primary/0 after:via-primary after:to-primary/0 after:opacity-0 after:transition-opacity after:duration-300 hover:after:opacity-100 after:pointer-events-none after:z-[1]"
+                  >
+                    <td className="px-4 sm:px-5">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className={`relative flex h-1.5 w-1.5 shrink-0 ${run.status === 'RUNNING' ? '' : ''}`}>
                           {run.status === 'RUNNING' && (
@@ -211,7 +217,7 @@ export function TaskQueueTable({ initialRuns }: Props) {
                           <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${meta.dot}`} />
                         </span>
                         <div className="min-w-0">
-                          <div className="font-medium text-foreground truncate">{run.skill?.displayName ?? run.skillName}</div>
+                          <div className="font-semibold text-[13px] text-foreground truncate leading-tight">{run.skill?.displayName ?? run.skillName}</div>
                           {run.error && (
                             <div className="text-[11px] text-rose-500 mt-0.5 max-w-xs truncate" title={run.error}>
                               {run.error}
@@ -220,7 +226,7 @@ export function TaskQueueTable({ initialRuns }: Props) {
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4">
                       {run.agent ? (
                         <div className="flex items-center gap-1.5 text-[13px] text-foreground/85">
                           {run.agent.avatarEmoji && <span className="text-[14px] leading-none">{run.agent.avatarEmoji}</span>}
@@ -233,22 +239,22 @@ export function TaskQueueTable({ initialRuns }: Props) {
                         <div className="text-[11px] text-muted-foreground mt-0.5 truncate">{run.client.name}</div>
                       )}
                     </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-[0.06em] ring-1 ring-inset ${meta.chip}`}>
+                    <td className="px-4">
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-[0.06em] ring-1 ring-inset ${meta.chip}`}>
                         <StatusIcon className={`h-3 w-3 ${run.status === 'RUNNING' ? 'animate-spin' : ''}`} />
                         {run.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground text-xs tabular-nums">
+                    <td className="px-4 text-muted-foreground text-xs tabular-nums">
                       {formatTime(run.queuedAt)}
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-xs text-muted-foreground">
+                    <td className="px-4 text-right tabular-nums text-xs text-muted-foreground">
                       {formatDuration(run.durationMs)}
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-xs text-muted-foreground">
+                    <td className="px-4 text-right tabular-nums text-xs text-muted-foreground">
                       {run.costCents != null ? formatCostCents(run.costCents) : '—'}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="relative z-10 px-4">
                       <div className="flex gap-1 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
                         {(run.status === 'QUEUED' || run.status === 'RUNNING') && (
                           <Button
@@ -283,6 +289,6 @@ export function TaskQueueTable({ initialRuns }: Props) {
           </table>
         </div>
       )}
-    </Card>
+    </div>
   )
 }
