@@ -4,7 +4,6 @@ import { useState, useMemo, useTransition } from 'react'
 import Link from 'next/link'
 import { MessageSquare, Search, Zap, ExternalLink, Sparkles, Trash2 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
-import { Card } from '@/components/ui/card'
 import type { ConversationRow } from '@/actions/agents/conversations'
 import { deleteConversation } from '@/actions/agents/conversations'
 import { formatCostCents } from '@/lib/agents/cost-calculator'
@@ -133,18 +132,22 @@ export function ConversationsTable({ clientId, conversations }: Props) {
 
       {/* Table */}
       {filtered.length === 0 ? (
-        <Card className="!py-0">
+        <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-card dark:bg-[oklch(0.155_0.05_248)]">
           <div className="py-16 text-center">
             <MessageSquare className="h-8 w-8 text-muted-foreground/50 mx-auto mb-3" />
             <p className="text-sm text-muted-foreground">
               {rows.length === 0 ? 'No conversations yet.' : 'No results match your search.'}
             </p>
           </div>
-        </Card>
+        </div>
       ) : (
-        <Card className="!py-0 overflow-hidden">
+        <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+          <span aria-hidden className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.06] dark:bg-primary/[0.08] blur-3xl" />
+          <span aria-hidden className="pointer-events-none absolute -bottom-24 -left-24 h-44 w-44 rounded-full bg-emerald-500/[0.04] blur-3xl" />
+
           {/* Header */}
-          <div className="hidden md:grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/90 bg-muted/40 border-b border-border/60">
+          <div className="relative hidden md:grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 h-11 items-center text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent border-b border-border/50">
             <span>Conversation</span>
             <span>Agent</span>
             <span className="text-right">Messages</span>
@@ -154,18 +157,18 @@ export function ConversationsTable({ clientId, conversations }: Props) {
           </div>
 
           {/* Rows */}
-          <div className="divide-y divide-border/50">
+          <div className="relative">
             {filtered.map((conv) => (
               <div
                 key={conv.id}
-                className="grid grid-cols-1 md:grid-cols-[1fr_140px_80px_100px_100px_72px] gap-3 md:gap-4 px-4 sm:px-5 py-3.5 items-center group hover:bg-muted/30 transition-colors"
+                className="group relative grid grid-cols-1 md:grid-cols-[1fr_140px_80px_100px_100px_72px] gap-3 md:gap-4 px-4 sm:px-5 py-3 md:h-[68px] items-center border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30 after:content-[''] after:absolute after:left-0 after:top-1.5 after:bottom-1.5 after:w-[2px] after:rounded-r-full after:bg-gradient-to-b after:from-primary/0 after:via-primary after:to-primary/0 after:opacity-0 after:transition-opacity after:duration-300 hover:after:opacity-100 after:pointer-events-none after:z-[1]"
               >
                 {/* Title */}
                 <div className="min-w-0">
-                  <p className="text-sm text-foreground truncate font-medium group-hover:text-primary transition-colors">
+                  <p className="text-[13.5px] text-foreground truncate font-semibold group-hover:text-primary transition-colors leading-tight">
                     {conv.title ?? <span className="italic text-muted-foreground">Untitled</span>}
                   </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{timeAgo(conv.updatedAt)}</p>
+                  <p className="text-[11.5px] text-muted-foreground mt-1 leading-tight">{timeAgo(conv.updatedAt)}</p>
                 </div>
 
                 {/* Agent */}
@@ -208,7 +211,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center justify-end gap-1">
+                <div className="relative z-10 flex items-center justify-end gap-1">
                   <Link
                     href={`/agents/clients/${clientId}/agents/${conv.agentId}?conversationId=${conv.id}`}
                     className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
@@ -231,7 +234,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
 
           {/* Totals footer */}
           {filtered.length > 1 && (
-            <div className="hidden md:grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3 items-center bg-muted/30 border-t border-border/60">
+            <div className="relative hidden md:grid grid-cols-[1fr_140px_80px_100px_100px_72px] gap-4 px-5 py-3 items-center bg-muted/30 border-t border-border/50">
               <span className="text-[11px] uppercase tracking-[0.08em] text-muted-foreground font-semibold">
                 Total ({filtered.length})
               </span>
@@ -249,7 +252,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
               <span />
             </div>
           )}
-        </Card>
+        </div>
       )}
     </div>
   )

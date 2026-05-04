@@ -15,7 +15,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Card } from '@/components/ui/card'
 import { deleteAgent } from '@/actions/agents/agents'
 import type { Agent } from '@/types/agents'
 import type { AgentUsageStat } from '@/actions/agents/agents'
@@ -88,16 +87,20 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
   if (agents.length === 0) return null
 
   return (
-    <Card className="!py-0 overflow-hidden">
-      <div className="overflow-x-auto scroll-modern">
+    <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
+      <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+      <span aria-hidden className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.06] dark:bg-primary/[0.08] blur-3xl" />
+      <span aria-hidden className="pointer-events-none absolute -bottom-24 -left-24 h-44 w-44 rounded-full bg-cyan-500/[0.04] blur-3xl" />
+
+      <div className="relative overflow-x-auto scroll-modern">
         <table className="w-full text-xs">
           {/* Header */}
-          <thead className="bg-muted/40 border-b border-border/60">
-            <tr>
+          <thead>
+            <tr className="relative bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent border-b border-border/50 [&_th]:h-11 [&_th+th]:border-l [&_th+th]:border-foreground/[0.04]">
               {['Agent', 'Model', 'Features', 'Convos', 'Tokens', 'Cost', 'Last Active', ''].map((h) => (
                 <th
                   key={h}
-                  className="text-left px-4 py-2.5 font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-[10px] text-muted-foreground/90"
+                  className="text-left px-4 font-semibold uppercase tracking-[0.08em] whitespace-nowrap text-[11px] text-muted-foreground"
                 >
                   {h}
                 </th>
@@ -105,7 +108,7 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-border/50">
+          <tbody>
             {agents.map((agent) => {
               const s = statsMap.get(agent.id)
               const provider = PROVIDER_STYLE[agent.provider] ?? PROVIDER_STYLE.ANTHROPIC
@@ -115,18 +118,21 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
                 .replace(/^claude-/i, '')
 
               return (
-                <tr key={agent.id} className="group hover:bg-muted/30 transition-colors">
+                <tr
+                  key={agent.id}
+                  className="group relative h-[68px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30 after:content-[''] after:absolute after:left-0 after:top-1.5 after:bottom-1.5 after:w-[2px] after:rounded-r-full after:bg-gradient-to-b after:from-primary/0 after:via-primary after:to-primary/0 after:opacity-0 after:transition-opacity after:duration-300 hover:after:opacity-100 after:pointer-events-none after:z-[1]"
+                >
                   {/* Agent name + emoji */}
-                  <td className="px-4 py-3">
+                  <td className="px-4">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="flex h-9 w-9 items-center justify-center rounded-xl text-base shrink-0 bg-primary/12 ring-1 ring-inset ring-primary/20">
                         {agent.avatarEmoji ?? '🤖'}
                       </div>
                       <div className="min-w-0">
-                        <p className="font-semibold truncate max-w-[160px] text-foreground">
+                        <p className="text-[13px] font-semibold truncate max-w-[160px] text-foreground leading-tight">
                           {agent.name}
                         </p>
-                        <p className="truncate max-w-[160px] mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="truncate max-w-[160px] mt-0.5 text-[11px] text-muted-foreground leading-tight">
                           {agent.role}
                         </p>
                       </div>
@@ -134,10 +140,10 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
                   </td>
 
                   {/* Provider + model */}
-                  <td className="px-4 py-3 whitespace-nowrap">
+                  <td className="px-4 whitespace-nowrap">
                     <div className="flex flex-col gap-1">
                       <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold w-fit ring-1 ring-inset ${provider.chip}`}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold w-fit ring-1 ring-inset ${provider.chip}`}
                       >
                         {provider.label}
                       </span>
@@ -151,11 +157,11 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
                   </td>
 
                   {/* Feature chips */}
-                  <td className="px-4 py-3">
+                  <td className="px-4">
                     <div className="flex gap-1.5 flex-wrap">
                       {agent.enableRag && (
                         <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-accent/12 text-accent ring-1 ring-inset ring-accent/20"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent/12 text-accent ring-1 ring-inset ring-accent/25"
                           title="Knowledge Base (RAG)"
                         >
                           <BookOpen className="h-2.5 w-2.5" />
@@ -164,7 +170,7 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
                       )}
                       {agent.enableMemory && (
                         <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-rose-500/12 text-rose-500 ring-1 ring-inset ring-rose-500/20"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/12 text-rose-600 dark:text-rose-300 ring-1 ring-inset ring-rose-500/25"
                           title="Memory"
                         >
                           <Brain className="h-2.5 w-2.5" />
@@ -173,7 +179,7 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
                       )}
                       {agent.enableToolUse && (
                         <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/12 text-amber-500 ring-1 ring-inset ring-amber-500/20"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/12 text-amber-600 dark:text-amber-300 ring-1 ring-inset ring-amber-500/25"
                           title="Tool Use"
                         >
                           <Zap className="h-2.5 w-2.5" />
@@ -184,26 +190,26 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
                   </td>
 
                   {/* Conversations */}
-                  <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                  <td className="px-4 whitespace-nowrap tabular-nums">
                     <span className={s?.conversationCount ? 'text-foreground/85' : 'text-muted-foreground/60'}>
                       {s?.conversationCount ?? 0}
                     </span>
                   </td>
 
                   {/* Tokens */}
-                  <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                  <td className="px-4 whitespace-nowrap tabular-nums">
                     <span className={`font-mono ${s?.totalTokens ? 'text-foreground/85' : 'text-muted-foreground/60'}`}>
                       {fmtTokens(s?.totalTokens ?? 0)}
                     </span>
                   </td>
 
                   {/* Cost */}
-                  <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                  <td className="px-4 whitespace-nowrap tabular-nums">
                     <span
                       className={`font-mono ${
                         s?.totalCostCents
                           ? s.totalCostCents > 500
-                            ? 'text-amber-500'
+                            ? 'text-amber-600 dark:text-amber-300'
                             : 'text-foreground/85'
                           : 'text-muted-foreground/60'
                       }`}
@@ -213,14 +219,14 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
                   </td>
 
                   {/* Last active */}
-                  <td className="px-4 py-3 whitespace-nowrap">
+                  <td className="px-4 whitespace-nowrap">
                     <span className="text-muted-foreground">
                       {timeAgo(s?.lastActive ?? null)}
                     </span>
                   </td>
 
                   {/* Actions */}
-                  <td className="px-4 py-3">
+                  <td className="relative z-10 px-4">
                     <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                       <Link
                         href={`/agents/clients/${clientId}/agents/${agent.id}`}
@@ -277,6 +283,6 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </div>
   )
 }

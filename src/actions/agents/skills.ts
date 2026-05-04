@@ -264,3 +264,102 @@ export async function saveSkillSampleInput(skillId: string, sampleInput: Record<
   revalidatePath(`/agents/skills/${skillId}/edit`)
   return { success: true }
 }
+
+/**
+ * List runs for a skill, restricted to runs *not* invoked by an agent
+ * conversation. Includes Test Runs, scheduled runs, and manual queue
+ * triggers. Agent-invoked runs (which carry a `conversationId`) are
+ * intentionally excluded — those are viewable in the chat surface itself.
+ *
+ * Returns a lightweight projection (no large input/output payloads); the
+ * detail view fetches the full row via `getSkillRun` on demand.
+ */
+export type SkillRunSummary = {
+  id: string
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'TIMEOUT'
+  queuedAt: Date
+  startedAt: Date | null
+  completedAt: Date | null
+  durationMs: number | null
+  tokensUsed: number | null
+  costCents: number | null
+  errorPreview: string | null
+  client: { id: string; name: string } | null
+  hasOutput: boolean
+}
+
+export async function listOwnedSkillRuns(
+  skillId: string,
+  opts: { limit?: number } = {}
+): Promise<SkillRunSummary[]> {
+  await requireAdminOrManager()
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
+
+  const runs = await prisma.skillRun.findMany({
+    where: { skillId, conversationId: null },
+    orderBy: { queuedAt: 'desc' },
+    take: limit,
+    select: {
+      id: true,
+      status: true,
+      queuedAt: true,
+      startedAt: true,
+      completedAt: true,
+      durationMs: true,
+      tokensUsed: true,
+      costCents: true,
+      error: true,
+      output: true,
+      client: { select: { id: true, name: true } },
+    },
+  })
+
+  return runs.map((r) => ({
+    id: r.id,
+    status: r.status,
+    queuedAt: r.queuedAt,
+    startedAt: r.startedAt,
+    completedAt: r.completedAt,
+    durationMs: r.durationMs,
+    tokensUsed: r.tokensUsed,
+    costCents: r.costCents,
+    errorPreview: r.error ? r.error.slice(0, 200) : null,
+    client: r.client,
+    hasOutput: r.output != null,
+  }))
+}
+
+/**
+ * Fetch the full payload for one run — input, output, error — for the
+ * detail viewer. Restricted to runs without a conversationId so this
+ * endpoint can't be used to peek at agent-side chat output.
+ */
+export async function getSkillRun(runId: string) {
+  await requireAdminOrManager()
+  const run = await prisma.skillRun.findUnique({
+    where: { id: runId },
+    select: {
+      id: true,
+      skillId: true,
+      skillName: true,
+      status: true,
+      queuedAt: true,
+      startedAt: true,
+      completedAt: true,
+      durationMs: true,
+      tokensUsed: true,
+      costCents: true,
+      error: true,
+      input: true,
+      output: true,
+      conversationId: true,
+      client: { select: { id: true, name: true } },
+      skill: { select: { displayName: true } },
+    },
+  })
+  if (!run) return null
+  // Defense in depth — never return agent-conversation runs through this
+  // endpoint; the chat is their viewer.
+  if (run.conversationId) return null
+  return run
+}

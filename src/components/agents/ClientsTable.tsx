@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import { ArrowRight, Bot, BookOpen, MessageSquare, Zap, Search, ExternalLink, DollarSign } from 'lucide-react'
 import { Input } from '@/components/ui/input'
-import { Card } from '@/components/ui/card'
 import type { ClientWithStats } from '@/types/agents'
 import { formatCostCents } from '@/lib/agents/cost-calculator'
 
@@ -43,15 +42,17 @@ export function ClientsTable({ clients }: Props) {
 
   if (clients.length === 0) {
     return (
-      <Card className="!py-0">
-        <div className="flex flex-col items-center justify-center text-center py-20 px-6">
+      <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
+        <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+        <span aria-hidden className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.08] blur-3xl" />
+        <div className="relative flex flex-col items-center justify-center text-center py-20 px-6">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/12 text-primary mb-4 ring-1 ring-inset ring-primary/20">
             <Bot className="h-7 w-7" strokeWidth={1.8} />
           </div>
           <p className="text-base font-semibold text-foreground">No clients yet</p>
           <p className="text-sm text-muted-foreground mt-1">Create your first client to get started.</p>
         </div>
-      </Card>
+      </div>
     )
   }
 
@@ -84,8 +85,12 @@ export function ClientsTable({ clients }: Props) {
       {/* Summary strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         {summaryCards.map(({ label, value, icon: Icon, iconClass, glow }) => (
-          <Card key={label} className="relative overflow-hidden !py-0">
-            <div className={`pointer-events-none absolute -top-14 -right-14 h-32 w-32 rounded-full blur-3xl opacity-60 ${glow}`} />
+          <div
+            key={label}
+            className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]"
+          >
+            <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+            <span aria-hidden className={`pointer-events-none absolute -top-14 -right-14 h-32 w-32 rounded-full blur-3xl opacity-60 ${glow}`} />
             <div className="relative px-5 py-4">
               <div className="flex items-center gap-2 mb-2">
                 <div className={`flex h-7 w-7 items-center justify-center rounded-lg ring-1 ring-inset ${iconClass}`}>
@@ -95,7 +100,7 @@ export function ClientsTable({ clients }: Props) {
               </div>
               <p className="text-[26px] font-bold tabular-nums tracking-tight text-foreground">{value}</p>
             </div>
-          </Card>
+          </div>
         ))}
       </div>
 
@@ -112,15 +117,19 @@ export function ClientsTable({ clients }: Props) {
 
       {/* Table */}
       {filtered.length === 0 ? (
-        <Card className="!py-0">
+        <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-card dark:bg-[oklch(0.155_0.05_248)]">
           <div className="py-12 text-center">
             <p className="text-sm text-muted-foreground">No clients match &ldquo;{search}&rdquo;</p>
           </div>
-        </Card>
+        </div>
       ) : (
-        <Card className="!py-0 overflow-hidden">
+        <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+          <span aria-hidden className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.06] dark:bg-primary/[0.08] blur-3xl" />
+          <span aria-hidden className="pointer-events-none absolute -bottom-24 -left-24 h-44 w-44 rounded-full bg-cyan-500/[0.04] blur-3xl" />
+
           {/* Header */}
-          <div className="hidden md:grid grid-cols-[1fr_80px_80px_80px_110px_110px_44px] gap-4 px-5 py-3 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/90 bg-muted/40 border-b border-border/60">
+          <div className="relative hidden md:grid grid-cols-[1fr_80px_80px_80px_110px_110px_44px] gap-4 px-5 h-11 items-center text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent border-b border-border/50">
             <span>Client</span>
             <span className="text-center">Agents</span>
             <span className="text-center">KB Docs</span>
@@ -131,12 +140,12 @@ export function ClientsTable({ clients }: Props) {
           </div>
 
           {/* Rows */}
-          <div className="divide-y divide-border/50">
+          <div className="relative">
             {filtered.map((client) => (
               <Link
                 key={client.id}
                 href={`/agents/clients/${client.id}`}
-                className="grid grid-cols-1 md:grid-cols-[1fr_80px_80px_80px_110px_110px_44px] gap-3 md:gap-4 px-4 sm:px-5 py-3.5 items-center group hover:bg-muted/40 transition-colors"
+                className="group relative grid grid-cols-1 md:grid-cols-[1fr_80px_80px_80px_110px_110px_44px] gap-3 md:gap-4 px-4 sm:px-5 py-3 md:h-[68px] items-center border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30 after:content-[''] after:absolute after:left-0 after:top-1.5 after:bottom-1.5 after:w-[2px] after:rounded-r-full after:bg-gradient-to-b after:from-primary/0 after:via-primary after:to-primary/0 after:opacity-0 after:transition-opacity after:duration-300 hover:after:opacity-100 after:pointer-events-none after:z-[1]"
               >
                 {/* Client identity */}
                 <div className="flex items-center gap-3 min-w-0">
@@ -153,19 +162,19 @@ export function ClientsTable({ clients }: Props) {
                     {client.name.charAt(0).toUpperCase()}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[14px] font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                    <p className="text-[13.5px] font-semibold text-foreground group-hover:text-primary transition-colors truncate leading-tight">
                       {client.name}
                     </p>
-                    <div className="flex items-center gap-1.5 mt-0.5">
+                    <div className="mt-1 flex items-center gap-1.5 leading-tight">
                       {client.slogan ? (
-                        <p className="text-xs text-muted-foreground truncate">{client.slogan}</p>
+                        <p className="text-[11.5px] text-muted-foreground truncate">{client.slogan}</p>
                       ) : client.websiteUrl ? (
-                        <p className="text-xs text-muted-foreground/80 truncate flex items-center gap-1">
+                        <p className="text-[11.5px] text-muted-foreground/80 truncate flex items-center gap-1">
                           <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                           {client.websiteUrl.replace(/^https?:\/\//, '')}
                         </p>
                       ) : (
-                        <p className="text-xs text-muted-foreground/60 italic">No description</p>
+                        <p className="text-[11.5px] text-muted-foreground/60 italic">No description</p>
                       )}
                     </div>
                   </div>
@@ -228,7 +237,7 @@ export function ClientsTable({ clients }: Props) {
 
           {/* Footer totals */}
           {filtered.length > 1 && (
-            <div className="hidden md:grid grid-cols-[1fr_80px_80px_80px_110px_110px_44px] gap-4 px-5 py-3 items-center bg-muted/30 border-t border-border/60">
+            <div className="relative hidden md:grid grid-cols-[1fr_80px_80px_80px_110px_110px_44px] gap-4 px-5 py-3 items-center bg-muted/30 border-t border-border/50">
               <span className="text-[11px] uppercase tracking-[0.08em] text-muted-foreground font-semibold">
                 {filtered.length} client{filtered.length !== 1 ? 's' : ''}
               </span>
@@ -247,7 +256,7 @@ export function ClientsTable({ clients }: Props) {
               <span />
             </div>
           )}
-        </Card>
+        </div>
       )}
     </div>
   )

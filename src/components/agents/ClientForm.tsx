@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { Button } from '@/components/ui/button'
 import { createClient, updateClient } from '@/actions/agents/clients'
 import type { Client } from '@/types/agents'
 
@@ -26,13 +27,13 @@ function Field({
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline gap-1.5">
-        <label className="text-xs font-medium text-white/55 uppercase tracking-wider">
-          {label}{required && <span className="text-white/30 ml-0.5">*</span>}
+        <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-[0.08em]">
+          {label}{required && <span className="text-muted-foreground/60 ml-0.5">*</span>}
         </label>
-        {hint && <span className="text-[10px] text-white/25">{hint}</span>}
+        {hint && <span className="text-[10px] text-muted-foreground/70">{hint}</span>}
       </div>
       {children}
-      {error && <p className="text-xs text-red-400/80">{error}</p>}
+      {error && <p className="text-[11px] text-rose-500 dark:text-rose-300">{error}</p>}
     </div>
   )
 }
@@ -122,30 +123,33 @@ export function ClientForm({ client }: Props) {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+    <form onSubmit={handleSubmit(onSubmit)} className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)] p-5 sm:p-6 space-y-6">
+      <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
+      <span aria-hidden className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.06] dark:bg-primary/[0.08] blur-3xl" />
+      <div className="relative space-y-6">
       {/* Row 1: Name + Slug */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Name" required error={errors.name?.message}>
-          <Input id="name" {...register('name')} className="bg-white/[0.04] border-white/10 focus:border-white/25" />
+          <Input id="name" {...register('name')} className="" />
         </Field>
         <Field label="Slug" required error={errors.slug?.message} hint="Lowercase, numbers, hyphens only">
-          <Input id="slug" {...register('slug')} placeholder="my-client" className="bg-white/[0.04] border-white/10 focus:border-white/25" />
+          <Input id="slug" {...register('slug')} placeholder="my-client" className="" />
         </Field>
       </div>
 
       {/* Row 2: Slogan + Website */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Slogan">
-          <Input id="slogan" {...register('slogan')} className="bg-white/[0.04] border-white/10 focus:border-white/25" />
+          <Input id="slogan" {...register('slogan')} className="" />
         </Field>
         <Field label="Website URL">
-          <Input id="websiteUrl" type="url" {...register('websiteUrl')} placeholder="https://..." className="bg-white/[0.04] border-white/10 focus:border-white/25" />
+          <Input id="websiteUrl" type="url" {...register('websiteUrl')} placeholder="https://..." className="" />
         </Field>
       </div>
 
       {/* Description */}
       <Field label="Description">
-        <Textarea id="description" {...register('description')} rows={3} className="bg-white/[0.04] border-white/10 focus:border-white/25 resize-none" />
+        <Textarea id="description" {...register('description')} rows={3} className="resize-none" />
       </Field>
 
       {/* Row 3: Tone + Audience */}
@@ -156,7 +160,7 @@ export function ClientForm({ client }: Props) {
             {...register('toneOfVoice')}
             rows={3}
             placeholder="Describe the brand's communication style…"
-            className="bg-white/[0.04] border-white/10 focus:border-white/25 resize-none"
+            className="resize-none"
           />
         </Field>
         <Field label="Target Audience">
@@ -165,7 +169,7 @@ export function ClientForm({ client }: Props) {
             {...register('targetAudience')}
             rows={3}
             placeholder="Who is this brand trying to reach?"
-            className="bg-white/[0.04] border-white/10 focus:border-white/25 resize-none"
+            className="resize-none"
           />
         </Field>
       </div>
@@ -177,7 +181,7 @@ export function ClientForm({ client }: Props) {
             id="primaryColor"
             {...register('primaryColor')}
             placeholder="#000000"
-            className="w-36 bg-white/[0.04] border-white/10 focus:border-white/25 font-mono text-sm"
+            className="w-36 font-mono text-sm"
           />
         </div>
       </Field>
@@ -194,7 +198,7 @@ export function ClientForm({ client }: Props) {
             type="email"
             {...register('contactEmail')}
             placeholder="client@example.com"
-            className="bg-white/[0.04] border-white/10 focus:border-white/25"
+            className=""
           />
         </Field>
         <Field label="CC Emails" hint="Comma-separated, optional">
@@ -202,19 +206,16 @@ export function ClientForm({ client }: Props) {
             id="ccEmailsRaw"
             {...register('ccEmailsRaw')}
             placeholder="manager@client.com, owner@client.com"
-            className="bg-white/[0.04] border-white/10 focus:border-white/25"
+            className=""
           />
         </Field>
       </div>
 
       <div className="pt-1">
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-white/[0.09] border border-white/10 text-sm font-medium text-white/85 hover:bg-white/[0.13] hover:text-white transition-all duration-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] disabled:opacity-50 disabled:cursor-not-allowed"
-        >
+        <Button type="submit" disabled={isSubmitting} className="rounded-lg gap-2">
           {isSubmitting ? 'Saving…' : client ? 'Update Client' : 'Create Client'}
-        </button>
+        </Button>
+      </div>
       </div>
     </form>
   )

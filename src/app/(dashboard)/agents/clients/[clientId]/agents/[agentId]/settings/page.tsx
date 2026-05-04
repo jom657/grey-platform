@@ -52,16 +52,24 @@ export default async function AgentSettingsPage({
           </div>
         </div>
 
-        <div className="flex items-start gap-3 rounded-2xl p-5 border border-amber-500/25 bg-amber-500/[0.06]">
-          <Lock className="h-5 w-5 text-amber-500 mt-0.5 shrink-0" />
-          <div className="text-sm text-foreground/85 leading-relaxed">
-            <p className="font-semibold text-amber-500">System prompt is locked</p>
-            <p className="mt-1.5 text-muted-foreground">
-              The Client Assistant uses a fixed anti-hallucination prompt that cannot be modified.
-              This ensures it only responds using verified knowledge base data.
-              You can change the AI model via the ✨ panel on the client page.
-              The connected Project is configured at <strong className="text-foreground">Client Settings → Connected Project</strong> and is shared by every agent in this client.
-            </p>
+        <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-amber-500/25 bg-gradient-to-b from-amber-500/[0.10] via-amber-500/[0.05] to-transparent dark:from-amber-500/[0.10] dark:via-amber-500/[0.05] dark:to-transparent shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-500/60 to-transparent" />
+          <span aria-hidden className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-amber-500/[0.10] blur-3xl" />
+          <div className="relative flex items-start gap-3 p-5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500 ring-1 ring-inset ring-amber-500/25 shrink-0">
+              <Lock className="h-[17px] w-[17px]" />
+            </div>
+            <div className="text-sm text-foreground/85 leading-relaxed min-w-0">
+              <p className="text-[14px] font-semibold tracking-tight text-amber-600 dark:text-amber-300">
+                System prompt is locked
+              </p>
+              <p className="mt-1.5 text-muted-foreground leading-relaxed">
+                The Client Assistant uses a fixed anti-hallucination prompt that cannot be modified.
+                This ensures it only responds using verified knowledge base data.
+                You can change the AI model via the ✨ panel on the client page.
+                The connected Project is configured at <strong className="text-foreground">Client Settings → Connected Project</strong> and is shared by every agent in this client.
+              </p>
+            </div>
           </div>
         </div>
       </div>
