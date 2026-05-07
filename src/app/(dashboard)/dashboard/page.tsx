@@ -608,7 +608,7 @@ export default async function DashboardPage() {
                           })}
                         </span>
                       )}
-                      <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-muted-foreground transition-colors shrink-0" />
+                      <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                     </Link>
                   );
                 })}
@@ -694,7 +694,7 @@ export default async function DashboardPage() {
                       })}{" "}
                       overdue
                     </span>
-                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-muted-foreground transition-colors shrink-0" />
+                    <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                   </Link>
                 ))}
               </div>
