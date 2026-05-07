@@ -1,7 +1,6 @@
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
   FolderKanban,
@@ -10,9 +9,23 @@ import {
   AlertTriangle,
   Calendar,
   ArrowRight,
+  ArrowUpRight,
+  Sparkles,
 } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
-import { DashboardStats, type DashboardStatsData } from "@/components/dashboard/dashboard-stats";
+import {
+  formatDistanceToNow,
+  subWeeks,
+  subMonths,
+  subDays,
+  startOfWeek,
+  startOfMonth,
+  startOfDay,
+} from "date-fns";
+import {
+  CompanyPulse,
+  type CompanyPulseData,
+  type ProjectAttentionRow,
+} from "@/components/dashboard/company-pulse";
 
 export default async function DashboardPage() {
   const session = await auth();
@@ -52,6 +65,8 @@ export default async function DashboardPage() {
       };
 
   const now = new Date();
+  // 12 months covers the longest granularity (monthly view); we re-bucket on the server
+  const oneYearAgo = subMonths(now, 12);
 
   const [
     totalTaskCount,
@@ -60,12 +75,12 @@ export default async function DashboardPage() {
     urgentHighTasks,
     overdueTasks,
     projectCount,
-    // ── Stats section ──
-    statsTotalTasks,
-    statsCompletedTasks,
-    statsOverdueTasks,
-    statsOpenTasksWithAssignees,
-    statsProjectStatuses,
+    // ── Company Pulse (admin/manager only) ──
+    pulseOverdueTotal,
+    pulseProjectStatuses,
+    pulseOpenTasksWithAssignees,
+    pulseProjectsWithTasks,
+    pulseCompletions,
   ] = await Promise.all([
     // Total task count (exclude completed projects)
     prisma.task.count({
@@ -137,221 +152,400 @@ export default async function DashboardPage() {
       },
     }),
 
-    // ── Stats: all tasks across visible projects ──
-    prisma.task.count({
-      where: { project: statsProjectFilter },
-    }),
+    // ── Pulse: total overdue across all visible projects ──
+    isAdminOrManager
+      ? prisma.task.count({
+          where: {
+            project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
+            column: { name: { notIn: ["Done", "Completed"] } },
+            dueDate: { lt: now },
+          },
+        })
+      : Promise.resolve(0),
 
-    // ── Stats: tasks in Done/Completed columns (completed) ──
-    prisma.task.count({
-      where: {
-        project: statsProjectFilter,
-        column: { name: { in: ["Done", "Completed"] } },
-      },
-    }),
+    // ── Pulse: project counts grouped by status (pipeline funnel) ──
+    isAdminOrManager
+      ? prisma.project.groupBy({
+          by: ["status"],
+          where: statsProjectFilter,
+          _count: { id: true },
+        })
+      : Promise.resolve(
+          [] as { status: string; _count: { id: number } }[]
+        ),
 
-    // ── Stats: overdue across visible projects ──
-    prisma.task.count({
-      where: {
-        project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
-        column: { name: { notIn: ["Done", "Completed"] } },
-        dueDate: { lt: now },
-      },
-    }),
+    // ── Pulse: open tasks → workload distribution by assignee ──
+    isAdminOrManager
+      ? prisma.task.findMany({
+          where: {
+            project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
+            column: { name: { notIn: ["Done", "Completed"] } },
+          },
+          select: {
+            assignees: {
+              select: { id: true, name: true, image: true, isActive: true },
+            },
+          },
+        })
+      : Promise.resolve(
+          [] as {
+            assignees: {
+              id: string;
+              name: string | null;
+              image: string | null;
+              isActive: boolean;
+            }[];
+          }[]
+        ),
 
-    // ── Stats: open tasks with assignees (for chart) ──
-    prisma.task.findMany({
-      where: {
-        project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
-        column: { name: { notIn: ["Done", "Completed"] } },
-      },
-      select: {
-        assignees: {
-          select: { id: true, name: true, isActive: true },
-        },
-      },
-    }),
+    // ── Pulse: active projects + their tasks (for top-5 attention lists) ──
+    isAdminOrManager
+      ? prisma.project.findMany({
+          where: { ...statsProjectFilter, status: { not: "COMPLETED" } },
+          select: {
+            id: true,
+            name: true,
+            owner: { select: { name: true, image: true } },
+            tasks: {
+              select: {
+                priority: true,
+                dueDate: true,
+                column: { select: { name: true } },
+              },
+            },
+          },
+        })
+      : Promise.resolve(
+          [] as {
+            id: string;
+            name: string;
+            owner: { name: string | null; image: string | null };
+            tasks: {
+              priority: string;
+              dueDate: Date | null;
+              column: { name: string };
+            }[];
+          }[]
+        ),
 
-    // ── Stats: project count grouped by status ──
-    prisma.project.groupBy({
-      by: ["status"],
-      where: statsProjectFilter,
-      _count: { id: true },
-    }),
+    // ── Pulse: completed tasks in last 12 months (throughput, all granularities) ──
+    isAdminOrManager
+      ? prisma.task.findMany({
+          where: {
+            project: statsProjectFilter,
+            column: { name: { in: ["Done", "Completed"] } },
+            updatedAt: { gte: oneYearAgo },
+          },
+          select: { updatedAt: true },
+        })
+      : Promise.resolve([] as { updatedAt: Date }[]),
   ]);
 
-  // ── Compute stats ──────────────────────────────────────────────────────────
-  const statsOpenTasks = statsTotalTasks - statsCompletedTasks;
+  // ── Compute Company Pulse data ─────────────────────────────────────────────
+  let companyPulse: CompanyPulseData | null = null;
 
-  const assigneeMap = new Map<string, { name: string | null; count: number; isDeactivated: boolean }>();
-  for (const task of statsOpenTasksWithAssignees) {
-    for (const a of task.assignees) {
-      const entry = assigneeMap.get(a.id);
-      if (entry) {
-        entry.count++;
-      } else {
-        assigneeMap.set(a.id, {
-          name: a.name,
-          count: 1,
-          isDeactivated: !a.isActive,
-        });
+  if (isAdminOrManager) {
+    // Workload — open tasks by assignee, sorted desc, includes inactive flag
+    const assigneeMap = new Map<
+      string,
+      {
+        name: string | null;
+        image: string | null;
+        count: number;
+        isDeactivated: boolean;
+      }
+    >();
+    for (const task of pulseOpenTasksWithAssignees) {
+      for (const a of task.assignees) {
+        const entry = assigneeMap.get(a.id);
+        if (entry) {
+          entry.count++;
+        } else {
+          assigneeMap.set(a.id, {
+            name: a.name,
+            image: a.image,
+            count: 1,
+            isDeactivated: !a.isActive,
+          });
+        }
       }
     }
+    const workload = Array.from(assigneeMap.entries())
+      .map(([id, v]) => ({
+        id,
+        name: v.name ?? "Unknown",
+        image: v.image,
+        count: v.count,
+        isDeactivated: v.isDeactivated,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    // Pipeline — project counts by status
+    const pipeline = pulseProjectStatuses.map((g) => ({
+      status: g.status,
+      count: g._count.id,
+    }));
+
+    // Per-project attention metrics — compute once, project two top-5 lists
+    const projectMetrics = pulseProjectsWithTasks.map((p) => {
+      const totalTasks = p.tasks.length;
+      const overdueCount = p.tasks.filter(
+        (t) =>
+          t.dueDate &&
+          t.dueDate < now &&
+          !["Done", "Completed"].includes(t.column.name)
+      ).length;
+      const urgentCount = p.tasks.filter(
+        (t) =>
+          (t.priority === "URGENT" || t.priority === "HIGH") &&
+          !["Done", "Completed"].includes(t.column.name)
+      ).length;
+      return {
+        id: p.id,
+        name: p.name,
+        ownerName: p.owner.name,
+        ownerImage: p.owner.image,
+        totalTasks,
+        overdueCount,
+        urgentCount,
+      };
+    });
+
+    const topOverdue: ProjectAttentionRow[] = projectMetrics
+      .filter((p) => p.overdueCount > 0)
+      .sort((a, b) => b.overdueCount - a.overdueCount)
+      .slice(0, 5)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        ownerName: p.ownerName,
+        ownerImage: p.ownerImage,
+        count: p.overdueCount,
+        totalTasks: p.totalTasks,
+      }));
+
+    const topUrgent: ProjectAttentionRow[] = projectMetrics
+      .filter((p) => p.urgentCount > 0)
+      .sort((a, b) => b.urgentCount - a.urgentCount)
+      .slice(0, 5)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        ownerName: p.ownerName,
+        ownerImage: p.ownerImage,
+        count: p.urgentCount,
+        totalTasks: p.totalTasks,
+      }));
+
+    // Throughput — bucket completions at three granularities for client toggle
+    const dailyMap = new Map<string, number>();
+    const weeklyMap = new Map<string, number>();
+    const monthlyMap = new Map<string, number>();
+    for (const t of pulseCompletions) {
+      const dKey = startOfDay(t.updatedAt).toISOString();
+      const wKey = startOfWeek(t.updatedAt, { weekStartsOn: 1 }).toISOString();
+      const mKey = startOfMonth(t.updatedAt).toISOString();
+      dailyMap.set(dKey, (dailyMap.get(dKey) ?? 0) + 1);
+      weeklyMap.set(wKey, (weeklyMap.get(wKey) ?? 0) + 1);
+      monthlyMap.set(mKey, (monthlyMap.get(mKey) ?? 0) + 1);
+    }
+
+    const daily: { date: string; count: number }[] = [];
+    for (let i = 29; i >= 0; i--) {
+      const date = startOfDay(subDays(now, i)).toISOString();
+      daily.push({ date, count: dailyMap.get(date) ?? 0 });
+    }
+    const weekly: { date: string; count: number }[] = [];
+    for (let i = 11; i >= 0; i--) {
+      const date = startOfWeek(subWeeks(now, i), {
+        weekStartsOn: 1,
+      }).toISOString();
+      weekly.push({ date, count: weeklyMap.get(date) ?? 0 });
+    }
+    const monthly: { date: string; count: number }[] = [];
+    for (let i = 11; i >= 0; i--) {
+      const date = startOfMonth(subMonths(now, i)).toISOString();
+      monthly.push({ date, count: monthlyMap.get(date) ?? 0 });
+    }
+
+    companyPulse = {
+      totalOverdue: pulseOverdueTotal,
+      topOverdue,
+      topUrgent,
+      workload,
+      pipeline,
+      throughput: { daily, weekly, monthly },
+    };
   }
 
-  const tasksByAssignee = Array.from(assigneeMap.entries())
-    .map(([id, v]) => ({
-      id,
-      name: v.name ?? "Unknown",
-      count: v.count,
-      isDeactivated: v.isDeactivated,
-    }))
-    .sort((a, b) => b.count - a.count);
+  const today = new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
 
-  const projectsByStatus = statsProjectStatuses.map((g) => ({
-    status: g.status,
-    count: g._count.id,
-  }));
+  const statCards = [
+    {
+      label: "Active Projects",
+      value: projectCount,
+      sub: "In progress now",
+      href: "/projects",
+      icon: FolderKanban,
+      iconClass: "bg-primary/12 text-primary ring-primary/20",
+      accentLine: "via-primary/50",
+      glow: "bg-primary/[0.08] dark:bg-primary/[0.12]",
+    },
+    {
+      label: "Total Tasks",
+      value: totalTaskCount,
+      sub: "Assigned to you",
+      href: "/my-tasks?completion=pending",
+      icon: CheckCircle2,
+      iconClass: "bg-accent/12 text-accent ring-accent/20",
+      accentLine: "via-accent/50",
+      glow: "bg-accent/[0.08] dark:bg-accent/[0.12]",
+    },
+    {
+      label: "Urgent / High",
+      value: urgentHighCount,
+      sub: "Needs attention",
+      href: "/my-tasks?priority=URGENT,HIGH",
+      icon: AlertTriangle,
+      iconClass: "bg-amber-500/12 text-amber-500 ring-amber-500/25",
+      accentLine: "via-amber-500/50",
+      glow: "bg-amber-500/[0.08] dark:bg-amber-500/[0.12]",
+    },
+    {
+      label: "Overdue",
+      value: overdueCount,
+      sub: "Past due date",
+      href: "/my-tasks?dueDate=overdue",
+      icon: Clock,
+      iconClass: "bg-rose-500/12 text-rose-500 ring-rose-500/25",
+      accentLine: "via-rose-500/50",
+      glow: "bg-rose-500/[0.08] dark:bg-rose-500/[0.12]",
+    },
+  ];
 
-  const dashboardStats: DashboardStatsData = {
-    totalTasks: statsTotalTasks,
-    openTasks: statsOpenTasks,
-    overdueTasks: statsOverdueTasks,
-    completedTasks: statsCompletedTasks,
-    tasksByAssignee,
-    projectsByStatus,
-  };
-
-  const statsLabel = isAdminOrManager ? "All Projects Overview" : "My Projects Overview";
+  // Shared chrome class lists (PulseCard surface) — kept inline since this is a
+  // server component and the values are static. See docs/ui-patterns.md.
+  const PULSE_SURFACE = [
+    "relative isolate overflow-hidden rounded-2xl",
+    "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
+    "bg-gradient-to-b from-primary/[0.04] via-card to-card",
+    "dark:from-[oklch(0.235_0.020_250)] dark:via-[oklch(0.215_0.020_250)] dark:to-[oklch(0.185_0.020_250)]",
+    "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
+    "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
+  ].join(" ");
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
       {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold">
-          Welcome back, {session.user.name?.split(" ")[0]}!
-        </h1>
-        <p className="text-muted-foreground">
-          Here&apos;s an overview of your work.
-        </p>
+      <div className="flex items-end justify-between gap-4 flex-wrap">
+        <div className="space-y-1.5">
+          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            <Sparkles className="h-3 w-3 text-primary" />
+            <span>{today}</span>
+          </p>
+          <h1 className="text-[28px] sm:text-[32px] lg:text-[34px] font-bold tracking-tight leading-tight">
+            Welcome back, <span className="text-brand-gradient">{session.user.name?.split(" ")[0]}</span>
+          </h1>
+          <p className="text-sm text-muted-foreground max-w-prose">
+            Here&apos;s a snapshot of your projects, priorities, and what needs attention today.
+          </p>
+        </div>
       </div>
 
-      {/* Stat Cards */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        <Link href="/projects" className="block">
-          <Card className="border-t-4 border-t-primary shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">
-                Active Projects
-              </CardTitle>
-              <div className="rounded-full bg-primary/10 p-2">
-                <FolderKanban className="h-5 w-5 text-primary" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-brand-gradient">
-                {projectCount}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Active projects
-              </p>
-            </CardContent>
-          </Card>
-        </Link>
+      {/* Stat cards — premium PulseCard chrome with semantic accents */}
+      <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+        {statCards.map(
+          ({ label, value, sub, href, icon: Icon, iconClass, accentLine, glow }) => (
+            <Link key={label} href={href} className="group block">
+              <div
+                className={`${PULSE_SURFACE} h-full transition-all duration-300 group-hover:-translate-y-0.5 group-hover:ring-primary/30 dark:group-hover:ring-primary/30 cursor-pointer`}
+              >
+                {/* Top accent line — semantic */}
+                <span
+                  aria-hidden
+                  className={`pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent ${accentLine} to-transparent`}
+                />
+                {/* Corner glow — semantic, intensifies on hover */}
+                <span
+                  aria-hidden
+                  className={`pointer-events-none absolute -top-16 -right-16 h-40 w-40 rounded-full blur-3xl transition-opacity duration-500 opacity-80 group-hover:opacity-100 ${glow}`}
+                />
 
-        <Link href="/my-tasks?completion=pending" className="block">
-          <Card className="border-t-4 border-t-accent shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Tasks</CardTitle>
-              <div className="rounded-full bg-accent/10 p-2">
-                <CheckCircle2 className="h-5 w-5 text-accent" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-brand-gradient">
-                {totalTaskCount}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">All your tasks</p>
-            </CardContent>
-          </Card>
-        </Link>
-
-        <Link href="/my-tasks?priority=URGENT,HIGH" className="block">
-          <Card className="border-t-4 border-t-orange-500 shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">
-                Urgent / High
-              </CardTitle>
-              <div className="rounded-full bg-orange-500/10 p-2">
-                <AlertTriangle className="h-5 w-5 text-orange-500" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-orange-500">
-                {urgentHighCount}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Needs attention
-              </p>
-            </CardContent>
-          </Card>
-        </Link>
-
-        <Link href="/my-tasks?dueDate=overdue" className="block">
-          <Card className="border-t-4 border-t-red-500 shadow-md transition-all hover:shadow-lg hover:-translate-y-1 cursor-pointer">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Overdue</CardTitle>
-              <div className="rounded-full bg-red-500/10 p-2">
-                <Clock className="h-5 w-5 text-red-500" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-red-500">
-                {overdueCount}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">Past due date</p>
-            </CardContent>
-          </Card>
-        </Link>
-      </div>
-
-      {/* Urgent/High Priority + Overdue Tasks */}
-      <div className="grid gap-6 md:grid-cols-2">
-        {/* Urgent & High Priority Tasks */}
-        <Card className="border-l-4 border-l-orange-500 shadow-md overflow-hidden">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="rounded-lg bg-orange-500/10 p-1.5">
-                  <AlertTriangle className="h-4 w-4 text-orange-500" />
+                <div className="relative px-5 py-5">
+                  <div className="flex items-start justify-between mb-5">
+                    <div
+                      className={`flex h-11 w-11 items-center justify-center rounded-xl ring-1 ring-inset ${iconClass}`}
+                    >
+                      <Icon className="h-[19px] w-[19px]" strokeWidth={2} />
+                    </div>
+                    <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-all group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  </div>
+                  <p className="text-[40px] leading-none font-bold tabular-nums tracking-tight text-foreground">
+                    {value}
+                  </p>
+                  <div className="mt-3 space-y-0.5">
+                    <p className="text-[13px] font-semibold tracking-tight text-foreground/90">
+                      {label}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">{sub}</p>
+                  </div>
                 </div>
-                <div>
-                  <CardTitle className="text-base">Urgent & High Priority</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+              </div>
+            </Link>
+          )
+        )}
+      </div>
+
+      {/* Urgent/High Priority + Overdue Tasks — premium PulseCard chrome */}
+      <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
+        {/* Urgent & High Priority Tasks */}
+        <div className={PULSE_SURFACE}>
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-500/50 to-transparent"
+          />
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/[0.08] dark:bg-amber-500/[0.12] blur-3xl"
+          />
+          <div className="relative px-5 pt-5 pb-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500 shrink-0 ring-1 ring-inset ring-amber-500/25">
+                  <AlertTriangle className="h-[17px] w-[17px]" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold tracking-tight">Urgent &amp; High Priority</h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
                     {urgentHighTasks.length} task{urgentHighTasks.length !== 1 ? "s" : ""} need attention
                   </p>
                 </div>
               </div>
               <Link
                 href="/my-tasks"
-                className="text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
+                className="rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
               >
                 View all
                 <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
-          </CardHeader>
-          <CardContent className="p-0">
+          </div>
+          <div className="relative">
             {urgentHighTasks.length === 0 ? (
-              <div className="text-center py-8 px-6">
-                <CheckCircle2 className="h-10 w-10 text-green-500/30 mx-auto mb-2" />
-                <p className="text-sm text-muted-foreground">
-                  No urgent tasks — you&apos;re all caught up!
-                </p>
+              <div className="flex flex-col items-center justify-center text-center py-12 px-6">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10 mb-3 ring-1 ring-inset ring-emerald-500/20">
+                  <CheckCircle2 className="h-6 w-6 text-emerald-500" strokeWidth={2} />
+                </div>
+                <p className="text-sm font-semibold text-foreground/90">All caught up</p>
+                <p className="text-[12px] text-muted-foreground mt-1">No urgent tasks right now.</p>
               </div>
             ) : (
-              <div className="max-h-[400px] overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25">
-              <div className="space-y-1.5 px-6 pb-6">
+              <div className="max-h-[420px] overflow-y-auto scroll-modern">
+              <div className="space-y-0.5 px-3 pb-4">
                 {urgentHighTasks.map((task) => {
                   const isOverdue =
                     task.dueDate && new Date(task.dueDate) < now;
@@ -359,40 +553,40 @@ export default async function DashboardPage() {
                     <Link
                       key={task.id}
                       href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
-                      className="flex items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 hover:bg-muted/60 hover:border-border/50 transition-all group"
+                      className="flex items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-muted/60 transition-colors group"
                     >
                       <div
-                        className={`h-2.5 w-2.5 rounded-full shrink-0 ring-4 ${
+                        className={`h-2 w-2 rounded-full shrink-0 ${
                           task.priority === "URGENT"
-                            ? "bg-red-500 ring-red-500/10"
-                            : "bg-orange-500 ring-orange-500/10"
+                            ? "bg-rose-500"
+                            : "bg-amber-500"
                         }`}
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium truncate">
+                          <p className="text-[13px] font-medium truncate">
                             {task.title}
                           </p>
                           <Badge
                             variant="secondary"
-                            className={`shrink-0 text-[10px] px-1.5 py-0 h-4 ${
+                            className={`shrink-0 text-[10px] font-medium px-1.5 py-0 h-[18px] border-0 ${
                               task.priority === "URGENT"
-                                ? "bg-red-500/10 text-red-500 border-red-500/20"
-                                : "bg-orange-500/10 text-orange-500 border-orange-500/20"
+                                ? "bg-rose-500/10 text-rose-500"
+                                : "bg-amber-500/10 text-amber-500"
                             }`}
                           >
                             {task.priority.toLowerCase()}
                           </Badge>
                         </div>
                         <div className="flex items-center gap-1.5 mt-0.5">
-                          <FolderKanban className="h-3 w-3 text-muted-foreground/60 shrink-0" />
-                          <p className="text-xs text-muted-foreground truncate">
+                          <FolderKanban className="h-3 w-3 text-muted-foreground shrink-0" />
+                          <p className="text-[11px] text-muted-foreground truncate">
                             {task.project.name}
                           </p>
                           {task.subproject && (
                             <>
-                              <span className="text-muted-foreground/40">›</span>
-                              <p className="text-xs text-muted-foreground truncate">
+                              <span className="text-muted-foreground">/</span>
+                              <p className="text-[11px] text-muted-foreground truncate">
                                 {task.subproject.name}
                               </p>
                             </>
@@ -401,10 +595,10 @@ export default async function DashboardPage() {
                       </div>
                       {task.dueDate && (
                         <span
-                          className={`text-[11px] shrink-0 flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
+                          className={`text-[11px] font-medium shrink-0 flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
                             isOverdue
-                              ? "bg-red-500/10 text-red-500"
-                              : "bg-muted text-muted-foreground"
+                              ? "bg-rose-500/10 text-rose-500"
+                              : "bg-muted/70 text-muted-foreground"
                           }`}
                         >
                           <Calendar className="h-3 w-3" />
@@ -414,100 +608,104 @@ export default async function DashboardPage() {
                           })}
                         </span>
                       )}
-                      <ArrowRight className="h-4 w-4 text-muted-foreground/0 group-hover:text-muted-foreground transition-colors shrink-0" />
+                      <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                     </Link>
                   );
                 })}
               </div>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
         {/* Overdue Tasks */}
-        <Card className="border-l-4 border-l-red-500 shadow-md overflow-hidden">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="rounded-lg bg-red-500/10 p-1.5">
-                  <Clock className="h-4 w-4 text-red-500" />
+        <div className={PULSE_SURFACE}>
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-rose-500/50 to-transparent"
+          />
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-rose-500/[0.08] dark:bg-rose-500/[0.12] blur-3xl"
+          />
+          <div className="relative px-5 pt-5 pb-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-500/12 text-rose-500 shrink-0 ring-1 ring-inset ring-rose-500/25">
+                  <Clock className="h-[17px] w-[17px]" />
                 </div>
-                <div>
-                  <CardTitle className="text-base">Overdue Tasks</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold tracking-tight">Overdue Tasks</h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
                     {overdueTasks.length} task{overdueTasks.length !== 1 ? "s" : ""} past due date
                   </p>
                 </div>
               </div>
               <Link
                 href="/my-tasks"
-                className="text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
+                className="rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
               >
                 View all
                 <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
-          </CardHeader>
-          <CardContent className="p-0">
+          </div>
+          <div className="relative">
             {overdueTasks.length === 0 ? (
-              <div className="text-center py-8 px-6">
-                <CheckCircle2 className="h-10 w-10 text-green-500/30 mx-auto mb-2" />
-                <p className="text-sm text-muted-foreground">
-                  No overdue tasks — great job!
-                </p>
+              <div className="flex flex-col items-center justify-center text-center py-12 px-6">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10 mb-3 ring-1 ring-inset ring-emerald-500/20">
+                  <CheckCircle2 className="h-6 w-6 text-emerald-500" strokeWidth={2} />
+                </div>
+                <p className="text-sm font-semibold text-foreground/90">Nothing overdue</p>
+                <p className="text-[12px] text-muted-foreground mt-1">Great job staying on top of things.</p>
               </div>
             ) : (
-              <div className="max-h-[400px] overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25">
-              <div className="space-y-1.5 px-6 pb-6">
+              <div className="max-h-[420px] overflow-y-auto scroll-modern">
+              <div className="space-y-0.5 px-3 pb-4">
                 {overdueTasks.map((task) => (
                   <Link
                     key={task.id}
                     href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
-                    className="flex items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 hover:bg-muted/60 hover:border-border/50 transition-all group"
+                    className="flex items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-muted/60 transition-colors group"
                   >
-                    <div className="rounded-full bg-red-500/10 p-1 shrink-0">
-                      <AlertTriangle className="h-3.5 w-3.5 text-red-500" />
-                    </div>
+                    <div className="h-2 w-2 rounded-full shrink-0 bg-rose-500" />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">
+                      <p className="text-[13px] font-medium truncate">
                         {task.title}
                       </p>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <FolderKanban className="h-3 w-3 text-muted-foreground/60 shrink-0" />
-                        <p className="text-xs text-muted-foreground truncate">
+                        <FolderKanban className="h-3 w-3 text-muted-foreground shrink-0" />
+                        <p className="text-[11px] text-muted-foreground truncate">
                           {task.project.name}
                         </p>
                         {task.subproject && (
                           <>
-                            <span className="text-muted-foreground/40">›</span>
-                            <p className="text-xs text-muted-foreground truncate">
+                            <span className="text-muted-foreground">/</span>
+                            <p className="text-[11px] text-muted-foreground truncate">
                               {task.subproject.name}
                             </p>
                           </>
                         )}
                       </div>
                     </div>
-                    <span className="text-[11px] text-red-500 shrink-0 whitespace-nowrap bg-red-500/10 rounded-md px-1.5 py-0.5">
+                    <span className="text-[11px] font-medium text-rose-500 shrink-0 whitespace-nowrap bg-rose-500/10 rounded-md px-1.5 py-0.5">
                       {formatDistanceToNow(new Date(task.dueDate!), {
                         addSuffix: false,
                       })}{" "}
                       overdue
                     </span>
-                    <ArrowRight className="h-4 w-4 text-muted-foreground/0 group-hover:text-muted-foreground transition-colors shrink-0" />
+                    <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                   </Link>
                 ))}
               </div>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </div>
 
-      {/* ── Project-wide stats ── */}
-      <div>
-        <h2 className="text-xl font-semibold mb-4">{statsLabel}</h2>
-        <DashboardStats stats={dashboardStats} />
-      </div>
+      {/* ── Company Pulse (admin/manager only) ── */}
+      {companyPulse && <CompanyPulse data={companyPulse} />}
     </div>
   );
 }

@@ -1,13 +1,13 @@
 import { BrandLogo } from "@/components/shared/brand-logo";
-import { CheckCircle2 } from "lucide-react";
+import { Sparkles, Zap, Brain, BookOpen, Layers, Bell } from "lucide-react";
 
 const FEATURES = [
-  "Kanban boards with drag & drop",
-  "Team collaboration & assignments",
-  "Subtasks, comments & file attachments",
-  "Priority tracking & due dates",
-  "Department-based workflows",
-  "Real-time notifications",
+  { icon: Layers,    label: "Kanban boards" },
+  { icon: Brain,     label: "AI Agents per client" },
+  { icon: BookOpen,  label: "Knowledge base & RAG" },
+  { icon: Sparkles,  label: "Auto-extracted memory" },
+  { icon: Zap,       label: "Real-time WhatsApp sync" },
+  { icon: Bell,      label: "Smart notifications" },
 ];
 
 export default function AuthLayout({
@@ -16,77 +16,145 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen">
-      {/* Left panel — branding & features */}
-      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-brand-gradient">
-        {/* Decorative elements */}
-        <div className="absolute inset-0 opacity-10">
-          <div className="absolute top-20 -left-20 h-72 w-72 rounded-full bg-white/20 blur-3xl" />
-          <div className="absolute bottom-20 right-10 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
-          <div className="absolute top-1/2 left-1/3 h-48 w-48 rounded-full bg-white/15 blur-2xl" />
-        </div>
+    <div className="relative flex min-h-screen overflow-hidden bg-background">
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {/* LEFT PANEL — luminous navy hero                                   */}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      <aside className="relative hidden lg:flex lg:w-[55%] xl:w-[52%] dark">
+        {/* Deep navy canvas — bg-sidebar reads as the navy panel */}
+        <div className="absolute inset-0 bg-sidebar" />
 
-        {/* Grid pattern overlay */}
+        {/* Luminous glow at top-left, anchored to the logo position */}
         <div
-          className="absolute inset-0 opacity-[0.03]"
+          className="pointer-events-none absolute -top-32 -left-24 h-[560px] w-[560px] rounded-full blur-3xl"
           style={{
-            backgroundImage:
-              "linear-gradient(rgba(255,255,255,.3) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.3) 1px, transparent 1px)",
-            backgroundSize: "60px 60px",
+            background:
+              "radial-gradient(circle, oklch(0.78 0.18 230 / 0.32) 0%, oklch(0.62 0.18 235 / 0.10) 45%, transparent 75%)",
+          }}
+        />
+        {/* Secondary glow, deep right — gives diagonal energy */}
+        <div
+          className="pointer-events-none absolute bottom-[-180px] right-[-120px] h-[520px] w-[520px] rounded-full blur-3xl opacity-70"
+          style={{
+            background:
+              "radial-gradient(circle, oklch(0.74 0.16 240 / 0.20) 0%, transparent 70%)",
           }}
         />
 
-        <div className="relative z-10 flex flex-col justify-between w-full p-12">
-          {/* Top — Logo */}
-          <div>
+        {/* Dot grid */}
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.22]"
+          style={{
+            backgroundImage:
+              "radial-gradient(oklch(0.95 0.012 230 / 0.28) 1px, transparent 1px)",
+            backgroundSize: "32px 32px",
+            maskImage:
+              "radial-gradient(ellipse 90% 70% at 50% 50%, #000 35%, transparent 80%)",
+          }}
+        />
+
+        {/* Hairline edge between panels */}
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-gradient-to-b from-transparent via-border/40 to-transparent" />
+
+        {/* Content */}
+        <div className="relative z-10 flex w-full flex-col justify-between p-12 xl:p-16">
+          {/* Top — logo */}
+          <div className="flex items-center gap-3">
             <BrandLogo variant="full" size="lg" onDark />
           </div>
 
-          {/* Center — Hero text & features */}
-          <div className="space-y-8">
-            <div className="space-y-4">
-              <h1 className="text-4xl font-bold text-white leading-tight">
-                Manage your projects
-                <br />
-                <span className="text-white/80">with clarity & speed</span>
-              </h1>
-              <p className="text-lg text-white/60 max-w-md">
-                A powerful task management platform designed for teams that move fast.
-              </p>
+          {/* Center — hero */}
+          <div className="space-y-10">
+            {/* Eyebrow */}
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 backdrop-blur-sm">
+              <Sparkles className="h-3 w-3 text-primary" />
+              <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-foreground/70">
+                AI-native operating system
+              </span>
             </div>
 
-            <div className="space-y-3">
-              {FEATURES.map((feature) => (
-                <div key={feature} className="flex items-center gap-3">
-                  <div className="flex h-5 w-5 items-center justify-center rounded-full bg-white/20">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-white" />
+            {/* Headline */}
+            <h1 className="text-[44px] xl:text-[52px] font-semibold leading-[1.05] tracking-tight text-foreground">
+              Run every client like
+              <br />
+              <span
+                className="text-brand-gradient"
+                style={{
+                  fontFamily: "var(--font-serif)",
+                  fontStyle: "italic",
+                  fontWeight: 400,
+                  letterSpacing: "-0.02em",
+                }}
+              >
+                it&apos;s your only one.
+              </span>
+            </h1>
+
+            <p className="max-w-md text-[15px] leading-[1.65] text-foreground/55">
+              MagnetOS unifies project management, client knowledge, AI agents,
+              and team chat — so nothing slips between the cracks.
+            </p>
+
+            {/* Feature chips — luminous pills */}
+            <div className="grid grid-cols-2 gap-2.5 max-w-md">
+              {FEATURES.map(({ icon: Icon, label }) => (
+                <div
+                  key={label}
+                  className="group flex items-center gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 py-2.5 transition-all hover:border-primary/30 hover:bg-primary/[0.06]"
+                >
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 ring-1 ring-inset ring-primary/20">
+                    <Icon className="h-3.5 w-3.5 text-primary" strokeWidth={2} />
                   </div>
-                  <span className="text-sm text-white/80">{feature}</span>
+                  <span className="text-[12.5px] font-medium text-foreground/80 truncate">
+                    {label}
+                  </span>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Bottom — Footer */}
-          <p className="text-xs text-white/40">
-            &copy; {new Date().getFullYear()} Magnet Marketing. All rights reserved.
-          </p>
+          {/* Bottom — quote / footer */}
+          <div className="space-y-3">
+            <div className="h-px bg-gradient-to-r from-border/40 via-border/20 to-transparent" />
+            <p
+              className="text-[15px] leading-[1.5] text-foreground/65 max-w-md"
+              style={{ fontFamily: "var(--font-serif)", fontStyle: "italic", fontWeight: 400 }}
+            >
+              &ldquo;The OS we always wanted.&rdquo;
+            </p>
+            <p className="text-[11px] uppercase tracking-[0.14em] text-foreground/40">
+              &copy; {new Date().getFullYear()} Magnet Marketing
+            </p>
+          </div>
         </div>
-      </div>
+      </aside>
 
-      {/* Right panel — form */}
-      <div className="flex flex-1 flex-col items-center justify-center bg-background px-6 py-12">
-        {/* Mobile logo — shown only on small screens */}
-        <div className="mb-8 lg:hidden">
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {/* RIGHT PANEL — form                                                */}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      <main className="relative flex flex-1 flex-col items-center justify-center px-6 py-10 sm:px-10">
+        {/* Soft center glow for the form */}
+        <div
+          className="pointer-events-none absolute left-1/2 top-1/2 h-[560px] w-[560px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl opacity-60"
+          style={{
+            background:
+              "radial-gradient(circle, oklch(from var(--primary) l c h / 0.10) 0%, transparent 70%)",
+          }}
+        />
+
+        {/* Mobile logo */}
+        <div className="mb-10 lg:hidden">
           <BrandLogo variant="full" size="lg" />
         </div>
 
-        <div className="w-full max-w-[420px]">{children}</div>
+        {/* Form container */}
+        <div className="relative w-full max-w-[420px]">{children}</div>
 
-        <p className="mt-8 text-xs text-muted-foreground lg:hidden">
+        {/* Mobile footer */}
+        <p className="mt-10 text-[11px] uppercase tracking-[0.14em] text-muted-foreground lg:hidden">
           &copy; {new Date().getFullYear()} Magnet Marketing
         </p>
-      </div>
+      </main>
     </div>
   );
 }

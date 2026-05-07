@@ -17,108 +17,118 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  users         User[]         @relation("UserDepartments")
-  projects      Project[]      @relation("ProjectDepartments")
-  templateTasks TemplateTask[] @relation("TemplateTaskDepartments")
-  tasks         Task[]         @relation("TaskDepartments")
-  subprojects   Subproject[]   @relation("SubprojectDept")
-  subprojectBoards Subproject[] @relation("SubprojectDepartments")
+  users            User[]         @relation("UserDepartments")
+  projects         Project[]      @relation("ProjectDepartments")
+  templateTasks    TemplateTask[] @relation("TemplateTaskDepartments")
+  tasks            Task[]         @relation("TaskDepartments")
+  subprojects      Subproject[]   @relation("SubprojectDept")
+  subprojectBoards Subproject[]   @relation("SubprojectDepartments")
 }
 
 model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
-  name          String?
-  password      String?
-  image         String?
-  role          Role      @default(MEMBER)
-  isActive      Boolean   @default(true)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  password  String?
+  image     String?
+  role      Role     @default(MEMBER)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  departments   Department[] @relation("UserDepartments")
-  projects      Project[] @relation("ProjectMembers")
-  ownedProjects Project[] @relation("ProjectOwner")
-  assignedTasks Task[]    @relation("TaskAssignees")
-  createdTasks  Task[]    @relation("TaskCreator")
-  comments      Comment[]
-  subtasks      Subtask[] @relation("SubtaskAssignee")
-  notifications           Notification[]
-  reminders               Reminder[]
-  notificationPreference  UserNotificationPreference?
-  pushSubscriptions       PushSubscription[]
-  attachments             Attachment[]
-  emailQueue              EmailQueue[]
-  overviewFiles           OverviewFile[]
-  invitationsSent         Invitation[] @relation("InvitationCreator")
-  createdTemplates        ProjectTemplate[] @relation("TemplateCreator")
-  templateTasks           TemplateTask[]    @relation("TemplateTaskAssignees")
-  templateSubtasks        TemplateSubtask[] @relation("TemplateSubtaskAssignee")
-  apiKeys                 ApiKey[]          @relation("ApiKeyCreator")
-  subprojectMemberships   Subproject[]      @relation("SubprojectMembers")
-  activityLogs            ActivityLog[]
-  chatMessages            ProjectMessage[]          @relation("ChatMessageAuthor")
-  messageReadCursors      ProjectMessageReadCursor[]
+  departments            Department[]                @relation("UserDepartments")
+  projects               Project[]                   @relation("ProjectMembers")
+  ownedProjects          Project[]                   @relation("ProjectOwner")
+  assignedTasks          Task[]                      @relation("TaskAssignees")
+  createdTasks           Task[]                      @relation("TaskCreator")
+  comments               Comment[]
+  subtasks               Subtask[]                   @relation("SubtaskAssignee")
+  notifications          Notification[]
+  reminders              Reminder[]
+  notificationPreference UserNotificationPreference?
+  pushSubscriptions      PushSubscription[]
+  attachments            Attachment[]
+  emailQueue             EmailQueue[]
+  overviewFiles          OverviewFile[]
+  invitationsSent        Invitation[]                @relation("InvitationCreator")
+  createdTemplates       ProjectTemplate[]           @relation("TemplateCreator")
+  templateTasks          TemplateTask[]              @relation("TemplateTaskAssignees")
+  templateSubtasks       TemplateSubtask[]           @relation("TemplateSubtaskAssignee")
+  agentAccessKeys        AgentAccessKey[]            @relation("AgentAccessKeyCreator")
+  aiApiKeys              ApiKey[]                    @relation("AiApiKeyCreator")
+  createdClients         Client[]                    @relation("ClientCreator")
+  kbDocuments            KnowledgeDocument[]         @relation("KbDocCreator")
+  startedConversations   AgentConversation[]         @relation("ConversationStarter")
+  createdSkills          Skill[]                     @relation("SkillCreator")
+  createdScheduledSkills ScheduledSkill[]            @relation("ScheduledSkillCreator")
+  subprojectMemberships  Subproject[]                @relation("SubprojectMembers")
+  activityLogs           ActivityLog[]
+  chatMessages           ProjectMessage[]            @relation("ChatMessageAuthor")
+  messageReadCursors     ProjectMessageReadCursor[]
+  triggeredClientUpdates ClientUpdate[]              @relation("ClientUpdateTrigger")
 }
 
 model Project {
-  id                   String        @id @default(cuid())
-  name                 String
-  description          String?
-  ownerId              String
-  googleDriveFolderId  String?       // Google Drive folder ID for attachments
-  status               ProjectStatus @default(ONBOARDING)
-  endedAt              DateTime?     // Set when status transitions to COMPLETED
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  id                  String        @id @default(cuid())
+  name                String
+  description         String?
+  ownerId             String
+  googleDriveFolderId String? // Google Drive folder ID for attachments
+  status              ProjectStatus @default(ONBOARDING)
+  endedAt             DateTime? // Set when status transitions to COMPLETED
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
 
-  owner       User         @relation("ProjectOwner", fields: [ownerId], references: [id])
-  members     User[]       @relation("ProjectMembers")
-  departments Department[] @relation("ProjectDepartments")
-  columns     Column[]
-  tasks       Task[]
-  emailQueue  EmailQueue[]
-  subprojects Subproject[]
-  overview    ProjectOverview?
-  activityLogs ActivityLog[]
+  owner              User                       @relation("ProjectOwner", fields: [ownerId], references: [id])
+  members            User[]                     @relation("ProjectMembers")
+  departments        Department[]               @relation("ProjectDepartments")
+  columns            Column[]
+  tasks              Task[]
+  emailQueue         EmailQueue[]
+  subprojects        Subproject[]
+  overview           ProjectOverview?
+  activityLogs       ActivityLog[]
   messages           ProjectMessage[]
   messageReadCursors ProjectMessageReadCursor[]
   whatsappGroup      WhatsappGroup?
+  clientLinks        ClientProjectLink[]
+  clientUpdates      ClientUpdate[]
+  agentConversations AgentConversation[]        @relation("ProjectConversations")
 }
 
 model Subproject {
-  id           String      @id @default(cuid())
+  id           String   @id @default(cuid())
   name         String
   description  String?
-  position     Int         @default(0)
+  position     Int      @default(0)
   projectId    String
   departmentId String?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  department   Department?  @relation("SubprojectDept", fields: [departmentId], references: [id])
-  departments  Department[] @relation("SubprojectDepartments")
-  members      User[]       @relation("SubprojectMembers")
-  columns      Column[]
-  tasks        Task[]
-  activityLogs ActivityLog[]
+  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  department      Department?     @relation("SubprojectDept", fields: [departmentId], references: [id])
+  departments     Department[]    @relation("SubprojectDepartments")
+  members         User[]          @relation("SubprojectMembers")
+  columns         Column[]
+  tasks           Task[]
+  activityLogs    ActivityLog[]
   waGroupDefaults WhatsappGroup[] @relation("WaGroupDefaultSubproject")
 
   @@index([projectId])
 }
 
 model Column {
-  id           String   @id @default(cuid())
+  id           String @id @default(cuid())
   name         String
   position     Int
-  color        String   @default("#6366f1")
+  color        String @default("#6366f1")
   projectId    String
   subprojectId String
 
-  project      Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  subproject   Subproject @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
-  tasks        Task[]
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subproject Subproject @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
+  tasks      Task[]
 
   @@index([subprojectId])
 }
@@ -137,49 +147,50 @@ model Task {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  column        Column         @relation(fields: [columnId], references: [id], onDelete: Cascade)
-  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  subproject    Subproject     @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
-  assignees     User[]         @relation("TaskAssignees")
-  creator       User           @relation("TaskCreator", fields: [creatorId], references: [id])
-  departments   Department[]   @relation("TaskDepartments")
-  links         TaskLink[]
-  subtasks      Subtask[]
-  comments      Comment[]
-  notifications Notification[]
-  reminders     Reminder[]
-  attachments   Attachment[]
-  emailQueue    EmailQueue[]
-  activityLogs     ActivityLog[]
-  whatsappMessages WhatsappMessage[]
+  column            Column             @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  project           Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subproject        Subproject         @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
+  assignees         User[]             @relation("TaskAssignees")
+  creator           User               @relation("TaskCreator", fields: [creatorId], references: [id])
+  departments       Department[]       @relation("TaskDepartments")
+  links             TaskLink[]
+  subtasks          Subtask[]
+  comments          Comment[]
+  notifications     Notification[]
+  reminders         Reminder[]
+  attachments       Attachment[]
+  emailQueue        EmailQueue[]
+  activityLogs      ActivityLog[]
+  whatsappMessages  WhatsappMessage[]
+  clientUpdateLinks ClientUpdateTask[]
 
   @@index([subprojectId])
 }
 
 model TaskLink {
-  id     String  @id @default(cuid())
-  url    String
-  title  String?
-  position Int   @default(0)
-  taskId String
+  id       String  @id @default(cuid())
+  url      String
+  title    String?
+  position Int     @default(0)
+  taskId   String
 
-  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@index([taskId])
 }
 
 model Subtask {
-  id          String   @id @default(cuid())
+  id          String  @id @default(cuid())
   title       String
   description String?
-  completed   Boolean  @default(false)
+  completed   Boolean @default(false)
   position    Int
   taskId      String
   assigneeId  String?
 
-  task       Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  assignee   User?         @relation("SubtaskAssignee", fields: [assigneeId], references: [id])
-  links      SubtaskLink[]
+  task     Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee User?         @relation("SubtaskAssignee", fields: [assigneeId], references: [id])
+  links    SubtaskLink[]
 }
 
 model SubtaskLink {
@@ -189,7 +200,7 @@ model SubtaskLink {
   position  Int     @default(0)
   subtaskId String
 
-  subtask   Subtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
+  subtask Subtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
 }
 
 model Comment {
@@ -200,8 +211,8 @@ model Comment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  author    User     @relation(fields: [authorId], references: [id])
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id])
 }
 
 model Attachment {
@@ -211,14 +222,14 @@ model Attachment {
   mimeType     String
   size         Int
   url          String
-  driveFileId  String?              // Google Drive file ID
-  storageType  String   @default("local")  // "local" or "google_drive"
+  driveFileId  String? // Google Drive file ID
+  storageType  String   @default("local") // "local" or "google_drive"
   taskId       String
   uploadedById String
   createdAt    DateTime @default(now())
 
-  task         Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+  task       Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy User @relation(fields: [uploadedById], references: [id])
 
   @@index([taskId])
 }
@@ -342,10 +353,10 @@ enum ReminderStatus {
 // Email System Models
 
 enum EmailFrequency {
-  INSTANT       // Send immediately
-  DAILY_DIGEST  // Collect and send once daily
+  INSTANT // Send immediately
+  DAILY_DIGEST // Collect and send once daily
   WEEKLY_DIGEST // Collect and send once weekly
-  NONE          // No emails (same as enableEmail: false)
+  NONE // No emails (same as enableEmail: false)
 }
 
 enum EmailType {
@@ -366,25 +377,25 @@ enum EmailStatus {
   PENDING
   SENT
   FAILED
-  SKIPPED  // User unsubscribed or disabled
+  SKIPPED // User unsubscribed or disabled
 }
 
 model EmailQueue {
-  id          String      @id @default(cuid())
-  userId      String
-  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  type        EmailType
-  subject     String
-  taskId      String?
-  task        Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  projectId   String?
-  project     Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  metadata    Json?       // Extra data for template
-  status      EmailStatus @default(PENDING)
-  attempts    Int         @default(0)
-  sentAt      DateTime?
-  error       String?
-  createdAt   DateTime    @default(now())
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      EmailType
+  subject   String
+  taskId    String?
+  task      Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  projectId String?
+  project   Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  metadata  Json? // Extra data for template
+  status    EmailStatus @default(PENDING)
+  attempts  Int         @default(0)
+  sentAt    DateTime?
+  error     String?
+  createdAt DateTime    @default(now())
 
   @@index([userId, status])
   @@index([status, createdAt])
@@ -417,9 +428,9 @@ model PasswordResetToken {
   @@index([token])
 }
 
-// API Key Model
+// App API Key Model (internal MagnetOS access keys — renamed from ApiKey)
 
-model ApiKey {
+model AgentAccessKey {
   id          String    @id @default(cuid())
   name        String
   key         String    @unique
@@ -427,7 +438,7 @@ model ApiKey {
   lastUsedAt  DateTime?
   createdAt   DateTime  @default(now())
 
-  createdBy   User      @relation("ApiKeyCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdBy User @relation("AgentAccessKeyCreator", fields: [createdById], references: [id], onDelete: Cascade)
 
   @@index([key])
 }
@@ -442,9 +453,9 @@ model ProjectTemplate {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  createdBy   User              @relation("TemplateCreator", fields: [createdById], references: [id])
-  columns     TemplateColumn[]
-  tasks       TemplateTask[]
+  createdBy User             @relation("TemplateCreator", fields: [createdById], references: [id])
+  columns   TemplateColumn[]
+  tasks     TemplateTask[]
 }
 
 model TemplateColumn {
@@ -454,8 +465,8 @@ model TemplateColumn {
   color      String @default("#6366f1")
   templateId String
 
-  template   ProjectTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
-  tasks      TemplateTask[]
+  template ProjectTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  tasks    TemplateTask[]
 }
 
 model TemplateTask {
@@ -483,9 +494,9 @@ model TemplateSubtask {
   taskId      String
   assigneeId  String?
 
-  task       TemplateTask         @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  assignee   User?                @relation("TemplateSubtaskAssignee", fields: [assigneeId], references: [id])
-  links      TemplateSubtaskLink[]
+  task     TemplateTask          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee User?                 @relation("TemplateSubtaskAssignee", fields: [assigneeId], references: [id])
+  links    TemplateSubtaskLink[]
 }
 
 model TemplateSubtaskLink {
@@ -495,13 +506,18 @@ model TemplateSubtaskLink {
   position  Int     @default(0)
   subtaskId String
 
-  subtask   TemplateSubtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
+  subtask TemplateSubtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
 }
 
 // System-level settings singleton
 model SystemSettings {
-  id                   String  @id @default("singleton")
+  id                   String     @id @default("singleton")
   generalDriveFolderId String?
+  // System-wide default LLM used as the deepest fallback when a skill has no
+  // providerOverride/modelOverride and no SkillRun-attached agent. Admin-
+  // editable at /agents/settings/models.
+  defaultLlmProvider   AiProvider @default(ANTHROPIC)
+  defaultLlmModel      String     @default("claude-haiku-4-5-20251001")
 }
 
 // Project Overview Models
@@ -510,12 +526,12 @@ model ProjectOverview {
   id              String   @id @default(cuid())
   projectId       String   @unique
   project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  brandColors     String?  // JSON: string[] of hex values e.g. '["#ff0000","#00ff00"]'
+  brandColors     String? // JSON: string[] of hex values e.g. '["#ff0000","#00ff00"]'
   brandFonts      String?
   brandNotes      String?
   onboardingNotes String?
   notes           String?
-  sectionData     String?  // JSON: Record<sectionKey, any> — all Excel-sheet section data
+  sectionData     String? // JSON: Record<sectionKey, any> — all Excel-sheet section data
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -575,14 +591,14 @@ model OverviewFile {
 // Activity Log
 
 model ActivityLog {
-  id           String    @id @default(cuid())
+  id           String   @id @default(cuid())
   projectId    String
   subprojectId String?
   taskId       String?
   userId       String
   type         String
   metadata     String?
-  createdAt    DateTime  @default(now())
+  createdAt    DateTime @default(now())
 
   project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
   subproject Subproject? @relation(fields: [subprojectId], references: [id], onDelete: SetNull)
@@ -596,25 +612,25 @@ model ActivityLog {
 // Project Chat
 
 model ProjectMessage {
-  id          String   @id @default(cuid())
-  projectId   String
-  authorId    String
-  content     String
-  replyToId   String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(cuid())
+  projectId String
+  authorId  String
+  content   String
+  replyToId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  author      User             @relation("ChatMessageAuthor", fields: [authorId], references: [id], onDelete: Cascade)
-  replyTo     ProjectMessage?  @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
-  replies     ProjectMessage[] @relation("MessageReplies")
+  project     Project                    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author      User                       @relation("ChatMessageAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  replyTo     ProjectMessage?            @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies     ProjectMessage[]           @relation("MessageReplies")
   attachments ProjectMessageAttachment[]
 
   @@index([projectId, createdAt])
 }
 
 model ProjectMessageAttachment {
-  id           String @id @default(cuid())
+  id           String  @id @default(cuid())
   messageId    String
   filename     String
   originalName String
@@ -622,7 +638,7 @@ model ProjectMessageAttachment {
   size         Int
   url          String
   driveFileId  String?
-  storageType  String @default("local")
+  storageType  String  @default("local")
 
   message ProjectMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
 }
@@ -647,40 +663,494 @@ enum WhatsappStatus {
 }
 
 model WhatsappConnection {
-  id          String         @id  // always "default" — singleton row
+  id          String         @id // always "default" — singleton row
   status      WhatsappStatus @default(DISCONNECTED)
   phoneNumber String?
   updatedAt   DateTime       @updatedAt
 }
 
 model WhatsappGroup {
-  id                  String     @id @default(cuid())
-  waGroupId           String     @unique
+  id                  String    @id @default(cuid())
+  waGroupId           String    @unique
   name                String
-  projectId           String     @unique
+  projectId           String    @unique
   defaultSubprojectId String?
   syncedAt            DateTime?
-  createdAt           DateTime   @default(now())
+  createdAt           DateTime  @default(now())
 
-  project            Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  defaultSubproject  Subproject?       @relation("WaGroupDefaultSubproject", fields: [defaultSubprojectId], references: [id], onDelete: SetNull)
-  messages           WhatsappMessage[]
+  project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  defaultSubproject Subproject?       @relation("WaGroupDefaultSubproject", fields: [defaultSubprojectId], references: [id], onDelete: SetNull)
+  messages          WhatsappMessage[]
 }
 
 model WhatsappMessage {
-  id            String        @id @default(cuid())
-  waMessageId   String        @unique
+  id            String   @id @default(cuid())
+  waMessageId   String   @unique
   groupId       String
   senderName    String
   senderPhone   String
   content       String
-  isTaskCreated Boolean       @default(false)
+  isTaskCreated Boolean  @default(false)
   taskId        String?
   timestamp     DateTime
-  createdAt     DateTime      @default(now())
+  createdAt     DateTime @default(now())
 
   group WhatsappGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   task  Task?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
   @@index([groupId, timestamp])
+}
+
+// ─── Agents Module ────────────────────────────────────────────────────────────
+
+enum AiProvider {
+  ANTHROPIC
+  OPENAI
+  OPENROUTER
+}
+
+model ApiKey {
+  id           String     @id @default(cuid())
+  provider     AiProvider
+  keyName      String
+  encryptedKey String     @db.Text
+  isDefault    Boolean    @default(false)
+  createdById  String
+  createdBy    User       @relation("AiApiKeyCreator", fields: [createdById], references: [id])
+  createdAt    DateTime   @default(now())
+
+  @@unique([provider, keyName])
+}
+
+model Client {
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  slogan           String?
+  websiteUrl       String?
+  description      String?
+  primaryColor     String?
+  secondaryColor   String?
+  accentColor      String?
+  fontPrimary      String?
+  fontSecondary    String?
+  toneOfVoice      String?  @db.Text
+  targetAudience   String?  @db.Text
+  forbiddenTopics  String[]
+  logoUrl          String?
+  contactEmail     String?
+  ccEmails         String[] @default([])
+  preferredChannel String   @default("EMAIL")
+  createdById      String
+  createdBy        User     @relation("ClientCreator", fields: [createdById], references: [id])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  agents          Agent[]
+  documents       KnowledgeDocument[]
+  conversations   AgentConversation[]
+  skillRuns       SkillRun[]
+  scheduledSkills ScheduledSkill[]
+  memories        AgentMemory[]
+  projectLink     ClientProjectLink?
+  clientUpdates   ClientUpdate[]
+
+  @@index([slug])
+}
+
+model Agent {
+  id                 String      @id @default(cuid())
+  clientId           String?
+  client             Client?     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name               String
+  role               String
+  description        String?
+  systemPrompt       String      @db.Text
+  avatarEmoji        String?     @default("🤖")
+  provider           AiProvider  @default(ANTHROPIC)
+  model              String
+  fallbackProvider   AiProvider?
+  fallbackModel      String?
+  temperature        Float       @default(1.0)
+  maxTokens          Int         @default(4096)
+  utilityModel       String      @default("claude-haiku-4-5-20251001")
+  utilityProvider    AiProvider  @default(ANTHROPIC)
+  enableMemory       Boolean     @default(true)
+  enableRag          Boolean     @default(true)
+  enableToolUse      Boolean     @default(true)
+  maxIterations      Int         @default(10)
+  maxTokensPerRun    Int         @default(50000)
+  maxCostPerRunCents Int         @default(500)
+  enabled            Boolean     @default(true)
+  isBuiltIn          Boolean     @default(false)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  skills        AgentSkill[]
+  conversations AgentConversation[]
+  memories      AgentMemory[]
+  skillRuns     SkillRun[]
+
+  @@index([clientId])
+}
+
+// One project per client, shared by ALL agents inside that client.
+model ClientProjectLink {
+  id        String   @id @default(cuid())
+  clientId  String   @unique
+  projectId String
+  createdAt DateTime @default(now())
+
+  client  Client  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+enum DocSourceType {
+  URL
+  PDF
+  DOCX
+  XLSX
+  TXT
+  VIDEO
+  AUDIO
+  IMAGE
+  PASTED
+}
+
+enum DocStatus {
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum DocProcessingStage {
+  EXTRACTING
+  CHUNKING
+  EMBEDDING
+  STORING
+}
+
+model KnowledgeDocument {
+  id               String              @id @default(cuid())
+  clientId         String
+  client           Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  sourceType       DocSourceType
+  sourceRef        String
+  title            String
+  originalFilePath String?
+  mimeType         String?
+  sizeBytes        Int?
+  status           DocStatus           @default(QUEUED)
+  processingStage  DocProcessingStage?
+  chunksEmbedded   Int?
+  error            String?
+  tokenCount       Int?
+  chunkCount       Int?
+  processedAt      DateTime?
+  createdById      String
+  createdBy        User                @relation("KbDocCreator", fields: [createdById], references: [id])
+  createdAt        DateTime            @default(now())
+
+  chunks KnowledgeChunk[]
+
+  @@index([clientId, status])
+}
+
+model KnowledgeChunk {
+  id          String                       @id @default(cuid())
+  documentId  String
+  document    KnowledgeDocument            @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  clientId    String
+  chunkIndex  Int
+  content     String                       @db.Text
+  tokenCount  Int
+  embedding   Unsupported("vector(1024)")?
+  metadata    Json?
+  contentHash String
+  createdAt   DateTime                     @default(now())
+
+  @@unique([documentId, chunkIndex])
+  @@index([clientId])
+  @@index([documentId])
+}
+
+model AgentConversation {
+  id                   String       @id @default(cuid())
+  clientId             String
+  client               Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  agentId              String
+  agent                Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  // Origin separates admin training conversations (AGENTS_TAB) from
+  // member-driven project chats (PROJECT_TAB). Old rows default to
+  // AGENTS_TAB so the existing admin Conversations page stays unchanged.
+  origin               UsageOrigin  @default(AGENTS_TAB)
+  // Set when the conversation is started from a specific project (PM tab
+  // or floating chat). Null for admin training conversations and any
+  // global-agent free-form chats not tied to a project.
+  projectId            String?
+  project              Project?     @relation("ProjectConversations", fields: [projectId], references: [id], onDelete: SetNull)
+  title                String?
+  summary              String?      @db.Text
+  summaryUpToMessageId String?
+  startedById          String
+  startedBy            User         @relation("ConversationStarter", fields: [startedById], references: [id])
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  messages  AgentMessage[]
+  skillRuns SkillRun[]
+
+  @@index([clientId, agentId])
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  TOOL
+  SYSTEM
+}
+
+model AgentMessage {
+  id             String            @id @default(cuid())
+  conversationId String
+  conversation   AgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           MessageRole
+  content        String            @db.Text
+  toolCalls      Json?
+  toolResults    Json?
+  inputTokens    Int?
+  outputTokens   Int?
+  cachedTokens   Int?
+  costCents      Int?
+  modelUsed      String?
+  origin         UsageOrigin       @default(AGENTS_TAB)
+  createdAt      DateTime          @default(now())
+
+  @@index([conversationId])
+}
+
+enum MemoryType {
+  PREFERENCE
+  CORRECTION
+  FACT
+  STYLE_RULE
+  FORBIDDEN
+}
+
+model AgentMemory {
+  id              String     @id @default(cuid())
+  clientId        String
+  client          Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  agentId         String?
+  agent           Agent?     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  memoryType      MemoryType
+  content         String     @db.Text
+  confidence      Float      @default(0.5)
+  sourceMessageId String?
+  active          Boolean    @default(true)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([clientId, agentId, active])
+}
+
+enum SkillType {
+  BUILT_IN
+  PROMPT_ONLY
+  HTTP
+  CHAIN
+}
+
+enum RunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+  TIMEOUT
+}
+
+model Skill {
+  id                 String      @id @default(cuid())
+  name               String      @unique
+  displayName        String
+  description        String      @db.Text
+  skillType          SkillType
+  isBuiltIn          Boolean     @default(false)
+  promptTemplate     String?     @db.Text
+  outputSchema       Json?
+  httpMethod         String?
+  httpUrlTemplate    String?
+  httpHeaders        Json?
+  httpBodyTemplate   String?     @db.Text
+  httpAuthType       String?
+  inputSchema        Json
+  // Saved sample input for the in-builder Test Run panel — shape matches
+  // the inputSchema, with values pre-filled by the admin so a single
+  // click reproduces a known-good run.
+  sampleInput        Json?
+  // For skillType=CHAIN: ordered list of steps, each
+  // { skillId, skillName, inputBindings: { fieldName: '$inputs.x' | '$prev' | literal } }.
+  chainSteps         Json?
+  estimatedCostCents Int?
+  maxExecutionMs     Int         @default(60000)
+  providerOverride   AiProvider?
+  modelOverride      String?
+  enabled            Boolean     @default(true)
+  createdById        String?
+  createdBy          User?       @relation("SkillCreator", fields: [createdById], references: [id])
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  agentSkills      AgentSkill[]
+  runs             SkillRun[]
+  scheduledRuns    ScheduledSkill[]
+}
+
+// One scheduled, recurring run of a skill. The in-process scheduler ticks
+// every minute, picks rows where nextRunAt <= now, runs the skill, and
+// recomputes nextRunAt from cronExpr. clientId is required because
+// SkillRun rows need a client for cost attribution.
+model ScheduledSkill {
+  id           String    @id @default(cuid())
+  name         String
+  skillId      String
+  skill        Skill     @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  clientId     String
+  client       Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  cronExpr     String
+  // Pre-filled inputs that will be passed to the skill on every tick.
+  // Shape matches the skill's inputSchema; same coercion as Test Run.
+  input        Json?
+  enabled      Boolean   @default(true)
+  lastRunAt    DateTime?
+  lastRunOk    Boolean?
+  lastRunError String?
+  nextRunAt    DateTime
+  createdById  String
+  createdBy    User      @relation("ScheduledSkillCreator", fields: [createdById], references: [id])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([enabled, nextRunAt])
+  @@index([clientId])
+  @@index([skillId])
+}
+
+model AgentSkill {
+  id      String  @id @default(cuid())
+  agentId String
+  agent   Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  skillId String
+  skill   Skill   @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  enabled Boolean @default(true)
+  config  Json?
+
+  @@unique([agentId, skillId])
+}
+
+model SkillRun {
+  id             String             @id @default(cuid())
+  clientId       String
+  client         Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  agentId        String?
+  agent          Agent?             @relation(fields: [agentId], references: [id])
+  conversationId String?
+  conversation   AgentConversation? @relation(fields: [conversationId], references: [id])
+  skillId        String?
+  skill          Skill?             @relation(fields: [skillId], references: [id])
+  skillName      String
+  input          Json
+  output         Json?
+  status         RunStatus          @default(QUEUED)
+  error          String?            @db.Text
+  queuedAt       DateTime           @default(now())
+  startedAt      DateTime?
+  completedAt    DateTime?
+  durationMs     Int?
+  tokensUsed     Int?
+  costCents      Int?
+  queueJobId     String?
+  origin         UsageOrigin        @default(AGENTS_TAB)
+
+  @@index([clientId, status])
+  @@index([status, queuedAt])
+}
+
+model ContentOutput {
+  id             String   @id @default(cuid())
+  clientId       String
+  agentId        String?
+  conversationId String?
+  skillRunId     String?
+  contentType    String
+  title          String
+  body           String?  @db.Text
+  filePath       String?
+  metadata       Json?
+  userFeedback   String?
+  userEdits      String?  @db.Text
+  createdAt      DateTime @default(now())
+
+  @@index([clientId])
+}
+
+enum UsageOrigin {
+  AGENTS_TAB
+  PROJECT_TAB
+}
+
+enum ClientUpdateStatus {
+  SENT
+  FAILED
+}
+
+model ClientUpdate {
+  id             String             @id @default(cuid())
+  clientId       String
+  projectId      String
+  triggeredById  String
+  channel        String             @default("EMAIL")
+  recipientEmail String
+  ccEmails       String[]           @default([])
+  subject        String
+  bodyMarkdown   String             @db.Text
+  bodyHtml       String             @db.Text
+  links          Json               @default("[]")
+  attachmentRefs Json               @default("[]")
+  skillsUsed     String[]           @default([])
+  scopeSince     DateTime?
+  status         ClientUpdateStatus
+  errorMessage   String?
+  sentAt         DateTime?
+  createdAt      DateTime           @default(now())
+
+  client      Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project     Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  triggeredBy User               @relation("ClientUpdateTrigger", fields: [triggeredById], references: [id])
+  taskLinks   ClientUpdateTask[]
+
+  @@index([projectId, createdAt])
+  @@index([clientId, status])
+}
+
+model ClientUpdateTask {
+  id                     String   @id @default(cuid())
+  clientUpdateId         String
+  taskId                 String?
+  taskTitle              String
+  category               String
+  columnName             String?
+  subtasksDone           Int      @default(0)
+  subtasksTotal          Int      @default(0)
+  completedSubtaskTitles String[] @default([])
+
+  clientUpdate ClientUpdate @relation(fields: [clientUpdateId], references: [id], onDelete: Cascade)
+  task         Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@unique([clientUpdateId, taskId])
+  @@index([taskId])
 }

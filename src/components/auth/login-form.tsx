@@ -6,7 +6,7 @@ import { loginUser, AuthState } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
+import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 
 const initialState: AuthState = {};
 
@@ -24,52 +24,74 @@ export function LoginForm() {
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Welcome back</h1>
-        <p className="text-muted-foreground">
-          Sign in to your account to continue
+      <div className="space-y-2.5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          Welcome back
+        </p>
+        <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
+          Sign in to{" "}
+          <span
+            className="text-brand-gradient"
+            style={{
+              fontFamily: "var(--font-serif)",
+              fontStyle: "italic",
+              fontWeight: 400,
+              letterSpacing: "-0.02em",
+            }}
+          >
+            MagnetOS
+          </span>
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          Continue where your team left off.
         </p>
       </div>
 
       {/* Error */}
       {state.error && (
-        <div className="flex items-center gap-2.5 rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-sm text-destructive">
+        <div className="flex items-center gap-2.5 rounded-xl bg-destructive/10 border border-destructive/25 px-4 py-3 text-sm text-destructive">
           <AlertCircle className="h-4 w-4 shrink-0" />
-          {state.error}
+          <span>{state.error}</span>
         </div>
       )}
 
       {/* Form */}
-      <form action={formAction} className="space-y-5">
-        <div className="space-y-2">
-          <Label htmlFor="email" className="text-sm font-medium">
+      <form action={formAction} className="space-y-4">
+        {/* Email */}
+        <div className="space-y-1.5">
+          <Label htmlFor="email" className="text-xs font-medium text-foreground/85">
             Email address
           </Label>
-          <Input
-            id="email"
-            name="email"
-            type="email"
-            placeholder="name@company.com"
-            required
-            disabled={isPending}
-            className="h-11"
-            autoComplete="email"
-          />
+          <div className="relative">
+            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="email"
+              name="email"
+              type="email"
+              placeholder="name@company.com"
+              required
+              disabled={isPending}
+              className="h-11 pl-10 rounded-xl bg-card/60 border-border/70 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
+              autoComplete="email"
+            />
+          </div>
         </div>
 
-        <div className="space-y-2">
+        {/* Password */}
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <Label htmlFor="password" className="text-sm font-medium">
+            <Label htmlFor="password" className="text-xs font-medium text-foreground/85">
               Password
             </Label>
             <Link
               href="/forgot-password"
-              className="text-xs text-muted-foreground hover:text-primary underline-offset-4 hover:underline transition-colors"
+              className="text-[11px] font-medium text-muted-foreground hover:text-primary underline-offset-4 hover:underline transition-colors"
             >
               Forgot password?
             </Link>
           </div>
           <div className="relative">
+            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="password"
               name="password"
@@ -77,56 +99,60 @@ export function LoginForm() {
               placeholder="Enter your password"
               required
               disabled={isPending}
-              className="h-11 pr-10"
+              className="h-11 pl-10 pr-10 rounded-xl bg-card/60 border-border/70 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
               autoComplete="current-password"
             />
             <button
               type="button"
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground hover:text-foreground transition-colors"
               onClick={() => setShowPassword(!showPassword)}
               tabIndex={-1}
+              aria-label={showPassword ? "Hide password" : "Show password"}
             >
-              {showPassword ? (
-                <EyeOff className="h-4 w-4" />
-              ) : (
-                <Eye className="h-4 w-4" />
-              )}
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
-        <Button type="submit" className="w-full h-11 text-sm font-medium" disabled={isPending}>
+        {/* Submit — brand gradient with soft glow */}
+        <Button
+          type="submit"
+          disabled={isPending}
+          className="group relative w-full h-11 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_8px_24px_-8px_oklch(from_var(--primary)_l_c_h_/_0.55)] hover:shadow-[0_12px_28px_-8px_oklch(from_var(--primary)_l_c_h_/_0.7)] hover:opacity-95 transition-all"
+        >
           {isPending ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
-            <LogIn className="mr-2 h-4 w-4" />
+            <>
+              Sign in
+              <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            </>
           )}
-          Sign in
         </Button>
       </form>
 
-      {/* Divider */}
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-background px-2 text-muted-foreground">
-            New here?
-          </span>
-        </div>
+      {/* Soft divider */}
+      <div className="relative flex items-center gap-3 py-1">
+        <div className="divider-soft flex-1" />
+        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          New here
+        </span>
+        <div className="divider-soft flex-1" />
       </div>
 
-      {/* Sign up link */}
-      <p className="text-center text-sm text-muted-foreground">
-        Don&apos;t have an account?{" "}
-        <Link
-          href="/register"
-          className="font-medium text-primary hover:text-primary/80 underline-offset-4 hover:underline transition-colors"
-        >
-          Create an account
-        </Link>
-      </p>
+      {/* Sign up */}
+      <Link
+        href="/register"
+        className="group flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+      >
+        <span>
+          Don&apos;t have an account?{" "}
+          <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
+            Create one
+          </span>
+        </span>
+        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+      </Link>
     </div>
   );
 }

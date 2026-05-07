@@ -20,7 +20,7 @@ import {
 } from "@dnd-kit/sortable";
 import { moveMyTaskToColumn } from "@/actions/tasks";
 import { MyTaskCard } from "./my-task-card";
-import { MyTasksFilterBar } from "./my-tasks-filter-bar";
+import { MyTasksFilterBar, type MyTasksSortOption } from "./my-tasks-filter-bar";
 import { useBoardStore } from "@/stores/board-store";
 import { Badge } from "@/components/ui/badge";
 import { Priority } from "@prisma/client";
@@ -107,6 +107,49 @@ function MyTasksColumnComponent({ column }: { column: MyTasksColumn }) {
   );
 }
 
+// ---- Sorting ----
+
+const PRIORITY_ORDER: Record<Priority, number> = {
+  LOW: 0,
+  MEDIUM: 1,
+  HIGH: 2,
+  URGENT: 3,
+};
+
+function sortMyTasks(tasks: MyTaskWithProject[], sort: MyTasksSortOption): MyTaskWithProject[] {
+  if (sort === "default") return tasks;
+  return [...tasks].sort((a, b) => {
+    switch (sort) {
+      case "priority-desc":
+        return PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority];
+      case "priority-asc":
+        return PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+      case "due-asc": {
+        if (!a.dueDate && !b.dueDate) return 0;
+        if (!a.dueDate) return 1;
+        if (!b.dueDate) return -1;
+        return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+      }
+      case "due-desc": {
+        if (!a.dueDate && !b.dueDate) return 0;
+        if (!a.dueDate) return 1;
+        if (!b.dueDate) return -1;
+        return new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime();
+      }
+      case "created-desc":
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      case "created-asc":
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      case "title-asc":
+        return a.title.localeCompare(b.title);
+      case "title-desc":
+        return b.title.localeCompare(a.title);
+      default:
+        return 0;
+    }
+  });
+}
+
 // ---- Default columns always shown ----
 
 const DEFAULT_COLUMNS: MyTasksColumn[] = [
@@ -143,6 +186,7 @@ export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardPro
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [dueDateFilter, setDueDateFilter] = useState<"all" | "overdue" | "today" | "this_week" | "no_date">(initialFilters?.dueDateFilter ?? "all");
   const [completionFilter, setCompletionFilter] = useState<"all" | "pending" | "completed">(initialFilters?.completionFilter ?? "all");
+  const [sortBy, setSortBy] = useState<MyTasksSortOption>("default");
 
   useEffect(() => {
     setColumns(mergeWithDefaults(initialColumns));
@@ -158,12 +202,10 @@ export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardPro
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
   );
 
-  // Apply filters to columns
+  // Apply filters + sort to columns
   const filteredColumns = useMemo(() => {
     const hasFilters = searchQuery || priorities.length > 0 || assigneeIds.length > 0 || dueDateFilter !== "all" || completionFilter !== "all";
-    if (!hasFilters) return columns;
-
-    return columns.map((col) => ({
+    const base = !hasFilters ? columns : columns.map((col) => ({
       ...col,
       tasks: col.tasks.filter((task) => {
         // Search
@@ -219,7 +261,10 @@ export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardPro
         return true;
       }),
     }));
-  }, [columns, searchQuery, priorities, assigneeIds, dueDateFilter, completionFilter]);
+
+    if (sortBy === "default") return base;
+    return base.map((col) => ({ ...col, tasks: sortMyTasks(col.tasks, sortBy) }));
+  }, [columns, searchQuery, priorities, assigneeIds, dueDateFilter, completionFilter, sortBy]);
 
   const findColumnByTaskId = useCallback(
     (taskId: string) =>
@@ -327,6 +372,8 @@ export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardPro
         setDueDateFilter={setDueDateFilter}
         completionFilter={completionFilter}
         setCompletionFilter={setCompletionFilter}
+        sortBy={sortBy}
+        setSortBy={setSortBy}
       />
 
       {/* Board */}

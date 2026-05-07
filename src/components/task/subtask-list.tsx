@@ -93,14 +93,14 @@ function LinkRow({
 
   if (!editing) {
     return (
-      <div className="flex items-center gap-1.5 group">
+      <div className="flex items-center gap-1.5 min-w-0 group">
         <ExternalLink className="h-3 w-3 text-muted-foreground shrink-0" />
         <a
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="text-xs text-primary hover:underline truncate flex-1"
+          className="text-xs text-primary hover:underline truncate flex-1 min-w-0"
         >
           {link.title || link.url}
         </a>

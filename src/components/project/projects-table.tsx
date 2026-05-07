@@ -3,10 +3,13 @@
 import { useState, useEffect, useTransition, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
+import {
+  format,
+  formatDistanceToNowStrict,
+  formatDistanceStrict,
+} from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
@@ -16,13 +19,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -65,11 +61,10 @@ import {
   X,
   SlidersHorizontal,
   CheckIcon,
-  CalendarDays,
-  BarChart3,
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
+  Wand2,
 } from "lucide-react";
 import {
   deleteProject,
@@ -118,37 +113,32 @@ interface ProjectsTableProps {
 
 const STATUS_CONFIG: Record<
   ProjectStatusValue,
-  { label: string; dot: string; badge: string; select: string }
+  { label: string; dot: string; chip: string }
 > = {
   ONBOARDING: {
     label: "Onboarding",
-    dot: "bg-gray-400",
-    badge: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 border-gray-200 dark:border-gray-700",
-    select: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
+    dot: "bg-slate-400",
+    chip: "bg-slate-500/10 text-slate-600 dark:text-slate-300 ring-1 ring-inset ring-slate-500/20",
   },
   IN_PROGRESS: {
     label: "In Progress",
     dot: "bg-blue-500",
-    badge: "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 border-blue-200 dark:border-blue-800",
-    select: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
+    chip: "bg-blue-500/10 text-blue-700 dark:text-blue-300 ring-1 ring-inset ring-blue-500/25",
   },
   IN_REVIEW: {
     label: "In Review",
     dot: "bg-amber-500",
-    badge: "bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 border-amber-200 dark:border-amber-800",
-    select: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
+    chip: "bg-amber-500/12 text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-500/25",
   },
   COMPLETED: {
     label: "Completed",
     dot: "bg-emerald-500",
-    badge: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800",
-    select: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
+    chip: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-500/25",
   },
   CANCELED: {
     label: "Canceled",
-    dot: "bg-red-400",
-    badge: "bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-800",
-    select: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
+    dot: "bg-rose-400",
+    chip: "bg-rose-500/10 text-rose-600 dark:text-rose-300 ring-1 ring-inset ring-rose-500/20",
   },
 };
 
@@ -199,7 +189,7 @@ function getEffectiveStatus(project: ProjectRow): {
 // Sort types & helpers
 // ---------------------------------------------------------------------------
 
-type SortColumn = "name" | "progress" | "status" | "started" | "ended";
+type SortColumn = "name" | "progress" | "status" | "timeline";
 type SortDir = "asc" | "desc";
 
 const STATUS_ORDER: Record<ProjectStatusValue, number> = {
@@ -233,13 +223,16 @@ function sortProjects(
         cmp = STATUS_ORDER[sa] - STATUS_ORDER[sb];
         break;
       }
-      case "started":
-        cmp = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-        break;
-      case "ended": {
-        const ea = a.endedAt ? new Date(a.endedAt).getTime() : Infinity;
-        const eb = b.endedAt ? new Date(b.endedAt).getTime() : Infinity;
-        cmp = ea - eb;
+      case "timeline": {
+        // Sort by ended date if present (most recently ended first when desc),
+        // else by start date. Active projects sort against each other by start.
+        const aKey = a.endedAt
+          ? new Date(a.endedAt).getTime()
+          : new Date(a.createdAt).getTime();
+        const bKey = b.endedAt
+          ? new Date(b.endedAt).getTime()
+          : new Date(b.createdAt).getTime();
+        cmp = aKey - bKey;
         break;
       }
     }
@@ -255,35 +248,38 @@ function sortProjects(
 function SortableHeader({
   column,
   label,
-  icon: Icon,
   currentSort,
   currentDir,
   onSort,
   className,
+  align = "left",
 }: {
   column: SortColumn;
   label: string;
-  icon?: React.ComponentType<{ className?: string }>;
   currentSort: SortColumn | null;
   currentDir: SortDir;
   onSort: (column: SortColumn) => void;
   className?: string;
+  align?: "left" | "right";
 }) {
   const isActive = currentSort === column;
 
   return (
-    <TableHead className={className}>
+    <TableHead
+      className={`${className ?? ""} ${align === "right" ? "text-right" : ""}`}
+    >
       <button
-        className="flex items-center gap-1.5 font-semibold text-xs uppercase tracking-wide text-muted-foreground hover:text-foreground transition-colors select-none"
+        className={`inline-flex items-center gap-1 font-semibold text-[11px] uppercase tracking-[0.08em] text-muted-foreground hover:text-foreground transition-colors select-none ${
+          align === "right" ? "justify-end" : ""
+        }`}
         onClick={() => onSort(column)}
       >
-        {Icon && <Icon className="h-3.5 w-3.5" />}
         {label}
         {isActive ? (
           currentDir === "asc" ? (
             <ArrowUp className="h-3 w-3 text-primary" />
           ) : (
-            <ArrowDown className="h-3 text-primary" />
+            <ArrowDown className="h-3 w-3 text-primary" />
           )
         ) : (
           <ArrowUpDown className="h-3 w-3 opacity-0 group-hover/sortable:opacity-40 transition-opacity" />
@@ -389,8 +385,73 @@ function FilterDropdown({
 }
 
 // ---------------------------------------------------------------------------
+// Departments cell — capped at 2 visible + overflow chip
+// ---------------------------------------------------------------------------
+
+const DEPT_CHIP =
+  "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-medium leading-[1.4] whitespace-nowrap " +
+  // Light: visible muted chip with crisp ring
+  "bg-muted/80 text-foreground/75 ring-1 ring-inset ring-border/70 " +
+  // Dark: subtle translucent layer over card
+  "dark:bg-foreground/[0.06] dark:text-foreground/80 dark:ring-foreground/[0.09]";
+
+function DepartmentsCell({
+  departments,
+}: {
+  departments: { name: string }[];
+}) {
+  const MAX = 2;
+
+  if (departments.length === 0) {
+    return <span className="text-[11px] text-muted-foreground">—</span>;
+  }
+
+  const visible = departments.slice(0, MAX);
+  const overflow = departments.slice(MAX);
+
+  return (
+    <div className="flex items-center gap-1 min-w-0">
+      {visible.map((d) => (
+        <span key={d.name} className={DEPT_CHIP}>
+          {d.name}
+        </span>
+      ))}
+      {overflow.length > 0 && (
+        <span
+          title={overflow.map((d) => d.name).join(", ")}
+          className={`${DEPT_CHIP} cursor-help`}
+        >
+          +{overflow.length}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Members cell
 // ---------------------------------------------------------------------------
+
+// Dual-tone so initials read clearly in both themes
+const AVATAR_PALETTE = [
+  "bg-blue-500/15 text-blue-700 ring-blue-500/30 dark:text-blue-200",
+  "bg-emerald-500/15 text-emerald-700 ring-emerald-500/30 dark:text-emerald-200",
+  "bg-amber-500/20 text-amber-700 ring-amber-500/30 dark:text-amber-200",
+  "bg-violet-500/15 text-violet-700 ring-violet-500/30 dark:text-violet-200",
+  "bg-rose-500/15 text-rose-700 ring-rose-500/30 dark:text-rose-200",
+  "bg-cyan-500/15 text-cyan-700 ring-cyan-500/30 dark:text-cyan-200",
+  "bg-fuchsia-500/15 text-fuchsia-700 ring-fuchsia-500/30 dark:text-fuchsia-200",
+  "bg-teal-500/15 text-teal-700 ring-teal-500/30 dark:text-teal-200",
+];
+
+function memberColor(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash << 5) - hash + id.charCodeAt(i);
+    hash |= 0;
+  }
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
+}
 
 function MembersCell({ members }: { members: ProjectRow["members"] }) {
   const MAX_VISIBLE = 4;
@@ -398,26 +459,31 @@ function MembersCell({ members }: { members: ProjectRow["members"] }) {
   const overflow = members.length - MAX_VISIBLE;
 
   if (members.length === 0) {
-    return <span className="text-xs text-muted-foreground/60 italic">None</span>;
+    return <span className="text-xs text-muted-foreground italic">None</span>;
   }
 
   return (
     <div className="flex items-center">
-      {visible.map((m, i) => (
-        <Avatar
-          key={m.id}
-          className="h-7 w-7 border-2 border-background ring-0"
-          style={{ marginLeft: i === 0 ? 0 : "-8px" }}
-          title={m.name ?? undefined}
-        >
-          <AvatarImage src={m.image ?? undefined} />
-          <AvatarFallback className="text-[10px] font-semibold bg-primary/10 text-primary">
-            {getInitials(m.name)}
-          </AvatarFallback>
-        </Avatar>
-      ))}
+      {visible.map((m, i) => {
+        const palette = memberColor(m.id);
+        return (
+          <Avatar
+            key={m.id}
+            className="h-7 w-7 border-2 border-card ring-0"
+            style={{ marginLeft: i === 0 ? 0 : "-8px" }}
+            title={m.name ?? undefined}
+          >
+            <AvatarImage src={m.image ?? undefined} />
+            <AvatarFallback
+              className={`text-[10px] font-semibold ring-1 ring-inset ${palette}`}
+            >
+              {getInitials(m.name)}
+            </AvatarFallback>
+          </Avatar>
+        );
+      })}
       {overflow > 0 && (
-        <span className="ml-2 flex h-7 w-7 items-center justify-center rounded-full border-2 border-background bg-muted text-[10px] font-medium text-muted-foreground">
+        <span className="ml-2 flex h-7 w-7 items-center justify-center rounded-full border-2 border-card bg-muted/70 text-[10px] font-medium text-muted-foreground">
           +{overflow}
         </span>
       )}
@@ -429,6 +495,25 @@ function MembersCell({ members }: { members: ProjectRow["members"] }) {
 // Status cell
 // ---------------------------------------------------------------------------
 
+function StatusChip({
+  status,
+  trailing,
+}: {
+  status: ProjectStatusValue;
+  trailing?: React.ReactNode;
+}) {
+  const config = STATUS_CONFIG[status];
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium leading-none ${config.chip}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${config.dot}`} />
+      <span className="whitespace-nowrap">{config.label}</span>
+      {trailing}
+    </span>
+  );
+}
+
 function StatusCell({
   project,
   canManage,
@@ -438,20 +523,17 @@ function StatusCell({
 }) {
   const [isPending, startTransition] = useTransition();
   const { status: effectiveStatus, auto } = getEffectiveStatus(project);
-  const config = STATUS_CONFIG[effectiveStatus];
 
   if (!canManage) {
     return (
-      <div className="flex flex-col gap-0.5">
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium w-fit ${config.badge}`}
-        >
-          <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${config.dot}`} />
-          {config.label}
-        </span>
+      <div className="flex items-center gap-1.5">
+        <StatusChip status={effectiveStatus} />
         {auto && (
-          <span className="text-[10px] text-muted-foreground leading-none pl-1">
-            auto
+          <span
+            title="Auto-detected from board state"
+            className="flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground cursor-help"
+          >
+            <Wand2 className="h-3 w-3" />
           </span>
         )}
       </div>
@@ -459,33 +541,57 @@ function StatusCell({
   }
 
   return (
-    <div className="flex flex-col gap-0.5">
-      <Select
-        value={effectiveStatus}
-        onValueChange={(val) => {
-          startTransition(async () => {
-            const result = await updateProjectStatus(project.id, val);
-            if (result.error) toast.error(result.error);
-          });
-        }}
-        disabled={isPending}
-      >
-        <SelectTrigger
-          className={`h-7 w-[116px] text-xs border rounded-full px-2.5 font-medium gap-1.5 ${config.select}`}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {ALL_STATUSES.map((s) => (
-            <SelectItem key={s.value} value={s.value}>
-              {s.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+    <div className="flex items-center gap-1.5">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            disabled={isPending}
+            className="cursor-pointer transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full disabled:opacity-50"
+          >
+            <StatusChip
+              status={effectiveStatus}
+              trailing={<ChevronDown className="h-3 w-3 opacity-60 -mr-0.5" />}
+            />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="min-w-[160px]">
+          {ALL_STATUSES.map((s) => {
+            const cfg = STATUS_CONFIG[s.value];
+            const isCurrent = effectiveStatus === s.value;
+            return (
+              <DropdownMenuItem
+                key={s.value}
+                onClick={() => {
+                  if (isCurrent) return;
+                  startTransition(async () => {
+                    const result = await updateProjectStatus(
+                      project.id,
+                      s.value
+                    );
+                    if (result.error) toast.error(result.error);
+                  });
+                }}
+                className="gap-2 text-sm"
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${cfg.dot}`}
+                />
+                <span className="flex-1">{s.label}</span>
+                {isCurrent && (
+                  <CheckIcon className="h-3.5 w-3.5 text-primary" />
+                )}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
       {auto && (
-        <span className="text-[10px] text-muted-foreground leading-none pl-1">
-          auto
+        <span
+          title="Auto-detected from board state"
+          className="flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground cursor-help"
+        >
+          <Wand2 className="h-3 w-3" />
         </span>
       )}
     </div>
@@ -822,32 +928,73 @@ function AssignDialog({
 
 function ProgressCell({ project }: { project: ProjectRow }) {
   const progress = getProgress(project);
-  const done = project.columns.find((c) => c.name === "Done")?._count.tasks ?? 0;
+  const done =
+    project.columns.find((c) => c.name === "Done")?._count.tasks ?? 0;
   const total = project._count.tasks;
 
-  const color =
-    progress === 100
-      ? "bg-emerald-500"
-      : progress >= 60
-      ? "bg-blue-500"
-      : progress >= 30
-      ? "bg-amber-500"
-      : "bg-gray-300";
+  // Three-tier visual progression: starting → almost-there → complete
+  let fillClass: string;
+  let numberClass: string;
+  if (progress === 100) {
+    fillClass = "bg-gradient-to-r from-emerald-500/80 to-emerald-400";
+    numberClass = "text-emerald-500 dark:text-emerald-400";
+  } else if (progress >= 60) {
+    fillClass = "bg-gradient-to-r from-cyan-500/75 to-cyan-400";
+    numberClass = "text-cyan-600 dark:text-cyan-300";
+  } else {
+    fillClass = "bg-gradient-to-r from-primary/70 to-primary";
+    numberClass = "text-foreground/85";
+  }
 
   return (
-    <div className="flex flex-col gap-1 min-w-[100px]">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold tabular-nums">{progress}%</span>
-        <span className="text-[10px] text-muted-foreground tabular-nums">
-          {done}/{total}
-        </span>
-      </div>
-      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+    <div
+      className="flex flex-col items-end gap-1.5 min-w-[110px] ml-auto"
+      title={`${done} of ${total} task${total === 1 ? "" : "s"} complete`}
+    >
+      <span
+        className={`text-[10.5px] font-semibold tabular-nums tracking-[0.04em] ${numberClass}`}
+      >
+        {progress}%
+      </span>
+      <div className="h-[5px] w-full rounded-full bg-muted-foreground/15 overflow-hidden ring-1 ring-inset ring-foreground/[0.03]">
         <div
-          className={`h-full rounded-full transition-all ${color}`}
+          className={`h-full rounded-full transition-[width] duration-500 ease-out ${fillClass}`}
           style={{ width: `${progress}%` }}
         />
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Timeline cell — replaces separate Started + Ended columns
+// ---------------------------------------------------------------------------
+
+function TimelineCell({ project }: { project: ProjectRow }) {
+  const start = new Date(project.createdAt);
+  const ended = project.endedAt ? new Date(project.endedAt) : null;
+
+  if (ended) {
+    return (
+      <div className="flex flex-col items-end gap-0.5 tabular-nums">
+        <span className="text-[12px] font-medium text-emerald-600 dark:text-emerald-400">
+          Ended {format(ended, "MMM d, yyyy")}
+        </span>
+        <span className="text-[10px] text-muted-foreground">
+          Ran {formatDistanceStrict(start, ended)}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-0.5 tabular-nums">
+      <span className="text-[12px] text-foreground/90">
+        {format(start, "MMM d, yyyy")}
+      </span>
+      <span className="text-[10px] text-muted-foreground">
+        Started {formatDistanceToNowStrict(start)} ago
+      </span>
     </div>
   );
 }
@@ -1073,7 +1220,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
       {projects.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-muted/20 p-16 text-center">
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-muted">
-            <FolderKanban className="h-8 w-8 text-muted-foreground/50" />
+            <FolderKanban className="h-8 w-8 text-muted-foreground" />
           </div>
           <h3 className="text-lg font-semibold">No projects yet</h3>
           <p className="mt-1 text-sm text-muted-foreground max-w-xs">
@@ -1083,38 +1230,61 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
           </p>
         </div>
       ) : (
-        <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
+        <div
+          className={[
+            "relative isolate overflow-hidden rounded-2xl",
+            // Ring — softer in light, crisper in dark for edge definition
+            "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
+            // Light surface: subtle blue wash on white
+            "bg-gradient-to-b from-primary/[0.04] via-card to-card",
+            // Dark surface: subtle lift above canvas (0.115), softens into it at bottom
+            // top hint above --card (0.155) → middle just below → bottom near canvas
+            "dark:from-[oklch(0.235_0.020_250)] dark:via-[oklch(0.215_0.020_250)] dark:to-[oklch(0.185_0.020_250)]",
+            // Light shadow: clean, low-key
+            "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
+            // Dark shadow: softer inset highlight + ambient drop (less floating, more nested)
+            "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
+          ].join(" ")}
+        >
+          {/* Top accent line — luminous brand edge */}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/60 to-transparent"
+          />
+          {/* Soft corner glows — atmospheric depth */}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -top-24 -right-24 h-56 w-56 rounded-full bg-primary/[0.06] dark:bg-primary/[0.10] blur-3xl"
+          />
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -bottom-24 -left-24 h-56 w-56 rounded-full bg-cyan-500/[0.04] dark:bg-cyan-500/[0.07] blur-3xl"
+          />
           <Table>
             <TableHeader>
-              <TableRow className="bg-muted/40 hover:bg-muted/40 border-b group/sortable">
+              <TableRow className="relative bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent hover:bg-transparent border-b border-border/50 group/sortable [&_th]:h-11 [&_th+th]:border-l [&_th+th]:border-foreground/[0.04]">
                 <SortableHeader
                   column="name"
                   label="Project"
                   currentSort={sortBy}
                   currentDir={sortDir}
                   onSort={handleSort}
-                  className="w-[240px] pl-4"
+                  className="min-w-[260px] pl-5"
                 />
-                <TableHead className="w-[160px] font-semibold text-xs uppercase tracking-wide text-muted-foreground">
-                  <span className="flex items-center gap-1.5">
-                    <Building2 className="h-3.5 w-3.5" />
-                    Departments
-                  </span>
+                <TableHead className="w-[170px] font-semibold text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
+                  Departments
                 </TableHead>
-                <TableHead className="w-[140px] font-semibold text-xs uppercase tracking-wide text-muted-foreground">
-                  <span className="flex items-center gap-1.5">
-                    <Users className="h-3.5 w-3.5" />
-                    Members
-                  </span>
+                <TableHead className="w-[130px] font-semibold text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
+                  Members
                 </TableHead>
                 <SortableHeader
                   column="progress"
                   label="Progress"
-                  icon={BarChart3}
                   currentSort={sortBy}
                   currentDir={sortDir}
                   onSort={handleSort}
-                  className="w-[140px]"
+                  className="w-[150px]"
+                  align="right"
                 />
                 <SortableHeader
                   column="status"
@@ -1122,34 +1292,26 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                   currentSort={sortBy}
                   currentDir={sortDir}
                   onSort={handleSort}
-                  className="w-[130px]"
+                  className="w-[140px]"
                 />
                 <SortableHeader
-                  column="started"
-                  label="Started"
-                  icon={CalendarDays}
+                  column="timeline"
+                  label="Timeline"
                   currentSort={sortBy}
                   currentDir={sortDir}
                   onSort={handleSort}
-                  className="w-[110px]"
+                  className="w-[150px] pr-5"
+                  align="right"
                 />
-                <SortableHeader
-                  column="ended"
-                  label="Ended"
-                  currentSort={sortBy}
-                  currentDir={sortDir}
-                  onSort={handleSort}
-                  className="w-[110px]"
-                />
-                <TableHead className="w-[50px]" />
+                <TableHead className="w-[44px]" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {filteredProjects.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center py-16">
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={7} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2">
-                      <SlidersHorizontal className="h-8 w-8 text-muted-foreground/40" />
+                      <SlidersHorizontal className="h-8 w-8 text-muted-foreground" />
                       <p className="text-sm font-medium text-muted-foreground">
                         No projects match your filters
                       </p>
@@ -1163,92 +1325,62 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredProjects.map((project, idx) => {
+                filteredProjects.map((project) => {
                   const isCopying = copyingId === project.id;
 
                   return (
                     <TableRow
                       key={project.id}
-                      className={`group transition-colors hover:bg-muted/30 ${
-                        idx % 2 === 1 ? "bg-muted/10" : ""
-                      }`}
+                      className="group relative h-[68px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30 after:content-[''] after:absolute after:left-0 after:top-1.5 after:bottom-1.5 after:w-[2px] after:rounded-r-full after:bg-gradient-to-b after:from-primary/0 after:via-primary after:to-primary/0 after:opacity-0 after:transition-opacity after:duration-300 hover:after:opacity-100 after:pointer-events-none after:z-[1]"
                     >
-                      {/* Project name */}
-                      <TableCell className="pl-4 py-3">
+                      {/* Project name — link's ::before spans the whole row */}
+                      <TableCell className="pl-5 py-4 align-middle">
                         <Link
                           href={`/projects/${project.id}`}
-                          className="group/link flex items-start gap-2.5 font-medium hover:text-primary transition-colors"
+                          className="block min-w-0 max-w-[320px] before:absolute before:inset-0 before:content-[''] before:cursor-pointer"
                         >
-                          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                            <FolderKanban className="h-3.5 w-3.5 text-primary" />
+                          <span className="block text-[13.5px] font-semibold text-foreground truncate leading-tight group-hover:text-primary transition-colors">
+                            {project.name}
                           </span>
-                          <span>
-                            <span className="line-clamp-1 group-hover/link:underline underline-offset-2">
-                              {project.name}
-                            </span>
-                            {project.description && (
-                              <span className="mt-0.5 block text-xs text-muted-foreground font-normal line-clamp-1">
-                                {project.description}
-                              </span>
-                            )}
+                          <span
+                            className={`mt-1 block text-[11.5px] truncate leading-tight ${
+                              project.description
+                                ? "text-muted-foreground"
+                                : "text-muted-foreground"
+                            }`}
+                          >
+                            {project.description || "—"}
                           </span>
                         </Link>
                       </TableCell>
 
-                      {/* Departments */}
-                      <TableCell className="py-3">
-                        {project.departments.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {project.departments.map((d) => (
-                              <Badge
-                                key={d.name}
-                                variant="secondary"
-                                className="text-[11px] py-0 h-5 font-normal"
-                              >
-                                {d.name}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground/60 italic">
-                            None
-                          </span>
-                        )}
+                      {/* Departments — capped so row stays single-line */}
+                      <TableCell className="py-4">
+                        <DepartmentsCell departments={project.departments} />
                       </TableCell>
 
                       {/* Members */}
-                      <TableCell className="py-3">
+                      <TableCell className="py-4">
                         <MembersCell members={project.members} />
                       </TableCell>
 
                       {/* Progress */}
-                      <TableCell className="py-3">
+                      <TableCell className="py-4 text-right">
                         <ProgressCell project={project} />
                       </TableCell>
 
-                      {/* Status */}
-                      <TableCell className="py-3">
+                      {/* Status — relative so dropdown sits above row-link overlay */}
+                      <TableCell className="py-4 relative z-10">
                         <StatusCell project={project} canManage={canManage} />
                       </TableCell>
 
-                      {/* Started At */}
-                      <TableCell className="py-3 text-xs text-muted-foreground tabular-nums">
-                        {format(new Date(project.createdAt), "MMM d, yyyy")}
+                      {/* Timeline (merged Started + Ended) */}
+                      <TableCell className="py-4 pr-5 text-right">
+                        <TimelineCell project={project} />
                       </TableCell>
 
-                      {/* End At */}
-                      <TableCell className="py-3 text-xs tabular-nums">
-                        {project.endedAt ? (
-                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                            {format(new Date(project.endedAt), "MMM d, yyyy")}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground/60">—</span>
-                        )}
-                      </TableCell>
-
-                      {/* Actions */}
-                      <TableCell className="py-3 pr-3">
+                      {/* Actions — relative so menu sits above row-link overlay */}
+                      <TableCell className="py-4 pr-3 relative z-10">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button

@@ -14,11 +14,11 @@ export async function validateApiKey(request: Request): Promise<boolean> {
   const key = authHeader.slice(7);
   if (!key) return false;
 
-  const apiKey = await prisma.apiKey.findUnique({ where: { key } });
+  const apiKey = await prisma.agentAccessKey.findUnique({ where: { key } });
   if (!apiKey) return false;
 
   // Update lastUsedAt (fire-and-forget)
-  prisma.apiKey
+  prisma.agentAccessKey
     .update({ where: { id: apiKey.id }, data: { lastUsedAt: new Date() } })
     .catch(() => {});
 

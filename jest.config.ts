@@ -1,0 +1,17 @@
+import type { Config } from 'jest'
+
+const config: Config = {
+  preset: 'ts-jest',
+  testEnvironment: 'node',
+  moduleNameMapper: {
+    '^@/(.*)$': '<rootDir>/src/$1',
+    // marked v15+ ships ESM by default; use the UMD build (CJS-compatible) under jest
+    '^marked$': '<rootDir>/node_modules/marked/lib/marked.umd.js',
+  },
+  testMatch: ['**/src/**/__tests__/**/*.test.ts'],
+  transform: {
+    '^.+\\.tsx?$': ['ts-jest', { tsconfig: { module: 'commonjs' } }],
+  },
+}
+
+export default config

@@ -211,7 +211,7 @@ export function ApiKeyManagement({ initialKeys }: ApiKeyManagementProps) {
       {/* Keys table */}
       {keys.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center">
-          <Key className="mx-auto h-10 w-10 text-muted-foreground/50" />
+          <Key className="mx-auto h-10 w-10 text-muted-foreground" />
           <h3 className="mt-3 text-sm font-medium">No API keys</h3>
           <p className="mt-1 text-sm text-muted-foreground">
             Create an API key to start using the external API.
@@ -267,7 +267,7 @@ export function ApiKeyManagement({ initialKeys }: ApiKeyManagementProps) {
                         })}
                       </span>
                     ) : (
-                      <span className="text-muted-foreground/60">Never</span>
+                      <span className="text-muted-foreground">Never</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right">

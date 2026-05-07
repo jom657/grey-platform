@@ -1,11 +1,25 @@
 import cron from "node-cron";
 import { sendDailyDigests, sendWeeklyDigests, processEmailQueue } from "@/actions/email";
+import { tickScheduledSkills } from "@/lib/agents/skills/scheduler";
 
 let started = false;
 
 export function startScheduler() {
   if (started) return;
   started = true;
+
+  // Skill scheduler — every minute, fire any ScheduledSkill rows that are
+  // due. Tick is idempotent + capped at 50 rows per pass.
+  cron.schedule("* * * * *", async () => {
+    try {
+      const result = await tickScheduledSkills();
+      if (result.ran > 0 || result.failed > 0) {
+        console.log(`[Scheduler] Skill tick: ran=${result.ran}, failed=${result.failed}`);
+      }
+    } catch (err) {
+      console.error("[Scheduler] tickScheduledSkills failed:", err);
+    }
+  });
 
   // Process email queue every hour (instant emails that failed, etc.)
   cron.schedule("0 * * * *", async () => {
