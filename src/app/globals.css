@@ -354,8 +354,8 @@
   html.dark .task-card {
     background: linear-gradient(
       180deg,
-      oklch(0.205 0.045 248) 0%,
-      oklch(0.185 0.045 248) 100%
+      oklch(0.225 0.020 250) 0%,
+      oklch(0.205 0.020 250) 100%
     );
     border-color: oklch(from var(--foreground) l c h / 0.08);
     box-shadow:
