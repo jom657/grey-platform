@@ -346,7 +346,7 @@ For "top 5 X" lists (overdue projects, urgent projects, leaderboards):
   {rows.map((r, idx) => (
     <li key={r.id}>
       <Link href={...} className="group flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-muted/40 transition-colors">
-        <span className="text-[10.5px] font-semibold tabular-nums text-muted-foreground/70 w-4">
+        <span className="text-xs font-semibold tabular-nums text-muted-foreground w-4">
           {idx + 1}
         </span>
         <Avatar className="h-7 w-7 ring-0">{/* per-id color */}</Avatar>
@@ -470,12 +470,14 @@ For "+12% vs last week" type readouts:
 | Card subtitle / context | `text-[11px] text-muted-foreground` |
 | Body / row primary | `text-[13–13.5px] font-semibold` (titles in lists) |
 | Body / row secondary | `text-[11–11.5px] text-muted-foreground` |
-| Microcopy / meta | `text-[10–10.5px] text-muted-foreground/70` |
+| Microcopy / meta | `text-xs text-muted-foreground` |
 | Big stat number | `text-[28px] font-bold tabular-nums tracking-tight` |
 | Stat % readout | `text-[10.5px] font-semibold tabular-nums tracking-[0.04em]` |
 | Header column labels | `text-[11px] uppercase tracking-[0.08em] text-muted-foreground` |
 
 **Always use `tabular-nums`** for any digit. **Always use `tracking-tight`** for headings and bold numerics.
+
+> **Contrast guardrail:** Never stack opacity on `text-muted-foreground` (e.g. `/70`, `/60`). The token is calibrated for WCAG AA contrast on card surfaces. Opacity modifiers re-introduce the contrast problem. Smallest permitted text is `text-xs text-muted-foreground` unmodified.
 
 ---
 
