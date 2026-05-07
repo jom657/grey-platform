@@ -307,9 +307,9 @@
   html.dark .kanban-column {
     background: linear-gradient(
       180deg,
-      oklch(0.17 0.05 248) 0%,
-      oklch(0.15 0.048 248) 50%,
-      oklch(0.135 0.046 248) 100%
+      oklch(0.235 0.020 250) 0%,
+      oklch(0.215 0.020 250) 50%,
+      oklch(0.185 0.020 250) 100%
     );
     box-shadow:
       inset 0 0 0 1px oklch(from var(--foreground) l c h / 0.08),

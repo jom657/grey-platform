@@ -168,7 +168,7 @@ function PulseCard({ children }: { children: React.ReactNode }) {
         "relative isolate overflow-hidden rounded-2xl p-5",
         "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
         "bg-gradient-to-b from-primary/[0.04] via-card to-card",
-        "dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)]",
+        "dark:from-[oklch(0.235_0.020_250)] dark:via-[oklch(0.215_0.020_250)] dark:to-[oklch(0.185_0.020_250)]",
         "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
         "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
       ].join(" ")}
@@ -536,7 +536,7 @@ function ThroughputCard({ data }: { data: ThroughputData }) {
           {/* Floating tooltip */}
           {hovered && hoveredBucket && (
             <div
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded-lg bg-card/95 backdrop-blur-sm ring-1 ring-border/60 shadow-lg px-2.5 py-1.5 z-10 dark:bg-[oklch(0.18_0.05_248)/0.95]"
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded-lg bg-card/95 backdrop-blur-sm ring-1 ring-border/60 shadow-lg px-2.5 py-1.5 z-10 dark:bg-[oklch(0.235_0.020_250)/0.95]"
               style={{
                 left: `${(hovered.x / W) * 100}%`,
                 top: `calc(${(hovered.y / H) * 100}% - 8px)`,
