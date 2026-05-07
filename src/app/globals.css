@@ -85,13 +85,13 @@
 
   /* Sidebar (light) — blends into canvas, distinguished only by border-r,
      hover states, and the active accent line. Linear/Notion idiom. */
-  --sidebar: oklch(0.985 0.002 250);
+  --sidebar: oklch(0.965 0.003 250);
   --sidebar-foreground: oklch(0.18 0.030 250);
   --sidebar-primary: oklch(0.50 0.17 248);
   --sidebar-primary-foreground: oklch(0.99 0 0);
   --sidebar-accent: oklch(0.93 0.008 248);
   --sidebar-accent-foreground: oklch(0.13 0.030 250);
-  --sidebar-border: oklch(0.91 0.005 248);
+  --sidebar-border: oklch(0.88 0.006 250);
   --sidebar-ring: oklch(0.50 0.17 248);
 
   --shadow-xs: 0 1px 2px oklch(0.18 0.04 250 / 0.05);
@@ -107,7 +107,7 @@
   --brand-blue: oklch(0.82 0.15 220);
 
   /* Core (dark) — neutral charcoal/cool-gray canvas, saturated brand pops */
-  --background: oklch(0.115 0.022 250);
+  --background: oklch(0.118 0.032 248);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0.020 250);
   --card-foreground: oklch(0.985 0 0);
@@ -134,13 +134,13 @@
   --chart-5: oklch(0.74 0.22 25);
 
   /* Sidebar — slightly deeper charcoal, sits inset against the canvas */
-  --sidebar: oklch(0.085 0.020 252);
+  --sidebar: oklch(0.118 0.032 248);
   --sidebar-foreground: oklch(0.92 0.006 250);
   --sidebar-primary: oklch(0.78 0.16 230);
   --sidebar-primary-foreground: oklch(0.10 0.050 250);
   --sidebar-accent: oklch(0.20 0.025 250);
   --sidebar-accent-foreground: oklch(0.97 0.012 230);
-  --sidebar-border: oklch(0.255 0.025 250);
+  --sidebar-border: oklch(0.22 0.028 248);
   --sidebar-ring: oklch(0.78 0.16 230);
 
   --shadow-xs: 0 1px 2px oklch(0 0 0 / 0.35);
