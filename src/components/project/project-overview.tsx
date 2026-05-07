@@ -672,7 +672,7 @@ function colWidth(w: ColDef["width"]) {
 function SLabel({ children, icon }: { children: React.ReactNode; icon?: React.ReactNode }) {
   return (
     <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-1 flex items-center gap-1.5">
-      {icon && <span className="text-muted-foreground/70">{icon}</span>}
+      {icon && <span className="text-muted-foreground">{icon}</span>}
       {children}
     </p>
   );
@@ -771,9 +771,9 @@ function InfoTab({
                         </span>
                       </a>
                     ) : f.type === "url" ? (
-                      <span className="text-sm text-muted-foreground/40 italic">—</span>
+                      <span className="text-sm text-muted-foreground italic">—</span>
                     ) : (
-                      <span className={!data[f.key] ? "text-sm text-muted-foreground/40 italic" : "text-sm whitespace-pre-wrap leading-relaxed"}>
+                      <span className={!data[f.key] ? "text-sm text-muted-foreground italic" : "text-sm whitespace-pre-wrap leading-relaxed"}>
                         {data[f.key] || "—"}
                       </span>
                     )}
@@ -902,7 +902,7 @@ function TableCell({
         </div>
       );
     }
-    return <span className="text-xs text-foreground/80 truncate block">{value || <span className="text-muted-foreground/40">—</span>}</span>;
+    return <span className="text-xs text-foreground/80 truncate block">{value || <span className="text-muted-foreground">—</span>}</span>;
   }
 
   if (col.type === "textarea") {

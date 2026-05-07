@@ -28,9 +28,9 @@ function Field({
     <div className="space-y-1.5">
       <div className="flex items-baseline gap-1.5">
         <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-[0.08em]">
-          {label}{required && <span className="text-muted-foreground/60 ml-0.5">*</span>}
+          {label}{required && <span className="text-muted-foreground ml-0.5">*</span>}
         </label>
-        {hint && <span className="text-[10px] text-muted-foreground/70">{hint}</span>}
+        {hint && <span className="text-[10px] text-muted-foreground">{hint}</span>}
       </div>
       {children}
       {error && <p className="text-[11px] text-rose-500 dark:text-rose-300">{error}</p>}

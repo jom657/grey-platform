@@ -153,7 +153,7 @@ export function TaskQueueTable({ initialRuns }: Props) {
                 >
                   {label}
                   {counts[key] > 0 && (
-                    <span className={`ml-1.5 tabular-nums text-[10px] ${active ? 'text-primary' : 'text-muted-foreground/70'}`}>
+                    <span className={`ml-1.5 tabular-nums text-[10px] ${active ? 'text-primary' : 'text-muted-foreground'}`}>
                       {counts[key]}
                     </span>
                   )}

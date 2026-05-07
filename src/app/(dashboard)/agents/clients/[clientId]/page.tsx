@@ -147,7 +147,7 @@ export default async function ClientDetailPage({
             {client.name.charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0 space-y-1.5">
-            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
               <Sparkles className="h-3 w-3 text-primary" />
               <span>AI Agents · Client</span>
             </p>
@@ -205,7 +205,7 @@ export default async function ClientDetailPage({
               <Zap className="h-5 w-5" strokeWidth={2} />
             </div>
             <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                 Tokens used
               </p>
               <p className="text-[22px] font-bold tabular-nums tracking-tight text-foreground leading-none mt-1.5">
@@ -223,7 +223,7 @@ export default async function ClientDetailPage({
               <Coins className="h-5 w-5" strokeWidth={2} />
             </div>
             <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                 Total cost
               </p>
               <p className="text-[22px] font-bold tabular-nums tracking-tight text-foreground leading-none mt-1.5">
@@ -241,7 +241,7 @@ export default async function ClientDetailPage({
               <Trophy className="h-5 w-5" strokeWidth={2} />
             </div>
             <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                 Top agent
               </p>
               {topAgent && topAgentStat && topAgentStat.totalTokens > 0 ? (
@@ -261,7 +261,7 @@ export default async function ClientDetailPage({
                   <p className="text-[15px] font-bold text-muted-foreground leading-tight mt-1.5">
                     No usage yet
                   </p>
-                  <p className="text-[11px] text-muted-foreground/80 mt-1">
+                  <p className="text-[11px] text-muted-foreground mt-1">
                     Start a conversation to see stats
                   </p>
                 </>
@@ -289,11 +289,11 @@ export default async function ClientDetailPage({
                       +{delta} <span className="font-normal opacity-80">7d</span>
                     </span>
                   ) : (
-                    <span className="text-[10px] text-muted-foreground/50 tabular-nums">—</span>
+                    <span className="text-[10px] text-muted-foreground tabular-nums">—</span>
                   )}
                 </div>
                 {href && (
-                  <ArrowRight className="absolute top-4 right-4 h-3.5 w-3.5 text-muted-foreground/40 transition-all group-hover:text-foreground group-hover:translate-x-0.5" />
+                  <ArrowRight className="absolute top-4 right-4 h-3.5 w-3.5 text-muted-foreground transition-all group-hover:text-foreground group-hover:translate-x-0.5" />
                 )}
               </div>
             </Card>
@@ -360,7 +360,7 @@ export default async function ClientDetailPage({
                 {activeMemories} active
               </span>
             )}
-            <p className="ml-auto text-[11px] text-muted-foreground/80 hidden sm:block">
+            <p className="ml-auto text-[11px] text-muted-foreground hidden sm:block">
               Auto-extracted after conversations · injected into every agent&apos;s context
             </p>
           </div>

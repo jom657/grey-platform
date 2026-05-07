@@ -138,7 +138,7 @@ export default function HelpPage() {
             <HelpCircle className="h-[19px] w-[19px]" strokeWidth={2} />
           </div>
           <div className="min-w-0 space-y-1.5">
-            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
               <Sparkles className="h-3 w-3 text-primary" />
               <span>AI Agents · Documentation</span>
             </p>
@@ -216,8 +216,8 @@ export default function HelpPage() {
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="text-left p-2.5 font-semibold text-muted-foreground/90 uppercase tracking-wider text-[10px]">Agent Name</th>
-                      <th className="text-left p-2.5 font-semibold text-muted-foreground/90 uppercase tracking-wider text-[10px]">Role</th>
+                      <th className="text-left p-2.5 font-semibold text-muted-foreground uppercase tracking-wider text-[10px]">Agent Name</th>
+                      <th className="text-left p-2.5 font-semibold text-muted-foreground uppercase tracking-wider text-[10px]">Role</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/50">
@@ -351,7 +351,7 @@ export default function HelpPage() {
             <pre className="p-3 text-xs leading-relaxed whitespace-pre-wrap font-mono bg-muted/30 border border-border/60 rounded-lg">{`Return the following transcript verbatim:
 
 {{audio}}`}</pre>
-            <p className="text-[12px] text-muted-foreground/80">
+            <p className="text-[12px] text-muted-foreground">
               The executor routes file inputs through Whisper before filling, so <code className="bg-muted/70 px-1 rounded font-mono text-[11px]">{`{{audio}}`}</code> arrives as the transcript text.
             </p>
           </RecipeStep>
@@ -505,8 +505,8 @@ so the team can choose the best one.`}</pre>
           <table className="w-full text-sm">
             <thead className="bg-muted/40 border-b border-border/60">
               <tr>
-                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-wider">Tip</th>
-                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-wider">Why it works</th>
+                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground text-[10px] uppercase tracking-wider">Tip</th>
+                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground text-[10px] uppercase tracking-wider">Why it works</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
@@ -566,10 +566,10 @@ so the team can choose the best one.`}</pre>
           <table className="w-full text-sm">
             <thead className="bg-muted/40 border-b border-border/60">
               <tr>
-                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-wider">Model</th>
-                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-wider">Best for</th>
-                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-wider">Speed</th>
-                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground/90 text-[10px] uppercase tracking-wider">Cost</th>
+                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground text-[10px] uppercase tracking-wider">Model</th>
+                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground text-[10px] uppercase tracking-wider">Best for</th>
+                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground text-[10px] uppercase tracking-wider">Speed</th>
+                <th className="text-left px-4 py-2.5 font-semibold text-muted-foreground text-[10px] uppercase tracking-wider">Cost</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">

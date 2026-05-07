@@ -155,7 +155,7 @@ export function TemplateList({ templates }: TemplateListProps) {
       {templates.length === 0 ? (
         <Card className="py-12">
           <CardContent className="flex flex-col items-center justify-center text-center">
-            <LayoutTemplate className="h-12 w-12 text-muted-foreground/50 mb-4" />
+            <LayoutTemplate className="h-12 w-12 text-muted-foreground mb-4" />
             <h3 className="text-lg font-semibold">No templates yet</h3>
             <p className="text-muted-foreground mt-1 max-w-sm">
               Create your first template to quickly set up new projects with pre-defined cards and subtasks.

@@ -96,7 +96,7 @@ export function ClientsTable({ clients }: Props) {
                 <div className={`flex h-7 w-7 items-center justify-center rounded-lg ring-1 ring-inset ${iconClass}`}>
                   <Icon className="h-3.5 w-3.5" />
                 </div>
-                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/90">{label}</span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">{label}</span>
               </div>
               <p className="text-[26px] font-bold tabular-nums tracking-tight text-foreground">{value}</p>
             </div>
@@ -106,7 +106,7 @@ export function ClientsTable({ clients }: Props) {
 
       {/* Search */}
       <div className="relative max-w-xs">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/70 pointer-events-none" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
         <Input
           placeholder="Search clients…"
           value={search}
@@ -169,12 +169,12 @@ export function ClientsTable({ clients }: Props) {
                       {client.slogan ? (
                         <p className="text-[11.5px] text-muted-foreground truncate">{client.slogan}</p>
                       ) : client.websiteUrl ? (
-                        <p className="text-[11.5px] text-muted-foreground/80 truncate flex items-center gap-1">
+                        <p className="text-[11.5px] text-muted-foreground truncate flex items-center gap-1">
                           <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                           {client.websiteUrl.replace(/^https?:\/\//, '')}
                         </p>
                       ) : (
-                        <p className="text-[11.5px] text-muted-foreground/60 italic">No description</p>
+                        <p className="text-[11.5px] text-muted-foreground italic">No description</p>
                       )}
                     </div>
                   </div>
@@ -212,7 +212,7 @@ export function ClientsTable({ clients }: Props) {
                       {formatTokens(client.totalTokens)}
                     </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground/60">—</span>
+                    <span className="text-xs text-muted-foreground">—</span>
                   )}
                 </div>
 
@@ -223,13 +223,13 @@ export function ClientsTable({ clients }: Props) {
                       {formatCostCents(client.totalCostCents)}
                     </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground/60">—</span>
+                    <span className="text-xs text-muted-foreground">—</span>
                   )}
                 </div>
 
                 {/* Arrow */}
                 <div className="hidden md:flex justify-end">
-                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
                 </div>
               </Link>
             ))}

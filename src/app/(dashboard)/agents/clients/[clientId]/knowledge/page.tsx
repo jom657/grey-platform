@@ -39,7 +39,7 @@ export default async function KnowledgePage({
             <BookOpen className="h-[19px] w-[19px]" strokeWidth={2} />
           </div>
           <div className="min-w-0 space-y-1.5">
-            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
               <Sparkles className="h-3 w-3 text-primary" />
               <span>{client.name}</span>
             </p>
@@ -51,7 +51,7 @@ export default async function KnowledgePage({
                 <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
                 {readyCount} of {documents.length} ready
               </span>
-              <span className="text-muted-foreground/50">·</span>
+              <span className="text-muted-foreground">·</span>
               <span>{totalChunks.toLocaleString()} chunks indexed</span>
             </p>
           </div>

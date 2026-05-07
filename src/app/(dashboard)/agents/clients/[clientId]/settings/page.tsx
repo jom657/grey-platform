@@ -37,7 +37,7 @@ export default async function ClientSettingsPage({
             <Settings className="h-[19px] w-[19px]" strokeWidth={2} />
           </div>
           <div className="min-w-0 space-y-1.5">
-            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
               <Sparkles className="h-3 w-3 text-primary" />
               <span>{client.name}</span>
             </p>

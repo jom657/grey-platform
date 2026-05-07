@@ -38,7 +38,7 @@ export function AgentsNav() {
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
               )}
             >
-              <Icon className={cn('w-3.5 h-3.5', isActive ? 'text-primary' : 'text-muted-foreground/70')} />
+              <Icon className={cn('w-3.5 h-3.5', isActive ? 'text-primary' : 'text-muted-foreground')} />
               {link.label}
               {isActive && (
                 <span className="absolute -bottom-px left-1/2 -translate-x-1/2 w-6 h-px bg-primary rounded-full" />

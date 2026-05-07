@@ -22,7 +22,7 @@ export function UsageCard({ tokens, costCents, monthStart }: Props) {
               <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 Project usage · This month
               </p>
-              <p className="text-[12px] text-muted-foreground/80">
+              <p className="text-[12px] text-muted-foreground">
                 Since {format(monthStart, 'MMM d')} · billed to client
               </p>
             </div>

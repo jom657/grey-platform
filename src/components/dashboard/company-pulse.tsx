@@ -247,7 +247,7 @@ function AttentionCard({
                 href={`/projects/${r.id}`}
                 className="group flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-muted/40 transition-colors"
               >
-                <span className="text-[10.5px] font-semibold tabular-nums text-muted-foreground/70 w-4">
+                <span className="text-[10.5px] font-semibold tabular-nums text-muted-foreground w-4">
                   {idx + 1}
                 </span>
                 <Avatar className="h-7 w-7 shrink-0 ring-0">
@@ -560,13 +560,13 @@ function ThroughputCard({ data }: { data: ThroughputData }) {
           {tickIndices.map((i) => (
             <span
               key={i}
-              className="absolute text-[10px] text-muted-foreground/70 tabular-nums -translate-x-1/2"
+              className="absolute text-[10px] text-muted-foreground tabular-nums -translate-x-1/2"
               style={{ left: `${(points[i].x / W) * 100}%` }}
             >
               {formatAxisTick(buckets[i].date, granularity)}
             </span>
           ))}
-          <span className="absolute right-0 text-[10px] text-muted-foreground/50 uppercase tracking-wide">
+          <span className="absolute right-0 text-[10px] text-muted-foreground uppercase tracking-wide">
             last {labels.windowLabel}
           </span>
         </div>
@@ -686,7 +686,7 @@ function WorkloadCard({ workload }: { workload: AssigneeWorkload[] }) {
                     <span
                       className={`text-[12px] truncate ${
                         w.isDeactivated
-                          ? "text-muted-foreground/60 italic"
+                          ? "text-muted-foreground italic"
                           : "text-foreground/85"
                       }`}
                     >

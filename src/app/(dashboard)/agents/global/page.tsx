@@ -16,7 +16,7 @@ export default async function GlobalAgentsPage() {
             <Globe className="h-[19px] w-[19px]" strokeWidth={2} />
           </div>
           <div className="min-w-0 space-y-1.5">
-            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
               <Sparkles className="h-3 w-3 text-primary" />
               <span>AI Agents · Global · Admin only</span>
             </p>
@@ -81,7 +81,7 @@ export default async function GlobalAgentsPage() {
                 </td>
                 <td className="px-4">
                   <code className="text-[11px] text-foreground/85 font-mono">{a.model}</code>
-                  <div className="mt-0.5 text-[10px] text-muted-foreground/70 uppercase tracking-[0.08em]">
+                  <div className="mt-0.5 text-[10px] text-muted-foreground uppercase tracking-[0.08em]">
                     {a.provider}
                   </div>
                 </td>

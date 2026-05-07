@@ -267,7 +267,7 @@ export default async function Home() {
           <section className="relative border-y border-border/40 bg-background/40 backdrop-blur-sm">
             <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8">
               <Reveal>
-                <p className="text-center text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground/60 mb-4">
+                <p className="text-center text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground mb-4">
                   Built on the best — Powered by industry-leading stack
                 </p>
               </Reveal>

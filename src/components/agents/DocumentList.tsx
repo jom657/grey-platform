@@ -104,7 +104,7 @@ export function DocumentList({ documents }: Props) {
                   chunksEmbedded={doc.chunksEmbedded}
                   chunkCount={doc.chunkCount}
                 />
-                <span className="text-[10px] uppercase tracking-[0.08em] text-muted-foreground/80 font-medium">{doc.sourceType}</span>
+                <span className="text-[10px] uppercase tracking-[0.08em] text-muted-foreground font-medium">{doc.sourceType}</span>
               </div>
               {doc.status === 'PROCESSING' && (
                 <p className="text-[11.5px] text-muted-foreground mt-1 leading-tight">

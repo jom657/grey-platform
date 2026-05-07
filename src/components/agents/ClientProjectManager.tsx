@@ -115,14 +115,14 @@ export function ClientProjectManager({ clientId, initialLink, availableProjects 
 
           {/* Search input */}
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/70 pointer-events-none" />
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search projects…"
               autoFocus
-              className="w-full bg-card ring-1 ring-inset ring-border rounded-md pl-8 pr-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-primary/40 transition-colors"
+              className="w-full bg-card ring-1 ring-inset ring-border rounded-md pl-8 pr-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-primary/40 transition-colors"
             />
           </div>
 
@@ -152,7 +152,7 @@ export function ClientProjectManager({ clientId, initialLink, availableProjects 
                       )}
                       <span className="flex-1 truncate">{p.name}</span>
                       {isCurrent && <span className="text-[10px] uppercase tracking-[0.08em] font-semibold text-emerald-600 dark:text-emerald-300">current</span>}
-                      <span className="text-[10px] uppercase tracking-[0.08em] text-muted-foreground/70">{p.status}</span>
+                      <span className="text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{p.status}</span>
                     </button>
                   </li>
                 )

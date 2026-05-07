@@ -774,7 +774,7 @@ function TaskRow({
       <div className="flex items-center gap-2 p-3">
         <button
           {...dragHandleProps}
-          className="text-muted-foreground/40 hover:text-muted-foreground shrink-0 cursor-grab active:cursor-grabbing touch-none"
+          className="text-muted-foreground hover:text-muted-foreground shrink-0 cursor-grab active:cursor-grabbing touch-none"
           tabIndex={-1}
           aria-label="Drag to reorder"
         >
@@ -1004,7 +1004,7 @@ function SubtaskRow({
       <div className="flex items-center gap-2">
         <button
           {...dragHandleProps}
-          className="text-muted-foreground/40 hover:text-muted-foreground shrink-0 cursor-grab active:cursor-grabbing touch-none"
+          className="text-muted-foreground hover:text-muted-foreground shrink-0 cursor-grab active:cursor-grabbing touch-none"
           tabIndex={-1}
           aria-label="Drag to reorder subtask"
         >
@@ -1013,7 +1013,7 @@ function SubtaskRow({
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="text-muted-foreground/50 hover:text-muted-foreground shrink-0"
+          className="text-muted-foreground hover:text-muted-foreground shrink-0"
         >
           {expanded ? (
             <ChevronDown className="h-3 w-3" />

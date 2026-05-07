@@ -85,7 +85,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
       <div className="flex items-center gap-3 flex-wrap">
         {/* Search */}
         <div className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/70 pointer-events-none" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           <Input
             placeholder="Search conversations…"
             value={search}
@@ -134,7 +134,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
       {filtered.length === 0 ? (
         <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-card dark:bg-[oklch(0.155_0.05_248)]">
           <div className="py-16 text-center">
-            <MessageSquare className="h-8 w-8 text-muted-foreground/50 mx-auto mb-3" />
+            <MessageSquare className="h-8 w-8 text-muted-foreground mx-auto mb-3" />
             <p className="text-sm text-muted-foreground">
               {rows.length === 0 ? 'No conversations yet.' : 'No results match your search.'}
             </p>
@@ -195,7 +195,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
                       {formatTokens(conv.totalTokens)}
                     </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground/60">—</span>
+                    <span className="text-xs text-muted-foreground">—</span>
                   )}
                 </div>
 
@@ -206,7 +206,7 @@ export function ConversationsTable({ clientId, conversations }: Props) {
                       {formatCostCents(conv.totalCostCents)}
                     </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground/60">—</span>
+                    <span className="text-xs text-muted-foreground">—</span>
                   )}
                 </div>
 

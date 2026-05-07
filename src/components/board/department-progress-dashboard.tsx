@@ -18,7 +18,7 @@ export function DepartmentProgressDashboard({
     return (
       <div className="flex flex-1 items-center justify-center p-12 text-center">
         <div className="space-y-2">
-          <Building2 className="h-10 w-10 mx-auto text-muted-foreground/40" />
+          <Building2 className="h-10 w-10 mx-auto text-muted-foreground" />
           <p className="text-muted-foreground">No departments assigned to this project.</p>
         </div>
       </div>

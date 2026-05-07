@@ -28,9 +28,9 @@ function StatCell({ label, waiting, active, failed, icon: Icon, iconClass, glow 
             <div className={`flex h-9 w-9 items-center justify-center rounded-xl ring-1 ring-inset ${iconClass}`}>
               <Icon className="h-[17px] w-[17px]" strokeWidth={2} />
             </div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/90">{label}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
           </div>
-          <p className="text-[11px] tabular-nums text-muted-foreground/70">
+          <p className="text-[11px] tabular-nums text-muted-foreground">
             {total} total
           </p>
         </div>
@@ -39,30 +39,30 @@ function StatCell({ label, waiting, active, failed, icon: Icon, iconClass, glow 
         <div className="flex items-center justify-between gap-2">
           <div className="space-y-0.5">
             <div className="flex items-center gap-1.5">
-              <Clock className="h-3 w-3 text-muted-foreground/70" />
+              <Clock className="h-3 w-3 text-muted-foreground" />
               <div className="text-[22px] font-bold tabular-nums tracking-tight text-foreground leading-none">{waiting}</div>
             </div>
-            <div className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground/80 font-semibold">waiting</div>
+            <div className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground font-semibold">waiting</div>
           </div>
 
           <div className="h-10 w-px bg-border/60" />
 
           <div className="space-y-0.5">
             <div className="flex items-center gap-1.5">
-              <Loader2 className={`h-3 w-3 ${active > 0 ? 'text-primary animate-spin' : 'text-muted-foreground/70'}`} />
+              <Loader2 className={`h-3 w-3 ${active > 0 ? 'text-primary animate-spin' : 'text-muted-foreground'}`} />
               <div className={`text-[22px] font-bold tabular-nums tracking-tight leading-none ${active > 0 ? 'text-primary' : 'text-foreground'}`}>{active}</div>
             </div>
-            <div className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground/80 font-semibold">active</div>
+            <div className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground font-semibold">active</div>
           </div>
 
           <div className="h-10 w-px bg-border/60" />
 
           <div className="space-y-0.5">
             <div className="flex items-center gap-1.5">
-              <AlertTriangle className={`h-3 w-3 ${failed > 0 ? 'text-rose-500' : 'text-muted-foreground/70'}`} />
+              <AlertTriangle className={`h-3 w-3 ${failed > 0 ? 'text-rose-500' : 'text-muted-foreground'}`} />
               <div className={`text-[22px] font-bold tabular-nums tracking-tight leading-none ${failed > 0 ? 'text-rose-500' : 'text-foreground'}`}>{failed}</div>
             </div>
-            <div className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground/80 font-semibold">failed</div>
+            <div className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground font-semibold">failed</div>
           </div>
         </div>
       </div>

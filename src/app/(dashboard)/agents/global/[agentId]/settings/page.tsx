@@ -34,7 +34,7 @@ export default async function GlobalAgentSettingsPage({ params }: Props) {
           <Globe className="h-[19px] w-[19px]" strokeWidth={2} />
         </div>
         <div className="min-w-0 space-y-1.5">
-          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
             <Sparkles className="h-3 w-3 text-primary" />
             <span>Global Agent · Admin</span>
           </p>
@@ -61,7 +61,7 @@ export default async function GlobalAgentSettingsPage({ params }: Props) {
         }}
       />
 
-      <p className="text-[11px] text-muted-foreground/80 italic">
+      <p className="text-[11px] text-muted-foreground italic">
         Reference:{' '}
         <Link href="/agents/settings#available-models" className="text-primary hover:underline">
           available models

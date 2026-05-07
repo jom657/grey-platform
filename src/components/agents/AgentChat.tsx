@@ -204,7 +204,7 @@ function MessageBubble({
 
         {/* Token/cost metadata */}
         {msg.role === 'ASSISTANT' && !msg.streaming && msg.inputTokens != null && (
-          <div className="flex items-center gap-2.5 text-[10px] text-muted-foreground/80 px-1">
+          <div className="flex items-center gap-2.5 text-[10px] text-muted-foreground px-1">
             <span>{msg.inputTokens?.toLocaleString()}↑ {msg.outputTokens?.toLocaleString()}↓</span>
             {(msg.cachedTokens ?? 0) > 0 && (
               <span className="flex items-center gap-0.5 text-amber-500/80">
@@ -212,7 +212,7 @@ function MessageBubble({
               </span>
             )}
             {msg.costCents != null && <span>{formatCostCents(msg.costCents)}</span>}
-            {msg.modelUsed && <span className="text-muted-foreground/60 truncate max-w-[120px]">{msg.modelUsed}</span>}
+            {msg.modelUsed && <span className="text-muted-foreground truncate max-w-[120px]">{msg.modelUsed}</span>}
           </div>
         )}
       </div>
@@ -602,7 +602,7 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
         </div>
 
         {/* Tool hint */}
-        <div className="flex items-center gap-1.5 mt-2 text-[10px] text-muted-foreground/80 px-1">
+        <div className="flex items-center gap-1.5 mt-2 text-[10px] text-muted-foreground px-1">
           <BookOpen className="h-3 w-3 shrink-0" />
           <span>Searches KB automatically · asks before web search or saving memory</span>
         </div>

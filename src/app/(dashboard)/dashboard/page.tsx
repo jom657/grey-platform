@@ -443,7 +443,7 @@ export default async function DashboardPage() {
       {/* Header */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div className="space-y-1.5">
-          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
             <Sparkles className="h-3 w-3 text-primary" />
             <span>{today}</span>
           </p>
@@ -482,7 +482,7 @@ export default async function DashboardPage() {
                     >
                       <Icon className="h-[19px] w-[19px]" strokeWidth={2} />
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-muted-foreground/40 transition-all group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-all group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </div>
                   <p className="text-[40px] leading-none font-bold tabular-nums tracking-tight text-foreground">
                     {value}
@@ -491,7 +491,7 @@ export default async function DashboardPage() {
                     <p className="text-[13px] font-semibold tracking-tight text-foreground/90">
                       {label}
                     </p>
-                    <p className="text-[11px] text-muted-foreground/80">{sub}</p>
+                    <p className="text-[11px] text-muted-foreground">{sub}</p>
                   </div>
                 </div>
               </div>
@@ -579,13 +579,13 @@ export default async function DashboardPage() {
                           </Badge>
                         </div>
                         <div className="flex items-center gap-1.5 mt-0.5">
-                          <FolderKanban className="h-3 w-3 text-muted-foreground/60 shrink-0" />
+                          <FolderKanban className="h-3 w-3 text-muted-foreground shrink-0" />
                           <p className="text-[11px] text-muted-foreground truncate">
                             {task.project.name}
                           </p>
                           {task.subproject && (
                             <>
-                              <span className="text-muted-foreground/40">/</span>
+                              <span className="text-muted-foreground">/</span>
                               <p className="text-[11px] text-muted-foreground truncate">
                                 {task.subproject.name}
                               </p>
@@ -608,7 +608,7 @@ export default async function DashboardPage() {
                           })}
                         </span>
                       )}
-                      <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/0 group-hover:text-muted-foreground transition-colors shrink-0" />
+                      <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-muted-foreground transition-colors shrink-0" />
                     </Link>
                   );
                 })}
@@ -674,13 +674,13 @@ export default async function DashboardPage() {
                         {task.title}
                       </p>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <FolderKanban className="h-3 w-3 text-muted-foreground/60 shrink-0" />
+                        <FolderKanban className="h-3 w-3 text-muted-foreground shrink-0" />
                         <p className="text-[11px] text-muted-foreground truncate">
                           {task.project.name}
                         </p>
                         {task.subproject && (
                           <>
-                            <span className="text-muted-foreground/40">/</span>
+                            <span className="text-muted-foreground">/</span>
                             <p className="text-[11px] text-muted-foreground truncate">
                               {task.subproject.name}
                             </p>
@@ -694,7 +694,7 @@ export default async function DashboardPage() {
                       })}{" "}
                       overdue
                     </span>
-                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/0 group-hover:text-muted-foreground transition-colors shrink-0" />
+                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-muted-foreground transition-colors shrink-0" />
                   </Link>
                 ))}
               </div>

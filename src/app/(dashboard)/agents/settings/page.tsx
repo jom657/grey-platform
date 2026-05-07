@@ -87,7 +87,7 @@ export default async function AiSettingsPage() {
           <Settings className="h-[19px] w-[19px]" strokeWidth={2} />
         </div>
         <div className="min-w-0 space-y-1.5">
-          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
             <Sparkles className="h-3 w-3 text-primary" />
             <span>AI Agents · Settings · Admin</span>
           </p>
@@ -148,7 +148,7 @@ export default async function AiSettingsPage() {
           <div className="flex-1 h-px bg-border/60" />
         </div>
         <p className="text-[12px] text-muted-foreground inline-flex items-center gap-1.5">
-          <Lock className="h-3 w-3 text-muted-foreground/80 shrink-0" />
+          <Lock className="h-3 w-3 text-muted-foreground shrink-0" />
           Encrypted with AES-256-GCM. Once saved, keys cannot be read back — only replaced.
         </p>
 
@@ -193,7 +193,7 @@ export default async function AiSettingsPage() {
                 </div>
 
                 {list.length === 0 ? (
-                  <p className="text-[12px] text-muted-foreground/70 pl-5 italic">
+                  <p className="text-[12px] text-muted-foreground pl-5 italic">
                     No keys configured.
                   </p>
                 ) : (

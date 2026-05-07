@@ -122,12 +122,12 @@ export function SkillRunsPanel({ skillId }: Props) {
               <History className="h-[18px] w-[18px]" strokeWidth={2} />
             </div>
             <div className="min-w-0">
-              <p className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+              <p className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 <Sparkles className="h-2.5 w-2.5 text-primary" />
                 <span>Run history</span>
               </p>
               <h3 className="text-[15px] font-semibold tracking-tight">Recent Runs</h3>
-              <p className="text-xs text-muted-foreground/90 mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Test runs, schedules &amp; manual triggers — agent-invoked runs live in the chat
               </p>
             </div>
@@ -175,7 +175,7 @@ export function SkillRunsPanel({ skillId }: Props) {
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted/50 text-muted-foreground ring-1 ring-inset ring-border/60 mb-3">
               <Inbox className="h-5 w-5" strokeWidth={2} />
             </div>
-            <p className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90 mb-1.5">
+            <p className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground mb-1.5">
               <Sparkles className="h-2.5 w-2.5 text-primary" />
               <span>Nothing here yet</span>
             </p>
@@ -242,7 +242,7 @@ export function SkillRunsPanel({ skillId }: Props) {
                       {run.costCents != null ? formatCostCents(run.costCents) : '—'}
                     </span>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground/50 group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
+                  <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
                 </button>
               )
             })}
@@ -330,7 +330,7 @@ function RunDetailSheet({ runId, onClose }: { runId: string | null; onClose: () 
               <History className="h-[19px] w-[19px]" strokeWidth={2} />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+              <p className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 <Sparkles className="h-2.5 w-2.5 text-primary" />
                 <span>Run details</span>
               </p>
@@ -630,7 +630,7 @@ function DetailsBlock({ label, value, muted }: { label: string; value: string; m
       </h4>
       <pre
         className={`rounded-xl border border-border/60 bg-muted/30 p-4 text-[12px] leading-relaxed font-mono whitespace-pre-wrap break-words overflow-x-auto ${
-          muted ? 'text-muted-foreground/70 italic' : ''
+          muted ? 'text-muted-foreground italic' : ''
         }`}
       >
         {value}
@@ -642,7 +642,7 @@ function DetailsBlock({ label, value, muted }: { label: string; value: string; m
 function Metric({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-      <div className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground/80">{label}</div>
+      <div className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{label}</div>
       <div className="mt-0.5 text-foreground/90 truncate">{value}</div>
     </div>
   )

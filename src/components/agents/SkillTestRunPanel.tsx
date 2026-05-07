@@ -270,7 +270,7 @@ function FieldInput({
   const labelEl = (
     <Label htmlFor={`tr-${field.name}`} className="text-xs flex items-center gap-1.5">
       {field.name}
-      <span className="text-[10px] uppercase tracking-wide text-muted-foreground/70 font-mono">
+      <span className="text-[10px] uppercase tracking-wide text-muted-foreground font-mono">
         {field.type}
       </span>
       {field.required && (

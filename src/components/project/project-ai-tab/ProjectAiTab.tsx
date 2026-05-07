@@ -64,7 +64,7 @@ export function ProjectAiTab({
           AI Workspace · linked to{' '}
           <span className="text-foreground font-medium">{data.client.name}</span>
         </span>
-        <span className="text-muted-foreground/60">·</span>
+        <span className="text-muted-foreground">·</span>
         <span className="text-muted-foreground">
           Tap the ✨ button on the right edge to chat with the assistant from any tab.
         </span>

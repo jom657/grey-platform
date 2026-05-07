@@ -191,14 +191,14 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
 
                   {/* Conversations */}
                   <td className="px-4 whitespace-nowrap tabular-nums">
-                    <span className={s?.conversationCount ? 'text-foreground/85' : 'text-muted-foreground/60'}>
+                    <span className={s?.conversationCount ? 'text-foreground/85' : 'text-muted-foreground'}>
                       {s?.conversationCount ?? 0}
                     </span>
                   </td>
 
                   {/* Tokens */}
                   <td className="px-4 whitespace-nowrap tabular-nums">
-                    <span className={`font-mono ${s?.totalTokens ? 'text-foreground/85' : 'text-muted-foreground/60'}`}>
+                    <span className={`font-mono ${s?.totalTokens ? 'text-foreground/85' : 'text-muted-foreground'}`}>
                       {fmtTokens(s?.totalTokens ?? 0)}
                     </span>
                   </td>
@@ -211,7 +211,7 @@ export function AgentsTable({ agents, stats, clientId }: Props) {
                           ? s.totalCostCents > 500
                             ? 'text-amber-600 dark:text-amber-300'
                             : 'text-foreground/85'
-                          : 'text-muted-foreground/60'
+                          : 'text-muted-foreground'
                       }`}
                     >
                       {fmtCost(s?.totalCostCents ?? 0)}
