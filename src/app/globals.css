@@ -107,24 +107,24 @@
   --brand-blue: oklch(0.82 0.15 220);
 
   /* Core (dark) — neutral charcoal/cool-gray canvas, saturated brand pops */
-  --background: oklch(0.140 0.050 250);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.265 0.042 248);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.285 0.042 248);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.745 0.148 215);
+  --background: oklch(0.090 0.026 250);
+  --foreground: oklch(0.985 0.003 250);
+  --card: oklch(0.222 0.046 252);
+  --card-foreground: oklch(0.985 0.003 250);
+  --popover: oklch(0.242 0.048 252);
+  --popover-foreground: oklch(0.985 0.003 250);
+  --primary: oklch(0.795 0.135 200);
   --primary-foreground: oklch(0.13 0.050 250);
-  --secondary: oklch(0.295 0.040 248);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.215 0.030 248);
-  --muted-foreground: oklch(0.785 0.014 250);
+  --secondary: oklch(0.260 0.050 252);
+  --secondary-foreground: oklch(0.985 0.003 250);
+  --muted: oklch(0.175 0.038 250);
+  --muted-foreground: oklch(0.860 0.020 250);
   --accent: oklch(0.74 0.16 240);
   --accent-foreground: oklch(0.13 0.050 250);
-  --destructive: oklch(0.70 0.19 22);
-  --border: oklch(0.320 0.032 248);
-  --input: oklch(0.358 0.032 248);
-  --ring: oklch(0.745 0.148 215);
+  --destructive: oklch(0.660 0.230 15);
+  --border: oklch(0.300 0.043 248);
+  --input: oklch(0.340 0.043 248);
+  --ring: oklch(0.795 0.135 200);
 
   /* Charts — luminous tech palette */
   --chart-1: oklch(0.78 0.16 230);
@@ -134,14 +134,14 @@
   --chart-5: oklch(0.74 0.22 25);
 
   /* Sidebar — slightly deeper charcoal, sits inset against the canvas */
-  --sidebar: oklch(0.115 0.038 250);
+  --sidebar: oklch(0.082 0.024 250);
   --sidebar-foreground: oklch(0.910 0.005 250);
-  --sidebar-primary: oklch(0.745 0.148 215);
+  --sidebar-primary: oklch(0.795 0.135 200);
   --sidebar-primary-foreground: oklch(0.10 0.050 250);
-  --sidebar-accent: oklch(0.180 0.050 215);
-  --sidebar-accent-foreground: oklch(0.978 0.008 215);
-  --sidebar-border: oklch(0.295 0.038 250);
-  --sidebar-ring: oklch(0.745 0.148 215);
+  --sidebar-accent: oklch(0.215 0.055 245);
+  --sidebar-accent-foreground: oklch(0.985 0.005 250);
+  --sidebar-border: oklch(0.300 0.043 248);
+  --sidebar-ring: oklch(0.795 0.135 200);
 
   --shadow-xs: 0 1px 2px oklch(0 0 0 / 0.35);
   --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.40), 0 1px 3px oklch(0 0 0 / 0.35);
@@ -192,8 +192,8 @@
     background:
       radial-gradient(
         ellipse 55% 35% at 50% -8%,
-        oklch(0.745 0.18 215 / 0.16) 0%,
-        oklch(0.600 0.15 220 / 0.05) 35%,
+        oklch(0.795 0.16 200 / 0.16) 0%,
+        oklch(0.640 0.13 205 / 0.05) 35%,
         transparent 70%
       );
   }
@@ -303,23 +303,25 @@
     z-index: -1;
   }
 
-  /* Dark mode: oklch ladder + layered insets, blends into canvas at bottom */
+  /* Dark mode: column is the lower container surface — use --muted for a
+     dimmer, recessed feel so task cards on top of it can clearly lift */
   html.dark .kanban-column {
-    background: linear-gradient(
+    background-color: var(--muted);
+    background-image: linear-gradient(
       180deg,
-      oklch(0.235 0.020 250) 0%,
-      oklch(0.215 0.020 250) 50%,
-      oklch(0.185 0.020 250) 100%
+      oklch(from var(--foreground) l c h / 0.04) 0%,
+      oklch(from var(--foreground) l c h / 0.015) 50%,
+      oklch(from var(--foreground) l c h / 0.005) 100%
     );
     box-shadow:
-      inset 0 0 0 1px oklch(from var(--foreground) l c h / 0.08),
-      inset 0 1px 0 0 oklch(from var(--foreground) l c h / 0.06),
-      inset 0 -1px 0 0 oklch(0 0 0 / 0.2),
+      inset 0 0 0 1px oklch(from var(--foreground) l c h / 0.06),
+      inset 0 1px 0 0 oklch(from var(--foreground) l c h / 0.04),
+      inset 0 -1px 0 0 oklch(0 0 0 / 0.25),
       0 16px 36px -18px oklch(0 0 0 / 0.5);
   }
 
   html.dark .kanban-column::after {
-    background: oklch(from var(--primary) l c h / 0.10);
+    background: transparent;
   }
 
   @media (min-width: 768px) {
@@ -350,17 +352,18 @@
       box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  /* Dark: lift a step above the column's surface for nested depth */
+  /* Dark: clearly lift above the column's recessed surface */
   html.dark .task-card {
-    background: linear-gradient(
+    background-color: var(--secondary);
+    background-image: linear-gradient(
       180deg,
-      oklch(0.225 0.020 250) 0%,
-      oklch(0.205 0.020 250) 100%
+      oklch(from var(--foreground) l c h / 0.10) 0%,
+      oklch(from var(--foreground) l c h / 0.05) 100%
     );
-    border-color: oklch(from var(--foreground) l c h / 0.08);
+    border-color: oklch(from var(--foreground) l c h / 0.12);
     box-shadow:
-      inset 0 1px 0 0 oklch(from var(--foreground) l c h / 0.06),
-      0 1px 2px 0 oklch(0 0 0 / 0.3);
+      inset 0 1px 0 0 oklch(from var(--foreground) l c h / 0.08),
+      0 2px 4px 0 oklch(0 0 0 / 0.35);
   }
 
   .task-card:hover {
