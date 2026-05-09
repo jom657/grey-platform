@@ -448,7 +448,7 @@ export default async function DashboardPage() {
     "relative isolate overflow-hidden rounded-2xl",
     "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
     "bg-gradient-to-b from-primary/[0.04] via-card to-card",
-    "dark:from-[oklch(0.188_0.042_248)] dark:via-[oklch(0.170_0.040_248)] dark:to-[oklch(0.150_0.038_248)]",
+    "dark:bg-none dark:bg-card",
     "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
     "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
   ].join(" ");
@@ -487,7 +487,7 @@ export default async function DashboardPage() {
                 {/* Corner glow — semantic, intensifies on hover */}
                 <span
                   aria-hidden
-                  className={`pointer-events-none absolute -top-16 -right-16 h-40 w-40 rounded-full blur-3xl transition-opacity duration-500 opacity-80 group-hover:opacity-100 ${glow}`}
+                  className={`pointer-events-none absolute -top-16 -right-16 h-40 w-40 rounded-full blur-3xl transition-opacity duration-500 opacity-80 dark:opacity-0 group-hover:opacity-100 dark:group-hover:opacity-0 ${glow}`}
                 />
 
                 <div className="relative px-5 py-5">
@@ -525,7 +525,7 @@ export default async function DashboardPage() {
           />
           <span
             aria-hidden
-            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/[0.08] dark:bg-amber-500/[0.12] blur-3xl"
+            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/[0.08] dark:bg-transparent blur-3xl"
           />
           <div className="relative px-5 pt-5 pb-4">
             <div className="flex items-center justify-between gap-2">
@@ -641,7 +641,7 @@ export default async function DashboardPage() {
           />
           <span
             aria-hidden
-            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-rose-500/[0.08] dark:bg-rose-500/[0.12] blur-3xl"
+            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-rose-500/[0.08] dark:bg-transparent blur-3xl"
           />
           <div className="relative px-5 pt-5 pb-4">
             <div className="flex items-center justify-between gap-2">

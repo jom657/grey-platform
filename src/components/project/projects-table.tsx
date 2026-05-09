@@ -1239,7 +1239,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
             "bg-gradient-to-b from-primary/[0.04] via-card to-card",
             // Dark surface: subtle lift above canvas (0.115), softens into it at bottom
             // top hint above --card (0.155) → middle just below → bottom near canvas
-            "dark:from-[oklch(0.235_0.020_250)] dark:via-[oklch(0.215_0.020_250)] dark:to-[oklch(0.185_0.020_250)]",
+            "dark:bg-none dark:bg-card",
             // Light shadow: clean, low-key
             "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
             // Dark shadow: softer inset highlight + ambient drop (less floating, more nested)
