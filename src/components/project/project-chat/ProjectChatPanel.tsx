@@ -242,7 +242,7 @@ export function ProjectChatPanel({
                     )}
                   >
                     <div className="truncate">{c.title ?? 'Untitled conversation'}</div>
-                    <div className="text-[10px] text-muted-foreground/70">
+                    <div className="text-[10px] text-muted-foreground">
                       {new Date(c.updatedAt).toLocaleString()}
                     </div>
                   </button>
@@ -271,7 +271,7 @@ export function ProjectChatPanel({
             </div>
             <p className="text-[12px] text-muted-foreground line-clamp-1">{agent.role}</p>
           </div>
-          <p className="hidden sm:block text-[10px] text-muted-foreground/70 font-mono uppercase tracking-wide">
+          <p className="hidden sm:block text-[10px] text-muted-foreground font-mono uppercase tracking-wide">
             {agent.provider} · {agent.model}
           </p>
         </header>
@@ -286,7 +286,7 @@ export function ProjectChatPanel({
                 {agent.avatarEmoji ?? '✨'}
               </span>
               <div className="space-y-1.5">
-                <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                   <Sparkles className="h-3 w-3 text-primary" />
                   {agent.name}
                 </p>

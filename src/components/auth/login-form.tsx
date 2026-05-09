@@ -25,7 +25,7 @@ export function LoginForm() {
     <div className="space-y-8">
       {/* Header */}
       <div className="space-y-2.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
           Welcome back
         </p>
         <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
@@ -63,7 +63,7 @@ export function LoginForm() {
             Email address
           </Label>
           <div className="relative">
-            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
+            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="email"
               name="email"
@@ -91,7 +91,7 @@ export function LoginForm() {
             </Link>
           </div>
           <div className="relative">
-            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
+            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="password"
               name="password"
@@ -104,7 +104,7 @@ export function LoginForm() {
             />
             <button
               type="button"
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground/70 hover:text-foreground transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground hover:text-foreground transition-colors"
               onClick={() => setShowPassword(!showPassword)}
               tabIndex={-1}
               aria-label={showPassword ? "Hide password" : "Show password"}
@@ -134,7 +134,7 @@ export function LoginForm() {
       {/* Soft divider */}
       <div className="relative flex items-center gap-3 py-1">
         <div className="divider-soft flex-1" />
-        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/60">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
           New here
         </span>
         <div className="divider-soft flex-1" />
@@ -151,7 +151,7 @@ export function LoginForm() {
             Create one
           </span>
         </span>
-        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/60 group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
       </Link>
     </div>
   );

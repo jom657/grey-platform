@@ -456,7 +456,7 @@ export function SendUpdateModal({
                     </summary>
                     <ul className="mt-2 space-y-1">
                       {skippedTasks.map((t) => (
-                        <li key={t.taskId} className="text-[12px] text-muted-foreground/80">
+                        <li key={t.taskId} className="text-[12px] text-muted-foreground">
                           {t.taskTitle}
                         </li>
                       ))}

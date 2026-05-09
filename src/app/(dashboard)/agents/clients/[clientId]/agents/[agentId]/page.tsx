@@ -79,7 +79,7 @@ export default async function AgentDetailPage({
             </div>
           ) : (
             <div className="space-y-0.5 px-2">
-              <p className="px-2 pt-1 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/80">
+              <p className="px-2 pt-1 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
                 Recent
               </p>
               {conversations.map((conv) => {
@@ -98,7 +98,7 @@ export default async function AgentDetailPage({
                       {conv.isBuiltIn ? (
                         <Sparkles className="h-3 w-3 mt-0.5 shrink-0 text-primary" />
                       ) : (
-                        <MessageSquare className={`h-3 w-3 mt-0.5 shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground/70 group-hover:text-foreground/70'}`} />
+                        <MessageSquare className={`h-3 w-3 mt-0.5 shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground/70'}`} />
                       )}
                       <span
                         className={`text-xs truncate leading-tight ${
@@ -109,11 +109,11 @@ export default async function AgentDetailPage({
                       </span>
                     </div>
                     <div className="flex items-center gap-2 pl-[18px]">
-                      <span className="flex items-center gap-1 text-[10px] text-muted-foreground/70">
+                      <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
                         <Clock className="h-2.5 w-2.5" />
                         {new Date(conv.updatedAt).toLocaleDateString()}
                       </span>
-                      <span className="text-[10px] text-muted-foreground/60">
+                      <span className="text-[10px] text-muted-foreground">
                         {conv.messageCount} msg{conv.messageCount !== 1 ? 's' : ''}
                       </span>
                     </div>

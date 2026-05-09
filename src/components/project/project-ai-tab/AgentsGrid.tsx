@@ -61,7 +61,7 @@ export function AgentsGrid({ agents, projectId }: Props) {
                 </p>
               </div>
               {!agent.isGlobal && (
-                <ArrowRight className="h-4 w-4 text-muted-foreground/40 group-hover:text-primary transition-colors shrink-0" />
+                <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
               )}
             </div>
           )

@@ -27,7 +27,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     return (
       <div className="space-y-8">
         <div className="space-y-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
             All set
           </p>
           <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
@@ -60,7 +60,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     <div className="space-y-8">
       {/* Header */}
       <div className="space-y-2.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
           Set new password
         </p>
         <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
@@ -107,7 +107,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             New password
           </Label>
           <div className="relative">
-            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
+            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="password"
               name="password"
@@ -120,7 +120,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             />
             <button
               type="button"
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground/70 hover:text-foreground transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground hover:text-foreground transition-colors"
               onClick={() => setShowPassword(!showPassword)}
               tabIndex={-1}
               aria-label={showPassword ? "Hide password" : "Show password"}
@@ -136,7 +136,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             Confirm new password
           </Label>
           <div className="relative">
-            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
+            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="confirmPassword"
               name="confirmPassword"
@@ -149,7 +149,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             />
             <button
               type="button"
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground/70 hover:text-foreground transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground hover:text-foreground transition-colors"
               onClick={() => setShowConfirm(!showConfirm)}
               tabIndex={-1}
               aria-label={showConfirm ? "Hide password" : "Show password"}
@@ -179,7 +179,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
         href="/login"
         className="group flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
       >
-        <ArrowLeft className="h-3.5 w-3.5 text-muted-foreground/60 group-hover:text-primary group-hover:-translate-x-0.5 transition-all" />
+        <ArrowLeft className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary group-hover:-translate-x-0.5 transition-all" />
         <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
           Back to sign in
         </span>

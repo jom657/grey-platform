@@ -97,7 +97,7 @@ export function RecentUpdatesPanel({ updates }: Props) {
                   </div>
                   <ChevronRight
                     className={cn(
-                      'h-4 w-4 text-muted-foreground/50 shrink-0 transition-transform',
+                      'h-4 w-4 text-muted-foreground shrink-0 transition-transform',
                       isOpen && 'rotate-90'
                     )}
                   />

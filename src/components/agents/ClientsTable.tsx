@@ -42,7 +42,7 @@ export function ClientsTable({ clients }: Props) {
 
   if (clients.length === 0) {
     return (
-      <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
+      <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.09] dark:via-foreground/[0.03] dark:to-foreground/[0.015] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
         <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
         <span aria-hidden className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.08] blur-3xl" />
         <div className="relative flex flex-col items-center justify-center text-center py-20 px-6">
@@ -87,7 +87,7 @@ export function ClientsTable({ clients }: Props) {
         {summaryCards.map(({ label, value, icon: Icon, iconClass, glow }) => (
           <div
             key={label}
-            className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]"
+            className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.09] dark:via-foreground/[0.03] dark:to-foreground/[0.015] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]"
           >
             <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
             <span aria-hidden className={`pointer-events-none absolute -top-14 -right-14 h-32 w-32 rounded-full blur-3xl opacity-60 ${glow}`} />
@@ -96,7 +96,7 @@ export function ClientsTable({ clients }: Props) {
                 <div className={`flex h-7 w-7 items-center justify-center rounded-lg ring-1 ring-inset ${iconClass}`}>
                   <Icon className="h-3.5 w-3.5" />
                 </div>
-                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/90">{label}</span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">{label}</span>
               </div>
               <p className="text-[26px] font-bold tabular-nums tracking-tight text-foreground">{value}</p>
             </div>
@@ -106,7 +106,7 @@ export function ClientsTable({ clients }: Props) {
 
       {/* Search */}
       <div className="relative max-w-xs">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/70 pointer-events-none" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
         <Input
           placeholder="Search clients…"
           value={search}
@@ -117,13 +117,13 @@ export function ClientsTable({ clients }: Props) {
 
       {/* Table */}
       {filtered.length === 0 ? (
-        <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-card dark:bg-[oklch(0.155_0.05_248)]">
+        <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-card dark:bg-[oklch(0.205_0.020_250)]">
           <div className="py-12 text-center">
             <p className="text-sm text-muted-foreground">No clients match &ldquo;{search}&rdquo;</p>
           </div>
         </div>
       ) : (
-        <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
+        <div className="relative isolate overflow-hidden rounded-2xl ring-1 ring-border/70 dark:ring-foreground/[0.08] bg-gradient-to-b from-primary/[0.04] via-card to-card dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.09] dark:via-foreground/[0.03] dark:to-foreground/[0.015] shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]">
           <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
           <span aria-hidden className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.06] dark:bg-primary/[0.08] blur-3xl" />
           <span aria-hidden className="pointer-events-none absolute -bottom-24 -left-24 h-44 w-44 rounded-full bg-cyan-500/[0.04] blur-3xl" />
@@ -169,12 +169,12 @@ export function ClientsTable({ clients }: Props) {
                       {client.slogan ? (
                         <p className="text-[11.5px] text-muted-foreground truncate">{client.slogan}</p>
                       ) : client.websiteUrl ? (
-                        <p className="text-[11.5px] text-muted-foreground/80 truncate flex items-center gap-1">
+                        <p className="text-[11.5px] text-muted-foreground truncate flex items-center gap-1">
                           <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                           {client.websiteUrl.replace(/^https?:\/\//, '')}
                         </p>
                       ) : (
-                        <p className="text-[11.5px] text-muted-foreground/60 italic">No description</p>
+                        <p className="text-[11.5px] text-muted-foreground italic">No description</p>
                       )}
                     </div>
                   </div>
@@ -212,7 +212,7 @@ export function ClientsTable({ clients }: Props) {
                       {formatTokens(client.totalTokens)}
                     </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground/60">—</span>
+                    <span className="text-xs text-muted-foreground">—</span>
                   )}
                 </div>
 
@@ -223,13 +223,13 @@ export function ClientsTable({ clients }: Props) {
                       {formatCostCents(client.totalCostCents)}
                     </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground/60">—</span>
+                    <span className="text-xs text-muted-foreground">—</span>
                   )}
                 </div>
 
                 {/* Arrow */}
                 <div className="hidden md:flex justify-end">
-                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
                 </div>
               </Link>
             ))}

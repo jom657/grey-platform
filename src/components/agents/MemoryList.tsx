@@ -124,7 +124,7 @@ export function MemoryList({ clientId, initialMemories }: Props) {
       {/* Inactive memories */}
       {inactive.length > 0 && (
         <div className="space-y-1.5">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/70 pt-2 pb-0.5 px-1">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground pt-2 pb-0.5 px-1">
             Disabled
           </p>
           {inactive.map((m) => (

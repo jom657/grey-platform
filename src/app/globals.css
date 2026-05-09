@@ -57,23 +57,23 @@
 
   /* Core (light) — pure neutral near-white, zero chroma so no perceptible
      blue/cool tint in bare-canvas areas like the navbar */
-  --background: oklch(0.99 0 0);
-  --foreground: oklch(0.16 0.030 250);
+  --background: oklch(0.965 0.003 250);
+  --foreground: oklch(0.13 0.005 250);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.16 0.030 250);
+  --card-foreground: oklch(0.13 0.005 250);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.16 0.030 250);
+  --popover-foreground: oklch(0.13 0.005 250);
   --primary: oklch(0.50 0.17 248);
   --primary-foreground: oklch(0.99 0 0);
   --secondary: oklch(0.94 0.008 248);
   --secondary-foreground: oklch(0.20 0.025 250);
-  --muted: oklch(0.95 0.006 248);
-  --muted-foreground: oklch(0.48 0.020 248);
+  --muted: oklch(0.975 0.003 250);
+  --muted-foreground: oklch(0.430 0.028 252);
   --accent: oklch(0.55 0.13 218);
   --accent-foreground: oklch(0.99 0 0);
   --destructive: oklch(0.58 0.22 25);
-  --border: oklch(0.875 0.012 248);
-  --input: oklch(0.92 0.010 248);
+  --border: oklch(0.852 0.016 252);
+  --input: oklch(0.812 0.018 252);
   --ring: oklch(0.55 0.17 245);
 
   /* Charts — toned for light, still vivid enough on white */
@@ -85,13 +85,13 @@
 
   /* Sidebar (light) — blends into canvas, distinguished only by border-r,
      hover states, and the active accent line. Linear/Notion idiom. */
-  --sidebar: oklch(0.985 0.002 250);
+  --sidebar: oklch(0.965 0.003 250);
   --sidebar-foreground: oklch(0.18 0.030 250);
   --sidebar-primary: oklch(0.50 0.17 248);
   --sidebar-primary-foreground: oklch(0.99 0 0);
   --sidebar-accent: oklch(0.93 0.008 248);
   --sidebar-accent-foreground: oklch(0.13 0.030 250);
-  --sidebar-border: oklch(0.91 0.005 248);
+  --sidebar-border: oklch(0.88 0.006 250);
   --sidebar-ring: oklch(0.50 0.17 248);
 
   --shadow-xs: 0 1px 2px oklch(0.18 0.04 250 / 0.05);
@@ -106,25 +106,25 @@
   --brand-purple: oklch(0.74 0.16 240);
   --brand-blue: oklch(0.82 0.15 220);
 
-  /* Core (dark) — deep navy canvas inspired by the reference */
-  --background: oklch(0.115 0.045 248);
-  --foreground: oklch(0.97 0.012 230);
-  --card: oklch(0.155 0.050 248);
-  --card-foreground: oklch(0.97 0.012 230);
-  --popover: oklch(0.165 0.052 248);
-  --popover-foreground: oklch(0.97 0.012 230);
-  --primary: oklch(0.78 0.16 230);
+  /* Core (dark) — neutral charcoal/cool-gray canvas, saturated brand pops */
+  --background: oklch(0.090 0.026 250);
+  --foreground: oklch(0.985 0.003 250);
+  --card: oklch(0.222 0.046 252);
+  --card-foreground: oklch(0.985 0.003 250);
+  --popover: oklch(0.242 0.048 252);
+  --popover-foreground: oklch(0.985 0.003 250);
+  --primary: oklch(0.795 0.135 200);
   --primary-foreground: oklch(0.13 0.050 250);
-  --secondary: oklch(0.21 0.048 248);
-  --secondary-foreground: oklch(0.97 0.012 230);
-  --muted: oklch(0.20 0.045 248);
-  --muted-foreground: oklch(0.70 0.030 235);
+  --secondary: oklch(0.260 0.050 252);
+  --secondary-foreground: oklch(0.985 0.003 250);
+  --muted: oklch(0.175 0.038 250);
+  --muted-foreground: oklch(0.860 0.020 250);
   --accent: oklch(0.74 0.16 240);
   --accent-foreground: oklch(0.13 0.050 250);
-  --destructive: oklch(0.70 0.19 22);
-  --border: oklch(0.265 0.055 248);
-  --input: oklch(0.21 0.048 248);
-  --ring: oklch(0.78 0.16 230);
+  --destructive: oklch(0.660 0.230 15);
+  --border: oklch(0.300 0.043 248);
+  --input: oklch(0.340 0.043 248);
+  --ring: oklch(0.795 0.135 200);
 
   /* Charts — luminous tech palette */
   --chart-1: oklch(0.78 0.16 230);
@@ -133,15 +133,15 @@
   --chart-4: oklch(0.84 0.16 75);
   --chart-5: oklch(0.74 0.22 25);
 
-  /* Sidebar — slightly deeper navy, sits inset against the canvas */
-  --sidebar: oklch(0.095 0.050 250);
-  --sidebar-foreground: oklch(0.86 0.025 230);
-  --sidebar-primary: oklch(0.78 0.16 230);
+  /* Sidebar — slightly deeper charcoal, sits inset against the canvas */
+  --sidebar: oklch(0.082 0.024 250);
+  --sidebar-foreground: oklch(0.910 0.005 250);
+  --sidebar-primary: oklch(0.795 0.135 200);
   --sidebar-primary-foreground: oklch(0.10 0.050 250);
-  --sidebar-accent: oklch(0.18 0.060 248);
-  --sidebar-accent-foreground: oklch(0.97 0.012 230);
-  --sidebar-border: oklch(0.22 0.060 248);
-  --sidebar-ring: oklch(0.78 0.16 230);
+  --sidebar-accent: oklch(0.215 0.055 245);
+  --sidebar-accent-foreground: oklch(0.985 0.005 250);
+  --sidebar-border: oklch(0.300 0.043 248);
+  --sidebar-ring: oklch(0.795 0.135 200);
 
   --shadow-xs: 0 1px 2px oklch(0 0 0 / 0.35);
   --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.40), 0 1px 3px oklch(0 0 0 / 0.35);
@@ -192,8 +192,8 @@
     background:
       radial-gradient(
         ellipse 55% 35% at 50% -8%,
-        oklch(0.78 0.18 230 / 0.18) 0%,
-        oklch(0.62 0.18 235 / 0.06) 35%,
+        oklch(0.795 0.16 200 / 0.16) 0%,
+        oklch(0.640 0.13 205 / 0.05) 35%,
         transparent 70%
       );
   }
@@ -228,12 +228,12 @@
 
   /* Compact base sizing on mobile */
   html {
-    font-size: 14px;
+    font-size: 15px;
   }
 
   @media (min-width: 640px) {
     html {
-      font-size: 15px;
+      font-size: 16px;
     }
   }
 
@@ -303,23 +303,25 @@
     z-index: -1;
   }
 
-  /* Dark mode: oklch ladder + layered insets, blends into canvas at bottom */
+  /* Dark mode: column is the lower container surface — use --muted for a
+     dimmer, recessed feel so task cards on top of it can clearly lift */
   html.dark .kanban-column {
-    background: linear-gradient(
+    background-color: var(--muted);
+    background-image: linear-gradient(
       180deg,
-      oklch(0.17 0.05 248) 0%,
-      oklch(0.15 0.048 248) 50%,
-      oklch(0.135 0.046 248) 100%
+      oklch(from var(--foreground) l c h / 0.04) 0%,
+      oklch(from var(--foreground) l c h / 0.015) 50%,
+      oklch(from var(--foreground) l c h / 0.005) 100%
     );
     box-shadow:
-      inset 0 0 0 1px oklch(from var(--foreground) l c h / 0.08),
-      inset 0 1px 0 0 oklch(from var(--foreground) l c h / 0.06),
-      inset 0 -1px 0 0 oklch(0 0 0 / 0.2),
+      inset 0 0 0 1px oklch(from var(--foreground) l c h / 0.06),
+      inset 0 1px 0 0 oklch(from var(--foreground) l c h / 0.04),
+      inset 0 -1px 0 0 oklch(0 0 0 / 0.25),
       0 16px 36px -18px oklch(0 0 0 / 0.5);
   }
 
   html.dark .kanban-column::after {
-    background: oklch(from var(--primary) l c h / 0.10);
+    background: transparent;
   }
 
   @media (min-width: 768px) {
@@ -350,17 +352,18 @@
       box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  /* Dark: lift a step above the column's surface for nested depth */
+  /* Dark: clearly lift above the column's recessed surface */
   html.dark .task-card {
-    background: linear-gradient(
+    background-color: var(--secondary);
+    background-image: linear-gradient(
       180deg,
-      oklch(0.205 0.045 248) 0%,
-      oklch(0.185 0.045 248) 100%
+      oklch(from var(--foreground) l c h / 0.10) 0%,
+      oklch(from var(--foreground) l c h / 0.05) 100%
     );
-    border-color: oklch(from var(--foreground) l c h / 0.08);
+    border-color: oklch(from var(--foreground) l c h / 0.12);
     box-shadow:
-      inset 0 1px 0 0 oklch(from var(--foreground) l c h / 0.06),
-      0 1px 2px 0 oklch(0 0 0 / 0.3);
+      inset 0 1px 0 0 oklch(from var(--foreground) l c h / 0.08),
+      0 2px 4px 0 oklch(0 0 0 / 0.35);
   }
 
   .task-card:hover {

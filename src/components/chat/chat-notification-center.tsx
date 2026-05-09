@@ -46,7 +46,7 @@ export function ChatNotificationCenter() {
         <div className="max-h-64 overflow-y-auto">
           {unreadByProject.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-6 text-center">
-              <Mail className="h-8 w-8 text-muted-foreground/40 mb-2" />
+              <Mail className="h-8 w-8 text-muted-foreground mb-2" />
               <p className="text-sm text-muted-foreground">No unread messages</p>
             </div>
           ) : (

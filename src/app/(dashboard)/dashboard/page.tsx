@@ -13,7 +13,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
-  formatDistanceToNow,
+  differenceInDays,
+  differenceInMonths,
   subWeeks,
   subMonths,
   subDays,
@@ -26,6 +27,20 @@ import {
   type CompanyPulseData,
   type ProjectAttentionRow,
 } from "@/components/dashboard/company-pulse";
+
+function formatOverdue(date: Date): string {
+  const now = new Date();
+  const days = differenceInDays(now, date);
+  if (days < 1) return "< 1 day";
+  if (days === 1) return "1 day";
+  if (days < 7) return `${days} days`;
+  if (days < 30) {
+    const weeks = Math.floor(days / 7);
+    return weeks === 1 ? "1 week" : `${weeks} weeks`;
+  }
+  const months = differenceInMonths(now, date);
+  return months === 1 ? "1 month" : `${months} months`;
+}
 
 export default async function DashboardPage() {
   const session = await auth();
@@ -433,7 +448,7 @@ export default async function DashboardPage() {
     "relative isolate overflow-hidden rounded-2xl",
     "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
     "bg-gradient-to-b from-primary/[0.04] via-card to-card",
-    "dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)]",
+    "dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.09] dark:via-foreground/[0.03] dark:to-foreground/[0.015]",
     "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
     "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
   ].join(" ");
@@ -443,7 +458,7 @@ export default async function DashboardPage() {
       {/* Header */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div className="space-y-1.5">
-          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
             <Sparkles className="h-3 w-3 text-primary" />
             <span>{today}</span>
           </p>
@@ -472,7 +487,7 @@ export default async function DashboardPage() {
                 {/* Corner glow — semantic, intensifies on hover */}
                 <span
                   aria-hidden
-                  className={`pointer-events-none absolute -top-16 -right-16 h-40 w-40 rounded-full blur-3xl transition-opacity duration-500 opacity-80 group-hover:opacity-100 ${glow}`}
+                  className={`pointer-events-none absolute -top-16 -right-16 h-40 w-40 rounded-full blur-3xl transition-opacity duration-500 opacity-80 dark:opacity-0 group-hover:opacity-100 dark:group-hover:opacity-0 ${glow}`}
                 />
 
                 <div className="relative px-5 py-5">
@@ -482,7 +497,7 @@ export default async function DashboardPage() {
                     >
                       <Icon className="h-[19px] w-[19px]" strokeWidth={2} />
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-muted-foreground/40 transition-all group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-all group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </div>
                   <p className="text-[40px] leading-none font-bold tabular-nums tracking-tight text-foreground">
                     {value}
@@ -491,7 +506,7 @@ export default async function DashboardPage() {
                     <p className="text-[13px] font-semibold tracking-tight text-foreground/90">
                       {label}
                     </p>
-                    <p className="text-[11px] text-muted-foreground/80">{sub}</p>
+                    <p className="text-[11px] text-muted-foreground">{sub}</p>
                   </div>
                 </div>
               </div>
@@ -510,7 +525,7 @@ export default async function DashboardPage() {
           />
           <span
             aria-hidden
-            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/[0.08] dark:bg-amber-500/[0.12] blur-3xl"
+            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/[0.08] dark:bg-transparent blur-3xl"
           />
           <div className="relative px-5 pt-5 pb-4">
             <div className="flex items-center justify-between gap-2">
@@ -575,17 +590,17 @@ export default async function DashboardPage() {
                                 : "bg-amber-500/10 text-amber-500"
                             }`}
                           >
-                            {task.priority.toLowerCase()}
+                            {task.priority.charAt(0) + task.priority.slice(1).toLowerCase()}
                           </Badge>
                         </div>
                         <div className="flex items-center gap-1.5 mt-0.5">
-                          <FolderKanban className="h-3 w-3 text-muted-foreground/60 shrink-0" />
+                          <FolderKanban className="h-3 w-3 text-muted-foreground shrink-0" />
                           <p className="text-[11px] text-muted-foreground truncate">
                             {task.project.name}
                           </p>
                           {task.subproject && (
                             <>
-                              <span className="text-muted-foreground/40">/</span>
+                              <span className="text-muted-foreground">/</span>
                               <p className="text-[11px] text-muted-foreground truncate">
                                 {task.subproject.name}
                               </p>
@@ -608,7 +623,7 @@ export default async function DashboardPage() {
                           })}
                         </span>
                       )}
-                      <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/0 group-hover:text-muted-foreground transition-colors shrink-0" />
+                      <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                     </Link>
                   );
                 })}
@@ -626,7 +641,7 @@ export default async function DashboardPage() {
           />
           <span
             aria-hidden
-            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-rose-500/[0.08] dark:bg-rose-500/[0.12] blur-3xl"
+            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-rose-500/[0.08] dark:bg-transparent blur-3xl"
           />
           <div className="relative px-5 pt-5 pb-4">
             <div className="flex items-center justify-between gap-2">
@@ -674,13 +689,13 @@ export default async function DashboardPage() {
                         {task.title}
                       </p>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <FolderKanban className="h-3 w-3 text-muted-foreground/60 shrink-0" />
+                        <FolderKanban className="h-3 w-3 text-muted-foreground shrink-0" />
                         <p className="text-[11px] text-muted-foreground truncate">
                           {task.project.name}
                         </p>
                         {task.subproject && (
                           <>
-                            <span className="text-muted-foreground/40">/</span>
+                            <span className="text-muted-foreground">/</span>
                             <p className="text-[11px] text-muted-foreground truncate">
                               {task.subproject.name}
                             </p>
@@ -689,12 +704,10 @@ export default async function DashboardPage() {
                       </div>
                     </div>
                     <span className="text-[11px] font-medium text-rose-500 shrink-0 whitespace-nowrap bg-rose-500/10 rounded-md px-1.5 py-0.5">
-                      {formatDistanceToNow(new Date(task.dueDate!), {
-                        addSuffix: false,
-                      })}{" "}
+                      {formatOverdue(new Date(task.dueDate!))}{" "}
                       overdue
                     </span>
-                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/0 group-hover:text-muted-foreground transition-colors shrink-0" />
+                    <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                   </Link>
                 ))}
               </div>

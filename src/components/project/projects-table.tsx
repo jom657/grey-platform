@@ -403,7 +403,7 @@ function DepartmentsCell({
   const MAX = 2;
 
   if (departments.length === 0) {
-    return <span className="text-[11px] text-muted-foreground/40">—</span>;
+    return <span className="text-[11px] text-muted-foreground">—</span>;
   }
 
   const visible = departments.slice(0, MAX);
@@ -459,7 +459,7 @@ function MembersCell({ members }: { members: ProjectRow["members"] }) {
   const overflow = members.length - MAX_VISIBLE;
 
   if (members.length === 0) {
-    return <span className="text-xs text-muted-foreground/60 italic">None</span>;
+    return <span className="text-xs text-muted-foreground italic">None</span>;
   }
 
   return (
@@ -531,7 +531,7 @@ function StatusCell({
         {auto && (
           <span
             title="Auto-detected from board state"
-            className="flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground/70 cursor-help"
+            className="flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground cursor-help"
           >
             <Wand2 className="h-3 w-3" />
           </span>
@@ -589,7 +589,7 @@ function StatusCell({
       {auto && (
         <span
           title="Auto-detected from board state"
-          className="flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground/70 cursor-help"
+          className="flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground cursor-help"
         >
           <Wand2 className="h-3 w-3" />
         </span>
@@ -1220,7 +1220,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
       {projects.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-muted/20 p-16 text-center">
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-muted">
-            <FolderKanban className="h-8 w-8 text-muted-foreground/50" />
+            <FolderKanban className="h-8 w-8 text-muted-foreground" />
           </div>
           <h3 className="text-lg font-semibold">No projects yet</h3>
           <p className="mt-1 text-sm text-muted-foreground max-w-xs">
@@ -1239,7 +1239,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
             "bg-gradient-to-b from-primary/[0.04] via-card to-card",
             // Dark surface: subtle lift above canvas (0.115), softens into it at bottom
             // top hint above --card (0.155) → middle just below → bottom near canvas
-            "dark:from-[oklch(0.17_0.05_248)] dark:via-[oklch(0.15_0.048_248)] dark:to-[oklch(0.135_0.046_248)]",
+            "dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.09] dark:via-foreground/[0.03] dark:to-foreground/[0.015]",
             // Light shadow: clean, low-key
             "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
             // Dark shadow: softer inset highlight + ambient drop (less floating, more nested)
@@ -1311,7 +1311,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                 <TableRow className="hover:bg-transparent">
                   <TableCell colSpan={7} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2">
-                      <SlidersHorizontal className="h-8 w-8 text-muted-foreground/40" />
+                      <SlidersHorizontal className="h-8 w-8 text-muted-foreground" />
                       <p className="text-sm font-medium text-muted-foreground">
                         No projects match your filters
                       </p>
@@ -1346,7 +1346,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                             className={`mt-1 block text-[11.5px] truncate leading-tight ${
                               project.description
                                 ? "text-muted-foreground"
-                                : "text-muted-foreground/30"
+                                : "text-muted-foreground"
                             }`}
                           >
                             {project.description || "—"}

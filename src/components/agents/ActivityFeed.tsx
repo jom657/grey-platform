@@ -95,7 +95,7 @@ export function ActivityFeed({ events }: Props) {
               ) : (
                 <div className="flex-1 min-w-0">{content}</div>
               )}
-              <span className="text-[10px] tabular-nums shrink-0 mt-0.5 whitespace-nowrap text-muted-foreground/80">
+              <span className="text-[10px] tabular-nums shrink-0 mt-0.5 whitespace-nowrap text-muted-foreground">
                 {timeAgo(event.createdAt)}
               </span>
             </div>

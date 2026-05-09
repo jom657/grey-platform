@@ -76,7 +76,7 @@ export function ProjectChatPanel({
         {messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12">
             <div className="h-14 w-14 rounded-full bg-muted flex items-center justify-center mb-4">
-              <MessageSquare className="h-6 w-6 text-muted-foreground/50" />
+              <MessageSquare className="h-6 w-6 text-muted-foreground" />
             </div>
             <p className="text-sm font-semibold text-foreground/70">No messages yet</p>
             <p className="text-xs text-muted-foreground mt-1 max-w-[180px]">

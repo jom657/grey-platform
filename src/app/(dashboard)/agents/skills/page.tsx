@@ -17,7 +17,7 @@ export default async function SkillsPage() {
             <Zap className="h-[19px] w-[19px]" strokeWidth={2} />
           </div>
           <div className="min-w-0 space-y-1.5">
-            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
               <Sparkles className="h-3 w-3 text-primary" />
               <span>AI Agents · Library</span>
             </p>
@@ -94,7 +94,7 @@ export default async function SkillsPage() {
                     className="flex-1 space-y-1 hover:text-primary transition-colors"
                   >
                     <h3 className="text-[14px] font-semibold leading-snug tracking-tight">{skill.displayName}</h3>
-                    <p className="text-[11px] text-muted-foreground/80 font-mono">{skill.name}</p>
+                    <p className="text-[11px] text-muted-foreground font-mono">{skill.name}</p>
                   </Link>
 
                   {/* Description */}

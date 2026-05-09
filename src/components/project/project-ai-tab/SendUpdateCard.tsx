@@ -74,7 +74,7 @@ export function SendUpdateCard({
               <Send className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1 space-y-1.5">
-              <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/90">
+              <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 Composer
               </p>
               <p className="font-semibold text-base sm:text-[17px] tracking-tight">
@@ -88,7 +88,7 @@ export function SendUpdateCard({
           </div>
 
           <div className="flex items-end justify-between gap-3 mt-auto">
-            <p className="text-[12px] text-muted-foreground/80 tabular-nums">
+            <p className="text-[12px] text-muted-foreground tabular-nums">
               {lastSentLabel}
             </p>
             <Button onClick={() => setOpen(true)} className="gap-1.5 shrink-0">

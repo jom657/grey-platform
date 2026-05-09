@@ -151,7 +151,7 @@ export default function AuthLayout({
         <div className="relative w-full max-w-[420px]">{children}</div>
 
         {/* Mobile footer */}
-        <p className="mt-10 text-[11px] uppercase tracking-[0.14em] text-muted-foreground/70 lg:hidden">
+        <p className="mt-10 text-[11px] uppercase tracking-[0.14em] text-muted-foreground lg:hidden">
           &copy; {new Date().getFullYear()} Magnet Marketing
         </p>
       </main>
