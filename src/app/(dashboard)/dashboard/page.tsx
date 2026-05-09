@@ -13,7 +13,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
-  formatDistanceToNow,
+  differenceInDays,
+  differenceInMonths,
   subWeeks,
   subMonths,
   subDays,
@@ -26,6 +27,20 @@ import {
   type CompanyPulseData,
   type ProjectAttentionRow,
 } from "@/components/dashboard/company-pulse";
+
+function formatOverdue(date: Date): string {
+  const now = new Date();
+  const days = differenceInDays(now, date);
+  if (days < 1) return "< 1 day";
+  if (days === 1) return "1 day";
+  if (days < 7) return `${days} days`;
+  if (days < 30) {
+    const weeks = Math.floor(days / 7);
+    return weeks === 1 ? "1 week" : `${weeks} weeks`;
+  }
+  const months = differenceInMonths(now, date);
+  return months === 1 ? "1 month" : `${months} months`;
+}
 
 export default async function DashboardPage() {
   const session = await auth();
@@ -433,7 +448,7 @@ export default async function DashboardPage() {
     "relative isolate overflow-hidden rounded-2xl",
     "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
     "bg-gradient-to-b from-primary/[0.04] via-card to-card",
-    "dark:from-[oklch(0.235_0.020_250)] dark:via-[oklch(0.215_0.020_250)] dark:to-[oklch(0.185_0.020_250)]",
+    "dark:from-[oklch(0.188_0.042_248)] dark:via-[oklch(0.170_0.040_248)] dark:to-[oklch(0.150_0.038_248)]",
     "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
     "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
   ].join(" ");
@@ -575,7 +590,7 @@ export default async function DashboardPage() {
                                 : "bg-amber-500/10 text-amber-500"
                             }`}
                           >
-                            {task.priority.toLowerCase()}
+                            {task.priority.charAt(0) + task.priority.slice(1).toLowerCase()}
                           </Badge>
                         </div>
                         <div className="flex items-center gap-1.5 mt-0.5">
@@ -689,9 +704,7 @@ export default async function DashboardPage() {
                       </div>
                     </div>
                     <span className="text-[11px] font-medium text-rose-500 shrink-0 whitespace-nowrap bg-rose-500/10 rounded-md px-1.5 py-0.5">
-                      {formatDistanceToNow(new Date(task.dueDate!), {
-                        addSuffix: false,
-                      })}{" "}
+                      {formatOverdue(new Date(task.dueDate!))}{" "}
                       overdue
                     </span>
                     <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
