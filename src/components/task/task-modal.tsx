@@ -187,7 +187,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
           rounded-2xl border-0
           ring-1 ring-border/70 dark:ring-foreground/[0.08]
           bg-card!
-          dark:bg-gradient-to-b dark:from-[oklch(0.235_0.020_250)] dark:via-[oklch(0.215_0.020_250)] dark:to-[oklch(0.185_0.020_250)]
+          dark:bg-gradient-to-b dark:bg-none dark:bg-card
           shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_24px_60px_-20px_oklch(0_0_0_/_0.20)]
           dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_24px_60px_-20px_oklch(0_0_0_/_0.6)]
         "
