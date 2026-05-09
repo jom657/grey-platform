@@ -168,7 +168,7 @@ function PulseCard({ children }: { children: React.ReactNode }) {
         "relative isolate overflow-hidden rounded-2xl p-5",
         "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
         "bg-gradient-to-b from-primary/[0.04] via-card to-card",
-        "dark:bg-none dark:bg-card",
+        "dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.09] dark:via-foreground/[0.03] dark:to-foreground/[0.015]",
         "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
         "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
       ].join(" ")}
