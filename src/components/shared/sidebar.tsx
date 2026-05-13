@@ -36,6 +36,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { BrandLogo } from "./brand-logo";
 
 const STORAGE_KEY = "sidebar-collapsed";
 
@@ -96,12 +97,10 @@ function NavItem({
     <Link href={href} onClick={onClick} className="block">
       <span
         className={cn(
-          "flex items-center gap-2.5 rounded-md transition-all duration-150",
-          depth === 0
-            ? isActive ? "border-l-[3px] border-sidebar-primary pl-[9px] pr-3 py-[7px]" : "px-3 py-[7px]"
-            : "pl-7 pr-3 py-[6.5px]",
+          "flex items-center gap-2.5 rounded-md transition-all duration-150 border border-transparent",
+          depth === 0 ? "px-3 py-[7px]" : "pl-7 pr-3 py-[6.5px]",
           isActive
-            ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+            ? "sidebar-active-highlight bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
             : "text-sidebar-foreground/78 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground font-normal"
         )}
       >
@@ -244,9 +243,9 @@ export function Sidebar({ userRole }: SidebarProps) {
               <button
                 onClick={() => setAgentsOpen((o) => !o)}
                 className={cn(
-                  "w-full flex items-center gap-2.5 rounded-md px-3 py-[7px] text-[13px] leading-none transition-all duration-150",
+                  "w-full flex items-center gap-2.5 rounded-md px-3 py-[7px] text-[13px] leading-none transition-all duration-150 border border-transparent",
                   isAgentsActive
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+                    ? "sidebar-active-highlight bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
                     : "text-sidebar-foreground/78 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground font-normal"
                 )}
               >
@@ -419,10 +418,18 @@ export function Sidebar({ userRole }: SidebarProps) {
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           side="left"
-          className="w-[220px] p-0 flex flex-col bg-sidebar sidebar-panel border-r border-sidebar-border"
+          className="w-[240px] p-0 flex flex-col bg-sidebar sidebar-panel border-r border-sidebar-border"
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
-          <div className="h-3 shrink-0" />
+          <div className="flex h-14 shrink-0 items-center px-3 border-b border-sidebar-border">
+            <Link
+              href="/dashboard"
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center min-w-0"
+            >
+              <BrandLogo variant="full" size="sm" markPx={44} />
+            </Link>
+          </div>
           <ScrollArea className="flex-1">
             <NavContent onNavigate={() => setMobileOpen(false)} />
           </ScrollArea>
@@ -438,31 +445,64 @@ export function Sidebar({ userRole }: SidebarProps) {
             collapsed ? "md:w-[52px]" : "md:w-[210px]"
           )}
         >
-          {/* Header — matches navbar h-14, hosts only the collapse button */}
-          <div
-            className={cn(
-              "flex h-14 shrink-0 items-center",
-              collapsed ? "justify-center px-[7px]" : "justify-end px-3"
-            )}
-          >
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={toggle}
-                  className="h-7 w-7 rounded-lg text-sidebar-foreground/45 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground/80 shrink-0"
+          {/* Header — brand + collapse control.
+              Expanded: h-14 row, [logo + MagnetOS] flex-1, collapse btn right.
+              Collapsed: h-14 row showing the glowing logo mark (clickable
+              → /dashboard), then a thin row below it for the expand button. */}
+          {collapsed ? (
+            <>
+              <div className="flex h-14 shrink-0 items-center justify-center px-[7px] border-b border-sidebar-border">
+                <Link
+                  href="/dashboard"
+                  className="flex items-center transition-opacity hover:opacity-85"
+                  aria-label="Go to dashboard"
                 >
-                  {collapsed
-                    ? <PanelLeft className="h-3.5 w-3.5 stroke-[1.5]" />
-                    : <PanelLeftClose className="h-3.5 w-3.5 stroke-[1.5]" />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="right" sideOffset={12} className="text-xs">
-                {collapsed ? "Expand" : "Collapse"}
-              </TooltipContent>
-            </Tooltip>
-          </div>
+                  <BrandLogo variant="compact" markPx={34} />
+                </Link>
+              </div>
+              <div className="flex shrink-0 items-center justify-center py-1.5">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={toggle}
+                      className="h-7 w-7 rounded-lg text-sidebar-foreground/45 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground/80 shrink-0"
+                    >
+                      <PanelLeft className="h-3.5 w-3.5 stroke-[1.5]" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" sideOffset={12} className="text-xs">
+                    Expand
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+            </>
+          ) : (
+            <div className="flex h-14 shrink-0 items-center gap-2 px-3 border-b border-sidebar-border">
+              <Link
+                href="/dashboard"
+                className="flex items-center min-w-0 flex-1 transition-opacity hover:opacity-85"
+              >
+                <BrandLogo variant="full" size="sm" markPx={44} />
+              </Link>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={toggle}
+                    className="h-7 w-7 rounded-lg text-sidebar-foreground/45 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground/80 shrink-0"
+                  >
+                    <PanelLeftClose className="h-3.5 w-3.5 stroke-[1.5]" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={12} className="text-xs">
+                  Collapse
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          )}
 
           <ScrollArea className="flex-1">
             {collapsed ? <CollapsedNav /> : <NavContent />}

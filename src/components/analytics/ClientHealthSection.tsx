@@ -219,12 +219,18 @@ function HealthRow({ row }: { row: ClientHealthRow }) {
             ? "text-amber-600 dark:text-amber-300"
             : "text-rose-600 dark:text-rose-300";
 
+  // Each row reads as a card via shared td chrome — first/last cells get the
+  // rounded corners + outer border, middle cells share top/bottom edges. With
+  // `border-spacing-y-2` on the parent <table>, rows get 8px gaps between them.
+  const cellBase =
+    "px-2.5 py-2.5 align-middle bg-gradient-to-b from-[oklch(1_0_0_/_0.08)] to-[oklch(1_0_0_/_0.04)] border-y border-[oklch(220_0.005_220_/_0.16)] transition-colors group-hover:from-[oklch(1_0_0_/_0.12)] group-hover:to-[oklch(1_0_0_/_0.06)]";
+
   return (
-    <tr className="group hover:bg-muted/30 transition-colors">
-      <td className="px-2.5 py-2.5 align-top">
+    <tr className="group">
+      <td className={cn(cellBase, "rounded-l-xl border-l")}>
         <span
           className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset",
+            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset w-fit",
             meta.chip
           )}
         >
@@ -232,14 +238,14 @@ function HealthRow({ row }: { row: ClientHealthRow }) {
           {meta.short}
         </span>
       </td>
-      <td className="px-2.5 py-2.5 align-top">
-        <div className="min-w-0 max-w-[240px]">
+      <td className={cellBase}>
+        <div className="min-w-0 max-w-[280px]">
           {row.projectId ? (
             <Link
               href={`/projects/${row.projectId}`}
-              className="text-[13px] font-semibold truncate hover:text-primary transition-colors inline-flex items-center gap-1"
+              className="text-[13px] font-semibold truncate hover:text-primary transition-colors inline-flex items-center gap-1 max-w-full"
             >
-              {row.businessName}
+              <span className="truncate">{row.businessName}</span>
               <ExternalLink className="h-3 w-3 opacity-50 shrink-0" />
             </Link>
           ) : (
@@ -254,7 +260,7 @@ function HealthRow({ row }: { row: ClientHealthRow }) {
           )}
         </div>
       </td>
-      <td className="px-2.5 py-2.5 align-top">
+      <td className={cellBase}>
         <div className="flex items-baseline gap-1">
           <span className={cn("text-[18px] font-bold tabular-nums", scoreTone)}>
             {row.score}
@@ -262,7 +268,7 @@ function HealthRow({ row }: { row: ClientHealthRow }) {
           <span className="text-[10px] text-muted-foreground">/100</span>
         </div>
       </td>
-      <td className="px-2.5 py-2.5 align-top">
+      <td className={cn(cellBase, "rounded-r-xl border-r")}>
         <div className="flex flex-wrap gap-1">
           <SubScoreChip label="Rank" value={row.subScores.rank} />
           <SubScoreChip label="Traffic" value={row.subScores.traffic} />
@@ -394,7 +400,7 @@ export function ClientHealthSection({
           </div>
         </div>
         {portfolio != null && (
-          <div className="flex items-center gap-2.5 rounded-xl relative border border-border/60 dark:border-foreground/[0.08] bg-gradient-to-b from-primary/[0.03] via-card to-card dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.07] dark:via-foreground/[0.025] dark:to-foreground/[0.012] shadow-[0_1px_2px_0_oklch(0_0_0_/_0.04),0_4px_12px_-4px_oklch(0_0_0_/_0.08)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.05)_inset,0_8px_18px_-10px_oklch(0_0_0_/_0.4)] px-3 py-2">
+          <div className="flex items-center gap-2.5 analytics-subcard rounded-xl relative border border-border/60 dark:border-foreground/[0.08] bg-gradient-to-b from-primary/[0.03] via-card to-card dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.07] dark:via-foreground/[0.025] dark:to-foreground/[0.012] shadow-[0_1px_2px_0_oklch(0_0_0_/_0.04),0_4px_12px_-4px_oklch(0_0_0_/_0.08)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.05)_inset,0_8px_18px_-10px_oklch(0_0_0_/_0.4)] px-3 py-2">
             <Check className={cn("h-4 w-4", portfolioTone)} />
             <div className="min-w-0">
               <p className="text-[9.5px] uppercase tracking-[0.12em] text-muted-foreground font-medium">
@@ -419,20 +425,28 @@ export function ClientHealthSection({
         />
       </div>
 
-      {/* Client list */}
+      {/* Client list — each row a separated analytics-subcard */}
       {health.rows.length === 0 ? (
         <p className="text-[12px] text-muted-foreground py-6 text-center">
           No clients to score.
         </p>
       ) : (
-        <div className="overflow-auto rounded-lg border border-border/50 max-h-[480px]">
-          <table className="w-full text-[12.5px] border-collapse">
-            <thead className="sticky top-0 z-10 backdrop-blur-sm">
-              <tr className="bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent border-b border-border/50">
-                <th className="px-2.5 py-2 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-semibold text-left w-[110px]">Tier</th>
-                <th className="px-2.5 py-2 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-semibold text-left">Client</th>
-                <th className="px-2.5 py-2 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-semibold text-left w-[80px]">Score</th>
-                <th className="px-2.5 py-2 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-semibold text-left">Sub-scores</th>
+        <div className="overflow-auto max-h-[480px]">
+          <table className="w-full border-separate border-spacing-x-0 border-spacing-y-2 text-[12.5px]">
+            <thead className="sticky top-0 z-10">
+              <tr>
+                <th className="px-2.5 py-2 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-bold text-left w-[110px] bg-gradient-to-b from-[oklch(1_0_0_/_0.07)] to-[oklch(1_0_0_/_0.03)] backdrop-blur-md border-b border-border/40">
+                  Tier
+                </th>
+                <th className="px-2.5 py-2 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-bold text-left bg-gradient-to-b from-[oklch(1_0_0_/_0.07)] to-[oklch(1_0_0_/_0.03)] backdrop-blur-md border-b border-border/40">
+                  Client
+                </th>
+                <th className="px-2.5 py-2 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-bold text-left w-[90px] bg-gradient-to-b from-[oklch(1_0_0_/_0.07)] to-[oklch(1_0_0_/_0.03)] backdrop-blur-md border-b border-border/40">
+                  Score
+                </th>
+                <th className="px-2.5 py-2 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-bold text-left bg-gradient-to-b from-[oklch(1_0_0_/_0.07)] to-[oklch(1_0_0_/_0.03)] backdrop-blur-md border-b border-border/40">
+                  Sub-scores
+                </th>
               </tr>
             </thead>
             <tbody>

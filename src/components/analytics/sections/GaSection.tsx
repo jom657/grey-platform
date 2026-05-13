@@ -73,14 +73,16 @@ export function GaSection({ data }: { data: GaSectionData }) {
 
       <Subsection label="Channels & geography">
         <div className="grid gap-4 lg:grid-cols-2 items-start">
-          <div className="flex flex-col gap-3 rounded-xl relative border border-border/60 dark:border-foreground/[0.08] bg-gradient-to-b from-primary/[0.03] via-card to-card dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.07] dark:via-foreground/[0.025] dark:to-foreground/[0.012] shadow-[0_1px_2px_0_oklch(0_0_0_/_0.04),0_4px_12px_-4px_oklch(0_0_0_/_0.08)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.05)_inset,0_8px_18px_-10px_oklch(0_0_0_/_0.4)] p-3.5">
+          <div className="flex flex-col gap-2">
             <p className="text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground font-medium">
               Sessions by channel
             </p>
-            <ShareDonut
-              data={data.sessionsByChannel.map((r) => ({ label: r.channel, value: r.sessions }))}
-              unit="sessions"
-            />
+            <div className="analytics-subcard rounded-xl relative border border-border/60 dark:border-foreground/[0.08] bg-gradient-to-b from-primary/[0.03] via-card to-card shadow-[0_1px_2px_0_oklch(0_0_0_/_0.04),0_4px_12px_-4px_oklch(0_0_0_/_0.08)] p-3.5">
+              <ShareDonut
+                data={data.sessionsByChannel.map((r) => ({ label: r.channel, value: r.sessions }))}
+                unit="sessions"
+              />
+            </div>
           </div>
           <div className="flex flex-col gap-2">
             <p className="text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground font-medium">

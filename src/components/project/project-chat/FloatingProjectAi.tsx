@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { Sparkles, ArrowRight, Loader2 } from 'lucide-react'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
@@ -23,6 +24,12 @@ export function FloatingProjectAi({ projectId }: Props) {
   const [open, setOpen] = useState(false)
   const [chatData, setChatData] = useState<ChatData | null>(null)
   const [chatLoading, setChatLoading] = useState(false)
+  const [mounted, setMounted] = useState(false)
+
+  // Mark client-mounted so the portal target (document.body) is available.
+  useEffect(() => {
+    setMounted(true)
+  }, [])
 
   // Resolve once on mount. Cheap query — single project lookup. We hide the
   // button entirely if the user can't see this project.
@@ -54,20 +61,25 @@ export function FloatingProjectAi({ projectId }: Props) {
 
   if (!state || state.status === 'forbidden') return null
 
+  // Portal the FAB straight to document.body so it bypasses any containing
+  // block created by ancestor elements (transform/filter/backdrop-filter on
+  // <main> or wrapper divs). `position: fixed` then anchors to the true
+  // viewport, putting the button at the bottom-right corner reliably.
+  const fab = (
+    <button
+      type="button"
+      onClick={() => handleOpenChange(true)}
+      aria-label="Open project AI assistant"
+      title="Ask the AI assistant"
+      className="fixed bottom-24 right-6 z-50 flex h-13 w-13 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-all duration-200 hover:bg-primary/90 hover:shadow-xl hover:scale-105 active:scale-95"
+    >
+      <Sparkles className="h-5 w-5" />
+    </button>
+  )
+
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
-      {/* Circular FAB stacked just above the existing team-chat FAB
-          (`bottom-6`), so the two read as a vertical button column without
-          overlapping. Same visual language: 13×13, rounded-full, primary. */}
-      <button
-        type="button"
-        onClick={() => handleOpenChange(true)}
-        aria-label="Open project AI assistant"
-        title="Ask the AI assistant"
-        className="fixed bottom-24 right-6 z-50 flex h-13 w-13 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-all duration-200 hover:bg-primary/90 hover:shadow-xl hover:scale-105 active:scale-95"
-      >
-        <Sparkles className="h-5 w-5" />
-      </button>
+      {mounted && createPortal(fab, document.body)}
 
       <SheetContent
         side="right"

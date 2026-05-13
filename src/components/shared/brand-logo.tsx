@@ -12,11 +12,15 @@ interface BrandLogoProps {
    * - `false`: force the light-surface treatment.
    */
   onDark?: boolean;
+  /** Optional override for the mark (logo plate) pixel dimension. Wordmark
+   *  size still follows `size`. Lets the sidebar enlarge just the mark
+   *  without bumping every other place that uses `size="sm"`. */
+  markPx?: number;
 }
 
-export function BrandLogo({ variant = "full", size = "md", className, onDark }: BrandLogoProps) {
+export function BrandLogo({ variant = "full", size = "md", className, onDark, markPx }: BrandLogoProps) {
   const logoSize = { sm: 36, md: 52, lg: 72 };
-  const px = logoSize[size];
+  const px = markPx ?? logoSize[size];
   const fontSize = size === "sm" ? "1rem" : size === "lg" ? "1.7rem" : "1.25rem";
 
   // Mode: 'auto' renders both wordmark variants and hides the wrong one with
@@ -40,7 +44,10 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark }: 
 
   return (
     <div className={cn("flex items-center gap-2.5", className)}>
-      <div style={{ position: "relative", width: px, height: px, flexShrink: 0 }}>
+      <div
+        className="brand-mark"
+        style={{ position: "relative", width: px, height: px, flexShrink: 0 }}
+      >
         <Image
           src="/logo_final.png"
           alt="Magnet Marketing"

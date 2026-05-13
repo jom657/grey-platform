@@ -44,6 +44,31 @@ function pickTicks(n: number, count: number): number[] {
   return Array.from(new Set(out));
 }
 
+/** Smooth path through points via Catmull-Rom → cubic bezier conversion.
+ *  Produces the gentle premium-chart curve seen in tools like Vercel
+ *  Analytics, Linear, and the SEO Command Dashboard reference, instead of
+ *  the angular straight-segment look of `M L L L`. */
+function smoothPath(points: { x: number; y: number }[]): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+  if (points.length === 2)
+    return `M ${points[0].x} ${points[0].y} L ${points[1].x} ${points[1].y}`;
+  const tension = 0.5; // Catmull-Rom α — 0.5 gives a soft, eye-pleasing curve
+  let d = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i - 1] ?? points[i];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2] ?? p2;
+    const c1x = p1.x + ((p2.x - p0.x) / 6) * tension * 2;
+    const c1y = p1.y + ((p2.y - p0.y) / 6) * tension * 2;
+    const c2x = p2.x - ((p3.x - p1.x) / 6) * tension * 2;
+    const c2y = p2.y - ((p3.y - p1.y) / 6) * tension * 2;
+    d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  }
+  return d;
+}
+
 // ── Area chart with proper axes ───────────────────────────────────────────────
 
 export function AreaSparkline({
@@ -52,7 +77,7 @@ export function AreaSparkline({
   format: fmt = "number",
   accent = "text-primary",
   label = "value",
-  height = 240,
+  height = 380,
 }: {
   buckets: { date: string; value: number }[];
   comparison?: { value: number }[];
@@ -67,8 +92,9 @@ export function AreaSparkline({
       <p className="text-[11px] text-muted-foreground py-6 text-center">No data.</p>
     );
 
-  // Layout: wider viewBox so the chart's native aspect (W:H) is closer to its
-  // actual rendered aspect on a typical analytics card, reducing horizontal stretch.
+  // viewBox aspect 960:320 (≈ 3:1) matches the reference's chart proportions.
+  // With `preserveAspectRatio="none"` and a full-width container the chart
+  // stays close to 3:1 instead of being squashed to 5:1 at the old 240h default.
   const W = 960;
   const H = height;
   const PAD_L = 48; // y-axis labels
@@ -102,16 +128,12 @@ export function AreaSparkline({
       }))
     : [];
 
-  const linePath = points
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(" ");
+  const linePath = smoothPath(points);
   const areaPath =
     points.length > 0
       ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(PAD_T + innerH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(PAD_T + innerH).toFixed(1)} Z`
       : "";
-  const compLinePath = compPoints
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(" ");
+  const compLinePath = smoothPath(compPoints);
 
   // Y-axis ticks (5 lines including 0 + top)
   const Y_TICKS = 4;
@@ -139,6 +161,15 @@ export function AreaSparkline({
             <stop offset="0%" stopColor="currentColor" stopOpacity="0.28" />
             <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
           </linearGradient>
+          {/* Reference's chart glow — feGaussianBlur stdDeviation="3" merged
+              with source. Gives the line a luminous halo. */}
+          <filter id={`glow-${label}`} x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="3" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
         </defs>
 
         {/* Y-axis gridlines + labels */}
@@ -200,15 +231,17 @@ export function AreaSparkline({
           />
         )}
 
-        {/* Main series — area + line */}
+        {/* Main series — area + line. The line gets a Gaussian-blur glow
+            filter (reference recipe) for the luminous look. */}
         {areaPath && <path d={areaPath} fill={`url(#area-${label})`} />}
         <path
           d={linePath}
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="2.25"
           strokeLinecap="round"
           strokeLinejoin="round"
+          filter={`url(#glow-${label})`}
         />
 
         {/* Dots on each bucket (subtle) */}
@@ -332,12 +365,8 @@ export function DualLineChart({
     y: PAD_T + innerH - (p.b / bMax) * innerH,
   }));
 
-  const aPath = aPoints
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(" ");
-  const bPath = bPoints
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(" ");
+  const aPath = smoothPath(aPoints);
+  const bPath = smoothPath(bPoints);
 
   const Y_TICKS = 4;
   const aTickValues = Array.from({ length: Y_TICKS + 1 }, (_, i) => (aMax * i) / Y_TICKS);
@@ -369,6 +398,16 @@ export function DualLineChart({
         style={{ height: H }}
         onMouseLeave={() => setHoverIdx(null)}
       >
+        <defs>
+          {/* Reference's chart glow — luminous halo on the line. */}
+          <filter id={`dual-glow-${aLabel}`} x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="3" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
         {/* Gridlines using A scale */}
         {aTickValues.map((v, i) => {
           const y = PAD_T + innerH - (v / aMax) * innerH;
@@ -439,12 +478,12 @@ export function DualLineChart({
           );
         })}
 
-        {/* Series — B first (background), then A */}
+        {/* Series — B first (background), then A. Both lines get the glow filter. */}
         <g className={bAccent}>
-          <path d={bPath} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+          <path d={bPath} fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" filter={`url(#dual-glow-${aLabel})`} />
         </g>
         <g className={aAccent}>
-          <path d={aPath} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+          <path d={aPath} fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" filter={`url(#dual-glow-${aLabel})`} />
         </g>
 
         {/* Hover guideline + dots on both lines */}

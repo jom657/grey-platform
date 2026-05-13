@@ -186,14 +186,35 @@
     background: transparent;
   }
 
+  /* Dark mode atmosphere — multi-corner radial accents (SEO Command Dashboard
+     port). Painted on body::before so it covers the full viewport without
+     affecting <main>'s containing block. (Putting `background-attachment:
+     fixed` on <main> combined with `overflow: auto` creates a compositing
+     context in Chrome that contains `position: fixed` descendants — which
+     was breaking the floating AI button's right-side anchor.) */
   .dark body::before {
     background:
-      radial-gradient(
-        ellipse 55% 35% at 50% -8%,
-        oklch(0.795 0.16 200 / 0.16) 0%,
-        oklch(0.640 0.13 205 / 0.05) 35%,
-        transparent 70%
-      );
+      radial-gradient(circle at 15% 7%, rgba(24, 207, 227, 0.18), transparent 32rem),
+      radial-gradient(circle at 88% 0%, rgba(23, 61, 115, 0.38), transparent 36rem),
+      radial-gradient(circle at 55% 48%, rgba(209, 180, 111, 0.09), transparent 38rem),
+      linear-gradient(135deg, #06080d 0%, #0e1620 48%, #07090d 100%);
+  }
+
+  /* Grid texture overlay — body::after covers the viewport uniformly and
+     stays fixed during scroll without affecting layout. */
+  .dark body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    opacity: 0.13;
+    background-image:
+      linear-gradient(rgba(220, 226, 222, 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(220, 226, 222, 0.05) 1px, transparent 1px);
+    background-size: 48px 48px;
+    -webkit-mask-image: linear-gradient(to bottom, black, transparent 82%);
+    mask-image: linear-gradient(to bottom, black, transparent 82%);
   }
 
   /* Light mode: tame decorative corner blobs so they don't shout against white.
@@ -716,6 +737,391 @@
   }
 }
 
+/* ── App canvas theme ───────────────────────────────────────────────────────
+   The app's official dark-mode theme — a port of the SEO Command Dashboard
+   reference. Applied at the dashboard `<main>` level so every page inside
+   the dashboard inherits it (`src/app/(dashboard)/layout.tsx`). New pages
+   automatically get the theme via this layout wrapper — no per-page setup.
+
+   How it works: inside the `.app-canvas` scope we redefine the shadcn
+   design tokens (`--background`, `--card`, `--foreground`, `--primary`,
+   `--border`, etc.) to the reference's exact hex values. Every Tailwind
+   utility used by child components (`bg-card`, `border-border/60`,
+   `text-foreground/[0.08]`, etc.) then inherits the reference palette
+   without rewriting class strings.
+
+   Reference variable mapping (oklch translation kept identical to source):
+     #05070b (--bg)            → --background
+     #0b1118 (--panel-solid)   → --card / --popover
+     #ffffff (--text)          → --foreground
+     #c7d1d3 (--muted)         → --muted-foreground
+     #18cfe3 (--teal)          → --primary / --accent / --ring
+     #173d73 (--blue)          → --secondary
+     rgba(220,226,222,0.12)    → --border (luminous hairline)
+
+   Component class hooks (all scoped under `.dark .app-canvas`):
+     .analytics-card-elevated  → full lifted panel (KPI tiles, hero cards)
+     .analytics-card-container → same chrome, used for cards w/ sub-cards
+     .analytics-subcard        → inner sub-card (metric tiles, chart wraps)
+     [data-slot="card"]        → every shadcn <Card> picks up panel chrome
+     table / thead / tbody     → reference's uppercase headers + hairlines
+     input / select / textarea → reference's translucent panel inputs
+
+   Light mode untouched — the override only fires inside `.dark .app-canvas`.
+   See docs/ui-patterns.md "App canvas theme" for the full reference. */
+.app-canvas {
+  position: relative;
+  /* No `isolation: isolate` — backdrop-filter on cards needs to reach
+     through to the canvas's gradient layer to lift them correctly. The
+     reference's body doesn't isolate either. */
+}
+
+/* Token overrides applied globally in dark mode — NOT scoped to .app-canvas.
+   This lets portaled content (Radix Dialog / Popover / DropdownMenu modals,
+   sheets, command palettes) inherit the reference palette even when they
+   render outside the dashboard layout's <main>. The atmosphere stays
+   scoped to .app-canvas below so auth/landing pages don't get painted. */
+.dark {
+  --bg: #05070b;
+  --panel: rgba(14, 18, 21, 0.88);
+  --panel-solid: #0b1118;
+  --panel-soft: rgba(24, 207, 227, 0.07);
+  --line: rgba(220, 226, 222, 0.12);
+  --line-strong: rgba(220, 226, 222, 0.22);
+  --soft: #ecead8;
+  --teal: #18cfe3;
+  --blue: #173d73;
+  --indigo: #6d83a5;
+  --amber: #d1b46f;
+  --green: #77c7a7;
+  --red: #cf7d7d;
+  --analytics-shadow: 0 24px 66px rgba(0, 0, 0, 0.42);
+
+  /* Shadcn token overrides — point every Tailwind utility at the reference */
+  --background: #05070b;
+  --card: #0b1118;
+  --card-foreground: #ffffff;
+  --popover: #0b1118;
+  --popover-foreground: #ffffff;
+  --foreground: #ffffff;
+  --muted: #11161b;
+  --muted-foreground: #c7d1d3;
+  --primary: #18cfe3;
+  --primary-foreground: #05070b;
+  --accent: #18cfe3;
+  --accent-foreground: #05070b;
+  --secondary: #173d73;
+  --secondary-foreground: #ecead8;
+  --border: rgba(220, 226, 222, 0.12);
+  --input: rgba(220, 226, 222, 0.22);
+  --ring: #18cfe3;
+  --destructive: #cf7d7d;
+}
+
+/* `.app-canvas` is now a marker class — the atmosphere (radial glows + grid)
+   lives on `body::before` and `body::after` so it covers the viewport
+   uniformly in dark mode AND doesn't make <main> create a containing block
+   for fixed-positioned descendants (which broke floating button anchors). */
+
+/* ── Legacy chrome suppression ──────────────────────────────────────────────
+   Many cards in the app (PulseCard, projects-table wrapper, etc.) ship a
+   top accent line + corner glow + custom dark gradient that pre-dates this
+   canvas theme. Inside `.app-canvas`, those decorations now compete with
+   the reference's clean panel look, so we hide / override them globally.
+
+   The previous pages still work fine in light mode — these rules only fire
+   under `.dark .app-canvas`. */
+
+/* Suppress legacy decorative spans: top accent lines + corner glow blobs.
+   Promoted to global `.dark` so portaled modals/popovers also lose them. */
+.dark span[aria-hidden][class*="top-0"][class*="h-px"][class*="bg-gradient"],
+.dark span[aria-hidden][class*="blur-3xl"] {
+  display: none !important;
+}
+
+/* Override the legacy "elevated card" gradient (PulseCard / projects-table
+   wrapper recipe). */
+.dark [class*="dark:bg-gradient-to-b"][class*="dark:from-foreground/[0.09]"] {
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
+    rgba(22, 28, 34, 0.82) !important;
+  border-color: rgba(220, 226, 222, 0.14) !important;
+  --tw-ring-color: rgba(220, 226, 222, 0.14) !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+/* Override the legacy "sub-card" gradient (0.07 alpha variant). */
+.dark [class*="dark:bg-gradient-to-b"][class*="dark:from-foreground/[0.07]"] {
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.07), rgba(255, 255, 255, 0.045)),
+    rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(220, 226, 222, 0.16) !important;
+  box-shadow: none !important;
+}
+
+/* ── Catch-all: any element styled as a "card" via Tailwind's `bg-card` +
+   `border` pattern picks up a softer reference-style lift. Covers ad-hoc
+   panels (checklist groups, content panels, list containers, etc.) that
+   don't go through shadcn <Card> or the `analytics-*` hooks. Excluded
+   selectors prevent double-painting where chrome is already applied. */
+.dark [class*="bg-card"][class*="border"]:not([data-slot="card"]):not(.analytics-card-elevated):not(.analytics-card-container):not(.analytics-subcard) {
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.05), rgba(255, 255, 255, 0.035)),
+    rgba(22, 28, 34, 0.78) !important;
+  border-color: rgba(220, 226, 222, 0.14) !important;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.2),
+    0 8px 22px rgba(0, 0, 0, 0.28) !important;
+}
+
+/* Sub-headers inside those panels (e.g., `bg-muted/30` header bars on
+   checklist groups) need a touch more lift so the section divider reads. */
+.dark [class*="bg-muted/"][class*="border-b"] {
+  background-color: rgba(255, 255, 255, 0.035) !important;
+  border-bottom-color: rgba(220, 226, 222, 0.10) !important;
+}
+
+/* ── Card chrome ────────────────────────────────────────────────────────────
+   Direct ports of the reference's `.panel` / `.metric-card` / `.data-card`
+   recipes using the exact hex/rgba values from the source HTML. */
+
+/* "elevated" — reference's .panel / .metric-card. The reference's exact
+   recipe is `rgba(15,18,19,0.72)` with a `rgba(24,207,227,0.055) →
+   rgba(255,255,255,0.035)` 150° overlay. We lift the white overlay and base
+   slightly so the card visibly reads as a panel on the canvas (the
+   reference benefits from environmental rendering — backdrop-filter
+   composition with the body — that doesn't reproduce 1:1 in every browser
+   stack). The deviation is small but the visual lift matches the reference. */
+.dark .analytics-card-elevated {
+  border: 1px solid rgba(220, 226, 222, 0.14) !important;
+  border-radius: 8px !important;
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
+    rgba(22, 28, 34, 0.82) !important;
+  box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  /* Strip the light-mode Tailwind ring + gradient that would otherwise stack */
+  --tw-ring-shadow: 0 0 #0000 !important;
+}
+
+/* "container" — same filled chrome as `elevated`. The reference uses one
+   uniform `.panel` recipe for every card whether it contains sub-cards or
+   not (e.g., the "Connected Sample Data" panel holds `.data-card`s inside
+   and is still fully filled). */
+.dark .analytics-card-container {
+  border: 1px solid rgba(220, 226, 222, 0.14) !important;
+  border-radius: 8px !important;
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
+    rgba(22, 28, 34, 0.82) !important;
+  box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  --tw-ring-shadow: 0 0 #0000 !important;
+}
+
+/* Stock shadcn <Card> inside scope also picks up the .panel recipe.
+   We override top/right/bottom borders explicitly but leave `border-left`
+   alone — kanban task cards (`my-task-card.tsx`) use `border-l-[3px]` to
+   paint a priority-color highlight on the left edge, and we want to
+   preserve that. */
+.dark [data-slot="card"] {
+  border-top: 1px solid rgba(220, 226, 222, 0.14) !important;
+  border-right: 1px solid rgba(220, 226, 222, 0.14) !important;
+  border-bottom: 1px solid rgba(220, 226, 222, 0.14) !important;
+  border-radius: 8px !important;
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
+    rgba(22, 28, 34, 0.82) !important;
+  box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+/* Sub-card — reference's `.data-card` recipe plus the same 150° teal→white
+   gradient lift as the parent card, scaled down so the sub-card harmonizes
+   without competing. Grid pattern removed (it was creating a "box-in-box"
+   effect on small metric tiles — charts draw their own gridlines via SVG). */
+.dark .analytics-subcard {
+  border: 1px solid rgba(220, 226, 222, 0.16) !important;
+  border-radius: 8px !important;
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.07), rgba(255, 255, 255, 0.045)),
+    rgba(255, 255, 255, 0.07) !important;
+  box-shadow: none !important;
+}
+
+/* AI chat assistant bubble — lifted panel chrome matching the analytics
+   card recipe (teal/white gradient over translucent navy + hairline border
+   + backdrop blur) but tuned to a softer shadow for a chat bubble feel. */
+.dark .ai-msg {
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.085), rgba(255, 255, 255, 0.055)),
+    rgba(22, 28, 34, 0.82) !important;
+  border-color: rgba(220, 226, 222, 0.14) !important;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.22),
+    0 8px 22px rgba(0, 0, 0, 0.25) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* Markdown typography inside the AI message body. Replaces the
+   @tailwindcss/typography plugin (not installed) with just-enough
+   vertical rhythm, list markers, code/pre/blockquote chrome, and table
+   styling — all theme-token-driven so light + dark both inherit. */
+.ai-msg-body { font-size: 0.875rem; line-height: 1.6; color: inherit; }
+.ai-msg-body > * + * { margin-top: 0.5rem; }
+.ai-msg-body p { margin: 0; }
+.ai-msg-body ul, .ai-msg-body ol { margin: 0.25rem 0; padding-left: 1.25rem; }
+.ai-msg-body ul { list-style: disc; }
+.ai-msg-body ol { list-style: decimal; }
+.ai-msg-body li { margin: 0.125rem 0; }
+.ai-msg-body li::marker { color: color-mix(in oklch, var(--foreground) 45%, transparent); }
+.ai-msg-body h1, .ai-msg-body h2, .ai-msg-body h3, .ai-msg-body h4 {
+  font-weight: 600;
+  margin: 0.625rem 0 0.25rem;
+  color: var(--foreground);
+}
+.ai-msg-body h1 { font-size: 1.0625rem; }
+.ai-msg-body h2 { font-size: 1rem; }
+.ai-msg-body h3 { font-size: 0.9375rem; }
+.ai-msg-body h4 { font-size: 0.875rem; }
+.ai-msg-body strong { font-weight: 600; color: var(--foreground); }
+.ai-msg-body em { font-style: italic; }
+.ai-msg-body a {
+  color: var(--primary);
+  text-decoration: none;
+  word-break: break-word;
+}
+.ai-msg-body a:hover { text-decoration: underline; }
+.ai-msg-body code {
+  font-size: 0.85em;
+  padding: 0.125rem 0.375rem;
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--muted) 75%, transparent);
+  color: var(--primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.ai-msg-body pre {
+  margin: 0.5rem 0;
+  padding: 0.75rem 0.875rem;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--background) 65%, transparent);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.dark .ai-msg-body pre {
+  background: rgba(0, 0, 0, 0.35);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.ai-msg-body pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+.ai-msg-body blockquote {
+  border-left: 2px solid color-mix(in oklch, var(--primary) 55%, transparent);
+  padding-left: 0.75rem;
+  color: var(--muted-foreground);
+  margin: 0.5rem 0;
+}
+.ai-msg-body hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 0.75rem 0;
+}
+.ai-msg-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85em;
+  margin: 0.5rem 0;
+}
+.ai-msg-body th, .ai-msg-body td {
+  padding: 0.375rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.ai-msg-body th {
+  font-weight: 600;
+  color: var(--foreground);
+  background: color-mix(in oklch, var(--muted) 50%, transparent);
+}
+
+/* ── Table chrome ───────────────────────────────────────────────────────────
+   Direct port of the reference's `th` / `tbody tr` recipe. Promoted to
+   global `.dark` so tables inside modals/popovers inherit it too. */
+.dark thead tr {
+  background: rgba(255, 255, 255, 0.045) !important;
+  border-bottom: 1px solid rgba(220, 226, 222, 0.12) !important;
+}
+.dark thead th {
+  color: #c0ccdf !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 900;
+}
+.dark tbody tr {
+  border-bottom: 1px solid rgba(220, 226, 222, 0.12) !important;
+  transition: background 160ms ease;
+}
+.dark tbody tr:last-child {
+  border-bottom: 0 !important;
+}
+.dark tbody tr:hover {
+  background: rgba(255, 255, 255, 0.04) !important;
+}
+
+/* ── Sheets / Dialogs / Popovers / DropdownMenus ────────────────────────────
+   Radix portaled surfaces. They use `bg-background` by default, which is
+   near-black in the new theme. Repaint them with the reference's lifted
+   panel chrome so AI assistant, modals, and dropdowns share the look. */
+.dark [data-slot="sheet-content"],
+.dark [data-slot="dialog-content"] {
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.06), rgba(255, 255, 255, 0.04)),
+    rgba(15, 18, 22, 0.94) !important;
+  border-color: rgba(220, 226, 222, 0.12) !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.dark [data-slot="popover-content"],
+.dark [data-slot="dropdown-menu-content"],
+.dark [data-slot="select-content"],
+.dark [data-slot="command"] {
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.06), rgba(255, 255, 255, 0.04)),
+    rgba(15, 18, 22, 0.96) !important;
+  border-color: rgba(220, 226, 222, 0.14) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.dark [data-slot="sheet-overlay"],
+.dark [data-slot="dialog-overlay"] {
+  background-color: rgba(5, 7, 11, 0.78) !important;
+}
+
+/* ── Form fields ────────────────────────────────────────────────────────────
+   Reference's `.search` / `.filter-select`: translucent dark panel with
+   inset top highlight. Global so modal forms also pick it up. */
+.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.dark select,
+.dark textarea {
+  background-color: rgba(16, 20, 22, 0.74) !important;
+  border-color: rgba(220, 226, 222, 0.12) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
 /* Dark landing page feature cards */
 .feature-card-dark {
   background: rgba(255, 255, 255, 0.03);
@@ -747,17 +1153,48 @@
   );
 }
 .dark .sidebar-panel {
-  /* Gentle top-down gradient — top is a *touch* lighter than the canvas so
-     the rail has atmospheric lift and depth, but the bottom resolves to
-     pure --sidebar so it never visibly disconnects from the canvas. Plus a
-     1-px inner top highlight for a glass-like edge. */
-  background: linear-gradient(
-    180deg,
-    oklch(from var(--sidebar) calc(l + 0.014) c h) 0%,
-    var(--sidebar) 55%,
-    var(--sidebar) 100%
+  /* SEO Command Dashboard reference — near-black panel with a soft top→bottom
+     gradient and a 1px teal inner edge on the right. */
+  background:
+    linear-gradient(180deg, rgba(5, 9, 14, 0.95), rgba(8, 13, 17, 0.92)),
+    #05070b;
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: inset -1px 0 0 rgba(24, 207, 227, 0.08);
+  border-right-color: rgba(220, 226, 222, 0.12);
+}
+
+/* Brand mark — SEO Command Dashboard's glowing logo plate. Teal radial
+   backdrop behind the logo, outer teal halo + inner highlight ring. Scoped
+   to the dark sidebar so login/landing surfaces stay unaffected. */
+.dark .sidebar-panel .brand-mark {
+  border-radius: 8px;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(24, 207, 227, 0.22),
+    rgba(5, 7, 11, 0.94) 70%
   );
-  box-shadow: inset 0 1px 0 oklch(from var(--foreground) l c h / 0.04);
+  box-shadow:
+    0 0 20px rgba(24, 207, 227, 0.22),
+    inset 0 0 14px rgba(220, 226, 222, 0.08);
+  overflow: hidden;
+}
+
+/* Active nav highlight — reference's teal→navy gradient + inset glow + teal
+   hairline border. The component sets `border border-transparent` on every
+   nav item so this rule can paint the border on the active row without
+   shifting layout. Light mode keeps the existing solid bg-sidebar-accent
+   treatment. */
+.dark .sidebar-panel .sidebar-active-highlight {
+  background:
+    linear-gradient(90deg, rgba(24, 207, 227, 0.14), rgba(23, 61, 115, 0.22));
+  border-color: rgba(24, 207, 227, 0.28);
+  box-shadow: inset 0 0 16px rgba(24, 207, 227, 0.10);
+  color: #ffffff;
+}
+.dark .sidebar-panel a:hover > span:not(.sidebar-active-highlight),
+.dark .sidebar-panel button:hover:not(.sidebar-active-highlight) {
+  background: linear-gradient(90deg, rgba(24, 207, 227, 0.07), rgba(23, 61, 115, 0.10));
 }
 
 /* Premium scrollbar — dark UI */

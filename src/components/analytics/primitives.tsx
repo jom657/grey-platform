@@ -54,11 +54,14 @@ export function fmtDuration(seconds: number): string {
 // Slightly softer than the parent PulseCard (rounded-xl vs 2xl, lighter
 // shadow) so they read as "lifted content" inside the outline frame.
 export const SUBCARD_CHROME = [
-  "relative rounded-xl border border-border/60 dark:border-foreground/[0.08]",
+  // Light: existing soft white lifted sub-card (unchanged)
+  "relative rounded-[8px] border border-border/60",
   "bg-gradient-to-b from-primary/[0.03] via-card to-card",
-  "dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.07] dark:via-foreground/[0.025] dark:to-foreground/[0.012]",
   "shadow-[0_1px_2px_0_oklch(0_0_0_/_0.04),0_4px_12px_-4px_oklch(0_0_0_/_0.08)]",
-  "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.05)_inset,0_8px_18px_-10px_oklch(0_0_0_/_0.4)]",
+  // Dark: the `.analytics-subcard` CSS hook in globals.css paints the
+  // reference's `.data-card` recipe — rgba(255,255,255,0.045) on a hairline
+  // border. The class wins over the light Tailwind chrome inside .dark.
+  "analytics-subcard",
 ].join(" ");
 
 // ── Tile — compact sub-card used inside platform sections for density ─────────
@@ -149,7 +152,7 @@ export function Subsection({
   wrap?: boolean;
 }) {
   return (
-    <div className={cn("border-t border-border/50 pt-5 mt-5 first:border-t-0 first:pt-0 first:mt-0", className)}>
+    <div className={cn("border-t border-border/50 dark:border-foreground/[0.08] pt-5 mt-5 first:border-t-0 first:pt-0 first:mt-0", className)}>
       <div className="flex items-baseline justify-between gap-2 mb-3">
         <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground font-semibold">
           {label}
@@ -248,7 +251,7 @@ export function MetricTile({
 
   return (
     <div
-      className={`${SUBCARD_CHROME} px-3.5 py-3 transition-colors hover:border-border`}
+      className={`${SUBCARD_CHROME} px-3.5 py-3 transition-colors hover:border-border dark:hover:border-foreground/[0.18]`}
     >
       <p
         className={cn(
@@ -377,7 +380,7 @@ export function AnalyticsDataTable<T>({
     >
       <table className="w-full text-[12.5px] border-collapse">
         <thead className="sticky top-0 z-10 backdrop-blur-sm">
-          <tr className="bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent border-b border-border/50">
+          <tr className="bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent border-b border-border/50 dark:from-foreground/[0.06] dark:via-foreground/[0.035] dark:to-transparent dark:border-foreground/[0.10]">
             {columns.map((c) => (
               <th
                 key={c.key}
@@ -396,7 +399,7 @@ export function AnalyticsDataTable<T>({
           {rows.map((row, i) => (
             <tr
               key={i}
-              className="group border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30"
+              className="group border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30 dark:border-foreground/[0.05] dark:hover:bg-foreground/[0.035]"
             >
               {columns.map((c) => (
                 <td

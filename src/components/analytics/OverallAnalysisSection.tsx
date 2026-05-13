@@ -56,7 +56,7 @@ function MovementRow({
       : "text-rose-600 dark:text-rose-300";
 
   return (
-    <li className="flex items-center gap-3 px-2 py-2.5 rounded-lg hover:bg-muted/40 transition-colors -mx-2">
+    <li className="analytics-subcard rounded-xl relative border border-border/60 dark:border-foreground/[0.08] bg-gradient-to-b from-primary/[0.03] via-card to-card shadow-[0_1px_2px_0_oklch(0_0_0_/_0.04),0_4px_12px_-4px_oklch(0_0_0_/_0.08)] flex items-center gap-3 px-3.5 py-3 transition-colors hover:border-border dark:hover:border-foreground/[0.18]">
       <span className="text-[10.5px] font-semibold tabular-nums text-muted-foreground w-4 shrink-0">
         {rank}
       </span>
@@ -119,7 +119,7 @@ function MovementList({
     );
   }
   return (
-    <ul className="divide-y divide-border/40">
+    <ul className="space-y-2">
       {rows.map((r, i) => (
         <MovementRow key={r.magnetClientId} row={r} rank={i + 1} variant={variant} />
       ))}

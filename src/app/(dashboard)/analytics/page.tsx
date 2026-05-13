@@ -28,6 +28,8 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
   const sp = await searchParams;
   const initial = await getAnalyticsOverview(coerceWindow(sp.window));
 
+  // The dashboard layout's <main> already carries the `app-canvas` class —
+  // every page inside the dashboard gets the lifted-glass theme by default.
   return (
     <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
       <AnalyticsOverviewView initial={initial} />
