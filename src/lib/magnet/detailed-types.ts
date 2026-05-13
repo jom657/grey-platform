@@ -1,0 +1,282 @@
+// Detailed analytics shapes. Every field maps directly to a column in the
+// magnet warehouse — these are intentionally wide so the UI can surface
+// every column the user has data for.
+
+export type DailyPoint = { date: string; [key: string]: number | string };
+
+/** Section-level period comparison — current total + prior total + % delta. */
+export type PeriodDelta = {
+  current: number;
+  prior: number;
+  /** Percentage change vs prior period, null when prior is 0. */
+  deltaPct: number | null;
+};
+
+/** Same-length daily series for a current + prior period overlay. */
+export type DailyComparison = {
+  current: { date: string; value: number }[];
+  prior: { value: number }[];
+};
+
+// ── Facebook Ads ──────────────────────────────────────────────────────────────
+
+export type FbAdsAccountRow = {
+  account_id: string;
+  account_name: string | null;
+  business_manager: string | null;
+  impressions: number;
+  clicks: number;
+  spend: number;
+  /** Weighted (spend / clicks) — derived from sums for accuracy. */
+  cpc: number;
+  /** Weighted (spend / impressions * 1000). */
+  cpm: number;
+  /** Weighted (clicks / impressions). */
+  ctr: number;
+  reach: number;
+  /** Average across rows for this account in the window. */
+  frequency: number;
+  cost_per_lead: number;
+  leads: number;
+  actions: number;
+};
+
+export type FbAdsSummary = {
+  impressions: number;
+  clicks: number;
+  spend: number;
+  cpc: number;
+  cpm: number;
+  ctr: number;
+  reach: number;
+  frequency: number;
+  cost_per_lead: number;
+  leads: number;
+  actions: number;
+};
+
+export type FbAdsSection = {
+  summary: FbAdsSummary;
+  /** Same shape as `summary` but for the equal-length prior period. */
+  priorSummary?: FbAdsSummary;
+  perAccount: FbAdsAccountRow[];
+  daily: { date: string; spend: number; impressions: number; clicks: number; leads: number }[];
+  dailyPriorSpend?: { value: number }[];
+};
+
+// ── Google Ads ────────────────────────────────────────────────────────────────
+
+export type GoogleAdsCampaignRow = {
+  customer_id: string;
+  account_name: string | null;
+  campaign_id: string | null;
+  campaign_name: string | null;
+  impressions: number;
+  clicks: number;
+  interactions: number;
+  ctr: number;
+  avg_cpc: number;
+  cost: number;
+  conversions: number;
+  conv_rate: number;
+  phone_calls: number;
+  search_impression_share: number;
+};
+
+export type GoogleAdsSummary = {
+  impressions: number;
+  clicks: number;
+  interactions: number;
+  ctr: number;
+  avg_cpc: number;
+  cost: number;
+  conversions: number;
+  conv_rate: number;
+  phone_calls: number;
+  search_impression_share: number;
+};
+
+export type GoogleAdsSection = {
+  summary: GoogleAdsSummary;
+  priorSummary?: GoogleAdsSummary;
+  perCampaign: GoogleAdsCampaignRow[];
+  daily: { date: string; cost: number; impressions: number; clicks: number; conversions: number }[];
+  dailyPriorCost?: { value: number }[];
+};
+
+// ── Local Service Ads ─────────────────────────────────────────────────────────
+
+export type LsaSummary = {
+  total: number;
+  charged: number;
+  notCharged: number;
+  chargedRate: number;
+};
+
+export type LsaSection = {
+  summary: LsaSummary;
+  priorSummary?: LsaSummary;
+  byType: { lead_type: string; count: number }[];
+  byStatus: { lead_status: string; count: number }[];
+  byCharged: { lead_charged: string; count: number }[];
+  daily: { date: string; count: number }[];
+  dailyPrior?: { value: number }[];
+  recentMessages: { date: string; lead: string; message_text: string }[];
+};
+
+// ── GHL Forms ─────────────────────────────────────────────────────────────────
+
+export type GhlFormRow = {
+  created_date: string;
+  full_name: string | null;
+  form_type: string | null;
+  source: string | null;
+  medium: string | null;
+  page_url: string | null;
+  page_visit_type: string | null;
+};
+
+export type GhlFormsSummary = { total: number };
+
+export type GhlFormsSection = {
+  summary: GhlFormsSummary;
+  priorSummary?: GhlFormsSummary;
+  byFormType: { form_type: string; count: number }[];
+  bySource: { source: string; count: number }[];
+  byMedium: { medium: string; count: number }[];
+  bySourceMedium: { label: string; count: number }[];
+  byPageVisitType: { page_visit_type: string; count: number }[];
+  daily: { date: string; count: number }[];
+  dailyPrior?: { value: number }[];
+  recent: GhlFormRow[];
+};
+
+// ── GHL Calls ─────────────────────────────────────────────────────────────────
+
+export type GhlCallRow = {
+  event_time: string;
+  contact_name: string | null;
+  contact_phone: string | null;
+  number_name: string | null;
+  direction: string | null;
+  call_status: string | null;
+  /** Postgres `interval` rendered as ISO 8601 string from pg. */
+  duration: string | null;
+  duration_seconds: number;
+  from_number: string | null;
+  to_number: string | null;
+};
+
+export type GhlCallsSummary = {
+  total: number;
+  totalDurationSeconds: number;
+  avgDurationSeconds: number;
+};
+
+export type GhlCallsSection = {
+  summary: GhlCallsSummary;
+  priorSummary?: GhlCallsSummary;
+  byDirection: { direction: string; count: number }[];
+  byStatus: { call_status: string; count: number }[];
+  daily: { date: string; count: number }[];
+  dailyPrior?: { value: number }[];
+  recent: GhlCallRow[];
+};
+
+// ── Google Search Console ─────────────────────────────────────────────────────
+
+export type GscQueryRow = {
+  query: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+};
+
+export type GscPageRow = {
+  page: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+};
+
+export type GscSummary = {
+  clicks: number;
+  impressions: number;
+  /** clicks / impressions. */
+  ctr: number;
+  /** weighted by impressions. */
+  avgPosition: number;
+};
+
+export type GscSection = {
+  summary: GscSummary;
+  priorSummary?: GscSummary;
+  daily: { date: string; clicks: number; impressions: number; ctr: number; position: number }[];
+  dailyPriorClicks?: { value: number }[];
+  topQueries: GscQueryRow[];
+  topPages: GscPageRow[];
+  byDevice: { device: string; clicks: number; impressions: number; ctr: number; position: number }[];
+  byCountry: { country: string; clicks: number; impressions: number }[];
+};
+
+// ── Google Analytics ──────────────────────────────────────────────────────────
+
+export type GaSummary = {
+  activeUsers: number;
+  newUsers: number;
+  totalUsers: number;
+  eventCount: number;
+};
+
+export type GaSection = {
+  summary: GaSummary;
+  priorSummary?: GaSummary;
+  keyMetricsDaily: { date: string; active_users: number; new_users: number; total_users: number; event_count: number }[];
+  dailyPriorActiveUsers?: { value: number }[];
+  sessionsByChannel: { channel: string; sessions: number }[];
+  sourceMedium: { source_medium: string; sessions: number; total_users: number; engaged_sessions: number; event_count: number }[];
+  usersByCountry: { country: string; active_users: number }[];
+  topPages: { page_title: string; views: number }[];
+  topEvents: { event_name: string; count: number }[];
+};
+
+// ── Combined totals (top of page) ─────────────────────────────────────────────
+
+export type CombinedTotals = {
+  totalSpend: number;
+  totalLeads: number;
+  totalCalls: number;
+  totalSessions: number;
+  totalImpressions: number; // paid + organic
+  totalClicks: number; // paid + organic
+  totalConversions: number; // google_ads.conversions + ghl_forms + lsa
+  totalUsers: number;
+  /** All deltas computed vs equal-length prior window. Optional — populated in later phases. */
+  deltas?: {
+    spend: PeriodDelta;
+    leads: PeriodDelta;
+    calls: PeriodDelta;
+    sessions: PeriodDelta;
+    impressions: PeriodDelta;
+    clicks: PeriodDelta;
+    conversions: PeriodDelta;
+    users: PeriodDelta;
+  };
+};
+
+// ── Detailed payload returned by the server action ────────────────────────────
+
+export type DetailedAnalytics = {
+  configured: boolean;
+  scopeLabel: string; // "All clients" or "<businessName>"
+  totals: CombinedTotals;
+  fbAds: FbAdsSection;
+  googleAds: GoogleAdsSection;
+  lsa: LsaSection;
+  ghlForms: GhlFormsSection;
+  ghlCalls: GhlCallsSection;
+  gsc: GscSection;
+  ga: GaSection;
+};

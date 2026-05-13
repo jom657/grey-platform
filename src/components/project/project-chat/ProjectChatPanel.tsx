@@ -199,7 +199,7 @@ export function ProjectChatPanel({
   return (
     <div className="flex h-full">
       {/* Sidebar */}
-      <aside className="w-64 border-r border-border/60 flex flex-col bg-muted/20">
+      <aside className="w-64 border-r border-border/60 flex flex-col bg-transparent dark:bg-transparent">
         <div className="p-3 border-b border-border/60 space-y-2">
           {backHref && (
             <Link

@@ -14,6 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Google Drive integration for task file storage per project
 - Email notifications with instant and daily/weekly digest modes — digests proactively include overdue and due-soon tasks
 - **AI Agents module** (`/agents`) — multi-tenant client workspaces with custom agents, knowledge base (RAG via pgvector), conversations, no-code skills, content library, and auto-extracted memories. Multi-provider (Anthropic / OpenAI / OpenRouter). See "AI Agents Module" section below.
+- **Analytics module** (`/analytics`) — cross-client marketing performance (admin/manager only). Aggregates ad spend, leads, calls, organic surface from a read-only external "magnet" Postgres. KPI grid, per-platform breakdowns (FB Ads, Google Ads, LSA, GHL Forms/Calls, GSC, GA), and an SEO-weighted **Client Health Score** (0–100, tier-classified: Star / Growing / Stable / At-risk / Critical / Tracking-issue / No-data). See "Analytics Module" section below.
 - Admin controls for WhatsApp pairing, user management, and project templates
 - JWT-based authentication with role-based access (ADMIN / MANAGER / MEMBER / CLIENT)
 
@@ -62,6 +63,7 @@ Supabase PostgreSQL Database
   - `(dashboard)/` - Protected dashboard, projects, kanban board
   - `(dashboard)/admin/whatsapp/` - WhatsApp QR pairing admin page
   - `(dashboard)/agents/` - AI Agents module (clients, agents, conversations, knowledge, skills, content, tasks, settings, help)
+  - `(dashboard)/analytics/` - cross-client marketing analytics (admin/manager only) — KPIs, health scoring, per-platform breakdowns. See "Analytics Module" section below.
   - `api/` - API routes (NextAuth, email, WhatsApp SSE feeds)
   - `api/whatsapp/` - QR stream, status, groups, link/unlink, SSE feed
   - `api/agents/` - Agent chat (SSE), KB upload, queue events, tool approval
@@ -76,10 +78,12 @@ Supabase PostgreSQL Database
   - `chat/` - Floating chat widget (team + WhatsApp tabs)
   - `admin/` - Admin settings components (WhatsApp pairing UI)
   - `agents/` - All AI Agents UI: AgentChat, ClientsTable, AgentsTable, ConversationsTable, MemoryList, ActivityFeed, KnowledgeUploadForm, ContentLibrary, SkillBuilder, ClientAssistantPanel (floating), ToolCallCard, etc.
+  - `analytics/` - Cross-client marketing analytics: AnalyticsCard (with `elevated`/`container` variants), AnalyticsOverviewView, AnalyticsKpiGrid, AnalyticsWindowToggle, ClientHealthSection, OverallAnalysisSection, DetailedSections, LeadsSparkline, charts, primitives (SUBCARD_CHROME / MetricTile / Tile / BarRow / AnalyticsDataTable), per-platform sections in `sections/`
 - **src/stores/** - Zustand stores (board-store.ts)
 - **src/lib/** - Utilities (auth config, prisma client, helpers)
   - `whatsapp/` - baileys connection, message handler, SSE broadcaster, AI agent
   - `agents/` - AI Agents core: agent-loop, prompt-builder, providers (anthropic/openai/openrouter), tools (registry, project-tools, self-management, web-search), retrieval (RAG), memory (extractor, summarizer), skills (executor, sandbox), ingestion (chunker, extractors, pipeline), embeddings, queue, workers, cost-calculator, model-constants, security/crypto
+  - `magnet/` - Analytics core: read-only Postgres pool (`db.ts`), window math + KPI queries (`queries.ts`), per-platform breakdown queries (`detailed-queries.ts`), SEO-weighted health scoring (`health-score.ts`), winners/losers narrative (`analysis.ts`), project↔client mapping (`mapping.ts`), types. **Read-only — never writes back.**
   - `scheduler.ts` - node-cron jobs (email digests)
 - **src/types/** - TypeScript type definitions (`agents.ts` for the agents module)
 - **prisma/** - Schema, migrations, seed script
@@ -88,7 +92,7 @@ Supabase PostgreSQL Database
 
 ### Database Models
 - **User** - id, email, name, password, role (ADMIN/MEMBER)
-- **Project** - id, name, description, ownerId, googleDriveFolderId
+- **Project** - id, name, description, ownerId, googleDriveFolderId, **`magnetClientId` (nullable Int — FK-by-value into the external magnet DB's `clients.id`, used by Analytics)**
 - **Column** - id, name, position, color, projectId
 - **Task** - id, title, description, position, priority, dueDate, columnId, assigneeId
 - **Subtask** - id, title, completed, position, taskId
@@ -206,6 +210,83 @@ A first-class part of MagnetOS. Each `Client` is an isolated workspace; agents i
 - **Costs**: `src/lib/agents/cost-calculator.ts` — per-model pricing. `formatCostCents()` for display. SkillRun + AgentMessage both carry `costCents` for per-row attribution.
 - **Auth gate**: `requireAdminOrManager()` wraps every server action in `src/actions/agents/` — only ADMIN or MANAGER roles can manage agents. PM-side actions use `requireProjectMembership(projectId)` (looser — any project member can chat) and tag conversations `origin=PROJECT_TAB` for the isolation enforcement.
 
+### Analytics Module
+Cross-client marketing performance dashboard. Aggregates ad spend, leads, calls, and organic surface for every active client from a separate **read-only "magnet" Postgres DB** (the Magnet Marketing source-of-truth pipeline). Admin/Manager only.
+
+- **Routes**:
+  - `/analytics` — main overview. KPI grid + Leads-per-day sparkline + Overall Analysis card + Client Health Score card + Detailed per-platform sections.
+  - **Project-level**: every project's "AI Analytics" tab (`ProjectAnalyticsTab.tsx`) renders the same Detailed sections scoped to that project's linked magnet client. Surfaced inside the project layout via `project-page-tabs.tsx`.
+- **Data source**: external Postgres at `MAGNET_DATABASE_URL`. Accessed via a singleton `pg.Pool` in `src/lib/magnet/db.ts` (max 5 conns). All queries are **read-only** — analytics never writes back. If `MAGNET_DATABASE_URL` is unset, the page renders a "not configured" banner and skips queries.
+- **Magnet schema (read-only tables we consume)**: `clients` (id, business_name, ga_id, ghl_location_id, fb_account_id, google_ads_id, lsa_customer_id, client_status), `gsc_by_date`, `ga_key_metrics`, `lsa_leads`, `google_ads`, `facebook_ads`, `ghl_forms`, `ghl_calls`. Plus per-platform breakdown tables (`google_ads_*`, `gsc_by_query`, `gsc_by_page`, `gsc_by_device`, `gsc_by_country`, `ga_by_*`, `ghl_forms_*`).
+- **Window toggle** (`AnalyticsWindowToggle`): four modes — `7d` / `30d` / `mtd` / `custom`. `resolveWindow()` in `lib/magnet/queries.ts` returns `{ currentStart, currentEnd, priorStart, priorEnd, days }` where current is **inclusive start, exclusive end** so periods compose cleanly. Prior period always matches current's length for like-for-like delta math. Custom range falls back to 30d if start/end are malformed.
+
+#### Client ↔ project mapping
+- **Authoritative**: `Project.magnetClientId` (set via Project Settings → "Link analytics client"). Resolved by `setProjectMagnetClient` server action.
+- **Auto-resolve fallback** (`lib/magnet/mapping.ts` → `resolveMagnetClient`): if a project has no explicit magnetClientId, it falls back to fuzzy-match against `business_name`/`website` — only when a single magnet client matches confidently. Otherwise the project shows the "no analytics linked" CTA.
+- **Unlinked client banner**: `getAnalyticsOverview` counts magnet clients that have NO matching project (`unlinkedClientCount`) and surfaces a banner pointing admins to link them. Migration `20260512120523_add_project_magnet_client_id` added the column.
+
+#### Server actions (`src/actions/analytics.ts`)
+All `requireAdminOrManager()`-gated.
+- `getAnalyticsOverview(window, custom?)` — returns `AnalyticsOverview`: KPIs + ClientRow[] + windowLabel + unlinkedClientCount.
+- `getDetailedOverview(window, custom?)` — returns the seven per-platform `DetailedAnalytics` blocks (FB Ads, Google Ads, LSA, GHL Forms, GHL Calls, GSC, GA).
+- `getOverallAnalysis(window, custom?)` — returns the narrative bullets + top-5 winners + top-5 needs-attention.
+- `getClientHealth(window, custom?)` — returns the per-client tier classification + portfolio score.
+- `getProjectAnalytics(projectId, window, custom?)` — project-scoped variant; auto-resolves the project's magnet client.
+- `setProjectMagnetClient(projectId, magnetClientId | null)` — admin action to wire a project to a magnet client.
+
+#### KPIs (`computeKpis` in `lib/magnet/queries.ts`)
+Six headline metrics, each carrying `{ current, prior, deltaPct }`:
+- **Paid spend** (FB Ads + Google Ads, with per-channel breakdown)
+- **Leads** (GHL forms + LSA, with per-source breakdown)
+- **Calls** (GHL call log)
+- **GA sessions** (all channels)
+- **GSC clicks** (organic)
+- **GSC impressions** (organic surface)
+
+Plus `leadsByDay`: one row per day in the current window for the floating sparkline.
+
+#### Health Score system (`lib/magnet/health-score.ts`)
+A **0–100 SEO-weighted composite score** per client, where **50 = no change** vs the equal-length prior period.
+
+**Group weights** (sum to 1.0):
+- Rank — `0.35` (GSC avg position 60% + GSC impressions 40%)
+- Traffic — `0.30` (GSC clicks 50% + GA total users 50%)
+- Leads — `0.25` (LSA leads 40% + Ads conversions 35% + Ads phone calls 25%)
+- Ads — `0.10` (conv rate 50% + interactions 30% + clicks 20%)
+
+**Math**: each sub-metric becomes a `deltaPctOrNew` (capped ±100, with smart zero-prior handling), grouped into a `-100..+100` per-group score via weighted average, then composited and mapped to `0..100` via `50 + raw / 2`. Missing groups are excluded and remaining weights renormalized — so a client without Google Ads isn't penalized.
+
+**Volume floors** (current + prior combined must clear these or the metric is excluded):
+- GSC impressions ≥ 100, GSC clicks ≥ 25, GA users ≥ 50
+- LSA leads ≥ 3, Ads conversions ≥ 3, Ads phone calls ≥ 3
+- Ads interactions ≥ 100, Ads clicks ≥ 100
+
+**Tier classification** (in priority order):
+1. **Tracking issue** — paid traffic flowing (≥100 interactions current) but 0 conversions logged both periods → likely broken Google Ads conversion tag. Hint: "audit Google Ads conversion tag."
+2. **No data** — all four sub-scores null. Excluded from portfolio score.
+3. **Critical override** — rank drop ≤ −50 OR traffic drop ≤ −50 AND composite < 50 → forced Critical regardless of score.
+4. **Standard thresholds** — `≥70 Star` / `≥58 Growing` / `≥42 Stable` / `≥30 At-risk` / `< 30 Critical`.
+
+**Portfolio score** = mean of rated rows (excludes `no-data` and `tracking-issue`). Surfaced top-right of the Client Health card.
+
+#### Overall Analysis (`lib/magnet/analysis.ts`)
+Narrative summary card. `pickHeadline()` picks each client's biggest-absolute sub-score movement (e.g. "Traffic +100" vs "Rank -64") so the winners/losers list answers *what's driving each client this period*. Bullets describe portfolio-level moves in organic surface, clicks, rank, conversions. Driven entirely off the same SEO-weighted sub-scores as Client Health, so the two cards always agree.
+
+#### Files
+- **Lib (DB-facing)**: `src/lib/magnet/{db,types,queries,detailed-queries,detailed-types,health-score,analysis,analysis-types,mapping}.ts`
+- **Server actions**: `src/actions/analytics.ts`
+- **Pages**: `src/app/(dashboard)/analytics/{page,loading}.tsx`
+- **UI**: `src/components/analytics/{AnalyticsOverviewView, AnalyticsKpiGrid, AnalyticsWindowToggle, AnalyticsClientsTable, ClientHealthSection, OverallAnalysisSection, DetailedSections, LeadsSparkline, MagnetClientPicker, ProjectAnalyticsTab, UnlinkedAnalyticsState, charts, primitives, AnalyticsCard}.tsx` + `sections/{FacebookAds,GoogleAds,Lsa,Gsc,Ga,GhlForms,GhlCalls,CombinedTotals}Section.tsx`
+
+#### Design system (analytics-specific)
+The analytics module introduces a **two-variant card system** that the rest of the app may adopt over time:
+- **`AnalyticsCard` props**: `accent` (primary | accent | emerald | amber | rose | sky — controls top-line + corner-glow hue) and `variant`.
+- **`variant="elevated"` (default)**: full PulseCard lifted-navy surface. Use for **standalone cards** with no sub-cards inside (KPI tiles, Leads sparkline, OverallAnalysis, AnalyticsClientsTable, UnlinkedAnalyticsState).
+- **`variant="container"`**: **outline frame on canvas** — no bg fill, just a stronger ring + accent line + corner glow. Use for any card that *contains* sub-cards. Prevents "card-in-card" stacking. Every platform section + Client Health uses this.
+- **`SUBCARD_CHROME`** (in `primitives.tsx`): the lifted gradient/shadow recipe applied to every sub-card inside a container — `MetricTile`, `Tile`, `AnalyticsDataTable` (self-wrapping), and chart-only subsections via `<Subsection wrap>`. Joined as a plain string and applied via template literal because `tailwind-merge` (inside `cn()`) silently dedupes `dark:bg-card` against `dark:bg-gradient-to-b` — bypassing `cn()` is mandatory or the card renders transparent.
+- **Per-section identity color**: each platform section passes one of the accent hues to `AnalyticsCard` + its sparkline (`accent="text-X-500"`), donut (`accent="X"` → 6-tone tonal ladder), and breakdown `BarRow` (`barClass="bg-gradient-to-r from-X/40 to-X"`). Mapping: FB → sky, Google Ads → amber, LSA → emerald, GHL Calls → rose, GHL Forms → primary, GSC → accent (cyan), GA → primary.
+- **Sub-card content rule**: tables self-wrap → render naked under their label inside a container. Donuts/BarRow lists → wrapped in a sub-card with the label inside (since they aren't self-cards). Charts → use `<Subsection wrap>` to get the same chrome.
+
 ### Project ↔ AI Integration
 Members interact with AI from inside the project (PM tool) without ever leaving the project context.
 
@@ -261,6 +342,10 @@ OPENAI_API_KEY="sk-..."        # fallback — text-embedding-3-small @ 1024 dim
 # AI Agents — agency identity, used in client update emails
 AGENCY_NAME="Magnet Marketing SEO"   # appears as the email sign-off
 
+# Analytics — read-only connection to the magnet source-of-truth Postgres.
+# When unset, the /analytics page renders a "not configured" banner and skips queries.
+MAGNET_DATABASE_URL="postgresql://reader:***@host:5432/magnet"
+
 # Prisma migrations — separate shadow DB on the same VPS
 SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"
 
@@ -293,9 +378,40 @@ NextAuth.js with Credentials provider:
 
 ## UI / Theming Conventions
 
-The app supports both **dark mode** (primary aesthetic — deep navy + electric blue) and **light mode** (neutral whites). Always design and verify in both.
+The app supports both **dark mode** (primary aesthetic) and **light mode** (neutral whites). Always design and verify in both.
 
-> **For new UI work, read [`docs/ui-patterns.md`](docs/ui-patterns.md) first.** It documents the full design system used across the Projects Table and Dashboard Company Pulse — premium card surface (`PulseCard`), section headers, status/neutral chips, per-id avatar palette, three-tier progress bars, modern data table chrome, top-N attention lists, interactive SVG sparklines with hover, segmented toggles, and theme-adaptation rules. **Match these patterns when adding any new surface so the app stays cohesive.**
+> **For new UI work, read [`docs/ui-patterns.md`](docs/ui-patterns.md) first.** It documents the full design system. **Match these patterns when adding any new surface so the app stays cohesive.**
+
+### App canvas theme (dark mode — applies to every dashboard page)
+
+The dashboard `<main>` carries an `app-canvas` class (`src/app/(dashboard)/layout.tsx`). In dark mode this class:
+1. Paints the **SEO Command Dashboard atmosphere** — corner radial glows (teal top-left, navy top-right, soft amber center) + a faint grid texture, both painted on `body::before` / `body::after` with `position: fixed` so they stay anchored to the viewport as you scroll. (Painted on body pseudos, not on `<main>`, so they never create a containing block for `position: fixed` descendants — which would break the floating AI button's right-side anchor.)
+2. **Redefines the shadcn design tokens** (`--background`, `--card`, `--foreground`, `--primary`, `--border`, etc.) to the reference's exact hex values: `#05070b` canvas, `#0b1118` card, `#18cfe3` teal primary, `#173d73` navy secondary, `rgba(220,226,222,0.12)` hairline border. **Every Tailwind utility used by child components (`bg-card`, `border-border/60`, `text-foreground/[0.08]`) automatically inherits the palette.**
+3. Provides component class hooks (all rules live in `globals.css` under `.dark .app-canvas` or `.dark .sidebar-panel`):
+   - `.analytics-card-elevated` — full lifted panel (KPI tiles, hero cards). Reference's `.metric-card` recipe: 150° teal→white gradient over translucent navy, 8px radius, hairline border, 22px backdrop blur, deep shadow.
+   - `.analytics-card-container` — same chrome as `elevated`, used for cards that contain sub-cards.
+   - `.analytics-subcard` — inner sub-card (metric tiles, chart wraps, breakdown boxes). Reference's `.data-card` recipe.
+   - `[data-slot="card"]` — every shadcn `<Card>` inside scope picks up the panel chrome automatically.
+   - `table` / `thead` / `tbody` — reference's uppercase headers + hairline row dividers + `rgba(255,255,255,0.04)` hover.
+   - `input` / `select` / `textarea` — reference's translucent panel inputs.
+   - `.sidebar-panel` — left-rail chrome (see "Sidebar / left rail" below).
+   - `.sidebar-active-highlight` — active nav item highlight (teal→navy gradient + inset glow + teal hairline border).
+   - `.brand-mark` — glowing logo plate (teal radial backdrop + outer halo + inner highlight ring).
+
+**New features / pages get the theme for free** — they're mounted inside `(dashboard)/layout.tsx` which already wraps `<main>` with `app-canvas`. To make a card lift like the reference, use `AnalyticsCard` (`src/components/analytics/AnalyticsCard.tsx`) or any shadcn `<Card>` and it inherits automatically. For inner sub-cards (metric tiles, breakdown boxes), apply the `analytics-subcard` class.
+
+Light mode is **untouched** — the override only fires inside `.dark .app-canvas` / `.dark .sidebar-panel`. Existing light-mode card chrome (PulseCard, etc.) continues to work as documented in `docs/ui-patterns.md`.
+
+**Charts**: `AreaSparkline` and `DualLineChart` in `src/components/analytics/charts.tsx` ship smooth Catmull-Rom curves + an SVG Gaussian-blur glow filter for the reference's luminous line look. Default `height` is 380px for area charts so the 3:1 reference aspect ratio holds on wide containers.
+
+### Sidebar / left rail
+
+The dashboard layout (`src/app/(dashboard)/layout.tsx`) places the `<Sidebar />` as a **full-viewport-height left rail** — sibling of `(Navbar + main)`, not stacked below the navbar. The sidebar's own header (brand + collapse button) sits flush with the top of the screen at `h-14`, matching the navbar's height to its right.
+
+- **Brand lives in the sidebar header.** Expanded: glowing 44px logo plate + "MagnetOS" wordmark + collapse button. Collapsed (52px wide rail): 34px logo plate stays visible (clickable → `/dashboard`), with the expand button on a short row beneath it. The mobile drawer mirrors the expanded brand at the top. **The navbar no longer carries the brand** — moving it preserves visual hierarchy and lets the sidebar own the chrome.
+- **Panel chrome** (`.dark .sidebar-panel`): near-black `#05070b` base + 180° gradient `linear-gradient(rgba(5,9,14,.95), rgba(8,13,17,.92))`, `blur(20px)` backdrop, and `inset -1px 0 0 rgba(24,207,227,.08)` teal inner edge on the right.
+- **Active nav highlight** (`.dark .sidebar-panel .sidebar-active-highlight`): teal→navy gradient `linear-gradient(90deg, rgba(24,207,227,.14), rgba(23,61,115,.22))` + `inset 0 0 16px rgba(24,207,227,.10)` glow + `rgba(24,207,227,.28)` 1px border. Every nav row carries `border border-transparent` as a base so the highlight border paints without layout shift. Hover on non-active rows gets a softer version of the same gradient.
+- **Brand mark glow** (`.dark .sidebar-panel .brand-mark`): teal radial backdrop `radial-gradient(circle at 50% 50%, rgba(24,207,227,.22), rgba(5,7,11,.94) 70%)` + outer `0 0 20px rgba(24,207,227,.22)` halo + inner `inset 0 0 14px rgba(220,226,222,.08)` highlight. Scoped to `.dark .sidebar-panel` — landing/auth surfaces stay unaffected. The `BrandLogo` component takes a `markPx` prop so callers can size the mark independently of the wordmark.
 
 ### Color tokens (Tailwind v4 `@theme inline` in `src/app/globals.css`)
 - All theme colors are `oklch`. CSS variable-based — never hardcode hex / `rgb` / `rgba` values for theme-aware UI.
@@ -328,7 +444,9 @@ The app supports both **dark mode** (primary aesthetic — deep navy + electric 
 - **Empty states**: centered icon chip + bold "No X yet" + muted explainer + primary CTA.
 
 ### Layout / scroll
-- `globals.css` has a global `html, body { height: 100%; overflow: hidden; }` rule. The dashboard's `<main className="flex-1 overflow-auto">` is the **only** scroll container. Don't add `overflow-auto` on outer page wrappers — anything that needs its own scroll must be a fixed-height sub-container with explicit `min-h-0`.
+- Dashboard shell (`src/app/(dashboard)/layout.tsx`): `<Sidebar>` is a **full-viewport-height left rail** (sibling of navbar+main, not below navbar). `<Navbar>` is `h-14` and sits to the right of the sidebar, above `<main>`. The brand lives **only in the sidebar header** — don't reintroduce it in the navbar.
+- `globals.css` has a global `html, body { height: 100%; overflow: hidden; }` rule. The dashboard's `<main className="app-canvas flex-1 overflow-auto">` is the **only** scroll container. Don't add `overflow-auto` on outer page wrappers — anything that needs its own scroll must be a fixed-height sub-container with explicit `min-h-0`.
+- Atmosphere (radial glows + grid texture) is painted on `body::before` / `body::after` with `position: fixed`. **Do not paint atmosphere on `<main>`** — `background-attachment: fixed` on a scroll container creates a Chrome compositing context that contains `position: fixed` descendants, which breaks anchored floating elements (FAB, modals).
 - Uploads (`/uploads/`) are gitignored. KB docs and skill-test files persist on the Railway container's disk; they're not synced anywhere yet.
 
 ### Light vs dark guardrails

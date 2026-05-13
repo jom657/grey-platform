@@ -76,6 +76,11 @@ model Project {
   googleDriveFolderId String? // Google Drive folder ID for attachments
   status              ProjectStatus @default(ONBOARDING)
   endedAt             DateTime? // Set when status transitions to COMPLETED
+  // Points at clients.id in the separate `magnet` analytics DB. Auto-filled
+  // on first analytics read by case-insensitive name match against
+  // clients.business_name; admins can override in Project Settings. No FK
+  // — the target row lives in a different database.
+  magnetClientId      Int?
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
@@ -94,6 +99,8 @@ model Project {
   clientLinks        ClientProjectLink[]
   clientUpdates      ClientUpdate[]
   agentConversations AgentConversation[]        @relation("ProjectConversations")
+
+  @@index([magnetClientId])
 }
 
 model Subproject {

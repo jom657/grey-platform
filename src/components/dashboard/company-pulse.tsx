@@ -165,22 +165,14 @@ function PulseCard({ children }: { children: React.ReactNode }) {
   return (
     <div
       className={[
-        "relative isolate overflow-hidden rounded-2xl p-5",
-        "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
-        "bg-gradient-to-b from-primary/[0.04] via-card to-card",
-        "dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.09] dark:via-foreground/[0.03] dark:to-foreground/[0.015]",
+        // `analytics-card-elevated` activates the app-canvas theme's lifted
+        // panel chrome in dark mode (matches AnalyticsCard).
+        "analytics-card-elevated",
+        "relative overflow-hidden rounded-2xl p-5",
+        "ring-1 ring-border/70 bg-gradient-to-b from-primary/[0.04] via-card to-card",
         "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
-        "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
       ].join(" ")}
     >
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
-      />
-      <span
-        aria-hidden
-        className="pointer-events-none absolute -top-20 -right-20 h-40 w-40 rounded-full bg-primary/[0.06] dark:bg-primary/[0.08] blur-3xl"
-      />
       <div className="relative">{children}</div>
     </div>
   );

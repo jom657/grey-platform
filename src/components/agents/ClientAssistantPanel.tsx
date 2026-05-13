@@ -282,8 +282,7 @@ export function ClientAssistantPanel({ clientId, agent }: Props) {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
           side="right"
-          className="w-full sm:w-[480px] p-0 flex flex-col gap-0 border-l border-white/10"
-          style={{ background: '#0f0f13' }}
+          className="w-full sm:w-[480px] p-0 flex flex-col gap-0 border-l border-border/40"
         >
           {/* Header */}
           <SheetHeader className="p-0">

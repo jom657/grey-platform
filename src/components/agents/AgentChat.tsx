@@ -101,23 +101,14 @@ function MessageBubble({
 
       <div className={`max-w-[78%] min-w-0 flex flex-col gap-1.5 ${msg.role === 'USER' ? 'items-end' : 'items-start'}`}>
         <div
-          className={`rounded-2xl px-4 py-3 text-sm leading-relaxed relative break-words min-w-0 w-full ${
+          className={`rounded-2xl px-4 py-3 text-sm leading-relaxed relative break-words min-w-0 w-full shadow-sm ${
             msg.role === 'USER'
-              ? 'bg-brand-gradient text-white rounded-br-[4px]'
-              : 'bg-muted/60 text-foreground rounded-bl-[4px] border border-border/60'
+              ? 'bg-brand-gradient text-white rounded-br-[6px]'
+              : 'ai-msg bg-muted/40 border border-border/50 text-foreground rounded-bl-[6px]'
           }`}
         >
           {msg.role === 'ASSISTANT' ? (
-            <div className="prose prose-sm max-w-none min-w-0 break-words dark:prose-invert
-              prose-p:my-1 prose-p:leading-relaxed prose-p:break-words prose-p:text-foreground/90
-              prose-headings:text-foreground prose-headings:font-semibold prose-headings:mt-3 prose-headings:mb-1
-              prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-li:text-foreground/90
-              prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-primary prose-code:text-xs prose-code:break-words prose-code:before:content-none prose-code:after:content-none
-              prose-pre:bg-card prose-pre:border prose-pre:border-border/60 prose-pre:rounded-xl prose-pre:text-xs prose-pre:overflow-x-auto prose-pre:max-w-full prose-pre:whitespace-pre-wrap prose-pre:break-words
-              prose-blockquote:border-l-primary/50 prose-blockquote:text-muted-foreground
-              prose-strong:text-foreground prose-em:text-foreground/80
-              prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-a:break-words
-            ">
+            <div className="ai-msg-body max-w-none min-w-0 break-words">
               {msg.streaming && !msg.content ? (
                 <span className="flex items-center gap-1 py-0.5">
                   <span className="h-2 w-2 rounded-full bg-primary/70 animate-bounce" style={{ animationDelay: '0ms' }} />
@@ -446,9 +437,9 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
   const currentModelLabel = MODELS_BY_PROVIDER[agent.provider]?.find((m) => m.value === agent.model)?.label ?? agent.model
 
   return (
-    <div className="flex flex-col h-full bg-background">
+    <div className="flex flex-col h-full bg-transparent">
       {/* Header */}
-      <div className="px-5 py-3 flex items-center gap-3 shrink-0 bg-muted/40 border-b border-border/60">
+      <div className="px-5 py-3 flex items-center gap-3 shrink-0 bg-transparent border-b border-border/60">
         <div className="flex h-9 w-9 items-center justify-center rounded-xl text-lg shrink-0 bg-primary/12 ring-1 ring-inset ring-primary/25">
           {agent.avatarEmoji ?? '🤖'}
         </div>
@@ -574,7 +565,7 @@ export function AgentChat({ conversationId: initialConvId, agent, clientId, init
       </div>
 
       {/* Input area */}
-      <div className="px-4 pt-2 pb-3 shrink-0 border-t border-border/60 bg-muted/20">
+      <div className="px-4 pt-2 pb-3 shrink-0 border-t border-border/60 bg-transparent">
         {/* Compose box */}
         <div className="flex items-end gap-0 rounded-2xl overflow-hidden bg-card border border-border/70 focus-within:border-primary/40 transition-colors">
           <Textarea

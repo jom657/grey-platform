@@ -1,7 +1,6 @@
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
 import {
   FolderKanban,
   CheckCircle2,
@@ -10,8 +9,25 @@ import {
   Calendar,
   ArrowRight,
   ArrowUpRight,
+  ArrowDownRight,
   Sparkles,
+  DollarSign,
+  Users,
+  PhoneCall,
+  MousePointerClick,
+  TrendingUp,
+  Eye,
+  Activity,
+  ArrowDown,
+  ArrowUp,
+  Lightbulb,
+  Minus,
+  MessageSquare,
 } from "lucide-react";
+import { getHomeAnalyticsKpis } from "@/actions/analytics";
+import { cn } from "@/lib/utils";
+import { LeadsSparkline } from "@/components/analytics/LeadsSparkline";
+import type { NarrativeBullet } from "@/lib/magnet/analysis-types";
 import {
   differenceInDays,
   differenceInMonths,
@@ -27,6 +43,20 @@ import {
   type CompanyPulseData,
   type ProjectAttentionRow,
 } from "@/components/dashboard/company-pulse";
+
+function formatNumber(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 10_000) return `${Math.round(n / 1_000)}k`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return new Intl.NumberFormat("en-US").format(Math.round(n));
+}
+
+function formatMoney(n: number): string {
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 10_000) return `$${(n / 1_000).toFixed(1)}k`;
+  if (n >= 1_000) return `$${(n / 1_000).toFixed(2)}k`;
+  return `$${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(n)}`;
+}
 
 function formatOverdue(date: Date): string {
   const now = new Date();
@@ -96,6 +126,8 @@ export default async function DashboardPage() {
     pulseOpenTasksWithAssignees,
     pulseProjectsWithTasks,
     pulseCompletions,
+    // ── Marketing KPIs (all users — auth-gated only) ──
+    homeAnalytics,
   ] = await Promise.all([
     // Total task count (exclude completed projects)
     prisma.task.count({
@@ -254,6 +286,9 @@ export default async function DashboardPage() {
           select: { updatedAt: true },
         })
       : Promise.resolve([] as { updatedAt: Date }[]),
+
+    // ── Marketing KPIs — auth-only, available to every signed-in user
+    getHomeAnalyticsKpis(),
   ]);
 
   // ── Compute Company Pulse data ─────────────────────────────────────────────
@@ -399,10 +434,24 @@ export default async function DashboardPage() {
     day: "numeric",
   });
 
-  const statCards = [
+  type DeltaTone = "good" | "bad" | "neutral";
+  type StatCard = {
+    label: string;
+    value: string;
+    sub: string;
+    href: string;
+    icon: React.ComponentType<{ className?: string }>;
+    iconClass: string;
+    accentLine: string;
+    glow: string;
+    deltaPct?: number | null;
+    deltaTone?: DeltaTone;
+  };
+
+  const pmStatCards: StatCard[] = [
     {
       label: "Active Projects",
-      value: projectCount,
+      value: String(projectCount),
       sub: "In progress now",
       href: "/projects",
       icon: FolderKanban,
@@ -412,7 +461,7 @@ export default async function DashboardPage() {
     },
     {
       label: "Total Tasks",
-      value: totalTaskCount,
+      value: String(totalTaskCount),
       sub: "Assigned to you",
       href: "/my-tasks?completion=pending",
       icon: CheckCircle2,
@@ -422,7 +471,7 @@ export default async function DashboardPage() {
     },
     {
       label: "Urgent / High",
-      value: urgentHighCount,
+      value: String(urgentHighCount),
       sub: "Needs attention",
       href: "/my-tasks?priority=URGENT,HIGH",
       icon: AlertTriangle,
@@ -432,7 +481,7 @@ export default async function DashboardPage() {
     },
     {
       label: "Overdue",
-      value: overdueCount,
+      value: String(overdueCount),
       sub: "Past due date",
       href: "/my-tasks?dueDate=overdue",
       icon: Clock,
@@ -442,283 +491,556 @@ export default async function DashboardPage() {
     },
   ];
 
+  const k = homeAnalytics.kpis;
+  const mktStatCards: StatCard[] = [
+    {
+      label: "Paid Spend",
+      value: formatMoney(k.spend.current),
+      sub: `FB ${formatMoney(k.spend.fb)} · Google ${formatMoney(k.spend.google)}`,
+      href: "/analytics",
+      icon: DollarSign,
+      iconClass: "bg-amber-500/12 text-amber-500 ring-amber-500/25",
+      accentLine: "via-amber-500/50",
+      glow: "bg-amber-500/[0.08] dark:bg-amber-500/[0.12]",
+      deltaPct: k.spend.deltaPct,
+      deltaTone: "neutral",
+    },
+    {
+      label: "Leads",
+      value: formatNumber(k.leads.current),
+      sub: `Forms ${formatNumber(k.leads.ghlForms)} · LSA ${formatNumber(k.leads.lsa)}`,
+      href: "/analytics",
+      icon: Users,
+      iconClass: "bg-emerald-500/12 text-emerald-500 ring-emerald-500/25",
+      accentLine: "via-emerald-500/50",
+      glow: "bg-emerald-500/[0.08] dark:bg-emerald-500/[0.12]",
+      deltaPct: k.leads.deltaPct,
+      deltaTone: "good",
+    },
+    {
+      label: "Calls",
+      value: formatNumber(k.calls.current),
+      sub: "GHL call log",
+      href: "/analytics",
+      icon: PhoneCall,
+      iconClass: "bg-rose-500/12 text-rose-500 ring-rose-500/25",
+      accentLine: "via-rose-500/50",
+      glow: "bg-rose-500/[0.08] dark:bg-rose-500/[0.12]",
+      deltaPct: k.calls.deltaPct,
+      deltaTone: "good",
+    },
+    {
+      label: "GSC Clicks",
+      value: formatNumber(k.gscClicks.current),
+      sub: "Organic traffic",
+      href: "/analytics",
+      icon: MousePointerClick,
+      iconClass: "bg-accent/12 text-accent ring-accent/25",
+      accentLine: "via-accent/50",
+      glow: "bg-accent/[0.08] dark:bg-accent/[0.12]",
+      deltaPct: k.gscClicks.deltaPct,
+      deltaTone: "good",
+    },
+    {
+      label: "GSC Impressions",
+      value: formatNumber(k.gscImpressions.current),
+      sub: "Organic surface",
+      href: "/analytics",
+      icon: Eye,
+      iconClass: "bg-sky-500/12 text-sky-500 ring-sky-500/25",
+      accentLine: "via-sky-500/50",
+      glow: "bg-sky-500/[0.08] dark:bg-sky-500/[0.12]",
+      deltaPct: k.gscImpressions.deltaPct,
+      deltaTone: "good",
+    },
+    {
+      label: "GA Sessions",
+      value: formatNumber(k.sessions.current),
+      sub: "All channels",
+      href: "/analytics",
+      icon: Activity,
+      iconClass: "bg-primary/12 text-primary ring-primary/25",
+      accentLine: "via-primary/50",
+      glow: "bg-primary/[0.08] dark:bg-primary/[0.12]",
+      deltaPct: k.sessions.deltaPct,
+      deltaTone: "good",
+    },
+  ];
+
   // Shared chrome class lists (PulseCard surface) — kept inline since this is a
   // server component and the values are static. See docs/ui-patterns.md.
+  // `analytics-card-elevated` is the app-canvas theme hook — picks up the
+  // reference's lifted-glass panel chrome (teal-tinted gradient + hairline
+  // border + deep shadow + backdrop blur) in dark mode. The Tailwind
+  // gradient stops below paint the light-mode equivalent.
   const PULSE_SURFACE = [
-    "relative isolate overflow-hidden rounded-2xl",
-    "ring-1 ring-border/70 dark:ring-foreground/[0.08]",
-    "bg-gradient-to-b from-primary/[0.04] via-card to-card",
-    "dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.09] dark:via-foreground/[0.03] dark:to-foreground/[0.015]",
+    "analytics-card-elevated",
+    "relative overflow-hidden rounded-2xl",
+    "ring-1 ring-border/70 bg-gradient-to-b from-primary/[0.04] via-card to-card",
     "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
-    "dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.06)_inset,0_-1px_0_0_oklch(0_0_0_/_0.2)_inset,0_16px_36px_-18px_oklch(0_0_0_/_0.5)]",
   ].join(" ");
 
   return (
-    <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
+    <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-5 lg:p-6 space-y-4 sm:space-y-5">
       {/* Header */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
-        <div className="space-y-1.5">
-          <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+        <div className="space-y-1">
+          <p className="inline-flex items-center gap-2 text-[10.5px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
             <Sparkles className="h-3 w-3 text-primary" />
             <span>{today}</span>
           </p>
-          <h1 className="text-[28px] sm:text-[32px] lg:text-[34px] font-bold tracking-tight leading-tight">
+          <h1 className="text-[22px] sm:text-[26px] font-bold tracking-tight leading-tight">
             Welcome back, <span className="text-brand-gradient">{session.user.name?.split(" ")[0]}</span>
           </h1>
-          <p className="text-sm text-muted-foreground max-w-prose">
-            Here&apos;s a snapshot of your projects, priorities, and what needs attention today.
-          </p>
         </div>
       </div>
 
-      {/* Stat cards — premium PulseCard chrome with semantic accents */}
-      <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
-        {statCards.map(
-          ({ label, value, sub, href, icon: Icon, iconClass, accentLine, glow }) => (
-            <Link key={label} href={href} className="group block">
-              <div
-                className={`${PULSE_SURFACE} h-full transition-all duration-300 group-hover:-translate-y-0.5 group-hover:ring-primary/30 dark:group-hover:ring-primary/30 cursor-pointer`}
-              >
-                {/* Top accent line — semantic */}
-                <span
-                  aria-hidden
-                  className={`pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent ${accentLine} to-transparent`}
-                />
-                {/* Corner glow — semantic, intensifies on hover */}
-                <span
-                  aria-hidden
-                  className={`pointer-events-none absolute -top-16 -right-16 h-40 w-40 rounded-full blur-3xl transition-opacity duration-500 opacity-80 dark:opacity-0 group-hover:opacity-100 dark:group-hover:opacity-0 ${glow}`}
-                />
+      {/* ── Section 1: Project Management ─────────────────────────────────
+          Sketch layout: 2x2 stat grid (left) | Urgent panel | Overdue panel.
+          Panels span both grid rows so their height matches the stat block. */}
+      <section className="space-y-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-3">
+            <p className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary shrink-0">
+              <Sparkles className="h-3 w-3" />
+              Project &amp; Task Summary
+            </p>
+            <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
+          </div>
+          <p className="text-[12px] text-muted-foreground pl-5">
+            Snapshot of your projects, priorities, and what needs attention today.
+          </p>
+        </div>
 
-                <div className="relative px-5 py-5">
-                  <div className="flex items-start justify-between mb-5">
-                    <div
-                      className={`flex h-11 w-11 items-center justify-center rounded-xl ring-1 ring-inset ${iconClass}`}
-                    >
-                      <Icon className="h-[19px] w-[19px]" strokeWidth={2} />
-                    </div>
-                    <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-all group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+        <div className="grid gap-3 sm:gap-4 lg:grid-cols-4 lg:auto-rows-fr">
+          {/* 2x2 stat tiles — col-span-2, row-span-2 */}
+          <div className="lg:col-span-2 lg:row-span-2 grid grid-cols-2 gap-3 sm:gap-4">
+            {pmStatCards.map((card) => (
+              <CompactStatCard key={card.label} card={card} surface={PULSE_SURFACE} />
+            ))}
+          </div>
+
+          {/* Urgent & High Priority — full column height */}
+          <div className={`${PULSE_SURFACE} lg:row-span-2 flex flex-col`}>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-500/50 to-transparent"
+            />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/[0.08] dark:bg-transparent blur-3xl"
+            />
+            <div className="relative px-4 pt-4 pb-3 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/12 text-amber-500 shrink-0 ring-1 ring-inset ring-amber-500/25">
+                    <AlertTriangle className="h-[15px] w-[15px]" />
                   </div>
-                  <p className="text-[40px] leading-none font-bold tabular-nums tracking-tight text-foreground">
-                    {value}
-                  </p>
-                  <div className="mt-3 space-y-0.5">
-                    <p className="text-[13px] font-semibold tracking-tight text-foreground/90">
-                      {label}
+                  <div className="min-w-0">
+                    <h3 className="text-[13px] font-semibold tracking-tight">Urgent &amp; High</h3>
+                    <p className="text-[10.5px] text-muted-foreground mt-0.5">
+                      {urgentHighTasks.length} need{urgentHighTasks.length === 1 ? "s" : ""} attention
                     </p>
-                    <p className="text-[11px] text-muted-foreground">{sub}</p>
                   </div>
                 </div>
+                <Link
+                  href="/my-tasks?priority=URGENT,HIGH"
+                  className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
+                >
+                  All
+                  <ArrowRight className="h-3 w-3" />
+                </Link>
               </div>
-            </Link>
-          )
-        )}
-      </div>
-
-      {/* Urgent/High Priority + Overdue Tasks — premium PulseCard chrome */}
-      <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
-        {/* Urgent & High Priority Tasks */}
-        <div className={PULSE_SURFACE}>
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-500/50 to-transparent"
-          />
-          <span
-            aria-hidden
-            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/[0.08] dark:bg-transparent blur-3xl"
-          />
-          <div className="relative px-5 pt-5 pb-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500 shrink-0 ring-1 ring-inset ring-amber-500/25">
-                  <AlertTriangle className="h-[17px] w-[17px]" />
+            </div>
+            <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
+              {urgentHighTasks.length === 0 ? (
+                <div className="flex flex-col items-center justify-center text-center py-8 px-4">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 mb-2 ring-1 ring-inset ring-emerald-500/20">
+                    <CheckCircle2 className="h-5 w-5 text-emerald-500" strokeWidth={2} />
+                  </div>
+                  <p className="text-[12px] font-semibold text-foreground/90">All caught up</p>
+                  <p className="text-[10.5px] text-muted-foreground mt-0.5">No urgent tasks.</p>
                 </div>
-                <div className="min-w-0">
-                  <h3 className="text-[15px] font-semibold tracking-tight">Urgent &amp; High Priority</h3>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {urgentHighTasks.length} task{urgentHighTasks.length !== 1 ? "s" : ""} need attention
-                  </p>
+              ) : (
+                <div className="space-y-0.5 px-2 pb-3">
+                  {urgentHighTasks.map((task) => {
+                    const isOverdue = task.dueDate && new Date(task.dueDate) < now;
+                    return (
+                      <Link
+                        key={task.id}
+                        href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
+                        className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60 transition-colors group"
+                      >
+                        <div
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                            task.priority === "URGENT" ? "bg-rose-500" : "bg-amber-500"
+                          }`}
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[12px] font-medium truncate leading-tight">{task.title}</p>
+                          <div className="flex items-center gap-1 mt-0.5">
+                            <FolderKanban className="h-2.5 w-2.5 text-muted-foreground shrink-0" />
+                            <p className="text-[10px] text-muted-foreground truncate">
+                              {task.project.name}
+                            </p>
+                          </div>
+                        </div>
+                        {task.dueDate && (
+                          <span
+                            className={`text-[10px] font-medium shrink-0 flex items-center gap-0.5 rounded px-1 py-0.5 ${
+                              isOverdue ? "bg-rose-500/10 text-rose-500" : "bg-muted/70 text-muted-foreground"
+                            }`}
+                          >
+                            <Calendar className="h-2.5 w-2.5" />
+                            {new Date(task.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
                 </div>
-              </div>
-              <Link
-                href="/my-tasks"
-                className="rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
-              >
-                View all
-                <ArrowRight className="h-3 w-3" />
-              </Link>
+              )}
             </div>
           </div>
-          <div className="relative">
-            {urgentHighTasks.length === 0 ? (
-              <div className="flex flex-col items-center justify-center text-center py-12 px-6">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10 mb-3 ring-1 ring-inset ring-emerald-500/20">
-                  <CheckCircle2 className="h-6 w-6 text-emerald-500" strokeWidth={2} />
+
+          {/* Overdue — full column height */}
+          <div className={`${PULSE_SURFACE} lg:row-span-2 flex flex-col`}>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-rose-500/50 to-transparent"
+            />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-rose-500/[0.08] dark:bg-transparent blur-3xl"
+            />
+            <div className="relative px-4 pt-4 pb-3 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/12 text-rose-500 shrink-0 ring-1 ring-inset ring-rose-500/25">
+                    <Clock className="h-[15px] w-[15px]" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-[13px] font-semibold tracking-tight">Overdue</h3>
+                    <p className="text-[10.5px] text-muted-foreground mt-0.5">
+                      {overdueTasks.length} past due
+                    </p>
+                  </div>
                 </div>
-                <p className="text-sm font-semibold text-foreground/90">All caught up</p>
-                <p className="text-[12px] text-muted-foreground mt-1">No urgent tasks right now.</p>
+                <Link
+                  href="/my-tasks?dueDate=overdue"
+                  className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
+                >
+                  All
+                  <ArrowRight className="h-3 w-3" />
+                </Link>
               </div>
-            ) : (
-              <div className="max-h-[420px] overflow-y-auto scroll-modern">
-              <div className="space-y-0.5 px-3 pb-4">
-                {urgentHighTasks.map((task) => {
-                  const isOverdue =
-                    task.dueDate && new Date(task.dueDate) < now;
-                  return (
+            </div>
+            <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
+              {overdueTasks.length === 0 ? (
+                <div className="flex flex-col items-center justify-center text-center py-8 px-4">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 mb-2 ring-1 ring-inset ring-emerald-500/20">
+                    <CheckCircle2 className="h-5 w-5 text-emerald-500" strokeWidth={2} />
+                  </div>
+                  <p className="text-[12px] font-semibold text-foreground/90">Nothing overdue</p>
+                  <p className="text-[10.5px] text-muted-foreground mt-0.5">Great job staying on top of things.</p>
+                </div>
+              ) : (
+                <div className="space-y-0.5 px-2 pb-3">
+                  {overdueTasks.map((task) => (
                     <Link
                       key={task.id}
                       href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
-                      className="flex items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-muted/60 transition-colors group"
+                      className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60 transition-colors group"
                     >
-                      <div
-                        className={`h-2 w-2 rounded-full shrink-0 ${
-                          task.priority === "URGENT"
-                            ? "bg-rose-500"
-                            : "bg-amber-500"
-                        }`}
-                      />
+                      <div className="h-1.5 w-1.5 rounded-full shrink-0 bg-rose-500" />
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className="text-[13px] font-medium truncate">
-                            {task.title}
-                          </p>
-                          <Badge
-                            variant="secondary"
-                            className={`shrink-0 text-[10px] font-medium px-1.5 py-0 h-[18px] border-0 ${
-                              task.priority === "URGENT"
-                                ? "bg-rose-500/10 text-rose-500"
-                                : "bg-amber-500/10 text-amber-500"
-                            }`}
-                          >
-                            {task.priority.charAt(0) + task.priority.slice(1).toLowerCase()}
-                          </Badge>
-                        </div>
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          <FolderKanban className="h-3 w-3 text-muted-foreground shrink-0" />
-                          <p className="text-[11px] text-muted-foreground truncate">
-                            {task.project.name}
-                          </p>
-                          {task.subproject && (
-                            <>
-                              <span className="text-muted-foreground">/</span>
-                              <p className="text-[11px] text-muted-foreground truncate">
-                                {task.subproject.name}
-                              </p>
-                            </>
-                          )}
+                        <p className="text-[12px] font-medium truncate leading-tight">{task.title}</p>
+                        <div className="flex items-center gap-1 mt-0.5">
+                          <FolderKanban className="h-2.5 w-2.5 text-muted-foreground shrink-0" />
+                          <p className="text-[10px] text-muted-foreground truncate">{task.project.name}</p>
                         </div>
                       </div>
-                      {task.dueDate && (
-                        <span
-                          className={`text-[11px] font-medium shrink-0 flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
-                            isOverdue
-                              ? "bg-rose-500/10 text-rose-500"
-                              : "bg-muted/70 text-muted-foreground"
-                          }`}
-                        >
-                          <Calendar className="h-3 w-3" />
-                          {new Date(task.dueDate).toLocaleDateString("en-US", {
-                            month: "short",
-                            day: "numeric",
-                          })}
-                        </span>
-                      )}
-                      <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                      <span className="text-[10px] font-medium text-rose-500 shrink-0 whitespace-nowrap bg-rose-500/10 rounded px-1 py-0.5">
+                        {formatOverdue(new Date(task.dueDate!))}
+                      </span>
                     </Link>
-                  );
-                })}
-              </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Overdue Tasks */}
-        <div className={PULSE_SURFACE}>
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-rose-500/50 to-transparent"
-          />
-          <span
-            aria-hidden
-            className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-rose-500/[0.08] dark:bg-transparent blur-3xl"
-          />
-          <div className="relative px-5 pt-5 pb-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-500/12 text-rose-500 shrink-0 ring-1 ring-inset ring-rose-500/25">
-                  <Clock className="h-[17px] w-[17px]" />
+                  ))}
                 </div>
-                <div className="min-w-0">
-                  <h3 className="text-[15px] font-semibold tracking-tight">Overdue Tasks</h3>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {overdueTasks.length} task{overdueTasks.length !== 1 ? "s" : ""} past due date
-                  </p>
-                </div>
-              </div>
-              <Link
-                href="/my-tasks"
-                className="rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
-              >
-                View all
-                <ArrowRight className="h-3 w-3" />
-              </Link>
+              )}
             </div>
           </div>
-          <div className="relative">
-            {overdueTasks.length === 0 ? (
-              <div className="flex flex-col items-center justify-center text-center py-12 px-6">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10 mb-3 ring-1 ring-inset ring-emerald-500/20">
-                  <CheckCircle2 className="h-6 w-6 text-emerald-500" strokeWidth={2} />
+        </div>
+      </section>
+
+      {/* ── Section 2: SEO Analytics Summary ───────────────────────────────
+          Sketch layout: left col (2/3) stacks Leads-daily + Conversion Funnel;
+          right col (1/3) is a 2x3 grid of compact KPI tiles. */}
+      <section className="space-y-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-3">
+            <p className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary shrink-0">
+              <Sparkles className="h-3 w-3" />
+              SEO Analytics Summary
+            </p>
+            <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
+            <Link
+              href="/analytics"
+              className="inline-flex items-center gap-1 shrink-0 rounded-full bg-primary/10 hover:bg-primary/15 text-primary ring-1 ring-inset ring-primary/25 px-2.5 py-1 text-[11px] font-semibold transition-colors"
+            >
+              Full analytics
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          </div>
+          <p className="text-[12px] text-muted-foreground pl-5">
+            Performance across your campaigns · {homeAnalytics.windowLabel.toLowerCase()}.
+          </p>
+        </div>
+
+        {!homeAnalytics.configured ? (
+          <div className={`${PULSE_SURFACE} px-4 py-3 text-[12px] text-muted-foreground`}>
+            Marketing analytics are not configured yet.
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:gap-4 lg:grid-cols-3 lg:items-stretch">
+            {/* Left column — Leads daily on top, 3×2 KPI grid below */}
+            <div className="lg:col-span-2 flex flex-col gap-3 sm:gap-4">
+              {/* Leads — daily */}
+              <div className={PULSE_SURFACE}>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
+            />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-primary/[0.08] dark:bg-transparent blur-3xl"
+            />
+            <div className="relative px-4 pt-4 pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-500 shrink-0 ring-1 ring-inset ring-emerald-500/25">
+                    <TrendingUp className="h-[17px] w-[17px]" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-[14px] font-semibold tracking-tight">Leads — daily</h3>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      Forms + LSA combined · {homeAnalytics.windowLabel.toLowerCase()}
+                    </p>
+                  </div>
                 </div>
-                <p className="text-sm font-semibold text-foreground/90">Nothing overdue</p>
-                <p className="text-[12px] text-muted-foreground mt-1">Great job staying on top of things.</p>
+                <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  {homeAnalytics.windowLabel}
+                </span>
               </div>
-            ) : (
-              <div className="max-h-[420px] overflow-y-auto scroll-modern">
-              <div className="space-y-0.5 px-3 pb-4">
-                {overdueTasks.map((task) => (
-                  <Link
-                    key={task.id}
-                    href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
-                    className="flex items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-muted/60 transition-colors group"
-                  >
-                    <div className="h-2 w-2 rounded-full shrink-0 bg-rose-500" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[13px] font-medium truncate">
-                        {task.title}
-                      </p>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <FolderKanban className="h-3 w-3 text-muted-foreground shrink-0" />
-                        <p className="text-[11px] text-muted-foreground truncate">
-                          {task.project.name}
-                        </p>
-                        {task.subproject && (
-                          <>
-                            <span className="text-muted-foreground">/</span>
-                            <p className="text-[11px] text-muted-foreground truncate">
-                              {task.subproject.name}
-                            </p>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    <span className="text-[11px] font-medium text-rose-500 shrink-0 whitespace-nowrap bg-rose-500/10 rounded-md px-1.5 py-0.5">
-                      {formatOverdue(new Date(task.dueDate!))}{" "}
-                      overdue
-                    </span>
-                    <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
-                  </Link>
+            </div>
+            <div className="relative px-4 pb-4">
+              <LeadsSparkline buckets={k.leadsByDay} />
+            </div>
+          </div>
+
+              {/* 6 KPI tiles — 3×2 grid below the chart */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 lg:auto-rows-fr">
+                {mktStatCards.map((card) => (
+                  <CompactStatCard key={card.label} card={card} surface={PULSE_SURFACE} />
                 ))}
               </div>
+            </div>
+
+            {/* Right column — Overall analysis (narrative bullets, SEO-weighted) */}
+            <div className={`${PULSE_SURFACE} h-full flex flex-col`}>
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/50 to-transparent"
+              />
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-accent/[0.08] dark:bg-transparent blur-3xl"
+              />
+              <div className="relative px-4 pt-4 pb-3 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/12 text-accent shrink-0 ring-1 ring-inset ring-accent/25">
+                    <Sparkles className="h-[17px] w-[17px]" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-[14px] font-semibold tracking-tight">Overall analysis</h3>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      SEO-weighted · {homeAnalytics.analysis.clientsEvaluated} active client
+                      {homeAnalytics.analysis.clientsEvaluated === 1 ? "" : "s"} · {homeAnalytics.windowLabel.toLowerCase()}
+                    </p>
+                  </div>
+                </div>
               </div>
-            )}
+              <div className="relative px-4 pb-4 flex-1 min-h-0">
+                <HeadlineRead bullets={homeAnalytics.analysis.bullets} />
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
+        )}
+      </section>
 
       {/* ── Company Pulse (admin/manager only) ── */}
       {companyPulse && <CompanyPulse data={companyPulse} />}
     </div>
+  );
+}
+
+// ─── CompactStatCard ──────────────────────────────────────────────────────────
+// Dense KPI tile used on the Home page. Lighter padding, smaller number,
+// optional delta pill — matches the SEO Command Dashboard density.
+
+type CardLike = {
+  label: string;
+  value: string;
+  sub: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  iconClass: string;
+  accentLine: string;
+  glow: string;
+  deltaPct?: number | null;
+  deltaTone?: "good" | "bad" | "neutral";
+};
+
+function CompactStatCard({ card, surface }: { card: CardLike; surface: string }) {
+  const { label, value, sub, href, icon: Icon, iconClass, accentLine, glow, deltaPct, deltaTone } = card;
+  return (
+    <Link href={href} className="group block">
+      <div
+        className={`${surface} h-full transition-all duration-300 group-hover:-translate-y-0.5 group-hover:ring-primary/30 dark:group-hover:ring-primary/30 cursor-pointer`}
+      >
+        <span
+          aria-hidden
+          className={`pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent ${accentLine} to-transparent`}
+        />
+        <span
+          aria-hidden
+          className={`pointer-events-none absolute -top-12 -right-12 h-28 w-28 rounded-full blur-3xl transition-opacity duration-500 opacity-70 dark:opacity-0 group-hover:opacity-100 dark:group-hover:opacity-0 ${glow}`}
+        />
+
+        <div className="relative px-3.5 py-2.5">
+          <div className="flex items-center gap-2 mb-1.5">
+            <div
+              className={`flex h-7 w-7 items-center justify-center rounded-lg ring-1 ring-inset shrink-0 ${iconClass}`}
+            >
+              <Icon className="h-[13px] w-[13px]" />
+            </div>
+            <p className="flex-1 min-w-0 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted-foreground truncate">
+              {label}
+            </p>
+            {deltaPct !== undefined ? (
+              <DeltaPill pct={deltaPct} tone={deltaTone ?? "neutral"} />
+            ) : (
+              <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground transition-all group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
+            )}
+          </div>
+          <p className="text-[22px] sm:text-[24px] leading-none font-bold tabular-nums tracking-tight text-foreground">
+            {value}
+          </p>
+          <p className="text-[10.5px] text-muted-foreground truncate mt-1">{sub}</p>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+// ─── HeadlineRead ────────────────────────────────────────────────────────────
+// Compact "Headline read" list — same narrative bullets the /analytics page
+// shows in the Overall Analysis card, sized for the home-page sidebar.
+
+function HeadlineRead({ bullets }: { bullets: NarrativeBullet[] }) {
+  if (bullets.length === 0) {
+    return (
+      <p className="text-[12px] text-muted-foreground py-3 text-center">
+        Not enough data yet to summarize this period.
+      </p>
+    );
+  }
+  return (
+    <>
+      <div className="flex items-center gap-2 mb-2">
+        <Lightbulb className="h-3.5 w-3.5 text-primary" />
+        <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground font-semibold">
+          Headline read
+        </p>
+      </div>
+      <ul className="divide-y divide-border/30">
+        {bullets.map((b, i) => (
+          <HeadlineRow key={i} bullet={b} />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function HeadlineRow({ bullet }: { bullet: NarrativeBullet }) {
+  const toneClass =
+    bullet.tone === "positive"
+      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 ring-emerald-500/20"
+      : bullet.tone === "negative"
+        ? "bg-rose-500/10 text-rose-600 dark:text-rose-300 ring-rose-500/20"
+        : "bg-muted/60 text-muted-foreground ring-border/40";
+  const Icon =
+    bullet.tone === "positive"
+      ? ArrowUp
+      : bullet.tone === "negative"
+        ? ArrowDown
+        : bullet.label.toLowerCase().includes("rank")
+          ? Minus
+          : MessageSquare;
+  return (
+    <li className="flex items-start gap-2.5 py-1.5">
+      <span
+        className={cn(
+          "shrink-0 inline-flex items-center justify-center rounded-full h-5 w-5 ring-1 ring-inset",
+          toneClass
+        )}
+      >
+        <Icon className="h-3 w-3" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[9.5px] uppercase tracking-[0.12em] text-muted-foreground font-semibold leading-tight">
+          {bullet.label}
+        </p>
+        <p className="text-[11.5px] text-foreground/90 leading-snug mt-0.5">
+          {bullet.text}
+        </p>
+      </div>
+    </li>
+  );
+}
+
+function DeltaPill({ pct, tone }: { pct: number | null; tone: "good" | "bad" | "neutral" }) {
+  if (pct === null || pct === undefined) {
+    return (
+      <span className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ring-1 ring-inset bg-muted/60 text-muted-foreground ring-border/40">
+        New
+      </span>
+    );
+  }
+  const positive = pct >= 0;
+  let good: boolean;
+  if (tone === "neutral") {
+    good = positive;
+  } else if (tone === "good") {
+    good = positive;
+  } else {
+    good = !positive;
+  }
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ring-1 ring-inset",
+        good
+          ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 ring-emerald-500/25"
+          : "bg-rose-500/12 text-rose-600 dark:text-rose-300 ring-rose-500/25"
+      )}
+    >
+      {positive ? (
+        <ArrowUpRight className="h-2.5 w-2.5" />
+      ) : (
+        <ArrowDownRight className="h-2.5 w-2.5" />
+      )}
+      {positive ? "+" : ""}
+      {pct}%
+    </span>
   );
 }
