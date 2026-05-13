@@ -178,17 +178,19 @@ export function Sidebar({ userRole }: SidebarProps) {
     });
   };
 
+  const homeItem: NavItemDef = { title: "Home", href: "/dashboard", icon: Home };
+
   const pmItems: NavItemDef[] = [
-    { title: "Dashboard", href: "/dashboard", icon: Home },
     { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
     { title: "Projects", href: "/projects", icon: FolderKanban },
     ...(isAdminOrManager
-      ? [
-          { title: "Templates", href: "/templates", icon: LayoutTemplate },
-          { title: "Analytics", href: "/analytics", icon: BarChart3 },
-        ]
+      ? [{ title: "Templates", href: "/templates", icon: LayoutTemplate }]
       : []),
   ];
+
+  const analyticsItems: NavItemDef[] = isAdminOrManager
+    ? [{ title: "Dashboard", href: "/analytics", icon: BarChart3 }]
+    : [];
 
   const agentChildren: NavItemDef[] = [
     { title: "Clients", href: "/agents", icon: Bot },
@@ -220,8 +222,19 @@ export function Sidebar({ userRole }: SidebarProps) {
     return (
       <div className="px-2 pb-4">
 
+        {/* Home — standalone, first item */}
+        <div className="pt-2 space-y-[1px]">
+          <NavItem
+            href={homeItem.href}
+            icon={homeItem.icon}
+            title={homeItem.title}
+            isActive={pathname === homeItem.href}
+            onClick={onNavigate}
+          />
+        </div>
+
         {/* Project Management */}
-        <SectionLabel first>Project Management</SectionLabel>
+        <SectionLabel>Project Management</SectionLabel>
         <div className="space-y-[1px]">
           {pmItems.map((item) => (
             <NavItem
@@ -234,6 +247,25 @@ export function Sidebar({ userRole }: SidebarProps) {
             />
           ))}
         </div>
+
+        {/* Analytics */}
+        {analyticsItems.length > 0 && (
+          <>
+            <SectionLabel>Analytics</SectionLabel>
+            <div className="space-y-[1px]">
+              {analyticsItems.map((item) => (
+                <NavItem
+                  key={item.href}
+                  href={item.href}
+                  icon={item.icon}
+                  title={item.title}
+                  isActive={pathname === item.href}
+                  onClick={onNavigate}
+                />
+              ))}
+            </div>
+          </>
+        )}
 
         {/* AI Features — admin-only for now */}
         {isAdmin && (
@@ -348,7 +380,24 @@ export function Sidebar({ userRole }: SidebarProps) {
   function CollapsedNav() {
     return (
       <div className="px-[7px] pt-1 space-y-0.5">
+        <NavItem
+          href={homeItem.href}
+          icon={homeItem.icon}
+          title={homeItem.title}
+          isActive={pathname === homeItem.href}
+          collapsed
+        />
         {pmItems.map((item) => (
+          <NavItem
+            key={item.href}
+            href={item.href}
+            icon={item.icon}
+            title={item.title}
+            isActive={pathname === item.href}
+            collapsed
+          />
+        ))}
+        {analyticsItems.map((item) => (
           <NavItem
             key={item.href}
             href={item.href}
@@ -430,7 +479,7 @@ export function Sidebar({ userRole }: SidebarProps) {
               <BrandLogo variant="full" size="sm" markPx={44} />
             </Link>
           </div>
-          <ScrollArea className="flex-1">
+          <ScrollArea className="flex-1 min-h-0">
             <NavContent onNavigate={() => setMobileOpen(false)} />
           </ScrollArea>
         </SheetContent>
@@ -504,7 +553,7 @@ export function Sidebar({ userRole }: SidebarProps) {
             </div>
           )}
 
-          <ScrollArea className="flex-1">
+          <ScrollArea className="flex-1 min-h-0">
             {collapsed ? <CollapsedNav /> : <NavContent />}
           </ScrollArea>
         </div>
