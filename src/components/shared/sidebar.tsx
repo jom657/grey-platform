@@ -222,8 +222,9 @@ export function Sidebar({ userRole }: SidebarProps) {
     return (
       <div className="px-2 pb-4">
 
-        {/* Home — standalone, first item */}
-        <div className="pt-2 space-y-[1px]">
+        {/* Home — standalone, first item. Top padding matches the section-label
+            `pt-6` so the gap above Home equals the gap below it (to PM label). */}
+        <div className="pt-6 space-y-[1px]">
           <NavItem
             href={homeItem.href}
             icon={homeItem.icon}
@@ -470,15 +471,19 @@ export function Sidebar({ userRole }: SidebarProps) {
           className="w-[240px] p-0 flex flex-col bg-sidebar sidebar-panel border-r border-sidebar-border"
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
-          <div className="flex h-14 shrink-0 items-center px-3 border-b border-sidebar-border">
+          <div className="flex h-14 shrink-0 items-center px-3">
             <Link
               href="/dashboard"
               onClick={() => setMobileOpen(false)}
               className="flex items-center min-w-0"
             >
-              <BrandLogo variant="full" size="sm" markPx={44} />
+              <BrandLogo variant="full" size="sm" markPx={44} tagline="PLATFORM" />
             </Link>
           </div>
+          <div
+            aria-hidden
+            className="h-px shrink-0 bg-gradient-to-r from-transparent via-primary/35 to-transparent dark:via-primary/40"
+          />
           <ScrollArea className="flex-1 min-h-0">
             <NavContent onNavigate={() => setMobileOpen(false)} />
           </ScrollArea>
@@ -500,7 +505,7 @@ export function Sidebar({ userRole }: SidebarProps) {
               → /dashboard), then a thin row below it for the expand button. */}
           {collapsed ? (
             <>
-              <div className="flex h-14 shrink-0 items-center justify-center px-[7px] border-b border-sidebar-border">
+              <div className="flex h-14 shrink-0 items-center justify-center px-[7px]">
                 <Link
                   href="/dashboard"
                   className="flex items-center transition-opacity hover:opacity-85"
@@ -528,12 +533,12 @@ export function Sidebar({ userRole }: SidebarProps) {
               </div>
             </>
           ) : (
-            <div className="flex h-14 shrink-0 items-center gap-2 px-3 border-b border-sidebar-border">
+            <div className="flex h-14 shrink-0 items-center gap-2 px-3">
               <Link
                 href="/dashboard"
                 className="flex items-center min-w-0 flex-1 transition-opacity hover:opacity-85"
               >
-                <BrandLogo variant="full" size="sm" markPx={44} />
+                <BrandLogo variant="full" size="sm" markPx={44} tagline="PLATFORM" />
               </Link>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -552,6 +557,11 @@ export function Sidebar({ userRole }: SidebarProps) {
               </Tooltip>
             </div>
           )}
+
+          <div
+            aria-hidden
+            className="h-px shrink-0 bg-gradient-to-r from-transparent via-primary/35 to-transparent dark:via-primary/40"
+          />
 
           <ScrollArea className="flex-1 min-h-0">
             {collapsed ? <CollapsedNav /> : <NavContent />}

@@ -16,9 +16,13 @@ interface BrandLogoProps {
    *  size still follows `size`. Lets the sidebar enlarge just the mark
    *  without bumping every other place that uses `size="sm"`. */
   markPx?: number;
+  /** Optional small subtitle line rendered beneath the wordmark (e.g.
+   *  "PLATFORM"). Stacks tight against the wordmark so the text block
+   *  reads as one balanced unit beside the mark. */
+  tagline?: string;
 }
 
-export function BrandLogo({ variant = "full", size = "md", className, onDark, markPx }: BrandLogoProps) {
+export function BrandLogo({ variant = "full", size = "md", className, onDark, markPx, tagline }: BrandLogoProps) {
   const logoSize = { sm: 36, md: 52, lg: 72 };
   const px = markPx ?? logoSize[size];
   const fontSize = size === "sm" ? "1rem" : size === "lg" ? "1.7rem" : "1.25rem";
@@ -59,7 +63,7 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark, ma
       </div>
 
       {variant === "full" && (
-        <>
+        <div className="flex flex-col leading-none gap-[3px]">
           {showDarkText && (
             // No whitespace between child spans — prevents the inline spacing gap between "t" and "O"
             <span
@@ -69,13 +73,21 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark, ma
                 fontWeight: 700,
                 letterSpacing: "0.03em",
                 fontSize,
-                lineHeight: 1,
+                // 1.15 (instead of 1) makes the line box tall enough to
+                // contain the "g" descender, so it can't overlap the
+                // PLATFORM tagline below.
+                lineHeight: 1.15,
                 alignItems: "baseline",
                 gap: 0,
               }}
             ><span style={{
-                color: "rgba(130, 175, 225, 0.95)",
-                textShadow: "0 0 5px rgba(80, 150, 255, 0.75), 0 0 16px rgba(60, 130, 240, 0.45)",
+                // Logo recipe: mid-cobalt fill (navy "block weight") with a
+                // layered electric-cyan glow via text-shadow ("edge highlight").
+                // Solid fill (not background-clip:text) so the font keeps
+                // subpixel antialiasing and reads rounded/crisp.
+                color: "#6aa3df",
+                textShadow:
+                  "0 0 3px rgba(34, 211, 238, 0.75), 0 0 10px rgba(34, 211, 238, 0.5), 0 0 22px rgba(60, 200, 240, 0.3)",
                 letterSpacing: "0.03em",
               }}>Magnet</span><span style={{
                 color: "#d6f0ff",
@@ -100,7 +112,20 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark, ma
               MagnetOS
             </span>
           )}
-        </>
+
+          {tagline && (
+            <span
+              className={cn(
+                "uppercase font-semibold tracking-[0.2em] leading-none",
+                size === "sm" ? "text-[9px]" : size === "lg" ? "text-[12px]" : "text-[10.5px]",
+                "text-foreground/55 dark:text-foreground/45"
+              )}
+              style={{ fontFamily: "var(--font-brand, sans-serif)" }}
+            >
+              {tagline}
+            </span>
+          )}
+        </div>
       )}
     </div>
   );
