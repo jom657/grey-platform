@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "./user-avatar";
 import { BrandLogo } from "./brand-logo";
-import { useTheme } from "next-themes";
 import { NotificationCenter } from "@/components/notifications/notification-center";
 import { NotificationSettings } from "@/components/notifications/notification-settings";
 import { ChatNotificationCenter } from "@/components/chat/chat-notification-center";
@@ -27,7 +26,6 @@ export function Navbar() {
   const { data: session, status } = useSession();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUserAdmin, setIsUserAdmin] = useState(false);
-  const { resolvedTheme } = useTheme();
   // Kept separate from session so we can update it without waiting for JWT rotation
   const [navImage, setNavImage] = useState<string | null | undefined>(undefined);
 
@@ -70,7 +68,7 @@ export function Navbar() {
           href="/dashboard"
           className="flex items-center transition-opacity hover:opacity-80 shrink-0"
         >
-          <BrandLogo variant="full" size="sm" onDark={resolvedTheme === "dark"} />
+          <BrandLogo variant="full" size="sm" />
         </Link>
 
         {/* Actions */}

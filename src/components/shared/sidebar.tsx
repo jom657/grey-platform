@@ -25,6 +25,7 @@ import {
   HelpCircle,
   Shield,
   Globe,
+  BarChart3,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -183,7 +184,10 @@ export function Sidebar({ userRole }: SidebarProps) {
     { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
     { title: "Projects", href: "/projects", icon: FolderKanban },
     ...(isAdminOrManager
-      ? [{ title: "Templates", href: "/templates", icon: LayoutTemplate }]
+      ? [
+          { title: "Templates", href: "/templates", icon: LayoutTemplate },
+          { title: "Analytics", href: "/analytics", icon: BarChart3 },
+        ]
       : []),
   ];
 

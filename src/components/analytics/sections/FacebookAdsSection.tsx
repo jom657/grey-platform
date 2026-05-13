@@ -1,0 +1,96 @@
+import { Facebook } from "lucide-react";
+import { AnalyticsCard } from "../AnalyticsCard";
+import { AreaSparkline } from "../charts";
+import {
+  AnalyticsDataTable,
+  MetricTile,
+  SectionHeader,
+  Subsection,
+  fmtDecimal,
+  fmtMoney,
+  fmtNum,
+  fmtPct,
+} from "../primitives";
+import type { FbAdsSection } from "@/lib/magnet/detailed-types";
+
+export function FacebookAdsSection({ data }: { data: FbAdsSection }) {
+  const s = data.summary;
+  const p = data.priorSummary;
+  return (
+    <AnalyticsCard accent="sky" variant="container" className="scroll-mt-24">
+      <SectionHeader
+        icon={Facebook}
+        title="Facebook Ads"
+        subtitle={`${data.perAccount.length} account${data.perAccount.length === 1 ? "" : "s"} active in window`}
+      />
+
+      <Subsection label="Headline metrics" hint="vs equal-length prior period">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
+          <MetricTile label="Spend" accent="sky" value={fmtMoney(s.spend)} prior={p ? fmtMoney(p.spend) : undefined} currentRaw={s.spend} priorRaw={p?.spend} />
+          <MetricTile label="Impressions" accent="sky" value={fmtNum(s.impressions)} prior={p ? fmtNum(p.impressions) : undefined} currentRaw={s.impressions} priorRaw={p?.impressions} />
+          <MetricTile label="Clicks" accent="sky" value={fmtNum(s.clicks)} prior={p ? fmtNum(p.clicks) : undefined} currentRaw={s.clicks} priorRaw={p?.clicks} />
+          <MetricTile label="CTR" accent="sky" value={fmtPct(s.ctr, 2)} prior={p ? fmtPct(p.ctr, 2) : undefined} currentRaw={s.ctr} priorRaw={p?.ctr} />
+          <MetricTile label="CPC" accent="sky" value={fmtMoney(s.cpc)} prior={p ? fmtMoney(p.cpc) : undefined} currentRaw={s.cpc} priorRaw={p?.cpc} positiveIsGood={false} />
+          <MetricTile label="CPM" accent="sky" value={fmtMoney(s.cpm)} prior={p ? fmtMoney(p.cpm) : undefined} currentRaw={s.cpm} priorRaw={p?.cpm} positiveIsGood={false} />
+          <MetricTile label="Reach" accent="sky" value={fmtNum(s.reach)} prior={p ? fmtNum(p.reach) : undefined} currentRaw={s.reach} priorRaw={p?.reach} />
+          <MetricTile label="Frequency" accent="sky" value={fmtDecimal(s.frequency, 2)} prior={p ? fmtDecimal(p.frequency, 2) : undefined} currentRaw={s.frequency} priorRaw={p?.frequency} positiveIsGood={false} />
+          <MetricTile label="Leads" accent="emerald" value={fmtNum(s.leads)} prior={p ? fmtNum(p.leads) : undefined} currentRaw={s.leads} priorRaw={p?.leads} />
+          <MetricTile label="Cost / lead" accent="emerald" value={fmtMoney(s.cost_per_lead)} prior={p ? fmtMoney(p.cost_per_lead) : undefined} currentRaw={s.cost_per_lead} priorRaw={p?.cost_per_lead} positiveIsGood={false} />
+          <MetricTile label="Actions" accent="emerald" value={fmtNum(s.actions)} prior={p ? fmtNum(p.actions) : undefined} currentRaw={s.actions} priorRaw={p?.actions} />
+        </div>
+      </Subsection>
+
+      {data.daily.length > 0 && (
+        <Subsection
+          wrap
+          label="Daily spend"
+          hint={<>Total: <span className="font-semibold text-foreground/80 tabular-nums">{fmtMoney(s.spend)}</span></>}
+        >
+          <AreaSparkline
+            buckets={data.daily.map((d) => ({ date: d.date, value: d.spend }))}
+            comparison={data.dailyPriorSpend}
+            format="money"
+            accent="text-sky-500"
+            label="fb-spend"
+          />
+        </Subsection>
+      )}
+
+      <Subsection label="Per ad account">
+        <AnalyticsDataTable
+          rows={data.perAccount}
+          emptyMessage="No Facebook ad activity in this window."
+          columns={[
+            {
+              key: "account",
+              header: "Account",
+              render: (r) => (
+                <div className="min-w-0">
+                  <p className="font-medium truncate">
+                    {r.account_name ?? r.account_id}
+                  </p>
+                  {r.business_manager && (
+                    <p className="text-[10.5px] text-muted-foreground truncate">
+                      BM: {r.business_manager}
+                    </p>
+                  )}
+                </div>
+              ),
+            },
+            { key: "spend", header: "Spend", align: "right", render: (r) => fmtMoney(r.spend) },
+            { key: "impressions", header: "Impr.", align: "right", render: (r) => fmtNum(r.impressions) },
+            { key: "clicks", header: "Clicks", align: "right", render: (r) => fmtNum(r.clicks) },
+            { key: "ctr", header: "CTR", align: "right", render: (r) => fmtPct(r.ctr, 2) },
+            { key: "cpc", header: "CPC", align: "right", render: (r) => fmtMoney(r.cpc) },
+            { key: "cpm", header: "CPM", align: "right", render: (r) => fmtMoney(r.cpm) },
+            { key: "reach", header: "Reach", align: "right", render: (r) => fmtNum(r.reach) },
+            { key: "frequency", header: "Freq.", align: "right", render: (r) => fmtDecimal(r.frequency, 2) },
+            { key: "leads", header: "Leads", align: "right", render: (r) => fmtNum(r.leads) },
+            { key: "cpl", header: "CPL", align: "right", render: (r) => fmtMoney(r.cost_per_lead) },
+            { key: "actions", header: "Actions", align: "right", render: (r) => fmtNum(r.actions) },
+          ]}
+        />
+      </Subsection>
+    </AnalyticsCard>
+  );
+}

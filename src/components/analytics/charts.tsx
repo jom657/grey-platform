@@ -1,0 +1,682 @@
+"use client";
+
+import { useState } from "react";
+import { format } from "date-fns";
+import { cn } from "@/lib/utils";
+
+// ── Number / axis-tick formatting ─────────────────────────────────────────────
+
+function fmtAxis(v: number, mode: "number" | "money" = "number"): string {
+  if (v === 0) return "0";
+  const abs = Math.abs(v);
+  if (mode === "money") {
+    if (abs >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
+    if (abs >= 1_000) return `$${(v / 1_000).toFixed(v >= 10_000 ? 0 : 1)}k`;
+    return `$${Math.round(v)}`;
+  }
+  if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${(v / 1_000).toFixed(v >= 10_000 ? 0 : 1)}k`;
+  return `${Math.round(v)}`;
+}
+
+function fmtTooltip(v: number, mode: "number" | "money" = "number"): string {
+  if (mode === "money")
+    return `$${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(v)}`;
+  return new Intl.NumberFormat("en-US").format(Math.round(v));
+}
+
+/** "Nice" round number ≥ max, used for y-axis top. */
+function niceCeil(max: number): number {
+  if (max <= 0) return 1;
+  const pow = Math.pow(10, Math.floor(Math.log10(max)));
+  const norm = max / pow;
+  const nice = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+  return nice * pow;
+}
+
+/** Pick N evenly-spaced indices across array length, always including first + last. */
+function pickTicks(n: number, count: number): number[] {
+  if (n <= 1) return [0];
+  if (count >= n) return Array.from({ length: n }, (_, i) => i);
+  const step = (n - 1) / (count - 1);
+  const out: number[] = [];
+  for (let i = 0; i < count; i++) out.push(Math.round(i * step));
+  return Array.from(new Set(out));
+}
+
+// ── Area chart with proper axes ───────────────────────────────────────────────
+
+export function AreaSparkline({
+  buckets,
+  comparison,
+  format: fmt = "number",
+  accent = "text-primary",
+  label = "value",
+  height = 240,
+}: {
+  buckets: { date: string; value: number }[];
+  comparison?: { value: number }[];
+  format?: "number" | "money";
+  accent?: string;
+  label?: string;
+  height?: number;
+}) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  if (buckets.length === 0)
+    return (
+      <p className="text-[11px] text-muted-foreground py-6 text-center">No data.</p>
+    );
+
+  // Layout: wider viewBox so the chart's native aspect (W:H) is closer to its
+  // actual rendered aspect on a typical analytics card, reducing horizontal stretch.
+  const W = 960;
+  const H = height;
+  const PAD_L = 48; // y-axis labels
+  const PAD_R = 16;
+  const PAD_T = 14;
+  const PAD_B = 26; // x-axis labels
+  const innerW = W - PAD_L - PAD_R;
+  const innerH = H - PAD_T - PAD_B;
+
+  const compMatched =
+    comparison && comparison.length === buckets.length ? comparison : null;
+  const rawMax = Math.max(
+    ...buckets.map((b) => b.value),
+    ...(compMatched ? compMatched.map((c) => c.value) : []),
+    0
+  );
+  const yMax = niceCeil(rawMax || 1);
+  const stepX = buckets.length > 1 ? innerW / (buckets.length - 1) : 0;
+
+  const points = buckets.map((b, i) => ({
+    x: PAD_L + i * stepX,
+    y: PAD_T + innerH - (b.value / yMax) * innerH,
+    value: b.value,
+    iso: b.date,
+  }));
+  const compPoints = compMatched
+    ? compMatched.map((c, i) => ({
+        x: PAD_L + i * stepX,
+        y: PAD_T + innerH - (c.value / yMax) * innerH,
+        value: c.value,
+      }))
+    : [];
+
+  const linePath = points
+    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(" ");
+  const areaPath =
+    points.length > 0
+      ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(PAD_T + innerH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(PAD_T + innerH).toFixed(1)} Z`
+      : "";
+  const compLinePath = compPoints
+    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(" ");
+
+  // Y-axis ticks (5 lines including 0 + top)
+  const Y_TICKS = 4;
+  const yTickValues = Array.from({ length: Y_TICKS + 1 }, (_, i) => (yMax * i) / Y_TICKS);
+
+  // X-axis ticks (target ~6 across the window)
+  const xTickCount = buckets.length >= 30 ? 6 : buckets.length >= 12 ? 5 : Math.min(4, buckets.length);
+  const xTickIndices = pickTicks(buckets.length, xTickCount);
+
+  const hovered = hoverIdx !== null ? points[hoverIdx] : null;
+  const hoveredBucket = hoverIdx !== null ? buckets[hoverIdx] : null;
+  const hoveredComp = hoverIdx !== null && compMatched ? compMatched[hoverIdx] : null;
+
+  return (
+    <div className="relative">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        className={cn("w-full", accent)}
+        style={{ height }}
+        onMouseLeave={() => setHoverIdx(null)}
+      >
+        <defs>
+          <linearGradient id={`area-${label}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+
+        {/* Y-axis gridlines + labels */}
+        {yTickValues.map((v, i) => {
+          const y = PAD_T + innerH - (v / yMax) * innerH;
+          return (
+            <g key={i} className="text-muted-foreground">
+              <line
+                x1={PAD_L}
+                x2={W - PAD_R}
+                y1={y}
+                y2={y}
+                stroke="currentColor"
+                strokeOpacity={i === 0 ? "0.35" : "0.12"}
+                strokeWidth="1"
+              />
+              <text
+                x={PAD_L - 6}
+                y={y + 3}
+                textAnchor="end"
+                className="fill-muted-foreground"
+                style={{ fontSize: 10, fontVariantNumeric: "tabular-nums" }}
+              >
+                {fmtAxis(v, fmt)}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* X-axis labels */}
+        {xTickIndices.map((i) => {
+          const p = points[i];
+          if (!p) return null;
+          return (
+            <text
+              key={i}
+              x={p.x}
+              y={H - 6}
+              textAnchor="middle"
+              className="fill-muted-foreground"
+              style={{ fontSize: 10, fontVariantNumeric: "tabular-nums" }}
+            >
+              {format(new Date(buckets[i].date), "MMM d")}
+            </text>
+          );
+        })}
+
+        {/* Prior-period overlay */}
+        {compLinePath && (
+          <path
+            d={compLinePath}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeOpacity="0.4"
+            strokeDasharray="3 3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {/* Main series — area + line */}
+        {areaPath && <path d={areaPath} fill={`url(#area-${label})`} />}
+        <path
+          d={linePath}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Dots on each bucket (subtle) */}
+        {points.map((p) => (
+          <circle
+            key={p.iso}
+            cx={p.x}
+            cy={p.y}
+            r="2"
+            fill="currentColor"
+            fillOpacity="0.7"
+          />
+        ))}
+
+        {/* Hover state */}
+        {hovered && (
+          <>
+            <line
+              x1={hovered.x}
+              x2={hovered.x}
+              y1={PAD_T}
+              y2={PAD_T + innerH}
+              stroke="currentColor"
+              strokeWidth="1"
+              strokeDasharray="2 3"
+              opacity="0.45"
+            />
+            <circle cx={hovered.x} cy={hovered.y} r="5" fill="currentColor" />
+            <circle cx={hovered.x} cy={hovered.y} r="8" fill="currentColor" fillOpacity="0.2" />
+          </>
+        )}
+
+        {/* Hit zones */}
+        {points.map((p, i) => {
+          const w = buckets.length > 1 ? innerW / buckets.length : innerW;
+          const x = PAD_L + i * stepX - w / 2;
+          return (
+            <rect
+              key={p.iso}
+              x={Math.max(PAD_L, x)}
+              y={0}
+              width={w}
+              height={H}
+              fill="transparent"
+              onMouseEnter={() => setHoverIdx(i)}
+              className="cursor-crosshair"
+            />
+          );
+        })}
+      </svg>
+
+      {hovered && hoveredBucket && (
+        <div
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded-lg bg-card/95 backdrop-blur-sm ring-1 ring-border/60 shadow-lg px-3 py-2 z-10 dark:bg-[oklch(0.18_0.05_248)/0.95]"
+          style={{
+            left: `${(hovered.x / W) * 100}%`,
+            top: `calc(${(hovered.y / H) * 100}% - 10px)`,
+          }}
+        >
+          <p className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
+            {format(new Date(hoveredBucket.date), "EEE, MMM d")}
+          </p>
+          <p className="text-[15px] font-bold tabular-nums tracking-tight text-foreground leading-tight">
+            {fmtTooltip(hoveredBucket.value, fmt)}
+          </p>
+          {hoveredComp && (
+            <p className="text-[11px] tabular-nums text-muted-foreground leading-tight mt-0.5">
+              prior: {fmtTooltip(hoveredComp.value, fmt)}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Dual-line chart (clicks + impressions on independent y-axes) ─────────────
+
+type DualPoint = { date: string; a: number; b: number };
+
+export function DualLineChart({
+  data,
+  aLabel,
+  bLabel,
+  aAccent = "text-primary",
+  bAccent = "text-amber-500",
+  height = 280,
+}: {
+  data: DualPoint[];
+  aLabel: string;
+  bLabel: string;
+  aAccent?: string;
+  bAccent?: string;
+  height?: number;
+}) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  if (data.length === 0)
+    return (
+      <p className="text-[11px] text-muted-foreground py-6 text-center">No data.</p>
+    );
+
+  const W = 960;
+  const H = height;
+  const PAD_L = 48;
+  const PAD_R = 48;
+  const PAD_T = 14;
+  const PAD_B = 26;
+  const innerW = W - PAD_L - PAD_R;
+  const innerH = H - PAD_T - PAD_B;
+
+  const aMax = niceCeil(Math.max(...data.map((p) => p.a), 0) || 1);
+  const bMax = niceCeil(Math.max(...data.map((p) => p.b), 0) || 1);
+  const stepX = data.length > 1 ? innerW / (data.length - 1) : 0;
+
+  const aPoints = data.map((p, i) => ({
+    x: PAD_L + i * stepX,
+    y: PAD_T + innerH - (p.a / aMax) * innerH,
+  }));
+  const bPoints = data.map((p, i) => ({
+    x: PAD_L + i * stepX,
+    y: PAD_T + innerH - (p.b / bMax) * innerH,
+  }));
+
+  const aPath = aPoints
+    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(" ");
+  const bPath = bPoints
+    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(" ");
+
+  const Y_TICKS = 4;
+  const aTickValues = Array.from({ length: Y_TICKS + 1 }, (_, i) => (aMax * i) / Y_TICKS);
+  const bTickValues = Array.from({ length: Y_TICKS + 1 }, (_, i) => (bMax * i) / Y_TICKS);
+
+  const xTickCount = data.length >= 30 ? 6 : data.length >= 12 ? 5 : Math.min(4, data.length);
+  const xTickIndices = pickTicks(data.length, xTickCount);
+
+  const hoveredBucket = hoverIdx !== null ? data[hoverIdx] : null;
+  const hoveredA = hoverIdx !== null ? aPoints[hoverIdx] : null;
+  const hoveredB = hoverIdx !== null ? bPoints[hoverIdx] : null;
+
+  return (
+    <div className="relative">
+      <div className="flex items-center gap-4 mb-2 text-[10.5px] uppercase tracking-wide text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <span className={cn("h-1.5 w-2.5 rounded-full bg-current", aAccent)} />
+          {aLabel}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className={cn("h-1.5 w-2.5 rounded-full bg-current", bAccent)} />
+          {bLabel}
+        </span>
+      </div>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        className="w-full"
+        style={{ height: H }}
+        onMouseLeave={() => setHoverIdx(null)}
+      >
+        {/* Gridlines using A scale */}
+        {aTickValues.map((v, i) => {
+          const y = PAD_T + innerH - (v / aMax) * innerH;
+          return (
+            <line
+              key={`grid-${i}`}
+              x1={PAD_L}
+              x2={W - PAD_R}
+              y1={y}
+              y2={y}
+              stroke="currentColor"
+              strokeOpacity={i === 0 ? "0.35" : "0.10"}
+              strokeWidth="1"
+              className="text-muted-foreground"
+            />
+          );
+        })}
+
+        {/* Left Y-axis labels (A scale) */}
+        {aTickValues.map((v, i) => {
+          const y = PAD_T + innerH - (v / aMax) * innerH;
+          return (
+            <text
+              key={`a-${i}`}
+              x={PAD_L - 6}
+              y={y + 3}
+              textAnchor="end"
+              className={cn("fill-current", aAccent)}
+              style={{ fontSize: 10, fontVariantNumeric: "tabular-nums", opacity: 0.85 }}
+            >
+              {fmtAxis(v)}
+            </text>
+          );
+        })}
+
+        {/* Right Y-axis labels (B scale) */}
+        {bTickValues.map((v, i) => {
+          const y = PAD_T + innerH - (v / bMax) * innerH;
+          return (
+            <text
+              key={`b-${i}`}
+              x={W - PAD_R + 6}
+              y={y + 3}
+              textAnchor="start"
+              className={cn("fill-current", bAccent)}
+              style={{ fontSize: 10, fontVariantNumeric: "tabular-nums", opacity: 0.85 }}
+            >
+              {fmtAxis(v)}
+            </text>
+          );
+        })}
+
+        {/* X-axis labels */}
+        {xTickIndices.map((i) => {
+          const p = aPoints[i];
+          if (!p) return null;
+          return (
+            <text
+              key={`x-${i}`}
+              x={p.x}
+              y={H - 6}
+              textAnchor="middle"
+              className="fill-muted-foreground"
+              style={{ fontSize: 10, fontVariantNumeric: "tabular-nums" }}
+            >
+              {format(new Date(data[i].date), "MMM d")}
+            </text>
+          );
+        })}
+
+        {/* Series — B first (background), then A */}
+        <g className={bAccent}>
+          <path d={bPath} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+        </g>
+        <g className={aAccent}>
+          <path d={aPath} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+        </g>
+
+        {/* Hover guideline + dots on both lines */}
+        {hoveredA && hoveredB && (
+          <>
+            <line
+              x1={hoveredA.x}
+              x2={hoveredA.x}
+              y1={PAD_T}
+              y2={PAD_T + innerH}
+              stroke="currentColor"
+              strokeWidth="1"
+              strokeDasharray="2 3"
+              opacity="0.4"
+              className="text-muted-foreground"
+            />
+            <circle cx={hoveredA.x} cy={hoveredA.y} r="4" className={cn("fill-current", aAccent)} />
+            <circle cx={hoveredB.x} cy={hoveredB.y} r="4" className={cn("fill-current", bAccent)} />
+          </>
+        )}
+
+        {/* Hit zones */}
+        {data.map((p, i) => {
+          const w = data.length > 1 ? innerW / data.length : innerW;
+          const x = PAD_L + i * stepX - w / 2;
+          return (
+            <rect
+              key={p.date}
+              x={Math.max(PAD_L, x)}
+              y={0}
+              width={w}
+              height={H}
+              fill="transparent"
+              onMouseEnter={() => setHoverIdx(i)}
+              className="cursor-crosshair"
+            />
+          );
+        })}
+      </svg>
+
+      {hoveredBucket && hoveredA && (
+        <div
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded-lg bg-card/95 backdrop-blur-sm ring-1 ring-border/60 shadow-lg px-3 py-2 z-10 dark:bg-[oklch(0.18_0.05_248)/0.95] min-w-[140px]"
+          style={{
+            left: `${(hoveredA.x / W) * 100}%`,
+            top: `calc(${(hoveredA.y / H) * 100}% - 10px)`,
+          }}
+        >
+          <p className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium mb-0.5">
+            {format(new Date(hoveredBucket.date), "EEE, MMM d")}
+          </p>
+          <p className="text-[12px] font-semibold tabular-nums">
+            <span className={aAccent}>● </span>
+            {aLabel}: {fmtTooltip(hoveredBucket.a)}
+          </p>
+          <p className="text-[12px] font-semibold tabular-nums">
+            <span className={bAccent}>● </span>
+            {bLabel}: {fmtTooltip(hoveredBucket.b)}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Donut chart for categorical share ─────────────────────────────────────────
+
+// Per-section tonal ladders — each section passes its identity hue (`accent`)
+// and the donut uses 6 tones of that one hue instead of a competing rainbow.
+// Tones go from luminous → muted so the largest slice reads brightest.
+const DONUT_LADDERS: Record<DonutAccent, string[]> = {
+  primary: [
+    "oklch(0.80 0.14 200)",
+    "oklch(0.70 0.13 200)",
+    "oklch(0.60 0.12 205)",
+    "oklch(0.52 0.10 210)",
+    "oklch(0.44 0.08 215)",
+    "oklch(0.36 0.06 220)",
+  ],
+  emerald: [
+    "oklch(0.78 0.17 160)",
+    "oklch(0.68 0.16 162)",
+    "oklch(0.58 0.14 164)",
+    "oklch(0.50 0.12 166)",
+    "oklch(0.42 0.10 168)",
+    "oklch(0.34 0.08 170)",
+  ],
+  amber: [
+    "oklch(0.82 0.16 80)",
+    "oklch(0.72 0.15 78)",
+    "oklch(0.62 0.14 75)",
+    "oklch(0.54 0.12 72)",
+    "oklch(0.46 0.10 70)",
+    "oklch(0.38 0.08 68)",
+  ],
+  rose: [
+    "oklch(0.72 0.20 20)",
+    "oklch(0.64 0.19 18)",
+    "oklch(0.56 0.17 16)",
+    "oklch(0.48 0.14 15)",
+    "oklch(0.40 0.11 14)",
+    "oklch(0.34 0.09 13)",
+  ],
+  sky: [
+    "oklch(0.80 0.15 235)",
+    "oklch(0.70 0.14 238)",
+    "oklch(0.60 0.13 240)",
+    "oklch(0.52 0.11 242)",
+    "oklch(0.44 0.09 244)",
+    "oklch(0.36 0.07 246)",
+  ],
+};
+
+export type DonutAccent = "primary" | "emerald" | "amber" | "rose" | "sky";
+
+export function ShareDonut({
+  data,
+  unit = "items",
+  accent = "primary",
+}: {
+  data: { label: string; value: number }[];
+  unit?: string;
+  accent?: DonutAccent;
+}) {
+  const palette = DONUT_LADDERS[accent];
+  const total = data.reduce((s, r) => s + r.value, 0);
+  if (total === 0)
+    return (
+      <p className="text-[11px] text-muted-foreground py-3 text-center">No data.</p>
+    );
+
+  const visible = data.slice(0, 10);
+  const visibleTotal = visible.reduce((s, r) => s + r.value, 0);
+  const otherTotal = total - visibleTotal;
+  const series =
+    otherTotal > 0
+      ? [...visible, { label: "Other", value: otherTotal }]
+      : visible;
+
+  const R = 38;
+  const r = 24;
+  const C = 50;
+  const prefix = series.reduce<number[]>((acc, s) => {
+    acc.push((acc[acc.length - 1] ?? 0) + s.value);
+    return acc;
+  }, []);
+  const arcs = series.map((s, i) => {
+    const startSum = i === 0 ? 0 : prefix[i - 1];
+    const endSum = prefix[i];
+    const start = startSum / total;
+    const end = endSum / total;
+    // Single-slice (100%) renders as a complete annular ring using even-odd
+    // fill rule — the arc-based path collapses to a line when start ≈ end.
+    if (series.length === 1 && Math.abs(end - start - 1) < 1e-6) {
+      const ring = `M ${C - R},${C} a ${R},${R} 0 1,0 ${2 * R},0 a ${R},${R} 0 1,0 ${-2 * R},0 M ${C - r},${C} a ${r},${r} 0 1,0 ${2 * r},0 a ${r},${r} 0 1,0 ${-2 * r},0`;
+      return {
+        path: ring,
+        color: palette[0],
+        label: s.label,
+        value: s.value,
+        evenOdd: true,
+      };
+    }
+    const a0 = start * Math.PI * 2 - Math.PI / 2;
+    const a1 = end * Math.PI * 2 - Math.PI / 2;
+    const x0 = C + R * Math.cos(a0);
+    const y0 = C + R * Math.sin(a0);
+    const x1 = C + R * Math.cos(a1);
+    const y1 = C + R * Math.sin(a1);
+    const xi0 = C + r * Math.cos(a0);
+    const yi0 = C + r * Math.sin(a0);
+    const xi1 = C + r * Math.cos(a1);
+    const yi1 = C + r * Math.sin(a1);
+    const large = end - start > 0.5 ? 1 : 0;
+    const path = `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${R} ${R} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} L ${xi1.toFixed(2)} ${yi1.toFixed(2)} A ${r} ${r} 0 ${large} 0 ${xi0.toFixed(2)} ${yi0.toFixed(2)} Z`;
+    return { path, color: palette[i % palette.length], label: s.label, value: s.value, evenOdd: false };
+  });
+
+  return (
+    <div className="flex items-center gap-4">
+      <svg viewBox="0 0 100 100" className="h-[120px] w-[120px] shrink-0">
+        {arcs.map((a, i) => (
+          <path
+            key={i}
+            d={a.path}
+            fill={a.color}
+            stroke="var(--card)"
+            strokeWidth="0.5"
+            fillRule={a.evenOdd ? "evenodd" : undefined}
+          />
+        ))}
+        <text
+          x="50"
+          y="48"
+          textAnchor="middle"
+          className="fill-foreground"
+          style={{ fontSize: 11, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
+        >
+          {new Intl.NumberFormat("en-US", { notation: "compact" }).format(total)}
+        </text>
+        <text
+          x="50"
+          y="60"
+          textAnchor="middle"
+          className="fill-muted-foreground"
+          style={{ fontSize: 6, letterSpacing: "0.08em", textTransform: "uppercase" }}
+        >
+          {unit}
+        </text>
+      </svg>
+      <ul className="flex-1 space-y-1.5 min-w-0">
+        {arcs.map((a, i) => {
+          const pct = (a.value / total) * 100;
+          return (
+            <li key={i} className="flex items-center gap-2 text-[12px] min-w-0">
+              <span
+                className="h-2 w-2 rounded-sm shrink-0"
+                style={{ background: a.color }}
+              />
+              <span className="truncate text-foreground/85 flex-1" title={a.label}>
+                {a.label}
+              </span>
+              <span className="tabular-nums font-semibold shrink-0">
+                {new Intl.NumberFormat("en-US").format(a.value)}
+              </span>
+              <span className="tabular-nums text-muted-foreground text-[10.5px] shrink-0 w-9 text-right">
+                {pct.toFixed(0)}%
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

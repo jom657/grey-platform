@@ -133,14 +133,17 @@
   --chart-4: oklch(0.84 0.16 75);
   --chart-5: oklch(0.74 0.22 25);
 
-  /* Sidebar — slightly deeper charcoal, sits inset against the canvas */
-  --sidebar: oklch(0.082 0.024 250);
-  --sidebar-foreground: oklch(0.910 0.005 250);
+  /* Sidebar — lifted clearly above the canvas so the chrome reads as an
+     elevated frame. The navbar is updated below to share this same tone
+     (instead of basing off --background) so the two surfaces stay unified
+     while the canvas now sits visibly recessed below them. */
+  --sidebar: oklch(0.128 0.030 250);
+  --sidebar-foreground: oklch(0.965 0.005 250);
   --sidebar-primary: oklch(0.795 0.135 200);
   --sidebar-primary-foreground: oklch(0.10 0.050 250);
   --sidebar-accent: oklch(0.215 0.055 245);
   --sidebar-accent-foreground: oklch(0.985 0.005 250);
-  --sidebar-border: oklch(0.300 0.043 248);
+  --sidebar-border: oklch(0.265 0.040 248);
   --sidebar-ring: oklch(0.795 0.135 200);
 
   --shadow-xs: 0 1px 2px oklch(0 0 0 / 0.35);
@@ -165,15 +168,10 @@
     text-rendering: optimizeLegibility;
   }
 
-  /* Lock the document to viewport height so only the dashboard's <main>
-     ever shows a scrollbar. Without this, a child that exceeds the
-     dashboard's `h-screen` cascade can leak scroll up to <body>, producing
-     a second scrollbar next to the main one. */
-  html,
-  body {
-    height: 100%;
-    overflow: hidden;
-  }
+  /* Note: the dashboard layout injects its own `html, body { height: 100%;
+     overflow: hidden; }` via an inline <style> in src/app/(dashboard)/layout.tsx
+     so only dashboard pages get scroll-locked. Landing/auth pages scroll
+     normally. Do NOT re-add a global lockdown here. */
 
   /* Atmosphere — luminous top-center glow (image 2 signature).
      Disabled in light mode: a top-centered tint creates a visible color
@@ -402,9 +400,11 @@
     box-shadow: var(--shadow-md);
   }
 
-  /* Translucent navbar finish — matches main bg, holds under scroll */
+  /* Translucent navbar finish — keyed off --sidebar (not --background) so
+     the top bar and the left rail share one continuous chrome tone, both
+     visibly lifted above the canvas. */
   .nav-surface {
-    background: oklch(from var(--background) l c h / 0.78);
+    background: oklch(from var(--sidebar) l c h / 0.86);
     backdrop-filter: saturate(140%) blur(10px);
     -webkit-backdrop-filter: saturate(140%) blur(10px);
   }
@@ -747,10 +747,17 @@
   );
 }
 .dark .sidebar-panel {
-  background: linear-gradient(170deg,
-    oklch(0.105 0.060 248) 0%,
-    oklch(0.085 0.045 252) 100%
+  /* Gentle top-down gradient — top is a *touch* lighter than the canvas so
+     the rail has atmospheric lift and depth, but the bottom resolves to
+     pure --sidebar so it never visibly disconnects from the canvas. Plus a
+     1-px inner top highlight for a glass-like edge. */
+  background: linear-gradient(
+    180deg,
+    oklch(from var(--sidebar) calc(l + 0.014) c h) 0%,
+    var(--sidebar) 55%,
+    var(--sidebar) 100%
   );
+  box-shadow: inset 0 1px 0 oklch(from var(--foreground) l c h / 0.04);
 }
 
 /* Premium scrollbar — dark UI */

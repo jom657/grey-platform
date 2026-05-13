@@ -1,0 +1,410 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { auth } from "@/lib/auth";
+import prisma from "@/lib/prisma";
+import { requireAdminOrManager } from "@/lib/agents/auth";
+import {
+  computeClientRows,
+  computeKpis,
+  listMagnetClients,
+  resolveWindow,
+} from "@/lib/magnet/queries";
+import {
+  buildProjectLookup,
+  resolveMagnetClient,
+  setProjectMagnetClient,
+} from "@/lib/magnet/mapping";
+import { isMagnetConfigured } from "@/lib/magnet/db";
+import {
+  computeDetailedAnalytics,
+  emptyDetailedAnalytics,
+} from "@/lib/magnet/detailed-queries";
+import {
+  computeOverallAnalysis,
+  emptyOverallAnalysis,
+} from "@/lib/magnet/analysis";
+import {
+  computeClientHealth,
+  emptyClientHealth,
+} from "@/lib/magnet/health-score";
+import type {
+  AnalyticsWindow,
+  ClientRow,
+  CustomRange,
+  OverviewKpis,
+} from "@/lib/magnet/types";
+import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
+import type {
+  ClientHealth,
+  OverallAnalysis,
+} from "@/lib/magnet/analysis-types";
+
+export type AnalyticsOverview = {
+  configured: boolean;
+  window: AnalyticsWindow;
+  windowLabel: string;
+  kpis: OverviewKpis;
+  clients: ClientRow[];
+  /** Magnet clients with no project linked yet — surfaced as a banner CTA for admins. */
+  unlinkedClientCount: number;
+};
+
+export type ProjectAnalytics =
+  | {
+      linked: true;
+      configured: boolean;
+      window: AnalyticsWindow;
+      windowLabel: string;
+      kpis: OverviewKpis;
+      detailed: DetailedAnalytics;
+      magnetClient: {
+        id: number;
+        businessName: string;
+        clientName: string | null;
+        website: string | null;
+      };
+    }
+  | { linked: false; configured: boolean; reason: "not-configured" | "no-match" };
+
+export type DetailedAnalyticsResult = {
+  configured: boolean;
+  window: AnalyticsWindow;
+  windowLabel: string;
+  detailed: DetailedAnalytics;
+};
+
+export type OverallAnalysisResult = {
+  configured: boolean;
+  window: AnalyticsWindow;
+  windowLabel: string;
+  analysis: OverallAnalysis;
+};
+
+export type ClientHealthResult = {
+  configured: boolean;
+  window: AnalyticsWindow;
+  windowLabel: string;
+  health: ClientHealth;
+};
+
+const LABELS: Record<AnalyticsWindow, string> = {
+  "7d": "Last 7 days",
+  "30d": "Last 30 days",
+  mtd: "Month to date",
+  custom: "Custom range",
+};
+
+function coerceWindow(v: unknown): AnalyticsWindow {
+  return v === "7d" || v === "30d" || v === "mtd" || v === "custom" ? v : "30d";
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function sanitizeCustom(range: CustomRange | undefined): CustomRange | undefined {
+  if (!range) return undefined;
+  if (!ISO_DATE.test(range.start) || !ISO_DATE.test(range.end)) return undefined;
+  if (range.end < range.start) return { start: range.end, end: range.start };
+  return { start: range.start, end: range.end };
+}
+
+function customLabel(range: CustomRange): string {
+  return `${range.start} → ${range.end}`;
+}
+
+// ── Overview ──────────────────────────────────────────────────────────────────
+
+export async function getAnalyticsOverview(
+  windowKey: AnalyticsWindow = "30d",
+  customRange?: CustomRange
+): Promise<AnalyticsOverview> {
+  await requireAdminOrManager();
+
+  const window = coerceWindow(windowKey);
+  const custom = sanitizeCustom(customRange);
+  // Fall back to 30d if window is "custom" but no valid range was provided.
+  const effectiveWindow: AnalyticsWindow = window === "custom" && !custom ? "30d" : window;
+  const range = resolveWindow(effectiveWindow, new Date(), custom);
+  const windowLabel =
+    effectiveWindow === "custom" && custom ? customLabel(custom) : LABELS[effectiveWindow];
+
+  if (!isMagnetConfigured()) {
+    return {
+      configured: false,
+      window: effectiveWindow,
+      windowLabel,
+      kpis: emptyKpis(range.days),
+      clients: [],
+      unlinkedClientCount: 0,
+    };
+  }
+
+  const allClients = await listMagnetClients();
+  // Only aggregate active clients in the headline KPIs.
+  const activeClients = allClients.filter((c) => c.client_status !== false);
+
+  const [kpis, rows, projectLookup] = await Promise.all([
+    computeKpis(activeClients, range),
+    computeClientRows(activeClients, range),
+    buildProjectLookup(activeClients.map((c) => c.id)),
+  ]);
+
+  const clients: ClientRow[] = rows
+    .map((r) => {
+      const proj = projectLookup.get(r.magnetClientId);
+      return {
+        ...r,
+        projectId: proj?.projectId ?? null,
+        projectName: proj?.projectName ?? null,
+      };
+    })
+    .sort((a, b) => b.spend - a.spend || b.leads - a.leads);
+
+  const unlinkedClientCount = clients.filter((c) => !c.projectId).length;
+
+  return {
+    configured: true,
+    window: effectiveWindow,
+    windowLabel,
+    kpis,
+    clients,
+    unlinkedClientCount,
+  };
+}
+
+// ── Per-project ───────────────────────────────────────────────────────────────
+
+export async function getProjectAnalytics(
+  projectId: string,
+  windowKey: AnalyticsWindow = "30d"
+): Promise<ProjectAnalytics> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Unauthorized");
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: {
+      id: true,
+      name: true,
+      magnetClientId: true,
+      ownerId: true,
+      members: { select: { id: true } },
+    },
+  });
+  if (!project) throw new Error("Project not found");
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  const role = user?.role ?? "";
+  const privileged = role === "ADMIN" || role === "MANAGER";
+  const isMember =
+    project.ownerId === session.user.id ||
+    project.members.some((m) => m.id === session.user.id);
+  if (!privileged && !isMember) throw new Error("Forbidden");
+
+  const window = coerceWindow(windowKey);
+  const range = resolveWindow(window);
+
+  if (!isMagnetConfigured()) {
+    return { linked: false, configured: false, reason: "not-configured" };
+  }
+
+  const resolved = await resolveMagnetClient({
+    id: project.id,
+    name: project.name,
+    magnetClientId: project.magnetClientId,
+  });
+  if (!resolved.linked) {
+    return { linked: false, configured: true, reason: "no-match" };
+  }
+
+  const businessName = resolved.magnetClient.business_name ?? project.name;
+  const [kpis, detailed] = await Promise.all([
+    computeKpis([resolved.magnetClient], range),
+    computeDetailedAnalytics([resolved.magnetClient], range, businessName),
+  ]);
+  return {
+    linked: true,
+    configured: true,
+    window,
+    windowLabel: LABELS[window],
+    kpis,
+    detailed,
+    magnetClient: {
+      id: resolved.magnetClient.id,
+      businessName,
+      clientName: resolved.magnetClient.client_name,
+      website: resolved.magnetClient.website,
+    },
+  };
+}
+
+// Detailed cross-client analytics — fetched separately from the overview KPIs
+// so the headline cards can hydrate fast and the heavy per-platform breakdown
+// streams in via the client-side window toggle. ADMIN/MANAGER only.
+
+export async function getDetailedOverview(
+  windowKey: AnalyticsWindow = "30d",
+  customRange?: CustomRange
+): Promise<DetailedAnalyticsResult> {
+  await requireAdminOrManager();
+
+  const window = coerceWindow(windowKey);
+  const custom = sanitizeCustom(customRange);
+  const effectiveWindow: AnalyticsWindow = window === "custom" && !custom ? "30d" : window;
+  const range = resolveWindow(effectiveWindow, new Date(), custom);
+  const windowLabel =
+    effectiveWindow === "custom" && custom ? customLabel(custom) : LABELS[effectiveWindow];
+
+  if (!isMagnetConfigured()) {
+    return {
+      configured: false,
+      window: effectiveWindow,
+      windowLabel,
+      detailed: emptyDetailedAnalytics("All clients"),
+    };
+  }
+
+  const allClients = await listMagnetClients();
+  const activeClients = allClients.filter((c) => c.client_status !== false);
+  const detailed = await computeDetailedAnalytics(activeClients, range, "All clients");
+
+  return {
+    configured: true,
+    window: effectiveWindow,
+    windowLabel,
+    detailed,
+  };
+}
+
+// ── Overall analysis (winners, needs-attention, narrative) ───────────────────
+
+export async function getOverallAnalysis(
+  windowKey: AnalyticsWindow = "30d",
+  customRange?: CustomRange
+): Promise<OverallAnalysisResult> {
+  await requireAdminOrManager();
+
+  const window = coerceWindow(windowKey);
+  const custom = sanitizeCustom(customRange);
+  const effectiveWindow: AnalyticsWindow = window === "custom" && !custom ? "30d" : window;
+  const range = resolveWindow(effectiveWindow, new Date(), custom);
+  const windowLabel =
+    effectiveWindow === "custom" && custom ? customLabel(custom) : LABELS[effectiveWindow];
+
+  if (!isMagnetConfigured()) {
+    return {
+      configured: false,
+      window: effectiveWindow,
+      windowLabel,
+      analysis: emptyOverallAnalysis(windowLabel),
+    };
+  }
+
+  const allClients = await listMagnetClients();
+  const activeClients = allClients.filter((c) => c.client_status !== false);
+
+  const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
+  const analysis = await computeOverallAnalysis(
+    activeClients,
+    range,
+    windowLabel,
+    projectLookup
+  );
+
+  return {
+    configured: true,
+    window: effectiveWindow,
+    windowLabel,
+    analysis,
+  };
+}
+
+// ── Client Health (composite score + tier) ───────────────────────────────────
+
+export async function getClientHealth(
+  windowKey: AnalyticsWindow = "30d",
+  customRange?: CustomRange
+): Promise<ClientHealthResult> {
+  await requireAdminOrManager();
+
+  const window = coerceWindow(windowKey);
+  const custom = sanitizeCustom(customRange);
+  const effectiveWindow: AnalyticsWindow = window === "custom" && !custom ? "30d" : window;
+  const range = resolveWindow(effectiveWindow, new Date(), custom);
+  const windowLabel =
+    effectiveWindow === "custom" && custom ? customLabel(custom) : LABELS[effectiveWindow];
+
+  if (!isMagnetConfigured()) {
+    return {
+      configured: false,
+      window: effectiveWindow,
+      windowLabel,
+      health: emptyClientHealth(windowLabel),
+    };
+  }
+
+  const allClients = await listMagnetClients();
+  const activeClients = allClients.filter((c) => c.client_status !== false);
+  const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
+  const health = await computeClientHealth(
+    activeClients,
+    range,
+    windowLabel,
+    projectLookup
+  );
+
+  return {
+    configured: true,
+    window: effectiveWindow,
+    windowLabel,
+    health,
+  };
+}
+
+// ── Mutations ────────────────────────────────────────────────────────────────
+
+export async function linkProjectToMagnetClient(
+  projectId: string,
+  magnetClientId: number | null
+): Promise<void> {
+  await requireAdminOrManager();
+  await setProjectMagnetClient(projectId, magnetClientId);
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath(`/analytics`);
+}
+
+export async function listMagnetClientsForPicker(): Promise<
+  { id: number; businessName: string; clientName: string | null }[]
+> {
+  await requireAdminOrManager();
+  if (!isMagnetConfigured()) return [];
+  const rows = await listMagnetClients();
+  return rows.map((r) => ({
+    id: r.id,
+    businessName: r.business_name ?? r.client_name ?? `Client ${r.id}`,
+    clientName: r.client_name,
+  }));
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function emptyKpis(days: number): OverviewKpis {
+  const z = { current: 0, prior: 0, deltaPct: null };
+  return {
+    spend: { ...z, fb: 0, google: 0 },
+    leads: { ...z, ghlForms: 0, lsa: 0 },
+    calls: { ...z },
+    sessions: { ...z },
+    gscClicks: { ...z },
+    gscImpressions: { ...z },
+    leadsByDay: Array.from({ length: days }, (_, i) => {
+      const d = new Date();
+      d.setUTCDate(d.getUTCDate() - (days - 1 - i));
+      const iso = d.toISOString().slice(0, 10);
+      return { date: iso, count: 0 };
+    }),
+  };
+}
