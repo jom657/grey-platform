@@ -14,6 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Google Drive integration for task file storage per project
 - Email notifications with instant and daily/weekly digest modes — digests proactively include overdue and due-soon tasks
 - **AI Agents module** (`/agents`) — multi-tenant client workspaces with custom agents, knowledge base (RAG via pgvector), conversations, no-code skills, content library, and auto-extracted memories. Multi-provider (Anthropic / OpenAI / OpenRouter). See "AI Agents Module" section below.
+- **Analytics module** (`/analytics`) — cross-client marketing performance (admin/manager only). Aggregates ad spend, leads, calls, organic surface from a read-only external "magnet" Postgres. KPI grid, per-platform breakdowns (FB Ads, Google Ads, LSA, GHL Forms/Calls, GSC, GA), and an SEO-weighted **Client Health Score** (0–100, tier-classified: Star / Growing / Stable / At-risk / Critical / Tracking-issue / No-data). See "Analytics Module" section below.
 - Admin controls for WhatsApp pairing, user management, and project templates
 - JWT-based authentication with role-based access (ADMIN / MANAGER / MEMBER / CLIENT)
 
@@ -62,6 +63,7 @@ Supabase PostgreSQL Database
   - `(dashboard)/` - Protected dashboard, projects, kanban board
   - `(dashboard)/admin/whatsapp/` - WhatsApp QR pairing admin page
   - `(dashboard)/agents/` - AI Agents module (clients, agents, conversations, knowledge, skills, content, tasks, settings, help)
+  - `(dashboard)/analytics/` - cross-client marketing analytics (admin/manager only) — KPIs, health scoring, per-platform breakdowns. See "Analytics Module" section below.
   - `api/` - API routes (NextAuth, email, WhatsApp SSE feeds)
   - `api/whatsapp/` - QR stream, status, groups, link/unlink, SSE feed
   - `api/agents/` - Agent chat (SSE), KB upload, queue events, tool approval
@@ -76,10 +78,12 @@ Supabase PostgreSQL Database
   - `chat/` - Floating chat widget (team + WhatsApp tabs)
   - `admin/` - Admin settings components (WhatsApp pairing UI)
   - `agents/` - All AI Agents UI: AgentChat, ClientsTable, AgentsTable, ConversationsTable, MemoryList, ActivityFeed, KnowledgeUploadForm, ContentLibrary, SkillBuilder, ClientAssistantPanel (floating), ToolCallCard, etc.
+  - `analytics/` - Cross-client marketing analytics: AnalyticsCard (with `elevated`/`container` variants), AnalyticsOverviewView, AnalyticsKpiGrid, AnalyticsWindowToggle, ClientHealthSection, OverallAnalysisSection, DetailedSections, LeadsSparkline, charts, primitives (SUBCARD_CHROME / MetricTile / Tile / BarRow / AnalyticsDataTable), per-platform sections in `sections/`
 - **src/stores/** - Zustand stores (board-store.ts)
 - **src/lib/** - Utilities (auth config, prisma client, helpers)
   - `whatsapp/` - baileys connection, message handler, SSE broadcaster, AI agent
   - `agents/` - AI Agents core: agent-loop, prompt-builder, providers (anthropic/openai/openrouter), tools (registry, project-tools, self-management, web-search), retrieval (RAG), memory (extractor, summarizer), skills (executor, sandbox), ingestion (chunker, extractors, pipeline), embeddings, queue, workers, cost-calculator, model-constants, security/crypto
+  - `magnet/` - Analytics core: read-only Postgres pool (`db.ts`), window math + KPI queries (`queries.ts`), per-platform breakdown queries (`detailed-queries.ts`), SEO-weighted health scoring (`health-score.ts`), winners/losers narrative (`analysis.ts`), project↔client mapping (`mapping.ts`), types. **Read-only — never writes back.**
   - `scheduler.ts` - node-cron jobs (email digests)
 - **src/types/** - TypeScript type definitions (`agents.ts` for the agents module)
 - **prisma/** - Schema, migrations, seed script
@@ -88,7 +92,7 @@ Supabase PostgreSQL Database
 
 ### Database Models
 - **User** - id, email, name, password, role (ADMIN/MEMBER)
-- **Project** - id, name, description, ownerId, googleDriveFolderId
+- **Project** - id, name, description, ownerId, googleDriveFolderId, **`magnetClientId` (nullable Int — FK-by-value into the external magnet DB's `clients.id`, used by Analytics)**
 - **Column** - id, name, position, color, projectId
 - **Task** - id, title, description, position, priority, dueDate, columnId, assigneeId
 - **Subtask** - id, title, completed, position, taskId
@@ -206,6 +210,83 @@ A first-class part of MagnetOS. Each `Client` is an isolated workspace; agents i
 - **Costs**: `src/lib/agents/cost-calculator.ts` — per-model pricing. `formatCostCents()` for display. SkillRun + AgentMessage both carry `costCents` for per-row attribution.
 - **Auth gate**: `requireAdminOrManager()` wraps every server action in `src/actions/agents/` — only ADMIN or MANAGER roles can manage agents. PM-side actions use `requireProjectMembership(projectId)` (looser — any project member can chat) and tag conversations `origin=PROJECT_TAB` for the isolation enforcement.
 
+### Analytics Module
+Cross-client marketing performance dashboard. Aggregates ad spend, leads, calls, and organic surface for every active client from a separate **read-only "magnet" Postgres DB** (the Magnet Marketing source-of-truth pipeline). Admin/Manager only.
+
+- **Routes**:
+  - `/analytics` — main overview. KPI grid + Leads-per-day sparkline + Overall Analysis card + Client Health Score card + Detailed per-platform sections.
+  - **Project-level**: every project's "AI Analytics" tab (`ProjectAnalyticsTab.tsx`) renders the same Detailed sections scoped to that project's linked magnet client. Surfaced inside the project layout via `project-page-tabs.tsx`.
+- **Data source**: external Postgres at `MAGNET_DATABASE_URL`. Accessed via a singleton `pg.Pool` in `src/lib/magnet/db.ts` (max 5 conns). All queries are **read-only** — analytics never writes back. If `MAGNET_DATABASE_URL` is unset, the page renders a "not configured" banner and skips queries.
+- **Magnet schema (read-only tables we consume)**: `clients` (id, business_name, ga_id, ghl_location_id, fb_account_id, google_ads_id, lsa_customer_id, client_status), `gsc_by_date`, `ga_key_metrics`, `lsa_leads`, `google_ads`, `facebook_ads`, `ghl_forms`, `ghl_calls`. Plus per-platform breakdown tables (`google_ads_*`, `gsc_by_query`, `gsc_by_page`, `gsc_by_device`, `gsc_by_country`, `ga_by_*`, `ghl_forms_*`).
+- **Window toggle** (`AnalyticsWindowToggle`): four modes — `7d` / `30d` / `mtd` / `custom`. `resolveWindow()` in `lib/magnet/queries.ts` returns `{ currentStart, currentEnd, priorStart, priorEnd, days }` where current is **inclusive start, exclusive end** so periods compose cleanly. Prior period always matches current's length for like-for-like delta math. Custom range falls back to 30d if start/end are malformed.
+
+#### Client ↔ project mapping
+- **Authoritative**: `Project.magnetClientId` (set via Project Settings → "Link analytics client"). Resolved by `setProjectMagnetClient` server action.
+- **Auto-resolve fallback** (`lib/magnet/mapping.ts` → `resolveMagnetClient`): if a project has no explicit magnetClientId, it falls back to fuzzy-match against `business_name`/`website` — only when a single magnet client matches confidently. Otherwise the project shows the "no analytics linked" CTA.
+- **Unlinked client banner**: `getAnalyticsOverview` counts magnet clients that have NO matching project (`unlinkedClientCount`) and surfaces a banner pointing admins to link them. Migration `20260512120523_add_project_magnet_client_id` added the column.
+
+#### Server actions (`src/actions/analytics.ts`)
+All `requireAdminOrManager()`-gated.
+- `getAnalyticsOverview(window, custom?)` — returns `AnalyticsOverview`: KPIs + ClientRow[] + windowLabel + unlinkedClientCount.
+- `getDetailedOverview(window, custom?)` — returns the seven per-platform `DetailedAnalytics` blocks (FB Ads, Google Ads, LSA, GHL Forms, GHL Calls, GSC, GA).
+- `getOverallAnalysis(window, custom?)` — returns the narrative bullets + top-5 winners + top-5 needs-attention.
+- `getClientHealth(window, custom?)` — returns the per-client tier classification + portfolio score.
+- `getProjectAnalytics(projectId, window, custom?)` — project-scoped variant; auto-resolves the project's magnet client.
+- `setProjectMagnetClient(projectId, magnetClientId | null)` — admin action to wire a project to a magnet client.
+
+#### KPIs (`computeKpis` in `lib/magnet/queries.ts`)
+Six headline metrics, each carrying `{ current, prior, deltaPct }`:
+- **Paid spend** (FB Ads + Google Ads, with per-channel breakdown)
+- **Leads** (GHL forms + LSA, with per-source breakdown)
+- **Calls** (GHL call log)
+- **GA sessions** (all channels)
+- **GSC clicks** (organic)
+- **GSC impressions** (organic surface)
+
+Plus `leadsByDay`: one row per day in the current window for the floating sparkline.
+
+#### Health Score system (`lib/magnet/health-score.ts`)
+A **0–100 SEO-weighted composite score** per client, where **50 = no change** vs the equal-length prior period.
+
+**Group weights** (sum to 1.0):
+- Rank — `0.35` (GSC avg position 60% + GSC impressions 40%)
+- Traffic — `0.30` (GSC clicks 50% + GA total users 50%)
+- Leads — `0.25` (LSA leads 40% + Ads conversions 35% + Ads phone calls 25%)
+- Ads — `0.10` (conv rate 50% + interactions 30% + clicks 20%)
+
+**Math**: each sub-metric becomes a `deltaPctOrNew` (capped ±100, with smart zero-prior handling), grouped into a `-100..+100` per-group score via weighted average, then composited and mapped to `0..100` via `50 + raw / 2`. Missing groups are excluded and remaining weights renormalized — so a client without Google Ads isn't penalized.
+
+**Volume floors** (current + prior combined must clear these or the metric is excluded):
+- GSC impressions ≥ 100, GSC clicks ≥ 25, GA users ≥ 50
+- LSA leads ≥ 3, Ads conversions ≥ 3, Ads phone calls ≥ 3
+- Ads interactions ≥ 100, Ads clicks ≥ 100
+
+**Tier classification** (in priority order):
+1. **Tracking issue** — paid traffic flowing (≥100 interactions current) but 0 conversions logged both periods → likely broken Google Ads conversion tag. Hint: "audit Google Ads conversion tag."
+2. **No data** — all four sub-scores null. Excluded from portfolio score.
+3. **Critical override** — rank drop ≤ −50 OR traffic drop ≤ −50 AND composite < 50 → forced Critical regardless of score.
+4. **Standard thresholds** — `≥70 Star` / `≥58 Growing` / `≥42 Stable` / `≥30 At-risk` / `< 30 Critical`.
+
+**Portfolio score** = mean of rated rows (excludes `no-data` and `tracking-issue`). Surfaced top-right of the Client Health card.
+
+#### Overall Analysis (`lib/magnet/analysis.ts`)
+Narrative summary card. `pickHeadline()` picks each client's biggest-absolute sub-score movement (e.g. "Traffic +100" vs "Rank -64") so the winners/losers list answers *what's driving each client this period*. Bullets describe portfolio-level moves in organic surface, clicks, rank, conversions. Driven entirely off the same SEO-weighted sub-scores as Client Health, so the two cards always agree.
+
+#### Files
+- **Lib (DB-facing)**: `src/lib/magnet/{db,types,queries,detailed-queries,detailed-types,health-score,analysis,analysis-types,mapping}.ts`
+- **Server actions**: `src/actions/analytics.ts`
+- **Pages**: `src/app/(dashboard)/analytics/{page,loading}.tsx`
+- **UI**: `src/components/analytics/{AnalyticsOverviewView, AnalyticsKpiGrid, AnalyticsWindowToggle, AnalyticsClientsTable, ClientHealthSection, OverallAnalysisSection, DetailedSections, LeadsSparkline, MagnetClientPicker, ProjectAnalyticsTab, UnlinkedAnalyticsState, charts, primitives, AnalyticsCard}.tsx` + `sections/{FacebookAds,GoogleAds,Lsa,Gsc,Ga,GhlForms,GhlCalls,CombinedTotals}Section.tsx`
+
+#### Design system (analytics-specific)
+The analytics module introduces a **two-variant card system** that the rest of the app may adopt over time:
+- **`AnalyticsCard` props**: `accent` (primary | accent | emerald | amber | rose | sky — controls top-line + corner-glow hue) and `variant`.
+- **`variant="elevated"` (default)**: full PulseCard lifted-navy surface. Use for **standalone cards** with no sub-cards inside (KPI tiles, Leads sparkline, OverallAnalysis, AnalyticsClientsTable, UnlinkedAnalyticsState).
+- **`variant="container"`**: **outline frame on canvas** — no bg fill, just a stronger ring + accent line + corner glow. Use for any card that *contains* sub-cards. Prevents "card-in-card" stacking. Every platform section + Client Health uses this.
+- **`SUBCARD_CHROME`** (in `primitives.tsx`): the lifted gradient/shadow recipe applied to every sub-card inside a container — `MetricTile`, `Tile`, `AnalyticsDataTable` (self-wrapping), and chart-only subsections via `<Subsection wrap>`. Joined as a plain string and applied via template literal because `tailwind-merge` (inside `cn()`) silently dedupes `dark:bg-card` against `dark:bg-gradient-to-b` — bypassing `cn()` is mandatory or the card renders transparent.
+- **Per-section identity color**: each platform section passes one of the accent hues to `AnalyticsCard` + its sparkline (`accent="text-X-500"`), donut (`accent="X"` → 6-tone tonal ladder), and breakdown `BarRow` (`barClass="bg-gradient-to-r from-X/40 to-X"`). Mapping: FB → sky, Google Ads → amber, LSA → emerald, GHL Calls → rose, GHL Forms → primary, GSC → accent (cyan), GA → primary.
+- **Sub-card content rule**: tables self-wrap → render naked under their label inside a container. Donuts/BarRow lists → wrapped in a sub-card with the label inside (since they aren't self-cards). Charts → use `<Subsection wrap>` to get the same chrome.
+
 ### Project ↔ AI Integration
 Members interact with AI from inside the project (PM tool) without ever leaving the project context.
 
@@ -260,6 +341,10 @@ OPENAI_API_KEY="sk-..."        # fallback — text-embedding-3-small @ 1024 dim
 
 # AI Agents — agency identity, used in client update emails
 AGENCY_NAME="Magnet Marketing SEO"   # appears as the email sign-off
+
+# Analytics — read-only connection to the magnet source-of-truth Postgres.
+# When unset, the /analytics page renders a "not configured" banner and skips queries.
+MAGNET_DATABASE_URL="postgresql://reader:***@host:5432/magnet"
 
 # Prisma migrations — separate shadow DB on the same VPS
 SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"
