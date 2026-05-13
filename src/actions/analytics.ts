@@ -114,6 +114,57 @@ function customLabel(range: CustomRange): string {
 
 // ── Overview ──────────────────────────────────────────────────────────────────
 
+/**
+ * Lightweight KPI fetch for the Home page — auth-gated only (any signed-in
+ * user can see it, no admin/manager requirement). Returns the headline KPIs
+ * plus the SEO-weighted narrative bullets ("Headline Read") for the last
+ * 30 days. No client rows / winners / needs-attention — those stay on the
+ * dedicated /analytics page.
+ */
+export async function getHomeAnalyticsKpis(): Promise<{
+  configured: boolean;
+  windowLabel: string;
+  kpis: OverviewKpis;
+  analysis: OverallAnalysis;
+}> {
+  const session = await auth();
+  const fallbackLabel = LABELS["30d"];
+  if (!session?.user) {
+    return {
+      configured: false,
+      windowLabel: fallbackLabel,
+      kpis: emptyKpis(30),
+      analysis: emptyOverallAnalysis(fallbackLabel),
+    };
+  }
+
+  const range = resolveWindow("30d", new Date());
+
+  if (!isMagnetConfigured()) {
+    return {
+      configured: false,
+      windowLabel: fallbackLabel,
+      kpis: emptyKpis(range.days),
+      analysis: emptyOverallAnalysis(fallbackLabel),
+    };
+  }
+
+  const allClients = await listMagnetClients();
+  const activeClients = allClients.filter((c) => c.client_status !== false);
+  const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
+  const [kpis, analysis] = await Promise.all([
+    computeKpis(activeClients, range),
+    computeOverallAnalysis(activeClients, range, fallbackLabel, projectLookup),
+  ]);
+
+  return {
+    configured: true,
+    windowLabel: fallbackLabel,
+    kpis,
+    analysis,
+  };
+}
+
 export async function getAnalyticsOverview(
   windowKey: AnalyticsWindow = "30d",
   customRange?: CustomRange
