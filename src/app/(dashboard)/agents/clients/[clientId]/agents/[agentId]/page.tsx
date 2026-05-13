@@ -78,7 +78,7 @@ export default async function AgentDetailPage({
               <p className="text-xs text-muted-foreground">No conversations yet</p>
             </div>
           ) : (
-            <div className="space-y-0.5 px-2">
+            <div className="space-y-2 px-2">
               <p className="px-2 pt-1 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
                 Recent
               </p>
@@ -88,10 +88,10 @@ export default async function AgentDetailPage({
                   <Link
                     key={conv.id}
                     href={`/agents/clients/${clientId}/agents/${agentId}?conversationId=${conv.id}`}
-                    className={`flex flex-col gap-0.5 px-2.5 py-2 rounded-lg transition-all group ${
+                    className={`flex flex-col gap-0.5 px-3 py-2.5 rounded-xl border transition-all group ${
                       isActive
-                        ? 'bg-primary/12 ring-1 ring-inset ring-primary/25'
-                        : 'hover:bg-muted/50'
+                        ? 'border-primary/50 ring-2 ring-inset ring-primary/30 bg-primary/15 dark:bg-primary/20 shadow-[0_0_0_1px_oklch(from_var(--primary)_l_c_h_/_0.30),0_8px_24px_-12px_oklch(from_var(--primary)_l_c_h_/_0.50)]'
+                        : 'analytics-subcard border-border/60 hover:border-border'
                     }`}
                   >
                     <div className="flex items-start gap-1.5 min-w-0">
@@ -136,9 +136,12 @@ export default async function AgentDetailPage({
         </div>
       </aside>
 
-      {/* Chat */}
+      {/* Chat — `key` forces a re-mount when conversation changes so the
+          internal `useState(initialMessages)` re-initializes with the new
+          conversation's messages instead of being stuck on the first one. */}
       <div className="flex-1 min-w-0">
         <AgentChat
+          key={conversationId ?? "new"}
           conversationId={conversationId}
           agent={agent}
           clientId={clientId}

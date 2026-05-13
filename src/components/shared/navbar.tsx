@@ -15,8 +15,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "./user-avatar";
-import { BrandLogo } from "./brand-logo";
-import { useTheme } from "next-themes";
 import { NotificationCenter } from "@/components/notifications/notification-center";
 import { NotificationSettings } from "@/components/notifications/notification-settings";
 import { ChatNotificationCenter } from "@/components/chat/chat-notification-center";
@@ -27,7 +25,6 @@ export function Navbar() {
   const { data: session, status } = useSession();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUserAdmin, setIsUserAdmin] = useState(false);
-  const { resolvedTheme } = useTheme();
   // Kept separate from session so we can update it without waiting for JWT rotation
   const [navImage, setNavImage] = useState<string | null | undefined>(undefined);
 
@@ -54,7 +51,7 @@ export function Navbar() {
   return (
     <header className="relative z-50 w-full shrink-0 bg-transparent border-b border-border/70 dark:border-transparent">
       <div className="flex h-14 items-center px-4 md:px-6">
-        {/* Hamburger — mobile only */}
+        {/* Hamburger — mobile only (sidebar now hosts the brand) */}
         <Button
           variant="ghost"
           size="icon"
@@ -64,14 +61,6 @@ export function Navbar() {
         >
           <Menu className="h-5 w-5" />
         </Button>
-
-        {/* Brand */}
-        <Link
-          href="/dashboard"
-          className="flex items-center transition-opacity hover:opacity-80 shrink-0"
-        >
-          <BrandLogo variant="full" size="sm" onDark={resolvedTheme === "dark"} />
-        </Link>
 
         {/* Actions */}
         <div className="ml-auto flex items-center gap-2.5">

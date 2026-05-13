@@ -9,6 +9,7 @@ import { ProjectOverview } from "./project-overview";
 import { ActivityFeed } from "@/components/activity/activity-feed";
 import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
 import { SendUpdateModal } from "./send-update-modal/SendUpdateModal";
+import { ProjectAnalyticsTab } from "@/components/analytics/ProjectAnalyticsTab";
 import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
@@ -18,10 +19,10 @@ import type {
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
-import { Kanban, Settings, Activity, ListChecks, KeyRound, FileText, User, Sparkles, Send } from "lucide-react";
+import { Kanban, Settings, Activity, ListChecks, KeyRound, FileText, User, Sparkles, Send, BarChart3 } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai";
+type Tab = "boards" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "analytics";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -160,6 +161,7 @@ export function ProjectPageTabs({
               { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
               { id: "contentGmb",   label: "Content & GMB",  Icon: FileText   },
               { id: "activity",     label: "Activity",       Icon: Activity   },
+              { id: "analytics",    label: "Analytics",      Icon: BarChart3  },
               { id: "ai",           label: "AI",             Icon: Sparkles   },
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
           ).map(({ id, label, Icon }) => (
@@ -206,6 +208,13 @@ export function ProjectPageTabs({
         )}
         {tab === "activity" && (
           <ActivityFeed entries={initialActivity} projectId={projectId} />
+        )}
+        {tab === "analytics" && (
+          <ProjectAnalyticsTab
+            projectId={projectId}
+            projectName={projectName}
+            canManage={canManage}
+          />
         )}
         {tab === "ai" && (
           <ProjectAiTab
