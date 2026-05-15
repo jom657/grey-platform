@@ -19,10 +19,10 @@ import type {
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
-import { Kanban, Settings, Activity, ListChecks, KeyRound, FileText, User, Sparkles, Send, BarChart3 } from "lucide-react";
+import { Kanban, Settings, Activity, KeyRound, User, Sparkles, Send, BarChart3, Link2, Share2 } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "analytics";
+type Tab = "boards" | "clientDetails" | "quickLinks" | "socialMediaAudit" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "analytics";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -82,104 +82,103 @@ export function ProjectPageTabs({
   return (
     <div className="flex h-full flex-col">
       {/* ── Header ─────────────────────────────────────────── */}
-      <div className="border-b px-3 pt-4 pb-0 space-y-3 md:px-6 md:pt-5">
+      <div className="border-b px-3 pt-2.5 pb-0 md:px-6 md:pt-3">
 
-        {/* Row 1: status badge + settings */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span
-            className={cn(
-              "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium",
-              status.className
+        {/* Row 1: title + status pill (left) | members + actions (right) */}
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg font-bold leading-tight md:text-xl truncate">{projectName}</h1>
+              <span
+                className={cn(
+                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                  status.className
+                )}
+              >
+                <span className="mr-1 h-1.5 w-1.5 rounded-full bg-current" />
+                {status.label}
+              </span>
+            </div>
+            {projectDescription && (
+              <p className="text-xs text-muted-foreground mt-0.5 truncate md:text-sm">{projectDescription}</p>
             )}
-          >
-            <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-current" />
-            {status.label}
-          </span>
+          </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {projectMembers.length > 0 && (
+              <div className="flex items-center gap-1.5 mr-1">
+                <div className="flex -space-x-2">
+                  {visibleMembers.map((m) => (
+                    <UserAvatar
+                      key={m.id}
+                      name={m.name}
+                      image={m.image}
+                      className="h-6 w-6 ring-2 ring-background text-[10px]"
+                    />
+                  ))}
+                  {extraMembers > 0 && (
+                    <div className="h-6 w-6 rounded-full ring-2 ring-background bg-muted flex items-center justify-center text-[10px] font-medium text-muted-foreground">
+                      +{extraMembers}
+                    </div>
+                  )}
+                </div>
+                <span className="text-xs text-muted-foreground tabular-nums">{projectMembers.length}</span>
+              </div>
+            )}
             {canSendClientUpdate && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => setSendUpdateOpen(true)}
-                className="gap-1.5 text-muted-foreground hover:text-foreground"
+                className="h-8 gap-1.5 text-muted-foreground hover:text-foreground"
               >
                 <Send className="h-4 w-4" />
-                Send Client Update
+                <span className="hidden sm:inline">Send Update</span>
               </Button>
             )}
             {settingsHref && (
               <Link href={settingsHref}>
-                <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-foreground">
+                <Button variant="ghost" size="sm" className="h-8 gap-1.5 text-muted-foreground hover:text-foreground">
                   <Settings className="h-4 w-4" />
-                  Settings
+                  <span className="hidden sm:inline">Settings</span>
                 </Button>
               </Link>
             )}
           </div>
         </div>
 
-        {/* Row 2: project name + description */}
-        <div className="space-y-1">
-          <h1 className="text-xl font-bold leading-tight md:text-2xl">{projectName}</h1>
-          {projectDescription && (
-            <p className="text-sm text-muted-foreground">{projectDescription}</p>
-          )}
-        </div>
-
-        {/* Row 3: member avatars */}
-        {projectMembers.length > 0 && (
-          <div className="flex items-center gap-2">
-            <div className="flex -space-x-2">
-              {visibleMembers.map((m) => (
-                <UserAvatar
-                  key={m.id}
-                  name={m.name}
-                  image={m.image}
-                  className="h-6 w-6 ring-2 ring-background text-[10px]"
-                />
-              ))}
-              {extraMembers > 0 && (
-                <div className="h-6 w-6 rounded-full ring-2 ring-background bg-muted flex items-center justify-center text-[10px] font-medium text-muted-foreground">
-                  +{extraMembers}
-                </div>
-              )}
-            </div>
-            <span className="text-xs text-muted-foreground">
-              {projectMembers.length} member{projectMembers.length !== 1 ? "s" : ""}
-            </span>
-          </div>
-        )}
-
-        {/* Row 4: tab nav */}
-        <div className="flex items-center gap-0.5 pt-1 overflow-x-auto">
+        {/* Row 2: tab nav */}
+        <div className="flex items-center gap-1 mt-2 overflow-x-auto">
           {(
             [
               { id: "boards",       label: "Board",          Icon: Kanban     },
               { id: "clientDetails",label: "Client Details", Icon: User       },
-              { id: "checklist",    label: "Checklist",      Icon: ListChecks },
+              { id: "quickLinks",   label: "Quick Links",    Icon: Link2      },
+              { id: "socialMediaAudit", label: "Social Media Audit", Icon: Share2 },
               { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
-              { id: "contentGmb",   label: "Content & GMB",  Icon: FileText   },
               { id: "activity",     label: "Activity",       Icon: Activity   },
               { id: "analytics",    label: "Analytics",      Icon: BarChart3  },
               { id: "ai",           label: "AI",             Icon: Sparkles   },
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
-          ).map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              onClick={() => setTab(id)}
-              className={cn(
-                "relative inline-flex items-center gap-2 px-3 pb-3 pt-1 text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0",
-                "after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:rounded-t-full after:transition-colors",
-                tab === id
-                  ? "text-foreground after:bg-primary"
-                  : "text-muted-foreground hover:text-foreground after:bg-transparent"
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </button>
-          ))}
+          ).map(({ id, label, Icon }) => {
+            const isActive = tab === id;
+            return (
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className={cn(
+                  "relative inline-flex items-center gap-1.5 px-3 py-1.5 mb-1 rounded-md text-sm font-medium whitespace-nowrap flex-shrink-0 transition-all",
+                  "after:absolute after:left-2 after:right-2 after:-bottom-1 after:h-0.5 after:rounded-full after:transition-all",
+                  isActive
+                    ? "bg-primary/12 text-primary ring-1 ring-inset ring-primary/25 after:bg-primary"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60 after:bg-transparent"
+                )}
+              >
+                <Icon className={cn("h-4 w-4 transition-colors", isActive ? "text-primary" : "")} />
+                {label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -197,14 +196,14 @@ export function ProjectPageTabs({
         {tab === "clientDetails" && (
           <ProjectOverview projectId={projectId} initialOverview={overview} group="clientDetails" canManage={canManage} />
         )}
-        {tab === "checklist" && (
-          <ProjectOverview projectId={projectId} initialOverview={overview} group="checklist" canManage={canManage} />
+        {tab === "quickLinks" && (
+          <ProjectOverview projectId={projectId} initialOverview={overview} group="quickLinks" canManage={canManage} />
+        )}
+        {tab === "socialMediaAudit" && (
+          <ProjectOverview projectId={projectId} initialOverview={overview} group="socialMediaAudit" canManage={canManage} />
         )}
         {tab === "credentials" && (
           <ProjectOverview projectId={projectId} initialOverview={overview} group="credentials" canManage={canManage} />
-        )}
-        {tab === "contentGmb" && (
-          <ProjectOverview projectId={projectId} initialOverview={overview} group="contentGmb" canManage={canManage} />
         )}
         {tab === "activity" && (
           <ActivityFeed entries={initialActivity} projectId={projectId} />
