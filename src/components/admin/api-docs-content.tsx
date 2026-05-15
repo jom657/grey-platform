@@ -521,17 +521,17 @@ export function ApiDocsContent() {
         </Section>
       </Endpoint>
 
-      {/* ── Step 4: Client Details Tab ── */}
+      {/* ── Step 4: Client Details & Quick Links ── */}
       <GroupHeader
         step={4}
-        title="Update Client Details Tab"
-        description="Populate the project's Client Details tab with client info, resource links, target keywords, and competitors. All fields are stored under sectionData.frontPage."
+        title="Update Client Details & Quick Links"
+        description="Populate the project's Client Details tab (client info) and Quick Links tab (resource URLs). Each PATCH key is routed to the correct section automatically: business info → sectionData.frontPage, resource URLs → sectionData.quickLinks."
       />
 
       <Endpoint
         method="GET"
         path="/api/ext/projects/{projectId}/overview"
-        description="Get the full overview record. Client Details fields are returned inside data.sectionData.frontPage."
+        description="Get the full overview record. Client Details fields are returned inside data.sectionData.frontPage and resource URLs inside data.sectionData.quickLinks."
       >
         <Section title="Example Request">
           <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/overview" \\
@@ -548,8 +548,13 @@ export function ApiDocsContent() {
       "frontPage": {
         "clientName": "Acme Corp",
         "website": "https://acme.com",
-        "businessPhone": "+1-555-000-0000",
-        "topKeywords": "plumber springfield\\nemergency plumber"
+        "businessPhone": "+1-555-000-0000"
+      },
+      "quickLinks": {
+        "gmbUrl": "https://business.google.com/...",
+        "ghlUrl": "https://app.magnetmarketingseo.com",
+        "calendarLink": "https://cal.com/acme",
+        "adviceLocalUrl": "https://app.advicelocal.com/..."
       }
     },
     "credentials": [ ... ],
@@ -563,9 +568,9 @@ export function ApiDocsContent() {
       <Endpoint
         method="PATCH"
         path="/api/ext/projects/{projectId}/overview"
-        description="Update Client Details tab fields. Only provided keys are merged — omitted keys are left unchanged."
+        description="Update Client Details and Quick Links fields. Only provided keys are merged — omitted keys are left unchanged. Keys are routed to the correct section automatically."
       >
-        <Section title="Request Body (JSON — all fields optional)">
+        <Section title="Client Details fields (stored under sectionData.frontPage)">
           <ParamTable
             params={[
               { name: "clientName",          type: "string", required: false, description: "Client / contact name" },
@@ -579,6 +584,13 @@ export function ApiDocsContent() {
               { name: "businessPhone",        type: "string", required: false, description: "Business phone number" },
               { name: "services",             type: "string", required: false, description: "Services offered (free text)" },
               { name: "businessDescription",  type: "string", required: false, description: "Short business description" },
+            ]}
+          />
+        </Section>
+
+        <Section title="Quick Links fields (stored under sectionData.quickLinks)">
+          <ParamTable
+            params={[
               { name: "clientPhotos",         type: "string", required: false, description: "URL to client photos folder (e.g. Google Drive)" },
               { name: "customReviewUrl",      type: "string", required: false, description: "Custom Google review link" },
               { name: "dashboardLink",        type: "string", required: false, description: "Dashboard / reporting URL" },
@@ -586,8 +598,9 @@ export function ApiDocsContent() {
               { name: "bingPlacesUrl",        type: "string", required: false, description: "Bing Places listing URL" },
               { name: "appleMapsUrl",         type: "string", required: false, description: "Apple Maps listing URL" },
               { name: "googleDriveUrl",       type: "string", required: false, description: "Project Google Drive folder URL" },
-              { name: "topKeywords",          type: "string", required: false, description: "Top target keywords, one per line" },
-              { name: "topCompetitors",       type: "string", required: false, description: "Top competitors, one per line" },
+              { name: "ghlUrl",               type: "string", required: false, description: "GoHighLevel sub-account URL (defaults to https://app.magnetmarketingseo.com when blank)" },
+              { name: "calendarLink",         type: "string", required: false, description: "Booking / calendar link" },
+              { name: "adviceLocalUrl",       type: "string", required: false, description: "Advice Local listing dashboard URL" },
             ]}
           />
         </Section>
@@ -601,7 +614,8 @@ export function ApiDocsContent() {
     "website": "https://acme.com",
     "businessPhone": "+1-555-000-0000",
     "serviceArea": "Springfield metro",
-    "topKeywords": "plumber springfield\\nemergency plumber\\npipe repair"
+    "ghlUrl": "https://app.magnetmarketingseo.com",
+    "calendarLink": "https://cal.com/acme"
   }'`}</CodeBlock>
         </Section>
 
@@ -613,17 +627,84 @@ export function ApiDocsContent() {
       "clientName": "Acme Corp",
       "website": "https://acme.com",
       "businessPhone": "+1-555-000-0000",
-      "serviceArea": "Springfield metro",
-      "topKeywords": "plumber springfield\\nemergency plumber\\npipe repair"
+      "serviceArea": "Springfield metro"
+    },
+    "quickLinks": {
+      "ghlUrl": "https://app.magnetmarketingseo.com",
+      "calendarLink": "https://cal.com/acme"
     }
   }
 }`}</CodeBlock>
         </Section>
       </Endpoint>
 
-      {/* ── Step 5: Drive Folder ── */}
+      {/* ── Step 5: Social Media Audit ── */}
       <GroupHeader
         step={5}
+        title="Social Media Audit"
+        description="Read the project's Social Media Audit table — one row per social profile with live link, credentials, last-post date, audit checklist booleans, and notes."
+      />
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/social-media-audit"
+        description="Get the social media audit rows for a project. Boolean fields are normalized to true/false."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/social-media-audit" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+
+        <Section title="Response Row Fields">
+          <ParamTable
+            params={[
+              { name: "platform",      type: "string",  required: false, description: "Social profile name (e.g. Facebook, Instagram, TikTok)" },
+              { name: "liveLink",      type: "string",  required: false, description: "Public profile URL" },
+              { name: "username",      type: "string",  required: false, description: "Username or email used for the account" },
+              { name: "password",      type: "string",  required: false, description: "Account password (returned as plaintext — handle with care)" },
+              { name: "lastPost",      type: "string",  required: false, description: "Free-text last-post indicator (e.g. \"2 months ago\", \"2025-04-13\")" },
+              { name: "ghl",           type: "boolean", required: false, description: "Connected to GoHighLevel social planner?" },
+              { name: "headerPhoto",   type: "boolean", required: false, description: "Header / cover photo set?" },
+              { name: "profilePhoto",  type: "boolean", required: false, description: "Profile photo set?" },
+              { name: "websiteFooter", type: "boolean", required: false, description: "Linked from the client website footer?" },
+              { name: "correctInfo",   type: "boolean", required: false, description: "Business info (NAP, hours, services) correct on the profile?" },
+              { name: "gmb",           type: "boolean", required: false, description: "Linked to / mirrored on Google Business Profile?" },
+              { name: "signalGenius",  type: "boolean", required: false, description: "Tracked in Signal Genius?" },
+              { name: "notes",         type: "string",  required: false, description: "Free-text audit notes" },
+            ]}
+          />
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "projectId": "cm5abc123xyz",
+    "rows": [
+      {
+        "platform": "Facebook",
+        "liveLink": "https://www.facebook.com/acme",
+        "username": "social@acme.com",
+        "password": "",
+        "lastPost": "21 hrs ago",
+        "ghl": true,
+        "headerPhoto": true,
+        "profilePhoto": true,
+        "websiteFooter": true,
+        "correctInfo": true,
+        "gmb": true,
+        "signalGenius": false,
+        "notes": "Header photo still shows old brand name."
+      }
+    ]
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── Step 6: Drive Folder ── */}
+      <GroupHeader
+        step={6}
         title="Google Drive Folder"
         description="Link a Google Drive folder to the project so file uploads go to Drive instead of local storage."
       />
@@ -718,9 +799,9 @@ export function ApiDocsContent() {
         </Section>
       </Endpoint>
 
-      {/* ── Step 6: Tasks ── */}
+      {/* ── Step 7: Tasks ── */}
       <GroupHeader
-        step={6}
+        step={7}
         title="Tasks"
         description="Create, read, update, and delete tasks within a subproject. Supports all task fields including assignees, departments, priority, due date, and column placement."
       />
@@ -864,9 +945,9 @@ export function ApiDocsContent() {
         </Section>
       </Endpoint>
 
-      {/* ── Step 7: Subtasks ── */}
+      {/* ── Step 8: Subtasks ── */}
       <GroupHeader
-        step={7}
+        step={8}
         title="Subtasks"
         description="Create, read, update, and delete subtasks within a task. Supports title, description, completion status, and a single assignee."
       />
@@ -969,9 +1050,9 @@ export function ApiDocsContent() {
         </Section>
       </Endpoint>
 
-      {/* ── Step 8: Progress ── */}
+      {/* ── Step 9: Progress ── */}
       <GroupHeader
-        step={8}
+        step={9}
         title="Project & Board Progress"
         description="Get completion stats for a project or individual board. Tasks in columns whose name contains 'done' or 'complete' are counted as completed."
       />
@@ -1032,9 +1113,9 @@ export function ApiDocsContent() {
         </Section>
       </Endpoint>
 
-      {/* ── Step 9: Task Attachments ── */}
+      {/* ── Step 10: Task Attachments ── */}
       <GroupHeader
-        step={9}
+        step={10}
         title="Task Attachments"
         description="List files attached to a specific task (uploaded via the task modal)."
       />
@@ -1068,9 +1149,9 @@ export function ApiDocsContent() {
         </Section>
       </Endpoint>
 
-      {/* ── Step 10: Chat Files ── */}
+      {/* ── Step 11: Chat Files ── */}
       <GroupHeader
-        step={10}
+        step={11}
         title="Chat Files"
         description="List files shared in the project's chat messages."
       />
@@ -1107,9 +1188,9 @@ export function ApiDocsContent() {
         </Section>
       </Endpoint>
 
-      {/* ── Step 11: Drive Files ── */}
+      {/* ── Step 12: Drive Files ── */}
       <GroupHeader
-        step={11}
+        step={12}
         title="Google Drive Folder Files"
         description="List and search files directly in the project's linked Google Drive folder. Requires Google Drive to be configured on the server."
       />

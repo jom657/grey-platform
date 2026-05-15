@@ -1079,6 +1079,24 @@
   background: rgba(255, 255, 255, 0.04) !important;
 }
 
+/* Sticky-right action cells in overview tables use `bg-card` / `bg-muted/30`
+   so they occlude horizontally-scrolling content beneath. Those raw tokens
+   resolve to solid near-black in the canvas theme, which prints as a darker
+   patch over the table's translucent gradient. Repaint them to match the
+   table container's effective surface so the sticky column blends in. */
+.dark thead th.sticky,
+.dark tbody td.sticky {
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.05), rgba(255, 255, 255, 0.035)),
+    rgba(22, 28, 34, 0.92) !important;
+  border-left: 1px solid rgba(220, 226, 222, 0.08) !important;
+}
+.dark tbody tr:hover td.sticky {
+  background:
+    linear-gradient(150deg, rgba(24, 207, 227, 0.07), rgba(255, 255, 255, 0.055)),
+    rgba(22, 28, 34, 0.94) !important;
+}
+
 /* ── Sheets / Dialogs / Popovers / DropdownMenus ────────────────────────────
    Radix portaled surfaces. They use `bg-background` by default, which is
    near-black in the new theme. Repaint them with the reference's lifted
