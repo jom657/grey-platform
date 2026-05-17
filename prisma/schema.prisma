@@ -38,6 +38,7 @@ model User {
 
   departments            Department[]                @relation("UserDepartments")
   projects               Project[]                   @relation("ProjectMembers")
+  clientOf               Project[]                   @relation("ProjectClients")
   ownedProjects          Project[]                   @relation("ProjectOwner")
   assignedTasks          Task[]                      @relation("TaskAssignees")
   createdTasks           Task[]                      @relation("TaskCreator")
@@ -86,6 +87,7 @@ model Project {
 
   owner              User                       @relation("ProjectOwner", fields: [ownerId], references: [id])
   members            User[]                     @relation("ProjectMembers")
+  clientUsers        User[]                     @relation("ProjectClients")
   departments        Department[]               @relation("ProjectDepartments")
   columns            Column[]
   tasks              Task[]
