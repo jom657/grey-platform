@@ -14,6 +14,7 @@ import type {
 } from "@/actions/analytics-clients";
 
 type StatusFilter = "all" | "active" | "inactive";
+type LinkFilter = "all" | "linked" | "unlinked";
 
 export function ClientsAdminView({
   clients: initialClients,
@@ -28,6 +29,21 @@ export function ClientsAdminView({
   const [clients, setClients] = useState(initialClients);
   const [filter, setFilter] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
+  const [link, setLink] = useState<LinkFilter>("all");
+
+  const counts = useMemo(() => {
+    let active = 0;
+    let inactive = 0;
+    let linked = 0;
+    let unlinked = 0;
+    for (const c of clients) {
+      if (c.client_status) active++;
+      else inactive++;
+      if (c.linkedProject) linked++;
+      else unlinked++;
+    }
+    return { all: clients.length, active, inactive, linked, unlinked };
+  }, [clients]);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetMode, setSheetMode] = useState<"edit" | "create">("edit");
@@ -40,13 +56,15 @@ export function ClientsAdminView({
     return clients.filter((c) => {
       if (status === "active" && !c.client_status) return false;
       if (status === "inactive" && c.client_status) return false;
+      if (link === "linked" && !c.linkedProject) return false;
+      if (link === "unlinked" && c.linkedProject) return false;
       if (!q) return true;
       return (
         (c.business_name ?? "").toLowerCase().includes(q) ||
         (c.client_name ?? "").toLowerCase().includes(q)
       );
     });
-  }, [clients, filter, status]);
+  }, [clients, filter, status, link]);
 
   const onEdit = (c: ClientWithProject) => {
     setSheetMode("edit");
@@ -106,23 +124,26 @@ export function ClientsAdminView({
               className="flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
             />
           </div>
-          <div className="flex items-center gap-1">
-            {(["all", "active", "inactive"] as StatusFilter[]).map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setStatus(s)}
-                className={cn(
-                  "px-2.5 py-1 rounded-md text-[12px] capitalize transition-colors",
-                  status === s
-                    ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/25"
-                    : "text-muted-foreground hover:bg-muted/50"
-                )}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
+          <FilterGroup
+            label="Status"
+            value={status}
+            onChange={(v) => setStatus(v as StatusFilter)}
+            options={[
+              { value: "all", label: "All", count: counts.all },
+              { value: "active", label: "Active", count: counts.active },
+              { value: "inactive", label: "Inactive", count: counts.inactive },
+            ]}
+          />
+          <FilterGroup
+            label="Project"
+            value={link}
+            onChange={(v) => setLink(v as LinkFilter)}
+            options={[
+              { value: "all", label: "All", count: counts.all },
+              { value: "linked", label: "Linked", count: counts.linked },
+              { value: "unlinked", label: "Unlinked", count: counts.unlinked },
+            ]}
+          />
           <div className="ml-auto text-[12px] text-muted-foreground">
             Showing {filtered.length} of {clients.length}
           </div>
@@ -145,6 +166,53 @@ export function ClientsAdminView({
         client={selected}
         onSaved={onSaved}
       />
+    </div>
+  );
+}
+
+function FilterGroup({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string; count: number }[];
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[10px] uppercase tracking-wide text-muted-foreground/70">
+        {label}
+      </span>
+      <div className="flex items-center gap-1">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            onClick={() => onChange(o.value)}
+            className={cn(
+              "px-2.5 py-1 rounded-md text-[12px] inline-flex items-center gap-1.5 transition-colors",
+              value === o.value
+                ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/25"
+                : "text-muted-foreground hover:bg-muted/50"
+            )}
+          >
+            {o.label}
+            <span
+              className={cn(
+                "tabular-nums text-[10px] px-1 rounded",
+                value === o.value
+                  ? "bg-primary/20 text-primary"
+                  : "bg-muted/40 text-muted-foreground/80"
+              )}
+            >
+              {o.count}
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
