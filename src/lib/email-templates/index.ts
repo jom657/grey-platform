@@ -11,3 +11,5 @@ export { WeeklyDigestEmail, type WeeklyDigestEmailProps, type WeeklyStats, type 
 export { TaskCreatedEmail, type TaskCreatedEmailProps } from './task-created';
 export { TaskUpdatedEmail, type TaskUpdatedEmailProps } from './task-updated';
 export { ProjectUpdatedEmail, type ProjectUpdatedEmailProps } from './project-updated';
+export { ClientCodeEmail, type ClientCodeEmailProps } from './client-code';
+export { ClientInviteEmail, type ClientInviteEmailProps } from './client-invite';
