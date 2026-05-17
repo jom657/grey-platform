@@ -48,6 +48,8 @@ interface NavItemDef {
 
 interface SidebarProps {
   userRole?: string;
+  /** CLIENT users see their linked projects directly in the sidebar instead of a generic /projects link. */
+  clientProjects?: { id: string; name: string }[];
 }
 
 // ─── Nav item ──────────────────────────────────────────────────────────────────
@@ -140,7 +142,7 @@ function SectionLabel({ children, first = false }: { children: React.ReactNode; 
 
 // ─── Sidebar ───────────────────────────────────────────────────────────────────
 
-export function Sidebar({ userRole }: SidebarProps) {
+export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -150,6 +152,7 @@ export function Sidebar({ userRole }: SidebarProps) {
 
   const isAdminOrManager = userRole === "ADMIN" || userRole === "MANAGER";
   const isAdmin = userRole === "ADMIN";
+  const isClient = userRole === "CLIENT";
   const isAgentsActive = pathname.startsWith("/agents");
   const isSettingsActive = pathname.startsWith("/admin");
 
@@ -180,13 +183,25 @@ export function Sidebar({ userRole }: SidebarProps) {
 
   const homeItem: NavItemDef = { title: "Home", href: "/dashboard", icon: Home };
 
-  const pmItems: NavItemDef[] = [
-    { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
-    { title: "Projects", href: "/projects", icon: FolderKanban },
-    ...(isAdminOrManager
-      ? [{ title: "Templates", href: "/templates", icon: LayoutTemplate }]
-      : []),
-  ];
+  // CLIENT users see their linked projects listed directly (no generic
+  // /projects entry) plus My Tasks for personal assignments. Internal team
+  // keeps the original PM nav.
+  const pmItems: NavItemDef[] = isClient
+    ? [
+        { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
+        ...clientProjects.map((p) => ({
+          title: p.name,
+          href: `/projects/${p.id}`,
+          icon: FolderKanban,
+        })),
+      ]
+    : [
+        { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
+        { title: "Projects", href: "/projects", icon: FolderKanban },
+        ...(isAdminOrManager
+          ? [{ title: "Templates", href: "/templates", icon: LayoutTemplate }]
+          : []),
+      ];
 
   const analyticsItems: NavItemDef[] = isAdminOrManager
     ? [{ title: "Dashboard", href: "/analytics", icon: BarChart3 }]
@@ -234,19 +249,27 @@ export function Sidebar({ userRole }: SidebarProps) {
           />
         </div>
 
-        {/* Project Management */}
-        <SectionLabel>Project Management</SectionLabel>
+        {/* Project Management (CLIENT users see their linked projects directly here) */}
+        <SectionLabel>{isClient ? "Projects" : "Project Management"}</SectionLabel>
         <div className="space-y-[1px]">
-          {pmItems.map((item) => (
-            <NavItem
-              key={item.href}
-              href={item.href}
-              icon={item.icon}
-              title={item.title}
-              isActive={pathname === item.href}
-              onClick={onNavigate}
-            />
-          ))}
+          {pmItems.map((item) => {
+            // Active state: exact match for /my-tasks and /projects; for
+            // CLIENT project rows, also match any subpath under that project.
+            const isProjectRow = item.href.startsWith("/projects/");
+            const isActive = isProjectRow
+              ? pathname === item.href || pathname.startsWith(`${item.href}/`)
+              : pathname === item.href;
+            return (
+              <NavItem
+                key={item.href}
+                href={item.href}
+                icon={item.icon}
+                title={item.title}
+                isActive={isActive}
+                onClick={onNavigate}
+              />
+            );
+          })}
         </div>
 
         {/* Analytics */}
