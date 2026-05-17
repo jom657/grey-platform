@@ -30,6 +30,8 @@ async function getProjectAccess(projectId: string, userId: string) {
       OR: [
         { ownerId: userId },
         { members: { some: { id: userId } } },
+        // CLIENT users get access via the dedicated clientUsers relation.
+        { clientUsers: { some: { id: userId } } },
       ],
     },
     select: { id: true, ownerId: true },
