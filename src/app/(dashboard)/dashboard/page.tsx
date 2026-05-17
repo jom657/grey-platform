@@ -72,6 +72,88 @@ function formatOverdue(date: Date): string {
   return months === 1 ? "1 month" : `${months} months`;
 }
 
+// ── CLIENT activity feed formatters ─────────────────────────────────────────
+
+function clientActivityVerb(type: string, metadata: string | null): string {
+  let meta: Record<string, unknown> | null = null;
+  try {
+    meta = metadata ? (JSON.parse(metadata) as Record<string, unknown>) : null;
+  } catch {
+    meta = null;
+  }
+  const taskTitle = typeof meta?.taskTitle === "string" ? meta.taskTitle : null;
+  const toColumn = typeof meta?.toColumn === "string" ? meta.toColumn : null;
+  const subtaskTitle =
+    typeof meta?.subtaskTitle === "string" ? meta.subtaskTitle : null;
+  const filename = typeof meta?.filename === "string" ? meta.filename : null;
+  const boardName = typeof meta?.boardName === "string" ? meta.boardName : null;
+
+  switch (type) {
+    case "TASK_CREATED":
+      return taskTitle ? `created "${taskTitle}" in` : "created a task in";
+    case "TASK_MOVED":
+      return toColumn && taskTitle
+        ? `moved "${taskTitle}" to ${toColumn} in`
+        : taskTitle
+          ? `moved "${taskTitle}" in`
+          : "moved a task in";
+    case "SUBTASK_COMPLETED":
+      return subtaskTitle && taskTitle
+        ? `completed "${subtaskTitle}" on "${taskTitle}" in`
+        : `completed a subtask in`;
+    case "COMMENT_ADDED":
+      return taskTitle ? `commented on "${taskTitle}" in` : "commented in";
+    case "ATTACHMENT_UPLOADED":
+      return filename && taskTitle
+        ? `attached "${filename}" to "${taskTitle}" in`
+        : "attached a file in";
+    case "BOARD_CREATED":
+      return boardName ? `created board "${boardName}" in` : "created a board in";
+    default:
+      return "updated";
+  }
+}
+
+function ClientActivityIcon({ type }: { type: string }) {
+  const config: Record<string, { icon: React.ComponentType<{ className?: string }>; cls: string }> = {
+    TASK_CREATED: {
+      icon: Sparkles,
+      cls: "bg-primary/12 text-primary ring-primary/25",
+    },
+    TASK_MOVED: {
+      icon: ArrowRight,
+      cls: "bg-accent/12 text-accent ring-accent/25",
+    },
+    SUBTASK_COMPLETED: {
+      icon: CheckCircle2,
+      cls: "bg-emerald-500/12 text-emerald-500 ring-emerald-500/25",
+    },
+    COMMENT_ADDED: {
+      icon: MessageSquare,
+      cls: "bg-sky-500/12 text-sky-500 ring-sky-500/25",
+    },
+    ATTACHMENT_UPLOADED: {
+      icon: FolderKanban,
+      cls: "bg-amber-500/12 text-amber-500 ring-amber-500/25",
+    },
+    BOARD_CREATED: {
+      icon: FolderKanban,
+      cls: "bg-primary/12 text-primary ring-primary/25",
+    },
+  };
+  const { icon: Icon, cls } = config[type] ?? {
+    icon: Sparkles,
+    cls: "bg-muted text-muted-foreground ring-border/60",
+  };
+  return (
+    <div
+      className={`flex h-6 w-6 items-center justify-center rounded-md ring-1 ring-inset shrink-0 mt-0.5 ${cls}`}
+    >
+      <Icon className="h-3 w-3" />
+    </div>
+  );
+}
+
 function formatDistanceToNowShort(date: Date): string {
   const now = new Date();
   const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
@@ -330,16 +412,6 @@ export default async function DashboardPage() {
     doneTasks: number;
     progress: number;
   };
-  type RecentCompletedTask = {
-    id: string;
-    title: string;
-    updatedAt: Date;
-    projectId: string;
-    subprojectId: string | null;
-    project: { id: string; name: string };
-    subproject: { id: string; name: string } | null;
-    assignees: { id: string; name: string | null; image: string | null }[];
-  };
   type SimpleTaskWithProject = {
     id: string;
     title: string;
@@ -354,14 +426,12 @@ export default async function DashboardPage() {
   };
 
   const [
-    clientRecentCompleted,
     clientCompletedThisWeek,
     clientInProgressCount,
     clientProjectStatuses,
     clientUpcomingTasks,
     clientAwaitingTasks,
   ]: [
-    RecentCompletedTask[],
     number,
     number,
     ClientProjectStatus[],
@@ -369,26 +439,6 @@ export default async function DashboardPage() {
     SimpleTaskWithProject[],
   ] = isClient
     ? await Promise.all([
-        // Recently completed (last 30d, last 8) — team activity panel
-        prisma.task.findMany({
-          where: {
-            project: { clientUsers: { some: { id: session.user.id } } },
-            column: { name: { in: ["Done", "Completed"] } },
-            updatedAt: { gte: subDays(now, 30) },
-          },
-          select: {
-            id: true,
-            title: true,
-            updatedAt: true,
-            projectId: true,
-            subprojectId: true,
-            project: { select: { id: true, name: true } },
-            subproject: { select: { id: true, name: true } },
-            assignees: { select: { id: true, name: true, image: true } },
-          },
-          orderBy: { updatedAt: "desc" },
-          take: 8,
-        }),
         // Completed this week — headline stat
         prisma.task.count({
           where: {
@@ -499,7 +549,47 @@ export default async function DashboardPage() {
           take: 8,
         }),
       ])
-    : [[], 0, 0, [], [], []];
+    : [0, 0, [], [], []];
+
+  // CLIENT recent activity feed across all their linked projects.
+  // Filters down to the high-signal action types so the panel reads like
+  // "what the team did" instead of micro-edit chatter.
+  type ClientActivity = {
+    id: string;
+    type: string;
+    metadata: string | null;
+    createdAt: Date;
+    taskId: string | null;
+    user: { id: string; name: string | null; image: string | null };
+    project: { id: string; name: string };
+  };
+  const CLIENT_ACTIVITY_TYPES = [
+    "TASK_CREATED",
+    "TASK_MOVED",
+    "SUBTASK_COMPLETED",
+    "COMMENT_ADDED",
+    "ATTACHMENT_UPLOADED",
+    "BOARD_CREATED",
+  ];
+  const clientActivity: ClientActivity[] = isClient
+    ? await prisma.activityLog.findMany({
+        where: {
+          project: { clientUsers: { some: { id: session.user.id } } },
+          type: { in: CLIENT_ACTIVITY_TYPES },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+        select: {
+          id: true,
+          type: true,
+          metadata: true,
+          createdAt: true,
+          taskId: true,
+          user: { select: { id: true, name: true, image: true } },
+          project: { select: { id: true, name: true } },
+        },
+      })
+    : [];
 
   // Overall progress: avg progress weighted by task count
   const clientOverallProgress = isClient
@@ -1194,8 +1284,9 @@ export default async function DashboardPage() {
 
       {/* ── CLIENT-only: Project status ────────────────────────────────────
           Per-project progress bar + counts so the client can scan health
-          across their portfolio at a glance. */}
-      {isClient && clientProjectStatuses.length > 0 && (
+          across their portfolio at a glance. Skipped when only one project
+          is linked (the headline "Overall progress" tile already covers it). */}
+      {isClient && clientProjectStatuses.length > 1 && (
         <section className="space-y-3">
           <div className="space-y-1">
             <div className="flex items-center gap-3">
@@ -1260,115 +1351,69 @@ export default async function DashboardPage() {
         </section>
       )}
 
-      {/* ── CLIENT-only: Team progress ─────────────────────────────────────
-          Recently completed tasks across the client's linked projects, with
-          a "completed this week" headline so they can see momentum. */}
+      {/* ── CLIENT-only: Recent activity ───────────────────────────────────
+          High-signal feed of what the team has been doing on the client's
+          projects (created, moved, commented, attached). Reads from
+          ActivityLog so it surfaces motion even when no tasks are Done yet. */}
       {isClient && (
         <section className="space-y-3">
           <div className="space-y-1">
             <div className="flex items-center gap-3">
               <p className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary shrink-0">
                 <Sparkles className="h-3 w-3" />
-                Team Progress
+                Recent Activity
               </p>
               <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
             </div>
             <p className="text-[12px] text-muted-foreground pl-5">
-              What your team has been shipping across your projects.
+              Latest moves the team has made on your projects.
             </p>
           </div>
 
-          <div className="grid gap-3 sm:gap-4 lg:grid-cols-4 lg:auto-rows-fr">
-            {/* Completed this week — stat tile */}
-            <div className={`${PULSE_SURFACE} lg:col-span-1 flex flex-col`}>
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-emerald-500/50 to-transparent"
-              />
-              <span
-                aria-hidden
-                className="pointer-events-none absolute -top-12 -right-12 h-28 w-28 rounded-full blur-3xl opacity-70 bg-emerald-500/[0.08] dark:bg-emerald-500/[0.12]"
-              />
-              <div className="relative px-3.5 py-2.5 flex-1 flex flex-col justify-center">
-                <div className="flex items-center gap-2 mb-1.5">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-lg ring-1 ring-inset shrink-0 bg-emerald-500/12 text-emerald-500 ring-emerald-500/25">
-                    <CheckCircle2 className="h-[13px] w-[13px]" />
-                  </div>
-                  <p className="flex-1 min-w-0 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted-foreground truncate">
-                    Completed this week
+          <div className={PULSE_SURFACE}>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
+            />
+            <div className="relative">
+              {clientActivity.length === 0 ? (
+                <div className="flex flex-col items-center justify-center text-center py-10 px-4">
+                  <p className="text-[12px] font-semibold text-foreground/90">No activity yet</p>
+                  <p className="text-[10.5px] text-muted-foreground mt-0.5">
+                    Once the team starts working on your projects, you&apos;ll see it here.
                   </p>
                 </div>
-                <p className="text-[22px] sm:text-[24px] leading-none font-bold tabular-nums tracking-tight text-foreground">
-                  {clientCompletedThisWeek}
-                </p>
-                <p className="text-[10.5px] text-muted-foreground truncate mt-1">
-                  Tasks shipped in the last 7 days
-                </p>
-              </div>
-            </div>
-
-            {/* Recently completed — panel spans 3 cols */}
-            <div className={`${PULSE_SURFACE} lg:col-span-3 flex flex-col`}>
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
-              />
-              <span
-                aria-hidden
-                className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-primary/[0.08] dark:bg-transparent blur-3xl"
-              />
-              <div className="relative px-4 pt-4 pb-3 shrink-0">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/12 text-primary shrink-0 ring-1 ring-inset ring-primary/25">
-                    <CheckCircle2 className="h-[15px] w-[15px]" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-[13px] font-semibold tracking-tight">Recently completed</h3>
-                    <p className="text-[10.5px] text-muted-foreground mt-0.5">
-                      {clientRecentCompleted.length === 0
-                        ? "No completed tasks yet"
-                        : `${clientRecentCompleted.length} most recent`}
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
-                {clientRecentCompleted.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center text-center py-8 px-4">
-                    <p className="text-[12px] font-semibold text-foreground/90">Nothing shipped yet</p>
-                    <p className="text-[10.5px] text-muted-foreground mt-0.5">
-                      Tasks your team moves to Done will appear here.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-0.5 px-2 pb-3">
-                    {clientRecentCompleted.map((task) => (
-                      <Link
-                        key={task.id}
-                        href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
-                        className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60 transition-colors group"
-                      >
-                        <div className="h-1.5 w-1.5 rounded-full shrink-0 bg-emerald-500" />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-[12px] font-medium truncate leading-tight">{task.title}</p>
-                          <div className="flex items-center gap-1 mt-0.5">
-                            <FolderKanban className="h-2.5 w-2.5 text-muted-foreground shrink-0" />
-                            <p className="text-[10px] text-muted-foreground truncate">
-                              {task.project.name}
-                              {task.assignees.length > 0 && (
-                                <span> · by {task.assignees.map((a) => a.name ?? "Unknown").join(", ")}</span>
-                              )}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="text-[10px] font-medium shrink-0 text-muted-foreground">
-                          {formatDistanceToNowShort(new Date(task.updatedAt))}
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
+              ) : (
+                <ul className="divide-y divide-border/30">
+                  {clientActivity.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="flex items-start gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors"
+                    >
+                      <ClientActivityIcon type={entry.type} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[12px] leading-snug">
+                          <span className="font-semibold text-foreground">
+                            {entry.user.name ?? "Someone"}
+                          </span>{" "}
+                          <span className="text-muted-foreground">
+                            {clientActivityVerb(entry.type, entry.metadata)}
+                          </span>{" "}
+                          <Link
+                            href={`/projects/${entry.project.id}`}
+                            className="font-medium text-foreground/85 hover:text-primary transition-colors"
+                          >
+                            {entry.project.name}
+                          </Link>
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-medium shrink-0 text-muted-foreground whitespace-nowrap">
+                        {formatDistanceToNowShort(new Date(entry.createdAt))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         </section>
