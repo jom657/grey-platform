@@ -87,7 +87,7 @@ export function ClientsTable({
 
             {/* Website */}
             <div
-              className="shrink-0 w-16 text-right"
+              className="shrink-0"
               onClick={(e) => e.stopPropagation()}
             >
               {c.website ? (
@@ -100,28 +100,32 @@ export function ClientsTable({
                   target="_blank"
                   rel="noreferrer"
                   title={c.website}
-                  className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground/70 hover:text-primary hover:bg-primary/10 transition-colors"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
-                  Open
                 </a>
               ) : (
-                <span className="text-[12px] text-muted-foreground/40">—</span>
+                <span
+                  className="inline-flex h-8 w-8 items-center justify-center text-muted-foreground/30"
+                  title="No website"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </span>
               )}
             </div>
 
             {/* Edit */}
             <Button
               variant="ghost"
-              size="sm"
+              size="icon"
               onClick={(e) => {
                 e.stopPropagation();
                 onEdit(c);
               }}
-              className="shrink-0 h-8 gap-1 text-[12px] opacity-60 group-hover:opacity-100 transition-opacity"
+              title="Edit client"
+              className="shrink-0 h-8 w-8 rounded-full text-muted-foreground/70 hover:text-foreground opacity-70 group-hover:opacity-100 transition-opacity"
             >
               <Pencil className="h-3.5 w-3.5" />
-              Edit
             </Button>
           </li>
         );

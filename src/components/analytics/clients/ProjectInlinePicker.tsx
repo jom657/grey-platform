@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { Check, ChevronDown, Loader2, Search, Unlink } from "lucide-react";
+import { Check, Link2, Link2Off, Loader2, Search, Unlink } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -85,19 +85,28 @@ export function ProjectInlinePicker({
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1.5 text-[12px] font-normal max-w-[200px]"
+            variant="ghost"
+            size="icon"
             disabled={pending}
+            title={
+              linkedProjectName
+                ? `Linked to ${linkedProjectName}`
+                : "Link a project"
+            }
+            className={cn(
+              "h-8 w-8 rounded-full ring-1 ring-inset transition-colors",
+              linkedProjectName
+                ? "bg-emerald-500/15 ring-emerald-500/35 text-emerald-400 hover:bg-emerald-500/25"
+                : "bg-muted/15 ring-muted-foreground/15 text-muted-foreground/50 hover:text-foreground hover:bg-muted/30"
+            )}
           >
             {pending ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : linkedProjectName ? (
+              <Link2 className="h-3.5 w-3.5" />
             ) : (
-              <ChevronDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
+              <Link2Off className="h-3.5 w-3.5" />
             )}
-            <span className="truncate">
-              {linkedProjectName ?? "Link a project"}
-            </span>
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-[280px] p-0 overflow-hidden">
