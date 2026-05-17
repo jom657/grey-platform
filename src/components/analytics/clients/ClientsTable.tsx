@@ -70,10 +70,6 @@ export function ClientsTable({
                 ghl={c.ghl_location_id}
                 geogrids={c.geogrids}
                 geogridLinks={c.geogrid_links}
-                swydo={c.swydo_dasboard_link}
-                drive={c.client_drive}
-                sheet={c.client_sheet}
-                review={c.review_link}
                 adviceLocal={c.advice_local_link}
               />
             </div>

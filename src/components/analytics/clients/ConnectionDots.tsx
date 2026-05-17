@@ -2,14 +2,10 @@ import {
   BarChart3,
   Compass,
   Facebook,
-  FolderOpen,
   Grid3x3,
-  LayoutDashboard,
   MapPin,
   Megaphone,
   Phone,
-  Sheet,
-  Star,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -21,10 +17,6 @@ type ChipColor =
   | "violet"
   | "emerald"
   | "amber"
-  | "cyan"
-  | "blue"
-  | "green"
-  | "yellow"
   | "fuchsia";
 
 type Chip = {
@@ -41,10 +33,6 @@ const COLOR_CLASSES: Record<ChipColor, { bg: string; icon: string }> = {
   violet: { bg: "bg-violet-500/15 ring-violet-500/35", icon: "text-violet-300" },
   emerald: { bg: "bg-emerald-500/15 ring-emerald-500/35", icon: "text-emerald-300" },
   amber: { bg: "bg-amber-500/15 ring-amber-500/35", icon: "text-amber-300" },
-  cyan: { bg: "bg-cyan-500/15 ring-cyan-500/35", icon: "text-cyan-300" },
-  blue: { bg: "bg-blue-500/15 ring-blue-500/35", icon: "text-blue-300" },
-  green: { bg: "bg-green-500/15 ring-green-500/35", icon: "text-green-300" },
-  yellow: { bg: "bg-yellow-500/15 ring-yellow-500/35", icon: "text-yellow-300" },
   fuchsia: { bg: "bg-fuchsia-500/15 ring-fuchsia-500/35", icon: "text-fuchsia-300" },
 };
 
@@ -56,10 +44,6 @@ export function ConnectionDots({
   ghl,
   geogrids,
   geogridLinks,
-  swydo,
-  drive,
-  sheet,
-  review,
   adviceLocal,
 }: {
   ga: string | null;
@@ -69,10 +53,6 @@ export function ConnectionDots({
   ghl: string | null;
   geogrids?: string | null;
   geogridLinks?: string | null;
-  swydo?: string | null;
-  drive?: string | null;
-  sheet?: string | null;
-  review?: string | null;
   adviceLocal?: string | null;
 }) {
   const all: Chip[] = [
@@ -81,17 +61,12 @@ export function ConnectionDots({
     { label: "Facebook Ads", value: fb, Icon: Facebook, color: "indigo" },
     { label: "Local Service Ads", value: lsa, Icon: MapPin, color: "violet" },
     { label: "GoHighLevel", value: ghl, Icon: Phone, color: "emerald" },
-    // Either geogrids ID or geogrid_links present counts as "geogrid set".
     {
       label: "Geogrids",
       value: geogrids || geogridLinks,
       Icon: Grid3x3,
       color: "amber",
     },
-    { label: "Swydo dashboard", value: swydo, Icon: LayoutDashboard, color: "cyan" },
-    { label: "Client Drive", value: drive, Icon: FolderOpen, color: "blue" },
-    { label: "Client Sheet", value: sheet, Icon: Sheet, color: "green" },
-    { label: "Reviews", value: review, Icon: Star, color: "yellow" },
     { label: "AdviceLocal", value: adviceLocal, Icon: Compass, color: "fuchsia" },
   ];
 
