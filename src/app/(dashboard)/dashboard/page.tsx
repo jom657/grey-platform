@@ -85,8 +85,10 @@ export default async function DashboardPage() {
   });
   const isAdmin = currentUser?.role === "ADMIN";
   const isAdminOrManager = currentUser?.role === "ADMIN" || currentUser?.role === "MANAGER";
+  const isClient = currentUser?.role === "CLIENT";
 
-  // Always filter by assignment — dashboard is personal for every user
+  // Always filter by assignment — dashboard is personal for every user.
+  // CLIENT users are never assignees; their task lists scope by project instead (see taskWhere).
   const userTaskOr = [
     { assignees: { some: { id: session.user.id } } },
     { subtasks: { some: { assigneeId: session.user.id } } },
@@ -94,19 +96,36 @@ export default async function DashboardPage() {
 
   const projectOr = isAdmin
     ? undefined
-    : [
-        { ownerId: session.user.id },
-        { members: { some: { id: session.user.id } } },
-      ];
-
-  // Stats section: admin/manager see all; member/client see only their projects
-  const statsProjectFilter = isAdminOrManager
-    ? {}
-    : {
-        OR: [
+    : isClient
+      ? [{ clientUsers: { some: { id: session.user.id } } }]
+      : [
           { ownerId: session.user.id },
           { members: { some: { id: session.user.id } } },
-        ],
+        ];
+
+  // Stats section: admin/manager see all; member sees their projects; client sees linked projects
+  const statsProjectFilter = isAdminOrManager
+    ? {}
+    : isClient
+      ? { clientUsers: { some: { id: session.user.id } } }
+      : {
+          OR: [
+            { ownerId: session.user.id },
+            { members: { some: { id: session.user.id } } },
+          ],
+        };
+
+  // Task list scope: members/admins see their assignments; CLIENT sees their linked projects' tasks.
+  const taskWhere = isClient
+    ? {
+        project: {
+          clientUsers: { some: { id: session.user.id } },
+          status: { not: "COMPLETED" as const },
+        },
+      }
+    : {
+        OR: userTaskOr,
+        project: { status: { not: "COMPLETED" as const } },
       };
 
   const now = new Date();
@@ -131,39 +150,33 @@ export default async function DashboardPage() {
   ] = await Promise.all([
     // Total task count (exclude completed projects)
     prisma.task.count({
-      where: {
-        OR: userTaskOr,
-        project: { status: { not: "COMPLETED" } },
-      },
+      where: taskWhere,
     }),
 
     // Urgent + High priority count (exclude Done/Completed columns & completed projects)
     prisma.task.count({
       where: {
-        OR: userTaskOr,
+        ...taskWhere,
         priority: { in: ["URGENT", "HIGH"] },
         column: { name: { notIn: ["Done", "Completed"] } },
-        project: { status: { not: "COMPLETED" } },
       },
     }),
 
     // Overdue count (exclude Done/Completed columns & completed projects)
     prisma.task.count({
       where: {
-        OR: userTaskOr,
+        ...taskWhere,
         dueDate: { lt: now },
         column: { name: { notIn: ["Done", "Completed"] } },
-        project: { status: { not: "COMPLETED" } },
       },
     }),
 
     // Urgent/High priority task list (up to 8)
     prisma.task.findMany({
       where: {
-        OR: userTaskOr,
+        ...taskWhere,
         priority: { in: ["URGENT", "HIGH"] },
         column: { name: { notIn: ["Done", "Completed"] } },
-        project: { status: { not: "COMPLETED" } },
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -177,10 +190,9 @@ export default async function DashboardPage() {
     // Overdue task list (up to 8)
     prisma.task.findMany({
       where: {
-        OR: userTaskOr,
+        ...taskWhere,
         dueDate: { lt: now },
         column: { name: { notIn: ["Done", "Completed"] } },
-        project: { status: { not: "COMPLETED" } },
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -796,7 +808,16 @@ export default async function DashboardPage() {
           </p>
         </div>
 
-        {!homeAnalytics.configured ? (
+        {homeAnalytics.scope === "client-empty" ? (
+          <div className={`${PULSE_SURFACE} px-4 py-6 text-center`}>
+            <p className="text-[13px] font-semibold text-foreground/90">
+              Your analytics aren&apos;t connected yet
+            </p>
+            <p className="text-[11.5px] text-muted-foreground mt-1">
+              Contact your account manager to wire up your campaign data.
+            </p>
+          </div>
+        ) : !homeAnalytics.configured ? (
           <div className={`${PULSE_SURFACE} px-4 py-3 text-[12px] text-muted-foreground`}>
             Marketing analytics are not configured yet.
           </div>
@@ -861,16 +882,25 @@ export default async function DashboardPage() {
                     <Sparkles className="h-[17px] w-[17px]" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-[14px] font-semibold tracking-tight">Overall analysis</h3>
+                    <h3 className="text-[14px] font-semibold tracking-tight">
+                      {homeAnalytics.scope === "client" ? "Your performance" : "Overall analysis"}
+                    </h3>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
-                      SEO-weighted · {homeAnalytics.analysis.clientsEvaluated} active client
-                      {homeAnalytics.analysis.clientsEvaluated === 1 ? "" : "s"} · {homeAnalytics.windowLabel.toLowerCase()}
+                      SEO-weighted · {homeAnalytics.windowLabel.toLowerCase()}
+                      {homeAnalytics.scope !== "client" &&
+                        ` · ${homeAnalytics.analysis.clientsEvaluated} active client${homeAnalytics.analysis.clientsEvaluated === 1 ? "" : "s"}`}
                     </p>
                   </div>
                 </div>
               </div>
               <div className="relative px-4 pb-4 flex-1 min-h-0">
-                <HeadlineRead bullets={homeAnalytics.analysis.bullets} />
+                <HeadlineRead
+                  bullets={
+                    homeAnalytics.scope === "client"
+                      ? homeAnalytics.headline
+                      : homeAnalytics.analysis.bullets
+                  }
+                />
               </div>
             </div>
           </div>
