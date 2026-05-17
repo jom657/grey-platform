@@ -224,7 +224,8 @@ export async function getHomeAnalyticsKpis(): Promise<{
 
 export async function getAnalyticsOverview(
   windowKey: AnalyticsWindow = "30d",
-  customRange?: CustomRange
+  customRange?: CustomRange,
+  magnetClientId?: number | null
 ): Promise<AnalyticsOverview> {
   await requireAdminOrManager();
 
@@ -248,8 +249,12 @@ export async function getAnalyticsOverview(
   }
 
   const allClients = await listMagnetClients();
-  // Only aggregate active clients in the headline KPIs.
-  const activeClients = allClients.filter((c) => c.client_status !== false);
+  // When filtering to a specific client, skip the active filter so even
+  // archived clients can be inspected on demand.
+  const activeClients =
+    magnetClientId != null
+      ? allClients.filter((c) => c.id === magnetClientId)
+      : allClients.filter((c) => c.client_status !== false);
 
   const [kpis, rows, projectLookup] = await Promise.all([
     computeKpis(activeClients, range),
@@ -355,7 +360,8 @@ export async function getProjectAnalytics(
 
 export async function getDetailedOverview(
   windowKey: AnalyticsWindow = "30d",
-  customRange?: CustomRange
+  customRange?: CustomRange,
+  magnetClientId?: number | null
 ): Promise<DetailedAnalyticsResult> {
   await requireAdminOrManager();
 
@@ -376,8 +382,17 @@ export async function getDetailedOverview(
   }
 
   const allClients = await listMagnetClients();
-  const activeClients = allClients.filter((c) => c.client_status !== false);
-  const detailed = await computeDetailedAnalytics(activeClients, range, "All clients");
+  const activeClients =
+    magnetClientId != null
+      ? allClients.filter((c) => c.id === magnetClientId)
+      : allClients.filter((c) => c.client_status !== false);
+  const label =
+    magnetClientId != null
+      ? activeClients[0]?.business_name ??
+        activeClients[0]?.client_name ??
+        `Client #${magnetClientId}`
+      : "All clients";
+  const detailed = await computeDetailedAnalytics(activeClients, range, label);
 
   return {
     configured: true,
@@ -391,7 +406,8 @@ export async function getDetailedOverview(
 
 export async function getOverallAnalysis(
   windowKey: AnalyticsWindow = "30d",
-  customRange?: CustomRange
+  customRange?: CustomRange,
+  magnetClientId?: number | null
 ): Promise<OverallAnalysisResult> {
   await requireAdminOrManager();
 
@@ -412,7 +428,10 @@ export async function getOverallAnalysis(
   }
 
   const allClients = await listMagnetClients();
-  const activeClients = allClients.filter((c) => c.client_status !== false);
+  const activeClients =
+    magnetClientId != null
+      ? allClients.filter((c) => c.id === magnetClientId)
+      : allClients.filter((c) => c.client_status !== false);
 
   const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
   const analysis = await computeOverallAnalysis(
@@ -434,7 +453,8 @@ export async function getOverallAnalysis(
 
 export async function getClientHealth(
   windowKey: AnalyticsWindow = "30d",
-  customRange?: CustomRange
+  customRange?: CustomRange,
+  magnetClientId?: number | null
 ): Promise<ClientHealthResult> {
   await requireAdminOrManager();
 
@@ -455,7 +475,10 @@ export async function getClientHealth(
   }
 
   const allClients = await listMagnetClients();
-  const activeClients = allClients.filter((c) => c.client_status !== false);
+  const activeClients =
+    magnetClientId != null
+      ? allClients.filter((c) => c.id === magnetClientId)
+      : allClients.filter((c) => c.client_status !== false);
   const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
   const health = await computeClientHealth(
     activeClients,

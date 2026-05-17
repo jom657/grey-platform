@@ -1,6 +1,7 @@
 "use client";
 
-import { ExternalLink, Pencil } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, ExternalLink, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ConnectionDots } from "./ConnectionDots";
@@ -31,26 +32,53 @@ export function ClientsTable({
 
   return (
     <ul className="space-y-2">
-      {clients.map((c) => {
-        const businessName =
-          c.business_name ?? c.client_name ?? `Client #${c.id}`;
-        const services = c.services?.trim() || null;
-        return (
-          <li
-            key={c.id}
-            onClick={() => onEdit(c)}
-            className={cn(
-              "group cursor-pointer rounded-xl border border-border/60 bg-card/40",
-              "hover:bg-card/70 hover:border-border transition-colors",
-              "px-4 py-3 flex items-center gap-4"
-            )}
-          >
+      {clients.map((c) => (
+        <ClientRow
+          key={c.id}
+          client={c}
+          projectOptions={projectOptions}
+          onEdit={onEdit}
+          onRefresh={onRefresh}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function ClientRow({
+  client: c,
+  projectOptions,
+  onEdit,
+  onRefresh,
+}: {
+  client: ClientWithProject;
+  projectOptions: ProjectOption[];
+  onEdit: (client: ClientWithProject) => void;
+  onRefresh: () => void;
+}) {
+  const router = useRouter();
+  const businessName = c.business_name ?? c.client_name ?? `Client #${c.id}`;
+  const services = c.services?.trim() || null;
+
+  const goToDashboard = () => router.push(`/analytics?clientId=${c.id}`);
+
+  return (
+    <li
+      onClick={goToDashboard}
+      title="View on dashboard"
+      className={cn(
+        "group cursor-pointer rounded-xl border border-border/60 bg-card/40",
+        "hover:bg-card/70 hover:border-border transition-colors",
+        "px-4 py-3 flex items-center gap-4"
+      )}
+    >
             {/* Name + services tag */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="font-semibold text-[14px] truncate">
                   {businessName}
                 </span>
+                <ArrowRight className="h-3.5 w-3.5 text-primary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                 <StatusPill active={!!c.client_status} />
               </div>
               {services && (
@@ -130,10 +158,7 @@ export function ClientsTable({
             >
               <Pencil className="h-3.5 w-3.5" />
             </Button>
-          </li>
-        );
-      })}
-    </ul>
+    </li>
   );
 }
 
