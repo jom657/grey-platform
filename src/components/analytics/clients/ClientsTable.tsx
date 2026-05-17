@@ -1,7 +1,6 @@
 "use client";
 
 import { ExternalLink, Pencil } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ConnectionDots } from "./ConnectionDots";
@@ -31,113 +30,123 @@ export function ClientsTable({
   }
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-[13px]">
-        <thead>
-          <tr>
-            <th className="text-left">Business</th>
-            <th className="text-left">Status</th>
-            <th className="text-left">Project</th>
-            <th className="text-left">Connections</th>
-            <th className="text-left">Website</th>
-            <th className="text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {clients.map((c) => {
-            const businessName =
-              c.business_name ?? c.client_name ?? `Client #${c.id}`;
-            const subline =
-              c.client_name && c.client_name !== c.business_name
-                ? c.client_name
-                : null;
-            return (
-              <tr
-                key={c.id}
-                className="cursor-pointer"
-                onClick={() => onEdit(c)}
-              >
-                <td>
-                  <div className="font-medium truncate max-w-[280px]">
-                    {businessName}
-                  </div>
-                  {subline && (
-                    <div className="text-[11px] text-muted-foreground truncate max-w-[280px]">
-                      {subline}
-                    </div>
-                  )}
-                </td>
-                <td>
-                  <Badge
-                    variant="outline"
-                    className={cn(
-                      "text-[11px]",
-                      c.client_status
-                        ? "bg-emerald-500/12 text-emerald-500 ring-1 ring-inset ring-emerald-500/25 border-transparent"
-                        : "bg-muted/40 text-muted-foreground border-transparent"
-                    )}
-                  >
-                    {c.client_status ? "Active" : "Inactive"}
-                  </Badge>
-                </td>
-                <td onClick={(e) => e.stopPropagation()}>
-                  <ProjectInlinePicker
-                    magnetClientId={c.id}
-                    linkedProjectId={c.linkedProject?.id ?? null}
-                    linkedProjectName={c.linkedProject?.name ?? null}
-                    projectOptions={projectOptions}
-                    onChanged={onRefresh}
-                  />
-                </td>
-                <td>
-                  <ConnectionDots
-                    ga={c.ga_id}
-                    gads={c.google_ads_id}
-                    fb={c.fb_account_id}
-                    lsa={c.lsa_customer_id}
-                    ghl={c.ghl_location_id}
-                  />
-                </td>
-                <td onClick={(e) => e.stopPropagation()}>
-                  {c.website ? (
-                    <a
-                      href={
-                        c.website.startsWith("http")
-                          ? c.website
-                          : `https://${c.website}`
-                      }
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Open
-                    </a>
-                  ) : (
-                    <span className="text-[12px] text-muted-foreground/60">
-                      —
-                    </span>
-                  )}
-                </td>
-                <td className="text-right">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onEdit(c);
-                    }}
-                    className="h-7 gap-1 text-[12px]"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit
-                  </Button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ul className="space-y-2">
+      {clients.map((c) => {
+        const businessName =
+          c.business_name ?? c.client_name ?? `Client #${c.id}`;
+        const services = c.services?.trim() || null;
+        return (
+          <li
+            key={c.id}
+            onClick={() => onEdit(c)}
+            className={cn(
+              "group cursor-pointer rounded-xl border border-border/60 bg-card/40",
+              "hover:bg-card/70 hover:border-border transition-colors",
+              "px-4 py-3 flex items-center gap-4"
+            )}
+          >
+            {/* Name + services tag */}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-semibold text-[14px] truncate">
+                  {businessName}
+                </span>
+                <StatusPill active={!!c.client_status} />
+              </div>
+              {services && (
+                <p className="mt-0.5 text-[12px] italic text-muted-foreground truncate">
+                  ({services})
+                </p>
+              )}
+            </div>
+
+            {/* Platform chips */}
+            <div className="shrink-0">
+              <ConnectionDots
+                ga={c.ga_id}
+                gads={c.google_ads_id}
+                fb={c.fb_account_id}
+                lsa={c.lsa_customer_id}
+                ghl={c.ghl_location_id}
+              />
+            </div>
+
+            {/* Project picker */}
+            <div
+              className="shrink-0"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ProjectInlinePicker
+                magnetClientId={c.id}
+                linkedProjectId={c.linkedProject?.id ?? null}
+                linkedProjectName={c.linkedProject?.name ?? null}
+                projectOptions={projectOptions}
+                onChanged={onRefresh}
+              />
+            </div>
+
+            {/* Website */}
+            <div
+              className="shrink-0 w-16 text-right"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {c.website ? (
+                <a
+                  href={
+                    c.website.startsWith("http")
+                      ? c.website
+                      : `https://${c.website}`
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  title={c.website}
+                  className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Open
+                </a>
+              ) : (
+                <span className="text-[12px] text-muted-foreground/40">—</span>
+              )}
+            </div>
+
+            {/* Edit */}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit(c);
+              }}
+              className="shrink-0 h-8 gap-1 text-[12px] opacity-60 group-hover:opacity-100 transition-opacity"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Edit
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function StatusPill({ active }: { active: boolean }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide shrink-0",
+        active
+          ? "bg-emerald-500/15 text-emerald-400 ring-1 ring-inset ring-emerald-500/25"
+          : "bg-muted/30 text-muted-foreground/70 ring-1 ring-inset ring-muted-foreground/15"
+      )}
+    >
+      <span
+        className={cn(
+          "h-1 w-1 rounded-full",
+          active ? "bg-emerald-400" : "bg-muted-foreground/40"
+        )}
+      />
+      {active ? "Active" : "Inactive"}
+    </span>
   );
 }
