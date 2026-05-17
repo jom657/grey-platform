@@ -204,7 +204,10 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
       ];
 
   const analyticsItems: NavItemDef[] = isAdminOrManager
-    ? [{ title: "Dashboard", href: "/analytics", icon: BarChart3 }]
+    ? [
+        { title: "Dashboard", href: "/analytics", icon: BarChart3 },
+        { title: "Clients", href: "/analytics/clients", icon: Building2 },
+      ]
     : [];
 
   const agentChildren: NavItemDef[] = [
