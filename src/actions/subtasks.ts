@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { queueEmail } from "./email";
+import { rejectIfClient } from "@/lib/role-guards";
 
 export interface SubtaskState {
   error?: string;
@@ -35,6 +36,9 @@ export async function createSubtask(
   taskId: string,
   title: string
 ): Promise<SubtaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -98,6 +102,9 @@ export async function createSubtask(
 }
 
 export async function toggleSubtask(subtaskId: string): Promise<SubtaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -141,6 +148,9 @@ export async function toggleSubtask(subtaskId: string): Promise<SubtaskState> {
 }
 
 export async function deleteSubtask(subtaskId: string): Promise<SubtaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -175,6 +185,9 @@ export async function updateSubtaskTitle(
   subtaskId: string,
   title: string
 ): Promise<SubtaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -214,6 +227,9 @@ export async function reorderSubtasks(
   taskId: string,
   subtaskIds: string[]
 ): Promise<SubtaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -249,6 +265,9 @@ export async function updateSubtask(
   subtaskId: string,
   data: { description?: string | null }
 ): Promise<SubtaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -276,6 +295,9 @@ export async function updateSubtaskAssignee(
   subtaskId: string,
   assigneeId: string | null
 ): Promise<SubtaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -323,6 +345,9 @@ export async function addSubtaskLink(
   url: string,
   title: string | null
 ): Promise<SubtaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
 
@@ -358,6 +383,9 @@ export async function updateSubtaskLink(
   url: string,
   title: string | null
 ): Promise<SubtaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
 
@@ -383,6 +411,9 @@ export async function updateSubtaskLink(
 }
 
 export async function removeSubtaskLink(linkId: string): Promise<SubtaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
 

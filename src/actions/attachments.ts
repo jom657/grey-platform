@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { deleteFileFromDrive } from "@/lib/google-drive";
 import { logActivity, ActivityTypes } from "@/lib/activity";
+import { rejectIfClient } from "@/lib/role-guards";
 
 export interface AttachmentType {
   id: string;
@@ -60,6 +61,9 @@ export async function createAttachment(
     storageType?: string;
   }
 ): Promise<{ success: boolean; attachment?: AttachmentType; error?: string }> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { success: false, error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { success: false, error: "Unauthorized - no session" };
@@ -126,6 +130,9 @@ export async function createAttachment(
 export async function deleteAttachment(
   attachmentId: string
 ): Promise<{ success: boolean; error?: string }> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { success: false, error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { success: false, error: "Unauthorized" };
