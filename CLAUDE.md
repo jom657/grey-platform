@@ -215,8 +215,9 @@ Cross-client marketing performance dashboard. Aggregates ad spend, leads, calls,
 
 - **Routes**:
   - `/analytics` — main overview. KPI grid + Leads-per-day sparkline + Overall Analysis card + Client Health Score card + Detailed per-platform sections.
+  - `/analytics/clients` — admin-only list of every magnet `clients` row with inline edit (right-side sheet), create, and per-row project linking. Backed by `actions/analytics-clients.ts` and `lib/magnet/clients-admin.ts`. **This is the one place MagnetOS writes back to the magnet DB** — uses `magnetExecute` (the only write helper in `lib/magnet/db.ts`) and requires `MAGNET_DATABASE_URL_WRITE` (or an upgraded `MAGNET_DATABASE_URL` user). Editable columns are whitelisted in `lib/magnet/clients-admin-schema.ts`. Inverse project picker (`ProjectInlinePicker`) handles the reassign-confirm flow when the target project is already linked elsewhere.
   - **Project-level**: every project's "AI Analytics" tab (`ProjectAnalyticsTab.tsx`) renders the same Detailed sections scoped to that project's linked magnet client. Surfaced inside the project layout via `project-page-tabs.tsx`.
-- **Data source**: external Postgres at `MAGNET_DATABASE_URL`. Accessed via a singleton `pg.Pool` in `src/lib/magnet/db.ts` (max 5 conns). All queries are **read-only** — analytics never writes back. If `MAGNET_DATABASE_URL` is unset, the page renders a "not configured" banner and skips queries.
+- **Data source**: external Postgres at `MAGNET_DATABASE_URL`. Accessed via a singleton `pg.Pool` in `src/lib/magnet/db.ts` (max 5 conns). **Read queries** (everything in `lib/magnet/queries.ts`, `detailed-queries.ts`, etc.) go through `magnetQuery`. **The only write surface** is `magnetExecute`, used exclusively by `lib/magnet/clients-admin.ts` for the `/analytics/clients` admin page. If `MAGNET_DATABASE_URL` is unset, the page renders a "not configured" banner and skips queries.
 - **Magnet schema (read-only tables we consume)**: `clients` (id, business_name, ga_id, ghl_location_id, fb_account_id, google_ads_id, lsa_customer_id, client_status), `gsc_by_date`, `ga_key_metrics`, `lsa_leads`, `google_ads`, `facebook_ads`, `ghl_forms`, `ghl_calls`. Plus per-platform breakdown tables (`google_ads_*`, `gsc_by_query`, `gsc_by_page`, `gsc_by_device`, `gsc_by_country`, `ga_by_*`, `ghl_forms_*`).
 - **Window toggle** (`AnalyticsWindowToggle`): four modes — `7d` / `30d` / `mtd` / `custom`. `resolveWindow()` in `lib/magnet/queries.ts` returns `{ currentStart, currentEnd, priorStart, priorEnd, days }` where current is **inclusive start, exclusive end** so periods compose cleanly. Prior period always matches current's length for like-for-like delta math. Custom range falls back to 30d if start/end are malformed.
 
@@ -342,9 +343,14 @@ OPENAI_API_KEY="sk-..."        # fallback — text-embedding-3-small @ 1024 dim
 # AI Agents — agency identity, used in client update emails
 AGENCY_NAME="Magnet Marketing SEO"   # appears as the email sign-off
 
-# Analytics — read-only connection to the magnet source-of-truth Postgres.
+# Analytics — read connection to the magnet source-of-truth Postgres.
 # When unset, the /analytics page renders a "not configured" banner and skips queries.
 MAGNET_DATABASE_URL="postgresql://reader:***@host:5432/magnet"
+
+# Analytics admin writes — optional. When set, /analytics/clients edits/inserts use this
+# write-capable role. Falls back to MAGNET_DATABASE_URL if unset (so upgrading the
+# existing user's role works with no extra config).
+MAGNET_DATABASE_URL_WRITE="postgresql://writer:***@host:5432/magnet"
 
 # Prisma migrations — separate shadow DB on the same VPS
 SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"
