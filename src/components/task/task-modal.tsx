@@ -73,6 +73,8 @@ interface TaskModalProps {
   projectId: string;
   /** When set, only subtasks assigned to this user ID are shown in the modal */
   filterSubtasksToUserId?: string;
+  /** When true, viewer cannot edit anything (CLIENT role). Comments still allowed. */
+  readOnly?: boolean;
 }
 
 const priorityConfig: Record<Priority, { label: string; color: string; bg: string }> = {
@@ -82,7 +84,7 @@ const priorityConfig: Record<Priority, { label: string; color: string; bg: strin
   URGENT: { label: "Urgent", color: "text-red-600", bg: "bg-red-100 dark:bg-red-900/30" },
 };
 
-export function TaskModal({ projectMembers, projectDepartments = [], projectId, filterSubtasksToUserId }: TaskModalProps) {
+export function TaskModal({ projectMembers, projectDepartments = [], projectId, filterSubtasksToUserId, readOnly = false }: TaskModalProps) {
   const { selectedTaskId, isTaskModalOpen, closeTaskModal } = useBoardStore();
   const [task, setTask] = useState<TaskWithDetails | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -143,7 +145,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
   };
 
   const handleSave = () => {
-    if (!task) return;
+    if (!task || readOnly) return;
 
     startTransition(async () => {
       await updateTask(task.id, {
@@ -158,7 +160,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
   };
 
   const handleDelete = () => {
-    if (!task) return;
+    if (!task || readOnly) return;
 
     if (confirm("Are you sure you want to delete this task?")) {
       startTransition(async () => {
@@ -228,7 +230,8 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
                         onBlur={handleSave}
-                        className="text-lg font-semibold h-auto px-2 py-1 rounded-md border-transparent bg-transparent hover:bg-muted/50 focus:bg-background focus:border-input focus-visible:ring-1"
+                        readOnly={readOnly}
+                        className="text-lg font-semibold h-auto px-2 py-1 rounded-md border-transparent bg-transparent hover:bg-muted/50 focus:bg-background focus:border-input focus-visible:ring-1 read-only:hover:bg-transparent read-only:cursor-default"
                         placeholder="Task title..."
                       />
                     </div>
@@ -238,6 +241,14 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                     >
                       {currentPriority.label}
                     </Badge>
+                    {readOnly && (
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 font-medium mt-1.5 text-[10.5px] uppercase tracking-wide"
+                      >
+                        View only
+                      </Badge>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground flex items-center gap-1.5 pl-2">
                     <Clock className="h-3 w-3" />
@@ -520,9 +531,10 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     onBlur={handleSave}
+                    readOnly={readOnly}
                     placeholder="Add a detailed description..."
                     rows={3}
-                    className="resize-none text-sm max-w-full [field-sizing:normal]"
+                    className="resize-none text-sm max-w-full [field-sizing:normal] read-only:cursor-default"
                   />
                 </div>
 
@@ -541,7 +553,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                 </div>
 
                 {/* Delete Button */}
-                {canDelete && (
+                {canDelete && !readOnly && (
                   <div className="pt-3 border-t">
                     <Button
                       variant="destructive"

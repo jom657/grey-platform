@@ -15,6 +15,7 @@ interface ProjectBoardViewProps {
     image: string | null;
   }[];
   projectDepartments: { id: string; name: string }[];
+  readOnly?: boolean;
 }
 
 export function ProjectBoardView({
@@ -23,6 +24,7 @@ export function ProjectBoardView({
   subprojectId,
   projectMembers,
   projectDepartments,
+  readOnly = false,
 }: ProjectBoardViewProps) {
   return (
     <>
@@ -31,7 +33,12 @@ export function ProjectBoardView({
         projectDepartments={projectDepartments}
       />
       <div className="flex-1 min-h-0 overflow-x-auto overflow-y-auto md:overflow-y-hidden">
-        <KanbanBoard initialColumns={initialColumns} projectId={projectId} subprojectId={subprojectId} />
+        <KanbanBoard
+          initialColumns={initialColumns}
+          projectId={projectId}
+          subprojectId={subprojectId}
+          readOnly={readOnly}
+        />
       </div>
     </>
   );

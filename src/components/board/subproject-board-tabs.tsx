@@ -27,6 +27,7 @@ interface SubprojectBoardTabsProps {
   activityEntries: ActivityEntry[];
   overview: FullOverview | null;
   canManage?: boolean;
+  readOnly?: boolean;
 }
 
 export function SubprojectBoardTabs({
@@ -38,6 +39,7 @@ export function SubprojectBoardTabs({
   activityEntries,
   overview,
   canManage,
+  readOnly = false,
 }: SubprojectBoardTabsProps) {
   const [tab, setTab] = useState<Tab>("board");
 
@@ -78,11 +80,13 @@ export function SubprojectBoardTabs({
             subprojectId={subprojectId}
             projectMembers={projectMembers}
             projectDepartments={projectDepartments}
+            readOnly={readOnly}
           />
           <TaskModal
             projectMembers={projectMembers}
             projectDepartments={projectDepartments}
             projectId={projectId}
+            readOnly={readOnly}
           />
         </>
       )}
