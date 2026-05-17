@@ -799,3 +799,116 @@ export async function updateProjectStatus(
     return { error: "Failed to update project status" };
   }
 }
+
+// ── CLIENT-user linking (separate from members) ──────────────────────────────
+
+// List all active users with role=CLIENT, for the project-clients picker.
+// ADMIN/MANAGER only.
+export async function listClientUsers(): Promise<
+  { id: string; name: string | null; email: string; image: string | null }[]
+> {
+  const session = await auth();
+  if (!session?.user?.id) return [];
+
+  const currentUser = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (currentUser?.role !== "ADMIN" && currentUser?.role !== "MANAGER") {
+    return [];
+  }
+
+  return prisma.user.findMany({
+    where: { isActive: true, role: "CLIENT" },
+    select: { id: true, name: true, email: true, image: true },
+    orderBy: [{ name: "asc" }, { email: "asc" }],
+  });
+}
+
+// Link a CLIENT-role user to a project. Rejects non-CLIENT targets so the
+// relation never gets contaminated with internal team users.
+export async function addProjectClient(
+  projectId: string,
+  userId: string
+): Promise<ProjectState> {
+  const session = await auth();
+  if (!session?.user?.id) return { error: "Unauthorized" };
+
+  const currentUser = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (currentUser?.role !== "ADMIN" && currentUser?.role !== "MANAGER") {
+    return { error: "Forbidden" };
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, role: true, isActive: true },
+  });
+  if (!target || !target.isActive) return { error: "User not found" };
+  if (target.role !== "CLIENT") {
+    return { error: "Only CLIENT users can be linked here" };
+  }
+
+  await prisma.project.update({
+    where: { id: projectId },
+    data: { clientUsers: { connect: { id: userId } } },
+  });
+
+  revalidatePath("/projects");
+  revalidatePath(`/projects/${projectId}`);
+  return { success: true };
+}
+
+export async function removeProjectClient(
+  projectId: string,
+  userId: string
+): Promise<ProjectState> {
+  const session = await auth();
+  if (!session?.user?.id) return { error: "Unauthorized" };
+
+  const currentUser = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (currentUser?.role !== "ADMIN" && currentUser?.role !== "MANAGER") {
+    return { error: "Forbidden" };
+  }
+
+  await prisma.project.update({
+    where: { id: projectId },
+    data: { clientUsers: { disconnect: { id: userId } } },
+  });
+
+  revalidatePath("/projects");
+  revalidatePath(`/projects/${projectId}`);
+  return { success: true };
+}
+
+// Read-only fetch for the Manage Clients dialog.
+export async function getProjectClientLinks(
+  projectId: string
+): Promise<{ id: string; name: string | null; email: string; image: string | null }[]> {
+  const session = await auth();
+  if (!session?.user?.id) return [];
+
+  const currentUser = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (currentUser?.role !== "ADMIN" && currentUser?.role !== "MANAGER") {
+    return [];
+  }
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: {
+      clientUsers: {
+        select: { id: true, name: true, email: true, image: true },
+        orderBy: [{ name: "asc" }, { email: "asc" }],
+      },
+    },
+  });
+  return project?.clientUsers ?? [];
+}
