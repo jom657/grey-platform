@@ -5,8 +5,9 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DocumentStatusBadge } from './DocumentStatusBadge'
+import { DocumentDetailDialog } from './DocumentDetailDialog'
 import { deleteDocument, retryDocument } from '@/actions/agents/knowledge'
-import { Trash2, RefreshCw, FileText } from 'lucide-react'
+import { Trash2, RefreshCw, FileText, Eye } from 'lucide-react'
 import type { KnowledgeDocumentWithChunkCount } from '@/types/agents'
 
 interface Props {
@@ -31,6 +32,7 @@ function stageHint(stage: string | null | undefined): string {
 export function DocumentList({ documents }: Props) {
   const router = useRouter()
   const [busy, setBusy] = useState<string | null>(null)
+  const [previewId, setPreviewId] = useState<string | null>(null)
 
   // Poll while any doc is still working — server action revalidatePath won't
   // catch updates emitted by the background pipeline.
@@ -95,9 +97,14 @@ export function DocumentList({ documents }: Props) {
             key={doc.id}
             className="group relative flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30 after:content-[''] after:absolute after:left-0 after:top-1.5 after:bottom-1.5 after:w-[2px] after:rounded-r-full after:bg-gradient-to-b after:from-accent/0 after:via-accent after:to-accent/0 after:opacity-0 after:transition-opacity after:duration-300 hover:after:opacity-100 after:pointer-events-none"
           >
-            <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setPreviewId(doc.id)}
+              className="min-w-0 flex-1 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 rounded-md -mx-1 px-1"
+              title="View extracted chunks"
+            >
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[13.5px] font-semibold truncate leading-tight">{doc.title}</span>
+                <span className="text-[13.5px] font-semibold truncate leading-tight group-hover:text-accent transition-colors">{doc.title}</span>
                 <DocumentStatusBadge
                   status={doc.status}
                   processingStage={doc.processingStage}
@@ -119,9 +126,17 @@ export function DocumentList({ documents }: Props) {
               {doc.status === 'FAILED' && doc.error && (
                 <p className="text-[11.5px] text-rose-500 mt-1 truncate leading-tight">{doc.error}</p>
               )}
-            </div>
+            </button>
 
             <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+              <Button
+                variant="ghost" size="icon"
+                onClick={() => setPreviewId(doc.id)}
+                title="View extracted chunks"
+                className="h-8 w-8 hover:bg-accent/12 hover:text-accent"
+              >
+                <Eye className="h-3.5 w-3.5" />
+              </Button>
               {doc.status === 'FAILED' && (
                 <Button
                   variant="ghost" size="icon"
@@ -146,6 +161,7 @@ export function DocumentList({ documents }: Props) {
           </div>
         ))}
       </div>
+      <DocumentDetailDialog documentId={previewId} onClose={() => setPreviewId(null)} />
     </div>
   )
 }

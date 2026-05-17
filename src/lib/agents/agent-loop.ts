@@ -108,7 +108,15 @@ async function prepareContext(conversationId: string, origin: UsageOrigin, inclu
 
   const queryForRag = includeUserMessage ?? conversation.messages.filter((m) => m.role === 'USER').slice(-1)[0]?.content ?? ''
   const [ragChunks, memories, voiceLibrary, agentSkillTools] = await Promise.all([
-    agent.enableRag && queryForRag ? retrieveContext(client.id, queryForRag) : Promise.resolve([]),
+    agent.enableRag && queryForRag
+      ? retrieveContext(client.id, queryForRag).catch((err: unknown) => {
+          // Don't fail the whole chat if KB retrieval errors — log and continue
+          // without injected context. The user-facing tool call surfaces its
+          // own errors when the agent invokes searchKnowledgeBase explicitly.
+          console.error('[agent-loop] RAG retrieval failed:', err instanceof Error ? err.message : err)
+          return []
+        })
+      : Promise.resolve([]),
     agent.enableMemory
       ? prisma.agentMemory.findMany({ where: { clientId: client.id, active: true }, orderBy: { createdAt: 'desc' }, take: 20 })
       : Promise.resolve([]),

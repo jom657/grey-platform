@@ -29,7 +29,20 @@ const searchKnowledgeBase: ToolDefinition = {
   handler: async (args, ctx) => {
     const query = String(args.query ?? '')
     const limit = Math.min(Math.max(Number(args.limit ?? 5), 1), 10)
-    const chunks = await retrieveContext(ctx.clientId, query, limit)
+    let chunks
+    try {
+      chunks = await retrieveContext(ctx.clientId, query, limit)
+    } catch (err: unknown) {
+      // Surface the real reason instead of pretending the KB is empty —
+      // common cause is the embedding provider rate-limiting or being
+      // unreachable. The agent + the user both see this message in chat.
+      const message = err instanceof Error ? err.message : String(err)
+      console.error('[searchKnowledgeBase] retrieval failed:', message)
+      return {
+        summary: `Knowledge base lookup failed for "${query}": ${message}. The knowledge base itself may have content — this is a retrieval-side error (commonly the embedding provider). Tell the user the lookup errored and surface the message so they can fix it; do NOT claim the KB is empty.`,
+        data: { chunks: [], error: message },
+      }
+    }
     if (chunks.length === 0) {
       return {
         summary: `No knowledge base results found for "${query}". Knowledge base may be empty for this query — consider proposing a webSearch.`,
