@@ -16,10 +16,9 @@ export function LoginForm() {
 
   useEffect(() => {
     if (state.success) {
-      const redirectPath = state.role === "CLIENT" ? "/portal" : "/dashboard";
-      window.location.href = redirectPath;
+      window.location.href = "/dashboard";
     }
-  }, [state.success, state.role]);
+  }, [state.success]);
 
   return (
     <div className="space-y-8">
