@@ -13,6 +13,7 @@ import {
 import {
   magnetClientPatchSchema,
   magnetClientCreateSchema,
+  LINK_CONFLICT_MARKER,
 } from "@/lib/magnet/clients-admin-schema";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 
@@ -99,8 +100,6 @@ export async function listProjectsForPicker(): Promise<ProjectOption[]> {
   });
   return projects;
 }
-
-export const LINK_CONFLICT_MARKER = "LINK_CONFLICT";
 
 /**
  * Pivots on the magnet client. Distinct from linkProjectToMagnetClient

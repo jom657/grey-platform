@@ -73,3 +73,9 @@ export function isEditableColumn(key: string): key is EditableColumn {
 }
 
 export { TEXT_COLUMNS };
+
+// Tag embedded in the Error.message thrown by `linkMagnetClientToProject`
+// when the target project is already linked to a different magnet client.
+// Lives here (not in the "use server" action file) because that file may
+// only export async functions.
+export const LINK_CONFLICT_MARKER = "LINK_CONFLICT";

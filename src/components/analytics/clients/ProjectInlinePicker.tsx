@@ -20,10 +20,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  LINK_CONFLICT_MARKER,
   linkMagnetClientToProject,
   type ProjectOption,
 } from "@/actions/analytics-clients";
+import { LINK_CONFLICT_MARKER } from "@/lib/magnet/clients-admin-schema";
 import { cn } from "@/lib/utils";
 
 export function ProjectInlinePicker({
