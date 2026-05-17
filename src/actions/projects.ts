@@ -6,6 +6,8 @@ import prisma from "@/lib/prisma";
 import { ProjectStatus } from "@prisma/client";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { logActivity, ActivityTypes } from "@/lib/activity";
+import { sendEmail, getAppUrl } from "@/lib/email";
+import { ClientInviteEmail } from "@/lib/email-templates";
 
 export interface ProjectState {
   error?: string;
@@ -855,6 +857,45 @@ export async function addProjectClient(
     where: { id: projectId },
     data: { clientUsers: { connect: { id: userId } } },
   });
+
+  // Welcome email — fires only on the user's first project link.
+  // Idempotent because the connect above is already committed; counting
+  // links AFTER and gating on === 1 means re-linking the same user to a
+  // second project won't trigger another invite.
+  try {
+    const linkCount = await prisma.project.count({
+      where: { clientUsers: { some: { id: userId } } },
+    });
+    if (linkCount === 1) {
+      const [client, project] = await Promise.all([
+        prisma.user.findUnique({
+          where: { id: userId },
+          select: { email: true, name: true },
+        }),
+        prisma.project.findUnique({
+          where: { id: projectId },
+          select: { name: true },
+        }),
+      ]);
+      if (client?.email && project?.name) {
+        const portalUrl = `${getAppUrl()}/client-login?email=${encodeURIComponent(client.email)}`;
+        const agencyName = process.env.AGENCY_NAME ?? "Magnet Marketing";
+        await sendEmail({
+          to: client.email,
+          subject: `Welcome to ${agencyName} — your client portal`,
+          react: ClientInviteEmail({
+            recipientName: client.name ?? undefined,
+            projectName: project.name,
+            portalUrl,
+            agencyName,
+          }),
+        });
+      }
+    }
+  } catch (err) {
+    // Don't fail the link operation if the email fails — admins can re-send manually.
+    console.error("[addProjectClient] welcome email failed:", err);
+  }
 
   revalidatePath("/projects");
   revalidatePath(`/projects/${projectId}`);
