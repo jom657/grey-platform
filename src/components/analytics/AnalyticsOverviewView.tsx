@@ -126,8 +126,13 @@ export function AnalyticsOverviewView({
   const healthResult = health.forKey === dataKey ? health.result : null;
 
   useEffect(() => {
+    // Client Health ranks the whole book — skip when filtering to one client.
+    if (filteringByClient) {
+      setHealth({ result: null, forKey: dataKey, error: null });
+      return;
+    }
     let cancelled = false;
-    getClientHealth(data.window, customRange, clientId)
+    getClientHealth(data.window, customRange)
       .then((d) => {
         if (!cancelled) setHealth({ result: d, forKey: dataKey, error: null });
       })
@@ -139,7 +144,7 @@ export function AnalyticsOverviewView({
     return () => {
       cancelled = true;
     };
-  }, [data.window, customRange, clientId, dataKey]);
+  }, [data.window, customRange, dataKey, filteringByClient]);
 
   const syncUrl = (nextClientId: number | null) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -280,7 +285,7 @@ export function AnalyticsOverviewView({
         </section>
       )}
 
-      {data.configured && (
+      {data.configured && !filteringByClient && (
         <section className="space-y-4">
           <div className="flex items-center gap-3">
             <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-primary">
