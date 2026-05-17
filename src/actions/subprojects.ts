@@ -80,6 +80,7 @@ export async function getSubproject(subprojectId: string) {
           googleDriveFolderId: true,
           owner: { select: { id: true, name: true, email: true, image: true } },
           members: { select: { id: true, name: true, email: true, image: true } },
+          clientUsers: { select: { id: true, name: true, email: true, image: true } },
           departments: { select: { id: true, name: true } },
         },
       },

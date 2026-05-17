@@ -87,13 +87,15 @@ export default async function DashboardPage() {
   const isAdminOrManager = currentUser?.role === "ADMIN" || currentUser?.role === "MANAGER";
   const isClient = currentUser?.role === "CLIENT";
 
-  // Always filter by assignment — dashboard is personal for every user.
-  // CLIENT users are never assignees; their task lists scope by project instead (see taskWhere).
+  // Always filter by assignment — dashboard is personal for every user,
+  // including CLIENT users who can now be task assignees on their linked projects.
   const userTaskOr = [
     { assignees: { some: { id: session.user.id } } },
     { subtasks: { some: { assigneeId: session.user.id } } },
   ];
 
+  // Active project count: CLIENT scopes by clientUsers link;
+  // member/owner branch unchanged.
   const projectOr = isAdmin
     ? undefined
     : isClient
@@ -115,18 +117,12 @@ export default async function DashboardPage() {
           ],
         };
 
-  // Task list scope: members/admins see their assignments; CLIENT sees their linked projects' tasks.
-  const taskWhere = isClient
-    ? {
-        project: {
-          clientUsers: { some: { id: session.user.id } },
-          status: { not: "COMPLETED" as const },
-        },
-      }
-    : {
-        OR: userTaskOr,
-        project: { status: { not: "COMPLETED" as const } },
-      };
+  // Personal task scope — same shape for every non-admin role: tasks where
+  // you're an assignee (direct or via subtasks) in non-completed projects.
+  const taskWhere = {
+    OR: userTaskOr,
+    project: { status: { not: "COMPLETED" as const } },
+  };
 
   const now = new Date();
   // 12 months covers the longest granularity (monthly view); we re-bucket on the server

@@ -150,7 +150,6 @@ export function Sidebar({ userRole }: SidebarProps) {
 
   const isAdminOrManager = userRole === "ADMIN" || userRole === "MANAGER";
   const isAdmin = userRole === "ADMIN";
-  const isClient = userRole === "CLIENT";
   const isAgentsActive = pathname.startsWith("/agents");
   const isSettingsActive = pathname.startsWith("/admin");
 
@@ -182,9 +181,7 @@ export function Sidebar({ userRole }: SidebarProps) {
   const homeItem: NavItemDef = { title: "Home", href: "/dashboard", icon: Home };
 
   const pmItems: NavItemDef[] = [
-    ...(isClient
-      ? []
-      : [{ title: "My Tasks", href: "/my-tasks", icon: CheckSquare }]),
+    { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
     { title: "Projects", href: "/projects", icon: FolderKanban },
     ...(isAdminOrManager
       ? [{ title: "Templates", href: "/templates", icon: LayoutTemplate }]
