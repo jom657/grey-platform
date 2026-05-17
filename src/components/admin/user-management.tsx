@@ -196,7 +196,12 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
   });
 
   const handleCreateUser = () => {
-    if (!newUserData.email || !newUserData.name || !newUserData.password) {
+    const passwordRequired = newUserData.role !== "CLIENT";
+    if (
+      !newUserData.email ||
+      !newUserData.name ||
+      (passwordRequired && !newUserData.password)
+    ) {
       toast.error("Please fill in all fields");
       return;
     }
@@ -567,18 +572,27 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
                       placeholder="john@example.com"
                     />
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="password">Password</Label>
-                    <Input
-                      id="password"
-                      type="password"
-                      value={newUserData.password}
-                      onChange={(e) =>
-                        setNewUserData({ ...newUserData, password: e.target.value })
-                      }
-                      placeholder="Min 6 characters"
-                    />
-                  </div>
+                  {newUserData.role !== "CLIENT" && (
+                    <div className="space-y-2">
+                      <Label htmlFor="password">Password</Label>
+                      <Input
+                        id="password"
+                        type="password"
+                        value={newUserData.password}
+                        onChange={(e) =>
+                          setNewUserData({ ...newUserData, password: e.target.value })
+                        }
+                        placeholder="Min 6 characters"
+                      />
+                    </div>
+                  )}
+                  {newUserData.role === "CLIENT" && (
+                    <p className="text-xs text-muted-foreground rounded-md bg-muted/50 px-3 py-2">
+                      No password needed — clients sign in via a 6-digit
+                      email code. They&apos;ll receive a welcome email once
+                      linked to a project.
+                    </p>
+                  )}
                   <div className="space-y-2">
                     <Label htmlFor="role">Role</Label>
                     <Select

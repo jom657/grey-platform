@@ -142,8 +142,11 @@ export async function createUser(data: {
     return { success: false, error: "Unauthorized" };
   }
 
-  // Validate password length
-  if (data.password.length < 6) {
+  // CLIENT users authenticate via magic-link, no password required.
+  const isClient = data.role === "CLIENT";
+
+  // Validate password length (skipped for CLIENT)
+  if (!isClient && data.password.length < 6) {
     return { success: false, error: "Password must be at least 6 characters" };
   }
 
@@ -157,7 +160,7 @@ export async function createUser(data: {
   }
 
   try {
-    const hashedPassword = await hash(data.password, 12);
+    const hashedPassword = isClient ? null : await hash(data.password, 12);
 
     const user = await prisma.user.create({
       data: {
