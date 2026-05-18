@@ -38,7 +38,7 @@ const PERMISSION_MATRIX: PermissionMatrix = {
     ADMIN: true,
     MANAGER: true,
     MEMBER: true,
-    CLIENT: false,
+    CLIENT: true,
   },
   PROJECT_ASSIGNED: {
     ADMIN: true,

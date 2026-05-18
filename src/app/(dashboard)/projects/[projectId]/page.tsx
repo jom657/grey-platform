@@ -34,6 +34,9 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
       members: {
         select: { id: true, name: true, email: true, image: true },
       },
+      clientUsers: {
+        select: { id: true, name: true, email: true, image: true },
+      },
       departments: {
         select: { id: true, name: true },
       },
@@ -53,8 +56,9 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
   const isManager = currentUser?.role === "MANAGER";
   const isOwner = project.ownerId === session.user.id;
   const isMember = project.members.some((m) => m.id === session.user.id);
+  const isLinkedClient = project.clientUsers.some((c) => c.id === session.user.id);
 
-  if (!isAdmin && !isOwner && !isMember) {
+  if (!isAdmin && !isOwner && !isMember && !isLinkedClient) {
     notFound();
   }
 
@@ -83,10 +87,11 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
     // No linked client or auth error — AI tab will show empty state.
   }
 
-  // Combine owner + members as selectable project members (deduplicated)
+  // Combine owner + members + linked CLIENT users as selectable assignees (deduplicated).
   const allMemberMap = new Map<string, { id: string; name: string | null; email: string; image: string | null }>();
   allMemberMap.set(project.owner.id, project.owner);
   for (const m of project.members) allMemberMap.set(m.id, m);
+  for (const c of project.clientUsers) allMemberMap.set(c.id, c);
   const projectMembers = Array.from(allMemberMap.values());
 
   return (

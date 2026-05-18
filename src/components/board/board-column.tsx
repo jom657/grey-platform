@@ -105,9 +105,10 @@ interface BoardColumnProps {
   column: ColumnWithTasks;
   projectId: string;
   subprojectId: string;
+  readOnly?: boolean;
 }
 
-export function BoardColumn({ column, projectId, subprojectId }: BoardColumnProps) {
+export function BoardColumn({ column, projectId, subprojectId, readOnly = false }: BoardColumnProps) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>("default");
@@ -183,13 +184,15 @@ export function BoardColumn({ column, projectId, subprojectId }: BoardColumnProp
     >
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <button
-            {...attributes}
-            {...listeners}
-            className="cursor-grab active:cursor-grabbing touch-none"
-          >
-            <GripVertical className="h-4 w-4 text-muted-foreground hover:text-foreground" />
-          </button>
+          {!readOnly && (
+            <button
+              {...attributes}
+              {...listeners}
+              className="cursor-grab active:cursor-grabbing touch-none"
+            >
+              <GripVertical className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+            </button>
+          )}
           <div
             className="h-3 w-3 rounded-full"
             style={{ backgroundColor: column.color }}
@@ -205,15 +208,17 @@ export function BoardColumn({ column, projectId, subprojectId }: BoardColumnProp
         </div>
 
         <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="h-6 w-6"
-            title="Add task"
-            onClick={() => setIsAddingTask(true)}
-          >
-            <Plus className="h-4 w-4" />
-          </Button>
+          {!readOnly && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="h-6 w-6"
+              title="Add task"
+              onClick={() => setIsAddingTask(true)}
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -244,22 +249,24 @@ export function BoardColumn({ column, projectId, subprojectId }: BoardColumnProp
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="h-6 w-6">
-                <MoreVertical className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onClick={() => setShowDeleteDialog(true)}
-                className="text-destructive focus:text-destructive"
-              >
-                <Trash2 className="mr-2 h-4 w-4" />
-                Delete Column
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {!readOnly && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" className="h-6 w-6">
+                  <MoreVertical className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  onClick={() => setShowDeleteDialog(true)}
+                  className="text-destructive focus:text-destructive"
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete Column
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </div>
 

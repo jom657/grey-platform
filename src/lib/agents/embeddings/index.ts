@@ -8,6 +8,14 @@ const DIMENSIONS = 1024
 const BATCH_SIZE = 128
 
 function getProvider(): 'voyage' | 'openai' | null {
+  // Explicit override wins. Lets you pin OpenAI even when VOYAGE_API_KEY is
+  // still in the env (handy for temporary swaps). Set EMBEDDING_PROVIDER=openai
+  // or EMBEDDING_PROVIDER=voyage in .env.
+  const forced = process.env.EMBEDDING_PROVIDER?.toLowerCase()
+  if (forced === 'openai') return process.env.OPENAI_API_KEY ? 'openai' : null
+  if (forced === 'voyage') return process.env.VOYAGE_API_KEY ? 'voyage' : null
+
+  // Default preference: Voyage first, OpenAI fallback.
   if (process.env.VOYAGE_API_KEY) return 'voyage'
   if (process.env.OPENAI_API_KEY) return 'openai'
   return null

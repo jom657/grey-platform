@@ -30,6 +30,8 @@ async function getProjectAccess(projectId: string, userId: string) {
       OR: [
         { ownerId: userId },
         { members: { some: { id: userId } } },
+        // CLIENT users get access via the dedicated clientUsers relation.
+        { clientUsers: { some: { id: userId } } },
       ],
     },
     select: { id: true, ownerId: true },
@@ -80,6 +82,7 @@ export async function getSubproject(subprojectId: string) {
           googleDriveFolderId: true,
           owner: { select: { id: true, name: true, email: true, image: true } },
           members: { select: { id: true, name: true, email: true, image: true } },
+          clientUsers: { select: { id: true, name: true, email: true, image: true } },
           departments: { select: { id: true, name: true } },
         },
       },

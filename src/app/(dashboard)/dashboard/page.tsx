@@ -72,6 +72,21 @@ function formatOverdue(date: Date): string {
   return months === 1 ? "1 month" : `${months} months`;
 }
 
+function formatDistanceToNowShort(date: Date): string {
+  const now = new Date();
+  const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  const weeks = Math.floor(days / 7);
+  if (weeks < 4) return `${weeks}w ago`;
+  const months = Math.floor(days / 30);
+  return `${months}mo ago`;
+}
+
 export default async function DashboardPage() {
   const session = await auth();
 
@@ -85,29 +100,44 @@ export default async function DashboardPage() {
   });
   const isAdmin = currentUser?.role === "ADMIN";
   const isAdminOrManager = currentUser?.role === "ADMIN" || currentUser?.role === "MANAGER";
+  const isClient = currentUser?.role === "CLIENT";
 
-  // Always filter by assignment — dashboard is personal for every user
+  // Always filter by assignment — dashboard is personal for every user,
+  // including CLIENT users who can now be task assignees on their linked projects.
   const userTaskOr = [
     { assignees: { some: { id: session.user.id } } },
     { subtasks: { some: { assigneeId: session.user.id } } },
   ];
 
+  // Active project count: CLIENT scopes by clientUsers link;
+  // member/owner branch unchanged.
   const projectOr = isAdmin
     ? undefined
-    : [
-        { ownerId: session.user.id },
-        { members: { some: { id: session.user.id } } },
-      ];
-
-  // Stats section: admin/manager see all; member/client see only their projects
-  const statsProjectFilter = isAdminOrManager
-    ? {}
-    : {
-        OR: [
+    : isClient
+      ? [{ clientUsers: { some: { id: session.user.id } } }]
+      : [
           { ownerId: session.user.id },
           { members: { some: { id: session.user.id } } },
-        ],
-      };
+        ];
+
+  // Stats section: admin/manager see all; member sees their projects; client sees linked projects
+  const statsProjectFilter = isAdminOrManager
+    ? {}
+    : isClient
+      ? { clientUsers: { some: { id: session.user.id } } }
+      : {
+          OR: [
+            { ownerId: session.user.id },
+            { members: { some: { id: session.user.id } } },
+          ],
+        };
+
+  // Personal task scope — same shape for every non-admin role: tasks where
+  // you're an assignee (direct or via subtasks) in non-completed projects.
+  const taskWhere = {
+    OR: userTaskOr,
+    project: { status: { not: "COMPLETED" as const } },
+  };
 
   const now = new Date();
   // 12 months covers the longest granularity (monthly view); we re-bucket on the server
@@ -131,39 +161,33 @@ export default async function DashboardPage() {
   ] = await Promise.all([
     // Total task count (exclude completed projects)
     prisma.task.count({
-      where: {
-        OR: userTaskOr,
-        project: { status: { not: "COMPLETED" } },
-      },
+      where: taskWhere,
     }),
 
     // Urgent + High priority count (exclude Done/Completed columns & completed projects)
     prisma.task.count({
       where: {
-        OR: userTaskOr,
+        ...taskWhere,
         priority: { in: ["URGENT", "HIGH"] },
         column: { name: { notIn: ["Done", "Completed"] } },
-        project: { status: { not: "COMPLETED" } },
       },
     }),
 
     // Overdue count (exclude Done/Completed columns & completed projects)
     prisma.task.count({
       where: {
-        OR: userTaskOr,
+        ...taskWhere,
         dueDate: { lt: now },
         column: { name: { notIn: ["Done", "Completed"] } },
-        project: { status: { not: "COMPLETED" } },
       },
     }),
 
     // Urgent/High priority task list (up to 8)
     prisma.task.findMany({
       where: {
-        OR: userTaskOr,
+        ...taskWhere,
         priority: { in: ["URGENT", "HIGH"] },
         column: { name: { notIn: ["Done", "Completed"] } },
-        project: { status: { not: "COMPLETED" } },
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -177,10 +201,9 @@ export default async function DashboardPage() {
     // Overdue task list (up to 8)
     prisma.task.findMany({
       where: {
-        OR: userTaskOr,
+        ...taskWhere,
         dueDate: { lt: now },
         column: { name: { notIn: ["Done", "Completed"] } },
-        project: { status: { not: "COMPLETED" } },
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -290,6 +313,177 @@ export default async function DashboardPage() {
     // ── Marketing KPIs — auth-only, available to every signed-in user
     getHomeAnalyticsKpis(),
   ]);
+
+  // ── CLIENT-only: observer-focused dashboard data ──────────────────────────
+  // Reframes the home from "what's on my plate" → "how is the agency doing
+  // for me". Replaces the personal-task tiles + Urgent/Overdue panels with
+  // team-workload, project-health, and "for-you" views.
+  const sevenDaysAgo = subDays(now, 7);
+  const sevenDaysAhead = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+  type ClientProjectStatus = {
+    id: string;
+    name: string;
+    status: string;
+    updatedAt: Date;
+    totalTasks: number;
+    doneTasks: number;
+    progress: number;
+  };
+  type SimpleTaskWithProject = {
+    id: string;
+    title: string;
+    dueDate: Date | null;
+    priority: string;
+    projectId: string;
+    subprojectId: string | null;
+    project: { id: string; name: string };
+    subproject: { id: string; name: string } | null;
+    column: { name: string };
+    assignees: { id: string; name: string | null; image: string | null }[];
+  };
+
+  const [
+    clientCompletedThisWeek,
+    clientInProgressCount,
+    clientProjectStatuses,
+    clientUpcomingTasks,
+    clientAwaitingTasks,
+  ]: [
+    number,
+    number,
+    ClientProjectStatus[],
+    SimpleTaskWithProject[],
+    SimpleTaskWithProject[],
+  ] = isClient
+    ? await Promise.all([
+        // Completed this week — headline stat
+        prisma.task.count({
+          where: {
+            project: { clientUsers: { some: { id: session.user.id } } },
+            column: { name: { in: ["Done", "Completed"] } },
+            updatedAt: { gte: sevenDaysAgo },
+          },
+        }),
+        // Tasks in progress — team workload (any assignee)
+        prisma.task.count({
+          where: {
+            project: {
+              clientUsers: { some: { id: session.user.id } },
+              status: { not: "COMPLETED" },
+            },
+            column: { name: { notIn: ["Done", "Completed"] } },
+          },
+        }),
+        // Per-project status (active only) — for the Project Status section
+        prisma.project
+          .findMany({
+            where: {
+              clientUsers: { some: { id: session.user.id } },
+              status: { not: "COMPLETED" },
+            },
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              updatedAt: true,
+              columns: {
+                select: { name: true, _count: { select: { tasks: true } } },
+              },
+            },
+            orderBy: { updatedAt: "desc" },
+          })
+          .then((projects) =>
+            projects.map((p) => {
+              const totalTasks = p.columns.reduce(
+                (s, c) => s + c._count.tasks,
+                0
+              );
+              const doneTasks = p.columns
+                .filter((c) => ["Done", "Completed"].includes(c.name))
+                .reduce((s, c) => s + c._count.tasks, 0);
+              const progress =
+                totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
+              return {
+                id: p.id,
+                name: p.name,
+                status: p.status,
+                updatedAt: p.updatedAt,
+                totalTasks,
+                doneTasks,
+                progress,
+              };
+            })
+          ),
+        // Coming up (next 7 days deadlines, any assignee in client's projects)
+        prisma.task.findMany({
+          where: {
+            project: {
+              clientUsers: { some: { id: session.user.id } },
+              status: { not: "COMPLETED" },
+            },
+            dueDate: { gte: now, lt: sevenDaysAhead },
+            column: { name: { notIn: ["Done", "Completed"] } },
+          },
+          select: {
+            id: true,
+            title: true,
+            dueDate: true,
+            priority: true,
+            projectId: true,
+            subprojectId: true,
+            project: { select: { id: true, name: true } },
+            subproject: { select: { id: true, name: true } },
+            column: { select: { name: true } },
+            assignees: { select: { id: true, name: true, image: true } },
+          },
+          orderBy: { dueDate: "asc" },
+          take: 8,
+        }),
+        // Awaiting your input — assigned to CLIENT + overdue OR urgent/high
+        prisma.task.findMany({
+          where: {
+            assignees: { some: { id: session.user.id } },
+            project: { clientUsers: { some: { id: session.user.id } } },
+            column: { name: { notIn: ["Done", "Completed"] } },
+            OR: [
+              { dueDate: { lt: now } },
+              { priority: { in: ["URGENT", "HIGH"] } },
+            ],
+          },
+          select: {
+            id: true,
+            title: true,
+            dueDate: true,
+            priority: true,
+            projectId: true,
+            subprojectId: true,
+            project: { select: { id: true, name: true } },
+            subproject: { select: { id: true, name: true } },
+            column: { select: { name: true } },
+            assignees: { select: { id: true, name: true, image: true } },
+          },
+          orderBy: [{ dueDate: "asc" }, { priority: "desc" }],
+          take: 8,
+        }),
+      ])
+    : [0, 0, [], [], []];
+
+  // Overall progress: avg progress weighted by task count
+  const clientOverallProgress = isClient
+    ? (() => {
+        const totals = clientProjectStatuses.reduce(
+          (acc, p) => ({
+            total: acc.total + p.totalTasks,
+            done: acc.done + p.doneTasks,
+          }),
+          { total: 0, done: 0 }
+        );
+        return totals.total > 0
+          ? Math.round((totals.done / totals.total) * 100)
+          : 0;
+      })()
+    : 0;
 
   // ── Compute Company Pulse data ─────────────────────────────────────────────
   let companyPulse: CompanyPulseData | null = null;
@@ -491,6 +685,55 @@ export default async function DashboardPage() {
     },
   ];
 
+  // CLIENT-specific tiles: framed for observers, not assignees.
+  // First-project link target so all CTAs lead somewhere useful.
+  const firstClientProjectHref =
+    clientProjectStatuses[0]?.id
+      ? `/projects/${clientProjectStatuses[0].id}`
+      : "/dashboard";
+  const clientStatCards: StatCard[] = [
+    {
+      label: "Active Projects",
+      value: String(projectCount),
+      sub: "Your portfolio",
+      href: firstClientProjectHref,
+      icon: FolderKanban,
+      iconClass: "bg-primary/12 text-primary ring-primary/20",
+      accentLine: "via-primary/50",
+      glow: "bg-primary/[0.08] dark:bg-primary/[0.12]",
+    },
+    {
+      label: "Tasks in Progress",
+      value: String(clientInProgressCount),
+      sub: "Team is working on these",
+      href: firstClientProjectHref,
+      icon: Activity,
+      iconClass: "bg-accent/12 text-accent ring-accent/20",
+      accentLine: "via-accent/50",
+      glow: "bg-accent/[0.08] dark:bg-accent/[0.12]",
+    },
+    {
+      label: "Completed this week",
+      value: String(clientCompletedThisWeek),
+      sub: "Shipped in last 7 days",
+      href: firstClientProjectHref,
+      icon: CheckCircle2,
+      iconClass: "bg-emerald-500/12 text-emerald-500 ring-emerald-500/25",
+      accentLine: "via-emerald-500/50",
+      glow: "bg-emerald-500/[0.08] dark:bg-emerald-500/[0.12]",
+    },
+    {
+      label: "Overall progress",
+      value: `${clientOverallProgress}%`,
+      sub: "Across your projects",
+      href: firstClientProjectHref,
+      icon: TrendingUp,
+      iconClass: "bg-sky-500/12 text-sky-500 ring-sky-500/25",
+      accentLine: "via-sky-500/50",
+      glow: "bg-sky-500/[0.08] dark:bg-sky-500/[0.12]",
+    },
+  ];
+
   const k = homeAnalytics.kpis;
   const mktStatCards: StatCard[] = [
     {
@@ -603,174 +846,388 @@ export default async function DashboardPage() {
           <div className="flex items-center gap-3">
             <p className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary shrink-0">
               <Sparkles className="h-3 w-3" />
-              Project &amp; Task Summary
+              {isClient ? "Snapshot" : "Project & Task Summary"}
             </p>
             <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
           </div>
           <p className="text-[12px] text-muted-foreground pl-5">
-            Snapshot of your projects, priorities, and what needs attention today.
+            {isClient
+              ? "How your projects are tracking and what's moving this week."
+              : "Snapshot of your projects, priorities, and what needs attention today."}
           </p>
         </div>
 
         <div className="grid gap-3 sm:gap-4 lg:grid-cols-4 lg:auto-rows-fr">
           {/* 2x2 stat tiles — col-span-2, row-span-2 */}
           <div className="lg:col-span-2 lg:row-span-2 grid grid-cols-2 gap-3 sm:gap-4">
-            {pmStatCards.map((card) => (
+            {(isClient ? clientStatCards : pmStatCards).map((card) => (
               <CompactStatCard key={card.label} card={card} surface={PULSE_SURFACE} />
             ))}
           </div>
 
-          {/* Urgent & High Priority — full column height */}
-          <div className={`${PULSE_SURFACE} lg:row-span-2 flex flex-col`}>
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-500/50 to-transparent"
-            />
-            <span
-              aria-hidden
-              className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/[0.08] dark:bg-transparent blur-3xl"
-            />
-            <div className="relative px-4 pt-4 pb-3 shrink-0">
-              <div className="flex items-center justify-between gap-2">
+          {/* Side panel 1 — internal: Urgent & High; CLIENT: Coming up */}
+          {isClient ? (
+            <div className={`${PULSE_SURFACE} lg:row-span-2 flex flex-col`}>
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
+              />
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-primary/[0.08] dark:bg-transparent blur-3xl"
+              />
+              <div className="relative px-4 pt-4 pb-3 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/12 text-amber-500 shrink-0 ring-1 ring-inset ring-amber-500/25">
-                    <AlertTriangle className="h-[15px] w-[15px]" />
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/12 text-primary shrink-0 ring-1 ring-inset ring-primary/25">
+                    <Calendar className="h-[15px] w-[15px]" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-[13px] font-semibold tracking-tight">Urgent &amp; High</h3>
+                    <h3 className="text-[13px] font-semibold tracking-tight">Coming up</h3>
                     <p className="text-[10.5px] text-muted-foreground mt-0.5">
-                      {urgentHighTasks.length} need{urgentHighTasks.length === 1 ? "s" : ""} attention
+                      {clientUpcomingTasks.length} due in the next 7 days
                     </p>
                   </div>
                 </div>
-                <Link
-                  href="/my-tasks?priority=URGENT,HIGH"
-                  className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
-                >
-                  All
-                  <ArrowRight className="h-3 w-3" />
-                </Link>
               </div>
-            </div>
-            <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
-              {urgentHighTasks.length === 0 ? (
-                <div className="flex flex-col items-center justify-center text-center py-8 px-4">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 mb-2 ring-1 ring-inset ring-emerald-500/20">
-                    <CheckCircle2 className="h-5 w-5 text-emerald-500" strokeWidth={2} />
+              <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
+                {clientUpcomingTasks.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center text-center py-8 px-4">
+                    <p className="text-[12px] font-semibold text-foreground/90">Nothing due this week</p>
+                    <p className="text-[10.5px] text-muted-foreground mt-0.5">
+                      The team has no deadlines scheduled in the next 7 days.
+                    </p>
                   </div>
-                  <p className="text-[12px] font-semibold text-foreground/90">All caught up</p>
-                  <p className="text-[10.5px] text-muted-foreground mt-0.5">No urgent tasks.</p>
-                </div>
-              ) : (
-                <div className="space-y-0.5 px-2 pb-3">
-                  {urgentHighTasks.map((task) => {
-                    const isOverdue = task.dueDate && new Date(task.dueDate) < now;
-                    return (
+                ) : (
+                  <div className="space-y-0.5 px-2 pb-3">
+                    {clientUpcomingTasks.map((task) => (
                       <Link
                         key={task.id}
                         href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
                         className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60 transition-colors group"
                       >
-                        <div
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                            task.priority === "URGENT" ? "bg-rose-500" : "bg-amber-500"
-                          }`}
-                        />
+                        <div className="h-1.5 w-1.5 rounded-full shrink-0 bg-primary" />
                         <div className="flex-1 min-w-0">
                           <p className="text-[12px] font-medium truncate leading-tight">{task.title}</p>
                           <div className="flex items-center gap-1 mt-0.5">
                             <FolderKanban className="h-2.5 w-2.5 text-muted-foreground shrink-0" />
                             <p className="text-[10px] text-muted-foreground truncate">
                               {task.project.name}
+                              {task.assignees.length > 0 &&
+                                ` · ${task.assignees.map((a) => a.name ?? "Unknown").join(", ")}`}
                             </p>
                           </div>
                         </div>
                         {task.dueDate && (
-                          <span
-                            className={`text-[10px] font-medium shrink-0 flex items-center gap-0.5 rounded px-1 py-0.5 ${
-                              isOverdue ? "bg-rose-500/10 text-rose-500" : "bg-muted/70 text-muted-foreground"
-                            }`}
-                          >
+                          <span className="text-[10px] font-medium shrink-0 flex items-center gap-0.5 rounded px-1 py-0.5 bg-muted/70 text-muted-foreground">
                             <Calendar className="h-2.5 w-2.5" />
                             {new Date(task.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
                           </span>
                         )}
                       </Link>
-                    );
-                  })}
-                </div>
-              )}
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className={`${PULSE_SURFACE} lg:row-span-2 flex flex-col`}>
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-500/50 to-transparent"
+              />
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/[0.08] dark:bg-transparent blur-3xl"
+              />
+              <div className="relative px-4 pt-4 pb-3 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/12 text-amber-500 shrink-0 ring-1 ring-inset ring-amber-500/25">
+                      <AlertTriangle className="h-[15px] w-[15px]" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-[13px] font-semibold tracking-tight">Urgent &amp; High</h3>
+                      <p className="text-[10.5px] text-muted-foreground mt-0.5">
+                        {urgentHighTasks.length} need{urgentHighTasks.length === 1 ? "s" : ""} attention
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    href="/my-tasks?priority=URGENT,HIGH"
+                    className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
+                  >
+                    All
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
+                </div>
+              </div>
+              <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
+                {urgentHighTasks.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center text-center py-8 px-4">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 mb-2 ring-1 ring-inset ring-emerald-500/20">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-500" strokeWidth={2} />
+                    </div>
+                    <p className="text-[12px] font-semibold text-foreground/90">All caught up</p>
+                    <p className="text-[10.5px] text-muted-foreground mt-0.5">No urgent tasks.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-0.5 px-2 pb-3">
+                    {urgentHighTasks.map((task) => {
+                      const isOverdue = task.dueDate && new Date(task.dueDate) < now;
+                      return (
+                        <Link
+                          key={task.id}
+                          href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
+                          className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60 transition-colors group"
+                        >
+                          <div
+                            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                              task.priority === "URGENT" ? "bg-rose-500" : "bg-amber-500"
+                            }`}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-[12px] font-medium truncate leading-tight">{task.title}</p>
+                            <div className="flex items-center gap-1 mt-0.5">
+                              <FolderKanban className="h-2.5 w-2.5 text-muted-foreground shrink-0" />
+                              <p className="text-[10px] text-muted-foreground truncate">
+                                {task.project.name}
+                              </p>
+                            </div>
+                          </div>
+                          {task.dueDate && (
+                            <span
+                              className={`text-[10px] font-medium shrink-0 flex items-center gap-0.5 rounded px-1 py-0.5 ${
+                                isOverdue ? "bg-rose-500/10 text-rose-500" : "bg-muted/70 text-muted-foreground"
+                              }`}
+                            >
+                              <Calendar className="h-2.5 w-2.5" />
+                              {new Date(task.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
-          {/* Overdue — full column height */}
-          <div className={`${PULSE_SURFACE} lg:row-span-2 flex flex-col`}>
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-rose-500/50 to-transparent"
-            />
-            <span
-              aria-hidden
-              className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-rose-500/[0.08] dark:bg-transparent blur-3xl"
-            />
-            <div className="relative px-4 pt-4 pb-3 shrink-0">
-              <div className="flex items-center justify-between gap-2">
+          {/* Side panel 2 — internal: Overdue; CLIENT: Awaiting your input */}
+          {isClient ? (
+            <div className={`${PULSE_SURFACE} lg:row-span-2 flex flex-col`}>
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-500/50 to-transparent"
+              />
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-amber-500/[0.08] dark:bg-transparent blur-3xl"
+              />
+              <div className="relative px-4 pt-4 pb-3 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/12 text-rose-500 shrink-0 ring-1 ring-inset ring-rose-500/25">
-                    <Clock className="h-[15px] w-[15px]" />
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/12 text-amber-500 shrink-0 ring-1 ring-inset ring-amber-500/25">
+                    <AlertTriangle className="h-[15px] w-[15px]" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-[13px] font-semibold tracking-tight">Overdue</h3>
+                    <h3 className="text-[13px] font-semibold tracking-tight">Awaiting your input</h3>
                     <p className="text-[10.5px] text-muted-foreground mt-0.5">
-                      {overdueTasks.length} past due
+                      {clientAwaitingTasks.length === 0
+                        ? "You're all caught up"
+                        : `${clientAwaitingTasks.length} need${clientAwaitingTasks.length === 1 ? "s" : ""} your attention`}
                     </p>
                   </div>
                 </div>
-                <Link
-                  href="/my-tasks?dueDate=overdue"
-                  className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
-                >
-                  All
-                  <ArrowRight className="h-3 w-3" />
-                </Link>
+              </div>
+              <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
+                {clientAwaitingTasks.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center text-center py-8 px-4">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 mb-2 ring-1 ring-inset ring-emerald-500/20">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-500" strokeWidth={2} />
+                    </div>
+                    <p className="text-[12px] font-semibold text-foreground/90">All caught up</p>
+                    <p className="text-[10.5px] text-muted-foreground mt-0.5">
+                      Nothing waiting on you right now.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-0.5 px-2 pb-3">
+                    {clientAwaitingTasks.map((task) => {
+                      const isOverdue = task.dueDate && new Date(task.dueDate) < now;
+                      return (
+                        <Link
+                          key={task.id}
+                          href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
+                          className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60 transition-colors group"
+                        >
+                          <div
+                            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                              isOverdue ? "bg-rose-500" : task.priority === "URGENT" ? "bg-rose-500" : "bg-amber-500"
+                            }`}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-[12px] font-medium truncate leading-tight">{task.title}</p>
+                            <div className="flex items-center gap-1 mt-0.5">
+                              <FolderKanban className="h-2.5 w-2.5 text-muted-foreground shrink-0" />
+                              <p className="text-[10px] text-muted-foreground truncate">{task.project.name}</p>
+                            </div>
+                          </div>
+                          {task.dueDate && (
+                            <span
+                              className={`text-[10px] font-medium shrink-0 whitespace-nowrap rounded px-1 py-0.5 ${
+                                isOverdue ? "bg-rose-500/10 text-rose-500" : "bg-muted/70 text-muted-foreground"
+                              }`}
+                            >
+                              {isOverdue
+                                ? formatOverdue(new Date(task.dueDate))
+                                : new Date(task.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
-            <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
-              {overdueTasks.length === 0 ? (
-                <div className="flex flex-col items-center justify-center text-center py-8 px-4">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 mb-2 ring-1 ring-inset ring-emerald-500/20">
-                    <CheckCircle2 className="h-5 w-5 text-emerald-500" strokeWidth={2} />
+          ) : (
+            <div className={`${PULSE_SURFACE} lg:row-span-2 flex flex-col`}>
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-rose-500/50 to-transparent"
+              />
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-rose-500/[0.08] dark:bg-transparent blur-3xl"
+              />
+              <div className="relative px-4 pt-4 pb-3 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/12 text-rose-500 shrink-0 ring-1 ring-inset ring-rose-500/25">
+                      <Clock className="h-[15px] w-[15px]" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-[13px] font-semibold tracking-tight">Overdue</h3>
+                      <p className="text-[10.5px] text-muted-foreground mt-0.5">
+                        {overdueTasks.length} past due
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-[12px] font-semibold text-foreground/90">Nothing overdue</p>
-                  <p className="text-[10.5px] text-muted-foreground mt-0.5">Great job staying on top of things.</p>
+                  <Link
+                    href="/my-tasks?dueDate=overdue"
+                    className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors flex items-center gap-1 shrink-0"
+                  >
+                    All
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
                 </div>
-              ) : (
-                <div className="space-y-0.5 px-2 pb-3">
-                  {overdueTasks.map((task) => (
-                    <Link
-                      key={task.id}
-                      href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
-                      className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60 transition-colors group"
-                    >
-                      <div className="h-1.5 w-1.5 rounded-full shrink-0 bg-rose-500" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[12px] font-medium truncate leading-tight">{task.title}</p>
-                        <div className="flex items-center gap-1 mt-0.5">
-                          <FolderKanban className="h-2.5 w-2.5 text-muted-foreground shrink-0" />
-                          <p className="text-[10px] text-muted-foreground truncate">{task.project.name}</p>
+              </div>
+              <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
+                {overdueTasks.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center text-center py-8 px-4">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 mb-2 ring-1 ring-inset ring-emerald-500/20">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-500" strokeWidth={2} />
+                    </div>
+                    <p className="text-[12px] font-semibold text-foreground/90">Nothing overdue</p>
+                    <p className="text-[10.5px] text-muted-foreground mt-0.5">Great job staying on top of things.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-0.5 px-2 pb-3">
+                    {overdueTasks.map((task) => (
+                      <Link
+                        key={task.id}
+                        href={task.subproject ? `/projects/${task.projectId}/${task.subproject.id}` : `/projects/${task.projectId}`}
+                        className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60 transition-colors group"
+                      >
+                        <div className="h-1.5 w-1.5 rounded-full shrink-0 bg-rose-500" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[12px] font-medium truncate leading-tight">{task.title}</p>
+                          <div className="flex items-center gap-1 mt-0.5">
+                            <FolderKanban className="h-2.5 w-2.5 text-muted-foreground shrink-0" />
+                            <p className="text-[10px] text-muted-foreground truncate">{task.project.name}</p>
+                          </div>
                         </div>
-                      </div>
-                      <span className="text-[10px] font-medium text-rose-500 shrink-0 whitespace-nowrap bg-rose-500/10 rounded px-1 py-0.5">
-                        {formatOverdue(new Date(task.dueDate!))}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              )}
+                        <span className="text-[10px] font-medium text-rose-500 shrink-0 whitespace-nowrap bg-rose-500/10 rounded px-1 py-0.5">
+                          {formatOverdue(new Date(task.dueDate!))}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </section>
+
+      {/* ── CLIENT-only: Project status ────────────────────────────────────
+          Per-project progress bar + counts so the client can scan health
+          across their portfolio at a glance. Skipped when only one project
+          is linked (the headline "Overall progress" tile already covers it). */}
+      {isClient && clientProjectStatuses.length > 1 && (
+        <section className="space-y-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-3">
+              <p className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary shrink-0">
+                <Sparkles className="h-3 w-3" />
+                Project Status
+              </p>
+              <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
+            </div>
+            <p className="text-[12px] text-muted-foreground pl-5">
+              How each of your projects is tracking.
+            </p>
+          </div>
+
+          <div className={PULSE_SURFACE}>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
+            />
+            <div className="relative divide-y divide-border/30">
+              {clientProjectStatuses.map((p) => (
+                <Link
+                  key={p.id}
+                  href={`/projects/${p.id}`}
+                  className="flex items-center gap-4 px-4 py-3 hover:bg-muted/40 transition-colors group"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-semibold truncate leading-tight group-hover:text-primary transition-colors">
+                      {p.name}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      {p.doneTasks} of {p.totalTasks} task{p.totalTasks === 1 ? "" : "s"} done
+                      {" · "}
+                      Updated {formatDistanceToNowShort(new Date(p.updatedAt))}
+                    </p>
+                  </div>
+
+                  {/* Progress bar */}
+                  <div className="hidden sm:flex flex-col items-end gap-1 min-w-[140px]">
+                    <span className="text-[11px] font-semibold tabular-nums text-foreground">
+                      {p.progress}%
+                    </span>
+                    <div className="h-1.5 w-full rounded-full bg-muted-foreground/15 overflow-hidden ring-1 ring-inset ring-foreground/[0.03]">
+                      <div
+                        className={`h-full rounded-full transition-[width] duration-500 ease-out ${
+                          p.progress === 100
+                            ? "bg-gradient-to-r from-emerald-500/80 to-emerald-400"
+                            : p.progress >= 60
+                              ? "bg-gradient-to-r from-cyan-500/75 to-cyan-400"
+                              : "bg-gradient-to-r from-primary/70 to-primary"
+                        }`}
+                        style={{ width: `${p.progress}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground transition-all group-hover:text-foreground group-hover:translate-x-0.5 shrink-0" />
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* ── Section 2: SEO Analytics Summary ───────────────────────────────
           Sketch layout: left col (2/3) stacks Leads-daily + Conversion Funnel;
@@ -796,7 +1253,16 @@ export default async function DashboardPage() {
           </p>
         </div>
 
-        {!homeAnalytics.configured ? (
+        {homeAnalytics.scope === "client-empty" ? (
+          <div className={`${PULSE_SURFACE} px-4 py-6 text-center`}>
+            <p className="text-[13px] font-semibold text-foreground/90">
+              Your analytics aren&apos;t connected yet
+            </p>
+            <p className="text-[11.5px] text-muted-foreground mt-1">
+              Contact your account manager to wire up your campaign data.
+            </p>
+          </div>
+        ) : !homeAnalytics.configured ? (
           <div className={`${PULSE_SURFACE} px-4 py-3 text-[12px] text-muted-foreground`}>
             Marketing analytics are not configured yet.
           </div>
@@ -861,16 +1327,25 @@ export default async function DashboardPage() {
                     <Sparkles className="h-[17px] w-[17px]" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-[14px] font-semibold tracking-tight">Overall analysis</h3>
+                    <h3 className="text-[14px] font-semibold tracking-tight">
+                      {homeAnalytics.scope === "client" ? "Your performance" : "Overall analysis"}
+                    </h3>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
-                      SEO-weighted · {homeAnalytics.analysis.clientsEvaluated} active client
-                      {homeAnalytics.analysis.clientsEvaluated === 1 ? "" : "s"} · {homeAnalytics.windowLabel.toLowerCase()}
+                      SEO-weighted · {homeAnalytics.windowLabel.toLowerCase()}
+                      {homeAnalytics.scope !== "client" &&
+                        ` · ${homeAnalytics.analysis.clientsEvaluated} active client${homeAnalytics.analysis.clientsEvaluated === 1 ? "" : "s"}`}
                     </p>
                   </div>
                 </div>
               </div>
               <div className="relative px-4 pb-4 flex-1 min-h-0">
-                <HeadlineRead bullets={homeAnalytics.analysis.bullets} />
+                <HeadlineRead
+                  bullets={
+                    homeAnalytics.scope === "client"
+                      ? homeAnalytics.headline
+                      : homeAnalytics.analysis.bullets
+                  }
+                />
               </div>
             </div>
           </div>

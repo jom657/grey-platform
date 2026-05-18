@@ -8,6 +8,7 @@ import { syncTaskReminders } from "./reminders";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { getManagersForProject } from "@/lib/notification-permissions";
 import { logActivity, ActivityTypes } from "@/lib/activity";
+import { rejectIfClient } from "@/lib/role-guards";
 
 export interface TaskState {
   error?: string;
@@ -58,6 +59,9 @@ export async function createTask(
   columnId: string,
   formData: FormData
 ): Promise<TaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -141,6 +145,9 @@ export async function updateTask(
     departmentIds?: string[];
   }
 ): Promise<TaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -354,6 +361,9 @@ export async function updateTask(
 }
 
 export async function deleteTask(taskId: string): Promise<TaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -409,6 +419,9 @@ export async function moveTask(
   newColumnId: string,
   newPosition: number
 ): Promise<TaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) {
     return { error: "Unauthorized" };
@@ -628,6 +641,9 @@ export async function moveMyTaskToColumn(
   targetColumnName: string,
   newPosition: number
 ): Promise<TaskState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
 
@@ -734,6 +750,9 @@ export async function addTaskLink(
   url: string,
   title: string | null
 ): Promise<TaskLinkState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
 
@@ -771,6 +790,9 @@ export async function updateTaskLink(
   url: string,
   title: string | null
 ): Promise<TaskLinkState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
 
@@ -795,6 +817,9 @@ export async function updateTaskLink(
 }
 
 export async function removeTaskLink(linkId: string): Promise<TaskLinkState> {
+  const guard = await rejectIfClient();
+  if (!guard.ok) return { error: guard.error };
+
   const session = await auth();
   if (!session?.user) return { error: "Unauthorized" };
 

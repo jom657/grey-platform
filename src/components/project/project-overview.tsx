@@ -12,7 +12,7 @@ import {
   User, Building2, Globe, MapPin, Mail, Phone,
   Briefcase, CalendarDays, Tag,
   Image, Star, BarChart3, Search, Link2,
-  Apple, HardDrive, FileText, Megaphone, StickyNote,
+  Apple, HardDrive, FileText,
 } from "lucide-react";
 import type { FullOverview } from "@/actions/overview";
 import { updateSectionData } from "@/actions/overview";
@@ -27,7 +27,7 @@ type ChecklistState = Record<string, boolean>;
 interface ColDef {
   key: string;
   label: string;
-  type?: "text" | "url" | "password" | "textarea";
+  type?: "text" | "url" | "password" | "textarea" | "check";
   width?: "xs" | "sm" | "md" | "lg" | "xl";
   readOnly?: boolean;
 }
@@ -37,6 +37,7 @@ interface FieldDef {
   label: string;
   type?: "text" | "url" | "date" | "textarea" | "password";
   placeholder?: string;
+  defaultValue?: string;
   span?: 2;
   icon?: React.ReactNode;
 }
@@ -62,6 +63,8 @@ interface TabDef {
 
 const TABS: TabDef[] = [
   { id: "frontPage",       label: "Front Page",        type: "info"      },
+  { id: "quickLinks",      label: "Quick Links",       type: "info"      },
+  { id: "socialMediaAudit",label: "Social Media Audit",type: "table"     },
   { id: "onboarding",      label: "Onboarding",        type: "checklist" },
   { id: "brandedProfiles", label: "Brand Profile",     type: "table"     },
   { id: "reputation",      label: "Reputation",        type: "table"     },
@@ -89,6 +92,8 @@ const TABS: TabDef[] = [
 // Group name → tab IDs shown when that top-level tab is active
 export const SECTION_GROUPS: Record<string, string[]> = {
   clientDetails:      ["frontPage"],
+  quickLinks:         ["quickLinks"],
+  socialMediaAudit:   ["socialMediaAudit"],
   checklist:          ["onboarding", "onPageSEO", "googleAds", "localSEO", "webGoLive"],
   credentials:        ["allLogins", "brandedProfiles", "reputation"],
   seoResearch:        ["keywords", "competitors", "nicheEdits", "pbns", "web20"],
@@ -125,6 +130,10 @@ const FRONT_PAGE_GROUPS: FieldGroup[] = [
       { key: "businessDescription", label: "Business Description", type: "textarea", icon: <FileText className="h-3.5 w-3.5" />, span: 2 },
     ],
   },
+];
+
+// ── Quick Links ──────────────────────────────────────────────────────────────
+const QUICK_LINKS_GROUPS: FieldGroup[] = [
   {
     title: "Resources", cols: 2,
     fields: [
@@ -135,23 +144,10 @@ const FRONT_PAGE_GROUPS: FieldGroup[] = [
       { key: "bingPlacesUrl",     label: "Bing Places URL",          type: "url", icon: <Link2 className="h-3.5 w-3.5" />     },
       { key: "appleMapsUrl",      label: "Apple Maps URL",           type: "url", icon: <Apple className="h-3.5 w-3.5" />     },
       { key: "googleDriveUrl",    label: "Google Drive",             type: "url", icon: <HardDrive className="h-3.5 w-3.5" /> },
+      { key: "ghlUrl",            label: "GHL",                      type: "url", icon: <Link2 className="h-3.5 w-3.5" />, defaultValue: "https://app.magnetmarketingseo.com" },
+      { key: "calendarLink",      label: "Calendar Link",            type: "url", icon: <CalendarDays className="h-3.5 w-3.5" /> },
+      { key: "adviceLocalUrl",    label: "Advice Local",             type: "url", icon: <MapPin className="h-3.5 w-3.5" />    },
     ],
-  },
-  {
-    title: "Top Target Keywords", cols: 1,
-    fields: [{ key: "topKeywords", label: "Top Target Keywords", type: "textarea", placeholder: "One keyword per line" }],
-  },
-  {
-    title: "Top Competitors", cols: 1,
-    fields: [{ key: "topCompetitors", label: "Top Competitors", type: "textarea", placeholder: "One per line" }],
-  },
-  {
-    title: "Brand Voice Guidelines", cols: 1,
-    fields: [{ key: "brandVoice", label: "Brand Voice Guidelines", type: "textarea", icon: <Megaphone className="h-3.5 w-3.5" />, placeholder: "Describe the brand tone, style, messaging guidelines, target audience, and any do's and don'ts..." }],
-  },
-  {
-    title: "Notes", cols: 1,
-    fields: [{ key: "clientNotes", label: "Notes", type: "textarea", icon: <StickyNote className="h-3.5 w-3.5" />, placeholder: "General notes, updates, or reminders about this client..." }],
   },
 ];
 
@@ -544,6 +540,21 @@ const TABLE_COLS: Record<string, ColDef[]> = {
     { key: "cost",          label: "Cost",            width: "xs" },
     { key: "indexed",       label: "Indexed?",        width: "xs" },
   ],
+  socialMediaAudit: [
+    { key: "platform",      label: "Social Profile",  width: "sm" },
+    { key: "liveLink",      label: "Live Link",       type: "url",      width: "lg" },
+    { key: "username",      label: "Username / Email", width: "md" },
+    { key: "password",      label: "Password",        type: "password", width: "md" },
+    { key: "lastPost",      label: "Last Post",       width: "sm" },
+    { key: "ghl",           label: "GHL?",            type: "check",    width: "xs" },
+    { key: "headerPhoto",   label: "Header Photo?",   type: "check",    width: "xs" },
+    { key: "profilePhoto",  label: "Profile Photo?",  type: "check",    width: "xs" },
+    { key: "websiteFooter", label: "Website Footer?", type: "check",    width: "xs" },
+    { key: "correctInfo",   label: "Correct Bus. Info?", type: "check", width: "xs" },
+    { key: "gmb",           label: "GMB?",            type: "check",    width: "xs" },
+    { key: "signalGenius",  label: "Signal Genius?",  type: "check",    width: "xs" },
+    { key: "notes",         label: "Notes",           type: "textarea", width: "xl" },
+  ],
 };
 
 // ── Default pre-populated rows ────────────────────────────────────────────────
@@ -639,6 +650,15 @@ const DEFAULT_ROWS: Record<string, Row[]> = {
     { platform: "Tumblr",           profileLink: "https://www.tumblr.com/", username: "", email: "", password: "", lastPost: "", notes: "" },
     { platform: "Reddit",           profileLink: "https://www.reddit.com/", username: "", email: "", password: "", lastPost: "", notes: "" },
     { platform: "TikTok",           profileLink: "https://www.tiktok.com/", username: "", email: "", password: "", lastPost: "", notes: "" },
+  ],
+  socialMediaAudit: [
+    { platform: "Facebook",  liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
+    { platform: "X",         liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
+    { platform: "Instagram", liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
+    { platform: "LinkedIn",  liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
+    { platform: "Pinterest", liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
+    { platform: "YouTube",   liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
+    { platform: "TikTok",    liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
   ],
 };
 
@@ -741,7 +761,7 @@ function InfoTab({
                 {editing ? (
                   f.type === "textarea" ? (
                     <Textarea
-                      value={draft[f.key] ?? ""}
+                      value={draft[f.key] ?? f.defaultValue ?? ""}
                       onChange={(e) => set(f.key, e.target.value)}
                       rows={3}
                       placeholder={f.placeholder}
@@ -750,35 +770,38 @@ function InfoTab({
                   ) : (
                     <Input
                       type={f.type === "date" ? "date" : "text"}
-                      value={draft[f.key] ?? ""}
+                      value={draft[f.key] ?? f.defaultValue ?? ""}
                       onChange={(e) => set(f.key, e.target.value)}
-                      placeholder={f.placeholder}
+                      placeholder={f.placeholder ?? f.defaultValue}
                       className="h-8 text-sm"
                     />
                   )
-                ) : (
-                  <div className="min-h-[1.5rem]">
-                    {f.type === "url" && data[f.key] ? (
-                      <a
-                        href={data[f.key]}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-sm text-primary font-medium bg-primary/10 hover:bg-primary/20 px-2.5 py-1 rounded-md transition-colors max-w-full"
-                      >
-                        <ExternalLink className="h-3 w-3 shrink-0" />
-                        <span className="truncate">
-                          {(() => { try { return new URL(data[f.key]).hostname.replace(/^www\./, ""); } catch { return data[f.key]; } })()}
+                ) : (() => {
+                  const effective = data[f.key] || f.defaultValue || "";
+                  return (
+                    <div className="min-h-[1.5rem]">
+                      {f.type === "url" && effective ? (
+                        <a
+                          href={effective}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-sm text-primary font-medium bg-primary/10 hover:bg-primary/20 px-2.5 py-1 rounded-md transition-colors max-w-full"
+                        >
+                          <ExternalLink className="h-3 w-3 shrink-0" />
+                          <span className="truncate">
+                            {(() => { try { return new URL(effective).hostname.replace(/^www\./, ""); } catch { return effective; } })()}
+                          </span>
+                        </a>
+                      ) : f.type === "url" ? (
+                        <span className="text-sm text-muted-foreground italic">—</span>
+                      ) : (
+                        <span className={!effective ? "text-sm text-muted-foreground italic" : "text-sm whitespace-pre-wrap leading-relaxed"}>
+                          {effective || "—"}
                         </span>
-                      </a>
-                    ) : f.type === "url" ? (
-                      <span className="text-sm text-muted-foreground italic">—</span>
-                    ) : (
-                      <span className={!data[f.key] ? "text-sm text-muted-foreground italic" : "text-sm whitespace-pre-wrap leading-relaxed"}>
-                        {data[f.key] || "—"}
-                      </span>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             ))}
           </div>
@@ -875,6 +898,19 @@ function TableCell({
   onChange: (v: string) => void;
 }) {
   const [showPw, setShowPw] = useState(false);
+
+  if (col.type === "check") {
+    const checked = value === "true";
+    return (
+      <div className="flex items-center justify-center">
+        <Checkbox
+          checked={checked}
+          disabled={!editing || col.readOnly}
+          onCheckedChange={(v) => onChange(v ? "true" : "")}
+        />
+      </div>
+    );
+  }
 
   if (!editing || col.readOnly) {
     if (col.type === "url" && value) {
@@ -1159,10 +1195,11 @@ export function ProjectOverview({ projectId, initialOverview, group, canManage }
     }
 
     if (tab.type === "info") {
+      const infoGroups = key === "quickLinks" ? QUICK_LINKS_GROUPS : FRONT_PAGE_GROUPS;
       return (
         <InfoTab
           key={key}
-          groups={FRONT_PAGE_GROUPS}
+          groups={infoGroups}
           data={(rawSectionData[key] as Row) ?? {}}
           onSave={(data) => save(key, data)}
         />

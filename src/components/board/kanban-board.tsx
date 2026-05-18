@@ -26,9 +26,10 @@ interface KanbanBoardProps {
   initialColumns: ColumnWithTasks[];
   projectId: string;
   subprojectId: string;
+  readOnly?: boolean;
 }
 
-export function KanbanBoard({ initialColumns, projectId, subprojectId }: KanbanBoardProps) {
+export function KanbanBoard({ initialColumns, projectId, subprojectId, readOnly = false }: KanbanBoardProps) {
   const { columns, setColumns, moveTaskOptimistic } = useBoardStore();
   const [activeTask, setActiveTask] = useState<TaskWithDetails | null>(null);
   const [activeColumn, setActiveColumn] = useState<ColumnWithTasks | null>(null);
@@ -40,13 +41,15 @@ export function KanbanBoard({ initialColumns, projectId, subprojectId }: KanbanB
     setColumns(initialColumns);
   }, [initialColumns, setColumns]);
 
-  const sensors = useSensors(
+  // Empty sensors disable drag-and-drop for read-only viewers (CLIENT).
+  // We always call useSensors with the same shape so hook order stays stable.
+  const activeSensors = useSensors(
     useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
+      activationConstraint: { distance: 8 },
     })
   );
+  const inactiveSensors = useSensors();
+  const sensors = readOnly ? inactiveSensors : activeSensors;
 
   const findColumnByTaskId = useCallback(
     (taskId: string) => {
@@ -165,9 +168,9 @@ export function KanbanBoard({ initialColumns, projectId, subprojectId }: KanbanB
       <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
         <div className="flex flex-col gap-4 p-3 pb-4 md:flex-row md:h-full md:p-6 md:pb-4">
           {columns.map((column) => (
-            <BoardColumn key={column.id} column={column} projectId={projectId} subprojectId={subprojectId} />
+            <BoardColumn key={column.id} column={column} projectId={projectId} subprojectId={subprojectId} readOnly={readOnly} />
           ))}
-          <AddColumnButton projectId={projectId} subprojectId={subprojectId} />
+          {!readOnly && <AddColumnButton projectId={projectId} subprojectId={subprojectId} />}
         </div>
       </SortableContext>
 

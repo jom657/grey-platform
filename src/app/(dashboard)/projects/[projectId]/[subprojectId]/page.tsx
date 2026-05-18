@@ -44,14 +44,25 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
   });
   const isAdmin = currentUser?.role === "ADMIN";
   const isManager = currentUser?.role === "MANAGER";
+  const isClient = currentUser?.role === "CLIENT";
   const isOwner = project.ownerId === session.user.id;
   const canManage = isAdmin || isManager || isOwner;
+  // CLIENT users never mutate the board. UI hides edit affordances; server
+  // actions already reject CLIENT mutations.
+  const readOnly = isClient;
 
-  // Deduplicate: owner might also be in members list
+  // Deduplicate: owner might also be in members list. Also fold in linked
+  // CLIENT users so they're selectable as task assignees on this project.
+  const seen = new Set<string>();
   const allMembers = [
     project.owner,
-    ...project.members.filter((m) => m.id !== project.owner.id),
-  ];
+    ...project.members,
+    ...project.clientUsers,
+  ].filter((u) => {
+    if (seen.has(u.id)) return false;
+    seen.add(u.id);
+    return true;
+  });
 
   return (
     <div className="flex h-full flex-col">
@@ -101,6 +112,7 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
         activityEntries={activityEntries}
         overview={overview}
         canManage={canManage}
+        readOnly={readOnly}
       />
       <FloatingChat
         projectId={projectId}

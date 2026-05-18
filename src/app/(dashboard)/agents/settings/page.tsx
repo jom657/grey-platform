@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import {
   Settings,
   Sparkles,
@@ -7,6 +8,8 @@ import {
   KeyRound,
   ShieldCheck,
 } from 'lucide-react'
+import { auth } from '@/lib/auth'
+import prisma from '@/lib/prisma'
 import { getApiKeys } from '@/actions/agents/api-keys'
 import { ApiKeyForm } from '@/components/agents/ApiKeyForm'
 import { DeleteApiKeyButton } from '@/components/agents/DeleteApiKeyButton'
@@ -74,6 +77,16 @@ const TIER_CHIPS: Record<string, string> = {
 }
 
 export default async function AiSettingsPage() {
+  // Admin-only — provider API keys live here. Managers get bounced
+  // back to the agents home (the route is hidden from their sidebar).
+  const session = await auth()
+  if (!session?.user?.id) redirect('/login')
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  })
+  if (user?.role !== 'ADMIN') redirect('/agents')
+
   const [systemDefault, keys] = await Promise.all([
     getSystemDefaultLLMForAdmin(),
     getApiKeys(),

@@ -16,10 +16,9 @@ export function LoginForm() {
 
   useEffect(() => {
     if (state.success) {
-      const redirectPath = state.role === "CLIENT" ? "/portal" : "/dashboard";
-      window.location.href = redirectPath;
+      window.location.href = "/dashboard";
     }
-  }, [state.success, state.role]);
+  }, [state.success]);
 
   return (
     <div className="space-y-8">
@@ -152,6 +151,20 @@ export function LoginForm() {
           </span>
         </span>
         <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+      </Link>
+
+      {/* Client deep-link */}
+      <Link
+        href="/client-login"
+        className="group flex items-center justify-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground transition-colors"
+      >
+        <span>
+          Are you a client?{" "}
+          <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
+            Sign in with email code
+          </span>
+        </span>
+        <ArrowRight className="h-3 w-3 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
       </Link>
     </div>
   );

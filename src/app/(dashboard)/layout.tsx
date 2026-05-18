@@ -21,6 +21,17 @@ export default async function DashboardLayout({
     select: { role: true },
   });
 
+  // CLIENT users: load their linked projects so the sidebar can list them
+  // directly as nav items (replacing the generic /projects entry).
+  const clientProjects =
+    currentUser?.role === "CLIENT"
+      ? await prisma.project.findMany({
+          where: { clientUsers: { some: { id: session.user.id } } },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        })
+      : [];
+
   return (
     <>
       {/* Scoped scroll lockdown — only applies while a dashboard route is
@@ -31,7 +42,7 @@ export default async function DashboardLayout({
         {/* Sidebar runs full viewport height — its own header (brand +
             collapse button) sits flush with the top of the screen, matching
             the SEO Command Dashboard reference. */}
-        <Sidebar userRole={currentUser?.role} />
+        <Sidebar userRole={currentUser?.role} clientProjects={clientProjects} />
         <div className="flex flex-1 flex-col overflow-hidden">
           <Navbar />
           {/* The `app-canvas` class is the app's dark-mode theme — paints

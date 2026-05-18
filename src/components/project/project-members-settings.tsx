@@ -234,7 +234,6 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
   const teamUsers = availableToAdd.filter(
     (u) => (u.role === "ADMIN" || u.role === "MANAGER" || u.role === "MEMBER") && memberSearchFilter(u)
   );
-  const clientUsers = availableToAdd.filter((u) => u.role === "CLIENT" && memberSearchFilter(u));
 
   if (loading) {
     return (
@@ -474,46 +473,7 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
                     </div>
                   </div>
                 )}
-                {clientUsers.length > 0 && (
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground uppercase tracking-wider">
-                      Clients
-                    </Label>
-                    <div className="border rounded-md max-h-32 overflow-y-auto">
-                      {clientUsers.map((user) => (
-                        <label
-                          key={user.id}
-                          className="flex items-center gap-3 p-2.5 hover:bg-muted cursor-pointer"
-                        >
-                          <Checkbox
-                            checked={selectedToAdd.includes(user.id)}
-                            onCheckedChange={(checked) => {
-                              if (checked) {
-                                setSelectedToAdd((prev) => [...prev, user.id]);
-                              } else {
-                                setSelectedToAdd((prev) =>
-                                  prev.filter((id) => id !== user.id)
-                                );
-                              }
-                            }}
-                          />
-                          <UserAvatar
-                            name={user.name}
-                            image={user.image}
-                            className="h-7 w-7"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium truncate">
-                              {user.name || user.email}
-                            </p>
-                          </div>
-                          {getRoleBadge(user.role)}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {teamUsers.length === 0 && clientUsers.length === 0 && addMembersSearch && (
+                {teamUsers.length === 0 && addMembersSearch && (
                   <p className="text-sm text-muted-foreground text-center py-2">No users found</p>
                 )}
                 {selectedToAdd.length > 0 && (

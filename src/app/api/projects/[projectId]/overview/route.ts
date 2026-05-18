@@ -35,10 +35,23 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
 
 // ---------------------------------------------------------------------------
 // PATCH /api/projects/[projectId]/overview
-// Updates the Client Details tab fields (stored in sectionData.frontPage).
-// All fields are optional — only provided keys are merged/overwritten.
-// Body: any subset of Client Details fields (see docs for full list).
+// Updates Client Details (sectionData.frontPage) and Quick Links
+// (sectionData.quickLinks) fields. All fields are optional — only provided
+// keys are merged/overwritten. Each incoming key is routed to the correct
+// section automatically based on FRONT_PAGE_FIELDS / QUICK_LINKS_FIELDS.
 // ---------------------------------------------------------------------------
+const FRONT_PAGE_FIELDS = [
+  "clientName", "projectType", "website", "companyName", "businessAddress",
+  "startDate", "businessEmail", "serviceArea", "businessPhone", "services",
+  "businessDescription",
+] as const;
+
+const QUICK_LINKS_FIELDS = [
+  "clientPhotos", "customReviewUrl", "dashboardLink",
+  "gmbUrl", "bingPlacesUrl", "appleMapsUrl", "googleDriveUrl",
+  "ghlUrl", "calendarLink", "adviceLocalUrl",
+] as const;
+
 export async function PATCH(req: NextRequest, { params }: RouteContext) {
   const { projectId } = await params;
   const access = await getProjectAccess(projectId);
@@ -49,23 +62,19 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  // Only Client Details (frontPage) fields are accepted
-  const allowed = [
-    "clientName", "projectType", "website", "companyName", "businessAddress",
-    "startDate", "businessEmail", "serviceArea", "businessPhone", "services",
-    "businessDescription", "clientPhotos", "customReviewUrl", "dashboardLink",
-    "gmbUrl", "bingPlacesUrl", "appleMapsUrl", "googleDriveUrl",
-    "topKeywords", "topCompetitors",
-  ];
-
-  const fields: Record<string, string | null> = {};
-  for (const key of allowed) {
-    if (key in body) {
-      fields[key] = typeof body[key] === "string" ? (body[key] as string) : null;
+  const pick = (keys: readonly string[]) => {
+    const out: Record<string, string | null> = {};
+    for (const key of keys) {
+      if (key in body) {
+        out[key] = typeof body[key] === "string" ? (body[key] as string) : null;
+      }
     }
-  }
+    return out;
+  };
 
-  // Merge into sectionData.frontPage, preserving all other sections
+  const frontPageFields = pick(FRONT_PAGE_FIELDS);
+  const quickLinksFields = pick(QUICK_LINKS_FIELDS);
+
   const existing = await prisma.projectOverview.findUnique({
     where: { projectId },
     select: { sectionData: true },
@@ -74,7 +83,12 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
     ? (JSON.parse(existing.sectionData) as Record<string, unknown>)
     : {};
   const currentFrontPage = (current.frontPage as Record<string, string>) ?? {};
-  const merged = { ...current, frontPage: { ...currentFrontPage, ...fields } };
+  const currentQuickLinks = (current.quickLinks as Record<string, string>) ?? {};
+  const merged = {
+    ...current,
+    frontPage: { ...currentFrontPage, ...frontPageFields },
+    quickLinks: { ...currentQuickLinks, ...quickLinksFields },
+  };
 
   await prisma.projectOverview.upsert({
     where: { projectId },
@@ -82,5 +96,8 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
     update: { sectionData: JSON.stringify(merged) },
   });
 
-  return NextResponse.json({ success: true, data: { frontPage: merged.frontPage } });
+  return NextResponse.json({
+    success: true,
+    data: { frontPage: merged.frontPage, quickLinks: merged.quickLinks },
+  });
 }

@@ -5,6 +5,7 @@ import type {
   ClientMovementRow,
   HealthGroup,
   NarrativeBullet,
+  NarrativeTone,
   OverallAnalysis,
 } from "./analysis-types";
 
@@ -219,4 +220,161 @@ export function emptyOverallAnalysis(windowLabel: string): OverallAnalysis {
     bullets: [],
     clientsEvaluated: 0,
   };
+}
+
+// ── Single-client headline ───────────────────────────────────────────────────
+//
+// Used on the home dashboard when the viewer is a CLIENT user. Replaces the
+// portfolio narrative with 2–3 bullets describing THIS client's movement,
+// derived from the same SEO-weighted sub-scores that drive Client Health.
+
+const SUBSCORE_THRESHOLD = 5;
+
+function toneFromScore(value: number): NarrativeTone {
+  if (value >= SUBSCORE_THRESHOLD) return "positive";
+  if (value <= -SUBSCORE_THRESHOLD) return "negative";
+  return "neutral";
+}
+
+function weightedAvgPosition(
+  rows: ClientHealthRow[],
+  posKey: "gscPositionCurrent" | "gscPositionPrior",
+  impKey: "gscImpressionsCurrent" | "gscImpressionsPrior"
+): number | null {
+  let weightedSum = 0;
+  let totalWeight = 0;
+  for (const r of rows) {
+    const pos = r.totals[posKey];
+    const imp = r.totals[impKey];
+    if (pos != null && imp > 0) {
+      weightedSum += pos * imp;
+      totalWeight += imp;
+    }
+  }
+  return totalWeight > 0 ? weightedSum / totalWeight : null;
+}
+
+export function computeClientHeadline(
+  rows: ClientHealthRow[],
+  windowLabel: string
+): NarrativeBullet[] {
+  const rated = rows.filter(
+    (r) =>
+      r.subScores.rank != null ||
+      r.subScores.traffic != null ||
+      r.subScores.leads != null ||
+      r.subScores.ads != null
+  );
+  if (rated.length === 0) {
+    return [
+      {
+        label: "Status",
+        tone: "neutral",
+        text: `Not enough data yet to summarize this period (${windowLabel.toLowerCase()}).`,
+      },
+    ];
+  }
+
+  // Average sub-scores across rated rows. For a single client this is just
+  // the row's own score; for multiple linked clients it preserves direction
+  // without compounding magnitude.
+  function avg(key: keyof ClientHealthRow["subScores"]): number | null {
+    const values = rated
+      .map((r) => r.subScores[key])
+      .filter((v): v is number => v != null);
+    if (values.length === 0) return null;
+    return values.reduce((a, b) => a + b, 0) / values.length;
+  }
+
+  const rankAvg = avg("rank");
+  const trafficAvg = avg("traffic");
+  const leadsAvg = avg("leads");
+  const adsAvg = avg("ads");
+
+  const bullets: NarrativeBullet[] = [];
+
+  // Rank — describe in raw avg-position deltas when GSC data is present.
+  if (rankAvg != null) {
+    const posC = weightedAvgPosition(rated, "gscPositionCurrent", "gscImpressionsCurrent");
+    const posP = weightedAvgPosition(rated, "gscPositionPrior", "gscImpressionsPrior");
+    let text: string;
+    if (posC != null && posP != null) {
+      const delta = posP - posC; // lower position = better
+      const sign = delta > 0 ? "improved" : delta < 0 ? "declined" : "held";
+      text =
+        Math.abs(delta) >= 0.1
+          ? `Average position ${sign} ${Math.abs(delta).toFixed(1)} (${posP.toFixed(1)} → ${posC.toFixed(1)}).`
+          : `Average position flat at ${posC.toFixed(1)}.`;
+    } else {
+      text =
+        rankAvg > 0
+          ? "Your rankings climbed this period."
+          : rankAvg < 0
+            ? "Your rankings slipped this period."
+            : "Rankings unchanged.";
+    }
+    bullets.push({ label: "Rank", tone: toneFromScore(rankAvg), text });
+  }
+
+  // Traffic — GSC clicks delta is the most concrete proxy.
+  if (trafficAvg != null) {
+    const clicksC = rated.reduce((s, r) => s + r.totals.gscClicksCurrent, 0);
+    const clicksP = rated.reduce((s, r) => s + r.totals.gscClicksPrior, 0);
+    let text: string;
+    if (clicksP > 0) {
+      const pct = Math.round(((clicksC - clicksP) / clicksP) * 100);
+      const dir = pct > 0 ? "up" : pct < 0 ? "down" : "flat";
+      text =
+        pct !== 0
+          ? `Organic clicks ${dir} ${Math.abs(pct)}% (${clicksP.toLocaleString()} → ${clicksC.toLocaleString()}).`
+          : `Organic clicks flat at ${clicksC.toLocaleString()}.`;
+    } else if (clicksC > 0) {
+      text = `New organic traffic this period (${clicksC.toLocaleString()} clicks).`;
+    } else {
+      text = "No measurable organic traffic this period.";
+    }
+    bullets.push({ label: "Traffic", tone: toneFromScore(trafficAvg), text });
+  }
+
+  // Conversions — LSA + ads conversions combined.
+  if (leadsAvg != null) {
+    const convC = rated.reduce(
+      (s, r) => s + r.totals.lsaLeadsCurrent + r.totals.adsConversionsCurrent,
+      0
+    );
+    const convP = rated.reduce(
+      (s, r) => s + r.totals.lsaLeadsPrior + r.totals.adsConversionsPrior,
+      0
+    );
+    let text: string;
+    if (convP > 0) {
+      const pct = Math.round(((convC - convP) / convP) * 100);
+      const dir = pct > 0 ? "up" : pct < 0 ? "down" : "flat";
+      text =
+        pct !== 0
+          ? `Conversions ${dir} ${Math.abs(pct)}% (${convP} → ${convC}).`
+          : `Conversions flat at ${convC}.`;
+    } else if (convC > 0) {
+      text = `${convC} new conversion${convC === 1 ? "" : "s"} this period.`;
+    } else {
+      text = "No conversions recorded this period.";
+    }
+    bullets.push({ label: "Conversions", tone: toneFromScore(leadsAvg), text });
+  }
+
+  // Ads — only when rank/traffic/leads didn't already fill the budget.
+  if (adsAvg != null && bullets.length < 3) {
+    bullets.push({
+      label: "Ads",
+      tone: toneFromScore(adsAvg),
+      text:
+        adsAvg > SUBSCORE_THRESHOLD
+          ? "Paid efficiency improved."
+          : adsAvg < -SUBSCORE_THRESHOLD
+            ? "Paid efficiency declined."
+            : "Paid efficiency held steady.",
+    });
+  }
+
+  return bullets.slice(0, 3);
 }

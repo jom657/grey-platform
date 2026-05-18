@@ -47,7 +47,7 @@ const updateSchema = z.object({
   model: z.string().min(1).max(200),
   temperature: z.number().min(0).max(2),
   maxTokens: z.number().int().min(256).max(32000),
-  systemPrompt: z.string().min(1).max(10000),
+  systemPrompt: z.string().min(1),
 })
 
 export async function updateGlobalAgent(

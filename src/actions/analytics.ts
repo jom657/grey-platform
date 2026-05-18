@@ -22,6 +22,7 @@ import {
 } from "@/lib/magnet/detailed-queries";
 import {
   computeOverallAnalysis,
+  computeClientHeadline,
   emptyOverallAnalysis,
 } from "@/lib/magnet/analysis";
 import {
@@ -37,6 +38,7 @@ import type {
 import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
 import type {
   ClientHealth,
+  NarrativeBullet,
   OverallAnalysis,
 } from "@/lib/magnet/analysis-types";
 
@@ -121,36 +123,89 @@ function customLabel(range: CustomRange): string {
  * 30 days. No client rows / winners / needs-attention — those stay on the
  * dedicated /analytics page.
  */
+export type HomeAnalyticsScope = "global" | "client" | "client-empty";
+
 export async function getHomeAnalyticsKpis(): Promise<{
   configured: boolean;
+  scope: HomeAnalyticsScope;
   windowLabel: string;
   kpis: OverviewKpis;
   analysis: OverallAnalysis;
+  headline: NarrativeBullet[];
 }> {
   const session = await auth();
   const fallbackLabel = LABELS["30d"];
-  if (!session?.user) {
-    return {
-      configured: false,
-      windowLabel: fallbackLabel,
-      kpis: emptyKpis(30),
-      analysis: emptyOverallAnalysis(fallbackLabel),
-    };
-  }
+  const emptyResult = {
+    configured: false,
+    scope: "global" as HomeAnalyticsScope,
+    windowLabel: fallbackLabel,
+    kpis: emptyKpis(30),
+    analysis: emptyOverallAnalysis(fallbackLabel),
+    headline: [] as NarrativeBullet[],
+  };
+
+  if (!session?.user?.id) return emptyResult;
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (!user) return emptyResult;
 
   const range = resolveWindow("30d", new Date());
 
   if (!isMagnetConfigured()) {
     return {
-      configured: false,
-      windowLabel: fallbackLabel,
+      ...emptyResult,
       kpis: emptyKpis(range.days),
-      analysis: emptyOverallAnalysis(fallbackLabel),
     };
   }
 
   const allClients = await listMagnetClients();
   const activeClients = allClients.filter((c) => c.client_status !== false);
+
+  // CLIENT users: scope to magnet clients linked through ProjectClients.
+  if (user.role === "CLIENT") {
+    const linkedProjects = await prisma.project.findMany({
+      where: { clientUsers: { some: { id: session.user.id } } },
+      select: { magnetClientId: true },
+    });
+    const linkedIds = new Set(
+      linkedProjects
+        .map((p) => p.magnetClientId)
+        .filter((id): id is number => id != null)
+    );
+    const scoped = activeClients.filter((c) => linkedIds.has(c.id));
+
+    if (scoped.length === 0) {
+      return {
+        configured: true,
+        scope: "client-empty",
+        windowLabel: fallbackLabel,
+        kpis: emptyKpis(range.days),
+        analysis: emptyOverallAnalysis(fallbackLabel),
+        headline: [],
+      };
+    }
+
+    const projectLookup = await buildProjectLookup(scoped.map((c) => c.id));
+    const [kpis, health] = await Promise.all([
+      computeKpis(scoped, range),
+      computeClientHealth(scoped, range, fallbackLabel, projectLookup),
+    ]);
+    const headline = computeClientHeadline(health.rows, fallbackLabel);
+
+    return {
+      configured: true,
+      scope: "client",
+      windowLabel: fallbackLabel,
+      kpis,
+      analysis: emptyOverallAnalysis(fallbackLabel),
+      headline,
+    };
+  }
+
+  // ADMIN / MANAGER / MEMBER — portfolio-wide behavior unchanged.
   const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
   const [kpis, analysis] = await Promise.all([
     computeKpis(activeClients, range),
@@ -159,15 +214,18 @@ export async function getHomeAnalyticsKpis(): Promise<{
 
   return {
     configured: true,
+    scope: "global",
     windowLabel: fallbackLabel,
     kpis,
     analysis,
+    headline: [],
   };
 }
 
 export async function getAnalyticsOverview(
   windowKey: AnalyticsWindow = "30d",
-  customRange?: CustomRange
+  customRange?: CustomRange,
+  magnetClientId?: number | null
 ): Promise<AnalyticsOverview> {
   await requireAdminOrManager();
 
@@ -191,8 +249,12 @@ export async function getAnalyticsOverview(
   }
 
   const allClients = await listMagnetClients();
-  // Only aggregate active clients in the headline KPIs.
-  const activeClients = allClients.filter((c) => c.client_status !== false);
+  // When filtering to a specific client, skip the active filter so even
+  // archived clients can be inspected on demand.
+  const activeClients =
+    magnetClientId != null
+      ? allClients.filter((c) => c.id === magnetClientId)
+      : allClients.filter((c) => c.client_status !== false);
 
   const [kpis, rows, projectLookup] = await Promise.all([
     computeKpis(activeClients, range),
@@ -298,7 +360,8 @@ export async function getProjectAnalytics(
 
 export async function getDetailedOverview(
   windowKey: AnalyticsWindow = "30d",
-  customRange?: CustomRange
+  customRange?: CustomRange,
+  magnetClientId?: number | null
 ): Promise<DetailedAnalyticsResult> {
   await requireAdminOrManager();
 
@@ -319,8 +382,17 @@ export async function getDetailedOverview(
   }
 
   const allClients = await listMagnetClients();
-  const activeClients = allClients.filter((c) => c.client_status !== false);
-  const detailed = await computeDetailedAnalytics(activeClients, range, "All clients");
+  const activeClients =
+    magnetClientId != null
+      ? allClients.filter((c) => c.id === magnetClientId)
+      : allClients.filter((c) => c.client_status !== false);
+  const label =
+    magnetClientId != null
+      ? activeClients[0]?.business_name ??
+        activeClients[0]?.client_name ??
+        `Client #${magnetClientId}`
+      : "All clients";
+  const detailed = await computeDetailedAnalytics(activeClients, range, label);
 
   return {
     configured: true,
@@ -334,7 +406,8 @@ export async function getDetailedOverview(
 
 export async function getOverallAnalysis(
   windowKey: AnalyticsWindow = "30d",
-  customRange?: CustomRange
+  customRange?: CustomRange,
+  magnetClientId?: number | null
 ): Promise<OverallAnalysisResult> {
   await requireAdminOrManager();
 
@@ -355,7 +428,10 @@ export async function getOverallAnalysis(
   }
 
   const allClients = await listMagnetClients();
-  const activeClients = allClients.filter((c) => c.client_status !== false);
+  const activeClients =
+    magnetClientId != null
+      ? allClients.filter((c) => c.id === magnetClientId)
+      : allClients.filter((c) => c.client_status !== false);
 
   const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
   const analysis = await computeOverallAnalysis(
@@ -377,7 +453,8 @@ export async function getOverallAnalysis(
 
 export async function getClientHealth(
   windowKey: AnalyticsWindow = "30d",
-  customRange?: CustomRange
+  customRange?: CustomRange,
+  magnetClientId?: number | null
 ): Promise<ClientHealthResult> {
   await requireAdminOrManager();
 
@@ -398,7 +475,10 @@ export async function getClientHealth(
   }
 
   const allClients = await listMagnetClients();
-  const activeClients = allClients.filter((c) => c.client_status !== false);
+  const activeClients =
+    magnetClientId != null
+      ? allClients.filter((c) => c.id === magnetClientId)
+      : allClients.filter((c) => c.client_status !== false);
   const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
   const health = await computeClientHealth(
     activeClients,

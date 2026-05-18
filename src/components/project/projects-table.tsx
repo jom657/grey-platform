@@ -75,6 +75,8 @@ import {
   removeProjectMember,
   getAssignableUsers,
 } from "@/actions/projects";
+import { ProjectLinkChips } from "./project-link-chips";
+import { ManageClientsDialog } from "./manage-clients-dialog";
 import {
   getDepartmentsWithUsers,
   assignDepartmentsToProject,
@@ -95,11 +97,14 @@ export type ProjectRow = {
   endedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  magnetClientId: number | null;
+  magnetBusinessName: string | null;
   departments: { name: string }[];
   members: { id: string; name: string | null; image: string | null }[];
+  clientUsers: { id: string; name: string | null; image: string | null }[];
   owner: { name: string | null };
   columns: { name: string; _count: { tasks: number } }[];
-  _count: { tasks: number; members: number };
+  _count: { tasks: number; members: number; clientUsers: number };
 };
 
 interface ProjectsTableProps {
@@ -1009,6 +1014,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [copyingId, setCopyingId] = useState<string | null>(null);
   const [assignTarget, setAssignTarget] = useState<ProjectRow | null>(null);
+  const [manageClientsTarget, setManageClientsTarget] = useState<ProjectRow | null>(null);
 
   // Filter state
   const [search, setSearch] = useState("");
@@ -1337,18 +1343,23 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                       <TableCell className="pl-5 py-4 align-middle">
                         <Link
                           href={`/projects/${project.id}`}
-                          className="block min-w-0 max-w-[320px] before:absolute before:inset-0 before:content-[''] before:cursor-pointer"
+                          className="block min-w-0 max-w-[360px] before:absolute before:inset-0 before:content-[''] before:cursor-pointer"
                         >
-                          <span className="block text-[13.5px] font-semibold text-foreground truncate leading-tight group-hover:text-primary transition-colors">
-                            {project.name}
-                          </span>
-                          <span
-                            className={`mt-1 block text-[11.5px] truncate leading-tight ${
-                              project.description
-                                ? "text-muted-foreground"
-                                : "text-muted-foreground"
-                            }`}
-                          >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-[13.5px] font-semibold text-foreground truncate leading-tight group-hover:text-primary transition-colors">
+                              {project.name}
+                            </span>
+                            {/* Chips: relative + z-index so tooltip hover lifts off the row-link overlay */}
+                            <span className="relative z-[2] shrink-0">
+                              <ProjectLinkChips
+                                clientCount={project._count.clientUsers}
+                                clientNames={project.clientUsers.map((c) => c.name)}
+                                hasAnalytics={project.magnetClientId != null}
+                                analyticsBusinessName={project.magnetBusinessName}
+                              />
+                            </span>
+                          </div>
+                          <span className="mt-1 block text-[11.5px] truncate leading-tight text-muted-foreground">
                             {project.description || "—"}
                           </span>
                         </Link>
@@ -1401,6 +1412,14 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                                 Assign
                               </DropdownMenuItem>
                             )}
+                            {canManage && (
+                              <DropdownMenuItem
+                                onClick={() => setManageClientsTarget(project)}
+                              >
+                                <Users className="mr-2 h-4 w-4" />
+                                Manage clients
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem
                               onClick={() => handleCopy(project.id)}
                               disabled={isCopying}
@@ -1434,6 +1453,17 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
           project={assignTarget}
           open={!!assignTarget}
           onOpenChange={(open) => !open && setAssignTarget(null)}
+        />
+      )}
+
+      {/* Manage Clients Dialog */}
+      {manageClientsTarget && (
+        <ManageClientsDialog
+          projectId={manageClientsTarget.id}
+          projectName={manageClientsTarget.name}
+          open={!!manageClientsTarget}
+          onOpenChange={(open) => !open && setManageClientsTarget(null)}
+          onChange={() => router.refresh()}
         />
       )}
 

@@ -26,10 +26,16 @@ async function hasProjectAccess(projectId: string, userId: string): Promise<bool
     select: {
       ownerId: true,
       members: { where: { id: userId }, select: { id: true } },
+      // CLIENT users get read access via the dedicated clientUsers relation.
+      clientUsers: { where: { id: userId }, select: { id: true } },
     },
   });
   if (!project) return false;
-  return project.ownerId === userId || project.members.length > 0;
+  return (
+    project.ownerId === userId ||
+    project.members.length > 0 ||
+    project.clientUsers.length > 0
+  );
 }
 
 function parseEntries(

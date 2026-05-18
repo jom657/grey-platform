@@ -1,33 +1,60 @@
-import { Pool, type QueryResultRow } from "pg";
+import { Pool, type QueryResult, type QueryResultRow } from "pg";
 
 const globalForMagnet = globalThis as unknown as {
-  magnetPool: Pool | undefined;
+  magnetReadPool: Pool | undefined;
+  magnetWritePool: Pool | undefined;
 };
 
-function createPool(): Pool {
-  const connectionString = process.env.MAGNET_DATABASE_URL;
-  if (!connectionString) {
+function createPool(connectionString: string): Pool {
+  return new Pool({ connectionString, max: 5, idleTimeoutMillis: 30_000 });
+}
+
+function getReadPool(): Pool {
+  const url = process.env.MAGNET_DATABASE_URL;
+  if (!url) {
     throw new Error(
       "MAGNET_DATABASE_URL is not set — analytics features are disabled."
     );
   }
-  return new Pool({ connectionString, max: 5, idleTimeoutMillis: 30_000 });
+  if (!globalForMagnet.magnetReadPool) {
+    globalForMagnet.magnetReadPool = createPool(url);
+  }
+  return globalForMagnet.magnetReadPool;
 }
 
-function getPool(): Pool {
-  if (!globalForMagnet.magnetPool) {
-    globalForMagnet.magnetPool = createPool();
+function getWritePool(): Pool {
+  // Prefer a dedicated write URL; fall back to the main URL so a single
+  // upgraded user works without extra config.
+  const writeUrl = process.env.MAGNET_DATABASE_URL_WRITE;
+  const readUrl = process.env.MAGNET_DATABASE_URL;
+  if (!writeUrl && !readUrl) {
+    throw new Error(
+      "MAGNET_DATABASE_URL(_WRITE) is not set — analytics admin writes are disabled."
+    );
   }
-  return globalForMagnet.magnetPool;
+  // If no dedicated write URL, or it matches the read URL, reuse the read pool.
+  if (!writeUrl || writeUrl === readUrl) {
+    return getReadPool();
+  }
+  if (!globalForMagnet.magnetWritePool) {
+    globalForMagnet.magnetWritePool = createPool(writeUrl);
+  }
+  return globalForMagnet.magnetWritePool;
 }
 
 export async function magnetQuery<T extends QueryResultRow = QueryResultRow>(
   text: string,
   params: ReadonlyArray<unknown> = []
 ): Promise<T[]> {
-  const pool = getPool();
-  const result = await pool.query<T>(text, params as unknown[]);
+  const result = await getReadPool().query<T>(text, params as unknown[]);
   return result.rows;
+}
+
+export async function magnetExecute<T extends QueryResultRow = QueryResultRow>(
+  text: string,
+  params: ReadonlyArray<unknown> = []
+): Promise<QueryResult<T>> {
+  return getWritePool().query<T>(text, params as unknown[]);
 }
 
 export function isMagnetConfigured(): boolean {

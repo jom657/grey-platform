@@ -47,6 +47,39 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         };
       },
     }),
+    // Magic-link sign-in for CLIENT users. Credentials are {email, code};
+    // code is verified against EmailVerificationCode via the client-auth action.
+    Credentials({
+      id: "client-code",
+      name: "Client code",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        code: { label: "Code", type: "text" },
+      },
+      async authorize(credentials) {
+        const email = String(credentials?.email ?? "").toLowerCase();
+        const code = String(credentials?.code ?? "");
+        if (!email || !code) return null;
+
+        // Dynamic import to avoid a circular dependency with the action file
+        const { verifyClientCode } = await import("@/actions/client-auth");
+        const result = await verifyClientCode(email, code);
+        if (!("success" in result) || !result.success) return null;
+
+        const user = await prisma.user.findUnique({
+          where: { email },
+        });
+        if (!user || user.role !== "CLIENT" || !user.isActive) return null;
+
+        return {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          image: user.image,
+          role: user.role,
+        };
+      },
+    }),
   ],
   pages: {
     signIn: "/login",
