@@ -215,7 +215,10 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     { title: "Global Agents", href: "/agents/global", icon: Globe },
     { title: "Skills", href: "/agents/skills", icon: Zap },
     { title: "Tasks", href: "/agents/tasks", icon: ListTodo },
-    { title: "AI Settings", href: "/agents/settings", icon: Settings },
+    // AI Settings holds provider API keys — admin-only.
+    ...(isAdmin
+      ? [{ title: "AI Settings", href: "/agents/settings", icon: Settings }]
+      : []),
     { title: "Documentation", href: "/agents/help", icon: HelpCircle },
   ];
 
@@ -294,8 +297,8 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
           </>
         )}
 
-        {/* AI Features — admin-only for now */}
-        {isAdmin && (
+        {/* AI Features — admins and managers */}
+        {isAdminOrManager && (
           <>
             <SectionLabel>AI Features</SectionLabel>
             <div className="space-y-[1px]">
@@ -435,7 +438,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
           />
         ))}
 
-        {isAdmin && (
+        {isAdminOrManager && (
           <>
             <div className="my-2 mx-0.5 h-px bg-sidebar-border/60" />
             <Tooltip>
