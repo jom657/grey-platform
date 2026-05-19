@@ -39,6 +39,9 @@ function dateParts(iso: string): { day: number; month: number; year: number } {
   return { day: d, month: m, year: y };
 }
 
+// Google's Local Services API expects `:` and `;` in the `query` param to be
+// LITERAL, not percent-encoded. URLSearchParams encodes them, so we build
+// the query string by hand and only encode user-controlled segments.
 function buildAccountReportUrl(
   managerCustomerId: string,
   customerId: string,
@@ -48,16 +51,12 @@ function buildAccountReportUrl(
   const s = dateParts(startDate);
   const e = dateParts(endDate);
   const query = `manager_customer_id:${managerCustomerId};customer_id:${customerId}`;
-  const params = new URLSearchParams({
-    query,
-    "startDate.day": String(s.day),
-    "startDate.month": String(s.month),
-    "startDate.year": String(s.year),
-    "endDate.day": String(e.day),
-    "endDate.month": String(e.month),
-    "endDate.year": String(e.year),
-  });
-  return `${BASE}/accountReports:search?${params.toString()}`;
+  return (
+    `${BASE}/accountReports:search` +
+    `?query=${query}` +
+    `&startDate.day=${s.day}&startDate.month=${s.month}&startDate.year=${s.year}` +
+    `&endDate.day=${e.day}&endDate.month=${e.month}&endDate.year=${e.year}`
+  );
 }
 
 function buildDetailedLeadReportsUrl(
@@ -71,17 +70,13 @@ function buildDetailedLeadReportsUrl(
   const e = dateParts(endDate);
   const baseQuery = `manager_customer_id:${managerCustomerId};customer_id:${customerId}`;
   const query = leadType ? `${baseQuery};lead_type:${leadType}` : baseQuery;
-  const params = new URLSearchParams({
-    query,
-    "startDate.day": String(s.day),
-    "startDate.month": String(s.month),
-    "startDate.year": String(s.year),
-    "endDate.day": String(e.day),
-    "endDate.month": String(e.month),
-    "endDate.year": String(e.year),
-    pageSize: "1", // we only need totalSize / counting, not the rows
-  });
-  return `${BASE}/detailedLeadReports:search?${params.toString()}`;
+  return (
+    `${BASE}/detailedLeadReports:search` +
+    `?query=${query}` +
+    `&startDate.day=${s.day}&startDate.month=${s.month}&startDate.year=${s.year}` +
+    `&endDate.day=${e.day}&endDate.month=${e.month}&endDate.year=${e.year}` +
+    `&pageSize=1`
+  );
 }
 
 async function authedJson<T>(url: string, customerId: string): Promise<T> {
@@ -99,6 +94,11 @@ async function authedJson<T>(url: string, customerId: string): Promise<T> {
 
   if (!res.ok) {
     const text = await res.text();
+    // Server-side log helps debug Google's vague "INTERNAL" errors — the
+    // URL it complained about is right here. Strips the OAuth token.
+    console.error(
+      `[lsa] ${res.status} ${url.replace(/access_token=[^&]+/, "access_token=***")} :: ${text.slice(0, 300)}`
+    );
     throw new LsaApiError(
       `LSA API ${res.status}: ${text.slice(0, 200)}`,
       customerId,
