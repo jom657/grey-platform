@@ -275,6 +275,9 @@ Narrative summary card. `pickHeadline()` picks each client's biggest-absolute su
 
 #### Files
 - **Lib (DB-facing)**: `src/lib/magnet/{db,types,queries,detailed-queries,detailed-types,health-score,analysis,analysis-types,mapping}.ts`
+- **Lib (LSA live API)**: `src/lib/lsa/{oauth,api,types}.ts` — OAuth-authenticated client for Google Local Services `accountReports:search` + `detailedLeadReports:search`, with a 15-min in-memory cache. Read-only.
+- **LSA actions**: `src/actions/lsa.ts` — `getLsaKpis()` server action (admin/manager). Fans out per LSA customer ID, optionally aggregates across multiple accounts per client. Returns `{ configured: false }` when env vars are missing.
+- **LSA panel**: `src/components/analytics/sections/LsaKpiPanel.tsx` — client component rendered at the top of the existing LSA section. Owns its own date range (default last 30 days, independent of the global window) and account picker (when client has multiple comma-separated `lsa_customer_id` values). Renders only on the single-client filtered view (`/analytics?clientId=X`); hidden on the all-clients overview. Multiple LSA IDs per client are stored as a comma-separated string in the existing `clients.lsa_customer_id` column.
 - **Server actions**: `src/actions/analytics.ts`
 - **Pages**: `src/app/(dashboard)/analytics/{page,loading}.tsx`
 - **UI**: `src/components/analytics/{AnalyticsOverviewView, AnalyticsKpiGrid, AnalyticsWindowToggle, AnalyticsClientsTable, ClientHealthSection, OverallAnalysisSection, DetailedSections, LeadsSparkline, MagnetClientPicker, ProjectAnalyticsTab, UnlinkedAnalyticsState, charts, primitives, AnalyticsCard}.tsx` + `sections/{FacebookAds,GoogleAds,Lsa,Gsc,Ga,GhlForms,GhlCalls,CombinedTotals}Section.tsx`
@@ -351,6 +354,15 @@ MAGNET_DATABASE_URL="postgresql://reader:***@host:5432/magnet"
 # write-capable role. Falls back to MAGNET_DATABASE_URL if unset (so upgrading the
 # existing user's role works with no extra config).
 MAGNET_DATABASE_URL_WRITE="postgresql://writer:***@host:5432/magnet"
+
+# Analytics — Google Local Services API (LSA) live KPIs.
+# When any of these are missing, the LSA KPI panel renders a
+# "Not configured" notice; the magnet-DB-driven LSA sub-cards still work.
+GOOGLE_ADS_CLIENT_ID="..."
+GOOGLE_ADS_CLIENT_SECRET="..."
+GOOGLE_ADS_REFRESH_TOKEN="..."       # must include adwords scope
+GOOGLE_ADS_DEVELOPER_TOKEN="..."     # Google Ads developer token
+GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
 
 # Prisma migrations — separate shadow DB on the same VPS
 SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"
