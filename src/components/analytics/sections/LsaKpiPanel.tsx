@@ -15,13 +15,14 @@ import {
   fmtDecimal,
 } from "../primitives";
 
-function isoDaysAgo(days: number): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - days);
-  return d.toISOString().slice(0, 10);
-}
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
+}
+/** First day of the current month in ISO (YYYY-MM-DD). */
+function firstOfMonthIso(): string {
+  const d = new Date();
+  d.setUTCDate(1);
+  return d.toISOString().slice(0, 10);
 }
 
 /**
@@ -30,7 +31,7 @@ function todayIso(): string {
  * assumes at least one customer ID is present.
  */
 export function LsaKpiPanel({ customerIds }: { customerIds: string[] }) {
-  const [startDate, setStartDate] = useState<string>(() => isoDaysAgo(30));
+  const [startDate, setStartDate] = useState<string>(() => firstOfMonthIso());
   const [endDate, setEndDate] = useState<string>(() => todayIso());
   const [mode, setMode] = useState<string>("all");
   const [data, setData] = useState<LsaKpisResult | null>(null);
