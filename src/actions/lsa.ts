@@ -85,7 +85,13 @@ async function loadAccount(
   return {
     customerId,
     businessName: report?.businessName ?? null,
-    currencyCode: report?.currentPeriodTotalCost?.currencyCode ?? "USD",
+    currencyCode:
+      report?.currencyCode ??
+      (typeof report?.currentPeriodTotalCost === "object" &&
+      report?.currentPeriodTotalCost !== null
+        ? report.currentPeriodTotalCost.currencyCode
+        : undefined) ??
+      "USD",
     chargedLeads,
     totalCost,
     phoneCalls,

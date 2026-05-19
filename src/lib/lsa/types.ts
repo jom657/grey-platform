@@ -10,18 +10,23 @@ export type GoogleMoney = {
   nanos?: number;
 };
 
-/** Raw shape of one accountReport from accountReports:search. */
+/** Raw shape of one accountReport from accountReports:search.
+ *  Note: Google's API surface is inconsistent — number-like fields can
+ *  arrive as strings, plain numbers, or in nested message form. Types
+ *  below capture the variants seen in the wild; `moneyToNumber` and
+ *  `intOrZero` in api.ts normalize. */
 export type AccountReport = {
   accountId: string;
   businessName?: string;
-  currentPeriodChargedLeads?: string;
-  currentPeriodConnectedCalls?: string;
-  currentPeriodPhoneCalls?: string;
-  currentPeriodTotalCost?: GoogleMoney;
-  previousPeriodChargedLeads?: string;
-  previousPeriodConnectedCalls?: string;
-  previousPeriodPhoneCalls?: string;
-  previousPeriodTotalCost?: GoogleMoney;
+  currencyCode?: string; // top-level — separate from totalCost when it's a number
+  currentPeriodChargedLeads?: string | number;
+  currentPeriodConnectedCalls?: string | number;
+  currentPeriodPhoneCalls?: string | number;
+  currentPeriodTotalCost?: GoogleMoney | number | string;
+  previousPeriodChargedLeads?: string | number;
+  previousPeriodConnectedCalls?: string | number;
+  previousPeriodPhoneCalls?: string | number;
+  previousPeriodTotalCost?: GoogleMoney | number | string;
   totalReview?: number;
   averageFiveStarRating?: number;
   averageWeeklyBudget?: number;

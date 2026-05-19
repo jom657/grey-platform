@@ -143,6 +143,16 @@ export async function fetchAccountReport(
   const payload = await authedJson<AccountReportSearchResponse>(url, customerId);
   const report = payload.accountReports?.[0] ?? null;
 
+  // TEMP DEBUG: print the raw response so we can verify field names
+  // (Total Cost / Connected Calls were rendering as 0 due to a shape
+  //  mismatch — once confirmed this log can be removed).
+  if (process.env.LSA_DEBUG === "1" || process.env.NODE_ENV === "development") {
+    console.log(
+      `[lsa] raw accountReport for #${customerId} ${startDate}→${endDate}:`,
+      JSON.stringify(report, null, 2)
+    );
+  }
+
   cache.set(key, { data: report, expiresAt: now + CACHE_TTL_MS });
   return report;
 }
@@ -191,17 +201,29 @@ export async function fetchSmsLeadCount(
   }
 }
 
-/** Convert a GoogleMoney to a plain number (assumes 0 nanos most of the time). */
-export function moneyToNumber(m: AccountReport["currentPeriodTotalCost"]): number {
-  if (!m) return 0;
+/**
+ * The cost field can come back either as a plain number (current API
+ * behavior) or as a google.type.Money object {currencyCode, units, nanos}
+ * depending on the API surface version. Handle both.
+ */
+export function moneyToNumber(
+  m: AccountReport["currentPeriodTotalCost"] | number | string | undefined
+): number {
+  if (m == null) return 0;
+  if (typeof m === "number") return Number.isFinite(m) ? m : 0;
+  if (typeof m === "string") {
+    const n = Number(m);
+    return Number.isFinite(n) ? n : 0;
+  }
   const units = m.units ? Number(m.units) : 0;
   const nanos = m.nanos ? m.nanos / 1_000_000_000 : 0;
   return units + nanos;
 }
 
-/** Convert a number-string from the API to a number (fallback to 0). */
-export function intOrZero(v: string | undefined): number {
-  if (!v) return 0;
+/** Convert a number-ish from the API (string OR number) to a JS number. */
+export function intOrZero(v: string | number | undefined | null): number {
+  if (v == null) return 0;
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 }
