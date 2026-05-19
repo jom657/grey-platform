@@ -479,13 +479,23 @@ export async function fetchLsaSubsectionsForRange(
         LIMIT 10`,
       [customerIds, startISO, endISO]
     ),
+    // Fill every day in the range with 0 when there are no leads, so the
+    // sparkline draws a continuous baseline instead of stitching only
+    // populated days into a misleading curve. End is exclusive in our
+    // half-open interval, so generate_series stops one day before end.
     magnetQuery<AnyRow>(
-      `SELECT to_char(date::date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
-         FROM lsa_leads
-        WHERE customer_id = ANY($1::text[])
-          AND date >= $2::timestamp AND date < $3::timestamp
-        GROUP BY date::date
-        ORDER BY date::date ASC`,
+      `SELECT to_char(d::date, 'YYYY-MM-DD') AS date,
+              COALESCE(COUNT(l.id), 0)::int AS count
+         FROM generate_series(
+                $2::timestamp,
+                $3::timestamp - INTERVAL '1 day',
+                INTERVAL '1 day'
+              ) AS d
+         LEFT JOIN lsa_leads l
+           ON l.date::date = d::date
+          AND l.customer_id = ANY($1::text[])
+        GROUP BY d
+        ORDER BY d ASC`,
       [customerIds, startISO, endISO]
     ),
     magnetQuery<AnyRow>(
