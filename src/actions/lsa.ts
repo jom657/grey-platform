@@ -71,14 +71,14 @@ async function loadAccount(
   const chargedLeads = intOrZero(report?.currentPeriodChargedLeads);
   const totalCost = moneyToNumber(report?.currentPeriodTotalCost);
   const phoneCalls = intOrZero(report?.currentPeriodPhoneCalls);
-  const connectedCalls = intOrZero(report?.currentPeriodConnectedCalls);
+  const connectedCalls = intOrZero(report?.currentPeriodConnectedPhoneCalls);
   const missedCalls = Math.max(0, phoneCalls - connectedCalls);
   const costPerLead = chargedLeads > 0 ? totalCost / chargedLeads : 0;
 
   const priorCharged = intOrZero(report?.previousPeriodChargedLeads);
   const priorCost = moneyToNumber(report?.previousPeriodTotalCost);
   const priorPhone = intOrZero(report?.previousPeriodPhoneCalls);
-  const priorConnected = intOrZero(report?.previousPeriodConnectedCalls);
+  const priorConnected = intOrZero(report?.previousPeriodConnectedPhoneCalls);
   const priorMissed = Math.max(0, priorPhone - priorConnected);
   const priorCpl = priorCharged > 0 ? priorCost / priorCharged : 0;
 

@@ -20,11 +20,11 @@ export type AccountReport = {
   businessName?: string;
   currencyCode?: string; // top-level — separate from totalCost when it's a number
   currentPeriodChargedLeads?: string | number;
-  currentPeriodConnectedCalls?: string | number;
+  currentPeriodConnectedPhoneCalls?: string | number;
   currentPeriodPhoneCalls?: string | number;
   currentPeriodTotalCost?: GoogleMoney | number | string;
   previousPeriodChargedLeads?: string | number;
-  previousPeriodConnectedCalls?: string | number;
+  previousPeriodConnectedPhoneCalls?: string | number;
   previousPeriodPhoneCalls?: string | number;
   previousPeriodTotalCost?: GoogleMoney | number | string;
   totalReview?: number;

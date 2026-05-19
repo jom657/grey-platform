@@ -143,16 +143,6 @@ export async function fetchAccountReport(
   const payload = await authedJson<AccountReportSearchResponse>(url, customerId);
   const report = payload.accountReports?.[0] ?? null;
 
-  // TEMP DEBUG: print the raw response so we can verify field names
-  // (Total Cost / Connected Calls were rendering as 0 due to a shape
-  //  mismatch — once confirmed this log can be removed).
-  if (process.env.LSA_DEBUG === "1" || process.env.NODE_ENV === "development") {
-    console.log(
-      `[lsa] raw accountReport for #${customerId} ${startDate}→${endDate}:`,
-      JSON.stringify(report, null, 2)
-    );
-  }
-
   cache.set(key, { data: report, expiresAt: now + CACHE_TTL_MS });
   return report;
 }
