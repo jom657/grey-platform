@@ -10,6 +10,7 @@ import {
   fmtNum,
   fmtPct,
 } from "../primitives";
+import { LsaKpiPanel } from "./LsaKpiPanel";
 import type { LsaSection as LsaSectionData } from "@/lib/magnet/detailed-types";
 
 export function LsaSection({ data }: { data: LsaSectionData }) {
@@ -25,6 +26,10 @@ export function LsaSection({ data }: { data: LsaSectionData }) {
         title="Local Service Ads"
         subtitle="Leads & messages from Google LSA"
       />
+
+      {data.customerIds.length > 0 && (
+        <LsaKpiPanel customerIds={data.customerIds} />
+      )}
 
       <Subsection label="Headline metrics" hint="vs equal-length prior period">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
