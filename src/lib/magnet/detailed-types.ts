@@ -122,6 +122,10 @@ export type LsaSection = {
   daily: { date: string; count: number }[];
   dailyPrior?: { value: number }[];
   recentMessages: { date: string; lead: string; message_text: string }[];
+  /** Per-client LSA customer IDs. Populated ONLY when the dashboard is
+   *  filtered to a single client; empty array on the all-clients view so
+   *  the KPI panel knows to render nothing. */
+  customerIds: string[];
 };
 
 // ── GHL Forms ─────────────────────────────────────────────────────────────────

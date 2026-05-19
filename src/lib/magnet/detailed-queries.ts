@@ -83,7 +83,17 @@ function emptyLsa(): LsaSection {
     daily: [],
     dailyPrior: [],
     recentMessages: [],
+    customerIds: [],
   };
+}
+
+/** Split a comma-separated LSA customer_id string into a clean array. */
+function splitLsaCustomerIds(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
 }
 
 function emptyForms(): GhlFormsSection {
@@ -395,7 +405,11 @@ async function lsaSummaryQuery(customerIds: string[], start: string, end: string
   );
 }
 
-async function lsaSection(customerIds: string[], win: WindowRange): Promise<LsaSection> {
+async function lsaSection(
+  customerIds: string[],
+  perClientCustomerIds: string[],
+  win: WindowRange
+): Promise<LsaSection> {
   if (customerIds.length === 0) return emptyLsa();
 
   const [byTypeRows, byStatusRows, byChargedRows, dailyRows, recentRows, currentSummaryRows, priorSummaryRows] =
@@ -462,6 +476,7 @@ async function lsaSection(customerIds: string[], win: WindowRange): Promise<LsaS
       lead: str(r.lead),
       message_text: str(r.message_text, ""),
     })),
+    customerIds: perClientCustomerIds,
   };
 }
 
@@ -1008,13 +1023,17 @@ export async function computeDetailedAnalytics(
   const fbIds = clients.map((c) => c.fb_account_id).filter((v): v is string => !!v);
   const gaIds = clients.map((c) => c.google_ads_id).filter((v): v is string => !!v);
   const ghlIds = clients.map((c) => c.ghl_location_id).filter((v): v is string => !!v);
-  const lsaIds = clients.map((c) => c.lsa_customer_id).filter((v): v is string => !!v);
+  const lsaIds = clients.flatMap((c) => splitLsaCustomerIds(c.lsa_customer_id));
+  // Per-client metadata: only populated when scope is one client, so the
+  // KPI panel renders only on the single-client filtered view.
+  const perClientLsaIds =
+    clients.length === 1 ? splitLsaCustomerIds(clients[0].lsa_customer_id) : [];
   const idClients = clients.map((c) => c.id);
 
   const [fbAds, googleAds, lsa, ghlForms, ghlCalls, gsc, ga] = await Promise.all([
     fbSection(fbIds, win),
     googleAdsSection(gaIds, win),
-    lsaSection(lsaIds, win),
+    lsaSection(lsaIds, perClientLsaIds, win),
     ghlFormsSection(ghlIds, win),
     ghlCallsSection(ghlIds, win),
     gscSection(idClients, win),
