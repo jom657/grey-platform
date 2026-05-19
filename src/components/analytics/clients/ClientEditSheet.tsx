@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   magnetClientPatchSchema,
   magnetClientCreateSchema,
@@ -282,13 +283,30 @@ export function ClientEditSheet({
                 register={register}
                 errors={errors}
               />
-              <TextField
-                name="geogrid_links"
-                label="Geogrid links"
-                full
-                register={register}
-                errors={errors}
-              />
+              <div className="col-span-2">
+                <Label
+                  htmlFor="geogrid_links"
+                  className="text-[12px] text-muted-foreground"
+                >
+                  Geogrid links{" "}
+                  <span className="text-[11px] text-muted-foreground/70">
+                    (JSON format)
+                  </span>
+                </Label>
+                <Textarea
+                  id="geogrid_links"
+                  {...register("geogrid_links")}
+                  rows={6}
+                  spellCheck={false}
+                  placeholder={`{\n  "1455 E University Dr, Mesa, AZ 85203": "https://share.seoutils.app/gb/..."\n}`}
+                  className="mt-1 font-mono text-[12px] leading-relaxed"
+                />
+                {errors.geogrid_links && (
+                  <p className="mt-1 text-[11px] text-rose-500">
+                    {String(errors.geogrid_links.message ?? "")}
+                  </p>
+                )}
+              </div>
               <TextField
                 name="review_link"
                 label="Review link"
