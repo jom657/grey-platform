@@ -1,0 +1,208 @@
+import { getAccessToken } from "./oauth";
+import {
+  AccountReport,
+  AccountReportSearchResponse,
+  LsaApiError,
+} from "./types";
+
+const BASE = "https://localservices.googleapis.com/v1";
+const CACHE_TTL_MS = 15 * 60 * 1000;
+
+type CacheEntry<T> = { data: T; expiresAt: number };
+
+const globalForLsaCache = globalThis as unknown as {
+  lsaAccountReportCache: Map<string, CacheEntry<AccountReport | null>> | undefined;
+  lsaSmsCountCache: Map<string, CacheEntry<number>> | undefined;
+};
+
+function getReportCache(): Map<string, CacheEntry<AccountReport | null>> {
+  if (!globalForLsaCache.lsaAccountReportCache) {
+    globalForLsaCache.lsaAccountReportCache = new Map();
+  }
+  return globalForLsaCache.lsaAccountReportCache;
+}
+function getSmsCache(): Map<string, CacheEntry<number>> {
+  if (!globalForLsaCache.lsaSmsCountCache) {
+    globalForLsaCache.lsaSmsCountCache = new Map();
+  }
+  return globalForLsaCache.lsaSmsCountCache;
+}
+
+function reportCacheKey(customerId: string, startDate: string, endDate: string) {
+  return `${customerId}|${startDate}|${endDate}`;
+}
+
+/** Parse a YYYY-MM-DD into the day/month/year params Google expects. */
+function dateParts(iso: string): { day: number; month: number; year: number } {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) throw new Error(`Invalid ISO date: ${iso}`);
+  return { day: d, month: m, year: y };
+}
+
+function buildAccountReportUrl(
+  managerCustomerId: string,
+  customerId: string,
+  startDate: string,
+  endDate: string
+): string {
+  const s = dateParts(startDate);
+  const e = dateParts(endDate);
+  const query = `manager_customer_id:${managerCustomerId};customer_id:${customerId}`;
+  const params = new URLSearchParams({
+    query,
+    "startDate.day": String(s.day),
+    "startDate.month": String(s.month),
+    "startDate.year": String(s.year),
+    "endDate.day": String(e.day),
+    "endDate.month": String(e.month),
+    "endDate.year": String(e.year),
+  });
+  return `${BASE}/accountReports:search?${params.toString()}`;
+}
+
+function buildDetailedLeadReportsUrl(
+  managerCustomerId: string,
+  customerId: string,
+  startDate: string,
+  endDate: string,
+  leadType?: string
+): string {
+  const s = dateParts(startDate);
+  const e = dateParts(endDate);
+  const baseQuery = `manager_customer_id:${managerCustomerId};customer_id:${customerId}`;
+  const query = leadType ? `${baseQuery};lead_type:${leadType}` : baseQuery;
+  const params = new URLSearchParams({
+    query,
+    "startDate.day": String(s.day),
+    "startDate.month": String(s.month),
+    "startDate.year": String(s.year),
+    "endDate.day": String(e.day),
+    "endDate.month": String(e.month),
+    "endDate.year": String(e.year),
+    pageSize: "1", // we only need totalSize / counting, not the rows
+  });
+  return `${BASE}/detailedLeadReports:search?${params.toString()}`;
+}
+
+async function authedJson<T>(url: string, customerId: string): Promise<T> {
+  const token = await getAccessToken();
+  const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+  if (!developerToken) {
+    throw new LsaApiError("GOOGLE_ADS_DEVELOPER_TOKEN is not set.", customerId);
+  }
+
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "developer-token": developerToken,
+    },
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new LsaApiError(
+      `LSA API ${res.status}: ${text.slice(0, 200)}`,
+      customerId,
+      res.status
+    );
+  }
+  return (await res.json()) as T;
+}
+
+/**
+ * Fetch a single account report. Returns `null` when the API returns no
+ * report for this customer/window (treated as a zero-result success).
+ */
+export async function fetchAccountReport(
+  customerId: string,
+  startDate: string,
+  endDate: string,
+  opts?: { bypassCache?: boolean }
+): Promise<AccountReport | null> {
+  const managerCustomerId = process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID;
+  if (!managerCustomerId) {
+    throw new LsaApiError(
+      "GOOGLE_LSA_MANAGER_CUSTOMER_ID is not set.",
+      customerId
+    );
+  }
+
+  const cache = getReportCache();
+  const key = reportCacheKey(customerId, startDate, endDate);
+  const now = Date.now();
+  if (!opts?.bypassCache) {
+    const hit = cache.get(key);
+    if (hit && hit.expiresAt > now) return hit.data;
+  }
+
+  const url = buildAccountReportUrl(
+    managerCustomerId,
+    customerId,
+    startDate,
+    endDate
+  );
+  const payload = await authedJson<AccountReportSearchResponse>(url, customerId);
+  const report = payload.accountReports?.[0] ?? null;
+
+  cache.set(key, { data: report, expiresAt: now + CACHE_TTL_MS });
+  return report;
+}
+
+/**
+ * Best-effort SMS lead count via detailedLeadReports:search. Returns 0 on
+ * any failure so callers can still render the rest of the panel.
+ */
+export async function fetchSmsLeadCount(
+  customerId: string,
+  startDate: string,
+  endDate: string,
+  opts?: { bypassCache?: boolean }
+): Promise<number> {
+  const managerCustomerId = process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID;
+  if (!managerCustomerId) return 0;
+
+  const cache = getSmsCache();
+  const key = `${customerId}|${startDate}|${endDate}|SMS`;
+  const now = Date.now();
+  if (!opts?.bypassCache) {
+    const hit = cache.get(key);
+    if (hit && hit.expiresAt > now) return hit.data;
+  }
+
+  try {
+    const url = buildDetailedLeadReportsUrl(
+      managerCustomerId,
+      customerId,
+      startDate,
+      endDate,
+      "SMS"
+    );
+    // detailedLeadReports:search returns { detailedLeadReports: [...], totalSize? }
+    // We just need totalSize for the count.
+    const json = await authedJson<{
+      totalSize?: number;
+      detailedLeadReports?: unknown[];
+    }>(url, customerId);
+    const count = json.totalSize ?? json.detailedLeadReports?.length ?? 0;
+    cache.set(key, { data: count, expiresAt: now + CACHE_TTL_MS });
+    return count;
+  } catch {
+    // Best effort — Messages tile gracefully degrades to 0/—.
+    return 0;
+  }
+}
+
+/** Convert a GoogleMoney to a plain number (assumes 0 nanos most of the time). */
+export function moneyToNumber(m: AccountReport["currentPeriodTotalCost"]): number {
+  if (!m) return 0;
+  const units = m.units ? Number(m.units) : 0;
+  const nanos = m.nanos ? m.nanos / 1_000_000_000 : 0;
+  return units + nanos;
+}
+
+/** Convert a number-string from the API to a number (fallback to 0). */
+export function intOrZero(v: string | undefined): number {
+  if (!v) return 0;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
