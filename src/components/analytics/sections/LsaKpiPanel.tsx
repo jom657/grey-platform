@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { RefreshCw, AlertCircle } from "lucide-react";
+import { RefreshCw, AlertCircle, Star } from "lucide-react";
 import { getLsaKpis, type LsaKpisResult } from "@/actions/lsa";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -83,75 +83,94 @@ export function LsaKpiPanel({ customerIds }: { customerIds: string[] }) {
   const kpis = data?.configured ? data.kpis : null;
   const showSingleAccount = customerIds.length === 1;
 
+  const showReviews = !!(kpis && (kpis.totalReviews > 0 || kpis.averageRating > 0));
+
   return (
     <Subsection
       label="Live API metrics"
       hint={data?.configured ? data.windowLabel : "Charged leads, cost, calls"}
     >
-      {/* Controls row */}
-      <div className="flex flex-wrap items-end gap-3 mb-3">
-        {!showSingleAccount && (
+      {/* Controls + reviews badge — single horizontal row, balanced */}
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-end gap-2.5">
+          {!showSingleAccount && (
+            <div className="flex flex-col gap-1">
+              <Label className="text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-medium">
+                Account
+              </Label>
+              <select
+                value={mode}
+                onChange={(e) => setMode(e.target.value)}
+                disabled={pending}
+                className="h-8 rounded-md border border-border/60 bg-background px-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-primary/30"
+              >
+                <option value="all">All accounts ({customerIds.length})</option>
+                {customerIds.map((id) => (
+                  <option key={id} value={id}>
+                    #{id}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="flex flex-col gap-1">
-            <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">
-              Account
+            <Label className="text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-medium">
+              From
             </Label>
-            <select
-              value={mode}
-              onChange={(e) => setMode(e.target.value)}
+            <Input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
               disabled={pending}
-              className="h-8 rounded-md border border-border/60 bg-background px-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-primary/30"
-            >
-              <option value="all">All accounts ({customerIds.length})</option>
-              {customerIds.map((id) => (
-                <option key={id} value={id}>
-                  #{id}
-                </option>
-              ))}
-            </select>
+              className="h-8 w-[140px] text-[13px]"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label className="text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-medium">
+              To
+            </Label>
+            <Input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              disabled={pending}
+              className="h-8 w-[140px] text-[13px]"
+            />
+          </div>
+          <Button
+            size="sm"
+            onClick={() => load()}
+            disabled={pending}
+            className="h-8"
+          >
+            Filter
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => load({ bypassCache: true })}
+            disabled={pending}
+            className="h-8 w-8 p-0"
+            title="Refresh (bypass cache)"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`}
+            />
+          </Button>
+        </div>
+
+        {/* Reviews + rating chip — lifetime metrics, separated from date-bound KPIs */}
+        {showReviews && kpis && (
+          <div className="flex items-center gap-2 rounded-full bg-amber-500/12 ring-1 ring-inset ring-amber-500/25 px-3 py-1">
+            <Star className="h-3.5 w-3.5 fill-amber-400 stroke-amber-400" />
+            <span className="text-[13px] font-semibold text-foreground tabular-nums">
+              {kpis.averageRating > 0 ? fmtDecimal(kpis.averageRating, 1) : "—"}
+            </span>
+            <span className="text-[11.5px] text-muted-foreground">
+              · {fmtNum(kpis.totalReviews)} reviews
+            </span>
           </div>
         )}
-        <div className="flex flex-col gap-1">
-          <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">
-            From
-          </Label>
-          <Input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            disabled={pending}
-            className="h-8 w-[150px] text-[13px]"
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">
-            To
-          </Label>
-          <Input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            disabled={pending}
-            className="h-8 w-[150px] text-[13px]"
-          />
-        </div>
-        <Button
-          size="sm"
-          onClick={() => load()}
-          disabled={pending}
-          className="h-8"
-        >
-          Filter
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => load({ bypassCache: true })}
-          disabled={pending}
-          className="h-8 w-8 p-0"
-          title="Refresh (bypass cache)"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`} />
-        </Button>
       </div>
 
       {/* Per-account error banners */}
@@ -165,7 +184,8 @@ export function LsaKpiPanel({ customerIds }: { customerIds: string[] }) {
               <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               <span>
                 Couldn&apos;t load account{" "}
-                <span className="font-mono">#{err.customerId}</span>: {err.message}
+                <span className="font-mono">#{err.customerId}</span>:{" "}
+                {err.message}
               </span>
             </div>
           ))}
@@ -227,7 +247,9 @@ export function LsaKpiPanel({ customerIds }: { customerIds: string[] }) {
         <MetricTile
           label="Cost / lead"
           accent="emerald"
-          value={kpis && kpis.chargedLeads > 0 ? fmtMoney(kpis.costPerLead) : "—"}
+          value={
+            kpis && kpis.chargedLeads > 0 ? fmtMoney(kpis.costPerLead) : "—"
+          }
           prior={
             kpis && kpis.prior.chargedLeads > 0
               ? fmtMoney(kpis.prior.costPerLead)
@@ -240,30 +262,6 @@ export function LsaKpiPanel({ customerIds }: { customerIds: string[] }) {
           positiveIsGood={false}
         />
       </div>
-
-      {/* Reviews + Messages row */}
-      {kpis && (
-        <div className="mt-3 flex flex-wrap items-center gap-4 text-[12.5px] text-muted-foreground">
-          <span>
-            Reviews:{" "}
-            <span className="font-semibold text-foreground/80 tabular-nums">
-              {fmtNum(kpis.totalReviews)}
-            </span>
-          </span>
-          <span>
-            ⭐{" "}
-            <span className="font-semibold text-foreground/80 tabular-nums">
-              {kpis.averageRating > 0 ? fmtDecimal(kpis.averageRating, 1) : "—"}
-            </span>
-          </span>
-          <span>
-            Messages:{" "}
-            <span className="font-semibold text-foreground/80 tabular-nums">
-              {kpis.smsMessages > 0 ? fmtNum(kpis.smsMessages) : "—"}
-            </span>
-          </span>
-        </div>
-      )}
     </Subsection>
   );
 }
