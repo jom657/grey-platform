@@ -118,10 +118,19 @@ export type LsaSection = {
   priorSummary?: LsaSummary;
   byType: { lead_type: string; count: number }[];
   byStatus: { lead_status: string; count: number }[];
-  byCharged: { lead_charged: string; count: number }[];
+  /** Distribution of Google's credit decisions on charged leads
+   *  (CREDITED / IN_REVIEW / NOT_CREDITED / etc.). */
+  byCreditState: { credit_state: string; count: number }[];
+  /** Top services requested across leads (service_id from LSA). */
+  byService: { service_id: string; count: number }[];
   daily: { date: string; count: number }[];
   dailyPrior?: { value: number }[];
-  recentMessages: { date: string; lead: string; message_text: string }[];
+  recentMessages: {
+    date: string;
+    customer_id: string;
+    channel: string | null;
+    message_text: string;
+  }[];
   /** Per-client LSA customer IDs. Populated ONLY when the dashboard is
    *  filtered to a single client; empty array on the all-clients view so
    *  the KPI panel knows to render nothing. */

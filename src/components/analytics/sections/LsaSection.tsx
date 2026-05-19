@@ -1,23 +1,45 @@
 import { MapPin } from "lucide-react";
 import { AnalyticsCard } from "../AnalyticsCard";
-import { AreaSparkline, ShareDonut } from "../charts";
+import { AreaSparkline } from "../charts";
 import {
   AnalyticsDataTable,
   BarRow,
-  MetricTile,
+  SUBCARD_CHROME,
   SectionHeader,
   Subsection,
   fmtNum,
-  fmtPct,
 } from "../primitives";
 import { LsaKpiPanel } from "./LsaKpiPanel";
 import type { LsaSection as LsaSectionData } from "@/lib/magnet/detailed-types";
 
+/** Strip Google taxonomy prefixes ("gcid:", "xcat:") and replace underscores
+ *  so service / category IDs read as plain text. */
+function humanizeId(raw: string): string {
+  return raw.replace(/^(gcid:|xcat:)/i, "").replace(/_/g, " ");
+}
+
+function ChannelBadge({ value }: { value: string | null }) {
+  if (!value) return <span className="text-muted-foreground">—</span>;
+  const upper = value.toUpperCase();
+  const isPhone = upper.includes("PHONE") || upper === "PHONE_CALL";
+  const cls = isPhone
+    ? "bg-sky-500/12 text-sky-700 dark:text-sky-300 ring-sky-500/25"
+    : "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 ring-emerald-500/25";
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2 py-[1px] text-[10.5px] font-medium ring-1 ring-inset ${cls}`}
+    >
+      {upper.replace(/_/g, " ")}
+    </span>
+  );
+}
+
 export function LsaSection({ data }: { data: LsaSectionData }) {
   const s = data.summary;
-  const p = data.priorSummary;
   const byTypeMax = Math.max(...data.byType.map((r) => r.count), 1);
   const byStatusMax = Math.max(...data.byStatus.map((r) => r.count), 1);
+  const byCreditMax = Math.max(...data.byCreditState.map((r) => r.count), 1);
+  const byServiceMax = Math.max(...data.byService.map((r) => r.count), 1);
 
   return (
     <AnalyticsCard accent="emerald" variant="container" className="scroll-mt-24">
@@ -31,20 +53,18 @@ export function LsaSection({ data }: { data: LsaSectionData }) {
         <LsaKpiPanel customerIds={data.customerIds} />
       )}
 
-      <Subsection label="Headline metrics" hint="vs equal-length prior period">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <MetricTile label="Total leads" accent="emerald" value={fmtNum(s.total)} prior={p ? fmtNum(p.total) : undefined} currentRaw={s.total} priorRaw={p?.total} />
-          <MetricTile label="Charged" accent="emerald" value={fmtNum(s.charged)} prior={p ? fmtNum(p.charged) : undefined} currentRaw={s.charged} priorRaw={p?.charged} hint={fmtPct(s.chargedRate)} />
-          <MetricTile label="Not charged" accent="rose" value={fmtNum(s.notCharged)} prior={p ? fmtNum(p.notCharged) : undefined} currentRaw={s.notCharged} priorRaw={p?.notCharged} positiveIsGood={false} />
-          <MetricTile label="Charged rate" accent="emerald" value={fmtPct(s.chargedRate)} prior={p ? fmtPct(p.chargedRate) : undefined} currentRaw={s.chargedRate} priorRaw={p?.chargedRate} />
-        </div>
-      </Subsection>
-
       {data.daily.length > 0 && (
         <Subsection
           wrap
           label="Daily leads"
-          hint={<>Total: <span className="font-semibold text-foreground/80 tabular-nums">{fmtNum(s.total)}</span></>}
+          hint={
+            <>
+              Total:{" "}
+              <span className="font-semibold text-foreground/80 tabular-nums">
+                {fmtNum(s.total)}
+              </span>
+            </>
+          }
         >
           <AreaSparkline
             buckets={data.daily.map((d) => ({ date: d.date, value: d.count }))}
@@ -56,18 +76,9 @@ export function LsaSection({ data }: { data: LsaSectionData }) {
       )}
 
       <Subsection label="Breakdowns">
-        <div className="grid gap-4 lg:grid-cols-3 items-start">
-          <div className="flex flex-col gap-2 analytics-subcard rounded-xl relative border border-border/60 dark:border-foreground/[0.08] bg-gradient-to-b from-primary/[0.03] via-card to-card dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.07] dark:via-foreground/[0.025] dark:to-foreground/[0.012] shadow-[0_1px_2px_0_oklch(0_0_0_/_0.04),0_4px_12px_-4px_oklch(0_0_0_/_0.08)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.05)_inset,0_8px_18px_-10px_oklch(0_0_0_/_0.4)] p-3.5">
-            <p className="text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground font-medium">
-              Charged status
-            </p>
-            <ShareDonut
-              data={data.byCharged.map((r) => ({ label: r.lead_charged, value: r.count }))}
-              unit="leads"
-              accent="emerald"
-            />
-          </div>
-          <div className="flex flex-col gap-3 analytics-subcard rounded-xl relative border border-border/60 dark:border-foreground/[0.08] bg-gradient-to-b from-primary/[0.03] via-card to-card dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.07] dark:via-foreground/[0.025] dark:to-foreground/[0.012] shadow-[0_1px_2px_0_oklch(0_0_0_/_0.04),0_4px_12px_-4px_oklch(0_0_0_/_0.08)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.05)_inset,0_8px_18px_-10px_oklch(0_0_0_/_0.4)] p-3.5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-start">
+          {/* By lead type */}
+          <div className={`flex flex-col gap-3 ${SUBCARD_CHROME} p-3.5`}>
             <p className="text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground font-medium">
               By lead type
             </p>
@@ -78,7 +89,7 @@ export function LsaSection({ data }: { data: LsaSectionData }) {
                 data.byType.map((r) => (
                   <BarRow
                     key={r.lead_type}
-                    label={r.lead_type}
+                    label={r.lead_type.replace(/_/g, " ")}
                     value={r.count}
                     pct={r.count / byTypeMax}
                     barClass="bg-gradient-to-r from-emerald-500/40 to-emerald-500"
@@ -87,7 +98,9 @@ export function LsaSection({ data }: { data: LsaSectionData }) {
               )}
             </div>
           </div>
-          <div className="flex flex-col gap-3 analytics-subcard rounded-xl relative border border-border/60 dark:border-foreground/[0.08] bg-gradient-to-b from-primary/[0.03] via-card to-card dark:bg-card dark:bg-gradient-to-b dark:from-foreground/[0.07] dark:via-foreground/[0.025] dark:to-foreground/[0.012] shadow-[0_1px_2px_0_oklch(0_0_0_/_0.04),0_4px_12px_-4px_oklch(0_0_0_/_0.08)] dark:shadow-[0_1px_0_0_oklch(from_var(--foreground)_l_c_h_/_0.05)_inset,0_8px_18px_-10px_oklch(0_0_0_/_0.4)] p-3.5">
+
+          {/* By status */}
+          <div className={`flex flex-col gap-3 ${SUBCARD_CHROME} p-3.5`}>
             <p className="text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground font-medium">
               By status
             </p>
@@ -98,10 +111,54 @@ export function LsaSection({ data }: { data: LsaSectionData }) {
                 data.byStatus.map((r) => (
                   <BarRow
                     key={r.lead_status}
-                    label={r.lead_status}
+                    label={r.lead_status.replace(/_/g, " ")}
                     value={r.count}
                     pct={r.count / byStatusMax}
                     barClass="bg-gradient-to-r from-emerald-500/30 to-emerald-500/80"
+                  />
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* By credit decision (NEW) */}
+          <div className={`flex flex-col gap-3 ${SUBCARD_CHROME} p-3.5`}>
+            <p className="text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground font-medium">
+              Credit decision
+            </p>
+            <div className="space-y-2">
+              {data.byCreditState.length === 0 ? (
+                <p className="text-[12px] text-muted-foreground">No data.</p>
+              ) : (
+                data.byCreditState.map((r) => (
+                  <BarRow
+                    key={r.credit_state}
+                    label={r.credit_state.replace(/_/g, " ")}
+                    value={r.count}
+                    pct={r.count / byCreditMax}
+                    barClass="bg-gradient-to-r from-amber-500/40 to-amber-500"
+                  />
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Top services (NEW) */}
+          <div className={`flex flex-col gap-3 ${SUBCARD_CHROME} p-3.5`}>
+            <p className="text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground font-medium">
+              Top services
+            </p>
+            <div className="space-y-2">
+              {data.byService.length === 0 ? (
+                <p className="text-[12px] text-muted-foreground">No data.</p>
+              ) : (
+                data.byService.map((r) => (
+                  <BarRow
+                    key={r.service_id}
+                    label={humanizeId(r.service_id)}
+                    value={r.count}
+                    pct={r.count / byServiceMax}
+                    barClass="bg-gradient-to-r from-primary/30 to-primary/80"
                   />
                 ))
               )}
@@ -124,12 +181,28 @@ export function LsaSection({ data }: { data: LsaSectionData }) {
                 </span>
               ),
             },
-            { key: "lead", header: "Lead", render: (r) => <span className="font-medium">{r.lead}</span> },
+            {
+              key: "customer_id",
+              header: "Customer ID",
+              render: (r) => (
+                <span className="font-mono text-[12px] text-foreground/80">
+                  #{r.customer_id}
+                </span>
+              ),
+            },
+            {
+              key: "channel",
+              header: "Channel",
+              render: (r) => <ChannelBadge value={r.channel} />,
+            },
             {
               key: "message",
               header: "Message",
               render: (r) => (
-                <span className="text-foreground/80 line-clamp-2 max-w-[420px] inline-block" title={r.message_text}>
+                <span
+                  className="text-foreground/80 line-clamp-2 max-w-[420px] inline-block"
+                  title={r.message_text}
+                >
                   {r.message_text || "—"}
                 </span>
               ),

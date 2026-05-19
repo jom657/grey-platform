@@ -79,7 +79,8 @@ function emptyLsa(): LsaSection {
     summary: { total: 0, charged: 0, notCharged: 0, chargedRate: 0 },
     byType: [],
     byStatus: [],
-    byCharged: [],
+    byCreditState: [],
+    byService: [],
     daily: [],
     dailyPrior: [],
     recentMessages: [],
@@ -412,68 +413,99 @@ async function lsaSection(
 ): Promise<LsaSection> {
   if (customerIds.length === 0) return emptyLsa();
 
-  const [byTypeRows, byStatusRows, byChargedRows, dailyRows, recentRows, currentSummaryRows, priorSummaryRows] =
-    await Promise.all([
-      magnetQuery<AnyRow>(
-        `SELECT COALESCE(lead_type, '(none)') AS lead_type, COUNT(*)::int AS count
-           FROM lsa_leads
-          WHERE customer_id = ANY($1::text[])
-            AND date >= $2::timestamp AND date < $3::timestamp
-          GROUP BY lead_type
-          ORDER BY count DESC`,
-        [customerIds, win.currentStart, win.currentEnd]
-      ),
-      magnetQuery<AnyRow>(
-        `SELECT COALESCE(lead_status, '(none)') AS lead_status, COUNT(*)::int AS count
-           FROM lsa_leads
-          WHERE customer_id = ANY($1::text[])
-            AND date >= $2::timestamp AND date < $3::timestamp
-          GROUP BY lead_status
-          ORDER BY count DESC`,
-        [customerIds, win.currentStart, win.currentEnd]
-      ),
-      magnetQuery<AnyRow>(
-        `SELECT COALESCE(lead_charged, '(none)') AS lead_charged, COUNT(*)::int AS count
-           FROM lsa_leads
-          WHERE customer_id = ANY($1::text[])
-            AND date >= $2::timestamp AND date < $3::timestamp
-          GROUP BY lead_charged
-          ORDER BY count DESC`,
-        [customerIds, win.currentStart, win.currentEnd]
-      ),
-      magnetQuery<AnyRow>(
-        `SELECT to_char(date::date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
-           FROM lsa_leads
-          WHERE customer_id = ANY($1::text[])
-            AND date >= $2::timestamp AND date < $3::timestamp
-          GROUP BY date::date
-          ORDER BY date::date ASC`,
-        [customerIds, win.currentStart, win.currentEnd]
-      ),
-      magnetQuery<AnyRow>(
-        `SELECT to_char(date, 'YYYY-MM-DD"T"HH24:MI:SS') AS date,
-                lead, message_text
-           FROM lsa_leads_message
-          WHERE customer_id = ANY($1::text[])
-            AND date >= $2::timestamp AND date < $3::timestamp
-          ORDER BY date DESC
-          LIMIT 15`,
-        [customerIds, win.currentStart, win.currentEnd]
-      ),
-      lsaSummaryQuery(customerIds, win.currentStart, win.currentEnd),
-      lsaSummaryQuery(customerIds, win.priorStart, win.priorEnd),
-    ]);
+  const [
+    byTypeRows,
+    byStatusRows,
+    byCreditStateRows,
+    byServiceRows,
+    dailyRows,
+    recentRows,
+    currentSummaryRows,
+    priorSummaryRows,
+  ] = await Promise.all([
+    magnetQuery<AnyRow>(
+      `SELECT COALESCE(lead_type, '(none)') AS lead_type, COUNT(*)::int AS count
+         FROM lsa_leads
+        WHERE customer_id = ANY($1::text[])
+          AND date >= $2::timestamp AND date < $3::timestamp
+        GROUP BY lead_type
+        ORDER BY count DESC`,
+      [customerIds, win.currentStart, win.currentEnd]
+    ),
+    magnetQuery<AnyRow>(
+      `SELECT COALESCE(lead_status, '(none)') AS lead_status, COUNT(*)::int AS count
+         FROM lsa_leads
+        WHERE customer_id = ANY($1::text[])
+          AND date >= $2::timestamp AND date < $3::timestamp
+        GROUP BY lead_status
+        ORDER BY count DESC`,
+      [customerIds, win.currentStart, win.currentEnd]
+    ),
+    // Credit decisions only meaningful on charged leads; UNKNOWN/NULL state
+    // is folded into "(none)" so the chart stays readable.
+    magnetQuery<AnyRow>(
+      `SELECT COALESCE(NULLIF(credit_state, ''), '(none)') AS credit_state,
+              COUNT(*)::int AS count
+         FROM lsa_leads
+        WHERE customer_id = ANY($1::text[])
+          AND date >= $2::timestamp AND date < $3::timestamp
+        GROUP BY credit_state
+        ORDER BY count DESC`,
+      [customerIds, win.currentStart, win.currentEnd]
+    ),
+    // Top 10 services so the chart stays readable.
+    magnetQuery<AnyRow>(
+      `SELECT COALESCE(NULLIF(service_id, ''), '(none)') AS service_id,
+              COUNT(*)::int AS count
+         FROM lsa_leads
+        WHERE customer_id = ANY($1::text[])
+          AND date >= $2::timestamp AND date < $3::timestamp
+        GROUP BY service_id
+        ORDER BY count DESC
+        LIMIT 10`,
+      [customerIds, win.currentStart, win.currentEnd]
+    ),
+    magnetQuery<AnyRow>(
+      `SELECT to_char(date::date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
+         FROM lsa_leads
+        WHERE customer_id = ANY($1::text[])
+          AND date >= $2::timestamp AND date < $3::timestamp
+        GROUP BY date::date
+        ORDER BY date::date ASC`,
+      [customerIds, win.currentStart, win.currentEnd]
+    ),
+    magnetQuery<AnyRow>(
+      `SELECT to_char(date, 'YYYY-MM-DD"T"HH24:MI:SS') AS date,
+              customer_id, channel, message_text
+         FROM lsa_leads_message
+        WHERE customer_id = ANY($1::text[])
+          AND date >= $2::timestamp AND date < $3::timestamp
+        ORDER BY date DESC
+        LIMIT 15`,
+      [customerIds, win.currentStart, win.currentEnd]
+    ),
+    lsaSummaryQuery(customerIds, win.currentStart, win.currentEnd),
+    lsaSummaryQuery(customerIds, win.priorStart, win.priorEnd),
+  ]);
 
   return {
     summary: buildLsaSummary(currentSummaryRows[0]),
     priorSummary: buildLsaSummary(priorSummaryRows[0]),
     byType: byTypeRows.map((r) => ({ lead_type: str(r.lead_type), count: num(r.count) })),
     byStatus: byStatusRows.map((r) => ({ lead_status: str(r.lead_status), count: num(r.count) })),
-    byCharged: byChargedRows.map((r) => ({ lead_charged: str(r.lead_charged), count: num(r.count) })),
+    byCreditState: byCreditStateRows.map((r) => ({
+      credit_state: str(r.credit_state),
+      count: num(r.count),
+    })),
+    byService: byServiceRows.map((r) => ({
+      service_id: str(r.service_id),
+      count: num(r.count),
+    })),
     daily: dailyRows.map((r) => ({ date: String(r.date), count: num(r.count) })),
     recentMessages: recentRows.map((r) => ({
       date: String(r.date),
-      lead: str(r.lead),
+      customer_id: str(r.customer_id),
+      channel: r.channel ? str(r.channel) : null,
       message_text: str(r.message_text, ""),
     })),
     customerIds: perClientCustomerIds,
