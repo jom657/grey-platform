@@ -232,12 +232,19 @@ export function ClientEditSheet({
                 register={register}
                 errors={errors}
               />
-              <TextField
-                name="lsa_customer_id"
-                label="LSA Customer ID"
-                register={register}
-                errors={errors}
-              />
+              <div className="col-span-2">
+                <TextField
+                  name="lsa_customer_id"
+                  label="LSA Customer ID"
+                  full
+                  register={register}
+                  errors={errors}
+                />
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Multiple LSA accounts? Separate IDs with commas (e.g.{" "}
+                  <code className="font-mono">1705360921,1234567890</code>).
+                </p>
+              </div>
             </div>
           </section>
 
