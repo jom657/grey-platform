@@ -22,11 +22,13 @@ export class LsaOauthError extends Error {
 }
 
 export function isLsaConfigured(): boolean {
+  // GOOGLE_ADS_DEVELOPER_TOKEN is optional — the Local Services API itself
+  // doesn't require it, only the Google Ads API does. We pass it as a header
+  // when present in case Google ever tightens auth.
   return !!(
     process.env.GOOGLE_ADS_CLIENT_ID &&
     process.env.GOOGLE_ADS_CLIENT_SECRET &&
     process.env.GOOGLE_ADS_REFRESH_TOKEN &&
-    process.env.GOOGLE_ADS_DEVELOPER_TOKEN &&
     process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID
   );
 }

@@ -71,8 +71,7 @@ export function LsaKpiPanel({ customerIds }: { customerIds: string[] }) {
           <p>
             Set <code className="font-mono text-[11px]">GOOGLE_ADS_CLIENT_ID</code>,{" "}
             <code className="font-mono text-[11px]">GOOGLE_ADS_CLIENT_SECRET</code>,{" "}
-            <code className="font-mono text-[11px]">GOOGLE_ADS_REFRESH_TOKEN</code>,{" "}
-            <code className="font-mono text-[11px]">GOOGLE_ADS_DEVELOPER_TOKEN</code>, and{" "}
+            <code className="font-mono text-[11px]">GOOGLE_ADS_REFRESH_TOKEN</code>, and{" "}
             <code className="font-mono text-[11px]">GOOGLE_LSA_MANAGER_CUSTOMER_ID</code>{" "}
             to enable live LSA metrics.
           </p>

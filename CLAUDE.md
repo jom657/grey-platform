@@ -361,8 +361,10 @@ MAGNET_DATABASE_URL_WRITE="postgresql://writer:***@host:5432/magnet"
 GOOGLE_ADS_CLIENT_ID="..."
 GOOGLE_ADS_CLIENT_SECRET="..."
 GOOGLE_ADS_REFRESH_TOKEN="..."       # must include adwords scope
-GOOGLE_ADS_DEVELOPER_TOKEN="..."     # Google Ads developer token
 GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
+# Optional — only needed if Google ever requires it for Local Services API.
+# The Local Services API today only requires OAuth2.
+# GOOGLE_ADS_DEVELOPER_TOKEN="..."
 
 # Prisma migrations — separate shadow DB on the same VPS
 SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"

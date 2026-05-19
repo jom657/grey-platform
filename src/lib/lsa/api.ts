@@ -87,16 +87,15 @@ function buildDetailedLeadReportsUrl(
 async function authedJson<T>(url: string, customerId: string): Promise<T> {
   const token = await getAccessToken();
   const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
-  if (!developerToken) {
-    throw new LsaApiError("GOOGLE_ADS_DEVELOPER_TOKEN is not set.", customerId);
-  }
 
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "developer-token": developerToken,
-    },
-  });
+  // Local Services API only requires OAuth2; developer-token is optional
+  // and only sent when explicitly configured.
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+  };
+  if (developerToken) headers["developer-token"] = developerToken;
+
+  const res = await fetch(url, { headers });
 
   if (!res.ok) {
     const text = await res.text();
