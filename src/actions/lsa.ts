@@ -8,6 +8,8 @@ import {
   moneyToNumber,
 } from "@/lib/lsa/api";
 import { isLsaConfigured } from "@/lib/lsa/oauth";
+import { fetchLsaSubsectionsForRange } from "@/lib/magnet/detailed-queries";
+import type { LsaSection } from "@/lib/magnet/detailed-types";
 import {
   LsaApiError,
   type LsaKpis,
@@ -186,6 +188,49 @@ function aggregate(accounts: LsaPerAccountReport[]): LsaKpis {
       smsMessages: totals.prior.smsMessages,
     },
   };
+}
+
+/**
+ * Magnet-DB sub-sections for the LSA card (daily leads, breakdowns,
+ * recent messages, summary) — re-fetched whenever the user changes the
+ * date range in the panel. Returns the same shape the section UI
+ * consumes, minus `priorSummary` / `dailyPrior` / `customerIds`
+ * (those are SSR-only fields).
+ */
+export type LsaSubsectionsResult = Omit<
+  LsaSection,
+  "customerIds" | "priorSummary" | "dailyPrior"
+>;
+
+export async function getLsaSubsections(input: {
+  customerIds: string[];
+  startDate: string; // YYYY-MM-DD inclusive
+  endDate: string; // YYYY-MM-DD inclusive
+}): Promise<LsaSubsectionsResult> {
+  await requireAdminOrManager();
+
+  if (!ISO_DATE.test(input.startDate) || !ISO_DATE.test(input.endDate)) {
+    throw new Error("startDate / endDate must be YYYY-MM-DD");
+  }
+  if (input.endDate < input.startDate) {
+    throw new Error("endDate must be on or after startDate");
+  }
+
+  // Magnet DB queries use timestamp half-open intervals [start, end). To
+  // include the user's selected end date in the results, bump end by 1 day.
+  const endPlusOne = isoPlusOneDay(input.endDate);
+
+  return fetchLsaSubsectionsForRange(
+    input.customerIds.filter((id) => id && id.trim().length > 0),
+    input.startDate,
+    endPlusOne
+  );
+}
+
+function isoPlusOneDay(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
 }
 
 export async function getLsaKpis(input: {

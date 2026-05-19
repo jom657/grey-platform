@@ -406,12 +406,30 @@ async function lsaSummaryQuery(customerIds: string[], start: string, end: string
   );
 }
 
-async function lsaSection(
+/**
+ * Run the magnet-DB-backed LSA section queries for an arbitrary date range.
+ * Used by `lsaSection()` for the initial SSR window AND by the
+ * `getLsaSubsections` server action that powers the panel's date picker.
+ *
+ * Returns the section payload MINUS `customerIds`/`priorSummary`/`dailyPrior`
+ * (those are SSR-only metadata for the initial render).
+ */
+export async function fetchLsaSubsectionsForRange(
   customerIds: string[],
-  perClientCustomerIds: string[],
-  win: WindowRange
-): Promise<LsaSection> {
-  if (customerIds.length === 0) return emptyLsa();
+  startISO: string,
+  endISO: string
+): Promise<Omit<LsaSection, "customerIds" | "priorSummary" | "dailyPrior">> {
+  if (customerIds.length === 0) {
+    return {
+      summary: { total: 0, charged: 0, notCharged: 0, chargedRate: 0 },
+      byType: [],
+      byStatus: [],
+      byCreditState: [],
+      byService: [],
+      daily: [],
+      recentMessages: [],
+    };
+  }
 
   const [
     byTypeRows,
@@ -421,7 +439,6 @@ async function lsaSection(
     dailyRows,
     recentRows,
     currentSummaryRows,
-    priorSummaryRows,
   ] = await Promise.all([
     magnetQuery<AnyRow>(
       `SELECT COALESCE(lead_type, '(none)') AS lead_type, COUNT(*)::int AS count
@@ -430,7 +447,7 @@ async function lsaSection(
           AND date >= $2::timestamp AND date < $3::timestamp
         GROUP BY lead_type
         ORDER BY count DESC`,
-      [customerIds, win.currentStart, win.currentEnd]
+      [customerIds, startISO, endISO]
     ),
     magnetQuery<AnyRow>(
       `SELECT COALESCE(lead_status, '(none)') AS lead_status, COUNT(*)::int AS count
@@ -439,10 +456,8 @@ async function lsaSection(
           AND date >= $2::timestamp AND date < $3::timestamp
         GROUP BY lead_status
         ORDER BY count DESC`,
-      [customerIds, win.currentStart, win.currentEnd]
+      [customerIds, startISO, endISO]
     ),
-    // Credit decisions only meaningful on charged leads; UNKNOWN/NULL state
-    // is folded into "(none)" so the chart stays readable.
     magnetQuery<AnyRow>(
       `SELECT COALESCE(NULLIF(credit_state, ''), '(none)') AS credit_state,
               COUNT(*)::int AS count
@@ -451,9 +466,8 @@ async function lsaSection(
           AND date >= $2::timestamp AND date < $3::timestamp
         GROUP BY credit_state
         ORDER BY count DESC`,
-      [customerIds, win.currentStart, win.currentEnd]
+      [customerIds, startISO, endISO]
     ),
-    // Top 10 services so the chart stays readable.
     magnetQuery<AnyRow>(
       `SELECT COALESCE(NULLIF(service_id, ''), '(none)') AS service_id,
               COUNT(*)::int AS count
@@ -463,7 +477,7 @@ async function lsaSection(
         GROUP BY service_id
         ORDER BY count DESC
         LIMIT 10`,
-      [customerIds, win.currentStart, win.currentEnd]
+      [customerIds, startISO, endISO]
     ),
     magnetQuery<AnyRow>(
       `SELECT to_char(date::date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
@@ -472,7 +486,7 @@ async function lsaSection(
           AND date >= $2::timestamp AND date < $3::timestamp
         GROUP BY date::date
         ORDER BY date::date ASC`,
-      [customerIds, win.currentStart, win.currentEnd]
+      [customerIds, startISO, endISO]
     ),
     magnetQuery<AnyRow>(
       `SELECT to_char(date, 'YYYY-MM-DD"T"HH24:MI:SS') AS date,
@@ -482,17 +496,21 @@ async function lsaSection(
           AND date >= $2::timestamp AND date < $3::timestamp
         ORDER BY date DESC
         LIMIT 15`,
-      [customerIds, win.currentStart, win.currentEnd]
+      [customerIds, startISO, endISO]
     ),
-    lsaSummaryQuery(customerIds, win.currentStart, win.currentEnd),
-    lsaSummaryQuery(customerIds, win.priorStart, win.priorEnd),
+    lsaSummaryQuery(customerIds, startISO, endISO),
   ]);
 
   return {
     summary: buildLsaSummary(currentSummaryRows[0]),
-    priorSummary: buildLsaSummary(priorSummaryRows[0]),
-    byType: byTypeRows.map((r) => ({ lead_type: str(r.lead_type), count: num(r.count) })),
-    byStatus: byStatusRows.map((r) => ({ lead_status: str(r.lead_status), count: num(r.count) })),
+    byType: byTypeRows.map((r) => ({
+      lead_type: str(r.lead_type),
+      count: num(r.count),
+    })),
+    byStatus: byStatusRows.map((r) => ({
+      lead_status: str(r.lead_status),
+      count: num(r.count),
+    })),
     byCreditState: byCreditStateRows.map((r) => ({
       credit_state: str(r.credit_state),
       count: num(r.count),
@@ -501,13 +519,34 @@ async function lsaSection(
       service_id: str(r.service_id),
       count: num(r.count),
     })),
-    daily: dailyRows.map((r) => ({ date: String(r.date), count: num(r.count) })),
+    daily: dailyRows.map((r) => ({
+      date: String(r.date),
+      count: num(r.count),
+    })),
     recentMessages: recentRows.map((r) => ({
       date: String(r.date),
       customer_id: str(r.customer_id),
       channel: r.channel ? str(r.channel) : null,
       message_text: str(r.message_text, ""),
     })),
+  };
+}
+
+async function lsaSection(
+  customerIds: string[],
+  perClientCustomerIds: string[],
+  win: WindowRange
+): Promise<LsaSection> {
+  if (customerIds.length === 0) return emptyLsa();
+
+  const [current, priorSummaryRows] = await Promise.all([
+    fetchLsaSubsectionsForRange(customerIds, win.currentStart, win.currentEnd),
+    lsaSummaryQuery(customerIds, win.priorStart, win.priorEnd),
+  ]);
+
+  return {
+    ...current,
+    priorSummary: buildLsaSummary(priorSummaryRows[0]),
     customerIds: perClientCustomerIds,
   };
 }
