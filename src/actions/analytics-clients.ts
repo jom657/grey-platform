@@ -8,6 +8,7 @@ import {
   getMagnetClient,
   updateMagnetClient,
   createMagnetClient,
+  deleteMagnetClient,
   type MagnetClientRow,
 } from "@/lib/magnet/clients-admin";
 import {
@@ -84,6 +85,23 @@ export async function createClient(
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");
   return joined!;
+}
+
+/**
+ * Hard-deletes a magnet client and clears any Project.magnetClientId pointing
+ * to it (the FK is by value, not enforced — so we sweep stale links ourselves).
+ * Magnet DB may reject the DELETE if other tables (lsa_leads, etc.) reference
+ * this client.id with a FK; the error message bubbles up to the UI.
+ */
+export async function deleteClient(id: number): Promise<void> {
+  await requireAdminOrManager();
+  await deleteMagnetClient(id);
+  await prisma.project.updateMany({
+    where: { magnetClientId: id },
+    data: { magnetClientId: null },
+  });
+  revalidatePath("/analytics/clients");
+  revalidatePath("/analytics");
 }
 
 export type ProjectOption = {

@@ -69,6 +69,14 @@ export async function updateMagnetClient(
   return row;
 }
 
+export async function deleteMagnetClient(id: number): Promise<void> {
+  const result = await magnetExecute(
+    `DELETE FROM clients WHERE id = $1`,
+    [id]
+  );
+  if (result.rowCount === 0) throw new Error(`Client ${id} not found`);
+}
+
 export async function createMagnetClient(
   input: MagnetClientCreate
 ): Promise<MagnetClientRow> {
