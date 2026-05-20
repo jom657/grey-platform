@@ -15,11 +15,13 @@ import {
 import {
   getAnalyticsOverview,
   getClientHealth,
+  getClientLocalPresence,
   getDetailedOverview,
   getOverallAnalysis,
   type AnalyticsOverview,
   type ClientHealthResult,
   type DetailedAnalyticsResult,
+  type LocalPresence,
   type OverallAnalysisResult,
 } from "@/actions/analytics";
 import type { AnalyticsWindow, CustomRange } from "@/lib/magnet/types";
@@ -68,6 +70,13 @@ export function AnalyticsOverviewView({
     forKey: string | null;
     error: string | null;
   }>({ result: null, forKey: null, error: null });
+  // Local presence (geogrid + AdviceLocal) — only fetched when a single client
+  // is selected. Keyed by clientId so we don't refetch on window changes
+  // (links don't change with date range).
+  const [localPresence, setLocalPresence] = useState<{
+    result: LocalPresence | null;
+    forClientId: number | null;
+  }>({ result: null, forClientId: null });
   const [pending, startTransition] = useTransition();
 
   const dataKey = cacheKey(data.window, customRange, clientId);
@@ -124,6 +133,29 @@ export function AnalyticsOverviewView({
 
   const healthLoading = health.forKey !== dataKey;
   const healthResult = health.forKey === dataKey ? health.result : null;
+
+  useEffect(() => {
+    // Local presence is per-client — drop it on the cross-client view.
+    if (!filteringByClient || clientId == null) {
+      setLocalPresence({ result: null, forClientId: null });
+      return;
+    }
+    // Cached for this clientId? Nothing to do — the iframe URL is stable.
+    if (localPresence.forClientId === clientId) return;
+    let cancelled = false;
+    getClientLocalPresence(clientId)
+      .then((d) => {
+        if (!cancelled) setLocalPresence({ result: d, forClientId: clientId });
+      })
+      .catch((err: unknown) => {
+        console.error("[analytics] getClientLocalPresence failed:", err);
+        if (!cancelled)
+          setLocalPresence({ result: null, forClientId: clientId });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filteringByClient, clientId, localPresence.forClientId]);
 
   useEffect(() => {
     // Client Health ranks the whole book — skip when filtering to one client.
@@ -331,6 +363,11 @@ export function AnalyticsOverviewView({
               detailed={detailedResult.detailed}
               windowLabel={detailedResult.windowLabel}
               idPrefix="ov-"
+              localPresence={
+                filteringByClient && localPresence.forClientId === clientId
+                  ? localPresence.result
+                  : null
+              }
             />
           ) : detailedLoading ? (
             <p className="text-[12px] text-muted-foreground py-6 text-center">

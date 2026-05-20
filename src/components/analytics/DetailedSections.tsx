@@ -6,6 +6,7 @@ import {
   Facebook,
   Globe2,
   MapPin,
+  MapPinned,
   Megaphone,
   Navigation,
   PhoneCall,
@@ -19,9 +20,18 @@ import { GhlFormsSection } from "./sections/GhlFormsSection";
 import { GhlCallsSection } from "./sections/GhlCallsSection";
 import { GscSection } from "./sections/GscSection";
 import { GaSection } from "./sections/GaSection";
+import { LocalPresenceSection } from "./sections/LocalPresenceSection";
 import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
+import type { LocalPresence } from "@/actions/analytics";
 
-const NAV_ITEMS = [
+type NavItem = {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  iconClass: string;
+};
+
+const BASE_NAV_ITEMS: NavItem[] = [
   { id: "fb-ads", label: "Facebook Ads", icon: Facebook, iconClass: "text-sky-500" },
   { id: "google-ads", label: "Google Ads", icon: Megaphone, iconClass: "text-amber-500" },
   { id: "lsa", label: "Local Service", icon: MapPin, iconClass: "text-emerald-500" },
@@ -29,7 +39,27 @@ const NAV_ITEMS = [
   { id: "ga", label: "Analytics (GA)", icon: Globe2, iconClass: "text-primary" },
   { id: "ghl-forms", label: "Forms", icon: ClipboardList, iconClass: "text-primary" },
   { id: "ghl-calls", label: "Calls", icon: PhoneCall, iconClass: "text-rose-500" },
-] as const;
+];
+
+const LOCAL_NAV_ITEM: NavItem = {
+  id: "local",
+  label: "Local Presence",
+  icon: MapPinned,
+  iconClass: "text-emerald-500",
+};
+
+/** Inserts the "Local Presence" entry right before Forms (GHL data) when the
+ *  client has anything to render. Done at runtime so the all-clients view
+ *  doesn't get a dead nav link. */
+function buildNavItems(hasLocalPresence: boolean): NavItem[] {
+  if (!hasLocalPresence) return BASE_NAV_ITEMS;
+  const idx = BASE_NAV_ITEMS.findIndex((i) => i.id === "ghl-forms");
+  return [
+    ...BASE_NAV_ITEMS.slice(0, idx),
+    LOCAL_NAV_ITEM,
+    ...BASE_NAV_ITEMS.slice(idx),
+  ];
+}
 
 /** Returns the id of the section currently closest to the top of the viewport. */
 function useActiveSection(ids: readonly string[]): string | null {
@@ -65,8 +95,15 @@ function useActiveSection(ids: readonly string[]): string | null {
   return active;
 }
 
-export function DetailedSectionNav({ idPrefix = "" }: { idPrefix?: string }) {
-  const ids = NAV_ITEMS.map((i) => `${idPrefix}${i.id}`);
+export function DetailedSectionNav({
+  idPrefix = "",
+  hasLocalPresence = false,
+}: {
+  idPrefix?: string;
+  hasLocalPresence?: boolean;
+}) {
+  const navItems = buildNavItems(hasLocalPresence);
+  const ids = navItems.map((i) => `${idPrefix}${i.id}`);
   const active = useActiveSection(ids);
 
   return (
@@ -84,7 +121,7 @@ export function DetailedSectionNav({ idPrefix = "" }: { idPrefix?: string }) {
             <Navigation className="h-3 w-3" />
             Jump to
           </span>
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const fullId = `${idPrefix}${item.id}`;
             const isActive = active === fullId;
             return (
@@ -118,14 +155,25 @@ export function DetailedSectionNav({ idPrefix = "" }: { idPrefix?: string }) {
 export function DetailedAnalyticsSections({
   detailed,
   idPrefix = "",
+  localPresence = null,
 }: {
   detailed: DetailedAnalytics;
   windowLabel: string;
   idPrefix?: string;
+  /** Per-client embed links. Pass `null` (default) on cross-client views to
+   *  hide the Local Presence section entirely. */
+  localPresence?: LocalPresence | null;
 }) {
+  const hasLocalPresence =
+    !!localPresence &&
+    (localPresence.geogridLinks.length > 0 || !!localPresence.adviceLocalLink);
+
   return (
     <div className="space-y-5">
-      <DetailedSectionNav idPrefix={idPrefix} />
+      <DetailedSectionNav
+        idPrefix={idPrefix}
+        hasLocalPresence={hasLocalPresence}
+      />
 
       <div id={`${idPrefix}fb-ads`}>
         <FacebookAdsSection data={detailed.fbAds} />
@@ -146,6 +194,15 @@ export function DetailedAnalyticsSections({
       <div id={`${idPrefix}ga`}>
         <GaSection data={detailed.ga} />
       </div>
+
+      {hasLocalPresence && (
+        <div id={`${idPrefix}local`}>
+          <LocalPresenceSection
+            geogridLinks={localPresence!.geogridLinks}
+            adviceLocalLink={localPresence!.adviceLocalLink}
+          />
+        </div>
+      )}
 
       <div id={`${idPrefix}ghl-forms`}>
         <GhlFormsSection data={detailed.ghlForms} />

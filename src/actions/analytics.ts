@@ -20,6 +20,7 @@ import {
   computeDetailedAnalytics,
   emptyDetailedAnalytics,
 } from "@/lib/magnet/detailed-queries";
+import { magnetQuery } from "@/lib/magnet/db";
 import {
   computeOverallAnalysis,
   computeClientHeadline,
@@ -493,6 +494,97 @@ export async function getClientHealth(
     windowLabel,
     health,
   };
+}
+
+// ── Local presence (geogrid embeds + AdviceLocal) ────────────────────────────
+
+export type GeogridLink = { label: string; url: string };
+
+export type LocalPresence = {
+  configured: boolean;
+  geogridLinks: GeogridLink[];
+  adviceLocalLink: string | null;
+};
+
+/**
+ * Fetches the per-client embed URLs we surface in the Detailed report.
+ * `geogrid_links` is stored as a JSON string in the magnet DB — either an
+ * `{ "<label>": "<url>" }` object (preferred) or an array of bare URLs. We
+ * tolerate both shapes plus malformed JSON (silently degrades to []).
+ */
+export async function getClientLocalPresence(
+  magnetClientId: number
+): Promise<LocalPresence> {
+  await requireAdminOrManager();
+  if (!isMagnetConfigured()) {
+    return { configured: false, geogridLinks: [], adviceLocalLink: null };
+  }
+
+  const rows = await magnetQuery<{
+    geogrid_links: string | null;
+    advice_local_link: string | null;
+  }>(
+    `SELECT geogrid_links, advice_local_link FROM clients WHERE id = $1 LIMIT 1`,
+    [magnetClientId]
+  );
+  const row = rows[0];
+  if (!row) {
+    return { configured: true, geogridLinks: [], adviceLocalLink: null };
+  }
+
+  const geogridLinks = parseGeogridLinks(row.geogrid_links);
+  return {
+    configured: true,
+    geogridLinks,
+    adviceLocalLink: normalizeUrl(row.advice_local_link),
+  };
+}
+
+function parseGeogridLinks(raw: string | null): GeogridLink[] {
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    // Not JSON — fall back: treat the whole field as a single URL if it
+    // looks like one, so legacy rows still render something.
+    const url = normalizeUrl(raw);
+    return url ? [{ label: "Geogrid", url }] : [];
+  }
+
+  if (Array.isArray(parsed)) {
+    return parsed
+      .map((v, i): GeogridLink | null => {
+        if (typeof v === "string") {
+          const url = normalizeUrl(v);
+          return url ? { label: `Grid ${i + 1}`, url } : null;
+        }
+        return null;
+      })
+      .filter((v): v is GeogridLink => v !== null);
+  }
+
+  if (parsed && typeof parsed === "object") {
+    return Object.entries(parsed as Record<string, unknown>)
+      .map(([label, v]): GeogridLink | null => {
+        if (typeof v !== "string") return null;
+        const url = normalizeUrl(v);
+        return url ? { label: label.trim() || url, url } : null;
+      })
+      .filter((v): v is GeogridLink => v !== null);
+  }
+
+  return [];
+}
+
+function normalizeUrl(raw: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  // Bare host like "share.seoutils.app/gb/..." — assume https.
+  if (/^[\w.-]+\.[a-z]{2,}/i.test(trimmed)) return `https://${trimmed}`;
+  return null;
 }
 
 // ── Mutations ────────────────────────────────────────────────────────────────
