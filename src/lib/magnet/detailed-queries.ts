@@ -1,6 +1,14 @@
 import { magnetQuery } from "./db";
+import {
+  fetchBingRankAndTraffic,
+  isBingConfigured,
+  normalizeBingSiteUrl,
+  type BingDailyStat,
+} from "../bing/api";
 import type { MagnetClient, WindowRange } from "./types";
 import type {
+  BingSection,
+  BingSummary,
   CombinedTotals,
   DetailedAnalytics,
   FbAdsSection,
@@ -14,6 +22,8 @@ import type {
   GoogleAdsSummary,
   GscSection,
   GscSummary,
+  LlmTrafficSection,
+  LlmTrafficSummary,
   LsaSection,
   LsaSummary,
 } from "./detailed-types";
@@ -1094,6 +1104,326 @@ async function gaSection(clientIds: number[], win: WindowRange): Promise<GaSecti
   };
 }
 
+// ── Bing Webmaster (live API) ──────────────────────────────────────────────────
+
+function emptyBing(configured: boolean): BingSection {
+  return {
+    configured,
+    summary: { clicks: 0, impressions: 0, ctr: 0, avgPosition: 0 },
+    daily: [],
+    perSite: [],
+  };
+}
+
+/** Sum daily rows and compute impressions-weighted avg position. */
+function buildBingSummary(rows: BingDailyStat[]): BingSummary {
+  let clicks = 0;
+  let impressions = 0;
+  let weightedPos = 0;
+  for (const r of rows) {
+    clicks += r.clicks;
+    impressions += r.impressions;
+    weightedPos += r.avgImpressionPosition * r.impressions;
+  }
+  return {
+    clicks,
+    impressions,
+    ctr: impressions > 0 ? clicks / impressions : 0,
+    avgPosition: impressions > 0 ? weightedPos / impressions : 0,
+  };
+}
+
+/**
+ * Fans out per client website, hits the Bing API once each (cached for an
+ * hour inside `fetchBingRankAndTraffic`), and aggregates the daily series.
+ * Cross-client aggregation on the all-clients view is honest because the
+ * Bing API returns absolute counts per site — sums compose cleanly.
+ */
+async function bingSection(
+  clients: MagnetClient[],
+  win: WindowRange
+): Promise<BingSection> {
+  if (!isBingConfigured()) return emptyBing(false);
+
+  // Normalize once so we can also key the per-site rollup with the canonical
+  // form Bing recognizes. Skip clients without a website set entirely.
+  const targets = clients
+    .map((c) => ({
+      client: c,
+      site: normalizeBingSiteUrl(c.website),
+    }))
+    .filter((t): t is { client: MagnetClient; site: string } => !!t.site);
+
+  if (targets.length === 0) return emptyBing(true);
+
+  // Run in parallel; individual failures already degrade to [] inside
+  // fetchBingRankAndTraffic, so this Promise.all never rejects.
+  const fetched = await Promise.all(
+    targets.map(async (t) => ({
+      site: t.site,
+      label: t.client.business_name ?? t.client.client_name ?? t.site,
+      rows: await fetchBingRankAndTraffic(t.site),
+    }))
+  );
+
+  // Slice each series by the analytics window. The magnet window stores
+  // `currentEnd` as exclusive (next-day midnight), matching the rest of
+  // the codebase — keep the `<` comparison.
+  const filter = (rows: BingDailyStat[], start: string, end: string) =>
+    rows.filter((r) => r.date >= start && r.date < end);
+
+  // Accumulate daily totals across sites for the chart.
+  const dailyMap = new Map<
+    string,
+    { clicks: number; impressions: number; weightedPos: number }
+  >();
+  const allCurrentRows: BingDailyStat[] = [];
+  const allPriorRows: BingDailyStat[] = [];
+  const perSite: BingSection["perSite"] = [];
+
+  for (const f of fetched) {
+    const current = filter(f.rows, win.currentStart, win.currentEnd);
+    const prior = filter(f.rows, win.priorStart, win.priorEnd);
+    allCurrentRows.push(...current);
+    allPriorRows.push(...prior);
+
+    for (const r of current) {
+      const cur = dailyMap.get(r.date) ?? {
+        clicks: 0,
+        impressions: 0,
+        weightedPos: 0,
+      };
+      cur.clicks += r.clicks;
+      cur.impressions += r.impressions;
+      cur.weightedPos += r.avgImpressionPosition * r.impressions;
+      dailyMap.set(r.date, cur);
+    }
+
+    const siteSummary = buildBingSummary(current);
+    if (siteSummary.clicks > 0 || siteSummary.impressions > 0) {
+      perSite.push({
+        site: f.label,
+        clicks: siteSummary.clicks,
+        impressions: siteSummary.impressions,
+        avgPosition: siteSummary.avgPosition,
+      });
+    }
+  }
+
+  const daily = Array.from(dailyMap.entries())
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([date, v]) => ({
+      date,
+      clicks: v.clicks,
+      impressions: v.impressions,
+      avgPosition: v.impressions > 0 ? v.weightedPos / v.impressions : 0,
+    }));
+
+  perSite.sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
+
+  return {
+    configured: true,
+    summary: buildBingSummary(allCurrentRows),
+    priorSummary: buildBingSummary(allPriorRows),
+    daily,
+    perSite,
+  };
+}
+
+// ── LLM Traffic ────────────────────────────────────────────────────────────────
+
+// Source-medium patterns that identify traffic from AI assistants. ILIKE
+// matched against the `source_medium` column. Pulled from the agency's
+// existing dashboard query — extended to cover the major chat surfaces.
+// NOTE: deliberately omitting `OR source_medium IS NULL` from the legacy
+// query — that branch swept in all unattributed traffic, which is not what
+// "LLM traffic" should report.
+const LLM_SOURCE_PATTERNS = [
+  "%gpt%",
+  "%chatgpt%",
+  "%openai%",
+  "%neeva%",
+  "%writesonic%",
+  "%nimble%",
+  "%outrider%",
+  "%perplexity%",
+  "%google.bard%",
+  "%bard%",
+  "%edgeservices%",
+  "%gemini.google%",
+  "%gemini%",
+  "%claude%",
+  "%anthropic%",
+  "%copilot%",
+];
+
+function emptyLlm(): LlmTrafficSection {
+  return {
+    summary: { sessions: 0, totalUsers: 0, engagementRate: 0, eventCount: 0 },
+    daily: [],
+    byPage: [],
+    bySource: [],
+  };
+}
+
+async function llmSection(
+  clientIds: number[],
+  win: WindowRange
+): Promise<LlmTrafficSection> {
+  if (clientIds.length === 0) return emptyLlm();
+
+  // We hand the patterns through as a single parameter array, then OR a set
+  // of ILIKE comparisons against each. Postgres' `ANY(... ILIKE ...)` would
+  // be cleaner but isn't supported, so we expand client-side into one
+  // placeholder per pattern.
+  const patternPlaceholders = LLM_SOURCE_PATTERNS.map(
+    (_, i) => `source_medium ILIKE $${i + 4}`
+  ).join(" OR ");
+  const llmClause = `(${patternPlaceholders})`;
+  const llmArgs = LLM_SOURCE_PATTERNS;
+
+  const baseArgs = (start: string, end: string): unknown[] => [
+    clientIds,
+    start,
+    end,
+    ...llmArgs,
+  ];
+
+  const [
+    currentRows,
+    priorRows,
+    dailyRows,
+    priorDailyRows,
+    pageRows,
+    sourceRows,
+  ] = await Promise.all([
+    // Current — flat sum, used for headline tiles + weighted eng rate.
+    magnetQuery<AnyRow>(
+      `SELECT COALESCE(SUM(sessions), 0)::bigint AS sessions,
+              COALESCE(SUM(total_users), 0)::bigint AS total_users,
+              COALESCE(SUM(event_count), 0)::bigint AS event_count,
+              COALESCE(SUM(engagement_rate * sessions), 0)::float AS weighted_er
+         FROM ga_source_medium_data
+        WHERE id_client = ANY($1::int[])
+          AND date >= $2::date AND date < $3::date
+          AND ${llmClause}`,
+      baseArgs(win.currentStart, win.currentEnd)
+    ),
+    // Prior period (same length).
+    magnetQuery<AnyRow>(
+      `SELECT COALESCE(SUM(sessions), 0)::bigint AS sessions,
+              COALESCE(SUM(total_users), 0)::bigint AS total_users,
+              COALESCE(SUM(event_count), 0)::bigint AS event_count,
+              COALESCE(SUM(engagement_rate * sessions), 0)::float AS weighted_er
+         FROM ga_source_medium_data
+        WHERE id_client = ANY($1::int[])
+          AND date >= $2::date AND date < $3::date
+          AND ${llmClause}`,
+      baseArgs(win.priorStart, win.priorEnd)
+    ),
+    // Daily current — drives the Sessions-vs-Events chart.
+    magnetQuery<AnyRow>(
+      `SELECT to_char(date, 'YYYY-MM-DD') AS date,
+              COALESCE(SUM(sessions), 0)::bigint AS sessions,
+              COALESCE(SUM(total_users), 0)::bigint AS users,
+              COALESCE(SUM(event_count), 0)::bigint AS event_count
+         FROM ga_source_medium_data
+        WHERE id_client = ANY($1::int[])
+          AND date >= $2::date AND date < $3::date
+          AND ${llmClause}
+        GROUP BY date
+        ORDER BY date ASC`,
+      baseArgs(win.currentStart, win.currentEnd)
+    ),
+    // Daily prior — for the overlay line on the sparkline.
+    magnetQuery<AnyRow>(
+      `SELECT to_char(date, 'YYYY-MM-DD') AS date,
+              COALESCE(SUM(sessions), 0)::bigint AS sessions
+         FROM ga_source_medium_data
+        WHERE id_client = ANY($1::int[])
+          AND date >= $2::date AND date < $3::date
+          AND ${llmClause}
+        GROUP BY date
+        ORDER BY date ASC`,
+      baseArgs(win.priorStart, win.priorEnd)
+    ),
+    // Per-(source, page) breakdown — bottom table.
+    magnetQuery<AnyRow>(
+      `SELECT TRIM(SPLIT_PART(source_medium, '/', 1)) AS source,
+              COALESCE(page_title, '(unknown)') AS page_title,
+              COALESCE(SUM(sessions), 0)::bigint AS sessions,
+              COALESCE(SUM(total_users), 0)::bigint AS total_users,
+              COALESCE(SUM(event_count), 0)::bigint AS event_count,
+              COALESCE(SUM(engagement_rate * sessions), 0)::float AS weighted_er
+         FROM ga_source_medium_data
+        WHERE id_client = ANY($1::int[])
+          AND date >= $2::date AND date < $3::date
+          AND ${llmClause}
+        GROUP BY source, page_title
+        ORDER BY sessions DESC
+        LIMIT 50`,
+      baseArgs(win.currentStart, win.currentEnd)
+    ),
+    // Source rollup — for the donut.
+    magnetQuery<AnyRow>(
+      `SELECT TRIM(SPLIT_PART(source_medium, '/', 1)) AS source,
+              COALESCE(SUM(sessions), 0)::bigint AS sessions,
+              COALESCE(SUM(total_users), 0)::bigint AS total_users,
+              COALESCE(SUM(event_count), 0)::bigint AS event_count
+         FROM ga_source_medium_data
+        WHERE id_client = ANY($1::int[])
+          AND date >= $2::date AND date < $3::date
+          AND ${llmClause}
+        GROUP BY source
+        ORDER BY sessions DESC
+        LIMIT 15`,
+      baseArgs(win.currentStart, win.currentEnd)
+    ),
+  ]);
+
+  const buildSummary = (rows: AnyRow[]): LlmTrafficSummary => {
+    const r = rows[0] ?? {};
+    const sessions = num(r.sessions);
+    const weighted = num(r.weighted_er);
+    return {
+      sessions,
+      totalUsers: num(r.total_users),
+      eventCount: num(r.event_count),
+      engagementRate: sessions > 0 ? weighted / sessions : 0,
+    };
+  };
+
+  return {
+    summary: buildSummary(currentRows),
+    priorSummary: buildSummary(priorRows),
+    daily: dailyRows.map((r) => ({
+      date: String(r.date),
+      sessions: num(r.sessions),
+      users: num(r.users),
+      event_count: num(r.event_count),
+    })),
+    dailyPriorSessions: priorDailyRows.map((r) => ({ value: num(r.sessions) })),
+    byPage: pageRows.map((r) => {
+      const sessions = num(r.sessions);
+      const weighted = num(r.weighted_er);
+      return {
+        source: str(r.source, "(direct)"),
+        pageTitle: str(r.page_title),
+        sessions,
+        totalUsers: num(r.total_users),
+        eventCount: num(r.event_count),
+        engagementRate: sessions > 0 ? weighted / sessions : 0,
+      };
+    }),
+    bySource: sourceRows.map((r) => ({
+      source: str(r.source, "(direct)"),
+      sessions: num(r.sessions),
+      totalUsers: num(r.total_users),
+      eventCount: num(r.event_count),
+    })),
+  };
+}
+
 // ── Aggregator ─────────────────────────────────────────────────────────────────
 
 export async function computeDetailedAnalytics(
@@ -1111,15 +1441,18 @@ export async function computeDetailedAnalytics(
     clients.length === 1 ? splitLsaCustomerIds(clients[0].lsa_customer_id) : [];
   const idClients = clients.map((c) => c.id);
 
-  const [fbAds, googleAds, lsa, ghlForms, ghlCalls, gsc, ga] = await Promise.all([
-    fbSection(fbIds, win),
-    googleAdsSection(gaIds, win),
-    lsaSection(lsaIds, perClientLsaIds, win),
-    ghlFormsSection(ghlIds, win),
-    ghlCallsSection(ghlIds, win),
-    gscSection(idClients, win),
-    gaSection(idClients, win),
-  ]);
+  const [fbAds, googleAds, lsa, ghlForms, ghlCalls, gsc, ga, llm, bing] =
+    await Promise.all([
+      fbSection(fbIds, win),
+      googleAdsSection(gaIds, win),
+      lsaSection(lsaIds, perClientLsaIds, win),
+      ghlFormsSection(ghlIds, win),
+      ghlCallsSection(ghlIds, win),
+      gscSection(idClients, win),
+      gaSection(idClients, win),
+      llmSection(idClients, win),
+      bingSection(clients, win),
+    ]);
 
   const totals: CombinedTotals = {
     totalSpend: fbAds.summary.spend + googleAds.summary.cost,
@@ -1144,7 +1477,9 @@ export async function computeDetailedAnalytics(
     ghlForms,
     ghlCalls,
     gsc,
+    bing,
     ga,
+    llm,
   };
 }
 
@@ -1168,6 +1503,8 @@ export function emptyDetailedAnalytics(scopeLabel: string): DetailedAnalytics {
     ghlForms: emptyForms(),
     ghlCalls: emptyCalls(),
     gsc: emptyGsc(),
+    bing: emptyBing(false),
     ga: emptyGa(),
+    llm: emptyLlm(),
   };
 }

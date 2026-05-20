@@ -1,4 +1,3 @@
-import { Megaphone } from "lucide-react";
 import { AnalyticsCard } from "../AnalyticsCard";
 import { AreaSparkline } from "../charts";
 import {
@@ -10,6 +9,7 @@ import {
   fmtNum,
   fmtPct,
 } from "../primitives";
+import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import type { GoogleAdsSection as GoogleAdsSectionData } from "@/lib/magnet/detailed-types";
 
 export function GoogleAdsSection({ data }: { data: GoogleAdsSectionData }) {
@@ -20,7 +20,7 @@ export function GoogleAdsSection({ data }: { data: GoogleAdsSectionData }) {
   return (
     <AnalyticsCard accent="amber" variant="container" className="scroll-mt-24">
       <SectionHeader
-        icon={Megaphone}
+        iconImage={PLATFORM_LOGOS.googleAds.url}
         title="Google Ads"
         subtitle={`${data.perCampaign.length} campaign${data.perCampaign.length === 1 ? "" : "s"} with spend`}
       />

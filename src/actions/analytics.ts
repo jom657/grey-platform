@@ -500,14 +500,49 @@ export async function getClientHealth(
 
 export type GeogridLink = { label: string; url: string };
 
+/**
+ * Which platforms have an ID set on this magnet client. The dashboard uses
+ * these flags to hide entire platform sections that aren't connected at all
+ * (vs. connected-but-quiet windows, which still render). All false on the
+ * all-clients view since linkedness is per-client.
+ */
+export type PlatformLinks = {
+  fb: boolean;
+  googleAds: boolean;
+  lsa: boolean;
+  ghl: boolean;
+  ga: boolean;
+  /** GSC has no dedicated column — it's keyed off the client's website. */
+  gsc: boolean;
+  geogrid: boolean;
+  adviceLocal: boolean;
+};
+
 export type LocalPresence = {
   configured: boolean;
   geogridLinks: GeogridLink[];
   adviceLocalLink: string | null;
+  links: PlatformLinks;
 };
 
+const NO_LINKS: PlatformLinks = {
+  fb: false,
+  googleAds: false,
+  lsa: false,
+  ghl: false,
+  ga: false,
+  gsc: false,
+  geogrid: false,
+  adviceLocal: false,
+};
+
+function hasId(v: string | null | undefined): boolean {
+  return typeof v === "string" && v.trim().length > 0;
+}
+
 /**
- * Fetches the per-client embed URLs we surface in the Detailed report.
+ * Fetches the per-client embed URLs we surface in the Detailed report plus
+ * the link flags used to hide unconnected platforms.
  * `geogrid_links` is stored as a JSON string in the magnet DB — either an
  * `{ "<label>": "<url>" }` object (preferred) or an array of bare URLs. We
  * tolerate both shapes plus malformed JSON (silently degrades to []).
@@ -517,26 +552,59 @@ export async function getClientLocalPresence(
 ): Promise<LocalPresence> {
   await requireAdminOrManager();
   if (!isMagnetConfigured()) {
-    return { configured: false, geogridLinks: [], adviceLocalLink: null };
+    return {
+      configured: false,
+      geogridLinks: [],
+      adviceLocalLink: null,
+      links: NO_LINKS,
+    };
   }
 
   const rows = await magnetQuery<{
     geogrid_links: string | null;
     advice_local_link: string | null;
+    fb_account_id: string | null;
+    google_ads_id: string | null;
+    lsa_customer_id: string | null;
+    ghl_location_id: string | null;
+    ga_id: string | null;
+    website: string | null;
+    geogrids: string | null;
   }>(
-    `SELECT geogrid_links, advice_local_link FROM clients WHERE id = $1 LIMIT 1`,
+    `SELECT geogrid_links, advice_local_link,
+            fb_account_id, google_ads_id, lsa_customer_id,
+            ghl_location_id, ga_id, website, geogrids
+       FROM clients WHERE id = $1 LIMIT 1`,
     [magnetClientId]
   );
   const row = rows[0];
   if (!row) {
-    return { configured: true, geogridLinks: [], adviceLocalLink: null };
+    return {
+      configured: true,
+      geogridLinks: [],
+      adviceLocalLink: null,
+      links: NO_LINKS,
+    };
   }
 
   const geogridLinks = parseGeogridLinks(row.geogrid_links);
+  const adviceLocalLink = normalizeUrl(row.advice_local_link);
+  const links: PlatformLinks = {
+    fb: hasId(row.fb_account_id),
+    googleAds: hasId(row.google_ads_id),
+    lsa: hasId(row.lsa_customer_id),
+    ghl: hasId(row.ghl_location_id),
+    ga: hasId(row.ga_id),
+    gsc: hasId(row.website),
+    geogrid: geogridLinks.length > 0 || hasId(row.geogrids),
+    adviceLocal: !!adviceLocalLink,
+  };
+
   return {
     configured: true,
     geogridLinks,
-    adviceLocalLink: normalizeUrl(row.advice_local_link),
+    adviceLocalLink,
+    links,
   };
 }
 

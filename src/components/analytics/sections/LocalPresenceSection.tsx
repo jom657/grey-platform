@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Compass, ExternalLink, MapPinned } from "lucide-react";
+import { Compass, ExternalLink } from "lucide-react";
 import { AnalyticsCard } from "../AnalyticsCard";
 import { SectionHeader, SUBCARD_CHROME, Subsection } from "../primitives";
+import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import {
   Select,
   SelectContent,
@@ -47,10 +48,9 @@ export function LocalPresenceSection({
   return (
     <AnalyticsCard accent="emerald" variant="container" className="scroll-mt-24">
       <SectionHeader
-        icon={MapPinned}
+        iconImage={PLATFORM_LOGOS.geogrid.url}
         title="Local presence"
         subtitle="Embedded geogrid + AdviceLocal citations"
-        iconClass="bg-emerald-500/12 text-emerald-500 ring-emerald-500/25"
       />
 
       {empty ? (

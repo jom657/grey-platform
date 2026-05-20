@@ -1,4 +1,3 @@
-import { Facebook } from "lucide-react";
 import { AnalyticsCard } from "../AnalyticsCard";
 import { AreaSparkline } from "../charts";
 import {
@@ -11,6 +10,7 @@ import {
   fmtNum,
   fmtPct,
 } from "../primitives";
+import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import type { FbAdsSection } from "@/lib/magnet/detailed-types";
 
 export function FacebookAdsSection({ data }: { data: FbAdsSection }) {
@@ -19,7 +19,7 @@ export function FacebookAdsSection({ data }: { data: FbAdsSection }) {
   return (
     <AnalyticsCard accent="sky" variant="container" className="scroll-mt-24">
       <SectionHeader
-        icon={Facebook}
+        iconImage={PLATFORM_LOGOS.facebookAds.url}
         title="Facebook Ads"
         subtitle={`${data.perAccount.length} account${data.perAccount.length === 1 ? "" : "s"} active in window`}
       />

@@ -1,4 +1,3 @@
-import { Globe2 } from "lucide-react";
 import { AnalyticsCard } from "../AnalyticsCard";
 import { AreaSparkline, ShareDonut } from "../charts";
 import {
@@ -8,13 +7,14 @@ import {
   Subsection,
   fmtNum,
 } from "../primitives";
+import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import type { GaSection as GaSectionData } from "@/lib/magnet/detailed-types";
 
 export function GaSection({ data }: { data: GaSectionData }) {
   return (
     <AnalyticsCard accent="primary" variant="container" className="scroll-mt-24">
       <SectionHeader
-        icon={Globe2}
+        iconImage={PLATFORM_LOGOS.ga.url}
         title="Google Analytics"
         subtitle="Users, sessions, channels, geography, top pages"
       />

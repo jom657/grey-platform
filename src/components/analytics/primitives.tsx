@@ -172,12 +172,18 @@ export function Subsection({
 
 export function SectionHeader({
   icon: Icon,
+  iconImage,
+  iconAlt,
   title,
   subtitle,
   iconClass = "bg-primary/12 text-primary ring-primary/25",
   right,
 }: {
-  icon: React.ComponentType<{ className?: string }>;
+  /** Either pass a lucide icon component OR `iconImage` (image URL). When
+   *  both are provided, the image wins. */
+  icon?: React.ComponentType<{ className?: string }>;
+  iconImage?: string;
+  iconAlt?: string;
   title: string;
   subtitle?: string;
   iconClass?: string;
@@ -185,15 +191,28 @@ export function SectionHeader({
 }) {
   return (
     <div className="flex items-center justify-between gap-3 mb-4">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div
-          className={cn(
-            "flex h-9 w-9 items-center justify-center rounded-xl ring-1 ring-inset shrink-0",
-            iconClass
-          )}
-        >
-          <Icon className="h-[17px] w-[17px]" />
-        </div>
+      <div className="flex items-center gap-3 min-w-0">
+        {iconImage ? (
+          // Logo IS the chip — no surrounding plate. Sits at the same
+          // 36px slot the icon-plate used to occupy so the title still
+          // aligns with metric tiles below.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={iconImage}
+            alt={iconAlt ?? title}
+            className="h-9 w-9 shrink-0 object-contain"
+            loading="lazy"
+          />
+        ) : Icon ? (
+          <div
+            className={cn(
+              "flex h-9 w-9 items-center justify-center rounded-xl ring-1 ring-inset shrink-0",
+              iconClass
+            )}
+          >
+            <Icon className="h-[17px] w-[17px]" />
+          </div>
+        ) : null}
         <div className="min-w-0">
           <h3 className="text-[15px] font-semibold tracking-tight">{title}</h3>
           {subtitle && (

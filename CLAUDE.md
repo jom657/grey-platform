@@ -366,6 +366,12 @@ GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
 # The Local Services API today only requires OAuth2.
 # GOOGLE_ADS_DEVELOPER_TOKEN="..."
 
+# Analytics — Bing Webmaster Tools (Bing Search Console section).
+# When unset, the Bing section renders a "not configured" notice and skips
+# the network call. Get a key at https://www.bing.com/webmasters → Settings
+# → API Access. Cached for 1 hour per site in-process.
+BING_WEBMASTER_API_KEY="..."
+
 # Prisma migrations — separate shadow DB on the same VPS
 SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"
 

@@ -1,39 +1,14 @@
-import {
-  BarChart3,
-  Compass,
-  Facebook,
-  Grid3x3,
-  MapPin,
-  Megaphone,
-  Phone,
-  type LucideIcon,
-} from "lucide-react";
+import { Compass } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-type ChipColor =
-  | "orange"
-  | "sky"
-  | "indigo"
-  | "violet"
-  | "emerald"
-  | "amber"
-  | "fuchsia";
+import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 
 type Chip = {
   label: string;
   value: string | null | undefined;
-  Icon: LucideIcon;
-  color: ChipColor;
-};
-
-const COLOR_CLASSES: Record<ChipColor, { bg: string; icon: string }> = {
-  orange: { bg: "bg-orange-500/15 ring-orange-500/35", icon: "text-orange-400" },
-  sky: { bg: "bg-sky-500/15 ring-sky-500/35", icon: "text-sky-400" },
-  indigo: { bg: "bg-indigo-500/15 ring-indigo-500/35", icon: "text-indigo-300" },
-  violet: { bg: "bg-violet-500/15 ring-violet-500/35", icon: "text-violet-300" },
-  emerald: { bg: "bg-emerald-500/15 ring-emerald-500/35", icon: "text-emerald-300" },
-  amber: { bg: "bg-amber-500/15 ring-amber-500/35", icon: "text-amber-300" },
-  fuchsia: { bg: "bg-fuchsia-500/15 ring-fuchsia-500/35", icon: "text-fuchsia-300" },
+  /** Remote logo URL — preferred. */
+  iconUrl?: string;
+  /** Lucide fallback for one-offs (currently AdviceLocal — no canonical logo). */
+  Icon?: React.ComponentType<{ className?: string }>;
 };
 
 export function ConnectionDots({
@@ -56,18 +31,17 @@ export function ConnectionDots({
   adviceLocal?: string | null;
 }) {
   const all: Chip[] = [
-    { label: "Google Analytics", value: ga, Icon: BarChart3, color: "orange" },
-    { label: "Google Ads", value: gads, Icon: Megaphone, color: "sky" },
-    { label: "Facebook Ads", value: fb, Icon: Facebook, color: "indigo" },
-    { label: "Local Service Ads", value: lsa, Icon: MapPin, color: "violet" },
-    { label: "GoHighLevel", value: ghl, Icon: Phone, color: "emerald" },
+    { label: "Google Analytics", value: ga, iconUrl: PLATFORM_LOGOS.ga.url },
+    { label: "Google Ads", value: gads, iconUrl: PLATFORM_LOGOS.googleAds.url },
+    { label: "Facebook Ads", value: fb, iconUrl: PLATFORM_LOGOS.facebookAds.url },
+    { label: "Local Service Ads", value: lsa, iconUrl: PLATFORM_LOGOS.lsa.url },
+    { label: "Go High Level", value: ghl, iconUrl: PLATFORM_LOGOS.ghl.url },
     {
       label: "Geogrids",
       value: geogrids || geogridLinks,
-      Icon: Grid3x3,
-      color: "amber",
+      iconUrl: PLATFORM_LOGOS.geogrid.url,
     },
-    { label: "AdviceLocal", value: adviceLocal, Icon: Compass, color: "fuchsia" },
+    { label: "AdviceLocal", value: adviceLocal, Icon: Compass },
   ];
 
   const active = all.filter((c) => !!c.value?.toString().trim());
@@ -82,21 +56,28 @@ export function ConnectionDots({
 
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
-      {active.map(({ label, Icon, color }) => {
-        const cls = COLOR_CLASSES[color];
-        return (
-          <div
-            key={label}
-            title={label}
-            className={cn(
-              "h-8 w-8 rounded-full flex items-center justify-center ring-1 ring-inset",
-              cls.bg
-            )}
-          >
-            <Icon className={cn("h-3.5 w-3.5", cls.icon)} />
-          </div>
-        );
-      })}
+      {active.map(({ label, iconUrl, Icon }) => (
+        <div
+          key={label}
+          title={label}
+          className={cn(
+            "h-8 w-8 rounded-full flex items-center justify-center",
+            "bg-card/60 ring-1 ring-inset ring-border/60"
+          )}
+        >
+          {iconUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={iconUrl}
+              alt={label}
+              className="h-4 w-4 object-contain"
+              loading="lazy"
+            />
+          ) : Icon ? (
+            <Icon className="h-3.5 w-3.5 text-fuchsia-400" />
+          ) : null}
+        </div>
+      ))}
     </div>
   );
 }

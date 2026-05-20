@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { AlertCircle, MapPin, RefreshCw, Star } from "lucide-react";
+import { AlertCircle, RefreshCw, Star } from "lucide-react";
+import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import {
   getLsaKpis,
   getLsaSubsections,
@@ -129,7 +130,7 @@ export function LsaSection({ data }: { data: LsaSectionData }) {
       className="scroll-mt-24"
     >
       <SectionHeader
-        icon={MapPin}
+        iconImage={PLATFORM_LOGOS.lsa.url}
         title="Local Service Ads"
         subtitle={
           hasApi
