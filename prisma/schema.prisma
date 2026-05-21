@@ -1236,3 +1236,46 @@ model GhlLocation {
 
   @@index([companyId])
 }
+
+// Audit log + replay buffer for HighLevel webhook events.
+//
+// Every inbound POST to /api/integrations/crm/webhooks is HMAC-verified
+// then persisted here BEFORE being enqueued for processing. Keeping the
+// raw payload + processing state in Postgres gives us:
+//   - Forensics: "did this message ever arrive?" answers in seconds
+//   - Replay: re-process a row whose handler crashed
+//   - Dedup: HighLevel occasionally double-fires; @@unique on webhookId
+//     drops the duplicate at the DB level
+//
+// `payload` is intentionally Json (not a stricter shape) — HighLevel
+// renames fields between API versions and we'd rather log everything
+// than narrow a type and risk losing data on schema drift.
+model GhlWebhookEvent {
+  id           String    @id @default(cuid())
+  // GHL's unique event id from the payload — used for dedup. When
+  // HighLevel doesn't include one, we fall back to a content-hash at
+  // the route level so we still get idempotency.
+  webhookId    String    @unique
+  // Event type token from the payload (e.g. "InboundMessage",
+  // "AppointmentCreate", "FormSubmitted"). Indexed for per-type queries.
+  eventType    String
+  // The HighLevel sub-account this event belongs to. Often present in
+  // the payload as `locationId`; nullable for company-level events.
+  locationId   String?
+  // Raw payload as received — never mutated.
+  payload      Json
+  receivedAt   DateTime  @default(now())
+  // Stamped when a worker successfully handled this event. Null = not
+  // yet processed. A future row with non-null processedAt + non-null
+  // processError means the handler ran, failed, and gave up retrying.
+  processedAt  DateTime?
+  // Last error from the handler. Null on success.
+  processError String?   @db.Text
+  // Bumped each time the worker re-attempts the event (manual replay
+  // or BullMQ retry). Useful for spotting flaky handlers.
+  attempts     Int       @default(0)
+
+  @@index([locationId, receivedAt])
+  @@index([eventType, receivedAt])
+  @@index([processedAt])
+}

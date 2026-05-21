@@ -8,6 +8,28 @@ export async function register() {
     const { startScheduler } = await import("./src/lib/scheduler");
     startScheduler();
 
+    // CRM webhook worker — always on (independent of AGENTS_MODULE_ENABLED
+    // because the integration is admin-facing, not agent-facing).
+    // Redis is optional: when unavailable, the receiver route falls
+    // back to inline processing so events don't drop on the floor.
+    try {
+      const { startCrmWebhookWorker } = await import(
+        "./src/lib/crm/webhooks/worker"
+      );
+      const crmWorker = startCrmWebhookWorker();
+      crmWorker.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
+          console.error("[crm-webhook] worker error:", err.message);
+        }
+      });
+      console.log("[crm-webhook] BullMQ worker started (Redis optional)");
+    } catch (err) {
+      console.warn(
+        "[crm-webhook] worker could not start — inline fallback active:",
+        (err as Error).message
+      );
+    }
+
     if (process.env.AGENTS_MODULE_ENABLED === "true") {
       try {
         const { startIngestionWorker } = await import(
