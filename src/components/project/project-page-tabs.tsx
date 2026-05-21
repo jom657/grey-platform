@@ -90,14 +90,18 @@ export function ProjectPageTabs({
 
   return (
     <div className="flex h-full flex-col">
-      {/* ── Header ─────────────────────────────────────────── */}
-      <div className="border-b px-3 pt-2.5 pb-0 md:px-6 md:pt-3">
+      {/* ── Header ───────────────────────────────────────────
+          Generous top padding now that the navbar is gone — the
+          page no longer butts against a 56px chrome bar above, so
+          the title needs its own breathing room from the viewport
+          edge. */}
+      <div className="border-b px-3 pt-5 pb-1 md:px-6 md:pt-6">
 
         {/* Row 1: title + status pill (left) | members + actions (right) */}
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg font-bold leading-tight md:text-xl truncate">{projectName}</h1>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-xl font-bold leading-tight md:text-2xl truncate">{projectName}</h1>
               <span
                 className={cn(
                   "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
@@ -109,7 +113,13 @@ export function ProjectPageTabs({
               </span>
             </div>
             {projectDescription && (
-              <p className="text-xs text-muted-foreground mt-0.5 truncate md:text-sm">{projectDescription}</p>
+              // Description wraps now (was truncate-to-one-line). With
+              // the reclaimed vertical space we can afford to surface
+              // the project intent without making it disappear off the
+              // right edge.
+              <p className="text-sm text-muted-foreground mt-1 leading-snug md:text-[14px] max-w-[80ch]">
+                {projectDescription}
+              </p>
             )}
           </div>
 
@@ -156,12 +166,14 @@ export function ProjectPageTabs({
           </div>
         </div>
 
-        {/* Row 2: tab nav.
+        {/* Row 2: tab nav. Bumped top margin a bit so the strip has
+            breathing room from the title block, especially when the
+            description wraps to multiple lines.
             CRM appears only when the project is linked to a HighLevel
             sub-account (Project.ghlLocationId). The tab hosts a
             sub-nav of Messages + Calendar so we keep the top-level
             count of tabs tame. */}
-        <div className="flex items-center gap-1 mt-2 overflow-x-auto">
+        <div className="flex items-center gap-1 mt-4 overflow-x-auto">
           {(
             [
               { id: "boards",       label: "Board",          Icon: Kanban     },
