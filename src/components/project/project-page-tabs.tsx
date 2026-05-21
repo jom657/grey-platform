@@ -10,6 +10,7 @@ import { ActivityFeed } from "@/components/activity/activity-feed";
 import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
 import { SendUpdateModal } from "./send-update-modal/SendUpdateModal";
 import { ProjectAnalyticsTab } from "@/components/analytics/ProjectAnalyticsTab";
+import { ProjectCrmTab } from "./project-crm/ProjectCrmTab";
 import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
@@ -19,10 +20,10 @@ import type {
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
-import { Kanban, Settings, Activity, KeyRound, User, Sparkles, Send, BarChart3, Link2, Share2 } from "lucide-react";
+import { Kanban, Settings, Activity, KeyRound, User, Sparkles, Send, BarChart3, Link2, Share2, MessageSquare } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "clientDetails" | "quickLinks" | "socialMediaAudit" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "analytics";
+type Tab = "boards" | "clientDetails" | "quickLinks" | "socialMediaAudit" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "analytics" | "crm";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -52,6 +53,12 @@ interface ProjectPageTabsProps {
   aiUsage: AiUsageStats | null;
   aiConversations: AiConversations;
   currentUserRole: string | null;
+  /** HighLevel sub-account ID this project is linked to, or null when
+   *  no CRM linkage exists. When set, the "CRM" tab becomes visible. */
+  ghlLocationId: string | null;
+  /** Display name for the linked sub-account — falls back to the locationId
+   *  if HighLevel didn't return a name at install time. */
+  ghlLocationName: string | null;
 }
 
 export function ProjectPageTabs({
@@ -70,6 +77,8 @@ export function ProjectPageTabs({
   aiUsage,
   aiConversations,
   currentUserRole,
+  ghlLocationId,
+  ghlLocationName,
 }: ProjectPageTabsProps) {
   const [tab, setTab] = useState<Tab>("boards");
   const [sendUpdateOpen, setSendUpdateOpen] = useState(false);
@@ -147,7 +156,11 @@ export function ProjectPageTabs({
           </div>
         </div>
 
-        {/* Row 2: tab nav */}
+        {/* Row 2: tab nav.
+            CRM appears only when the project is linked to a HighLevel
+            sub-account (Project.ghlLocationId). The tab hosts a
+            sub-nav of Messages + Calendar so we keep the top-level
+            count of tabs tame. */}
         <div className="flex items-center gap-1 mt-2 overflow-x-auto">
           {(
             [
@@ -159,6 +172,9 @@ export function ProjectPageTabs({
               { id: "activity",     label: "Activity",       Icon: Activity   },
               { id: "analytics",    label: "Analytics",      Icon: BarChart3  },
               { id: "ai",           label: "AI",             Icon: Sparkles   },
+              ...(ghlLocationId
+                ? [{ id: "crm" as Tab, label: "GHL", Icon: MessageSquare }]
+                : []),
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
           ).map(({ id, label, Icon }) => {
             const isActive = tab === id;
@@ -221,6 +237,14 @@ export function ProjectPageTabs({
             data={aiTabData}
             usage={aiUsage}
             currentUserRole={currentUserRole}
+          />
+        )}
+        {tab === "crm" && ghlLocationId && (
+          <ProjectCrmTab
+            projectId={projectId}
+            locationId={ghlLocationId}
+            locationName={ghlLocationName}
+            canManage={canManage}
           />
         )}
       </div>

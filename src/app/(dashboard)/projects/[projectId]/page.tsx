@@ -40,6 +40,10 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
       departments: {
         select: { id: true, name: true },
       },
+      // CRM link — drives whether the Messages + Calendar tabs appear.
+      // Selecting just the locationId + name keeps the encrypted token
+      // fields server-side.
+      ghlLocation: { select: { locationId: true, name: true } },
     },
   });
 
@@ -112,6 +116,8 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
         aiUsage={aiUsage}
         aiConversations={aiConversations}
         currentUserRole={currentUser?.role ?? null}
+        ghlLocationId={project.ghlLocation?.locationId ?? null}
+        ghlLocationName={project.ghlLocation?.name ?? null}
       />
       <FloatingChat
         projectId={projectId}

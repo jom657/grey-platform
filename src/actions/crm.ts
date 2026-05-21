@@ -6,6 +6,7 @@
 // "crm" / "CRM" word, internal storage keeps "Ghl" / "ghlLocationId"
 // since the HighLevel brand-string filter doesn't see DB columns.
 
+import { auth } from "@/lib/auth";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
@@ -20,6 +21,20 @@ import {
   reconcileCallsForLocation,
   type CallReconcileResult,
 } from "@/lib/crm/reconcile-calls";
+import {
+  listConversations,
+  getMessages,
+  sendMessage,
+  type ConversationListItem,
+  type ThreadMessage,
+  type SendChannel,
+} from "@/lib/crm/conversations";
+import {
+  listAppointments,
+  listCalendars,
+  type Appointment,
+  type Calendar,
+} from "@/lib/crm/calendars";
 import type { ConnectedLocationView } from "@/lib/crm/types";
 
 /** Lightweight projection of a GhlLocation used by the linkage picker.
@@ -287,4 +302,135 @@ export async function reconcileGhlData(daysBack: number = 30): Promise<{
       ),
     },
   };
+}
+
+// ─── Project-scoped Messages + Calendar (Phase 3 + 4) ────────────────────
+//
+// Every action in this block takes a `projectId` rather than a raw
+// `locationId`. We resolve the project → ghlLocation row server-side
+// so the client never has to know (and can't spoof) the underlying
+// HighLevel sub-account. Access gate: any project member can read +
+// send; admin-or-manager bypass on top.
+
+/**
+ * Resolves the `ghlLocationId` for a project + verifies the caller
+ * has access. Throws on missing linkage so the UI can surface a
+ * cleaner "no CRM linked" empty state via try/catch at the action
+ * boundary.
+ */
+async function requireProjectLocationId(projectId: string): Promise<string> {
+  const session = await auth();
+  if (!session?.user) throw new Error("Unauthorized");
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: {
+      ownerId: true,
+      ghlLocationId: true,
+      members: { select: { id: true } },
+      clientUsers: { select: { id: true } },
+    },
+  });
+  if (!project) throw new Error("Project not found");
+
+  // Admin / manager bypass — they can read every project's CRM.
+  const me = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  const isPrivileged = me?.role === "ADMIN" || me?.role === "MANAGER";
+
+  const isOwner = project.ownerId === session.user.id;
+  const isMember = project.members.some((m) => m.id === session.user.id);
+  const isClient = project.clientUsers.some((c) => c.id === session.user.id);
+
+  if (!isPrivileged && !isOwner && !isMember && !isClient) {
+    throw new Error("Forbidden");
+  }
+  if (!project.ghlLocationId) {
+    throw new Error("Project is not linked to a CRM sub-account");
+  }
+  return project.ghlLocationId;
+}
+
+/** Lists conversations for the project's linked sub-account. */
+export async function listProjectConversations(args: {
+  projectId: string;
+  cursor?: string;
+}): Promise<{ items: ConversationListItem[]; nextCursor: string | null }> {
+  const locationId = await requireProjectLocationId(args.projectId);
+  return listConversations({
+    locationId,
+    cursor: args.cursor,
+    limit: 30,
+  });
+}
+
+/** Fetches the message thread for one conversation. */
+export async function getProjectConversationMessages(args: {
+  projectId: string;
+  conversationId: string;
+}): Promise<ThreadMessage[]> {
+  const locationId = await requireProjectLocationId(args.projectId);
+  return getMessages({
+    locationId,
+    conversationId: args.conversationId,
+  });
+}
+
+/** Sends a new message in a conversation. Validates channel server-side
+ *  so a client-crafted payload can't smuggle an unsupported token. */
+export async function sendProjectMessage(args: {
+  projectId: string;
+  conversationId: string;
+  contactId: string;
+  channel: SendChannel;
+  body: string;
+  subject?: string;
+}): Promise<{ messageId: string }> {
+  const locationId = await requireProjectLocationId(args.projectId);
+  if (!args.body.trim()) {
+    throw new Error("Message body is empty");
+  }
+  return sendMessage({
+    locationId,
+    conversationId: args.conversationId,
+    contactId: args.contactId,
+    channel: args.channel,
+    body: args.body,
+    subject: args.subject,
+  });
+}
+
+/** Lists upcoming appointments for the project's linked sub-account.
+ *  `startTime`/`endTime` are ISO strings; default window = next 30 days. */
+export async function listProjectAppointments(args: {
+  projectId: string;
+  startTime?: string;
+  endTime?: string;
+  calendarId?: string;
+}): Promise<Appointment[]> {
+  const locationId = await requireProjectLocationId(args.projectId);
+
+  // Default window: today through +30 days. Plenty for an agenda view.
+  const now = Date.now();
+  const startTime = args.startTime ?? new Date(now).toISOString();
+  const endTime =
+    args.endTime ?? new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+  return listAppointments({
+    locationId,
+    startTime,
+    endTime,
+    calendarId: args.calendarId,
+  });
+}
+
+/** Lists calendars for the project's linked sub-account. Used by the
+ *  calendar-picker dropdown on the Calendar sub-tab. */
+export async function listProjectCalendars(
+  projectId: string
+): Promise<Calendar[]> {
+  const locationId = await requireProjectLocationId(projectId);
+  return listCalendars(locationId);
 }
