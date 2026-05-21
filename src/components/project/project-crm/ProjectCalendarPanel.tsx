@@ -17,6 +17,7 @@ import {
   Clock,
   Loader2,
   MapPin,
+  Plus,
   RefreshCw,
   User,
 } from "lucide-react";
@@ -24,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { listProjectAppointments, listProjectCalendars } from "@/actions/crm";
 import type { Appointment, Calendar } from "@/lib/crm/calendars";
+import { NewAppointmentDialog } from "./NewAppointmentDialog";
 
 type WindowChoice = "7d" | "30d" | "90d";
 
@@ -34,6 +36,7 @@ export function ProjectCalendarPanel({ projectId }: { projectId: string }) {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [newDialogOpen, setNewDialogOpen] = useState(false);
 
   /** Days of forward-looking window per choice. We always start at
    *  "today 00:00" so the day's earlier-but-still-upcoming bookings
@@ -143,6 +146,15 @@ export function ProjectCalendarPanel({ projectId }: { projectId: string }) {
             {appointments.length} appointment{appointments.length === 1 ? "" : "s"}
           </span>
           <Button
+            variant="default"
+            size="sm"
+            onClick={() => setNewDialogOpen(true)}
+            className="h-7 gap-1.5"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New appointment
+          </Button>
+          <Button
             variant="ghost"
             size="sm"
             onClick={load}
@@ -153,6 +165,21 @@ export function ProjectCalendarPanel({ projectId }: { projectId: string }) {
           </Button>
         </div>
       </div>
+
+      {/* Booking dialog — controlled by state above. Lazily renders;
+          no calendar/contact/slot data fetched until open=true. */}
+      <NewAppointmentDialog
+        projectId={projectId}
+        open={newDialogOpen}
+        onOpenChange={setNewDialogOpen}
+        onBooked={() => {
+          // Refetch the agenda so the new appointment surfaces
+          // immediately. The user may need to jump to a different
+          // window if their booking is outside the current one — we
+          // leave that to them.
+          load();
+        }}
+      />
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto px-4 py-4 min-h-0">

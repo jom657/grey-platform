@@ -30,11 +30,18 @@ import {
   type SendChannel,
 } from "@/lib/crm/conversations";
 import {
+  createAppointment,
   listAppointments,
   listCalendars,
+  listFreeSlots,
   type Appointment,
   type Calendar,
+  type FreeSlot,
 } from "@/lib/crm/calendars";
+import {
+  searchContacts,
+  type ContactSearchResult,
+} from "@/lib/crm/contacts";
 import type { ConnectedLocationView } from "@/lib/crm/types";
 
 /** Lightweight projection of a GhlLocation used by the linkage picker.
@@ -433,4 +440,77 @@ export async function listProjectCalendars(
 ): Promise<Calendar[]> {
   const locationId = await requireProjectLocationId(projectId);
   return listCalendars(locationId);
+}
+
+/** Lists bookable slots in a window for one calendar. Used by the
+ *  NewAppointmentDialog's slot-picker after the admin chooses a
+ *  calendar. */
+export async function listProjectFreeSlots(args: {
+  projectId: string;
+  calendarId: string;
+  startDate: string;
+  endDate: string;
+  timezone?: string;
+}): Promise<FreeSlot[]> {
+  const locationId = await requireProjectLocationId(args.projectId);
+  return listFreeSlots({
+    locationId,
+    calendarId: args.calendarId,
+    startDate: args.startDate,
+    endDate: args.endDate,
+    timezone: args.timezone,
+  });
+}
+
+/** Contact picker source — search by name/email/phone substring. */
+export async function searchProjectContacts(args: {
+  projectId: string;
+  query?: string;
+  limit?: number;
+}): Promise<ContactSearchResult[]> {
+  const locationId = await requireProjectLocationId(args.projectId);
+  return searchContacts({
+    locationId,
+    query: args.query,
+    limit: args.limit,
+  });
+}
+
+/** Creates a new appointment on the project's linked sub-account.
+ *  All inputs validated server-side — required fields throw with
+ *  human-readable messages the UI surfaces inline. */
+export async function createProjectAppointment(args: {
+  projectId: string;
+  calendarId: string;
+  contactId: string;
+  startTime: string;
+  endTime: string;
+  title?: string;
+  notes?: string;
+  assignedUserId?: string;
+  appointmentStatus?: "new" | "confirmed";
+}): Promise<{ id: string }> {
+  const locationId = await requireProjectLocationId(args.projectId);
+
+  if (!args.calendarId) throw new Error("Calendar is required");
+  if (!args.contactId) throw new Error("Contact is required");
+  if (!args.startTime || !args.endTime) {
+    throw new Error("Start and end times are required");
+  }
+  // Sanity check the window — common UI bug from misordered date math.
+  if (Date.parse(args.endTime) <= Date.parse(args.startTime)) {
+    throw new Error("End time must be after start time");
+  }
+
+  return createAppointment({
+    locationId,
+    calendarId: args.calendarId,
+    contactId: args.contactId,
+    startTime: args.startTime,
+    endTime: args.endTime,
+    title: args.title,
+    notes: args.notes,
+    assignedUserId: args.assignedUserId,
+    appointmentStatus: args.appointmentStatus,
+  });
 }
