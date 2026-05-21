@@ -31,12 +31,15 @@ import {
   HardDrive,
   Link,
   Loader2,
+  Plug,
   Save,
   Trash2,
   X,
 } from "lucide-react";
 import NextLink from "next/link";
 import { ProjectMembersSettings } from "@/components/project/project-members-settings";
+import { CrmLocationPicker } from "@/components/crm/CrmLocationPicker";
+import { setProjectGhlLocation } from "@/actions/crm";
 
 interface ProjectSettingsPageProps {
   params: Promise<{ projectId: string }>;
@@ -51,6 +54,8 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
     description: string | null;
     ownerId: string;
     googleDriveFolderId: string | null;
+    ghlLocationId: string | null;
+    ghlLocation: { locationId: string; name: string | null } | null;
   } | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -391,6 +396,46 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
                 </Button>
               </div>
             )}
+          </CardContent>
+        </Card>
+
+        {/* HighLevel (CRM) sub-account linkage */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Plug className="h-5 w-5" />
+              HighLevel Sub-Account
+            </CardTitle>
+            <CardDescription>
+              Link a HighLevel sub-account so this project can surface
+              messages, calendar, and contacts (when those features ship).
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CrmLocationPicker
+              currentLocationId={project.ghlLocationId}
+              currentLocationName={project.ghlLocation?.name ?? null}
+              onSelect={async (locationId) => {
+                await setProjectGhlLocation(projectId, locationId);
+                setProject((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        ghlLocationId: locationId,
+                        ghlLocation: locationId
+                          ? {
+                              locationId,
+                              // Optimistic: we don't have the name on
+                              // hand. Picker shows the locationId until
+                              // the next reload pulls the real name.
+                              name: prev.ghlLocation?.name ?? null,
+                            }
+                          : null,
+                      }
+                    : prev
+                );
+              }}
+            />
           </CardContent>
         </Card>
 

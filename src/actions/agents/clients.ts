@@ -87,6 +87,9 @@ export async function getClient(id: string) {
     include: {
       agents: { orderBy: { createdAt: 'asc' } },
       _count: { select: { documents: true, conversations: true } },
+      // CRM linkage — projected without token fields so the settings
+      // page can hydrate the picker without exposing encrypted blobs.
+      ghlLocation: { select: { locationId: true, name: true } },
     },
   })
 }

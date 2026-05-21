@@ -11,6 +11,15 @@ import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import type { ConnectedLocationView } from "@/lib/crm/types";
 
+/** Lightweight projection of a GhlLocation used by the linkage picker.
+ *  Excludes any token fields so the encrypted blob never leaks to the
+ *  client bundle. */
+export type LocationOption = {
+  locationId: string;
+  name: string | null;
+  companyId: string | null;
+};
+
 const SETTINGS_PATH = "/admin/integrations/crm";
 const EXPIRING_SOON_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -70,4 +79,68 @@ export async function disconnectLocation(locationId: string): Promise<void> {
   await requireAdminOrManager();
   await prisma.ghlLocation.delete({ where: { locationId } });
   revalidatePath(SETTINGS_PATH);
+}
+
+// ─── Picker / linkage actions ────────────────────────────────────────────
+//
+// Used by the linkage UI on Project Settings + AI Agents Client Settings.
+// All three are admin/manager-gated and revalidate the relevant page so
+// the new selection appears immediately.
+
+/**
+ * Lists every connected location as a picker option. Sorted by name
+ * (then locationId for the unnamed rows). Returns an empty array when
+ * the integration isn't installed — callers render an empty-state.
+ */
+export async function listLocationOptions(): Promise<LocationOption[]> {
+  await requireAdminOrManager();
+  const rows = await prisma.ghlLocation.findMany({
+    select: { locationId: true, name: true, companyId: true },
+    orderBy: [{ name: "asc" }, { locationId: "asc" }],
+  });
+  return rows.map((r) => ({
+    locationId: r.locationId,
+    name: r.name,
+    companyId: r.companyId,
+  }));
+}
+
+/**
+ * Wires (or unwires) a Project to a HighLevel sub-account. Pass `null`
+ * to clear an existing link.
+ *
+ * No magic happens here — downstream features (Messages tab, Calendar
+ * tab) read this column on render. If the location is later deleted,
+ * Prisma's `onDelete: SetNull` rule keeps the project intact.
+ */
+export async function setProjectGhlLocation(
+  projectId: string,
+  locationId: string | null
+): Promise<void> {
+  await requireAdminOrManager();
+  await prisma.project.update({
+    where: { id: projectId },
+    data: { ghlLocationId: locationId },
+  });
+  revalidatePath(`/projects/${projectId}/settings`);
+  revalidatePath(`/projects/${projectId}`);
+}
+
+/**
+ * Wires (or unwires) an AI Agents Client to a HighLevel sub-account.
+ * Same semantics as setProjectGhlLocation but for the agents tenant
+ * column. Agents in that tenant gain CRM-aware tools once the link is
+ * set (Phase 3+).
+ */
+export async function setClientGhlLocation(
+  clientId: string,
+  locationId: string | null
+): Promise<void> {
+  await requireAdminOrManager();
+  await prisma.client.update({
+    where: { id: clientId },
+    data: { ghlLocationId: locationId },
+  });
+  revalidatePath(`/agents/clients/${clientId}/settings`);
+  revalidatePath(`/agents/clients/${clientId}`);
 }

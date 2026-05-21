@@ -2,9 +2,10 @@ import { getClient } from '@/actions/agents/clients'
 import { getClientProjectLink, listAvailableProjects } from '@/actions/agents/agent-projects'
 import { ClientForm } from '@/components/agents/ClientForm'
 import { ClientProjectManager } from '@/components/agents/ClientProjectManager'
+import { ClientCrmLinkageCard } from '@/components/crm/ClientCrmLinkageCard'
 import { AgentsBreadcrumb } from '@/components/agents/AgentsBreadcrumb'
 import { Card } from '@/components/ui/card'
-import { Settings, Sparkles, Link2 } from 'lucide-react'
+import { Link2, Plug, Settings, Sparkles } from 'lucide-react'
 import { notFound } from 'next/navigation'
 
 export default async function ClientSettingsPage({
@@ -56,26 +57,52 @@ export default async function ClientSettingsPage({
         {/* Left: client form */}
         <ClientForm client={client} />
 
-        {/* Right: Connected Project */}
-        <Card className="!py-0 relative overflow-hidden">
-          <div className="pointer-events-none absolute -top-14 -right-14 h-32 w-32 rounded-full bg-accent/12 blur-3xl" />
-          <div className="relative p-5 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/12 text-accent ring-1 ring-inset ring-accent/20">
-                <Link2 className="h-4 w-4" />
+        {/* Right column: linkage cards stacked */}
+        <div className="space-y-6">
+          {/* Connected Project */}
+          <Card className="!py-0 relative overflow-hidden">
+            <div className="pointer-events-none absolute -top-14 -right-14 h-32 w-32 rounded-full bg-accent/12 blur-3xl" />
+            <div className="relative p-5 space-y-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/12 text-accent ring-1 ring-inset ring-accent/20">
+                  <Link2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-[14px] font-semibold tracking-tight">Connected Project</h2>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">Link this client to a tracker project.</p>
+                </div>
               </div>
-              <div>
-                <h2 className="text-[14px] font-semibold tracking-tight">Connected Project</h2>
-                <p className="text-[11px] text-muted-foreground mt-0.5">Link this client to a tracker project.</p>
-              </div>
+              <ClientProjectManager
+                clientId={clientId}
+                initialLink={projectLink}
+                availableProjects={availableProjects}
+              />
             </div>
-            <ClientProjectManager
-              clientId={clientId}
-              initialLink={projectLink}
-              availableProjects={availableProjects}
-            />
-          </div>
-        </Card>
+          </Card>
+
+          {/* Connected CRM (HighLevel sub-account) */}
+          <Card className="!py-0 relative overflow-hidden">
+            <div className="pointer-events-none absolute -top-14 -right-14 h-32 w-32 rounded-full bg-primary/12 blur-3xl" />
+            <div className="relative p-5 space-y-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+                  <Plug className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-[14px] font-semibold tracking-tight">Connected CRM</h2>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    Wire this client to a HighLevel sub-account so agents can read CRM data.
+                  </p>
+                </div>
+              </div>
+              <ClientCrmLinkageCard
+                clientId={clientId}
+                initialLocationId={client.ghlLocationId}
+                initialLocationName={client.ghlLocation?.name ?? null}
+              />
+            </div>
+          </Card>
+        </div>
       </div>
     </div>
   )
