@@ -652,13 +652,26 @@ async function ghlFormsSection(
         ORDER BY count DESC`,
       [locationIds, win.currentStart, win.currentEnd]
     ),
+    // Daily series: LEFT JOIN against a continuous date series so days
+    // with zero submissions still render. Without this the area chart
+    // would skip empty days and the curve would distort against the
+    // x-axis ticks. Same pattern as leadsByDay in queries.ts.
     magnetQuery<AnyRow>(
-      `SELECT to_char(created_date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
-         FROM ghl_forms_submitted
-        WHERE location_id = ANY($1::text[])
-          AND created_date >= $2::date AND created_date < $3::date
-        GROUP BY created_date
-        ORDER BY created_date ASC`,
+      `WITH days AS (
+         SELECT generate_series($2::date, $3::date - INTERVAL '1 day', INTERVAL '1 day')::date AS d
+       ),
+       counts AS (
+         SELECT created_date AS d, COUNT(*)::int AS c
+           FROM ghl_forms_submitted
+          WHERE location_id = ANY($1::text[])
+            AND created_date >= $2::date AND created_date < $3::date
+          GROUP BY created_date
+       )
+       SELECT to_char(days.d, 'YYYY-MM-DD') AS date,
+              COALESCE(counts.c, 0)::int AS count
+         FROM days
+         LEFT JOIN counts ON counts.d = days.d
+        ORDER BY days.d ASC`,
       [locationIds, win.currentStart, win.currentEnd]
     ),
     magnetQuery<AnyRow>(
@@ -746,13 +759,24 @@ async function ghlCallsSection(
         ORDER BY count DESC`,
       [locationIds, win.currentStart, win.currentEnd]
     ),
+    // Daily series: LEFT JOIN against a continuous date series so days
+    // with zero calls still render — matches the ghl_forms daily query.
     magnetQuery<AnyRow>(
-      `SELECT to_char(event_time::date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
-         FROM ghl_calls_all_subaccounts
-        WHERE location_id = ANY($1::text[])
-          AND event_time >= $2::timestamp AND event_time < $3::timestamp
-        GROUP BY event_time::date
-        ORDER BY event_time::date ASC`,
+      `WITH days AS (
+         SELECT generate_series($2::date, $3::date - INTERVAL '1 day', INTERVAL '1 day')::date AS d
+       ),
+       counts AS (
+         SELECT event_time::date AS d, COUNT(*)::int AS c
+           FROM ghl_calls_all_subaccounts
+          WHERE location_id = ANY($1::text[])
+            AND event_time >= $2::timestamp AND event_time < $3::timestamp
+          GROUP BY event_time::date
+       )
+       SELECT to_char(days.d, 'YYYY-MM-DD') AS date,
+              COALESCE(counts.c, 0)::int AS count
+         FROM days
+         LEFT JOIN counts ON counts.d = days.d
+        ORDER BY days.d ASC`,
       [locationIds, win.currentStart, win.currentEnd]
     ),
     magnetQuery<AnyRow>(

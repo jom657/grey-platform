@@ -14,6 +14,7 @@ import {
   ArrowUpRight,
   Building2,
   CheckCircle2,
+  Database,
   Link2Off,
   Plug,
   RefreshCw,
@@ -34,11 +35,14 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { disconnectLocation, syncSubAccountsFromAgency } from "@/actions/crm";
+import {
+  disconnectLocation,
+  reconcileLocation,
+  syncSubAccountsFromAgency,
+} from "@/actions/crm";
 import { cn } from "@/lib/utils";
 import type { ConnectedLocationView } from "@/lib/crm/types";
 import type { FanoutResult } from "@/lib/crm/fanout";
-
 type Props = {
   configured: boolean;
   installUrl: string | null;
@@ -67,9 +71,274 @@ export function CrmIntegrationView({
           {locations.length > 0 && <StatsRow locations={locations} />}
           <InstallCard installUrl={installUrl!} hasAny={locations.length > 0} />
           <AgencySyncCard locations={locations} />
+          {locations.length > 0 && (
+            <ReconcileProgressCard
+              totalLocations={
+                locations.filter((l) => l.userType === "Location").length
+              }
+            />
+          )}
           {locations.length > 0 && <ConnectionsTable locations={locations} />}
         </>
       )}
+    </div>
+  );
+}
+
+/** Bulk-reconcile card with a live progress bar. Backed by the SSE
+ *  route at /api/integrations/crm/reconcile — events stream one row
+ *  per location so the user sees forward progress instead of staring
+ *  at a spinner for minutes. Rows are also reconcilable individually
+ *  via the per-row Reconcile button on the connections table. */
+function ReconcileProgressCard({
+  totalLocations,
+}: {
+  totalLocations: number;
+}) {
+  const [running, setRunning] = useState(false);
+  const [total, setTotal] = useState<number | null>(null);
+  const [doneCount, setDoneCount] = useState(0);
+  const [currentName, setCurrentName] = useState<string | null>(null);
+  const [formsInserted, setFormsInserted] = useState(0);
+  const [callsInserted, setCallsInserted] = useState(0);
+  const [failures, setFailures] = useState<
+    { locationId: string; name: string | null; error: string }[]
+  >([]);
+  const [complete, setComplete] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleRun = async () => {
+    setRunning(true);
+    setComplete(false);
+    setError(null);
+    setTotal(null);
+    setDoneCount(0);
+    setCurrentName(null);
+    setFormsInserted(0);
+    setCallsInserted(0);
+    setFailures([]);
+
+    try {
+      const res = await fetch("/api/integrations/crm/reconcile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ daysBack: 30 }),
+      });
+      if (!res.ok || !res.body) {
+        throw new Error(`Reconcile endpoint returned ${res.status}`);
+      }
+
+      // Stream parsing: read chunks, split on the SSE blank-line
+      // separator, accumulate partial events at the chunk boundary.
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        let sep: number;
+        while ((sep = buffer.indexOf("\n\n")) !== -1) {
+          const raw = buffer.slice(0, sep);
+          buffer = buffer.slice(sep + 2);
+          if (!raw.startsWith("data: ")) continue;
+          const payload = raw.slice(6);
+          try {
+            const evt = JSON.parse(payload) as StreamEvent;
+            applyEvent(evt);
+          } catch {
+            // ignore malformed line
+          }
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRunning(false);
+    }
+
+    function applyEvent(evt: StreamEvent) {
+      if (evt.type === "start") {
+        setTotal(evt.total);
+      } else if (evt.type === "progress") {
+        if (evt.phase === "processing") {
+          setCurrentName(evt.name ?? evt.locationId);
+        } else {
+          setDoneCount(evt.index + 1);
+          setFormsInserted((n) => n + (evt.formsInserted ?? 0));
+          setCallsInserted((n) => n + (evt.callsInserted ?? 0));
+          if (evt.error) {
+            setFailures((arr) => [
+              ...arr,
+              {
+                locationId: evt.locationId,
+                name: evt.name,
+                error: evt.error!,
+              },
+            ]);
+          }
+        }
+      } else if (evt.type === "complete") {
+        setComplete(true);
+        setCurrentName(null);
+      }
+    }
+  };
+
+  const denom = total ?? totalLocations;
+  const pct = denom > 0 ? Math.min(100, Math.round((doneCount / denom) * 100)) : 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Database className="h-5 w-5 text-primary" />
+          Reconcile analytics data
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          Pulls the last 30 days of form submissions + call logs from
+          every connected sub-account and upserts into the Database.
+          Each location commits as it finishes — you can navigate away
+          and the already-processed data sticks. Idempotent.
+        </p>
+
+        <div className="flex items-center gap-3 flex-wrap">
+          <Button onClick={handleRun} disabled={running}>
+            <RefreshCw
+              className={cn("h-3.5 w-3.5 mr-1.5", running && "animate-spin")}
+            />
+            {running
+              ? `Reconciling ${doneCount}/${denom}…`
+              : complete
+                ? "Reconcile again"
+                : "Reconcile all (30d)"}
+          </Button>
+          <span className="text-[11px] text-muted-foreground">
+            Or use the Reconcile button on individual rows below.
+          </span>
+        </div>
+
+        {/* Progress bar — only renders once we know the total. */}
+        {(running || complete) && (
+          <div className="space-y-1.5">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={cn(
+                  "h-full rounded-full transition-[width] duration-200 ease-out",
+                  complete
+                    ? "bg-emerald-500"
+                    : "bg-gradient-to-r from-primary/70 to-primary"
+                )}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11.5px] text-muted-foreground">
+              <span className="truncate">
+                {currentName
+                  ? `Processing ${currentName}…`
+                  : complete
+                    ? "Done."
+                    : "Starting…"}
+              </span>
+              <span className="tabular-nums shrink-0">
+                {doneCount} / {denom} ({pct}%)
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Running tallies — visible while a run is in flight or after. */}
+        {(running || complete) && (
+          <div className="grid grid-cols-3 gap-2 text-[12px]">
+            <Tally label="Forms inserted" value={formsInserted} tone="primary" />
+            <Tally label="Calls inserted" value={callsInserted} tone="emerald" />
+            <Tally
+              label="Failures"
+              value={failures.length}
+              tone={failures.length > 0 ? "rose" : "muted"}
+            />
+          </div>
+        )}
+
+        {/* Final failure list, expanded once a run completes if any. */}
+        {complete && failures.length > 0 && (
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer hover:text-foreground">
+              Show {failures.length} failure{failures.length === 1 ? "" : "s"}
+            </summary>
+            <ul className="mt-1.5 ml-4 space-y-0.5 font-mono text-[11px]">
+              {failures.map((f) => (
+                <li key={f.locationId}>
+                  <span className="text-muted-foreground">
+                    {f.name ?? f.locationId}
+                  </span>
+                  : <span className="text-rose-500">{f.error}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        {error && (
+          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-300">
+            {error}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** SSE event vocabulary — duplicated from the route file so the client
+ *  bundle doesn't pull in any server-only imports from there. */
+type StreamEvent =
+  | { type: "start"; total: number }
+  | {
+      type: "progress";
+      index: number;
+      locationId: string;
+      name: string | null;
+      phase: "processing" | "done";
+      formsInserted?: number;
+      callsInserted?: number;
+      error?: string | null;
+    }
+  | {
+      type: "complete";
+      totalFormsInserted: number;
+      totalCallsInserted: number;
+      failureCount: number;
+    };
+
+function Tally({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone: "primary" | "emerald" | "rose" | "muted";
+}) {
+  const text =
+    tone === "primary"
+      ? "text-primary"
+      : tone === "emerald"
+        ? "text-emerald-500 dark:text-emerald-400"
+        : tone === "rose"
+          ? "text-rose-500"
+          : "text-muted-foreground";
+  return (
+    <div className="rounded-md border border-border/60 bg-muted/20 px-2.5 py-2">
+      <p className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <p className={cn("text-lg font-bold tabular-nums mt-0.5", text)}>
+        {value}
+      </p>
     </div>
   );
 }
@@ -470,6 +739,16 @@ function ConnectionsTable({
 function ConnectionRow({ location }: { location: ConnectedLocationView }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // Per-row reconcile state — separate from disconnect so the user can
+  // click Reconcile without disabling Disconnect (and vice-versa). The
+  // last-result chip persists for the session so the admin sees what
+  // they last did to this location.
+  const [reconcilePending, startReconcileTransition] = useTransition();
+  const [lastReconcile, setLastReconcile] = useState<{
+    formsInserted: number;
+    callsInserted: number;
+    error: string | null;
+  } | null>(null);
 
   function handleDisconnect() {
     setError(null);
@@ -478,6 +757,26 @@ function ConnectionRow({ location }: { location: ConnectedLocationView }) {
         await disconnectLocation(location.locationId);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
+      }
+    });
+  }
+
+  function handleReconcile() {
+    setLastReconcile(null);
+    startReconcileTransition(async () => {
+      try {
+        const r = await reconcileLocation(location.locationId, 30);
+        setLastReconcile({
+          formsInserted: r.forms.inserted,
+          callsInserted: r.calls.inserted,
+          error: r.forms.error ?? r.calls.error ?? null,
+        });
+      } catch (err) {
+        setLastReconcile({
+          formsInserted: 0,
+          callsInserted: 0,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     });
   }
@@ -534,7 +833,45 @@ function ConnectionRow({ location }: { location: ConnectedLocationView }) {
           ? new Date(location.lastSyncAt).toLocaleString()
           : "—"}
       </td>
-      <td className="py-3 pr-4 text-right">
+      <td className="py-3 pr-4 text-right whitespace-nowrap">
+        {/* Agency rows can't reconcile — the action only applies to
+            sub-account tokens that actually carry data. We hide the
+            button instead of greying it to keep the row clean. */}
+        {location.userType === "Location" && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleReconcile}
+            disabled={reconcilePending}
+            className="mr-1"
+          >
+            <RefreshCw
+              className={cn(
+                "h-3.5 w-3.5 mr-1.5",
+                reconcilePending && "animate-spin"
+              )}
+            />
+            {reconcilePending ? "Reconciling…" : "Reconcile"}
+          </Button>
+        )}
+
+        {/* Last-reconcile result chip — replaces nothing; tiny inline
+            line below the buttons so the row stays compact. */}
+        {lastReconcile && (
+          <div className="text-[10.5px] mt-0.5 tabular-nums">
+            {lastReconcile.error ? (
+              <span className="text-rose-500 max-w-[200px] inline-block truncate align-bottom" title={lastReconcile.error}>
+                ✗ {lastReconcile.error}
+              </span>
+            ) : (
+              <span className="text-emerald-500 dark:text-emerald-400">
+                ✓ +{lastReconcile.formsInserted} forms · +
+                {lastReconcile.callsInserted} calls
+              </span>
+            )}
+          </div>
+        )}
+
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button variant="ghost" size="sm" disabled={pending}>

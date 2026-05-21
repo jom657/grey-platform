@@ -18,6 +18,10 @@ import { refreshAccessToken } from "./oauth";
 
 const API_BASE = "https://services.leadconnectorhq.com";
 const REFRESH_LEAD_MS = 60_000; // refresh if expiring within 60s
+/** Per-request timeout. Tuned for HighLevel's normal response times
+ *  (typically <1s) with a generous ceiling. A hung request gets aborted
+ *  so it can't pin a bulk reconcile for minutes. */
+const FETCH_TIMEOUT_MS = 30_000;
 
 // Re-export so the API_BASE constant has one home.
 export { API_BASE };
@@ -84,20 +88,45 @@ export async function crmFetch(
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  // AbortController fires after FETCH_TIMEOUT_MS. Without this, a hung
+  // HighLevel endpoint would pin a bulk reconcile loop indefinitely —
+  // we've observed multi-minute hangs in the wild. The thrown error
+  // becomes a per-location failure in the result panel rather than a
+  // global stall.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
-  if (res.ok) {
-    // Fire-and-forget — we don't want a slow DB write to block the API
-    // response, and a missed lastSyncAt isn't worth surfacing.
-    prisma.ghlLocation
-      .update({
-        where: { locationId },
-        data: { lastSyncAt: new Date() },
-      })
-      .catch(() => {});
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers,
+      signal: controller.signal,
+    });
+
+    if (res.ok) {
+      // Fire-and-forget — we don't want a slow DB write to block the API
+      // response, and a missed lastSyncAt isn't worth surfacing.
+      prisma.ghlLocation
+        .update({
+          where: { locationId },
+          data: { lastSyncAt: new Date() },
+        })
+        .catch(() => {});
+    }
+
+    return res;
+  } catch (err) {
+    // Surface a friendlier message for the common "timed out" case so
+    // it's obvious in the failure list vs. a generic AbortError.
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(
+        `HighLevel request timed out after ${FETCH_TIMEOUT_MS / 1000}s: ${path}`
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-
-  return res;
 }
 
 /** Convenience wrapper that JSON-decodes the response and throws on

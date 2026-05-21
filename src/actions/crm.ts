@@ -10,6 +10,16 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { fanOutAgencyInstall, type FanoutResult } from "@/lib/crm/fanout";
+import {
+  reconcileFormsForAllLocations,
+  reconcileFormsForLocation,
+  type FormReconcileResult,
+} from "@/lib/crm/reconcile-forms";
+import {
+  reconcileCallsForAllLocations,
+  reconcileCallsForLocation,
+  type CallReconcileResult,
+} from "@/lib/crm/reconcile-calls";
 import type { ConnectedLocationView } from "@/lib/crm/types";
 
 /** Lightweight projection of a GhlLocation used by the linkage picker.
@@ -182,4 +192,99 @@ export async function listAgencyLocations(): Promise<
     select: { locationId: true, name: true, companyId: true },
     orderBy: { installedAt: "desc" },
   });
+}
+
+/**
+ * Reconciles a SINGLE sub-account (forms + calls) in the magnet DB.
+ *
+ * This is the primary reconcile surface — each row in the connections
+ * table has its own Reconcile button that hits this. Returning a tight
+ * per-location result keeps the UI responsive (~5-30s) and gives admins
+ * granular control over which sub-accounts they care about. Locations
+ * that don't have phone numbers provisioned or that 4xx on the calls
+ * walk don't block the rest of the table.
+ *
+ * Daily cron (Phase 5c) will iterate over locations and call this
+ * with `daysBack: 2` for incremental top-up.
+ */
+export async function reconcileLocation(
+  locationId: string,
+  daysBack: number = 30
+): Promise<{
+  forms: FormReconcileResult;
+  calls: CallReconcileResult;
+}> {
+  await requireAdminOrManager();
+
+  // Look up name once so both results carry it consistently — saves
+  // the UI from having to thread it through.
+  const row = await prisma.ghlLocation.findUnique({
+    where: { locationId },
+    select: { name: true },
+  });
+
+  // Sequential — both share rate-limit budget against the same
+  // HighLevel tenant.
+  const forms = await reconcileFormsForLocation({
+    locationId,
+    locationName: row?.name ?? null,
+    daysBack,
+  });
+  const calls = await reconcileCallsForLocation({
+    locationId,
+    locationName: row?.name ?? null,
+    daysBack,
+  });
+
+  revalidatePath(SETTINGS_PATH);
+  return { forms, calls };
+}
+
+/**
+ * Bulk variant — sequentially reconciles every connected sub-account.
+ *
+ * Still useful for the daily cron (Phase 5c) and for the rare case
+ * when an admin wants to backfill everything in one shot. The UI no
+ * longer surfaces this as a button — per-location is the default
+ * because it gives immediate feedback. Kept exported for the cron and
+ * for power-users who hit it via a console.
+ */
+export async function reconcileGhlData(daysBack: number = 30): Promise<{
+  forms: {
+    results: FormReconcileResult[];
+    totalFetched: number;
+    totalInserted: number;
+    failureCount: number;
+  };
+  calls: {
+    results: CallReconcileResult[];
+    totalCallsFetched: number;
+    totalInserted: number;
+    failureCount: number;
+    conversationsInspected: number;
+  };
+}> {
+  await requireAdminOrManager();
+
+  const formResults = await reconcileFormsForAllLocations({ daysBack });
+  const callResults = await reconcileCallsForAllLocations({ daysBack });
+
+  return {
+    forms: {
+      results: formResults,
+      totalFetched: formResults.reduce((s, r) => s + r.fetched, 0),
+      totalInserted: formResults.reduce((s, r) => s + r.inserted, 0),
+      failureCount: formResults.filter((r) => r.error).length,
+    },
+    calls: {
+      results: callResults,
+      totalCallsFetched: callResults.reduce((s, r) => s + r.callsFetched, 0),
+      totalInserted: callResults.reduce((s, r) => s + r.inserted, 0),
+      failureCount: callResults.filter((r) => r.error).length,
+      conversationsInspected: callResults.reduce(
+        (s, r) => s + r.conversationsInspected,
+        0
+      ),
+    },
+  };
 }
