@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  CircleDot,
   Loader2,
   Mail,
   MessageSquare,
@@ -32,32 +33,67 @@ import type {
   ThreadMessage,
 } from "@/lib/crm/conversations";
 
+/** Conversation list refresh cadence in ms. 30s is a good balance —
+ *  the user gets new conversations surfaced quickly without thrashing
+ *  the GHL API. */
+const LIST_POLL_MS = 30_000;
+
 export function ProjectMessagesPanel({ projectId }: { projectId: string }) {
   const [conversations, setConversations] = useState<ConversationListItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
+  // `live` reflects whether polling is currently active — flips to
+  // false when the tab moves to the background so we don't hammer the
+  // API for an inbox no-one's watching.
+  const [live, setLive] = useState(true);
 
-  const loadConversations = useCallback(async () => {
-    setListLoading(true);
-    setListError(null);
-    try {
-      const { items } = await listProjectConversations({ projectId });
-      setConversations(items);
-      // Auto-select the first conversation on initial load so the right
-      // pane has content. Don't re-select on refetch to preserve user
-      // focus.
-      setActiveId((prev) => prev ?? items[0]?.id ?? null);
-    } catch (err) {
-      setListError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setListLoading(false);
-    }
-  }, [projectId]);
+  const loadConversations = useCallback(
+    async (showSpinner = true) => {
+      if (showSpinner) setListLoading(true);
+      setListError(null);
+      try {
+        const { items } = await listProjectConversations({ projectId });
+        setConversations(items);
+        // Auto-select the first conversation on initial load so the
+        // right pane has content. Don't re-select on refetch to
+        // preserve user focus.
+        setActiveId((prev) => prev ?? items[0]?.id ?? null);
+      } catch (err) {
+        setListError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (showSpinner) setListLoading(false);
+      }
+    },
+    [projectId]
+  );
 
+  // Initial load.
   useEffect(() => {
     loadConversations();
   }, [loadConversations]);
+
+  // Live-mode polling: refetch the conversation list on a fixed cadence
+  // while the tab is visible. The active thread polls itself inside
+  // ThreadView so it can run on a tighter schedule.
+  useEffect(() => {
+    if (!live) return;
+    const id = setInterval(() => {
+      // Background refetch — no spinner so the UI doesn't flicker.
+      loadConversations(false);
+    }, LIST_POLL_MS);
+    return () => clearInterval(id);
+  }, [live, loadConversations]);
+
+  // Pause polling whenever the document hides. The mid-conversation
+  // visit count + the active thread's polling drop too — we toggle a
+  // single `live` flag that both effects read.
+  useEffect(() => {
+    const onVis = () => setLive(document.visibilityState === "visible");
+    onVis(); // sync once on mount
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
 
   const active = useMemo(
     () => conversations.find((c) => c.id === activeId) ?? null,
@@ -81,20 +117,23 @@ export function ProjectMessagesPanel({ projectId }: { projectId: string }) {
               {conversations.length}
             </span>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={loadConversations}
-            disabled={listLoading}
-            className="h-7 px-2"
-          >
-            <RefreshCw
-              className={cn(
-                "h-3.5 w-3.5",
-                listLoading && "animate-spin"
-              )}
-            />
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <LiveIndicator live={live} />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => loadConversations()}
+              disabled={listLoading}
+              className="h-7 px-2"
+            >
+              <RefreshCw
+                className={cn(
+                  "h-3.5 w-3.5",
+                  listLoading && "animate-spin"
+                )}
+              />
+            </Button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto">
@@ -133,7 +172,8 @@ export function ProjectMessagesPanel({ projectId }: { projectId: string }) {
             key={active.id} // remount on conversation switch — clears stale state
             projectId={projectId}
             conversation={active}
-            onSent={loadConversations}
+            live={live}
+            onSent={() => loadConversations(false)}
           />
         ) : (
           <div className="flex-1 flex items-center justify-center text-sm text-muted-foreground">
@@ -220,46 +260,92 @@ function ConversationRow({
 
 // ─── Thread view (messages + composer) ───────────────────────────────
 
+/** Active thread refresh cadence in ms. Tighter than the list because
+ *  users actively watching a thread expect snappier turnaround on
+ *  inbound replies. 8s × concurrent threads is well within HighLevel's
+ *  documented rate budget. */
+const THREAD_POLL_MS = 8_000;
+
 function ThreadView({
   projectId,
   conversation,
+  live,
   onSent,
 }: {
   projectId: string;
   conversation: ConversationListItem;
+  /** Pulled in from the parent so the thread pauses on tab hide too. */
+  live: boolean;
   onSent: () => void;
 }) {
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // Track previous message count so the auto-scroll only fires when a
+  // new message actually arrives — without this, the polling refetch
+  // would scroll-pin every 8s and prevent the user from scrolling up
+  // to read history.
+  const prevCountRef = useRef(0);
+  const userScrolledUp = useRef(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const items = await getProjectConversationMessages({
-        projectId,
-        conversationId: conversation.id,
-      });
-      setMessages(items);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [projectId, conversation.id]);
+  const load = useCallback(
+    async (showSpinner = true) => {
+      if (showSpinner) setLoading(true);
+      setError(null);
+      try {
+        const items = await getProjectConversationMessages({
+          projectId,
+          conversationId: conversation.id,
+        });
+        setMessages(items);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (showSpinner) setLoading(false);
+      }
+    },
+    [projectId, conversation.id]
+  );
 
+  // Initial + on-conversation-change load.
   useEffect(() => {
     load();
   }, [load]);
 
-  // Auto-scroll to the bottom whenever messages change — standard inbox
-  // behavior. We anchor by the scroll container, not window, so the
-  // outer page stays put.
+  // Live polling — background refetch so new inbound messages surface
+  // without the user clicking refresh.
+  useEffect(() => {
+    if (!live) return;
+    const id = setInterval(() => load(false), THREAD_POLL_MS);
+    return () => clearInterval(id);
+  }, [live, load]);
+
+  // Track whether the user has scrolled away from the bottom. We only
+  // pin-scroll on new messages if they were already at the bottom; if
+  // they're reading history we leave their scroll position alone.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const onScroll = () => {
+      const atBottom =
+        el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      userScrolledUp.current = !atBottom;
+    };
+    el.addEventListener("scroll", onScroll);
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Auto-scroll to the bottom when new messages arrive — only if the
+  // user wasn't actively reading history.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const grew = messages.length > prevCountRef.current;
+    prevCountRef.current = messages.length;
+    if (grew && !userScrolledUp.current) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [messages]);
 
   const inferredChannel = inferChannel(conversation.lastMessageType);
@@ -275,15 +361,18 @@ function ThreadView({
             {conversation.contactPhone ?? conversation.contactEmail ?? "—"}
           </p>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={load}
-          disabled={loading}
-          className="h-7 px-2"
-        >
-          <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <LiveIndicator live={live} />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => load()}
+            disabled={loading}
+            className="h-7 px-2"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+          </Button>
+        </div>
       </header>
 
       <div
@@ -547,6 +636,34 @@ function ChannelIcon({
   if (t.includes("EMAIL")) return <Mail className={className} />;
   if (t.includes("CALL")) return <Phone className={className} />;
   return <MessageSquare className={className} />;
+}
+
+/** Tiny status chip — green pulsing dot when polling is active, muted
+ *  outline when paused (tab hidden). Tooltip-style title for context. */
+function LiveIndicator({ live }: { live: boolean }) {
+  return (
+    <span
+      title={
+        live
+          ? "Live — auto-refreshing every few seconds"
+          : "Paused — tab is in the background"
+      }
+      className={cn(
+        "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium",
+        live
+          ? "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 ring-1 ring-inset ring-emerald-500/25"
+          : "text-muted-foreground bg-muted/40 ring-1 ring-inset ring-border/60"
+      )}
+    >
+      <CircleDot
+        className={cn(
+          "h-2.5 w-2.5",
+          live && "animate-pulse text-emerald-500"
+        )}
+      />
+      {live ? "Live" : "Paused"}
+    </span>
+  );
 }
 
 function inferChannel(type: string | null): SendChannel {
