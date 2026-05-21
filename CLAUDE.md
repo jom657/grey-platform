@@ -170,6 +170,22 @@ One shared company WhatsApp account connects via QR code scan. Messages from lin
 - **AI agent**: `src/lib/whatsapp/ai-task-agent.ts` — Anthropic SDK wrapper
 - **next.config.ts**: `serverExternalPackages: ["@whiskeysockets/baileys", "pino", "pino-pretty"]` required
 
+### HighLevel (CRM) Integration
+OAuth-based integration with HighLevel (GHL) sub-accounts. Surfaces messages, calendar, and contacts inside MagnetOS projects.
+
+- **Auth model**: OAuth Marketplace app (v2). Agency installs the MagnetOS app once on `marketplace.gohighlevel.com`; the install handler upserts a `GhlLocation` row per authorized sub-account. With `oauth.readonly` + `oauth.write` scopes, an agency-level install can mint sub-account tokens via `POST /oauth/locationToken` (Phase 2+).
+- **Route paths use `/crm/` not `/ghl/`** — HighLevel's portal rejects redirect URLs containing `ghl`, `highlevel`, or `leadconnector` as brand-string violations. Internal model names + DB columns (`GhlLocation`, `ghlLocationId`) keep the brand since they never leave the database. Only public-facing URL paths get neutralized.
+- **Token storage**: `GhlLocation.{accessToken, refreshToken}` are AES-256-GCM encrypted with `AGENT_ENCRYPTION_KEY` (reuses `src/lib/agents/security/crypto.ts`). `tokenExpiresAt` drives proactive refresh in `crmFetch()`.
+- **API client** (`src/lib/crm/client.ts`): `crmFetch(locationId, path, init)` loads the row, refreshes the token if it's within 60s of expiry, attaches `Authorization: Bearer ...` + `Version: 2021-07-28`, and stamps `lastSyncAt` on every 2xx response. `crmFetchJson<T>()` adds JSON decoding + error-on-non-2xx.
+- **Install flow**:
+  1. Admin opens `/admin/integrations/crm` → clicks **Install on HighLevel** (opens `buildInstallUrl()` in a new tab)
+  2. HighLevel consent screen → user authorizes scopes
+  3. GHL redirects to `/api/integrations/crm/oauth/callback?code=...&locationId=...`
+  4. Callback exchanges code for tokens (`exchangeCodeForToken`), fetches location name, upserts `GhlLocation`, redirects back to settings with `?status=success&message=...`
+- **Linkage**: `Project.ghlLocationId` and `Client.ghlLocationId` are nullable FK-by-`locationId` references. `onDelete: SetNull` so disconnecting an installation doesn't cascade-delete projects.
+- **Files**: `src/lib/crm/{types,oauth,client}.ts`, `src/actions/crm.ts`, `src/app/api/integrations/crm/oauth/callback/route.ts`, `src/app/(dashboard)/admin/integrations/crm/page.tsx`, `src/components/admin/CrmIntegrationView.tsx`
+- **Phase status**: Phase 1 (OAuth round-trip + admin UI) complete. Phase 2 (webhook receiver), Phase 3 (Messages Inbox), Phase 4 (Calendar), Phase 5 (daily reconcile → magnet DB `ghl_forms`/`ghl_calls` to fix the broken analytics ingest) pending.
+
 ### Google Drive Integration
 Task attachments can be stored in Google Drive instead of locally:
 - **Admin Settings**: Configure Drive folder URLs per project at `/admin/settings`
@@ -371,6 +387,21 @@ GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
 # the network call. Get a key at https://www.bing.com/webmasters → Settings
 # → API Access. Cached for 1 hour per site in-process.
 BING_WEBMASTER_API_KEY="..."
+
+# HighLevel (GHL) integration — OAuth Marketplace app credentials.
+# When CLIENT_ID / CLIENT_SECRET are unset, /admin/integrations/crm renders
+# a setup checklist instead of an install button. Create the app at
+# https://marketplace.gohighlevel.com/ → Manage → Secrets. The Redirect
+# URL whitelist in the portal must include
+# ${NEXT_PUBLIC_APP_URL}/api/integrations/crm/oauth/callback — HighLevel
+# rejects any redirect URL containing "ghl", "highlevel", or
+# "leadconnector", which is why every public route path uses "crm".
+GHL_CLIENT_ID="..."
+GHL_CLIENT_SECRET="..."
+# HMAC shared secret for verifying inbound webhooks. Generate on the same
+# Secrets page (Shared secret → Generate key). Required only when wiring
+# webhooks (Phase 2) — leave unset until then.
+GHL_WEBHOOK_SECRET="..."
 
 # Prisma migrations — separate shadow DB on the same VPS
 SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"
