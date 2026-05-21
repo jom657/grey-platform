@@ -51,6 +51,12 @@ next-env.d.ts
 
 # Claude Code local worktree scratch
 /.claude/worktrees/
+# Personal IDE/launcher config (per-machine, not shared)
+/.claude/launch.json
 
 # DB / migration backups (working directory, do not commit)
 /.backups/
+
+# One-off DB introspection scripts (kept locally for re-running
+# when debugging schemas; not production code)
+/scripts/
