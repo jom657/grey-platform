@@ -19,6 +19,9 @@ import { refreshAccessToken } from "./oauth";
 const API_BASE = "https://services.leadconnectorhq.com";
 const REFRESH_LEAD_MS = 60_000; // refresh if expiring within 60s
 
+// Re-export so the API_BASE constant has one home.
+export { API_BASE };
+
 /**
  * Loads a GhlLocation row by locationId, refreshes the token if it's
  * about to expire, and returns a plaintext access token ready to use as

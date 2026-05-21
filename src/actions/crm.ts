@@ -9,6 +9,7 @@
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { fanOutAgencyInstall, type FanoutResult } from "@/lib/crm/fanout";
 import type { ConnectedLocationView } from "@/lib/crm/types";
 
 /** Lightweight projection of a GhlLocation used by the linkage picker.
@@ -38,7 +39,9 @@ export async function listConnectedLocations(): Promise<
   await requireAdminOrManager();
 
   const rows = await prisma.ghlLocation.findMany({
-    orderBy: { installedAt: "desc" },
+    // Agency rows first (they unlock the Sync button) — then locations
+    // by installation time. Two orderBy clauses fold into a stable sort.
+    orderBy: [{ userType: "desc" }, { installedAt: "desc" }],
     select: {
       id: true,
       locationId: true,
@@ -49,6 +52,7 @@ export async function listConnectedLocations(): Promise<
       lastSyncAt: true,
       tokenExpiresAt: true,
       refreshToken: true,
+      userType: true,
       _count: { select: { projects: true, clients: true } },
     },
   });
@@ -63,6 +67,7 @@ export async function listConnectedLocations(): Promise<
     scopes: r.scopes,
     installedAt: r.installedAt,
     lastSyncAt: r.lastSyncAt,
+    userType: r.userType,
     expiringSoon: r.tokenExpiresAt.getTime() - now < EXPIRING_SOON_MS,
     hasRefreshToken: Boolean(r.refreshToken),
     projectCount: r._count.projects,
@@ -143,4 +148,38 @@ export async function setClientGhlLocation(
   });
   revalidatePath(`/agents/clients/${clientId}/settings`);
   revalidatePath(`/agents/clients/${clientId}`);
+}
+
+/**
+ * Materializes one GhlLocation row per sub-account by fanning out from
+ * an agency install. Called by the "Sync from HighLevel" admin button.
+ *
+ * Returns the result so the UI can render a count + any per-location
+ * failures. Re-runnable — turns into an idempotent token refresh on
+ * subsequent calls.
+ */
+export async function syncSubAccountsFromAgency(
+  agencyLocationId: string
+): Promise<FanoutResult> {
+  await requireAdminOrManager();
+  const result = await fanOutAgencyInstall(agencyLocationId);
+  revalidatePath(SETTINGS_PATH);
+  return result;
+}
+
+/**
+ * Lists the agency-scoped (userType="Company") GhlLocation rows so the
+ * admin UI can offer the right row to fan out from. Returns an empty
+ * array when no agency install exists yet — the UI then prompts the
+ * admin to install at the agency level first.
+ */
+export async function listAgencyLocations(): Promise<
+  { locationId: string; name: string | null; companyId: string | null }[]
+> {
+  await requireAdminOrManager();
+  return prisma.ghlLocation.findMany({
+    where: { userType: "Company" },
+    select: { locationId: true, name: true, companyId: true },
+    orderBy: { installedAt: "desc" },
+  });
 }

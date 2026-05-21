@@ -52,6 +52,9 @@ export type ConnectedLocationView = {
   scopes: string;
   installedAt: Date;
   lastSyncAt: Date | null;
+  /** "Company" = agency-scoped token (can mint location tokens).
+   *  "Location" = sub-account-scoped token (read/write that location only). */
+  userType: string;
   /** True when the access token has < 5 minutes left — UI shows a
    *  "refreshing" hint if so. */
   expiringSoon: boolean;

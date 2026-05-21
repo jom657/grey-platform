@@ -26,6 +26,7 @@ import {
   Shield,
   Globe,
   BarChart3,
+  Plug,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -227,6 +228,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     { title: "Departments", href: "/admin/departments", icon: Building2 },
     { title: "System", href: "/admin/settings", icon: Settings },
     { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquareMore },
+    { title: "GHL Integration", href: "/admin/integrations/crm", icon: Plug },
     { title: "API Keys", href: "/admin/api-keys", icon: Key },
     { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
   ];

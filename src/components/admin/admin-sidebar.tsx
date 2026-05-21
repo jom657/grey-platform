@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { Users, Settings, Shield, LayoutDashboard, Building2, Key, BookOpen, Menu, MessageSquareMore } from "lucide-react";
+import { Users, Settings, Shield, LayoutDashboard, Building2, Key, BookOpen, Menu, MessageSquareMore, Plug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
@@ -32,6 +32,12 @@ const adminNavItems = [
     href: "/admin/whatsapp",
     icon: MessageSquareMore,
     description: "WhatsApp integration",
+  },
+  {
+    title: "GHL Integration",
+    href: "/admin/integrations/crm",
+    icon: Plug,
+    description: "HighLevel sub-accounts",
   },
   {
     title: "API Keys",
