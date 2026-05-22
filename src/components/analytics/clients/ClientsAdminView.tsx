@@ -165,6 +165,11 @@ export function ClientsAdminView({
         mode={sheetMode}
         client={selected}
         onSaved={onSaved}
+        onDeleted={(id) => {
+          setClients((prev) => prev.filter((c) => c.id !== id));
+          setSelected(null);
+          refresh();
+        }}
       />
     </div>
   );

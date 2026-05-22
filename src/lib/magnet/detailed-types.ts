@@ -118,10 +118,23 @@ export type LsaSection = {
   priorSummary?: LsaSummary;
   byType: { lead_type: string; count: number }[];
   byStatus: { lead_status: string; count: number }[];
-  byCharged: { lead_charged: string; count: number }[];
+  /** Distribution of Google's credit decisions on charged leads
+   *  (CREDITED / IN_REVIEW / NOT_CREDITED / etc.). */
+  byCreditState: { credit_state: string; count: number }[];
+  /** Top services requested across leads (service_id from LSA). */
+  byService: { service_id: string; count: number }[];
   daily: { date: string; count: number }[];
   dailyPrior?: { value: number }[];
-  recentMessages: { date: string; lead: string; message_text: string }[];
+  recentMessages: {
+    date: string;
+    customer_id: string;
+    channel: string | null;
+    message_text: string;
+  }[];
+  /** Per-client LSA customer IDs. Populated ONLY when the dashboard is
+   *  filtered to a single client; empty array on the all-clients view so
+   *  the KPI panel knows to render nothing. */
+  customerIds: string[];
 };
 
 // ── GHL Forms ─────────────────────────────────────────────────────────────────
@@ -242,6 +255,68 @@ export type GaSection = {
   topEvents: { event_name: string; count: number }[];
 };
 
+// ── Bing Webmaster Tools (Bing Search Console) ───────────────────────────────
+
+export type BingSummary = {
+  clicks: number;
+  impressions: number;
+  /** clicks / impressions (0..1). 0 when impressions == 0. */
+  ctr: number;
+  /** Sessions-weighted average position across impressions. */
+  avgPosition: number;
+};
+
+export type BingSection = {
+  /** False when BING_WEBMASTER_API_KEY isn't set — the UI then renders a
+   *  "not configured" notice instead of querying. */
+  configured: boolean;
+  summary: BingSummary;
+  priorSummary?: BingSummary;
+  daily: { date: string; clicks: number; impressions: number; avgPosition: number }[];
+  /** Per-site rollup — only meaningful on the all-clients view. */
+  perSite: { site: string; clicks: number; impressions: number; avgPosition: number }[];
+};
+
+// ── LLM Traffic (GA-derived: gpt / perplexity / gemini / etc.) ───────────────
+
+export type LlmTrafficSummary = {
+  sessions: number;
+  totalUsers: number;
+  /** Sessions-weighted engagement rate (0..1). */
+  engagementRate: number;
+  eventCount: number;
+};
+
+export type LlmTrafficPageRow = {
+  source: string;
+  pageTitle: string;
+  sessions: number;
+  totalUsers: number;
+  /** Sessions-weighted engagement rate for this row (0..1). */
+  engagementRate: number;
+  eventCount: number;
+};
+
+export type LlmTrafficSourceRow = {
+  source: string;
+  sessions: number;
+  totalUsers: number;
+  eventCount: number;
+};
+
+export type LlmTrafficSection = {
+  summary: LlmTrafficSummary;
+  priorSummary?: LlmTrafficSummary;
+  /** Daily totals (sessions + event_count) for the Sessions-vs-Events chart. */
+  daily: { date: string; sessions: number; users: number; event_count: number }[];
+  /** For the dual-line "vs prior" overlay on the sparkline. */
+  dailyPriorSessions?: { value: number }[];
+  /** Per-(source, page) breakdown — feeds the bottom table. */
+  byPage: LlmTrafficPageRow[];
+  /** Source-only rollup for the donut/breakdown. */
+  bySource: LlmTrafficSourceRow[];
+};
+
 // ── Combined totals (top of page) ─────────────────────────────────────────────
 
 export type CombinedTotals = {
@@ -278,5 +353,7 @@ export type DetailedAnalytics = {
   ghlForms: GhlFormsSection;
   ghlCalls: GhlCallsSection;
   gsc: GscSection;
+  bing: BingSection;
   ga: GaSection;
+  llm: LlmTrafficSection;
 };

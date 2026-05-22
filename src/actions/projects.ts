@@ -12,6 +12,9 @@ import { ClientInviteEmail } from "@/lib/email-templates";
 export interface ProjectState {
   error?: string;
   success?: boolean;
+  /** Set when a case-insensitive name match exists. Lets the modal render a
+   *  "this project already exists — open it" CTA instead of a generic error. */
+  duplicate?: { id: string; name: string };
 }
 
 // Check if current user can manage projects (ADMIN or MANAGER)
@@ -99,6 +102,21 @@ export async function createProject(
 
   if (!name || name.trim().length === 0) {
     return { error: "Project name is required" };
+  }
+
+  // Case-insensitive duplicate guard. Prisma's `mode: "insensitive"` is the
+  // canonical Postgres-friendly way to do `lower(a) = lower(b)` without a raw
+  // query. Returns the existing project so the UI can deep-link the user to it
+  // rather than creating a confusing second project with the same name.
+  const trimmedName = name.trim();
+  const existing = await prisma.project.findFirst({
+    where: { name: { equals: trimmedName, mode: "insensitive" } },
+    select: { id: true, name: true },
+  });
+  if (existing) {
+    return {
+      duplicate: { id: existing.id, name: existing.name },
+    };
   }
 
   try {

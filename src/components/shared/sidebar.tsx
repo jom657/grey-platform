@@ -26,6 +26,7 @@ import {
   Shield,
   Globe,
   BarChart3,
+  Plug,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -37,6 +38,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { BrandLogo } from "./brand-logo";
+import { SidebarFooter } from "./sidebar-footer";
 
 const STORAGE_KEY = "sidebar-collapsed";
 
@@ -227,6 +229,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     { title: "Departments", href: "/admin/departments", icon: Building2 },
     { title: "System", href: "/admin/settings", icon: Settings },
     { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquareMore },
+    { title: "GHL Integration", href: "/admin/integrations/crm", icon: Plug },
     { title: "API Keys", href: "/admin/api-keys", icon: Key },
     { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
   ];
@@ -516,6 +519,10 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
           <ScrollArea className="flex-1 min-h-0">
             <NavContent onNavigate={() => setMobileOpen(false)} />
           </ScrollArea>
+          {/* Utility cluster + user menu — pinned to the bottom of the
+              drawer so the mobile drawer mirrors the desktop sidebar's
+              chrome layout. */}
+          <SidebarFooter collapsed={false} />
         </SheetContent>
       </Sheet>
 
@@ -595,6 +602,12 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
           <ScrollArea className="flex-1 min-h-0">
             {collapsed ? <CollapsedNav /> : <NavContent />}
           </ScrollArea>
+
+          {/* Utility cluster + user menu — pinned to the bottom of the
+              sidebar so the entire app chrome lives in one column. The
+              app's old top navbar (which hosted these) has been
+              retired in favor of full-height main content. */}
+          <SidebarFooter collapsed={collapsed} />
         </div>
       </TooltipProvider>
     </>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
+import Link from "next/link";
 import { createProject, getAssignableUsers, ProjectState } from "@/actions/projects";
 import { getDepartmentsWithUsers } from "@/actions/departments";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { getTemplatesForSelect } from "@/actions/templates";
-import { AlertCircle, Building2, LayoutTemplate, Loader2, Plus, Users, Briefcase } from "lucide-react";
+import { AlertCircle, ArrowRight, Building2, FolderOpen, LayoutTemplate, Loader2, Plus, Users, Briefcase } from "lucide-react";
 
 const initialState: ProjectState = {};
 
@@ -120,10 +121,38 @@ export function CreateProjectModal() {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
-            {state.error && (
+            {state.error && !state.duplicate && (
               <div className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
                 <AlertCircle className="h-4 w-4" />
                 {state.error}
+              </div>
+            )}
+            {state.duplicate && (
+              <div className="space-y-3 rounded-md border border-amber-500/30 bg-amber-500/10 p-3.5">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-medium text-foreground">
+                      A project named &ldquo;{state.duplicate.name}&rdquo; already exists.
+                    </p>
+                    <p className="text-[12.5px] text-muted-foreground">
+                      No need to create another one — just open the existing
+                      project and add additional boards (subprojects) inside it.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  asChild
+                  size="sm"
+                  className="w-full gap-1.5"
+                  onClick={() => setOpen(false)}
+                >
+                  <Link href={`/projects/${state.duplicate.id}`}>
+                    <FolderOpen className="h-4 w-4" />
+                    Open &ldquo;{state.duplicate.name}&rdquo;
+                    <ArrowRight className="ml-auto h-4 w-4" />
+                  </Link>
+                </Button>
               </div>
             )}
             <div className="space-y-2">

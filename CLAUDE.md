@@ -170,6 +170,31 @@ One shared company WhatsApp account connects via QR code scan. Messages from lin
 - **AI agent**: `src/lib/whatsapp/ai-task-agent.ts` — Anthropic SDK wrapper
 - **next.config.ts**: `serverExternalPackages: ["@whiskeysockets/baileys", "pino", "pino-pretty"]` required
 
+### HighLevel (CRM) Integration
+OAuth-based integration with HighLevel (GHL) sub-accounts. Surfaces messages, calendar, and contacts inside MagnetOS projects.
+
+- **Auth model**: OAuth Marketplace app (v2). Agency installs the MagnetOS app once on `marketplace.gohighlevel.com`; the install handler upserts a `GhlLocation` row per authorized sub-account. With `oauth.readonly` + `oauth.write` scopes, an agency-level install can mint sub-account tokens via `POST /oauth/locationToken` (Phase 2+).
+- **Route paths use `/crm/` not `/ghl/`** — HighLevel's portal rejects redirect URLs containing `ghl`, `highlevel`, or `leadconnector` as brand-string violations. Internal model names + DB columns (`GhlLocation`, `ghlLocationId`) keep the brand since they never leave the database. Only public-facing URL paths get neutralized.
+- **Token storage**: `GhlLocation.{accessToken, refreshToken}` are AES-256-GCM encrypted with `AGENT_ENCRYPTION_KEY` (reuses `src/lib/agents/security/crypto.ts`). `tokenExpiresAt` drives proactive refresh in `crmFetch()`.
+- **API client** (`src/lib/crm/client.ts`): `crmFetch(locationId, path, init)` loads the row, refreshes the token if it's within 60s of expiry, attaches `Authorization: Bearer ...` + `Version: 2021-07-28`, and stamps `lastSyncAt` on every 2xx response. `crmFetchJson<T>()` adds JSON decoding + error-on-non-2xx.
+- **Install flow**:
+  1. Admin opens `/admin/integrations/crm` → clicks **Install on HighLevel** (opens `buildInstallUrl()` in a new tab)
+  2. HighLevel consent screen → user authorizes scopes
+  3. GHL redirects to `/api/integrations/crm/oauth/callback?code=...&locationId=...`
+  4. Callback exchanges code for tokens (`exchangeCodeForToken`), fetches location name, upserts `GhlLocation`, redirects back to settings with `?status=success&message=...`
+- **Linkage**: `Project.ghlLocationId` and `Client.ghlLocationId` are nullable FK-by-`locationId` references. `onDelete: SetNull` so disconnecting an installation doesn't cascade-delete projects.
+- **Agency fan-out** (`src/lib/crm/fanout.ts`): one-click materialization of every sub-account from a Company-scoped token. Paginates `GET /oauth/installedLocations?appId=X&companyId=Y&limit=100&skip=N` (HighLevel silently caps at 100/page regardless of `limit`), mints a per-location token via `POST /oauth/locationToken` for each, encrypts + upserts as a `GhlLocation` row with `userType="Location"`. Drives the **Bulk sync from agency** card on `/admin/integrations/crm`. Idempotent. The `appId` is the prefix of `GHL_CLIENT_ID` before the dash.
+- **Project / Client linkage UI**: `src/components/crm/CrmLocationPicker.tsx` — generic popover combobox with search + unlink. Mounted on Project Settings (new "HighLevel Sub-Account" card) and AI Agents Client Settings (new "Connected CRM" card in the right sidebar).
+- **Reconcile → magnet DB** (Phase 5): the broken external ingest is replaced by `src/lib/crm/reconcile-{forms,calls}.ts`. Forms: walks `/forms/submissions` paginated, upserts into `ghl_forms_submitted` ON CONFLICT (`submission_id`). Calls: searches conversations with `lastMessageType=TYPE_CALL`, walks messages, filters call types, upserts into `ghl_calls_all_subaccounts` ON CONFLICT (`conversation_id`, `message_id`). MAX_PAGES capped at 5 (500 conversations/location) to bound runtime. The combined SSE route `POST /api/integrations/crm/reconcile` streams per-location progress events for the **Reconcile all (30d)** progress-bar card; each row in the connections table also has its own inline **Reconcile** button that calls `reconcileLocation(locationId, 30)` for granular control.
+- **Nightly cron** (Phase 5c, `src/lib/scheduler.ts`): registers `cron.schedule("0 18 * * *", …)` (18:00 UTC = 2 AM PHT) that calls `reconcileFormsForAllLocations({ daysBack: 2 })` + `reconcileCallsForAllLocations({ daysBack: 2 })` in parallel. Logs `forms inserted / failures / calls inserted / failures / locations / elapsed` on completion. Per-location errors don't kill the job. Caveat: single Railway replica only — multi-replica needs DB locking.
+- **GHL project tab** (Phase 3 + 4, `src/components/project/project-crm/`): single "GHL" tab on the project page (gated on `Project.ghlLocationId`) with sub-tabs Messages + Calendar. Messages = two-pane inbox (conversation list ↔ thread + composer); auto-linkifies URLs in message bodies (GHL emails dump huge inline links). Calendar = read-only agenda view with 7d/30d/90d window toggle, per-calendar filter, sticky day headers, status badges. All actions are project-scoped — `requireProjectLocationId(projectId)` resolves to the linked sub-account server-side and verifies caller is a project member; the locationId never crosses the wire to the client. Write surfaces in v2: scheduling appointments (Phase 4b), webhook-driven live messages (Phase 2 + 3b).
+- **Files**: `src/lib/crm/{types,oauth,client,fanout,reconcile-forms,reconcile-calls,conversations,calendars}.ts`, `src/actions/crm.ts`, `src/app/api/integrations/crm/{oauth/callback,reconcile}/route.ts`, `src/app/(dashboard)/admin/integrations/crm/page.tsx`, `src/components/admin/CrmIntegrationView.tsx`, `src/components/crm/{CrmLocationPicker,ClientCrmLinkageCard}.tsx`, `src/components/project/project-crm/{ProjectCrmTab,ProjectMessagesPanel,ProjectCalendarPanel}.tsx`
+- **Webhook ingestion** (Phase 2, `src/lib/crm/webhooks/*` + `src/app/api/integrations/crm/webhooks/route.ts`): inbound `POST` is HMAC-verified against `GHL_WEBHOOK_SECRET` (header lookup across `x-wh-signature`, `x-hl-signature`, `x-leadconnector-signature`, `x-ghl-signature`; hex or base64 encoding both accepted; `sha256=` prefix tolerated). Raw payload persists to `GhlWebhookEvent` (dedup keyed on the GHL-provided id or a content hash fallback) BEFORE the 200 ACK so audit + replay are durable. Then `crmWebhookQueue.add({ eventId })` enqueues to BullMQ; if Redis is unavailable the route falls back to inline `void dispatchWebhookEvent(...)` so events never drop. The worker (started from `instrumentation.ts`, concurrency 4) re-reads the row from Postgres and dispatches by type. `FormSubmitted` upserts into magnet `ghl_forms_submitted` for real-time gap-fill between nightly cron runs; message/appointment/contact/opportunity events persist to the audit log only (Phase 3b/4b will tap that log via SSE). Unknown event types are stored as audit rows without acting on them — safe forward-compat as HighLevel ships new types.
+- **HighLevel Marketplace portal config**: webhook URL is `${NEXT_PUBLIC_APP_URL}/api/integrations/crm/webhooks` (not `/ghl/` — same brand-string filter as the OAuth redirect). Subscribe to the events you want delivered: at minimum `FormSubmitted` (for the analytics gap-fill); add `InboundMessage`, `OutboundMessage`, `AppointmentCreate`, `AppointmentUpdate`, `AppointmentDelete`, `ContactCreate`, `ContactUpdate`, `ContactDelete`, `OpportunityCreate`, `OpportunityStageUpdate` when Phase 3b/4b ship.
+- **Live message refresh** (Phase 3b, `src/components/project/project-crm/ProjectMessagesPanel.tsx`): the inbox auto-polls — conversation list every 30s, active thread every 8s — with `document.visibilityState`-gated pausing so a background tab doesn't churn the GHL API. A small "Live / Paused" pill in both panel headers reflects the state. Auto-scroll only pin-scrolls when the user was already at the bottom (so reading history doesn't jerk back to latest every poll). True push-via-SSE-from-the-webhook-receiver is a future option if polling load becomes an issue at scale.
+- **Calendar write** (Phase 4b, `src/components/project/project-crm/NewAppointmentDialog.tsx` + `src/lib/crm/contacts.ts`): "New appointment" button on the Calendar sub-tab opens a three-step modal: calendar picker (skipped when only one calendar) → debounced contact search (`searchProjectContacts`) → free-slot picker (`listProjectFreeSlots` with start-date + 7-day window) + title/notes inputs → `createProjectAppointment`. All inputs validated server-side; submit error surfaces inline above the submit button. Slots handle both modern (`slots`) and legacy (`_dates_`) GHL response shapes.
+- **Phase status**: Phase 1 (OAuth + admin), 1.5 (linkage UI), 1.7 (agency fan-out), 2 (webhook receiver + HMAC + BullMQ router), 3 (Messages inbox), 3b (live refresh polling), 4 (Calendar read-only), 4b (appointment create), 5 (manual reconcile), 5c (nightly cron) all complete. Future: SSE-driven push updates from webhook receiver into the inbox; appointment reschedule/cancel; opportunity pipeline view.
+
 ### Google Drive Integration
 Task attachments can be stored in Google Drive instead of locally:
 - **Admin Settings**: Configure Drive folder URLs per project at `/admin/settings`
@@ -275,6 +300,9 @@ Narrative summary card. `pickHeadline()` picks each client's biggest-absolute su
 
 #### Files
 - **Lib (DB-facing)**: `src/lib/magnet/{db,types,queries,detailed-queries,detailed-types,health-score,analysis,analysis-types,mapping}.ts`
+- **Lib (LSA live API)**: `src/lib/lsa/{oauth,api,types}.ts` — OAuth-authenticated client for Google Local Services `accountReports:search` + `detailedLeadReports:search`, with a 15-min in-memory cache. Read-only.
+- **LSA actions**: `src/actions/lsa.ts` — `getLsaKpis()` server action (admin/manager). Fans out per LSA customer ID, optionally aggregates across multiple accounts per client. Returns `{ configured: false }` when env vars are missing.
+- **LSA panel**: `src/components/analytics/sections/LsaKpiPanel.tsx` — client component rendered at the top of the existing LSA section. Owns its own date range (default last 30 days, independent of the global window) and account picker (when client has multiple comma-separated `lsa_customer_id` values). Renders only on the single-client filtered view (`/analytics?clientId=X`); hidden on the all-clients overview. Multiple LSA IDs per client are stored as a comma-separated string in the existing `clients.lsa_customer_id` column.
 - **Server actions**: `src/actions/analytics.ts`
 - **Pages**: `src/app/(dashboard)/analytics/{page,loading}.tsx`
 - **UI**: `src/components/analytics/{AnalyticsOverviewView, AnalyticsKpiGrid, AnalyticsWindowToggle, AnalyticsClientsTable, ClientHealthSection, OverallAnalysisSection, DetailedSections, LeadsSparkline, MagnetClientPicker, ProjectAnalyticsTab, UnlinkedAnalyticsState, charts, primitives, AnalyticsCard}.tsx` + `sections/{FacebookAds,GoogleAds,Lsa,Gsc,Ga,GhlForms,GhlCalls,CombinedTotals}Section.tsx`
@@ -351,6 +379,38 @@ MAGNET_DATABASE_URL="postgresql://reader:***@host:5432/magnet"
 # write-capable role. Falls back to MAGNET_DATABASE_URL if unset (so upgrading the
 # existing user's role works with no extra config).
 MAGNET_DATABASE_URL_WRITE="postgresql://writer:***@host:5432/magnet"
+
+# Analytics — Google Local Services API (LSA) live KPIs.
+# When any of these are missing, the LSA KPI panel renders a
+# "Not configured" notice; the magnet-DB-driven LSA sub-cards still work.
+GOOGLE_ADS_CLIENT_ID="..."
+GOOGLE_ADS_CLIENT_SECRET="..."
+GOOGLE_ADS_REFRESH_TOKEN="..."       # must include adwords scope
+GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
+# Optional — only needed if Google ever requires it for Local Services API.
+# The Local Services API today only requires OAuth2.
+# GOOGLE_ADS_DEVELOPER_TOKEN="..."
+
+# Analytics — Bing Webmaster Tools (Bing Search Console section).
+# When unset, the Bing section renders a "not configured" notice and skips
+# the network call. Get a key at https://www.bing.com/webmasters → Settings
+# → API Access. Cached for 1 hour per site in-process.
+BING_WEBMASTER_API_KEY="..."
+
+# HighLevel (GHL) integration — OAuth Marketplace app credentials.
+# When CLIENT_ID / CLIENT_SECRET are unset, /admin/integrations/crm renders
+# a setup checklist instead of an install button. Create the app at
+# https://marketplace.gohighlevel.com/ → Manage → Secrets. The Redirect
+# URL whitelist in the portal must include
+# ${NEXT_PUBLIC_APP_URL}/api/integrations/crm/oauth/callback — HighLevel
+# rejects any redirect URL containing "ghl", "highlevel", or
+# "leadconnector", which is why every public route path uses "crm".
+GHL_CLIENT_ID="..."
+GHL_CLIENT_SECRET="..."
+# HMAC shared secret for verifying inbound webhooks. Generate on the same
+# Secrets page (Shared secret → Generate key). Required only when wiring
+# webhooks (Phase 2) — leave unset until then.
+GHL_WEBHOOK_SECRET="..."
 
 # Prisma migrations — separate shadow DB on the same VPS
 SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"

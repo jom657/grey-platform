@@ -1,4 +1,3 @@
-import { Search } from "lucide-react";
 import { AnalyticsCard } from "../AnalyticsCard";
 import { DualLineChart, ShareDonut } from "../charts";
 import {
@@ -10,6 +9,7 @@ import {
   fmtNum,
   fmtPct,
 } from "../primitives";
+import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import type { GscSection as GscSectionData } from "@/lib/magnet/detailed-types";
 
 export function GscSection({ data }: { data: GscSectionData }) {
@@ -18,7 +18,7 @@ export function GscSection({ data }: { data: GscSectionData }) {
   return (
     <AnalyticsCard accent="accent" variant="container" className="scroll-mt-24">
       <SectionHeader
-        icon={Search}
+        iconImage={PLATFORM_LOGOS.gsc.url}
         title="Google Search Console"
         subtitle="Organic surface — queries, pages, devices"
       />

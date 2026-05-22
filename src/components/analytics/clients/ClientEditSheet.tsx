@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   useForm,
   type UseFormRegister,
@@ -9,7 +9,7 @@ import {
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -21,6 +21,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   magnetClientPatchSchema,
   magnetClientCreateSchema,
@@ -29,6 +40,7 @@ import {
 import {
   updateClient,
   createClient,
+  deleteClient,
   type ClientWithProject,
 } from "@/actions/analytics-clients";
 
@@ -72,12 +84,14 @@ export function ClientEditSheet({
   mode,
   client,
   onSaved,
+  onDeleted,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: Mode;
   client: ClientWithProject | null;
   onSaved: (saved: ClientWithProject) => void;
+  onDeleted?: (id: number) => void;
 }) {
   const schema =
     mode === "create" ? magnetClientCreateSchema : magnetClientPatchSchema;
@@ -124,6 +138,25 @@ export function ClientEditSheet({
   }, [client?.id, mode]);
 
   const status = watch("client_status");
+
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const onDelete = async () => {
+    if (!client) return;
+    setDeleting(true);
+    try {
+      await deleteClient(client.id);
+      toast.success("Client deleted");
+      onDeleted?.(client.id);
+      setConfirmOpen(false);
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const onSubmit = handleSubmit(async (values) => {
     try {
@@ -232,12 +265,19 @@ export function ClientEditSheet({
                 register={register}
                 errors={errors}
               />
-              <TextField
-                name="lsa_customer_id"
-                label="LSA Customer ID"
-                register={register}
-                errors={errors}
-              />
+              <div className="col-span-2">
+                <TextField
+                  name="lsa_customer_id"
+                  label="LSA Customer ID"
+                  full
+                  register={register}
+                  errors={errors}
+                />
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Multiple LSA accounts? Separate IDs with commas (e.g.{" "}
+                  <code className="font-mono">1705360921,1234567890</code>).
+                </p>
+              </div>
             </div>
           </section>
 
@@ -275,13 +315,30 @@ export function ClientEditSheet({
                 register={register}
                 errors={errors}
               />
-              <TextField
-                name="geogrid_links"
-                label="Geogrid links"
-                full
-                register={register}
-                errors={errors}
-              />
+              <div className="col-span-2">
+                <Label
+                  htmlFor="geogrid_links"
+                  className="text-[12px] text-muted-foreground"
+                >
+                  Geogrid links{" "}
+                  <span className="text-[11px] text-muted-foreground/70">
+                    (JSON format)
+                  </span>
+                </Label>
+                <Textarea
+                  id="geogrid_links"
+                  {...register("geogrid_links")}
+                  rows={6}
+                  spellCheck={false}
+                  placeholder={`{\n  "1455 E University Dr, Mesa, AZ 85203": "https://share.seoutils.app/gb/..."\n}`}
+                  className="mt-1 font-mono text-[12px] leading-relaxed"
+                />
+                {errors.geogrid_links && (
+                  <p className="mt-1 text-[11px] text-rose-500">
+                    {String(errors.geogrid_links.message ?? "")}
+                  </p>
+                )}
+              </div>
               <TextField
                 name="review_link"
                 label="Review link"
@@ -299,23 +356,71 @@ export function ClientEditSheet({
             </div>
           </section>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={isSubmitting}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting && (
-                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60">
+            <div>
+              {mode === "edit" && client && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmOpen(true)}
+                  disabled={isSubmitting || deleting}
+                  className="text-rose-500 hover:bg-rose-500/10 hover:text-rose-500 gap-1.5"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Delete
+                </Button>
               )}
-              {mode === "create" ? "Create" : "Save"}
-            </Button>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={isSubmitting || deleting}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSubmitting || deleting}>
+                {isSubmitting && (
+                  <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                )}
+                {mode === "create" ? "Create" : "Save"}
+              </Button>
+            </div>
           </div>
         </form>
+
+        <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete this client?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This permanently removes{" "}
+                <span className="font-medium text-foreground">
+                  {client?.business_name ?? client?.client_name ?? `client #${client?.id}`}
+                </span>{" "}
+                from the magnet database. Any project linked to it will be
+                unlinked. This cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(e) => {
+                  e.preventDefault();
+                  void onDelete();
+                }}
+                disabled={deleting}
+                className="bg-rose-500 text-white hover:bg-rose-500/90 focus-visible:ring-rose-500/40"
+              >
+                {deleting && (
+                  <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                )}
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </SheetContent>
     </Sheet>
   );

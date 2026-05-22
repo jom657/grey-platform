@@ -1,4 +1,3 @@
-import { PhoneCall } from "lucide-react";
 import { AnalyticsCard } from "../AnalyticsCard";
 import { AreaSparkline, ShareDonut } from "../charts";
 import {
@@ -10,6 +9,7 @@ import {
   fmtDuration,
   fmtNum,
 } from "../primitives";
+import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import type { GhlCallsSection as GhlCallsSectionData } from "@/lib/magnet/detailed-types";
 
 export function GhlCallsSection({ data }: { data: GhlCallsSectionData }) {
@@ -19,7 +19,7 @@ export function GhlCallsSection({ data }: { data: GhlCallsSectionData }) {
   return (
     <AnalyticsCard accent="rose" variant="container" className="scroll-mt-24">
       <SectionHeader
-        icon={PhoneCall}
+        iconImage={PLATFORM_LOGOS.ghl.url}
         title="GHL Calls"
         subtitle={`${fmtNum(data.summary.total)} call${data.summary.total === 1 ? "" : "s"} logged`}
       />

@@ -82,6 +82,10 @@ model Project {
   // clients.business_name; admins can override in Project Settings. No FK
   // — the target row lives in a different database.
   magnetClientId      Int?
+  // HighLevel sub-account this project surfaces (messages, calendar,
+  // contacts). Nullable — most projects have no CRM linkage. Set from the
+  // admin integrations page after the OAuth install completes.
+  ghlLocationId       String?
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
@@ -101,8 +105,10 @@ model Project {
   clientLinks        ClientProjectLink[]
   clientUpdates      ClientUpdate[]
   agentConversations AgentConversation[]        @relation("ProjectConversations")
+  ghlLocation        GhlLocation?               @relation("GhlLocationProjects", fields: [ghlLocationId], references: [locationId], onDelete: SetNull)
 
   @@index([magnetClientId])
+  @@index([ghlLocationId])
 }
 
 model Subproject {
@@ -750,6 +756,11 @@ model Client {
   contactEmail     String?
   ccEmails         String[] @default([])
   preferredChannel String   @default("EMAIL")
+  // HighLevel sub-account this client maps to. Lets agents reach into
+  // CRM data (contacts, conversations, calendar) for the right tenant.
+  // Nullable — clients without a CRM linkage still work for everything
+  // else.
+  ghlLocationId    String?
   createdById      String
   createdBy        User     @relation("ClientCreator", fields: [createdById], references: [id])
   createdAt        DateTime @default(now())
@@ -763,8 +774,10 @@ model Client {
   memories        AgentMemory[]
   projectLink     ClientProjectLink?
   clientUpdates   ClientUpdate[]
+  ghlLocation     GhlLocation? @relation("GhlLocationClients", fields: [ghlLocationId], references: [locationId], onDelete: SetNull)
 
   @@index([slug])
+  @@index([ghlLocationId])
 }
 
 model Agent {
@@ -1176,4 +1189,93 @@ model EmailVerificationCode {
   createdAt  DateTime  @default(now())
 
   @@index([email, createdAt])
+}
+
+// ─── HighLevel (GHL) integration ─────────────────────────────────────────
+//
+// A single OAuth-authorized HighLevel sub-account. Created by the
+// /api/integrations/crm/oauth/callback route after the agency / sub-account
+// completes the install consent. Tokens are encrypted at rest with the
+// AGENT_ENCRYPTION_KEY (see src/lib/agents/security/crypto.ts).
+//
+// Why locationId is the @unique key (not id): every other table that
+// references a HighLevel location — projects, clients, future
+// conversations/appointments — already has the locationId on hand (it's
+// what GHL puts in webhook payloads + API responses). Keying off the
+// natural id keeps every join one indirection shorter.
+model GhlLocation {
+  id             String   @id @default(cuid())
+  // GHL's locationId (sub-account id). Stable. Doubles as the relation key
+  // for projects/clients so we never have to round-trip through this row.
+  locationId     String   @unique
+  // When the app is installed agency-wide, every location row carries the
+  // same companyId. Lets us batch-refresh tokens per agency later.
+  companyId      String?
+  // Human-readable name pulled from GHL after install (locations.get).
+  // Used in the admin connection picker.
+  name           String?
+  // Encrypted access + refresh tokens (iv:tag:ciphertext). Never logged.
+  accessToken    String   @db.Text
+  refreshToken   String   @db.Text
+  tokenExpiresAt DateTime
+  // Space-separated scope string GHL granted us. Stored verbatim so we
+  // can detect when an installer is missing a scope we now need and
+  // prompt for re-consent.
+  scopes         String   @db.Text
+  // Sub-Account vs Company token. Sub-Account tokens scope to one
+  // location; Company tokens can mint location tokens via /oauth/locationToken.
+  userType       String   @default("Location")
+  installedAt    DateTime @default(now())
+  // Last successful API call. Drives the "stale install" warning in the
+  // admin UI.
+  lastSyncAt     DateTime?
+  updatedAt      DateTime @updatedAt
+
+  projects Project[] @relation("GhlLocationProjects")
+  clients  Client[]  @relation("GhlLocationClients")
+
+  @@index([companyId])
+}
+
+// Audit log + replay buffer for HighLevel webhook events.
+//
+// Every inbound POST to /api/integrations/crm/webhooks is HMAC-verified
+// then persisted here BEFORE being enqueued for processing. Keeping the
+// raw payload + processing state in Postgres gives us:
+//   - Forensics: "did this message ever arrive?" answers in seconds
+//   - Replay: re-process a row whose handler crashed
+//   - Dedup: HighLevel occasionally double-fires; @@unique on webhookId
+//     drops the duplicate at the DB level
+//
+// `payload` is intentionally Json (not a stricter shape) — HighLevel
+// renames fields between API versions and we'd rather log everything
+// than narrow a type and risk losing data on schema drift.
+model GhlWebhookEvent {
+  id           String    @id @default(cuid())
+  // GHL's unique event id from the payload — used for dedup. When
+  // HighLevel doesn't include one, we fall back to a content-hash at
+  // the route level so we still get idempotency.
+  webhookId    String    @unique
+  // Event type token from the payload (e.g. "InboundMessage",
+  // "AppointmentCreate", "FormSubmitted"). Indexed for per-type queries.
+  eventType    String
+  // The HighLevel sub-account this event belongs to. Often present in
+  // the payload as `locationId`; nullable for company-level events.
+  locationId   String?
+  // Raw payload as received — never mutated.
+  payload      Json
+  receivedAt   DateTime  @default(now())
+  // Stamped when a worker successfully handled this event. Null = not
+  // yet processed. A future row with non-null processedAt + non-null
+  // processError means the handler ran, failed, and gave up retrying.
+  processedAt  DateTime?
+  // Last error from the handler. Null on success.
+  processError String?   @db.Text
+  // Bumped each time the worker re-attempts the event (manual replay
+  // or BullMQ retry). Useful for spotting flaky handlers.
+  attempts     Int       @default(0)
+
+  @@index([locationId, receivedAt])
+  @@index([eventType, receivedAt])
+  @@index([processedAt])
 }

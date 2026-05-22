@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { Navbar } from "@/components/shared/navbar";
 import { Sidebar } from "@/components/shared/sidebar";
+import { MobileNavTrigger } from "@/components/shared/mobile-nav-trigger";
 import { NotificationInitializer } from "@/components/notifications/notification-initializer";
 
 export default async function DashboardLayout({
@@ -44,7 +44,13 @@ export default async function DashboardLayout({
             the SEO Command Dashboard reference. */}
         <Sidebar userRole={currentUser?.role} clientProjects={clientProjects} />
         <div className="flex flex-1 flex-col overflow-hidden">
-          <Navbar />
+          {/* The top navbar has been retired — its utility cluster + user
+              menu now live at the bottom of the sidebar (see SidebarFooter).
+              That reclaims ~56px of vertical space across every page.
+              Mobile users still need a way to open the sidebar drawer;
+              MobileNavTrigger is a floating hamburger that appears only
+              below the md breakpoint. */}
+          <MobileNavTrigger />
           {/* The `app-canvas` class is the app's dark-mode theme — paints
               the SEO Command Dashboard atmosphere (radial glows + grid
               texture, fixed to viewport) and redefines design tokens so

@@ -21,6 +21,8 @@ export async function GET(
       description: true,
       ownerId: true,
       googleDriveFolderId: true,
+      ghlLocationId: true,
+      ghlLocation: { select: { locationId: true, name: true } },
     },
   });
 

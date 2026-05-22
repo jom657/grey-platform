@@ -1,4 +1,3 @@
-import { ClipboardList } from "lucide-react";
 import { AnalyticsCard } from "../AnalyticsCard";
 import { AreaSparkline } from "../charts";
 import {
@@ -9,6 +8,7 @@ import {
   Subsection,
   fmtNum,
 } from "../primitives";
+import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import type { GhlFormsSection as GhlFormsSectionData } from "@/lib/magnet/detailed-types";
 
 export function GhlFormsSection({ data }: { data: GhlFormsSectionData }) {
@@ -20,7 +20,7 @@ export function GhlFormsSection({ data }: { data: GhlFormsSectionData }) {
   return (
     <AnalyticsCard accent="primary" variant="container" className="scroll-mt-24">
       <SectionHeader
-        icon={ClipboardList}
+        iconImage={PLATFORM_LOGOS.ghl.url}
         title="GHL Form Submissions"
         subtitle={`${fmtNum(data.summary.total)} submission${data.summary.total === 1 ? "" : "s"} in window`}
       />
