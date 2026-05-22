@@ -1,8 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+
+// Track the rendered width of a chart container so the SVG can size itself
+// to the actual pixel width. This replaces the previous `viewBox + width:100%
+// + preserveAspectRatio="none"` recipe, which stretched every text node
+// horizontally by the chart-to-viewBox ratio (1.5–1.7× on wide containers).
+function useContainerWidth(fallback = 900): [
+  React.RefObject<HTMLDivElement | null>,
+  number,
+] {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [w, setW] = useState(fallback);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const cw = entries[0]?.contentRect.width ?? 0;
+      if (cw > 0) setW(cw);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w];
+}
 
 // ── Number / axis-tick formatting ─────────────────────────────────────────────
 
@@ -87,15 +110,15 @@ export function AreaSparkline({
   height?: number;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [wrapRef, containerW] = useContainerWidth(960);
   if (buckets.length === 0)
     return (
       <p className="text-[11px] text-muted-foreground py-6 text-center">No data.</p>
     );
 
-  // viewBox aspect 960:320 (≈ 3:1) matches the reference's chart proportions.
-  // With `preserveAspectRatio="none"` and a full-width container the chart
-  // stays close to 3:1 instead of being squashed to 5:1 at the old 240h default.
-  const W = 960;
+  // Size the SVG to its actual container width so text glyphs render at
+  // their natural metrics — no horizontal stretching from a fixed viewBox.
+  const W = Math.max(320, containerW);
   const H = height;
   const PAD_L = 48; // y-axis labels
   const PAD_R = 16;
@@ -148,12 +171,12 @@ export function AreaSparkline({
   const hoveredComp = hoverIdx !== null && compMatched ? compMatched[hoverIdx] : null;
 
   return (
-    <div className="relative">
+    <div ref={wrapRef} className="relative w-full">
       <svg
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        className={cn("w-full", accent)}
-        style={{ height }}
+        width={W}
+        height={H}
+        className={cn(accent)}
+        style={{ display: "block" }}
         onMouseLeave={() => setHoverIdx(null)}
       >
         <defs>
@@ -172,7 +195,8 @@ export function AreaSparkline({
           </filter>
         </defs>
 
-        {/* Y-axis gridlines + labels */}
+        {/* Y-axis gridlines + labels. Baseline (i === 0) is solid; the rest
+            are dashed `2 4` per the reference recipe for a premium read. */}
         {yTickValues.map((v, i) => {
           const y = PAD_T + innerH - (v / yMax) * innerH;
           return (
@@ -185,6 +209,7 @@ export function AreaSparkline({
                 stroke="currentColor"
                 strokeOpacity={i === 0 ? "0.35" : "0.12"}
                 strokeWidth="1"
+                strokeDasharray={i === 0 ? undefined : "2 4"}
               />
               <text
                 x={PAD_L - 6}
@@ -338,12 +363,13 @@ export function DualLineChart({
   height?: number;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [wrapRef, containerW] = useContainerWidth(960);
   if (data.length === 0)
     return (
       <p className="text-[11px] text-muted-foreground py-6 text-center">No data.</p>
     );
 
-  const W = 960;
+  const W = Math.max(320, containerW);
   const H = height;
   const PAD_L = 48;
   const PAD_R = 48;
@@ -380,7 +406,7 @@ export function DualLineChart({
   const hoveredB = hoverIdx !== null ? bPoints[hoverIdx] : null;
 
   return (
-    <div className="relative">
+    <div ref={wrapRef} className="relative w-full">
       <div className="flex items-center gap-4 mb-2 text-[10.5px] uppercase tracking-wide text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <span className={cn("h-1.5 w-2.5 rounded-full bg-current", aAccent)} />
@@ -392,10 +418,9 @@ export function DualLineChart({
         </span>
       </div>
       <svg
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        className="w-full"
-        style={{ height: H }}
+        width={W}
+        height={H}
+        style={{ display: "block" }}
         onMouseLeave={() => setHoverIdx(null)}
       >
         <defs>
@@ -408,7 +433,8 @@ export function DualLineChart({
             </feMerge>
           </filter>
         </defs>
-        {/* Gridlines using A scale */}
+        {/* Gridlines using A scale — baseline solid, the rest dashed `2 4`
+            per the reference recipe for a premium read. */}
         {aTickValues.map((v, i) => {
           const y = PAD_T + innerH - (v / aMax) * innerH;
           return (
@@ -421,6 +447,7 @@ export function DualLineChart({
               stroke="currentColor"
               strokeOpacity={i === 0 ? "0.35" : "0.10"}
               strokeWidth="1"
+              strokeDasharray={i === 0 ? undefined : "2 4"}
               className="text-muted-foreground"
             />
           );

@@ -30,12 +30,45 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
     where: { id: session.user.id },
     select: { role: true },
   });
-  if (user?.role !== "ADMIN" && user?.role !== "MANAGER") {
+  const role = user?.role ?? "";
+  // ADMIN / MANAGER → full portfolio; CLIENT → same dashboard chrome but
+  // server-side scoped to their own magnet client. Other roles are sent
+  // back to the dashboard home.
+  if (role !== "ADMIN" && role !== "MANAGER" && role !== "CLIENT") {
     redirect("/dashboard");
   }
 
+  // Resolve the CLIENT user's allowed magnet client IDs server-side so we
+  // can lock the filter chip and seed the initial clientId. Admin/manager
+  // honor whatever `?clientId=` the URL carried (or null for portfolio).
+  let allowedClientIds: number[] | null = null;
+  if (role === "CLIENT") {
+    const projects = await prisma.project.findMany({
+      where: { clientUsers: { some: { id: session.user.id } } },
+      select: { magnetClientId: true },
+    });
+    allowedClientIds = Array.from(
+      new Set(
+        projects
+          .map((p) => p.magnetClientId)
+          .filter((id): id is number => id != null)
+      )
+    );
+    if (allowedClientIds.length === 0) {
+      // CLIENT with no linked magnet client — there's nothing to show.
+      redirect("/dashboard");
+    }
+  }
+
   const sp = await searchParams;
-  const initialClientId = coerceClientId(sp.clientId);
+  const requestedClientId = coerceClientId(sp.clientId);
+  const initialClientId =
+    allowedClientIds != null
+      ? requestedClientId != null && allowedClientIds.includes(requestedClientId)
+        ? requestedClientId
+        : allowedClientIds[0]
+      : requestedClientId;
+
   const [initial, clientOptions] = await Promise.all([
     getAnalyticsOverview(coerceWindow(sp.window), undefined, initialClientId),
     listMagnetClientsForPicker(),
@@ -49,6 +82,10 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
         initial={initial}
         initialClientId={initialClientId}
         clientOptions={clientOptions}
+        /* When set, the filter chip is locked: only these IDs are
+           selectable and the "Show all clients" option is hidden. Null
+           for admin/manager (full freedom). */
+        lockedClientIds={allowedClientIds}
       />
     </div>
   );

@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { SubprojectList } from "./subproject-list";
@@ -79,7 +80,41 @@ export function ProjectPageTabs({
   ghlLocationId,
   ghlLocationName,
 }: ProjectPageTabsProps) {
-  const [tab, setTab] = useState<Tab>("boards");
+  // Honor a `?tab=` deep-link from the sidebar / external nav. Validated
+  // against the known Tab union so an arbitrary query value can't crash
+  // the renderer.
+  const searchParams = useSearchParams();
+  const validTabs: readonly Tab[] = [
+    "boards",
+    "clientDetails",
+    "quickLinks",
+    "socialMediaAudit",
+    "checklist",
+    "credentials",
+    "contentGmb",
+    "activity",
+    "ai",
+    "analytics",
+    "crm",
+  ];
+  const initialTab = ((): Tab => {
+    const raw = searchParams.get("tab");
+    return raw && (validTabs as readonly string[]).includes(raw)
+      ? (raw as Tab)
+      : "boards";
+  })();
+  const [tab, setTab] = useState<Tab>(initialTab);
+
+  // Keep the tab in sync if the URL changes (e.g. sidebar link click while
+  // already on a project page) — without this, the second click does
+  // nothing because the component is already mounted.
+  useEffect(() => {
+    const raw = searchParams.get("tab");
+    if (raw && (validTabs as readonly string[]).includes(raw)) {
+      setTab(raw as Tab);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   const status = STATUS_MAP[projectStatus] ?? STATUS_MAP.IN_PROGRESS;
   const visibleMembers = projectMembers.slice(0, 5);

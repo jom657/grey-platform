@@ -4,10 +4,28 @@ import { useEffect, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Sparkles } from "lucide-react";
 import { AnalyticsWindowToggle } from "./AnalyticsWindowToggle";
-import { AnalyticsKpiGrid } from "./AnalyticsKpiGrid";
-import { DetailedAnalyticsSections } from "./DetailedSections";
-import { OverallAnalysisSection } from "./OverallAnalysisSection";
-import { ClientHealthSection } from "./ClientHealthSection";
+import { AnalyticsKpiGrid, LeadsDailyCard } from "./AnalyticsKpiGrid";
+import { ConversionFunnel, deriveFunnel } from "./ConversionFunnel";
+import { BySourceGrid } from "./BySourceGrid";
+import { AiInsightBanner } from "./AiInsightBanner";
+import { PerformanceScoresCard } from "./PerformanceScoresCard";
+import { HeadlineReadCard } from "./HeadlineReadCard";
+import { KeyFindingsCard } from "./KeyFindingsCard";
+import { HealthCountTrio } from "./HealthCountTrio";
+import { TopMoversTable } from "./TopMoversTable";
+import { Layers, RefreshCw, Users } from "lucide-react";
+import { SourceTabsBar } from "./SourceTabsBar";
+import { SourceHeader } from "./SourceHeader";
+import { SOURCE_BY_ID, parseSourceId, type SourceId } from "./source-registry";
+import { FacebookAdsView } from "./source-views/FacebookAdsView";
+import { GoogleAdsView } from "./source-views/GoogleAdsView";
+import { LsaView } from "./source-views/LsaView";
+import { GhlView } from "./source-views/GhlView";
+import { GscView } from "./source-views/GscView";
+import { BingView } from "./source-views/BingView";
+import { GaView } from "./source-views/GaView";
+import { LlmView } from "./source-views/LlmView";
+import { LocalPresenceView } from "./source-views/LocalPresenceView";
 import {
   ClientFilterChip,
   type ClientFilterOption,
@@ -43,11 +61,17 @@ export function AnalyticsOverviewView({
   initial,
   initialClientId = null,
   clientOptions = [],
+  lockedClientIds = null,
 }: {
   initial: AnalyticsOverview;
   initialClientId?: number | null;
   clientOptions?: ClientFilterOption[];
+  /** When set (CLIENT users), the filter is locked: only these IDs are
+   *  selectable, the "Show all clients" option is hidden, and clientId
+   *  always resolves to one of them. */
+  lockedClientIds?: number[] | null;
 }) {
+  const isLocked = lockedClientIds != null && lockedClientIds.length > 0;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -55,6 +79,9 @@ export function AnalyticsOverviewView({
   const [data, setData] = useState<AnalyticsOverview>(initial);
   const [customRange, setCustomRange] = useState<CustomRange | undefined>(undefined);
   const [clientId, setClientId] = useState<number | null>(initialClientId);
+  const [activeSource, setActiveSource] = useState<SourceId>(() =>
+    parseSourceId(searchParams.get("source"))
+  );
   const [detailed, setDetailed] = useState<{
     result: DetailedAnalyticsResult | null;
     forKey: string | null;
@@ -178,12 +205,26 @@ export function AnalyticsOverviewView({
     };
   }, [data.window, customRange, dataKey, filteringByClient]);
 
-  const syncUrl = (nextClientId: number | null) => {
+  const syncUrl = (
+    next: { clientId?: number | null; source?: SourceId } = {}
+  ) => {
     const params = new URLSearchParams(searchParams.toString());
-    if (nextClientId == null) params.delete("clientId");
-    else params.set("clientId", String(nextClientId));
+    if ("clientId" in next) {
+      if (next.clientId == null) params.delete("clientId");
+      else params.set("clientId", String(next.clientId));
+    }
+    if ("source" in next && next.source) {
+      if (next.source === "overview") params.delete("source");
+      else params.set("source", next.source);
+    }
     const qs = params.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
+
+  const handleSourceChange = (next: SourceId) => {
+    if (next === activeSource) return;
+    setActiveSource(next);
+    syncUrl({ source: next });
   };
 
   const handleWindowChange = (next: AnalyticsWindow, nextRange?: CustomRange) => {
@@ -208,11 +249,20 @@ export function AnalyticsOverviewView({
 
   const handleClientChange = (nextId: number | null) => {
     if (nextId === clientId) return;
+    // Locked view (CLIENT users): never allow "show all" — collapse to
+    // the first allowed ID if the chip's clear path is somehow hit.
+    if (isLocked && nextId == null) {
+      nextId = lockedClientIds?.[0] ?? clientId;
+      if (nextId === clientId) return;
+    }
+    if (isLocked && nextId != null && !lockedClientIds?.includes(nextId)) {
+      return; // ignore — out of scope
+    }
     startTransition(async () => {
       const fresh = await getAnalyticsOverview(data.window, customRange, nextId);
       setClientId(nextId);
       setData(fresh);
-      syncUrl(nextId);
+      syncUrl({ clientId: nextId });
     });
   };
 
@@ -238,13 +288,29 @@ export function AnalyticsOverviewView({
     </>
   );
 
+  const sourceMeta = SOURCE_BY_ID[activeSource];
+  const detailedPayload = detailedResult?.detailed ?? null;
+  const scopeLabel = currentClient
+    ? currentClient.businessName
+    : detailedPayload?.scopeLabel ?? "All clients";
+  const localPresenceForView =
+    filteringByClient && localPresence.forClientId === clientId
+      ? localPresence.result
+      : null;
+
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="analytics-stage space-y-6 sm:space-y-8">
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div className="space-y-1.5 min-w-0">
           <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-            <Sparkles className="h-3 w-3 text-primary" />
-            <span>Analytics</span>
+            <span
+              className="dot-pulse"
+              style={{ background: "var(--pos, #36d399)", color: "var(--pos, #36d399)" }}
+              aria-hidden
+            />
+            <span className="text-primary">Live</span>
+            <span aria-hidden>·</span>
+            <span>Marketing analytics</span>
           </p>
           <h1 className="text-[28px] sm:text-[32px] lg:text-[34px] font-bold tracking-tight leading-tight">
             Marketing <span className="text-brand-gradient">performance</span>
@@ -259,6 +325,10 @@ export function AnalyticsOverviewView({
               options={clientOptions}
               onChange={handleClientChange}
               disabled={pending}
+              /* Locked → no "Show all clients" affordance; users can
+                 only flip between the IDs they're scoped to. With a
+                 single allowed client the chip stays informational. */
+              locked={isLocked}
             />
           )}
           <AnalyticsWindowToggle
@@ -278,108 +348,278 @@ export function AnalyticsOverviewView({
         </div>
       )}
 
-      {data.configured && !filteringByClient && data.unlinkedClientCount > 0 && (
-        <div className="rounded-2xl border border-border/60 bg-muted/30 px-4 py-3 text-[12.5px] text-muted-foreground">
-          <span className="font-medium text-foreground">{data.unlinkedClientCount}</span>{" "}
-          analytics client{data.unlinkedClientCount === 1 ? "" : "s"} not yet linked to a project.
-          Open the matching project &rarr; Settings to link it manually.
+      {data.configured && (
+        <SourceTabsBar
+          active={activeSource}
+          onChange={handleSourceChange}
+          /* Local Presence is per-client data (geogrid links + AdviceLocal
+             dashboard live on the magnet `clients` row). Hide the tab on
+             the all-clients view; reveal it once a client is selected and
+             we know the data exists. */
+          hiddenIds={
+            !filteringByClient ||
+            !localPresenceForView ||
+            (localPresenceForView.geogridLinks.length === 0 &&
+              !localPresenceForView.adviceLocalLink)
+              ? new Set(["local"])
+              : undefined
+          }
+          /* Single-client view: hide tabs for unconnected platforms so the
+             user doesn't waste a click on something they don't have. */
+          links={filteringByClient ? localPresenceForView?.links ?? null : null}
+        />
+      )}
+
+      {/* ────────────── Overview body ────────────── */}
+      {data.configured && activeSource === "overview" && (
+        <div className="fade-up space-y-6 sm:space-y-8">
+          {!filteringByClient && overallResult?.analysis && (
+            <AiInsightBanner analysis={overallResult.analysis} />
+          )}
+          {!filteringByClient && data.unlinkedClientCount > 0 && (
+            <div className="rounded-2xl border border-border/60 bg-muted/30 px-4 py-3 text-[12.5px] text-muted-foreground">
+              <span className="font-medium text-foreground">
+                {data.unlinkedClientCount}
+              </span>{" "}
+              analytics client{data.unlinkedClientCount === 1 ? "" : "s"} not yet
+              linked to a project. Open the matching project &rarr; Settings to link
+              it manually.
+            </div>
+          )}
+
+          <AnalyticsKpiGrid kpis={data.kpis} detailed={detailedPayload} />
+
+          {/* Leads daily + Conversion funnel (1.6fr / 1fr on desktop) */}
+          <div className="grid gap-4 grid-cols-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <LeadsDailyCard kpis={data.kpis} windowLabel={data.windowLabel} />
+            <ConversionFunnel
+              stages={deriveFunnel(data.kpis, detailedPayload)}
+              windowLabel={data.windowLabel}
+            />
+          </div>
+
+          {/* By Source — 3×3 tile grid */}
+          <section className="space-y-4">
+            <div className="flex items-center gap-3">
+              <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-primary">
+                <Layers className="h-3 w-3" />
+                By source
+              </p>
+              <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
+              <span className="text-[11px] text-muted-foreground">
+                Jump to a channel for deep metrics
+              </span>
+            </div>
+            <BySourceGrid
+              detailed={detailedPayload}
+              links={filteringByClient ? localPresenceForView?.links ?? null : null}
+              onJumpTo={handleSourceChange}
+            />
+          </section>
+
+          {!filteringByClient && (
+            <section id="overall-analysis" className="space-y-4 scroll-mt-6">
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-[9px]"
+                    style={{
+                      background: "var(--accent-soft, rgba(24,207,227,0.12))",
+                      color: "var(--accent, #18cfe3)",
+                    }}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </span>
+                  <div>
+                    <h3
+                      className="text-[15px] font-semibold tracking-tight"
+                      style={{ color: "var(--text-0, currentColor)" }}
+                    >
+                      Overall analysis
+                    </h3>
+                    <p
+                      className="text-[11.5px] mt-0.5"
+                      style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
+                    >
+                      SEO-weighted period-over-period
+                      {overallResult
+                        ? ` · ${overallResult.analysis.clientsEvaluated} active client${overallResult.analysis.clientsEvaluated === 1 ? "" : "s"}`
+                        : ""}
+                    </p>
+                  </div>
+                </div>
+                <div className="ml-auto flex items-center gap-2">
+                  {(overallLoading || healthLoading) && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                  )}
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 h-7 text-[11.5px] font-medium border whitespace-nowrap"
+                    style={{
+                      background: "var(--accent-soft, rgba(24,207,227,0.12))",
+                      borderColor: "var(--accent-line, rgba(24,207,227,0.28))",
+                      color: "var(--accent, #18cfe3)",
+                    }}
+                  >
+                    <span
+                      className="dot-pulse"
+                      style={{ background: "var(--accent, #18cfe3)", color: "var(--accent, #18cfe3)" }}
+                      aria-hidden
+                    />
+                    Auto-refresh
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleWindowChange(data.window, customRange)
+                    }
+                    disabled={pending}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-3 h-7 text-[12px] font-medium text-muted-foreground hover:text-foreground hover:bg-card/40 transition-colors disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Re-run
+                  </button>
+                </div>
+              </div>
+
+              {/* Headline read (1.4fr) + Performance scores (1fr) */}
+              <div className="grid gap-4 grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                {overallResult ? (
+                  <HeadlineReadCard analysis={overallResult.analysis} />
+                ) : (
+                  <div className="rounded-[12px] border border-border/40 bg-muted/10 px-4 py-12 text-center text-[12.5px] text-muted-foreground">
+                    {overallLoading ? "Scoring clients…" : "Couldn't load the analysis."}
+                  </div>
+                )}
+                {healthResult ? (
+                  <PerformanceScoresCard health={healthResult.health} />
+                ) : (
+                  <div className="rounded-[12px] border border-border/40 bg-muted/10 px-4 py-12 text-center text-[12.5px] text-muted-foreground">
+                    {healthLoading ? "Scoring the book…" : "—"}
+                  </div>
+                )}
+              </div>
+
+              {/* Key findings 4-col strip */}
+              {overallResult && (
+                <KeyFindingsCard bullets={overallResult.analysis.bullets} />
+              )}
+            </section>
+          )}
+
+          {!filteringByClient && (
+            <section id="client-health" className="space-y-4 scroll-mt-6">
+              <div className="flex items-center gap-3">
+                <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-primary">
+                  <Users className="h-3 w-3" />
+                  Client health
+                </p>
+                <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
+                {healthLoading && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                )}
+              </div>
+              {healthResult ? (
+                <>
+                  <HealthCountTrio distribution={healthResult.health.distribution} />
+                  <TopMoversTable health={healthResult.health} clients={data.clients} />
+                </>
+              ) : healthLoading ? (
+                <p className="text-[12px] text-muted-foreground py-6 text-center">
+                  Scoring the book&hellip;
+                </p>
+              ) : (
+                <div className="rounded-2xl border border-rose-500/30 bg-rose-500/8 px-4 py-3 text-[12.5px] text-rose-700 dark:text-rose-300">
+                  Couldn&rsquo;t load the health scores.
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
 
-      <AnalyticsKpiGrid kpis={data.kpis} windowLabel={data.windowLabel} />
-
-      {data.configured && !filteringByClient && (
-        <section className="space-y-4">
-          <div className="flex items-center gap-3">
-            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-primary">
-              <Sparkles className="h-3 w-3" />
-              Overall analysis
-            </p>
-            <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
-            {overallLoading && (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-            )}
-          </div>
-          {overallResult ? (
-            <OverallAnalysisSection
-              analysis={overallResult.analysis}
-              windowLabel={overallResult.windowLabel}
-            />
-          ) : overallLoading ? (
-            <p className="text-[12px] text-muted-foreground py-6 text-center">
-              Scoring clients&hellip;
-            </p>
-          ) : (
-            <div className="rounded-2xl border border-rose-500/30 bg-rose-500/8 px-4 py-3 text-[12.5px] text-rose-700 dark:text-rose-300">
-              Couldn&rsquo;t load the analysis.
-            </div>
-          )}
-        </section>
-      )}
-
-      {data.configured && !filteringByClient && (
-        <section className="space-y-4">
-          <div className="flex items-center gap-3">
-            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-primary">
-              <Sparkles className="h-3 w-3" />
-              Client health
-            </p>
-            <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
-            {healthLoading && (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-            )}
-          </div>
-          {healthResult ? (
-            <ClientHealthSection
-              health={healthResult.health}
-              windowLabel={healthResult.windowLabel}
-            />
-          ) : healthLoading ? (
-            <p className="text-[12px] text-muted-foreground py-6 text-center">
-              Scoring the book&hellip;
-            </p>
-          ) : (
-            <div className="rounded-2xl border border-rose-500/30 bg-rose-500/8 px-4 py-3 text-[12.5px] text-rose-700 dark:text-rose-300">
-              Couldn&rsquo;t load the health scores.
-            </div>
-          )}
-        </section>
-      )}
-
-      {data.configured && (
-        <section className="pt-2 space-y-4">
-          <div className="flex items-center gap-3">
-            <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-primary">
-              <Sparkles className="h-3 w-3" />
-              Detailed report
-            </p>
-            <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
-            {detailedLoading && (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-            )}
-          </div>
-          {detailedResult ? (
-            <DetailedAnalyticsSections
-              detailed={detailedResult.detailed}
-              windowLabel={detailedResult.windowLabel}
-              idPrefix="ov-"
-              localPresence={
-                filteringByClient && localPresence.forClientId === clientId
-                  ? localPresence.result
-                  : null
-              }
+      {/* ────────────── Single source body ────────────── */}
+      {data.configured && activeSource !== "overview" && (
+        <div className="source-view fade-up space-y-5">
+          {detailedPayload ? (
+            <SourceSectionRenderer
+              sourceId={activeSource}
+              detailed={detailedPayload}
+              localPresence={localPresenceForView}
+              meta={sourceMeta}
+              scopeLabel={scopeLabel}
             />
           ) : detailedLoading ? (
-            <p className="text-[12px] text-muted-foreground py-6 text-center">
-              Crunching every platform&hellip;
-            </p>
+            <>
+              <SourceHeader meta={sourceMeta} scopeLabel={scopeLabel} />
+              <p className="text-[12px] text-muted-foreground py-12 text-center">
+                Loading {sourceMeta.label}&hellip;
+              </p>
+            </>
           ) : (
-            <div className="rounded-2xl border border-rose-500/30 bg-rose-500/8 px-4 py-3 text-[12.5px] text-rose-700 dark:text-rose-300 font-mono">
-              {detailedError ?? "Couldn't load the detailed report."}
-            </div>
+            <>
+              <SourceHeader meta={sourceMeta} scopeLabel={scopeLabel} />
+              <div className="rounded-2xl border border-rose-500/30 bg-rose-500/8 px-4 py-3 text-[12.5px] text-rose-700 dark:text-rose-300 font-mono">
+                {detailedError ?? "Couldn't load this source."}
+              </div>
+            </>
           )}
-        </section>
+        </div>
       )}
     </div>
   );
+}
+
+/** Dispatches to the right per-source view. Each view owns its own
+ *  SourceHeader so it can customize subtitle + CTA (e.g. Facebook Ads has
+ *  a dynamic "No active spend · N paused" subtitle and a "Resume campaign"
+ *  primary button). The view receives `meta` + `scopeLabel` and composes
+ *  `<SourceHeader meta={…} scopeLabel={…} subtitle={…} right={…} />`. */
+function SourceSectionRenderer({
+  sourceId,
+  detailed,
+  localPresence,
+  meta,
+  scopeLabel,
+}: {
+  sourceId: SourceId;
+  detailed: NonNullable<DetailedAnalyticsResult>["detailed"];
+  localPresence: LocalPresence | null;
+  meta: import("./source-registry").SourceMeta;
+  scopeLabel?: string;
+}) {
+  switch (sourceId) {
+    case "fb":
+      return <FacebookAdsView data={detailed.fbAds} meta={meta} scopeLabel={scopeLabel} />;
+    case "google":
+      return <GoogleAdsView data={detailed.googleAds} meta={meta} scopeLabel={scopeLabel} />;
+    case "lsa":
+      return <LsaView data={detailed.lsa} meta={meta} scopeLabel={scopeLabel} />;
+    case "local":
+      return (
+        <LocalPresenceView
+          data={localPresence}
+          meta={meta}
+          scopeLabel={scopeLabel}
+        />
+      );
+    case "gsc":
+      return <GscView data={detailed.gsc} meta={meta} scopeLabel={scopeLabel} />;
+    case "bing":
+      return <BingView data={detailed.bing} meta={meta} scopeLabel={scopeLabel} />;
+    case "ga":
+      return <GaView data={detailed.ga} meta={meta} scopeLabel={scopeLabel} />;
+    case "llm":
+      return <LlmView data={detailed.llm} meta={meta} scopeLabel={scopeLabel} />;
+    case "ghl":
+      return (
+        <GhlView
+          forms={detailed.ghlForms}
+          calls={detailed.ghlCalls}
+          meta={meta}
+          scopeLabel={scopeLabel}
+        />
+      );
+    default:
+      return null;
+  }
 }

@@ -816,6 +816,29 @@
   --input: rgba(220, 226, 222, 0.22);
   --ring: #18cfe3;
   --destructive: #cf7d7d;
+
+  /* ── Analytics redesign tokens (Dashboard-embed.html reference) ──────────
+     Additive — not consumed by the rest of the dark theme. Used only by
+     components under `.analytics-stage` (the analytics route + project AI
+     analytics tab). */
+  --text-0: #f4f6fa;
+  --text-1: #c9d0dc;
+  --text-2: #8b94a5;
+  --text-3: #5b6577;
+  --text-4: #3a4252;
+  --c-spend: #d1b46f;
+  --c-leads: #18cfe3;
+  --c-calls: #b794f6;
+  --c-organic: #36d399;
+  --c-llm: #f59e0b;
+  --pos: #36d399;
+  --pos-soft: rgba(54, 211, 153, 0.12);
+  --neg: #f87171;
+  --neg-soft: rgba(248, 113, 113, 0.12);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.12);
+  --accent-soft: rgba(24, 207, 227, 0.12);
+  --accent-line: rgba(24, 207, 227, 0.28);
 }
 
 /* `.app-canvas` is now a marker class — the atmosphere (radial glows + grid)
@@ -1248,4 +1271,374 @@
 }
 .premium-scroll::-webkit-scrollbar-thumb:active {
   background: rgba(124, 58, 237, 0.75);
+}
+
+/* ────────────────────────────────────────────────────────────────────────
+   Analytics redesign — flat unified card chrome
+   Scoped under `.dark .analytics-stage` (and project AI analytics tab) so
+   it overrides the legacy teal-tinted `.analytics-card-elevated` recipe
+   only inside the analytics surface, leaving every other shadcn <Card>
+   across the app untouched.
+
+   Reference: design_handoff_magnetos_dashboard/Dashboard-embed.html §Card.
+   "All cards (KPI, content panels, charts, tables, source headers) use
+   the same unified flat recipe. There is no luminous variant in the final
+   design." — README
+   ──────────────────────────────────────────────────────────────────────── */
+.analytics-stage {
+  /* Scope the reference's premium typography stack to the analytics surface.
+     The rest of the app keeps Plus Jakarta Sans (--font-brand). We override
+     `--font-sans` (the Tailwind `font-sans` utility's resolved variable) so
+     EVERY child that uses `font-sans` — including utility classes baked
+     into shadcn primitives, tile labels, table cells, etc. — picks up
+     Geist inside `.analytics-stage`. The `font-family` declaration below
+     is a backup for raw text nodes that don't go through a Tailwind class.
+
+     Reference handoff: Geist Sans is the global UI font; Geist Mono is
+     reserved for `.mono` elements only (small delta pills, table .num
+     cells). `tabular-nums` is a font-variant-numeric feature that gives
+     tabular figures WITHIN Geist Sans — it should NOT switch to Geist
+     Mono (which is monospaced and renders the decimal point with a full
+     digit-width advance, breaking "5.36k" into "5 . 36k").
+
+     ss01/ss02/cv01 are the reference's stylistic-set tweaks. */
+  --font-sans:
+    var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-family:
+    var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system,
+    sans-serif !important;
+  font-feature-settings: "ss01", "ss02", "cv01";
+}
+
+/* tabular-nums = Geist Sans + tnum OpenType feature (NOT Geist Mono). */
+.analytics-stage .tabular-nums,
+.analytics-stage [class*="tabular-nums"] {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* `.mono` (or explicit `.font-mono`) = Geist Mono, with tabular figures.
+   Used by the reference for small delta pills and `.num` table cells. */
+.analytics-stage .mono,
+.analytics-stage .font-mono,
+.analytics-stage [class*="font-mono"] {
+  font-family:
+    var(--font-geist-mono), ui-monospace, "SF Mono", monospace !important;
+  font-feature-settings: "tnum", "zero";
+}
+
+/* Pills carry monospaced delta numbers per the reference recipe. */
+.analytics-stage .pill {
+  font-family:
+    var(--font-geist-mono), ui-monospace, "SF Mono", monospace !important;
+  font-feature-settings: "tnum", "zero";
+}
+
+.dark .analytics-stage .analytics-card-elevated,
+.dark .analytics-stage .analytics-card-container,
+.dark .analytics-stage .analytics-subcard,
+.dark .analytics-stage [data-slot="card"] {
+  border: 1px solid rgba(232, 226, 220, 0.12) !important;
+  border-radius: 12px !important;
+  background: rgba(24, 34, 48, 0.88) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(232, 226, 220, 0.05),
+    0 12px 36px -14px rgba(0, 0, 0, 0.55) !important;
+  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
+  --tw-ring-shadow: 0 0 #0000 !important;
+}
+
+.dark .analytics-stage .analytics-card-elevated:hover,
+.dark .analytics-stage .analytics-card-container:hover {
+  border-color: rgba(232, 226, 220, 0.20) !important;
+}
+
+/* (Previously had `.source-view` rules that stripped chrome off every
+   nested `.analytics-card-container`. That was needed when source tabs
+   rendered the legacy `XxxSection.tsx` components, which wrapped all of
+   their content in one outer container card and used `Subsection` border-
+   top dividers between groups. The current `source-views/*.tsx` files
+   render each piece — SourceHeader / ChartCard / TableCard / BreakdownCard
+   / EmptyStateCard — as its own standalone card on the canvas, so those
+   strip rules were actively hiding chrome that should be visible. Rules
+   removed; if the legacy sections ever come back, restore the strips
+   from git history.) */
+
+/* ── Scrollable TableCard body ──────────────────────────────────────────────
+   Long tables (e.g. Google Ads "Top campaigns" with 12+ rows) used to
+   stretch the page down forever. The TableCard primitive now wraps its
+   children in `.analytics-table-scroll` with a `max-height` inline style.
+   The `<thead>` inside sticks to the top so column labels stay visible
+   while the rows scroll underneath. Background matches the card chrome so
+   rows scrolling past don't ghost through the header. */
+.analytics-stage .analytics-table-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Reserve the gutter so the table layout doesn't shift when the scroll
+     bar appears on hover (Webkit auto-hides scrollbars otherwise). */
+  scrollbar-gutter: stable;
+}
+.analytics-stage .analytics-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
+}
+.dark .analytics-stage .analytics-table-scroll thead th {
+  /* Same translucent navy as the surrounding card chrome
+     (`.analytics-card-container`) — slightly more opaque (0.96 vs 0.88) so
+     it fully obscures rows scrolling past underneath. The `backdrop-filter`
+     blur picks up any glow / grid pattern from the canvas behind. */
+  background: rgba(24, 34, 48, 0.96);
+  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
+}
+/* Webkit-only: themed scrollbar to match the rest of the dark-mode chrome. */
+.analytics-stage .analytics-table-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+.analytics-stage .analytics-table-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.analytics-stage .analytics-table-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.analytics-stage .analytics-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.16);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+}
+
+/* Pill (delta indicators, status badges) inside the analytics stage. */
+.analytics-stage .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font: 500 11px/1 ui-monospace, "Geist Mono", "SF Mono", monospace;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.analytics-stage .pill-pos { background: var(--pos-soft); color: var(--pos); }
+.analytics-stage .pill-neg { background: var(--neg-soft); color: var(--neg); }
+.analytics-stage .pill-warn { background: var(--warn-soft); color: var(--warn); }
+.analytics-stage .pill-neutral {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-2, hsl(220 10% 56%));
+}
+:root:not(.dark) .analytics-stage .pill-neutral {
+  background: rgba(0, 0, 0, 0.04);
+  color: hsl(220 10% 40%);
+}
+
+/* Pulsing live-dot used by the hero eyebrow + "Auto-refresh" chips. */
+.analytics-stage .dot-pulse {
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.analytics-stage .dot-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.3;
+  animation: analytics-pulse 1.6s ease-out infinite;
+}
+@keyframes analytics-pulse {
+  0%   { transform: scale(0.8); opacity: 0.4; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+
+/* Source-view transition. */
+.analytics-stage .fade-up {
+  animation: analytics-fade-up 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes analytics-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* SourceTabsBar — flat navbar with bottom-underline active indicator.
+   No card chrome, no pill backgrounds. The active tab's underline picks
+   up each source's identity hue via the inline --tab-accent variable.
+   Horizontally scrollable below the breakpoint where every tab fits. */
+.analytics-stage .src-nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border-bottom: 1px solid rgba(220, 226, 222, 0.10);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 16px;
+  -webkit-overflow-scrolling: touch;
+  /* Right-edge fade hints scrollability on touch screens. */
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    #000 0,
+    #000 calc(100% - 28px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    90deg,
+    #000 0,
+    #000 calc(100% - 28px),
+    transparent
+  );
+}
+.analytics-stage .src-nav::-webkit-scrollbar {
+  display: none;
+}
+:root:not(.dark) .analytics-stage .src-nav {
+  border-bottom-color: hsl(220 14% 88%);
+}
+
+@media (max-width: 640px) {
+  .analytics-stage .src-nav-eyebrow,
+  .analytics-stage .src-nav-divider {
+    display: none;
+  }
+  .analytics-stage .src-tab {
+    height: 38px;
+    padding: 0 10px;
+    font-size: 11.5px;
+    gap: 6px;
+  }
+}
+
+.analytics-stage .src-nav-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 4px;
+  height: 42px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent, #18cfe3);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.analytics-stage .src-nav-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 8px 0 0;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(220, 226, 222, 0.18),
+    transparent
+  );
+  flex-shrink: 0;
+}
+:root:not(.dark) .analytics-stage .src-nav-divider {
+  background: linear-gradient(
+    180deg,
+    transparent,
+    hsl(220 14% 82%),
+    transparent
+  );
+}
+
+.analytics-stage .src-nav-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex: 1;
+  min-width: 0;
+}
+.analytics-stage .src-tab {
+  scroll-snap-align: start;
+}
+
+.analytics-stage .src-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 13px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  font: 500 12.5px/1 inherit;
+  letter-spacing: -0.005em;
+  color: var(--text-2);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.analytics-stage .src-tab:hover {
+  color: var(--text-0);
+}
+:root:not(.dark) .analytics-stage .src-tab {
+  color: hsl(220 10% 38%);
+}
+:root:not(.dark) .analytics-stage .src-tab:hover {
+  color: hsl(220 14% 12%);
+}
+
+.analytics-stage .src-tab.active {
+  color: var(--text-0);
+  font-weight: 600;
+}
+:root:not(.dark) .analytics-stage .src-tab.active {
+  color: hsl(220 14% 8%);
+}
+
+/* Glowing underline indicator — picks up each source's identity color. */
+.analytics-stage .src-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--tab-accent, var(--accent, #18cfe3));
+}
+.dark .analytics-stage .src-tab.active::after {
+  box-shadow:
+    0 0 10px color-mix(in oklab, var(--tab-accent, #18cfe3) 70%, transparent),
+    0 0 22px color-mix(in oklab, var(--tab-accent, #18cfe3) 35%, transparent);
+}
+:root:not(.dark) .analytics-stage .src-tab.active::after {
+  box-shadow:
+    0 0 8px color-mix(in oklab, var(--tab-accent, #18cfe3) 45%, transparent);
+}
+
+/* Subtle accent-tinted hover wash so the bar feels interactive. */
+.dark .analytics-stage .src-tab:hover::before {
+  content: "";
+  position: absolute;
+  inset: 6px 4px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.025);
+  pointer-events: none;
+  z-index: -1;
+}
+:root:not(.dark) .analytics-stage .src-tab:hover::before {
+  content: "";
+  position: absolute;
+  inset: 6px 4px;
+  border-radius: 6px;
+  background: hsl(220 14% 96%);
+  pointer-events: none;
+  z-index: -1;
 }

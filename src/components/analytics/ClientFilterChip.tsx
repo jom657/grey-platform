@@ -21,11 +21,18 @@ export function ClientFilterChip({
   options,
   onChange,
   disabled,
+  locked = false,
 }: {
   value: number | null;
   options: ClientFilterOption[];
   onChange: (id: number | null) => void;
   disabled?: boolean;
+  /** When true, the chip enforces "scoped to a specific client": the
+   *  "All clients" option and the clear (×) button are hidden. CLIENT
+   *  users see this — admins/managers don't. With a single allowed
+   *  client the popover trigger is rendered as informational (no
+   *  popover opens) since there's nothing to switch to. */
+  locked?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
@@ -51,19 +58,28 @@ export function ClientFilterChip({
     setFilter("");
   };
 
+  // Locked + only one allowed client → render as a static info chip with
+  // no popover. Locked + multiple → popover stays interactive, but hides
+  // "All clients" and the clear (×) button (handled below).
+  const lockedSingle = locked && options.length <= 1;
+
   return (
     <div className="flex items-center gap-1">
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover
+        open={lockedSingle ? false : open}
+        onOpenChange={lockedSingle ? undefined : setOpen}
+      >
         <PopoverTrigger asChild>
           <Button
             variant="outline"
             size="sm"
-            disabled={disabled}
+            disabled={disabled || lockedSingle}
             className={cn(
               "h-8 gap-1.5 text-[12px] font-normal max-w-[220px]",
               current
                 ? "bg-primary/12 text-primary ring-1 ring-inset ring-primary/25 border-transparent hover:bg-primary/18"
-                : ""
+                : "",
+              lockedSingle && "opacity-100 cursor-default"
             )}
           >
             {current ? (
@@ -72,7 +88,9 @@ export function ClientFilterChip({
               <Users className="h-3.5 w-3.5 opacity-70 shrink-0" />
             )}
             <span className="truncate">{current?.businessName ?? "All clients"}</span>
-            <ChevronDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
+            {!lockedSingle && (
+              <ChevronDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
+            )}
           </Button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-[320px] p-0 overflow-hidden">
@@ -87,25 +105,27 @@ export function ClientFilterChip({
             />
           </div>
           <div className="max-h-[300px] overflow-y-auto py-1">
-            <button
-              type="button"
-              onClick={() => pick(null)}
-              className={cn(
-                "w-full flex items-center gap-2 px-3 py-1.5 text-[13px] text-left hover:bg-muted/60 transition-colors",
-                value === null && "bg-primary/8"
-              )}
-            >
-              <Users
+            {!locked && (
+              <button
+                type="button"
+                onClick={() => pick(null)}
                 className={cn(
-                  "h-3.5 w-3.5 shrink-0",
-                  value === null ? "text-primary" : "text-muted-foreground"
+                  "w-full flex items-center gap-2 px-3 py-1.5 text-[13px] text-left hover:bg-muted/60 transition-colors",
+                  value === null && "bg-primary/8"
                 )}
-              />
-              <span className="font-medium">All clients</span>
-              <span className="ml-auto text-[11px] text-muted-foreground">
-                {options.length}
-              </span>
-            </button>
+              >
+                <Users
+                  className={cn(
+                    "h-3.5 w-3.5 shrink-0",
+                    value === null ? "text-primary" : "text-muted-foreground"
+                  )}
+                />
+                <span className="font-medium">All clients</span>
+                <span className="ml-auto text-[11px] text-muted-foreground">
+                  {options.length}
+                </span>
+              </button>
+            )}
             {filtered.length === 0 && (
               <p className="px-3 py-4 text-[12px] text-muted-foreground text-center">
                 No matches
@@ -143,7 +163,7 @@ export function ClientFilterChip({
           </div>
         </PopoverContent>
       </Popover>
-      {current && (
+      {current && !locked && (
         <Button
           variant="ghost"
           size="icon"
