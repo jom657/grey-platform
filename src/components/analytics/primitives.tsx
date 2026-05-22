@@ -160,7 +160,7 @@ export function Subsection({
         {hint && <span className="text-[10.5px] text-muted-foreground">{hint}</span>}
       </div>
       {wrap ? (
-        <div className={`${SUBCARD_CHROME} p-3.5`}>{children}</div>
+        <div className={`${SUBCARD_CHROME} analytics-subcard-flat p-3.5`}>{children}</div>
       ) : (
         children
       )}
@@ -308,6 +308,79 @@ export function MetricTile({
   );
 }
 
+// ── Per-cell value + delta chip ──────────────────────────────────────────────
+// Used inside AnalyticsDataTable cells to render `123 ▲12%` style cells.
+// Computes the delta from the current + prior values, picks tone based on
+// whether positive change is good (e.g. clicks: positive=good;
+// position: positive=bad — lower rank is better), and handles the "new row"
+// case where prior is null/0 by showing a bare ▲ with no percent.
+
+const VALUE_FORMATTERS = {
+  number: (n: number, _d: number) => fmtNum(n),
+  money: (n: number, _d: number) => fmtMoney(n),
+  pct: (n: number, d: number) => fmtPct(n, d),
+  pctRaw: (n: number, d: number) => fmtPctRaw(n, d),
+  decimal: (n: number, d: number) => fmtDecimal(n, d),
+} as const;
+
+export type MetricCellFormat = keyof typeof VALUE_FORMATTERS;
+
+export function MetricCell({
+  value,
+  prior,
+  format = "number",
+  /** `true` → +Δ green (e.g. clicks). `false` → −Δ green (e.g. position rank). */
+  positiveIsGood = true,
+  digits = 1,
+  /** When true, render even zero values; otherwise zeros render with no chip. */
+  forceChip = false,
+}: {
+  value: number;
+  prior?: number | null;
+  format?: MetricCellFormat;
+  positiveIsGood?: boolean;
+  digits?: number;
+  forceChip?: boolean;
+}) {
+  const formatted = VALUE_FORMATTERS[format](value, digits);
+
+  // "New" = current has a value but prior is missing or zero.
+  const isNew = (prior == null || prior === 0) && value > 0;
+  const hasBoth = prior != null && prior > 0 && Number.isFinite(value);
+  const delta = hasBoth ? Math.round(((value - prior) / prior) * 100) : null;
+
+  const deltaPositive = delta != null && delta > 0;
+  const deltaNegative = delta != null && delta < 0;
+  const deltaZero = delta === 0;
+  const isGood =
+    (deltaPositive && positiveIsGood) || (deltaNegative && !positiveIsGood);
+  const isBad =
+    (deltaNegative && positiveIsGood) || (deltaPositive && !positiveIsGood);
+
+  const showChip = (isNew || delta !== null) && (forceChip || value > 0);
+
+  // Bare arrow only — no pill, no ring, no percent text. Just a colored
+  // chevron sitting beside the value. Color carries the good/bad signal.
+  const tone = isNew || isGood
+    ? "text-emerald-500 dark:text-emerald-400"
+    : isBad
+      ? "text-rose-500 dark:text-rose-400"
+      : "text-muted-foreground";
+
+  return (
+    <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+      <span>{formatted}</span>
+      {showChip && (
+        <span className={cn("inline-flex items-center leading-none", tone)}>
+          {(isNew || deltaPositive) && <ArrowUp className="h-3 w-3" strokeWidth={2.75} />}
+          {!isNew && deltaNegative && <ArrowDown className="h-3 w-3" strokeWidth={2.75} />}
+          {!isNew && deltaZero && <Minus className="h-3 w-3" strokeWidth={2.75} />}
+        </span>
+      )}
+    </span>
+  );
+}
+
 // ── Horizontal bar row (for breakdown lists) ──────────────────────────────────
 
 export function BarRow({
@@ -390,21 +463,37 @@ export function AnalyticsDataTable<T>({
     );
   }
   // Table sits inside the lifted SUBCARD_CHROME so it matches the metric
-  // tiles and chart sub-cards in the same section. The header row keeps its
-  // subtle primary gradient for a shadcn-style chrome on top.
+  // tiles and chart sub-cards in the same section. Header gets a stronger
+  // chrome (denser bg + teal hairline underline + brighter label color),
+  // body rows alternate via even:bg-* for scannability, and hover paints a
+  // left-edge teal accent + brighter row bg. First column is treated as
+  // the row label (brighter text, medium weight) and right-aligned
+  // numerics get bumped to text-foreground for value emphasis.
   return (
     <div
-      className={`${SUBCARD_CHROME} overflow-auto`}
+      className={`${SUBCARD_CHROME} analytics-subcard-flat overflow-auto`}
       style={{ maxHeight }}
     >
       <table className="w-full text-[12.5px] border-collapse">
-        <thead className="sticky top-0 z-10 backdrop-blur-sm">
-          <tr className="bg-gradient-to-b from-primary/[0.05] via-muted/30 to-transparent border-b border-border/50 dark:from-foreground/[0.06] dark:via-foreground/[0.035] dark:to-transparent dark:border-foreground/[0.10]">
+        <thead className="sticky top-0 z-10 backdrop-blur-md">
+          <tr
+            className={cn(
+              // Light: solid muted band with a clear primary underline.
+              "bg-muted/70 border-b-2 border-primary/25",
+              // Dark: distinctly teal-tinted band so it has its own color
+              // identity vs the white-tinted body rows. Uses the design
+              // system's teal `#18cfe3` at low opacity layered on a darker
+              // navy base — yields a cool slate-teal that's clearly
+              // different from the rows above and below. Hairline teal
+              // underline pins the bottom edge.
+              "dark:bg-gradient-to-b dark:from-[rgba(24,207,227,0.18)] dark:to-[rgba(24,207,227,0.10)] dark:border-primary/60"
+            )}
+          >
             {columns.map((c) => (
               <th
                 key={c.key}
                 className={cn(
-                  "px-2.5 py-2 text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground font-semibold",
+                  "px-3 py-2.5 text-[10.5px] uppercase tracking-[0.12em] font-bold text-foreground/70 dark:text-primary/85",
                   c.align === "right" ? "text-right" : "text-left",
                   c.className
                 )}
@@ -418,14 +507,31 @@ export function AnalyticsDataTable<T>({
           {rows.map((row, i) => (
             <tr
               key={i}
-              className="group border-b border-border/30 last:border-0 transition-colors hover:bg-muted/30 dark:border-foreground/[0.05] dark:hover:bg-foreground/[0.035]"
+              className={cn(
+                "group relative border-b border-border/30 last:border-0 transition-colors",
+                "dark:border-foreground/[0.06]",
+                // Zebra: every other row gets a faint lift so the eye can
+                // track across wide tables without ruling lines.
+                "even:bg-foreground/[0.015] dark:even:bg-foreground/[0.025]",
+                // Hover: brighter row bg + left-edge teal accent via
+                // box-shadow inset so it doesn't shift layout.
+                "hover:bg-primary/[0.04] dark:hover:bg-foreground/[0.06]",
+                "hover:shadow-[inset_2px_0_0_0_var(--primary)]"
+              )}
             >
-              {columns.map((c) => (
+              {columns.map((c, ci) => (
                 <td
                   key={c.key}
                   className={cn(
-                    "px-2.5 py-2",
-                    c.align === "right" && "text-right tabular-nums",
+                    "px-3 py-2.5 align-middle",
+                    // First column reads as the row label.
+                    ci === 0 && "font-medium text-foreground",
+                    // Right-aligned numerics get full-strength foreground +
+                    // tabular-nums so value columns pop against labels.
+                    c.align === "right" && "text-right tabular-nums font-semibold text-foreground",
+                    // Body cells (middle textual columns) sit at slightly
+                    // muted foreground so the first column + numerics lead.
+                    ci !== 0 && c.align !== "right" && "text-foreground/75",
                     c.className
                   )}
                 >

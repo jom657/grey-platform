@@ -39,6 +39,20 @@ export type FbAdsAccountRow = {
   cost_per_lead: number;
   leads: number;
   actions: number;
+  /** Prior-period values for the same account. `null` = account did not exist
+   *  in the prior window. Used by the table's MetricCell to show per-row
+   *  delta chips. */
+  impressionsPrior: number | null;
+  clicksPrior: number | null;
+  spendPrior: number | null;
+  cpcPrior: number | null;
+  cpmPrior: number | null;
+  ctrPrior: number | null;
+  reachPrior: number | null;
+  frequencyPrior: number | null;
+  costPerLeadPrior: number | null;
+  leadsPrior: number | null;
+  actionsPrior: number | null;
 };
 
 export type FbAdsSummary = {
@@ -81,6 +95,18 @@ export type GoogleAdsCampaignRow = {
   conv_rate: number;
   phone_calls: number;
   search_impression_share: number;
+  /** Prior-period values for the same campaign. `null` = campaign did not
+   *  exist in the prior window. Drives per-row MetricCell delta chips. */
+  impressionsPrior: number | null;
+  clicksPrior: number | null;
+  interactionsPrior: number | null;
+  ctrPrior: number | null;
+  avgCpcPrior: number | null;
+  costPrior: number | null;
+  conversionsPrior: number | null;
+  convRatePrior: number | null;
+  phoneCallsPrior: number | null;
+  searchImpressionSharePrior: number | null;
 };
 
 export type GoogleAdsSummary = {
@@ -204,6 +230,13 @@ export type GscQueryRow = {
   impressions: number;
   ctr: number;
   position: number;
+  /** Prior-period values for the same query. `null` = query did not exist
+   *  in the prior window (i.e. a new query this period). Used by the
+   *  table's MetricCell to show per-row delta chips. */
+  clicksPrior: number | null;
+  impressionsPrior: number | null;
+  ctrPrior: number | null;
+  positionPrior: number | null;
 };
 
 export type GscPageRow = {
@@ -212,6 +245,10 @@ export type GscPageRow = {
   impressions: number;
   ctr: number;
   position: number;
+  clicksPrior: number | null;
+  impressionsPrior: number | null;
+  ctrPrior: number | null;
+  positionPrior: number | null;
 };
 
 export type GscSummary = {
@@ -230,8 +267,24 @@ export type GscSection = {
   dailyPriorClicks?: { value: number }[];
   topQueries: GscQueryRow[];
   topPages: GscPageRow[];
-  byDevice: { device: string; clicks: number; impressions: number; ctr: number; position: number }[];
-  byCountry: { country: string; clicks: number; impressions: number }[];
+  byDevice: {
+    device: string;
+    clicks: number;
+    impressions: number;
+    ctr: number;
+    position: number;
+    clicksPrior: number | null;
+    impressionsPrior: number | null;
+    ctrPrior: number | null;
+    positionPrior: number | null;
+  }[];
+  byCountry: {
+    country: string;
+    clicks: number;
+    impressions: number;
+    clicksPrior: number | null;
+    impressionsPrior: number | null;
+  }[];
 };
 
 // ── Google Analytics ──────────────────────────────────────────────────────────
@@ -249,10 +302,32 @@ export type GaSection = {
   keyMetricsDaily: { date: string; active_users: number; new_users: number; total_users: number; event_count: number }[];
   dailyPriorActiveUsers?: { value: number }[];
   sessionsByChannel: { channel: string; sessions: number }[];
-  sourceMedium: { source_medium: string; sessions: number; total_users: number; engaged_sessions: number; event_count: number }[];
-  usersByCountry: { country: string; active_users: number }[];
-  topPages: { page_title: string; views: number }[];
-  topEvents: { event_name: string; count: number }[];
+  sourceMedium: {
+    source_medium: string;
+    sessions: number;
+    total_users: number;
+    engaged_sessions: number;
+    event_count: number;
+    sessionsPrior: number | null;
+    totalUsersPrior: number | null;
+    engagedSessionsPrior: number | null;
+    eventCountPrior: number | null;
+  }[];
+  usersByCountry: {
+    country: string;
+    active_users: number;
+    activeUsersPrior: number | null;
+  }[];
+  topPages: {
+    page_title: string;
+    views: number;
+    viewsPrior: number | null;
+  }[];
+  topEvents: {
+    event_name: string;
+    count: number;
+    countPrior: number | null;
+  }[];
 };
 
 // ── Bing Webmaster Tools (Bing Search Console) ───────────────────────────────
@@ -274,7 +349,15 @@ export type BingSection = {
   priorSummary?: BingSummary;
   daily: { date: string; clicks: number; impressions: number; avgPosition: number }[];
   /** Per-site rollup — only meaningful on the all-clients view. */
-  perSite: { site: string; clicks: number; impressions: number; avgPosition: number }[];
+  perSite: {
+    site: string;
+    clicks: number;
+    impressions: number;
+    avgPosition: number;
+    clicksPrior: number | null;
+    impressionsPrior: number | null;
+    avgPositionPrior: number | null;
+  }[];
 };
 
 // ── LLM Traffic (GA-derived: gpt / perplexity / gemini / etc.) ───────────────
@@ -295,6 +378,10 @@ export type LlmTrafficPageRow = {
   /** Sessions-weighted engagement rate for this row (0..1). */
   engagementRate: number;
   eventCount: number;
+  sessionsPrior: number | null;
+  totalUsersPrior: number | null;
+  engagementRatePrior: number | null;
+  eventCountPrior: number | null;
 };
 
 export type LlmTrafficSourceRow = {
@@ -302,6 +389,9 @@ export type LlmTrafficSourceRow = {
   sessions: number;
   totalUsers: number;
   eventCount: number;
+  sessionsPrior: number | null;
+  totalUsersPrior: number | null;
+  eventCountPrior: number | null;
 };
 
 export type LlmTrafficSection = {

@@ -3,6 +3,7 @@ import { AnalyticsCard } from "../AnalyticsCard";
 import { DualLineChart, ShareDonut } from "../charts";
 import {
   AnalyticsDataTable,
+  MetricCell,
   MetricTile,
   SectionHeader,
   Subsection,
@@ -131,19 +132,19 @@ export function LlmTrafficSection({ data }: { data: LlmTrafficSectionData }) {
                   key: "sessions",
                   header: "Sessions",
                   align: "right",
-                  render: (r) => fmtNum(r.sessions),
+                  render: (r) => <MetricCell value={r.sessions} prior={r.sessionsPrior} format="number" />,
                 },
                 {
                   key: "users",
                   header: "Users",
                   align: "right",
-                  render: (r) => fmtNum(r.totalUsers),
+                  render: (r) => <MetricCell value={r.totalUsers} prior={r.totalUsersPrior} format="number" />,
                 },
                 {
                   key: "events",
                   header: "Events",
                   align: "right",
-                  render: (r) => fmtNum(r.eventCount),
+                  render: (r) => <MetricCell value={r.eventCount} prior={r.eventCountPrior} format="number" />,
                 },
               ]}
             />
@@ -180,25 +181,25 @@ export function LlmTrafficSection({ data }: { data: LlmTrafficSectionData }) {
               key: "sessions",
               header: "Sessions",
               align: "right",
-              render: (r) => fmtNum(r.sessions),
+              render: (r) => <MetricCell value={r.sessions} prior={r.sessionsPrior} format="number" />,
             },
             {
               key: "users",
               header: "Users",
               align: "right",
-              render: (r) => fmtNum(r.totalUsers),
+              render: (r) => <MetricCell value={r.totalUsers} prior={r.totalUsersPrior} format="number" />,
             },
             {
               key: "eng",
               header: "Eng. rate",
               align: "right",
-              render: (r) => fmtPct(r.engagementRate, 1),
+              render: (r) => <MetricCell value={r.engagementRate} prior={r.engagementRatePrior} format="pct" digits={1} />,
             },
             {
               key: "events",
               header: "Events",
               align: "right",
-              render: (r) => fmtNum(r.eventCount),
+              render: (r) => <MetricCell value={r.eventCount} prior={r.eventCountPrior} format="number" />,
             },
           ]}
         />

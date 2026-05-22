@@ -2,6 +2,7 @@ import { AnalyticsCard } from "../AnalyticsCard";
 import { AreaSparkline } from "../charts";
 import {
   AnalyticsDataTable,
+  MetricCell,
   MetricTile,
   SectionHeader,
   Subsection,
@@ -75,25 +76,36 @@ export function GoogleAdsSection({ data }: { data: GoogleAdsSectionData }) {
                 </div>
               ),
             },
-            { key: "cost", header: "Cost", align: "right", render: (r) => fmtMoney(r.cost) },
-            { key: "impressions", header: "Impr.", align: "right", render: (r) => fmtNum(r.impressions) },
-            { key: "clicks", header: "Clicks", align: "right", render: (r) => fmtNum(r.clicks) },
-            { key: "interactions", header: "Interactions", align: "right", render: (r) => fmtNum(r.interactions) },
-            { key: "ctr", header: "CTR", align: "right", render: (r) => fmtPct(r.ctr, 2) },
-            { key: "cpc", header: "Avg CPC", align: "right", render: (r) => fmtMoney(r.avg_cpc) },
-            { key: "conversions", header: "Conv.", align: "right", render: (r) => fmtNum(r.conversions) },
-            { key: "conv_rate", header: "Conv. rate", align: "right", render: (r) => fmtPct(r.conv_rate, 2) },
-            { key: "phone_calls", header: "Phone calls", align: "right", render: (r) => fmtNum(r.phone_calls) },
+            { key: "cost", header: "Cost", align: "right", render: (r) => <MetricCell value={r.cost} prior={r.costPrior} format="money" positiveIsGood={false} /> },
+            { key: "impressions", header: "Impr.", align: "right", render: (r) => <MetricCell value={r.impressions} prior={r.impressionsPrior} format="number" /> },
+            { key: "clicks", header: "Clicks", align: "right", render: (r) => <MetricCell value={r.clicks} prior={r.clicksPrior} format="number" /> },
+            { key: "interactions", header: "Interactions", align: "right", render: (r) => <MetricCell value={r.interactions} prior={r.interactionsPrior} format="number" /> },
+            { key: "ctr", header: "CTR", align: "right", render: (r) => <MetricCell value={r.ctr} prior={r.ctrPrior} format="pct" digits={2} /> },
+            { key: "cpc", header: "Avg CPC", align: "right", render: (r) => <MetricCell value={r.avg_cpc} prior={r.avgCpcPrior} format="money" positiveIsGood={false} /> },
+            { key: "conversions", header: "Conv.", align: "right", render: (r) => <MetricCell value={r.conversions} prior={r.conversionsPrior} format="number" /> },
+            { key: "conv_rate", header: "Conv. rate", align: "right", render: (r) => <MetricCell value={r.conv_rate} prior={r.convRatePrior} format="pct" digits={2} /> },
+            { key: "phone_calls", header: "Phone calls", align: "right", render: (r) => <MetricCell value={r.phone_calls} prior={r.phoneCallsPrior} format="number" /> },
             {
               key: "sis",
               header: "Impr. share",
               align: "right",
-              render: (r) =>
-                r.search_impression_share === 0
-                  ? "—"
-                  : r.search_impression_share > 1
-                    ? `${r.search_impression_share.toFixed(1)}%`
-                    : fmtPct(r.search_impression_share, 1),
+              // search_impression_share comes through as either 0..1 fraction
+              // or 0..100 percent depending on the source row; pick the right
+              // formatter, then route to MetricCell so the delta chip lands.
+              render: (r) => {
+                if (r.search_impression_share === 0 && (r.searchImpressionSharePrior ?? 0) === 0) {
+                  return "—";
+                }
+                const isRaw = r.search_impression_share > 1;
+                return (
+                  <MetricCell
+                    value={r.search_impression_share}
+                    prior={r.searchImpressionSharePrior}
+                    format={isRaw ? "pctRaw" : "pct"}
+                    digits={1}
+                  />
+                );
+              },
             },
           ]}
         />

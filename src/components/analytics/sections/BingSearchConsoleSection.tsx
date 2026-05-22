@@ -2,6 +2,7 @@ import { AnalyticsCard } from "../AnalyticsCard";
 import { AreaSparkline } from "../charts";
 import {
   AnalyticsDataTable,
+  MetricCell,
   MetricTile,
   SectionHeader,
   Subsection,
@@ -130,19 +131,19 @@ export function BingSearchConsoleSection({ data }: { data: BingSectionData }) {
                     key: "clicks",
                     header: "Clicks",
                     align: "right",
-                    render: (r) => fmtNum(r.clicks),
+                    render: (r) => <MetricCell value={r.clicks} prior={r.clicksPrior} format="number" />,
                   },
                   {
                     key: "impressions",
                     header: "Impressions",
                     align: "right",
-                    render: (r) => fmtNum(r.impressions),
+                    render: (r) => <MetricCell value={r.impressions} prior={r.impressionsPrior} format="number" />,
                   },
                   {
                     key: "avgPos",
                     header: "Avg position",
                     align: "right",
-                    render: (r) => fmtDecimal(r.avgPosition, 1),
+                    render: (r) => <MetricCell value={r.avgPosition} prior={r.avgPositionPrior} format="decimal" digits={1} positiveIsGood={false} />,
                   },
                 ]}
               />

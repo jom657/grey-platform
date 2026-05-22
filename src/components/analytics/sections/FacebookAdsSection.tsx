@@ -2,6 +2,7 @@ import { AnalyticsCard } from "../AnalyticsCard";
 import { AreaSparkline } from "../charts";
 import {
   AnalyticsDataTable,
+  MetricCell,
   MetricTile,
   SectionHeader,
   Subsection,
@@ -77,17 +78,17 @@ export function FacebookAdsSection({ data }: { data: FbAdsSection }) {
                 </div>
               ),
             },
-            { key: "spend", header: "Spend", align: "right", render: (r) => fmtMoney(r.spend) },
-            { key: "impressions", header: "Impr.", align: "right", render: (r) => fmtNum(r.impressions) },
-            { key: "clicks", header: "Clicks", align: "right", render: (r) => fmtNum(r.clicks) },
-            { key: "ctr", header: "CTR", align: "right", render: (r) => fmtPct(r.ctr, 2) },
-            { key: "cpc", header: "CPC", align: "right", render: (r) => fmtMoney(r.cpc) },
-            { key: "cpm", header: "CPM", align: "right", render: (r) => fmtMoney(r.cpm) },
-            { key: "reach", header: "Reach", align: "right", render: (r) => fmtNum(r.reach) },
-            { key: "frequency", header: "Freq.", align: "right", render: (r) => fmtDecimal(r.frequency, 2) },
-            { key: "leads", header: "Leads", align: "right", render: (r) => fmtNum(r.leads) },
-            { key: "cpl", header: "CPL", align: "right", render: (r) => fmtMoney(r.cost_per_lead) },
-            { key: "actions", header: "Actions", align: "right", render: (r) => fmtNum(r.actions) },
+            { key: "spend", header: "Spend", align: "right", render: (r) => <MetricCell value={r.spend} prior={r.spendPrior} format="money" /> },
+            { key: "impressions", header: "Impr.", align: "right", render: (r) => <MetricCell value={r.impressions} prior={r.impressionsPrior} format="number" /> },
+            { key: "clicks", header: "Clicks", align: "right", render: (r) => <MetricCell value={r.clicks} prior={r.clicksPrior} format="number" /> },
+            { key: "ctr", header: "CTR", align: "right", render: (r) => <MetricCell value={r.ctr} prior={r.ctrPrior} format="pct" digits={2} /> },
+            { key: "cpc", header: "CPC", align: "right", render: (r) => <MetricCell value={r.cpc} prior={r.cpcPrior} format="money" positiveIsGood={false} /> },
+            { key: "cpm", header: "CPM", align: "right", render: (r) => <MetricCell value={r.cpm} prior={r.cpmPrior} format="money" positiveIsGood={false} /> },
+            { key: "reach", header: "Reach", align: "right", render: (r) => <MetricCell value={r.reach} prior={r.reachPrior} format="number" /> },
+            { key: "frequency", header: "Freq.", align: "right", render: (r) => <MetricCell value={r.frequency} prior={r.frequencyPrior} format="decimal" digits={2} positiveIsGood={false} /> },
+            { key: "leads", header: "Leads", align: "right", render: (r) => <MetricCell value={r.leads} prior={r.leadsPrior} format="number" /> },
+            { key: "cpl", header: "CPL", align: "right", render: (r) => <MetricCell value={r.cost_per_lead} prior={r.costPerLeadPrior} format="money" positiveIsGood={false} /> },
+            { key: "actions", header: "Actions", align: "right", render: (r) => <MetricCell value={r.actions} prior={r.actionsPrior} format="number" /> },
           ]}
         />
       </Subsection>

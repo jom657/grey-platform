@@ -955,6 +955,16 @@
   box-shadow: none !important;
 }
 
+/* Flat variant — used ONLY by AnalyticsDataTable and chart-wrap subsections
+   (`<Subsection wrap>`). Drops the teal overlay so charts + tables share
+   the cleaner dark-slate surface that ClientHealthSection rows already
+   use. KPI tiles, metric tiles, and breakdown Tiles keep the teal-tinted
+   .analytics-subcard above so the page still has color variation. */
+.dark .analytics-subcard-flat {
+  background:
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.04)) !important;
+}
+
 /* AI chat assistant bubble — lifted panel chrome matching the analytics
    card recipe (teal/white gradient over translucent navy + hairline border
    + backdrop blur) but tuned to a softer shadow for a chat bubble feel. */

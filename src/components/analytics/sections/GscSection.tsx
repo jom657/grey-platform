@@ -2,6 +2,7 @@ import { AnalyticsCard } from "../AnalyticsCard";
 import { DualLineChart, ShareDonut } from "../charts";
 import {
   AnalyticsDataTable,
+  MetricCell,
   MetricTile,
   SectionHeader,
   Subsection,
@@ -63,10 +64,11 @@ export function GscSection({ data }: { data: GscSectionData }) {
                     </span>
                   ),
                 },
-                { key: "clicks", header: "Clicks", align: "right", render: (r) => fmtNum(r.clicks) },
-                { key: "impr", header: "Impr.", align: "right", render: (r) => fmtNum(r.impressions) },
-                { key: "ctr", header: "CTR", align: "right", render: (r) => fmtPct(r.ctr, 1) },
-                { key: "pos", header: "Pos.", align: "right", render: (r) => fmtDecimal(r.position, 1) },
+                { key: "clicks", header: "Clicks", align: "right", render: (r) => <MetricCell value={r.clicks} prior={r.clicksPrior} format="number" /> },
+                { key: "impr", header: "Impr.", align: "right", render: (r) => <MetricCell value={r.impressions} prior={r.impressionsPrior} format="number" /> },
+                { key: "ctr", header: "CTR", align: "right", render: (r) => <MetricCell value={r.ctr} prior={r.ctrPrior} format="pct" digits={1} /> },
+                // Position: lower rank = better, so positiveIsGood=false.
+                { key: "pos", header: "Pos.", align: "right", render: (r) => <MetricCell value={r.position} prior={r.positionPrior} format="decimal" digits={1} positiveIsGood={false} /> },
               ]}
             />
           </div>
@@ -87,10 +89,10 @@ export function GscSection({ data }: { data: GscSectionData }) {
                     </span>
                   ),
                 },
-                { key: "clicks", header: "Clicks", align: "right", render: (r) => fmtNum(r.clicks) },
-                { key: "impr", header: "Impr.", align: "right", render: (r) => fmtNum(r.impressions) },
-                { key: "ctr", header: "CTR", align: "right", render: (r) => fmtPct(r.ctr, 1) },
-                { key: "pos", header: "Pos.", align: "right", render: (r) => fmtDecimal(r.position, 1) },
+                { key: "clicks", header: "Clicks", align: "right", render: (r) => <MetricCell value={r.clicks} prior={r.clicksPrior} format="number" /> },
+                { key: "impr", header: "Impr.", align: "right", render: (r) => <MetricCell value={r.impressions} prior={r.impressionsPrior} format="number" /> },
+                { key: "ctr", header: "CTR", align: "right", render: (r) => <MetricCell value={r.ctr} prior={r.ctrPrior} format="pct" digits={1} /> },
+                { key: "pos", header: "Pos.", align: "right", render: (r) => <MetricCell value={r.position} prior={r.positionPrior} format="decimal" digits={1} positiveIsGood={false} /> },
               ]}
             />
           </div>
@@ -119,8 +121,8 @@ export function GscSection({ data }: { data: GscSectionData }) {
               emptyMessage="No country data."
               columns={[
                 { key: "c", header: "Country", render: (r) => r.country },
-                { key: "clicks", header: "Clicks", align: "right", render: (r) => fmtNum(r.clicks) },
-                { key: "impr", header: "Impr.", align: "right", render: (r) => fmtNum(r.impressions) },
+                { key: "clicks", header: "Clicks", align: "right", render: (r) => <MetricCell value={r.clicks} prior={r.clicksPrior} format="number" /> },
+                { key: "impr", header: "Impr.", align: "right", render: (r) => <MetricCell value={r.impressions} prior={r.impressionsPrior} format="number" /> },
               ]}
             />
           </div>
