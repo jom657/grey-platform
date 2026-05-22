@@ -201,22 +201,60 @@ async function fbSection(accountIds: string[], win: WindowRange): Promise<FbAdsS
 
   const [perAccountRows, dailyRows, currentSummaryRows, priorSummaryRows] = await Promise.all([
     magnetQuery<AnyRow>(
-      `SELECT account_id,
-              MAX(account_name) AS account_name,
-              MAX(business_manager) AS business_manager,
-              COALESCE(SUM(impressions), 0)::bigint AS impressions,
-              COALESCE(SUM(clicks), 0)::bigint AS clicks,
-              COALESCE(SUM(spend), 0) AS spend,
-              COALESCE(SUM(leads), 0) AS leads,
-              COALESCE(SUM(actions), 0) AS actions,
-              COALESCE(MAX(reach), 0) AS reach,
-              COALESCE(AVG(frequency), 0) AS frequency,
-              COALESCE(AVG(cost_per_lead), 0) AS cost_per_lead
-         FROM fb_ads
-        WHERE account_id = ANY($1::text[])
-          AND date >= $2::date AND date < $3::date
-        GROUP BY account_id`,
-      [accountIds, win.currentStart, win.currentEnd]
+      `WITH cur AS (
+         SELECT account_id,
+                MAX(account_name) AS account_name,
+                MAX(business_manager) AS business_manager,
+                COALESCE(SUM(impressions), 0)::bigint AS impressions,
+                COALESCE(SUM(clicks), 0)::bigint AS clicks,
+                COALESCE(SUM(spend), 0) AS spend,
+                COALESCE(SUM(leads), 0) AS leads,
+                COALESCE(SUM(actions), 0) AS actions,
+                COALESCE(MAX(reach), 0) AS reach,
+                COALESCE(AVG(frequency), 0) AS frequency,
+                COALESCE(AVG(cost_per_lead), 0) AS cost_per_lead
+           FROM fb_ads
+          WHERE account_id = ANY($1::text[])
+            AND date >= $2::date AND date < $3::date
+          GROUP BY account_id
+       ),
+       pri AS (
+         SELECT account_id,
+                SUM(impressions)::bigint AS impressions,
+                SUM(clicks)::bigint AS clicks,
+                SUM(spend) AS spend,
+                SUM(leads) AS leads,
+                SUM(actions) AS actions,
+                MAX(reach) AS reach,
+                AVG(frequency) AS frequency,
+                AVG(cost_per_lead) AS cost_per_lead
+           FROM fb_ads
+          WHERE account_id = ANY($1::text[])
+            AND date >= $4::date AND date < $5::date
+          GROUP BY account_id
+       )
+       SELECT cur.account_id,
+              cur.account_name,
+              cur.business_manager,
+              cur.impressions,
+              cur.clicks,
+              cur.spend,
+              cur.leads,
+              cur.actions,
+              cur.reach,
+              cur.frequency,
+              cur.cost_per_lead,
+              pri.impressions AS impressions_prior,
+              pri.clicks AS clicks_prior,
+              pri.spend AS spend_prior,
+              pri.leads AS leads_prior,
+              pri.actions AS actions_prior,
+              pri.reach AS reach_prior,
+              pri.frequency AS frequency_prior,
+              pri.cost_per_lead AS cost_per_lead_prior
+         FROM cur
+         LEFT JOIN pri USING (account_id)`,
+      [accountIds, win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
     ),
     magnetQuery<AnyRow>(
       `SELECT to_char(date, 'YYYY-MM-DD') AS date,
@@ -239,6 +277,9 @@ async function fbSection(accountIds: string[], win: WindowRange): Promise<FbAdsS
     const impressions = num(r.impressions);
     const clicks = num(r.clicks);
     const spend = num(r.spend);
+    const impressionsPrior = r.impressions_prior == null ? null : num(r.impressions_prior);
+    const clicksPrior = r.clicks_prior == null ? null : num(r.clicks_prior);
+    const spendPrior = r.spend_prior == null ? null : num(r.spend_prior);
     return {
       account_id: str(r.account_id),
       account_name: r.account_name ? String(r.account_name) : null,
@@ -254,6 +295,26 @@ async function fbSection(accountIds: string[], win: WindowRange): Promise<FbAdsS
       cost_per_lead: num(r.cost_per_lead),
       leads: num(r.leads),
       actions: num(r.actions),
+      impressionsPrior,
+      clicksPrior,
+      spendPrior,
+      cpcPrior:
+        clicksPrior != null && spendPrior != null && clicksPrior > 0
+          ? spendPrior / clicksPrior
+          : null,
+      cpmPrior:
+        impressionsPrior != null && spendPrior != null && impressionsPrior > 0
+          ? (spendPrior / impressionsPrior) * 1000
+          : null,
+      ctrPrior:
+        impressionsPrior != null && clicksPrior != null && impressionsPrior > 0
+          ? clicksPrior / impressionsPrior
+          : null,
+      reachPrior: r.reach_prior == null ? null : num(r.reach_prior),
+      frequencyPrior: r.frequency_prior == null ? null : num(r.frequency_prior),
+      costPerLeadPrior: r.cost_per_lead_prior == null ? null : num(r.cost_per_lead_prior),
+      leadsPrior: r.leads_prior == null ? null : num(r.leads_prior),
+      actionsPrior: r.actions_prior == null ? null : num(r.actions_prior),
     };
   }).sort((a, b) => b.spend - a.spend);
 
@@ -318,24 +379,63 @@ async function googleAdsSection(
 
   const [perCampaignRows, dailyRows, currentSummaryRows, priorSummaryRows] = await Promise.all([
     magnetQuery<AnyRow>(
-      `SELECT customer_id,
-              MAX(account_name) AS account_name,
-              campaign_id,
-              MAX(campaign_name) AS campaign_name,
-              COALESCE(SUM(impressions), 0)::bigint AS impressions,
-              COALESCE(SUM(clicks), 0)::bigint AS clicks,
-              COALESCE(SUM(interactions), 0)::bigint AS interactions,
-              COALESCE(SUM(cost), 0) AS cost,
-              COALESCE(SUM(conversions), 0) AS conversions,
-              COALESCE(SUM(phone_calls), 0)::bigint AS phone_calls,
-              COALESCE(AVG(search_impression_share), 0) AS search_impression_share
-         FROM google_ads
-        WHERE customer_id = ANY($1::text[])
-          AND date >= $2::date AND date < $3::date
-        GROUP BY customer_id, campaign_id
-        ORDER BY cost DESC
+      `WITH cur AS (
+         SELECT customer_id,
+                MAX(account_name) AS account_name,
+                campaign_id,
+                MAX(campaign_name) AS campaign_name,
+                COALESCE(SUM(impressions), 0)::bigint AS impressions,
+                COALESCE(SUM(clicks), 0)::bigint AS clicks,
+                COALESCE(SUM(interactions), 0)::bigint AS interactions,
+                COALESCE(SUM(cost), 0) AS cost,
+                COALESCE(SUM(conversions), 0) AS conversions,
+                COALESCE(SUM(phone_calls), 0)::bigint AS phone_calls,
+                COALESCE(AVG(search_impression_share), 0) AS search_impression_share
+           FROM google_ads
+          WHERE customer_id = ANY($1::text[])
+            AND date >= $2::date AND date < $3::date
+          GROUP BY customer_id, campaign_id
+       ),
+       pri AS (
+         SELECT customer_id,
+                campaign_id,
+                SUM(impressions)::bigint AS impressions,
+                SUM(clicks)::bigint AS clicks,
+                SUM(interactions)::bigint AS interactions,
+                SUM(cost) AS cost,
+                SUM(conversions) AS conversions,
+                SUM(phone_calls)::bigint AS phone_calls,
+                AVG(search_impression_share) AS search_impression_share
+           FROM google_ads
+          WHERE customer_id = ANY($1::text[])
+            AND date >= $4::date AND date < $5::date
+          GROUP BY customer_id, campaign_id
+       )
+       SELECT cur.customer_id,
+              cur.account_name,
+              cur.campaign_id,
+              cur.campaign_name,
+              cur.impressions,
+              cur.clicks,
+              cur.interactions,
+              cur.cost,
+              cur.conversions,
+              cur.phone_calls,
+              cur.search_impression_share,
+              pri.impressions AS impressions_prior,
+              pri.clicks AS clicks_prior,
+              pri.interactions AS interactions_prior,
+              pri.cost AS cost_prior,
+              pri.conversions AS conversions_prior,
+              pri.phone_calls AS phone_calls_prior,
+              pri.search_impression_share AS search_impression_share_prior
+         FROM cur
+         LEFT JOIN pri
+           ON cur.customer_id = pri.customer_id
+          AND cur.campaign_id IS NOT DISTINCT FROM pri.campaign_id
+        ORDER BY cur.cost DESC
         LIMIT 50`,
-      [customerIds, win.currentStart, win.currentEnd]
+      [customerIds, win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
     ),
     magnetQuery<AnyRow>(
       `SELECT to_char(date, 'YYYY-MM-DD') AS date,
@@ -360,6 +460,11 @@ async function googleAdsSection(
     const cost = num(r.cost);
     const interactions = num(r.interactions);
     const conversions = num(r.conversions);
+    const impressionsPrior = r.impressions_prior == null ? null : num(r.impressions_prior);
+    const clicksPrior = r.clicks_prior == null ? null : num(r.clicks_prior);
+    const interactionsPrior = r.interactions_prior == null ? null : num(r.interactions_prior);
+    const costPrior = r.cost_prior == null ? null : num(r.cost_prior);
+    const conversionsPrior = r.conversions_prior == null ? null : num(r.conversions_prior);
     return {
       customer_id: str(r.customer_id),
       account_name: r.account_name ? String(r.account_name) : null,
@@ -375,6 +480,28 @@ async function googleAdsSection(
       conv_rate: interactions > 0 ? conversions / interactions : 0,
       phone_calls: num(r.phone_calls),
       search_impression_share: num(r.search_impression_share),
+      impressionsPrior,
+      clicksPrior,
+      interactionsPrior,
+      ctrPrior:
+        impressionsPrior != null && clicksPrior != null && impressionsPrior > 0
+          ? clicksPrior / impressionsPrior
+          : null,
+      avgCpcPrior:
+        clicksPrior != null && costPrior != null && clicksPrior > 0
+          ? costPrior / clicksPrior
+          : null,
+      costPrior,
+      conversionsPrior,
+      convRatePrior:
+        interactionsPrior != null && conversionsPrior != null && interactionsPrior > 0
+          ? conversionsPrior / interactionsPrior
+          : null,
+      phoneCallsPrior: r.phone_calls_prior == null ? null : num(r.phone_calls_prior),
+      searchImpressionSharePrior:
+        r.search_impression_share_prior == null
+          ? null
+          : num(r.search_impression_share_prior),
     };
   });
 
@@ -866,72 +993,179 @@ async function gscSection(clientIds: number[], win: WindowRange): Promise<GscSec
           ORDER BY date ASC`,
         [clientIds, win.currentStart, win.currentEnd]
       ),
+      // Top queries — CTE pair (current + prior) LEFT JOINed by query so
+      // each row carries both periods, enabling per-cell delta chips.
       magnetQuery<AnyRow>(
-        `SELECT query,
-                COALESCE(SUM(clicks), 0)::bigint AS clicks,
-                COALESCE(SUM(impressions), 0)::bigint AS impressions,
-                CASE WHEN SUM(impressions) > 0
-                     THEN SUM(clicks)::float / SUM(impressions)
-                     ELSE 0 END AS ctr,
-                CASE WHEN SUM(impressions) > 0
-                     THEN SUM(position * impressions)::float / SUM(impressions)
-                     ELSE 0 END AS position
-           FROM google_search_console
-          WHERE id_client = ANY($1::int[])
-            AND date >= $2::date AND date < $3::date
-            AND query IS NOT NULL AND query <> ''
-          GROUP BY query
-          ORDER BY clicks DESC
+        `WITH cur AS (
+           SELECT query,
+                  SUM(clicks) AS clicks,
+                  SUM(impressions) AS impressions,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(clicks)::float / SUM(impressions)
+                       ELSE 0 END AS ctr,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(position * impressions)::float / SUM(impressions)
+                       ELSE 0 END AS position
+             FROM google_search_console
+            WHERE id_client = ANY($1::int[])
+              AND date >= $2::date AND date < $3::date
+              AND query IS NOT NULL AND query <> ''
+            GROUP BY query
+         ),
+         pri AS (
+           SELECT query,
+                  SUM(clicks) AS clicks,
+                  SUM(impressions) AS impressions,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(clicks)::float / SUM(impressions)
+                       ELSE 0 END AS ctr,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(position * impressions)::float / SUM(impressions)
+                       ELSE 0 END AS position
+             FROM google_search_console
+            WHERE id_client = ANY($1::int[])
+              AND date >= $4::date AND date < $5::date
+              AND query IS NOT NULL AND query <> ''
+            GROUP BY query
+         )
+         SELECT cur.query,
+                COALESCE(cur.clicks, 0)::bigint AS clicks,
+                COALESCE(cur.impressions, 0)::bigint AS impressions,
+                cur.ctr,
+                cur.position,
+                pri.clicks::bigint AS clicks_prior,
+                pri.impressions::bigint AS impressions_prior,
+                pri.ctr AS ctr_prior,
+                pri.position AS position_prior
+           FROM cur
+           LEFT JOIN pri USING (query)
+          ORDER BY cur.clicks DESC
           LIMIT 20`,
-        [clientIds, win.currentStart, win.currentEnd]
+        [clientIds, win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
       ),
+      // Top pages — same CTE pattern, joined by page URL.
       magnetQuery<AnyRow>(
-        `SELECT page,
-                COALESCE(SUM(clicks), 0)::bigint AS clicks,
-                COALESCE(SUM(impressions), 0)::bigint AS impressions,
-                CASE WHEN SUM(impressions) > 0
-                     THEN SUM(clicks)::float / SUM(impressions)
-                     ELSE 0 END AS ctr,
-                CASE WHEN SUM(impressions) > 0
-                     THEN SUM(position * impressions)::float / SUM(impressions)
-                     ELSE 0 END AS position
-           FROM google_search_console
-          WHERE id_client = ANY($1::int[])
-            AND date >= $2::date AND date < $3::date
-            AND page IS NOT NULL AND page <> ''
-          GROUP BY page
-          ORDER BY clicks DESC
+        `WITH cur AS (
+           SELECT page,
+                  SUM(clicks) AS clicks,
+                  SUM(impressions) AS impressions,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(clicks)::float / SUM(impressions)
+                       ELSE 0 END AS ctr,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(position * impressions)::float / SUM(impressions)
+                       ELSE 0 END AS position
+             FROM google_search_console
+            WHERE id_client = ANY($1::int[])
+              AND date >= $2::date AND date < $3::date
+              AND page IS NOT NULL AND page <> ''
+            GROUP BY page
+         ),
+         pri AS (
+           SELECT page,
+                  SUM(clicks) AS clicks,
+                  SUM(impressions) AS impressions,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(clicks)::float / SUM(impressions)
+                       ELSE 0 END AS ctr,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(position * impressions)::float / SUM(impressions)
+                       ELSE 0 END AS position
+             FROM google_search_console
+            WHERE id_client = ANY($1::int[])
+              AND date >= $4::date AND date < $5::date
+              AND page IS NOT NULL AND page <> ''
+            GROUP BY page
+         )
+         SELECT cur.page,
+                COALESCE(cur.clicks, 0)::bigint AS clicks,
+                COALESCE(cur.impressions, 0)::bigint AS impressions,
+                cur.ctr,
+                cur.position,
+                pri.clicks::bigint AS clicks_prior,
+                pri.impressions::bigint AS impressions_prior,
+                pri.ctr AS ctr_prior,
+                pri.position AS position_prior
+           FROM cur
+           LEFT JOIN pri USING (page)
+          ORDER BY cur.clicks DESC
           LIMIT 20`,
-        [clientIds, win.currentStart, win.currentEnd]
+        [clientIds, win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
       ),
       magnetQuery<AnyRow>(
-        `SELECT COALESCE(device, '(unknown)') AS device,
-                COALESCE(SUM(clicks), 0)::bigint AS clicks,
-                COALESCE(SUM(impressions), 0)::bigint AS impressions,
-                CASE WHEN SUM(impressions) > 0
-                     THEN SUM(clicks)::float / SUM(impressions)
-                     ELSE 0 END AS ctr,
-                CASE WHEN SUM(impressions) > 0
-                     THEN SUM(position * impressions)::float / SUM(impressions)
-                     ELSE 0 END AS position
-           FROM google_search_console
-          WHERE id_client = ANY($1::int[])
-            AND date >= $2::date AND date < $3::date
-          GROUP BY device
-          ORDER BY clicks DESC`,
-        [clientIds, win.currentStart, win.currentEnd]
+        `WITH cur AS (
+           SELECT COALESCE(device, '(unknown)') AS device,
+                  SUM(clicks) AS clicks,
+                  SUM(impressions) AS impressions,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(clicks)::float / SUM(impressions)
+                       ELSE 0 END AS ctr,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(position * impressions)::float / SUM(impressions)
+                       ELSE 0 END AS position
+             FROM google_search_console
+            WHERE id_client = ANY($1::int[])
+              AND date >= $2::date AND date < $3::date
+            GROUP BY device
+         ),
+         pri AS (
+           SELECT COALESCE(device, '(unknown)') AS device,
+                  SUM(clicks) AS clicks,
+                  SUM(impressions) AS impressions,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(clicks)::float / SUM(impressions)
+                       ELSE 0 END AS ctr,
+                  CASE WHEN SUM(impressions) > 0
+                       THEN SUM(position * impressions)::float / SUM(impressions)
+                       ELSE 0 END AS position
+             FROM google_search_console
+            WHERE id_client = ANY($1::int[])
+              AND date >= $4::date AND date < $5::date
+            GROUP BY device
+         )
+         SELECT cur.device,
+                COALESCE(cur.clicks, 0)::bigint AS clicks,
+                COALESCE(cur.impressions, 0)::bigint AS impressions,
+                cur.ctr,
+                cur.position,
+                pri.clicks::bigint AS clicks_prior,
+                pri.impressions::bigint AS impressions_prior,
+                pri.ctr AS ctr_prior,
+                pri.position AS position_prior
+           FROM cur
+           LEFT JOIN pri USING (device)
+          ORDER BY cur.clicks DESC`,
+        [clientIds, win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
       ),
       magnetQuery<AnyRow>(
-        `SELECT COALESCE(country, '(unknown)') AS country,
-                COALESCE(SUM(clicks), 0)::bigint AS clicks,
-                COALESCE(SUM(impressions), 0)::bigint AS impressions
-           FROM google_search_console
-          WHERE id_client = ANY($1::int[])
-            AND date >= $2::date AND date < $3::date
-          GROUP BY country
-          ORDER BY clicks DESC
+        `WITH cur AS (
+           SELECT COALESCE(country, '(unknown)') AS country,
+                  SUM(clicks) AS clicks,
+                  SUM(impressions) AS impressions
+             FROM google_search_console
+            WHERE id_client = ANY($1::int[])
+              AND date >= $2::date AND date < $3::date
+            GROUP BY country
+         ),
+         pri AS (
+           SELECT COALESCE(country, '(unknown)') AS country,
+                  SUM(clicks) AS clicks,
+                  SUM(impressions) AS impressions
+             FROM google_search_console
+            WHERE id_client = ANY($1::int[])
+              AND date >= $4::date AND date < $5::date
+            GROUP BY country
+         )
+         SELECT cur.country,
+                COALESCE(cur.clicks, 0)::bigint AS clicks,
+                COALESCE(cur.impressions, 0)::bigint AS impressions,
+                pri.clicks::bigint AS clicks_prior,
+                pri.impressions::bigint AS impressions_prior
+           FROM cur
+           LEFT JOIN pri USING (country)
+          ORDER BY cur.clicks DESC
           LIMIT 15`,
-        [clientIds, win.currentStart, win.currentEnd]
+        [clientIds, win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
       ),
     ]);
 
@@ -951,6 +1185,10 @@ async function gscSection(clientIds: number[], win: WindowRange): Promise<GscSec
       impressions: num(r.impressions),
       ctr: num(r.ctr),
       position: num(r.position),
+      clicksPrior: r.clicks_prior == null ? null : num(r.clicks_prior),
+      impressionsPrior: r.impressions_prior == null ? null : num(r.impressions_prior),
+      ctrPrior: r.ctr_prior == null ? null : num(r.ctr_prior),
+      positionPrior: r.position_prior == null ? null : num(r.position_prior),
     })),
     topPages: topPagesRows.map((r) => ({
       page: str(r.page),
@@ -958,6 +1196,10 @@ async function gscSection(clientIds: number[], win: WindowRange): Promise<GscSec
       impressions: num(r.impressions),
       ctr: num(r.ctr),
       position: num(r.position),
+      clicksPrior: r.clicks_prior == null ? null : num(r.clicks_prior),
+      impressionsPrior: r.impressions_prior == null ? null : num(r.impressions_prior),
+      ctrPrior: r.ctr_prior == null ? null : num(r.ctr_prior),
+      positionPrior: r.position_prior == null ? null : num(r.position_prior),
     })),
     byDevice: byDeviceRows.map((r) => ({
       device: str(r.device),
@@ -965,11 +1207,17 @@ async function gscSection(clientIds: number[], win: WindowRange): Promise<GscSec
       impressions: num(r.impressions),
       ctr: num(r.ctr),
       position: num(r.position),
+      clicksPrior: r.clicks_prior == null ? null : num(r.clicks_prior),
+      impressionsPrior: r.impressions_prior == null ? null : num(r.impressions_prior),
+      ctrPrior: r.ctr_prior == null ? null : num(r.ctr_prior),
+      positionPrior: r.position_prior == null ? null : num(r.position_prior),
     })),
     byCountry: byCountryRows.map((r) => ({
       country: str(r.country),
       clicks: num(r.clicks),
       impressions: num(r.impressions),
+      clicksPrior: r.clicks_prior == null ? null : num(r.clicks_prior),
+      impressionsPrior: r.impressions_prior == null ? null : num(r.impressions_prior),
     })),
   };
 }
@@ -1027,53 +1275,122 @@ async function gaSection(clientIds: number[], win: WindowRange): Promise<GaSecti
         [clientIds, win.currentStart, win.currentEnd]
       ),
       magnetQuery<AnyRow>(
-        `SELECT COALESCE(source_medium, '(unknown)') AS source_medium,
-                COALESCE(SUM(sessions), 0)::bigint AS sessions,
-                COALESCE(SUM(total_users), 0)::bigint AS total_users,
-                COALESCE(SUM(engaged_sessions), 0)::bigint AS engaged_sessions,
-                COALESCE(SUM(event_count), 0)::bigint AS event_count
-           FROM ga_source_medium_data
-          WHERE id_client = ANY($1::int[])
-            AND date >= $2::date AND date < $3::date
-          GROUP BY source_medium
-          ORDER BY sessions DESC
+        `WITH cur AS (
+           SELECT COALESCE(source_medium, '(unknown)') AS source_medium,
+                  SUM(sessions) AS sessions,
+                  SUM(total_users) AS total_users,
+                  SUM(engaged_sessions) AS engaged_sessions,
+                  SUM(event_count) AS event_count
+             FROM ga_source_medium_data
+            WHERE id_client = ANY($1::int[])
+              AND date >= $2::date AND date < $3::date
+            GROUP BY source_medium
+         ),
+         pri AS (
+           SELECT COALESCE(source_medium, '(unknown)') AS source_medium,
+                  SUM(sessions) AS sessions,
+                  SUM(total_users) AS total_users,
+                  SUM(engaged_sessions) AS engaged_sessions,
+                  SUM(event_count) AS event_count
+             FROM ga_source_medium_data
+            WHERE id_client = ANY($1::int[])
+              AND date >= $4::date AND date < $5::date
+            GROUP BY source_medium
+         )
+         SELECT cur.source_medium,
+                COALESCE(cur.sessions, 0)::bigint AS sessions,
+                COALESCE(cur.total_users, 0)::bigint AS total_users,
+                COALESCE(cur.engaged_sessions, 0)::bigint AS engaged_sessions,
+                COALESCE(cur.event_count, 0)::bigint AS event_count,
+                pri.sessions::bigint AS sessions_prior,
+                pri.total_users::bigint AS total_users_prior,
+                pri.engaged_sessions::bigint AS engaged_sessions_prior,
+                pri.event_count::bigint AS event_count_prior
+           FROM cur
+           LEFT JOIN pri USING (source_medium)
+          ORDER BY cur.sessions DESC
           LIMIT 25`,
-        [clientIds, win.currentStart, win.currentEnd]
+        [clientIds, win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
       ),
       magnetQuery<AnyRow>(
-        `SELECT COALESCE(country, '(unknown)') AS country,
-                COALESCE(SUM(active_user), 0)::bigint AS active_users
-           FROM ga_users_by_country
-          WHERE id_client = ANY($1::int[])
-            AND date >= $2::date AND date < $3::date
-          GROUP BY country
-          ORDER BY active_users DESC
+        `WITH cur AS (
+           SELECT COALESCE(country, '(unknown)') AS country,
+                  SUM(active_user) AS active_users
+             FROM ga_users_by_country
+            WHERE id_client = ANY($1::int[])
+              AND date >= $2::date AND date < $3::date
+            GROUP BY country
+         ),
+         pri AS (
+           SELECT COALESCE(country, '(unknown)') AS country,
+                  SUM(active_user) AS active_users
+             FROM ga_users_by_country
+            WHERE id_client = ANY($1::int[])
+              AND date >= $4::date AND date < $5::date
+            GROUP BY country
+         )
+         SELECT cur.country,
+                COALESCE(cur.active_users, 0)::bigint AS active_users,
+                pri.active_users::bigint AS active_users_prior
+           FROM cur
+           LEFT JOIN pri USING (country)
+          ORDER BY cur.active_users DESC
           LIMIT 15`,
-        [clientIds, win.currentStart, win.currentEnd]
+        [clientIds, win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
       ),
       magnetQuery<AnyRow>(
-        `SELECT COALESCE(page_title, '(unknown)') AS page_title,
-                COALESCE(SUM(screen_page_view), 0)::bigint AS views
-           FROM ga_views_by_page_title
-          WHERE id_client = ANY($1::int[])
-            AND date >= $2::date AND date < $3::date
-          GROUP BY page_title
-          ORDER BY views DESC
+        `WITH cur AS (
+           SELECT COALESCE(page_title, '(unknown)') AS page_title,
+                  SUM(screen_page_view) AS views
+             FROM ga_views_by_page_title
+            WHERE id_client = ANY($1::int[])
+              AND date >= $2::date AND date < $3::date
+            GROUP BY page_title
+         ),
+         pri AS (
+           SELECT COALESCE(page_title, '(unknown)') AS page_title,
+                  SUM(screen_page_view) AS views
+             FROM ga_views_by_page_title
+            WHERE id_client = ANY($1::int[])
+              AND date >= $4::date AND date < $5::date
+            GROUP BY page_title
+         )
+         SELECT cur.page_title,
+                COALESCE(cur.views, 0)::bigint AS views,
+                pri.views::bigint AS views_prior
+           FROM cur
+           LEFT JOIN pri USING (page_title)
+          ORDER BY cur.views DESC
           LIMIT 20`,
-        [clientIds, win.currentStart, win.currentEnd]
+        [clientIds, win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
       ),
       magnetQuery<AnyRow>(
         // ga_events.id_client is `character varying` (the other GA tables use
         // integer) — pass the ids as text and compare against the varchar column.
-        `SELECT COALESCE(event_name, '(unknown)') AS event_name,
-                COALESCE(SUM(event_count), 0)::bigint AS count
-           FROM ga_events
-          WHERE id_client = ANY($1::text[])
-            AND date >= $2::date AND date < $3::date
-          GROUP BY event_name
-          ORDER BY count DESC
+        `WITH cur AS (
+           SELECT COALESCE(event_name, '(unknown)') AS event_name,
+                  SUM(event_count) AS count
+             FROM ga_events
+            WHERE id_client = ANY($1::text[])
+              AND date >= $2::date AND date < $3::date
+            GROUP BY event_name
+         ),
+         pri AS (
+           SELECT COALESCE(event_name, '(unknown)') AS event_name,
+                  SUM(event_count) AS count
+             FROM ga_events
+            WHERE id_client = ANY($1::text[])
+              AND date >= $4::date AND date < $5::date
+            GROUP BY event_name
+         )
+         SELECT cur.event_name,
+                COALESCE(cur.count, 0)::bigint AS count,
+                pri.count::bigint AS count_prior
+           FROM cur
+           LEFT JOIN pri USING (event_name)
+          ORDER BY cur.count DESC
           LIMIT 20`,
-        [clientIds.map(String), win.currentStart, win.currentEnd]
+        [clientIds.map(String), win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
       ),
       gaKeyMetricsSummaryQuery(clientIds, win.priorStart, win.priorEnd),
     ]);
@@ -1112,18 +1429,26 @@ async function gaSection(clientIds: number[], win: WindowRange): Promise<GaSecti
       total_users: num(r.total_users),
       engaged_sessions: num(r.engaged_sessions),
       event_count: num(r.event_count),
+      sessionsPrior: r.sessions_prior == null ? null : num(r.sessions_prior),
+      totalUsersPrior: r.total_users_prior == null ? null : num(r.total_users_prior),
+      engagedSessionsPrior:
+        r.engaged_sessions_prior == null ? null : num(r.engaged_sessions_prior),
+      eventCountPrior: r.event_count_prior == null ? null : num(r.event_count_prior),
     })),
     usersByCountry: countryRows.map((r) => ({
       country: str(r.country),
       active_users: num(r.active_users),
+      activeUsersPrior: r.active_users_prior == null ? null : num(r.active_users_prior),
     })),
     topPages: pageRows.map((r) => ({
       page_title: str(r.page_title),
       views: num(r.views),
+      viewsPrior: r.views_prior == null ? null : num(r.views_prior),
     })),
     topEvents: eventRows.map((r) => ({
       event_name: str(r.event_name),
       count: num(r.count),
+      countPrior: r.count_prior == null ? null : num(r.count_prior),
     })),
   };
 }
@@ -1224,12 +1549,17 @@ async function bingSection(
     }
 
     const siteSummary = buildBingSummary(current);
+    const priorSiteSummary = buildBingSummary(prior);
     if (siteSummary.clicks > 0 || siteSummary.impressions > 0) {
+      const hasPrior = prior.length > 0;
       perSite.push({
         site: f.label,
         clicks: siteSummary.clicks,
         impressions: siteSummary.impressions,
         avgPosition: siteSummary.avgPosition,
+        clicksPrior: hasPrior ? priorSiteSummary.clicks : null,
+        impressionsPrior: hasPrior ? priorSiteSummary.impressions : null,
+        avgPositionPrior: hasPrior ? priorSiteSummary.avgPosition : null,
       });
     }
   }
@@ -1371,38 +1701,130 @@ async function llmSection(
         ORDER BY date ASC`,
       baseArgs(win.priorStart, win.priorEnd)
     ),
-    // Per-(source, page) breakdown — bottom table.
-    magnetQuery<AnyRow>(
-      `SELECT TRIM(SPLIT_PART(source_medium, '/', 1)) AS source,
-              COALESCE(page_title, '(unknown)') AS page_title,
-              COALESCE(SUM(sessions), 0)::bigint AS sessions,
-              COALESCE(SUM(total_users), 0)::bigint AS total_users,
-              COALESCE(SUM(event_count), 0)::bigint AS event_count,
-              COALESCE(SUM(engagement_rate * sessions), 0)::float AS weighted_er
-         FROM ga_source_medium_data
-        WHERE id_client = ANY($1::int[])
-          AND date >= $2::date AND date < $3::date
-          AND ${llmClause}
-        GROUP BY source, page_title
-        ORDER BY sessions DESC
-        LIMIT 50`,
-      baseArgs(win.currentStart, win.currentEnd)
-    ),
-    // Source rollup — for the donut.
-    magnetQuery<AnyRow>(
-      `SELECT TRIM(SPLIT_PART(source_medium, '/', 1)) AS source,
-              COALESCE(SUM(sessions), 0)::bigint AS sessions,
-              COALESCE(SUM(total_users), 0)::bigint AS total_users,
-              COALESCE(SUM(event_count), 0)::bigint AS event_count
-         FROM ga_source_medium_data
-        WHERE id_client = ANY($1::int[])
-          AND date >= $2::date AND date < $3::date
-          AND ${llmClause}
-        GROUP BY source
-        ORDER BY sessions DESC
-        LIMIT 15`,
-      baseArgs(win.currentStart, win.currentEnd)
-    ),
+    // Per-(source, page) breakdown — bottom table. Adds prior-period CTE +
+    // LEFT JOIN so each row exposes per-cell delta values for MetricCell.
+    // The pattern parameters bind once and are reused inside both CTEs.
+    (async () => {
+      const patternStartCur = 4;
+      const patternStartPri = patternStartCur + LLM_SOURCE_PATTERNS.length;
+      const curClause = LLM_SOURCE_PATTERNS.map(
+        (_, i) => `source_medium ILIKE $${i + patternStartCur}`
+      ).join(" OR ");
+      const priClause = LLM_SOURCE_PATTERNS.map(
+        (_, i) => `source_medium ILIKE $${i + patternStartPri}`
+      ).join(" OR ");
+      return magnetQuery<AnyRow>(
+        `WITH cur AS (
+           SELECT TRIM(SPLIT_PART(source_medium, '/', 1)) AS source,
+                  COALESCE(page_title, '(unknown)') AS page_title,
+                  SUM(sessions) AS sessions,
+                  SUM(total_users) AS total_users,
+                  SUM(event_count) AS event_count,
+                  SUM(engagement_rate * sessions)::float AS weighted_er
+             FROM ga_source_medium_data
+            WHERE id_client = ANY($1::int[])
+              AND date >= $2::date AND date < $3::date
+              AND (${curClause})
+            GROUP BY source, page_title
+         ),
+         pri AS (
+           SELECT TRIM(SPLIT_PART(source_medium, '/', 1)) AS source,
+                  COALESCE(page_title, '(unknown)') AS page_title,
+                  SUM(sessions) AS sessions,
+                  SUM(total_users) AS total_users,
+                  SUM(event_count) AS event_count,
+                  SUM(engagement_rate * sessions)::float AS weighted_er
+             FROM ga_source_medium_data
+            WHERE id_client = ANY($1::int[])
+              AND date >= ${`$${patternStartPri + LLM_SOURCE_PATTERNS.length}`}::date
+              AND date < ${`$${patternStartPri + LLM_SOURCE_PATTERNS.length + 1}`}::date
+              AND (${priClause})
+            GROUP BY source, page_title
+         )
+         SELECT cur.source,
+                cur.page_title,
+                COALESCE(cur.sessions, 0)::bigint AS sessions,
+                COALESCE(cur.total_users, 0)::bigint AS total_users,
+                COALESCE(cur.event_count, 0)::bigint AS event_count,
+                COALESCE(cur.weighted_er, 0)::float AS weighted_er,
+                pri.sessions::bigint AS sessions_prior,
+                pri.total_users::bigint AS total_users_prior,
+                pri.event_count::bigint AS event_count_prior,
+                pri.weighted_er::float AS weighted_er_prior
+           FROM cur
+           LEFT JOIN pri
+             ON cur.source = pri.source
+            AND cur.page_title = pri.page_title
+          ORDER BY cur.sessions DESC
+          LIMIT 50`,
+        [
+          clientIds,
+          win.currentStart,
+          win.currentEnd,
+          ...LLM_SOURCE_PATTERNS,
+          ...LLM_SOURCE_PATTERNS,
+          win.priorStart,
+          win.priorEnd,
+        ]
+      );
+    })(),
+    // Source rollup — for the donut + table. CTE pair so each source row
+    // carries a prior-period value for delta chips.
+    (async () => {
+      const patternStartCur = 4;
+      const patternStartPri = patternStartCur + LLM_SOURCE_PATTERNS.length;
+      const curClause = LLM_SOURCE_PATTERNS.map(
+        (_, i) => `source_medium ILIKE $${i + patternStartCur}`
+      ).join(" OR ");
+      const priClause = LLM_SOURCE_PATTERNS.map(
+        (_, i) => `source_medium ILIKE $${i + patternStartPri}`
+      ).join(" OR ");
+      return magnetQuery<AnyRow>(
+        `WITH cur AS (
+           SELECT TRIM(SPLIT_PART(source_medium, '/', 1)) AS source,
+                  SUM(sessions) AS sessions,
+                  SUM(total_users) AS total_users,
+                  SUM(event_count) AS event_count
+             FROM ga_source_medium_data
+            WHERE id_client = ANY($1::int[])
+              AND date >= $2::date AND date < $3::date
+              AND (${curClause})
+            GROUP BY source
+         ),
+         pri AS (
+           SELECT TRIM(SPLIT_PART(source_medium, '/', 1)) AS source,
+                  SUM(sessions) AS sessions,
+                  SUM(total_users) AS total_users,
+                  SUM(event_count) AS event_count
+             FROM ga_source_medium_data
+            WHERE id_client = ANY($1::int[])
+              AND date >= ${`$${patternStartPri + LLM_SOURCE_PATTERNS.length}`}::date
+              AND date < ${`$${patternStartPri + LLM_SOURCE_PATTERNS.length + 1}`}::date
+              AND (${priClause})
+            GROUP BY source
+         )
+         SELECT cur.source,
+                COALESCE(cur.sessions, 0)::bigint AS sessions,
+                COALESCE(cur.total_users, 0)::bigint AS total_users,
+                COALESCE(cur.event_count, 0)::bigint AS event_count,
+                pri.sessions::bigint AS sessions_prior,
+                pri.total_users::bigint AS total_users_prior,
+                pri.event_count::bigint AS event_count_prior
+           FROM cur
+           LEFT JOIN pri USING (source)
+          ORDER BY cur.sessions DESC
+          LIMIT 15`,
+        [
+          clientIds,
+          win.currentStart,
+          win.currentEnd,
+          ...LLM_SOURCE_PATTERNS,
+          ...LLM_SOURCE_PATTERNS,
+          win.priorStart,
+          win.priorEnd,
+        ]
+      );
+    })(),
   ]);
 
   const buildSummary = (rows: AnyRow[]): LlmTrafficSummary => {
@@ -1430,6 +1852,8 @@ async function llmSection(
     byPage: pageRows.map((r) => {
       const sessions = num(r.sessions);
       const weighted = num(r.weighted_er);
+      const sessionsPrior = r.sessions_prior == null ? null : num(r.sessions_prior);
+      const weightedPrior = r.weighted_er_prior == null ? null : num(r.weighted_er_prior);
       return {
         source: str(r.source, "(direct)"),
         pageTitle: str(r.page_title),
@@ -1437,6 +1861,13 @@ async function llmSection(
         totalUsers: num(r.total_users),
         eventCount: num(r.event_count),
         engagementRate: sessions > 0 ? weighted / sessions : 0,
+        sessionsPrior,
+        totalUsersPrior: r.total_users_prior == null ? null : num(r.total_users_prior),
+        engagementRatePrior:
+          sessionsPrior != null && weightedPrior != null && sessionsPrior > 0
+            ? weightedPrior / sessionsPrior
+            : null,
+        eventCountPrior: r.event_count_prior == null ? null : num(r.event_count_prior),
       };
     }),
     bySource: sourceRows.map((r) => ({
@@ -1444,6 +1875,9 @@ async function llmSection(
       sessions: num(r.sessions),
       totalUsers: num(r.total_users),
       eventCount: num(r.event_count),
+      sessionsPrior: r.sessions_prior == null ? null : num(r.sessions_prior),
+      totalUsersPrior: r.total_users_prior == null ? null : num(r.total_users_prior),
+      eventCountPrior: r.event_count_prior == null ? null : num(r.event_count_prior),
     })),
   };
 }

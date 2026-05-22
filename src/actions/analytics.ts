@@ -4,6 +4,65 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
+
+/** Access scope for the analytics surface.
+ *  - `admin`  — full portfolio access (ADMIN / MANAGER)
+ *  - `client` — restricted to a specific set of magnet client IDs derived
+ *               from the projects this user is a client of */
+type AnalyticsAccess =
+  | { kind: "admin"; role: "ADMIN" | "MANAGER" }
+  | { kind: "client"; magnetClientIds: number[] };
+
+/** Resolve what the current user is allowed to see on `/analytics`.
+ *
+ *  ADMIN / MANAGER → full portfolio (same as `requireAdminOrManager()`).
+ *  CLIENT → limited to the magnet clients of any project that lists them
+ *  in `clientUsers`. The set may be empty (e.g. a CLIENT user whose
+ *  project hasn't been wired to a magnet client yet); callers should
+ *  treat the empty case as "no analytics available."
+ *  Other roles → throws Forbidden. */
+async function requireAnalyticsAccess(): Promise<AnalyticsAccess> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Unauthorized");
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  const role = user?.role ?? "";
+  if (role === "ADMIN" || role === "MANAGER") {
+    return { kind: "admin", role: role as "ADMIN" | "MANAGER" };
+  }
+  if (role === "CLIENT") {
+    const projects = await prisma.project.findMany({
+      where: { clientUsers: { some: { id: session.user.id } } },
+      select: { magnetClientId: true },
+    });
+    const ids = Array.from(
+      new Set(
+        projects
+          .map((p) => p.magnetClientId)
+          .filter((id): id is number => id != null)
+      )
+    );
+    return { kind: "client", magnetClientIds: ids };
+  }
+  throw new Error("Forbidden");
+}
+
+/** Coerce a caller-supplied magnetClientId to one the user is allowed to see.
+ *  For admin/manager, the request is honored as-is. For CLIENT users, the
+ *  ID must be in their allowed set — otherwise we fall back to the first
+ *  allowed ID. Returns null when the user has no analytics scope. */
+function effectiveClientId(
+  access: AnalyticsAccess,
+  requested: number | null | undefined
+): number | null {
+  if (access.kind === "admin") return requested ?? null;
+  const allowed = access.magnetClientIds;
+  if (allowed.length === 0) return null;
+  if (requested != null && allowed.includes(requested)) return requested;
+  return allowed[0];
+}
 import {
   computeClientRows,
   computeKpis,
@@ -67,6 +126,11 @@ export type ProjectAnalytics =
         clientName: string | null;
         website: string | null;
       };
+      /** Per-platform connection flags derived from the magnet `clients`
+       *  row. Used by the source navbar to hide unconnected platforms and
+       *  by the By-Source grid to render a "Not connected" placeholder
+       *  instead of zeros. */
+      links: PlatformLinks;
     }
   | { linked: false; configured: boolean; reason: "not-configured" | "no-match" };
 
@@ -228,7 +292,9 @@ export async function getAnalyticsOverview(
   customRange?: CustomRange,
   magnetClientId?: number | null
 ): Promise<AnalyticsOverview> {
-  await requireAdminOrManager();
+  const access = await requireAnalyticsAccess();
+  // CLIENT users are always pinned to one of their own client IDs.
+  const scopedClientId = effectiveClientId(access, magnetClientId);
 
   const window = coerceWindow(windowKey);
   const custom = sanitizeCustom(customRange);
@@ -253,8 +319,8 @@ export async function getAnalyticsOverview(
   // When filtering to a specific client, skip the active filter so even
   // archived clients can be inspected on demand.
   const activeClients =
-    magnetClientId != null
-      ? allClients.filter((c) => c.id === magnetClientId)
+    scopedClientId != null
+      ? allClients.filter((c) => c.id === scopedClientId)
       : allClients.filter((c) => c.client_status !== false);
 
   const [kpis, rows, projectLookup] = await Promise.all([
@@ -339,6 +405,20 @@ export async function getProjectAnalytics(
     computeKpis([resolved.magnetClient], range),
     computeDetailedAnalytics([resolved.magnetClient], range, businessName),
   ]);
+  const mc = resolved.magnetClient;
+  const links: PlatformLinks = {
+    fb: hasId(mc.fb_account_id),
+    googleAds: hasId(mc.google_ads_id),
+    lsa: hasId(mc.lsa_customer_id),
+    ghl: hasId(mc.ghl_location_id),
+    ga: hasId(mc.ga_id),
+    gsc: hasId(mc.website),
+    // Geogrid / AdviceLocal aren't required by the source navbar — those
+    // columns aren't on the MagnetClient projection used here, so we leave
+    // them false. The dedicated Local Presence fetch fills them in.
+    geogrid: false,
+    adviceLocal: false,
+  };
   return {
     linked: true,
     configured: true,
@@ -347,11 +427,12 @@ export async function getProjectAnalytics(
     kpis,
     detailed,
     magnetClient: {
-      id: resolved.magnetClient.id,
+      id: mc.id,
       businessName,
-      clientName: resolved.magnetClient.client_name,
-      website: resolved.magnetClient.website,
+      clientName: mc.client_name,
+      website: mc.website,
     },
+    links,
   };
 }
 
@@ -364,7 +445,8 @@ export async function getDetailedOverview(
   customRange?: CustomRange,
   magnetClientId?: number | null
 ): Promise<DetailedAnalyticsResult> {
-  await requireAdminOrManager();
+  const access = await requireAnalyticsAccess();
+  const scopedClientId = effectiveClientId(access, magnetClientId);
 
   const window = coerceWindow(windowKey);
   const custom = sanitizeCustom(customRange);
@@ -384,14 +466,14 @@ export async function getDetailedOverview(
 
   const allClients = await listMagnetClients();
   const activeClients =
-    magnetClientId != null
-      ? allClients.filter((c) => c.id === magnetClientId)
+    scopedClientId != null
+      ? allClients.filter((c) => c.id === scopedClientId)
       : allClients.filter((c) => c.client_status !== false);
   const label =
-    magnetClientId != null
+    scopedClientId != null
       ? activeClients[0]?.business_name ??
         activeClients[0]?.client_name ??
-        `Client #${magnetClientId}`
+        `Client #${scopedClientId}`
       : "All clients";
   const detailed = await computeDetailedAnalytics(activeClients, range, label);
 
@@ -410,7 +492,23 @@ export async function getOverallAnalysis(
   customRange?: CustomRange,
   magnetClientId?: number | null
 ): Promise<OverallAnalysisResult> {
-  await requireAdminOrManager();
+  // Cross-client narrative is an admin/manager surface — CLIENT users get
+  // an empty result so the UI's optional rendering path stays happy
+  // without leaking portfolio insights.
+  const access = await requireAnalyticsAccess();
+  if (access.kind === "client") {
+    const window = coerceWindow(windowKey);
+    const custom = sanitizeCustom(customRange);
+    const effectiveWindow: AnalyticsWindow = window === "custom" && !custom ? "30d" : window;
+    const windowLabel =
+      effectiveWindow === "custom" && custom ? customLabel(custom) : LABELS[effectiveWindow];
+    return {
+      configured: isMagnetConfigured(),
+      window: effectiveWindow,
+      windowLabel,
+      analysis: emptyOverallAnalysis(windowLabel),
+    };
+  }
 
   const window = coerceWindow(windowKey);
   const custom = sanitizeCustom(customRange);
@@ -457,7 +555,23 @@ export async function getClientHealth(
   customRange?: CustomRange,
   magnetClientId?: number | null
 ): Promise<ClientHealthResult> {
-  await requireAdminOrManager();
+  // Portfolio health rollup — CLIENT users have no portfolio to surface, so
+  // we return empty instead of throwing. The UI already hides this section
+  // when filtering to a single client.
+  const access = await requireAnalyticsAccess();
+  if (access.kind === "client") {
+    const window = coerceWindow(windowKey);
+    const custom = sanitizeCustom(customRange);
+    const effectiveWindow: AnalyticsWindow = window === "custom" && !custom ? "30d" : window;
+    const windowLabel =
+      effectiveWindow === "custom" && custom ? customLabel(custom) : LABELS[effectiveWindow];
+    return {
+      configured: isMagnetConfigured(),
+      window: effectiveWindow,
+      windowLabel,
+      health: emptyClientHealth(windowLabel),
+    };
+  }
 
   const window = coerceWindow(windowKey);
   const custom = sanitizeCustom(customRange);
@@ -550,7 +664,14 @@ function hasId(v: string | null | undefined): boolean {
 export async function getClientLocalPresence(
   magnetClientId: number
 ): Promise<LocalPresence> {
-  await requireAdminOrManager();
+  const access = await requireAnalyticsAccess();
+  // CLIENT users can only inspect a magnet client they're attached to.
+  if (
+    access.kind === "client" &&
+    !access.magnetClientIds.includes(magnetClientId)
+  ) {
+    throw new Error("Forbidden: client not in your scope.");
+  }
   if (!isMagnetConfigured()) {
     return {
       configured: false,
@@ -670,10 +791,16 @@ export async function linkProjectToMagnetClient(
 export async function listMagnetClientsForPicker(): Promise<
   { id: number; businessName: string; clientName: string | null }[]
 > {
-  await requireAdminOrManager();
+  const access = await requireAnalyticsAccess();
   if (!isMagnetConfigured()) return [];
   const rows = await listMagnetClients();
-  return rows.map((r) => ({
+  // CLIENT users only see their own client(s) in the picker — so the
+  // dropdown can't be used to escape their scope.
+  const filtered =
+    access.kind === "client"
+      ? rows.filter((r) => access.magnetClientIds.includes(r.id))
+      : rows;
+  return filtered.map((r) => ({
     id: r.id,
     businessName: r.business_name ?? r.client_name ?? `Client ${r.id}`,
     clientName: r.client_name,

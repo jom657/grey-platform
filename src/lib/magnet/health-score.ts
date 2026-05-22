@@ -20,12 +20,41 @@ const num = (v: unknown): number => {
 const clamp = (n: number, lo: number, hi: number): number =>
   Math.max(lo, Math.min(hi, n));
 
-/** Percent delta with smart handling of zero priors, capped ±100. */
-function deltaPctOrNew(current: number, prior: number): number | null {
+/** Percent delta with magnitude-aware smoothing, capped ±100.
+ *
+ *  The naive `(current - prior) / prior * 100` math snaps to ±100 the moment
+ *  either side crosses zero — so a client whose GSC clicks went 0→3 looks
+ *  identical to 0→30,000, and a single dropped metric tanks the whole
+ *  composite to −100. That produces a bimodal distribution where small
+ *  sites cluster at exactly 0 or 100 regardless of true performance.
+ *
+ *  The fix: Bayesian-style smoothing — divide the absolute change by
+ *  `prior + smoothing` instead of `prior` alone. The smoothing constant
+ *  is set per-metric to the metric's volume floor (so it represents
+ *  "the minimum movement we care about"). Effect:
+ *
+ *    prior=0,  current=floor    → +50  (was +100)
+ *    prior=0,  current=10×floor → +91  (was +100)
+ *    prior=floor, current=0     → −50  (was −100)
+ *    prior=10×floor, current=0  → −91  (was −100)
+ *
+ *  Real movements still saturate at ±100; trivial ones no longer do. */
+function deltaPctOrNew(
+  current: number,
+  prior: number,
+  smoothing: number = 0
+): number | null {
   if (prior <= 0 && current <= 0) return null;
-  if (prior <= 0 && current > 0) return 100;
-  if (prior > 0 && current === 0) return -100;
-  return clamp(Math.round(((current - prior) / prior) * 100), -100, 100);
+  const denom = prior + smoothing;
+  if (denom <= 0) {
+    // No smoothing AND prior is zero — fall back to the legacy snap so
+    // metrics without a sensible floor (e.g. GSC position) still produce
+    // a directional signal.
+    if (current > 0) return 100;
+    if (prior > 0) return -100;
+    return null;
+  }
+  return clamp(Math.round(((current - prior) / denom) * 100), -100, 100);
 }
 
 // ── Volume floors ────────────────────────────────────────────────────────────
@@ -180,6 +209,22 @@ function combineGroup(parts: Part[]): number | null {
   return weighted / totalW;
 }
 
+/** Smoothing constants per metric. Picked to roughly match the volume floor
+ *  so "barely cleared the floor" doesn't snap to ±100. For ratios like
+ *  ad conversion rate, set to a typical baseline (5%) instead. */
+const SMOOTH = {
+  gscPosition: 0, // position is already a small absolute value, no zero-snap risk
+  gscImpressions: FLOOR.gscImpressions,
+  gscClicks: FLOOR.gscClicks,
+  gaUsers: FLOOR.gaUsers,
+  lsaLeads: FLOOR.lsaLeads,
+  adsConversions: FLOOR.adsConversions,
+  adsPhoneCalls: FLOOR.adsPhoneCalls,
+  adsConvRate: 0.05, // 5% — a healthy baseline conv rate
+  adsInteractions: FLOOR.adsInteractions,
+  adsClicks: FLOOR.adsClicks,
+} as const;
+
 function computeSubScores(t: ClientHealthTotals): HealthSubScores {
   // ── Rank group ─────────────────────────────────────────────────────────────
   const rankParts: Part[] = [];
@@ -191,13 +236,21 @@ function computeSubScores(t: ClientHealthTotals): HealthSubScores {
     t.gscPositionCurrent != null &&
     t.gscPositionPrior != null
   ) {
-    const posDelta = deltaPctOrNew(t.gscPositionCurrent, t.gscPositionPrior);
+    const posDelta = deltaPctOrNew(
+      t.gscPositionCurrent,
+      t.gscPositionPrior,
+      SMOOTH.gscPosition
+    );
     if (posDelta != null) {
       rankParts.push({ value: -posDelta, weight: RANK_W.position });
     }
   }
   if (impVol >= FLOOR.gscImpressions) {
-    const impDelta = deltaPctOrNew(t.gscImpressionsCurrent, t.gscImpressionsPrior);
+    const impDelta = deltaPctOrNew(
+      t.gscImpressionsCurrent,
+      t.gscImpressionsPrior,
+      SMOOTH.gscImpressions
+    );
     if (impDelta != null) {
       rankParts.push({ value: impDelta, weight: RANK_W.impressions });
     }
@@ -208,12 +261,16 @@ function computeSubScores(t: ClientHealthTotals): HealthSubScores {
   const trafficParts: Part[] = [];
   const gscClicksVol = t.gscClicksCurrent + t.gscClicksPrior;
   if (gscClicksVol >= FLOOR.gscClicks) {
-    const d = deltaPctOrNew(t.gscClicksCurrent, t.gscClicksPrior);
+    const d = deltaPctOrNew(
+      t.gscClicksCurrent,
+      t.gscClicksPrior,
+      SMOOTH.gscClicks
+    );
     if (d != null) trafficParts.push({ value: d, weight: TRAFFIC_W.gscClicks });
   }
   const gaUsersVol = t.gaUsersCurrent + t.gaUsersPrior;
   if (gaUsersVol >= FLOOR.gaUsers) {
-    const d = deltaPctOrNew(t.gaUsersCurrent, t.gaUsersPrior);
+    const d = deltaPctOrNew(t.gaUsersCurrent, t.gaUsersPrior, SMOOTH.gaUsers);
     if (d != null) trafficParts.push({ value: d, weight: TRAFFIC_W.gaUsers });
   }
   const traffic = combineGroup(trafficParts);
@@ -222,17 +279,29 @@ function computeSubScores(t: ClientHealthTotals): HealthSubScores {
   const leadsParts: Part[] = [];
   const lsaVol = t.lsaLeadsCurrent + t.lsaLeadsPrior;
   if (lsaVol >= FLOOR.lsaLeads) {
-    const d = deltaPctOrNew(t.lsaLeadsCurrent, t.lsaLeadsPrior);
+    const d = deltaPctOrNew(
+      t.lsaLeadsCurrent,
+      t.lsaLeadsPrior,
+      SMOOTH.lsaLeads
+    );
     if (d != null) leadsParts.push({ value: d, weight: LEADS_W.lsa });
   }
   const convVol = t.adsConversionsCurrent + t.adsConversionsPrior;
   if (convVol >= FLOOR.adsConversions) {
-    const d = deltaPctOrNew(t.adsConversionsCurrent, t.adsConversionsPrior);
+    const d = deltaPctOrNew(
+      t.adsConversionsCurrent,
+      t.adsConversionsPrior,
+      SMOOTH.adsConversions
+    );
     if (d != null) leadsParts.push({ value: d, weight: LEADS_W.adsConversions });
   }
   const callsVol = t.adsPhoneCallsCurrent + t.adsPhoneCallsPrior;
   if (callsVol >= FLOOR.adsPhoneCalls) {
-    const d = deltaPctOrNew(t.adsPhoneCallsCurrent, t.adsPhoneCallsPrior);
+    const d = deltaPctOrNew(
+      t.adsPhoneCallsCurrent,
+      t.adsPhoneCallsPrior,
+      SMOOTH.adsPhoneCalls
+    );
     if (d != null) leadsParts.push({ value: d, weight: LEADS_W.phoneCalls });
   }
   const leads = combineGroup(leadsParts);
@@ -242,15 +311,27 @@ function computeSubScores(t: ClientHealthTotals): HealthSubScores {
   const interVol = t.adsInteractionsCurrent + t.adsInteractionsPrior;
   if (interVol >= FLOOR.adsInteractions) {
     // Conv rate
-    const d = deltaPctOrNew(t.adsConvRateCurrent, t.adsConvRatePrior);
+    const d = deltaPctOrNew(
+      t.adsConvRateCurrent,
+      t.adsConvRatePrior,
+      SMOOTH.adsConvRate
+    );
     if (d != null) adsParts.push({ value: d, weight: ADS_W.convRate });
     // Interactions
-    const di = deltaPctOrNew(t.adsInteractionsCurrent, t.adsInteractionsPrior);
+    const di = deltaPctOrNew(
+      t.adsInteractionsCurrent,
+      t.adsInteractionsPrior,
+      SMOOTH.adsInteractions
+    );
     if (di != null) adsParts.push({ value: di, weight: ADS_W.interactions });
   }
   const adsClicksVol = t.adsClicksCurrent + t.adsClicksPrior;
   if (adsClicksVol >= FLOOR.adsClicks) {
-    const d = deltaPctOrNew(t.adsClicksCurrent, t.adsClicksPrior);
+    const d = deltaPctOrNew(
+      t.adsClicksCurrent,
+      t.adsClicksPrior,
+      SMOOTH.adsClicks
+    );
     if (d != null) adsParts.push({ value: d, weight: ADS_W.clicks });
   }
   const ads = combineGroup(adsParts);

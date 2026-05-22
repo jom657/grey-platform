@@ -107,11 +107,11 @@ async function executePromptSkill(
   // first two and always use the system default — admins control all
   // unattended runs from one place that way.
   const systemDefault = await getSystemDefaultLLM()
-  const providerName = options.forceSystemDefault
+  const providerName = (options.forceSystemDefault
     ? systemDefault.provider
-    : ((skill.providerOverride ??
+    : (skill.providerOverride ??
         run.agent?.provider ??
-        systemDefault.provider) as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER')
+        systemDefault.provider)) as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'
   const model = options.forceSystemDefault
     ? systemDefault.model
     : (skill.modelOverride ?? run.agent?.model ?? systemDefault.model)

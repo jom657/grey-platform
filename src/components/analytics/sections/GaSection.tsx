@@ -2,6 +2,7 @@ import { AnalyticsCard } from "../AnalyticsCard";
 import { AreaSparkline, ShareDonut } from "../charts";
 import {
   AnalyticsDataTable,
+  MetricCell,
   MetricTile,
   SectionHeader,
   Subsection,
@@ -93,7 +94,7 @@ export function GaSection({ data }: { data: GaSectionData }) {
               emptyMessage="No geography data."
               columns={[
                 { key: "c", header: "Country", render: (r) => r.country },
-                { key: "u", header: "Active users", align: "right", render: (r) => fmtNum(r.active_users) },
+                { key: "u", header: "Active users", align: "right", render: (r) => <MetricCell value={r.active_users} prior={r.activeUsersPrior} format="number" /> },
               ]}
             />
           </div>
@@ -114,10 +115,10 @@ export function GaSection({ data }: { data: GaSectionData }) {
                 </span>
               ),
             },
-            { key: "sessions", header: "Sessions", align: "right", render: (r) => fmtNum(r.sessions) },
-            { key: "users", header: "Users", align: "right", render: (r) => fmtNum(r.total_users) },
-            { key: "engaged", header: "Engaged sessions", align: "right", render: (r) => fmtNum(r.engaged_sessions) },
-            { key: "events", header: "Events", align: "right", render: (r) => fmtNum(r.event_count) },
+            { key: "sessions", header: "Sessions", align: "right", render: (r) => <MetricCell value={r.sessions} prior={r.sessionsPrior} format="number" /> },
+            { key: "users", header: "Users", align: "right", render: (r) => <MetricCell value={r.total_users} prior={r.totalUsersPrior} format="number" /> },
+            { key: "engaged", header: "Engaged sessions", align: "right", render: (r) => <MetricCell value={r.engaged_sessions} prior={r.engagedSessionsPrior} format="number" /> },
+            { key: "events", header: "Events", align: "right", render: (r) => <MetricCell value={r.event_count} prior={r.eventCountPrior} format="number" /> },
           ]}
         />
       </Subsection>
@@ -141,7 +142,7 @@ export function GaSection({ data }: { data: GaSectionData }) {
                     </span>
                   ),
                 },
-                { key: "v", header: "Views", align: "right", render: (r) => fmtNum(r.views) },
+                { key: "v", header: "Views", align: "right", render: (r) => <MetricCell value={r.views} prior={r.viewsPrior} format="number" /> },
               ]}
             />
           </div>
@@ -154,7 +155,7 @@ export function GaSection({ data }: { data: GaSectionData }) {
               emptyMessage="No event data."
               columns={[
                 { key: "e", header: "Event name", render: (r) => r.event_name },
-                { key: "c", header: "Count", align: "right", render: (r) => fmtNum(r.count) },
+                { key: "c", header: "Count", align: "right", render: (r) => <MetricCell value={r.count} prior={r.countPrior} format="number" /> },
               ]}
             />
           </div>

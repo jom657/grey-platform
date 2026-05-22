@@ -18,9 +18,9 @@ import { createApiKey } from '@/actions/agents/api-keys'
 
 export function ApiKeyForm({ onSuccess }: { onSuccess?: () => void }) {
   const router = useRouter()
-  const [provider, setProvider] = useState<'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'>(
-    'ANTHROPIC'
-  )
+  const [provider, setProvider] = useState<
+    'ANTHROPIC' | 'OPENAI' | 'OPENROUTER' | 'GOOGLE'
+  >('ANTHROPIC')
   const [keyName, setKeyName] = useState('')
   const [key, setKey] = useState('')
   const [isDefault, setIsDefault] = useState(false)
@@ -61,6 +61,7 @@ export function ApiKeyForm({ onSuccess }: { onSuccess?: () => void }) {
             <SelectItem value="ANTHROPIC">Anthropic</SelectItem>
             <SelectItem value="OPENAI">OpenAI</SelectItem>
             <SelectItem value="OPENROUTER">OpenRouter</SelectItem>
+            <SelectItem value="GOOGLE">Google (Gemini · image)</SelectItem>
           </SelectContent>
         </Select>
       </div>

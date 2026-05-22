@@ -1,12 +1,27 @@
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Globe, Sparkles, ArrowRight, Lock, Plus } from 'lucide-react'
-import { listGlobalAgents } from '@/actions/agents/composer-config'
+import {
+  listGlobalAgents,
+  listGlobalAgentProjects,
+  listProjectsForGlobalAgentScope,
+} from '@/actions/agents/composer-config'
+import { getSkills, getAgentSkills } from '@/actions/agents/skills'
+import { GlobalAgentSkillsPopover } from '@/components/agents/GlobalAgentSkillsPopover'
+import { GlobalAgentProjectsPopover } from '@/components/agents/GlobalAgentProjectsPopover'
 
 export const dynamic = 'force-dynamic'
 
 export default async function GlobalAgentsPage() {
   const agents = await listGlobalAgents()
+  const [allSkills, attachedByAgent, allProjects, projectsByAgent] = await Promise.all([
+    getSkills(),
+    Promise.all(agents.map((a) => getAgentSkills(a.id))),
+    listProjectsForGlobalAgentScope(),
+    Promise.all(agents.map((a) => listGlobalAgentProjects(a.id))),
+  ])
+  const attachedMap = new Map(agents.map((a, i) => [a.id, attachedByAgent[i]]))
+  const projectsMap = new Map(agents.map((a, i) => [a.id, projectsByAgent[i]]))
 
   return (
     <div className="mx-auto w-full max-w-[1100px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
@@ -55,6 +70,12 @@ export default async function GlobalAgentsPage() {
               <th className="text-left px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">
                 Type
               </th>
+              <th className="text-left px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">
+                Skills
+              </th>
+              <th className="text-left px-4 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]">
+                Projects
+              </th>
               <th className="text-right px-5 font-semibold text-muted-foreground text-[11px] uppercase tracking-[0.08em]" />
             </tr>
           </thead>
@@ -96,6 +117,20 @@ export default async function GlobalAgentsPage() {
                       Custom
                     </span>
                   )}
+                </td>
+                <td className="relative z-10 px-4">
+                  <GlobalAgentSkillsPopover
+                    agentId={a.id}
+                    attachedSkills={attachedMap.get(a.id) ?? []}
+                    allSkills={allSkills}
+                  />
+                </td>
+                <td className="relative z-10 px-4">
+                  <GlobalAgentProjectsPopover
+                    agentId={a.id}
+                    selectedProjectIds={(projectsMap.get(a.id) ?? []).map((p) => p.projectId)}
+                    allProjects={allProjects}
+                  />
                 </td>
                 <td className="relative z-10 px-5 text-right">
                   <Link

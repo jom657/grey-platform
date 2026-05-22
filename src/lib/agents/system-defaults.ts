@@ -1,9 +1,13 @@
 import prisma from '@/lib/prisma'
-import type { AiProvider } from '@prisma/client'
 
 const CACHE_TTL_MS = 60_000
 
-let cached: { provider: AiProvider; model: string; ts: number } | null = null
+// Narrowed type at the LLM boundary. The DB `AiProvider` enum also
+// contains GOOGLE (used by image-gen) — that value should never reach the
+// chat-completion code path, so the return type excludes it.
+export type LlmProvider = 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'
+
+let cached: { provider: LlmProvider; model: string; ts: number } | null = null
 
 /**
  * Returns the system-wide default LLM (provider + model). This is the
@@ -13,7 +17,7 @@ let cached: { provider: AiProvider; model: string; ts: number } | null = null
  * /agents/settings/models. Cached in-process for 60s.
  */
 export async function getSystemDefaultLLM(): Promise<{
-  provider: AiProvider
+  provider: LlmProvider
   model: string
 }> {
   const now = Date.now()
@@ -26,8 +30,14 @@ export async function getSystemDefaultLLM(): Promise<{
     create: { id: 'singleton' },
     select: { defaultLlmProvider: true, defaultLlmModel: true },
   })
+  // Defense: if an admin somehow saved GOOGLE as the LLM default, fall
+  // back to ANTHROPIC so the chat path always has a valid value.
+  const provider: LlmProvider =
+    settings.defaultLlmProvider === 'GOOGLE'
+      ? 'ANTHROPIC'
+      : (settings.defaultLlmProvider as LlmProvider)
   cached = {
-    provider: settings.defaultLlmProvider,
+    provider,
     model: settings.defaultLlmModel,
     ts: now,
   }

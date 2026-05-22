@@ -274,8 +274,19 @@ export async function getProjectAiTabData(projectId: string) {
         avatarEmoji: true,
       },
     }),
+    // Global agents are visible to a project ONLY if either:
+    //   (a) the agent has NO GlobalAgentProject rows → unrestricted, every project sees it, OR
+    //   (b) the agent has at least one row matching the current projectId.
+    // Filter via projectAccess relation in a single query.
     prisma.agent.findMany({
-      where: { clientId: null, enabled: true },
+      where: {
+        clientId: null,
+        enabled: true,
+        OR: [
+          { projectAccess: { none: {} } },
+          { projectAccess: { some: { projectId } } },
+        ],
+      },
       orderBy: [{ name: 'asc' }],
       select: {
         id: true,
@@ -547,6 +558,22 @@ export async function pmLoadAgentChat(params: {
   if (agent.clientId !== null && agent.clientId !== ctx.client.id) {
     throw new Error('Agent is not available on this project')
   }
+  // Global agents may be restricted to specific projects via GlobalAgentProject.
+  // If at least one row exists for this agent, only projects in that set can
+  // reach it — guard against direct-URL bypass.
+  if (agent.clientId === null) {
+    const access = await prisma.globalAgentProject.findFirst({
+      where: { agentId: agent.id },
+      select: { id: true },
+    })
+    if (access) {
+      const allowed = await prisma.globalAgentProject.findFirst({
+        where: { agentId: agent.id, projectId },
+        select: { id: true },
+      })
+      if (!allowed) throw new Error('Agent is not available on this project')
+    }
+  }
 
   const conversations = await pmListAgentConversations(projectId, agentId)
 
@@ -582,7 +609,13 @@ export async function pmLoadAgentChat(params: {
     messages: conv.messages,
     conversations: conversations.length > 0
       ? conversations
-      : [{ id: convId, title: conv.title ?? null, summary: conv.summary ?? null, updatedAt: conv.updatedAt }],
+      : [{
+          id: convId,
+          title: conv.title ?? null,
+          summary: conv.summary ?? null,
+          updatedAt: conv.updatedAt,
+          startedBy: conv.startedBy,
+        }],
   }
 }
 
@@ -621,7 +654,13 @@ export async function pmListAgentConversations(projectId: string, agentId: strin
     },
     orderBy: { updatedAt: 'desc' },
     take: PM_CONVERSATIONS_PER_AGENT_CAP,
-    select: { id: true, title: true, summary: true, updatedAt: true },
+    select: {
+      id: true,
+      title: true,
+      summary: true,
+      updatedAt: true,
+      startedBy: { select: { id: true, name: true, image: true } },
+    },
   })
 }
 
@@ -629,7 +668,8 @@ export async function pmCreateConversation(projectId: string, agentId: string, t
   const ctx = await requireProjectMembership(projectId)
   // Verify agent is reachable from this project: per-client agents must
   // belong to the linked client; global agents (clientId IS NULL) are
-  // always allowed.
+  // available everywhere by default but may be restricted to specific
+  // projects via GlobalAgentProject.
   const agent = await prisma.agent.findUnique({
     where: { id: agentId },
     select: { id: true, clientId: true, enabled: true },
@@ -637,6 +677,19 @@ export async function pmCreateConversation(projectId: string, agentId: string, t
   if (!agent || !agent.enabled) throw new Error('Agent not found')
   if (agent.clientId !== null && agent.clientId !== ctx.client.id) {
     throw new Error('Agent is not available on this project')
+  }
+  if (agent.clientId === null) {
+    const access = await prisma.globalAgentProject.findFirst({
+      where: { agentId: agent.id },
+      select: { id: true },
+    })
+    if (access) {
+      const allowed = await prisma.globalAgentProject.findFirst({
+        where: { agentId: agent.id, projectId },
+        select: { id: true },
+      })
+      if (!allowed) throw new Error('Agent is not available on this project')
+    }
   }
 
   const conv = await prisma.agentConversation.create({
@@ -679,6 +732,7 @@ export async function pmGetConversation(projectId: string, conversationId: strin
     where: { id: conversationId },
     include: {
       agent: { select: { id: true, name: true, role: true, model: true, provider: true, avatarEmoji: true } },
+      startedBy: { select: { id: true, name: true, image: true } },
       messages: {
         orderBy: { createdAt: 'asc' },
         select: {

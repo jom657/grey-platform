@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
   Bot,
@@ -146,6 +146,8 @@ function SectionLabel({ children, first = false }: { children: React.ReactNode; 
 
 export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeTab = searchParams.get("tab");
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -205,12 +207,18 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
           : []),
       ];
 
+  // Admin/manager get the full portfolio dashboard + clients admin.
+  // CLIENT users get the same `/analytics` chrome — the page resolves
+  // their allowed magnet client(s) server-side and locks the filter
+  // chip, so they only ever see their own data.
   const analyticsItems: NavItemDef[] = isAdminOrManager
     ? [
         { title: "Dashboard", href: "/analytics", icon: BarChart3 },
         { title: "Clients", href: "/analytics/clients", icon: Building2 },
       ]
-    : [];
+    : isClient && clientProjects.length > 0
+      ? [{ title: "Dashboard", href: "/analytics", icon: BarChart3 }]
+      : [];
 
   const agentChildren: NavItemDef[] = [
     { title: "Clients", href: "/agents", icon: Bot },
@@ -240,6 +248,37 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     );
   }
 
+  // Active-state helpers shared by NavContent + CollapsedNav so the
+  // logic stays in one place. `analyticsItems` may carry an `?tab=...`
+  // suffix (CLIENT shortcut into their project's Analytics tab); we
+  // match the path-portion AND the tab query when present, and we
+  // suppress the parent project's row when a more-specific analytics
+  // shortcut is the active entry.
+  function isAnalyticsItemActive(href: string): boolean {
+    const [pathPart, queryPart] = href.split("?");
+    const targetTab = queryPart
+      ? new URLSearchParams(queryPart).get("tab")
+      : null;
+    return (
+      pathname === pathPart &&
+      (targetTab == null || activeTab === targetTab)
+    );
+  }
+
+  function isPmItemActive(href: string): boolean {
+    const isProjectRow = href.startsWith("/projects/");
+    if (!isProjectRow) return pathname === href;
+    const matches = pathname === href || pathname.startsWith(`${href}/`);
+    if (!matches) return false;
+    // If an analytics shortcut targets this same project, defer the
+    // active highlight to it when ?tab=analytics is set.
+    const moreSpecific = analyticsItems.some((a) =>
+      a.href.startsWith(`${href}?`)
+    );
+    if (moreSpecific && activeTab === "analytics") return false;
+    return true;
+  }
+
   // ─── Expanded nav content ─────────────────────────────────────────────────────
 
   function NavContent({ onNavigate }: { onNavigate?: () => void }) {
@@ -261,24 +300,16 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
         {/* Project Management (CLIENT users see their linked projects directly here) */}
         <SectionLabel>{isClient ? "Projects" : "Project Management"}</SectionLabel>
         <div className="space-y-[1px]">
-          {pmItems.map((item) => {
-            // Active state: exact match for /my-tasks and /projects; for
-            // CLIENT project rows, also match any subpath under that project.
-            const isProjectRow = item.href.startsWith("/projects/");
-            const isActive = isProjectRow
-              ? pathname === item.href || pathname.startsWith(`${item.href}/`)
-              : pathname === item.href;
-            return (
-              <NavItem
-                key={item.href}
-                href={item.href}
-                icon={item.icon}
-                title={item.title}
-                isActive={isActive}
-                onClick={onNavigate}
-              />
-            );
-          })}
+          {pmItems.map((item) => (
+            <NavItem
+              key={item.href}
+              href={item.href}
+              icon={item.icon}
+              title={item.title}
+              isActive={isPmItemActive(item.href)}
+              onClick={onNavigate}
+            />
+          ))}
         </div>
 
         {/* Analytics */}
@@ -292,7 +323,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
                   href={item.href}
                   icon={item.icon}
                   title={item.title}
-                  isActive={pathname === item.href}
+                  isActive={isAnalyticsItemActive(item.href)}
                   onClick={onNavigate}
                 />
               ))}
@@ -426,7 +457,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
             href={item.href}
             icon={item.icon}
             title={item.title}
-            isActive={pathname === item.href}
+            isActive={isPmItemActive(item.href)}
             collapsed
           />
         ))}
@@ -436,7 +467,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
             href={item.href}
             icon={item.icon}
             title={item.title}
-            isActive={pathname === item.href}
+            isActive={isAnalyticsItemActive(item.href)}
             collapsed
           />
         ))}

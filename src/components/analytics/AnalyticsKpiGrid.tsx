@@ -1,205 +1,164 @@
 import {
   Activity,
-  ArrowDownRight,
-  ArrowUpRight,
+  Calendar,
   DollarSign,
   Eye,
   MousePointerClick,
   PhoneCall,
-  TrendingUp,
   Users,
 } from "lucide-react";
 import { AnalyticsCard } from "./AnalyticsCard";
-import { LeadsSparkline } from "./LeadsSparkline";
+import { AreaSparkline } from "./charts";
+import { FeatureKpi } from "./FeatureKpi";
+import { deriveKpiSparklines } from "./kpi-sparklines";
 import type { OverviewKpis } from "@/lib/magnet/types";
-import { cn } from "@/lib/utils";
+import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
 
+// Reference formatting (Dashboard-embed.html `fmtK` + `fmtMoney`):
+//   < 1k        → raw with commas       (162)
+//   < 10k       → 2 decimals + "k"      (5.36k, 2.83k)
+//   < 100k      → 1 decimal + "k"       (18.0k, 14.2k)
+//   < 1M        → 0 decimals + "k"      (760k)
+//   ≥ 1M        → 1–2 decimals + "M"    (1.2M)
 function formatNumber(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 10_000) return `${Math.round(n / 1_000)}k`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  if (n >= 100_000) return `${Math.round(n / 1_000)}k`;
+  if (n >= 10_000) return `${(n / 1_000).toFixed(1)}k`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(2)}k`;
   return new Intl.NumberFormat("en-US").format(Math.round(n));
 }
 
 function formatMoney(n: number): string {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 100_000) return `$${Math.round(n / 1_000)}k`;
   if (n >= 10_000) return `$${(n / 1_000).toFixed(1)}k`;
   if (n >= 1_000) return `$${(n / 1_000).toFixed(2)}k`;
   return `$${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(n)}`;
 }
 
-function DeltaPill({
-  pct,
-  positiveIsGood = true,
-}: {
-  pct: number | null;
-  positiveIsGood?: boolean;
-}) {
-  if (pct === null) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold tabular-nums ring-1 ring-inset bg-muted/60 text-muted-foreground ring-border/40">
-        New
-      </span>
-    );
-  }
-  const positive = pct >= 0;
-  const good = positive === positiveIsGood;
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold tabular-nums ring-1 ring-inset",
-        good
-          ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 ring-emerald-500/25"
-          : "bg-rose-500/12 text-rose-600 dark:text-rose-300 ring-rose-500/25"
-      )}
-    >
-      {positive ? (
-        <ArrowUpRight className="h-3 w-3" />
-      ) : (
-        <ArrowDownRight className="h-3 w-3" />
-      )}
-      {positive ? "+" : ""}
-      {pct}%
-    </span>
-  );
-}
-
-type KpiAccent = "primary" | "emerald" | "amber" | "rose" | "sky" | "accent";
-
-function KpiTile({
-  icon: Icon,
-  label,
-  value,
-  footnote,
-  deltaPct,
-  accent,
-  iconBg,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  value: string;
-  footnote?: string;
-  deltaPct: number | null;
-  accent: KpiAccent;
-  iconBg: string;
-}) {
-  return (
-    <AnalyticsCard accent={accent}>
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <div
-            className={cn(
-              "flex h-9 w-9 items-center justify-center rounded-xl ring-1 ring-inset shrink-0",
-              iconBg
-            )}
-          >
-            <Icon className="h-[17px] w-[17px]" />
-          </div>
-          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
-            {label}
-          </p>
-        </div>
-        <DeltaPill pct={deltaPct} />
-      </div>
-      <p className="text-[32px] font-bold tabular-nums tracking-tight leading-none text-foreground">
-        {value}
-      </p>
-      {footnote && (
-        <p className="text-[11px] text-muted-foreground mt-2 truncate">
-          {footnote}
-        </p>
-      )}
-    </AnalyticsCard>
-  );
-}
-
 export function AnalyticsKpiGrid({
+  kpis,
+  detailed,
+}: {
+  kpis: OverviewKpis;
+  /** Detailed payload used to derive per-tile sparkline series. Pass null
+   *  while detailed is still loading — tiles render without sparklines. */
+  detailed?: DetailedAnalytics | null;
+  /** Retained for API compat; the leads-daily card moved to LeadsDailyCard. */
+  windowLabel?: string;
+}) {
+  const sparks = deriveKpiSparklines(kpis, detailed ?? null);
+  return (
+    <div className="grid gap-3.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+      <FeatureKpi
+        icon={DollarSign}
+        label="Paid spend"
+        value={formatMoney(kpis.spend.current)}
+        context={`FB ${formatMoney(kpis.spend.fb)} · Google ${formatMoney(kpis.spend.google)}`}
+        deltaPct={kpis.spend.deltaPct}
+        spark={sparks.spend}
+        color="var(--c-spend, #d1b46f)"
+      />
+      <FeatureKpi
+        icon={Users}
+        label="Leads"
+        value={formatNumber(kpis.leads.current)}
+        context={`Forms ${formatNumber(kpis.leads.ghlForms)} · LSA ${formatNumber(kpis.leads.lsa)}`}
+        deltaPct={kpis.leads.deltaPct}
+        spark={sparks.leads}
+        color="var(--c-leads, #18cfe3)"
+      />
+      <FeatureKpi
+        icon={PhoneCall}
+        label="Calls"
+        value={formatNumber(kpis.calls.current)}
+        context="GHL call log"
+        deltaPct={kpis.calls.deltaPct}
+        spark={sparks.calls}
+        color="var(--c-calls, #b794f6)"
+      />
+      <FeatureKpi
+        icon={Activity}
+        label="GA sessions"
+        value={formatNumber(kpis.sessions.current)}
+        context="All channels"
+        deltaPct={kpis.sessions.deltaPct}
+        spark={sparks.sessions}
+        color="var(--c-organic, #36d399)"
+      />
+      <FeatureKpi
+        icon={MousePointerClick}
+        label="GSC clicks"
+        value={formatNumber(kpis.gscClicks.current)}
+        context={`${formatNumber(kpis.gscImpressions.current)} impressions`}
+        deltaPct={kpis.gscClicks.deltaPct}
+        spark={sparks.gscClicks}
+        color="var(--accent, #18cfe3)"
+      />
+      <FeatureKpi
+        icon={Eye}
+        label="GSC impressions"
+        value={formatNumber(kpis.gscImpressions.current)}
+        context="Organic surface"
+        deltaPct={kpis.gscImpressions.deltaPct}
+        spark={sparks.gscImpressions}
+        color="var(--c-llm, #f59e0b)"
+      />
+    </div>
+  );
+}
+
+/** Standalone Leads-daily card. The Overview pairs this with ConversionFunnel
+ *  in a 1.6fr/1fr split.
+ *
+ *  Reference (design_handoff_magnetos_dashboard/sources.jsx OverviewView):
+ *    • No icon chip on the header — just uppercase text + subtitle.
+ *    • Chart shows Y-axis ticks (0, 12, 24, 35, 47) + X-axis dates.
+ *    • Smooth Catmull-Rom curve with luminous accent line + gradient fill.
+ *
+ *  We render via `AreaSparkline` (charts.tsx) which already implements the
+ *  full chart chrome — gridlines, axes, hover, glow filter. */
+export function LeadsDailyCard({
   kpis,
   windowLabel,
 }: {
   kpis: OverviewKpis;
   windowLabel: string;
 }) {
+  const buckets = kpis.leadsByDay.map((b) => ({
+    date: b.date,
+    value: b.count,
+  }));
   return (
-    <div className="space-y-4">
-      <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-        <KpiTile
-          icon={DollarSign}
-          label="Paid spend"
-          value={formatMoney(kpis.spend.current)}
-          footnote={`FB ${formatMoney(kpis.spend.fb)} · Google ${formatMoney(kpis.spend.google)}`}
-          deltaPct={kpis.spend.deltaPct}
-          accent="amber"
-          iconBg="bg-amber-500/12 text-amber-600 dark:text-amber-300 ring-amber-500/25"
-        />
-        <KpiTile
-          icon={Users}
-          label="Leads"
-          value={formatNumber(kpis.leads.current)}
-          footnote={`GHL forms ${formatNumber(kpis.leads.ghlForms)} · LSA ${formatNumber(kpis.leads.lsa)}`}
-          deltaPct={kpis.leads.deltaPct}
-          accent="emerald"
-          iconBg="bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 ring-emerald-500/25"
-        />
-        <KpiTile
-          icon={PhoneCall}
-          label="Calls"
-          value={formatNumber(kpis.calls.current)}
-          footnote="GHL call log"
-          deltaPct={kpis.calls.deltaPct}
-          accent="rose"
-          iconBg="bg-rose-500/12 text-rose-600 dark:text-rose-300 ring-rose-500/25"
-        />
-        <KpiTile
-          icon={Activity}
-          label="GA sessions"
-          value={formatNumber(kpis.sessions.current)}
-          footnote="All channels"
-          deltaPct={kpis.sessions.deltaPct}
-          accent="primary"
-          iconBg="bg-primary/12 text-primary ring-primary/25"
-        />
-        <KpiTile
-          icon={MousePointerClick}
-          label="GSC clicks"
-          value={formatNumber(kpis.gscClicks.current)}
-          footnote={`${formatNumber(kpis.gscImpressions.current)} impressions`}
-          deltaPct={kpis.gscClicks.deltaPct}
-          accent="accent"
-          iconBg="bg-accent/12 text-accent ring-accent/25"
-        />
-        <KpiTile
-          icon={Eye}
-          label="GSC impressions"
-          value={formatNumber(kpis.gscImpressions.current)}
-          footnote="Organic surface"
-          deltaPct={kpis.gscImpressions.deltaPct}
-          accent="sky"
-          iconBg="bg-sky-500/12 text-sky-600 dark:text-sky-300 ring-sky-500/25"
+    <AnalyticsCard variant="container" className="!p-0">
+      <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border/30">
+        <div>
+          <h3
+            className="text-[13px] font-semibold uppercase tracking-[0.06em]"
+            style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
+          >
+            Leads — daily
+          </h3>
+          <p
+            className="text-[11.5px] mt-1"
+            style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
+          >
+            Forms + LSA combined · {windowLabel.toLowerCase()}
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 h-6 text-[11px] font-medium border border-border/60 text-muted-foreground tabular-nums whitespace-nowrap">
+          <Calendar className="h-3 w-3" />
+          {windowLabel}
+        </span>
+      </div>
+      <div className="px-4 py-3">
+        <AreaSparkline
+          buckets={buckets}
+          accent="text-primary"
+          label="leads-daily"
+          height={280}
         />
       </div>
-
-      <AnalyticsCard accent="emerald">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl ring-1 ring-inset shrink-0 bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 ring-emerald-500/25">
-              <TrendingUp className="h-[17px] w-[17px]" />
-            </div>
-            <div>
-              <h3 className="text-[15px] font-semibold tracking-tight">
-                Leads — daily
-              </h3>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                Forms + LSA combined · {windowLabel.toLowerCase()}
-              </p>
-            </div>
-          </div>
-          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-            {windowLabel}
-          </span>
-        </div>
-        <LeadsSparkline buckets={kpis.leadsByDay} />
-      </AnalyticsCard>
-    </div>
+    </AnalyticsCard>
   );
 }

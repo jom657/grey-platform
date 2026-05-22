@@ -18,6 +18,15 @@ const agentSchema = z.object({
   enableMemory: z.boolean().default(true),
   enableRag: z.boolean().default(true),
   enableToolUse: z.boolean().default(true),
+  // Image generation — off by default. When ON, the generate_image tool is
+  // registered for this agent. Provider/model override fields are optional;
+  // null/undefined means "fall back to SystemSettings image defaults".
+  enableImageGen: z.boolean().default(false),
+  imageProviderOverride: z
+    .enum(['GOOGLE', 'OPENAI'])
+    .nullable()
+    .optional(),
+  imageModelOverride: z.string().max(200).nullable().optional(),
 })
 
 export async function getAgents(clientId: string) {
