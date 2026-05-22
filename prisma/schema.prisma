@@ -75,6 +75,12 @@ model Project {
   description         String?
   ownerId             String
   googleDriveFolderId String? // Google Drive folder ID for attachments
+  // Distinct folder root for AI-generated images. Auto-created on first
+  // image generation for this project; lives under the SystemSettings
+  // `aiImagesDriveParentFolderId` (or the env var fallback). Intentionally
+  // separate from `googleDriveFolderId` so visual-asset libraries don't
+  // commingle with task attachments.
+  aiImagesDriveFolderId String?
   status              ProjectStatus @default(ONBOARDING)
   endedAt             DateTime? // Set when status transitions to COMPLETED
   // Points at clients.id in the separate `magnet` analytics DB. Auto-filled
@@ -105,6 +111,7 @@ model Project {
   clientLinks        ClientProjectLink[]
   clientUpdates      ClientUpdate[]
   agentConversations AgentConversation[]        @relation("ProjectConversations")
+  globalAgentAccess  GlobalAgentProject[]
   ghlLocation        GhlLocation?               @relation("GhlLocationProjects", fields: [ghlLocationId], references: [locationId], onDelete: SetNull)
 
   @@index([magnetClientId])
@@ -533,6 +540,17 @@ model SystemSettings {
   // editable at /agents/settings/models.
   defaultLlmProvider   AiProvider @default(ANTHROPIC)
   defaultLlmModel      String     @default("claude-haiku-4-5-20251001")
+  // System-wide default IMAGE model used by the generate_image agent tool
+  // when an agent has enableImageGen=true but no per-agent override.
+  // Admin-editable at /agents/settings (image-generation section).
+  defaultImageProvider AiProvider @default(GOOGLE)
+  defaultImageModel    String     @default("gemini-2.5-flash-image")
+  // Drive parent folder where AI-generated images are organized into
+  // auto-created per-project subfolders. Intentionally distinct from the
+  // attachments root so visual-asset libraries stay separate from task
+  // files. Falls back to the GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID env
+  // var when unset, then "root" if neither is set.
+  aiImagesDriveParentFolderId String?
 }
 
 // Project Overview Models
@@ -722,6 +740,7 @@ enum AiProvider {
   ANTHROPIC
   OPENAI
   OPENROUTER
+  GOOGLE
 }
 
 model ApiKey {
@@ -800,6 +819,13 @@ model Agent {
   enableMemory       Boolean     @default(true)
   enableRag          Boolean     @default(true)
   enableToolUse      Boolean     @default(true)
+  // Image-generation tool gate. Off by default — opt in per agent so the
+  // cost isn't accidental. When ON (and enableToolUse is also ON), the
+  // generate_image tool is registered for this agent. Provider/model
+  // override fields below; null = use the SystemSettings image defaults.
+  enableImageGen        Boolean     @default(false)
+  imageProviderOverride AiProvider?
+  imageModelOverride    String?
   maxIterations      Int         @default(10)
   maxTokensPerRun    Int         @default(50000)
   maxCostPerRunCents Int         @default(500)
@@ -812,8 +838,34 @@ model Agent {
   conversations AgentConversation[]
   memories      AgentMemory[]
   skillRuns     SkillRun[]
+  projectAccess GlobalAgentProject[]
 
   @@index([clientId])
+}
+
+// Per-project access control for GLOBAL agents (Agent.clientId IS NULL).
+//
+// Semantics:
+//   - NO rows for an agent → the agent is available in EVERY project's AI tab
+//     (matches the original "global = everywhere" behavior).
+//   - 1+ rows → the agent is RESTRICTED to only the listed projects.
+//
+// Per-client agents (clientId NOT NULL) ignore this table entirely — their
+// scope is already fixed by the client's linked project (via ClientProjectLink).
+// Enforced in `pmLoadAgentChat`, `pmCreateConversation`, and
+// `getProjectAiTabData` under src/actions/agents/project-invocation.ts.
+model GlobalAgentProject {
+  id        String   @id @default(cuid())
+  agentId   String
+  projectId String
+  createdAt DateTime @default(now())
+
+  agent   Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, projectId])
+  @@index([agentId])
+  @@index([projectId])
 }
 
 // One project per client, shared by ALL agents inside that client.

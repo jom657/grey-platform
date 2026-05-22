@@ -53,7 +53,13 @@ export default async function GlobalAgentSettingsPage({ params }: Props) {
           role: agent.role,
           description: agent.description,
           avatarEmoji: agent.avatarEmoji ?? '🤖',
-          provider: agent.provider,
+          // GlobalAgentForm only edits LLM providers — narrow at the
+          // boundary. GOOGLE is image-only and shouldn't appear here, but
+          // defend against legacy rows by snapping back to ANTHROPIC.
+          provider:
+            agent.provider === 'GOOGLE'
+              ? 'ANTHROPIC'
+              : (agent.provider as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'),
           model: agent.model,
           temperature: agent.temperature,
           maxTokens: agent.maxTokens,

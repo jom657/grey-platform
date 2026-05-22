@@ -11,6 +11,7 @@ import {
 } from './project-tools'
 import { draftClientUpdateTool } from './client-update-tool'
 import { getVoiceExamples } from './voice-examples'
+import { generateImageTool } from './image-generation'
 import type { ToolDefinition } from './types'
 
 const searchKnowledgeBase: ToolDefinition = {
@@ -155,6 +156,8 @@ export const TOOL_REGISTRY: Record<string, ToolDefinition> = {
   draft_client_update: draftClientUpdateTool,
   // Voice library (few-shot examples for content generation)
   getVoiceExamples,
+  // Image generation (saved to per-project Drive folder)
+  generate_image: generateImageTool,
 }
 
 export function getToolsForAgent(opts: {
@@ -162,6 +165,7 @@ export function getToolsForAgent(opts: {
   enableRag: boolean
   enableMemory: boolean
   enableToolUse: boolean
+  enableImageGen?: boolean
 }): ToolDefinition[] {
   const tools: ToolDefinition[] = []
 
@@ -197,6 +201,13 @@ export function getToolsForAgent(opts: {
     updateProjectTask,
     addTaskComment,
   )
+
+  // Image generation — gated on the per-agent enableImageGen flag in
+  // addition to the broader enableToolUse already required above. Opt-in
+  // because every call has a real provider cost.
+  if (opts.enableImageGen) {
+    tools.push(generateImageTool)
+  }
 
   // Built-in (Client Assistant) only — these mutate the agents/skills
   // system itself, plus the composer trigger. Surface them only to the

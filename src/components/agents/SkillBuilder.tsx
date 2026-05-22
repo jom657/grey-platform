@@ -9,8 +9,15 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
-import { Plus, Trash2 } from 'lucide-react'
-import { createSkill, updateSkill, type SkillVariable, type ChainStep } from '@/actions/agents/skills'
+import { Plus, Trash2, Sparkles, Loader2, Check, X } from 'lucide-react'
+import {
+  createSkill,
+  updateSkill,
+  polishSkillDescription,
+  polishSkillVariables,
+  type SkillVariable,
+  type ChainStep,
+} from '@/actions/agents/skills'
 import type { Skill } from '@/types/agents'
 
 // Lightweight skill summary for the chain step picker — just enough to show
@@ -58,6 +65,171 @@ export function SkillBuilder({ skill, onSuccess, availableSkills = [] }: Props) 
     ? (skill.chainSteps as unknown as ChainStep[])
     : []
   const [chainSteps, setChainSteps] = useState<ChainStep[]>(initialChainSteps)
+
+  // Description AI-assist state. The button is enabled only when both the
+  // description and the type-specific implementation field have content — the
+  // LLM polishes the admin's wording, it doesn't invent from nothing.
+  const [polishing, setPolishing] = useState(false)
+  const [suggestion, setSuggestion] = useState<string | null>(null)
+
+  const implementationContext =
+    skillType === 'PROMPT_ONLY'
+      ? promptTemplate
+      : skillType === 'HTTP'
+        ? [httpUrl, httpBody].filter(Boolean).join('\n\n')
+        : chainSteps
+            .filter((s) => s.skillId)
+            .map(
+              (s, i) =>
+                `Step ${i + 1}: ${s.skillName || s.skillId} (bindings: ${JSON.stringify(s.inputBindings)})`,
+            )
+            .join('\n')
+
+  const canPolish =
+    description.trim().length > 0 && implementationContext.trim().length > 0 && !polishing
+
+  const handlePolish = async () => {
+    if (!canPolish) return
+    setPolishing(true)
+    setSuggestion(null)
+    try {
+      const result = await polishSkillDescription({
+        description,
+        displayName,
+        skillType,
+        implementationContext,
+      })
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
+      setSuggestion(result.polished)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to polish description')
+    } finally {
+      setPolishing(false)
+    }
+  }
+
+  const acceptSuggestion = () => {
+    if (suggestion) setDescription(suggestion)
+    setSuggestion(null)
+  }
+
+  const discardSuggestion = () => {
+    setSuggestion(null)
+  }
+
+  // Variables AI-assist state. Gated on having at least one variable + a
+  // non-empty implementation context. The LLM polishes names to snake_case,
+  // fills extraction-friendly descriptions, and may add NEW variables when
+  // the implementation references undeclared {{placeholders}}.
+  const [polishingVars, setPolishingVars] = useState(false)
+  const [varsSuggestion, setVarsSuggestion] = useState<
+    | { variables: SkillVariable[]; notes: string[] }
+    | null
+  >(null)
+
+  const hasAnyVarContent = variables.some(
+    (v) => v.name.trim().length > 0 || (v.description ?? '').trim().length > 0,
+  )
+  const canPolishVars =
+    hasAnyVarContent && implementationContext.trim().length > 0 && !polishingVars
+
+  const handlePolishVars = async () => {
+    if (!canPolishVars) return
+    setPolishingVars(true)
+    setVarsSuggestion(null)
+    try {
+      const result = await polishSkillVariables({
+        variables,
+        displayName,
+        skillType,
+        implementationContext,
+      })
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
+      setVarsSuggestion(result)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to polish variables')
+    } finally {
+      setPolishingVars(false)
+    }
+  }
+
+  const acceptVarsSuggestion = () => {
+    if (varsSuggestion) setVariables(varsSuggestion.variables)
+    setVarsSuggestion(null)
+  }
+
+  const discardVarsSuggestion = () => {
+    setVarsSuggestion(null)
+  }
+
+  // Build a per-row diff between current variables and the proposed list so
+  // the suggestion panel can flag renames, type changes, description updates,
+  // and brand-new variables.
+  const varsDiff = (() => {
+    if (!varsSuggestion) return null
+    const byOldName = new Map(variables.map((v) => [v.name.trim().toLowerCase(), v]))
+    const usedOldNames = new Set<string>()
+    type Row = {
+      proposed: SkillVariable
+      status: 'new' | 'unchanged' | 'updated'
+      previousName?: string
+      changes: string[]
+    }
+    const rows: Row[] = varsSuggestion.variables.map((p) => {
+      // Match by normalized name first, then fall back to first unused with
+      // the same description if the LLM renamed.
+      const directMatch = byOldName.get(p.name.toLowerCase())
+      let original = directMatch && !usedOldNames.has(directMatch.name)
+        ? directMatch
+        : undefined
+      if (!original) {
+        for (const v of variables) {
+          const key = v.name.trim().toLowerCase()
+          if (usedOldNames.has(v.name)) continue
+          // Heuristic rename: same description + same type → same variable.
+          if (
+            (v.description ?? '').trim() === (p.description ?? '').trim() &&
+            v.type === p.type &&
+            (v.description ?? '').trim().length > 0
+          ) {
+            original = v
+            break
+          }
+          // Slug-ish match: "Post topic" → "post_topic"
+          const slug = key.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+          if (slug && slug === p.name) {
+            original = v
+            break
+          }
+        }
+      }
+      if (!original) return { proposed: p, status: 'new', changes: [] }
+      usedOldNames.add(original.name)
+      const changes: string[] = []
+      if (original.name !== p.name) changes.push(`renamed from ${original.name || '(blank)'}`)
+      if (original.type !== p.type) changes.push(`type ${original.type} → ${p.type}`)
+      if ((original.description ?? '').trim() !== (p.description ?? '').trim()) {
+        changes.push('description rewritten')
+      }
+      if (original.required !== p.required) {
+        changes.push(p.required ? 'now required' : 'now optional')
+      }
+      return {
+        proposed: p,
+        status: changes.length > 0 ? 'updated' : 'unchanged',
+        previousName: original.name !== p.name ? original.name : undefined,
+        changes,
+      }
+    })
+    const droppedCount = variables.filter((v) => !usedOldNames.has(v.name)).length
+    return { rows, droppedCount }
+  })()
 
   const addVariable = () => {
     setVariables((prev) => [
@@ -152,8 +324,30 @@ export function SkillBuilder({ skill, onSuccess, availableSkills = [] }: Props) 
         </div>
       </div>
 
-      <div className="space-y-1">
-        <Label>Description *</Label>
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-3">
+          <Label>Description *</Label>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={handlePolish}
+            disabled={!canPolish}
+            className="h-7 gap-1.5 px-2.5 text-[12px] text-amber-600 dark:text-amber-300 hover:text-amber-700 dark:hover:text-amber-200 hover:bg-amber-500/10 disabled:opacity-50 disabled:hover:bg-transparent"
+            title={
+              !canPolish && !polishing
+                ? "Write a description and the skill's implementation first"
+                : 'Refine wording with AI'
+            }
+          >
+            {polishing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            {polishing ? 'Improving…' : 'Improve with AI'}
+          </Button>
+        </div>
         <Textarea
           value={description}
           onChange={(e) => setDescription(e.target.value)}
@@ -161,6 +355,52 @@ export function SkillBuilder({ skill, onSuccess, availableSkills = [] }: Props) 
           placeholder="Describe what this skill does and when the agent should use it"
           required
         />
+        <p className="text-[11px] text-muted-foreground">
+          {canPolish || polishing ? (
+            <>Click <span className="text-amber-600 dark:text-amber-300 font-medium">✨ Improve with AI</span> to refine wording so the agent picks this skill reliably.</>
+          ) : (
+            <>Write an initial description and the skill&apos;s implementation first — then ✨ <span className="text-amber-600/80 dark:text-amber-300/80">Improve with AI</span> polishes your wording so the agent picks this skill reliably.</>
+          )}
+        </p>
+
+        {suggestion && (
+          <div className="relative mt-2 rounded-lg border border-amber-500/30 bg-gradient-to-b from-amber-500/[0.06] via-card to-card p-3 shadow-sm">
+            <div
+              className="pointer-events-none absolute -top-8 -right-8 h-20 w-20 rounded-full blur-3xl opacity-60 bg-amber-500/20"
+              aria-hidden
+            />
+            <div className="relative flex items-start justify-between gap-3 mb-1.5">
+              <p className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-amber-600 dark:text-amber-300">
+                <Sparkles className="h-3 w-3" />
+                Suggested rewrite
+              </p>
+              <div className="flex items-center gap-1 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={discardSuggestion}
+                  className="h-7 gap-1 px-2 text-[11.5px] text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Discard
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={acceptSuggestion}
+                  className="h-7 gap-1 px-2.5 text-[11.5px] bg-amber-500 text-white hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-400"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Accept
+                </Button>
+              </div>
+            </div>
+            <p className="relative text-[13px] leading-relaxed text-foreground/95 whitespace-pre-wrap">
+              {suggestion}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Prompt template */}
@@ -238,15 +478,157 @@ export function SkillBuilder({ skill, onSuccess, availableSkills = [] }: Props) 
 
       {/* Input variables */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <Label>Input variables</Label>
-          <Button type="button" size="sm" variant="outline" onClick={addVariable}>
-            <Plus className="w-3.5 h-3.5 mr-1" /> Add variable
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={handlePolishVars}
+              disabled={!canPolishVars}
+              className="h-7 gap-1.5 px-2.5 text-[12px] text-amber-600 dark:text-amber-300 hover:text-amber-700 dark:hover:text-amber-200 hover:bg-amber-500/10 disabled:opacity-50 disabled:hover:bg-transparent"
+              title={
+                !canPolishVars && !polishingVars
+                  ? "Add at least one variable and fill in the skill's implementation first"
+                  : 'Polish names + descriptions, suggest missing variables'
+              }
+            >
+              {polishingVars ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {polishingVars ? 'Improving…' : 'Improve with AI'}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={addVariable}>
+              <Plus className="w-3.5 h-3.5 mr-1" /> Add variable
+            </Button>
+          </div>
         </div>
 
         {variables.length === 0 && (
           <p className="text-xs text-muted-foreground">No variables yet — add them to define the skill&apos;s inputs.</p>
+        )}
+        {variables.length > 0 && (
+          <p className="text-[11px] text-muted-foreground">
+            {canPolishVars || polishingVars ? (
+              <>Click <span className="text-amber-600 dark:text-amber-300 font-medium">✨ Improve with AI</span> to normalize names to snake_case, polish descriptions, and suggest any variables referenced in your prompt but not declared.</>
+            ) : (
+              <>Add an initial variable and the skill&apos;s implementation first — then ✨ <span className="text-amber-600/80 dark:text-amber-300/80">Improve with AI</span> normalizes names, polishes descriptions, and suggests missing variables.</>
+            )}
+          </p>
+        )}
+
+        {varsSuggestion && varsDiff && (
+          <div className="relative mt-2 rounded-lg border border-amber-500/30 bg-gradient-to-b from-amber-500/[0.06] via-card to-card p-3 shadow-sm space-y-2.5">
+            <div
+              className="pointer-events-none absolute -top-8 -right-8 h-20 w-20 rounded-full blur-3xl opacity-60 bg-amber-500/20"
+              aria-hidden
+            />
+            <div className="relative flex items-start justify-between gap-3">
+              <p className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-amber-600 dark:text-amber-300">
+                <Sparkles className="h-3 w-3" />
+                Suggested variables
+                <span className="ml-1 text-muted-foreground/70 normal-case tracking-normal">
+                  ·{' '}
+                  {varsDiff.rows.filter((r) => r.status === 'new').length} new ·{' '}
+                  {varsDiff.rows.filter((r) => r.status === 'updated').length} updated ·{' '}
+                  {varsDiff.rows.filter((r) => r.status === 'unchanged').length} unchanged
+                  {varsDiff.droppedCount > 0 ? ` · ${varsDiff.droppedCount} removed` : ''}
+                </span>
+              </p>
+              <div className="flex items-center gap-1 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={discardVarsSuggestion}
+                  className="h-7 gap-1 px-2 text-[11.5px] text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Discard
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={acceptVarsSuggestion}
+                  className="h-7 gap-1 px-2.5 text-[11.5px] bg-amber-500 text-white hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-400"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Accept all
+                </Button>
+              </div>
+            </div>
+
+            <div className="relative space-y-1.5">
+              {varsDiff.rows.map((row, i) => (
+                <div
+                  key={`${row.proposed.name}-${i}`}
+                  className={`flex items-start gap-2 p-2 rounded-md border text-[12px] ${
+                    row.status === 'new'
+                      ? 'border-emerald-500/30 bg-emerald-500/[0.04]'
+                      : row.status === 'updated'
+                        ? 'border-amber-500/25 bg-amber-500/[0.03]'
+                        : 'border-border/50 bg-card/40 opacity-80'
+                  }`}
+                >
+                  <span
+                    className={`shrink-0 mt-0.5 inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-[0.08em] ${
+                      row.status === 'new'
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                        : row.status === 'updated'
+                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                          : 'bg-muted/60 text-muted-foreground'
+                    }`}
+                  >
+                    {row.status}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <code className="text-[11.5px] font-mono font-semibold text-foreground">
+                        {row.proposed.name}
+                      </code>
+                      <span className="text-[10px] text-muted-foreground font-mono">{row.proposed.type}</span>
+                      <Badge variant={row.proposed.required ? 'default' : 'outline'} className="text-[9px] h-4 px-1.5">
+                        {row.proposed.required ? 'required' : 'optional'}
+                      </Badge>
+                      {row.previousName && (
+                        <span className="text-[10.5px] text-muted-foreground">
+                          ← <code className="font-mono">{row.previousName}</code>
+                        </span>
+                      )}
+                    </div>
+                    {row.proposed.description && (
+                      <p className="mt-1 text-[11.5px] text-foreground/85 leading-snug">
+                        {row.proposed.description}
+                      </p>
+                    )}
+                    {row.changes.length > 0 && (
+                      <p className="mt-1 text-[10.5px] text-amber-600/80 dark:text-amber-300/70">
+                        {row.changes.join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {varsSuggestion.notes.length > 0 && (
+              <div className="relative pt-1 border-t border-amber-500/15">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted-foreground mb-1">
+                  Notes
+                </p>
+                <ul className="space-y-0.5">
+                  {varsSuggestion.notes.map((n, i) => (
+                    <li key={i} className="text-[11.5px] text-foreground/80 leading-snug">
+                      · {n}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
         )}
 
         {variables.map((v, i) => (

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Send, Plus, Loader2, MessageSquare, Sparkles, Globe, ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
@@ -43,7 +45,12 @@ interface Props {
   agent: AgentInfo
   initialConversationId: string
   initialMessages: MessageDb[]
-  initialConversations: { id: string; title: string | null; updatedAt: Date | string }[]
+  initialConversations: {
+    id: string
+    title: string | null
+    updatedAt: Date | string
+    startedBy?: { id: string; name: string | null; image: string | null } | null
+  }[]
   // Omit when rendered inside a sheet/floating panel; the sheet has its
   // own close button and a "back" link would be redundant.
   backHref?: string
@@ -242,8 +249,18 @@ export function ProjectChatPanel({
                     )}
                   >
                     <div className="truncate">{c.title ?? 'Untitled conversation'}</div>
-                    <div className="text-[10px] text-muted-foreground">
-                      {new Date(c.updatedAt).toLocaleString()}
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                      {c.startedBy?.name && (
+                        <>
+                          <span className="truncate font-medium text-foreground/70">
+                            {c.startedBy.name}
+                          </span>
+                          <span className="opacity-50">·</span>
+                        </>
+                      )}
+                      <span className="truncate">
+                        {new Date(c.updatedAt).toLocaleString()}
+                      </span>
                     </div>
                   </button>
                 </li>
@@ -349,6 +366,13 @@ function MessageBubble({
 }) {
   const isUser = message.role === 'USER'
   const isTool = message.role === 'TOOL'
+  // User messages stay plain text — no markdown rendering needed and we
+  // don't want a user's stray `![]()` to become an `<img>`. Assistant +
+  // tool messages render markdown so generate_image URLs become real
+  // inline images.
+  const renderAsMarkdown = !isUser
+  const content = message.content || (message.streaming ? '...' : '')
+
   return (
     <div className={cn('flex gap-3', isUser ? 'justify-end' : 'justify-start')}>
       {!isUser && (
@@ -358,15 +382,35 @@ function MessageBubble({
       )}
       <div
         className={cn(
-          'max-w-[80%] rounded-2xl px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words',
+          'max-w-[80%] rounded-2xl px-4 py-2.5 text-[13.5px] leading-relaxed break-words',
           isUser
-            ? 'bg-primary text-primary-foreground'
+            ? 'bg-primary text-primary-foreground whitespace-pre-wrap'
             : isTool
-              ? 'bg-muted/60 text-muted-foreground italic text-[12.5px]'
+              ? 'bg-muted/60 text-muted-foreground italic text-[12.5px] whitespace-pre-wrap'
               : 'bg-muted/40',
         )}
       >
-        {message.content || (message.streaming ? '...' : '')}
+        {renderAsMarkdown ? (
+          <div className="prose prose-sm max-w-none dark:prose-invert prose-p:my-1 prose-img:rounded-lg prose-img:my-2 prose-img:max-h-[420px] prose-a:text-primary prose-a:underline-offset-2">
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              components={{
+                // Force any rendered <img> to a sane max width and lazy-load.
+                img: ({ ...props }) => (
+                  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+                  <img loading="lazy" {...props} />
+                ),
+                a: ({ ...props }) => (
+                  <a target="_blank" rel="noopener noreferrer" {...props} />
+                ),
+              }}
+            >
+              {content}
+            </ReactMarkdown>
+          </div>
+        ) : (
+          <span className="whitespace-pre-wrap">{content}</span>
+        )}
       </div>
     </div>
   )

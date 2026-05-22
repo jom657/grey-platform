@@ -120,9 +120,10 @@ async function prepareContext(conversationId: string, origin: UsageOrigin, inclu
     agent.enableMemory
       ? prisma.agentMemory.findMany({ where: { clientId: client.id, active: true }, orderBy: { createdAt: 'desc' }, take: 20 })
       : Promise.resolve([]),
-    // Only built-in agents have tools, so only they benefit from the voice
-    // library hint. Cheap groupBy query — single index hit.
-    agent.isBuiltIn
+    // getVoiceExamples is registered for every agent (see tools/registry.ts),
+    // so any agent with tool use can call it. Prefetch the per-type counts so
+    // the prompt hint surfaces. Cheap groupBy query — single index hit.
+    agent.enableToolUse
       ? prisma.contentOutput
           .groupBy({
             by: ['contentType'],
@@ -173,6 +174,7 @@ async function* runToolLoop(ctx: ConvCtx): AsyncGenerator<AgentStreamEvent, RunR
       enableRag: agent.enableRag,
       enableMemory: agent.enableMemory,
       enableToolUse: agent.enableToolUse,
+      enableImageGen: agent.enableImageGen,
     }),
     ...agentSkillTools,
   ]

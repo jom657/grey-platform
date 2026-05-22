@@ -93,13 +93,24 @@ export function SidebarFooter({ collapsed }: Props) {
 
   const userName = session.user.name ?? "Account";
   const userEmail = session.user.email ?? "";
+  const userRole = (session.user as { role?: string } | undefined)?.role;
   const avatarSrc =
     avatarImage !== undefined ? avatarImage : (session.user.image ?? null);
 
+  const roleLabelMap: Record<string, string> = {
+    ADMIN: "Admin",
+    MANAGER: "Manager",
+    MEMBER: "Member",
+    CLIENT: "Client",
+  };
+  const subtitle = (userRole && roleLabelMap[userRole]) ?? userEmail;
+
   // ── User dropdown trigger ───────────────────────────────────
-  // Plain avatar button — no card, no pill, no border. Sized to match
-  // the utility icon buttons so the four footer elements read at one
-  // consistent weight. Hover gets a subtle bg like every other icon.
+  // Collapsed: avatar-only icon button (tooltip surfaces name).
+  // Expanded: identity block — avatar + name + role subtitle — the
+  // whole row is the dropdown trigger so the click target matches
+  // the visible identity. Right-hand icon cluster (theme / bell /
+  // messages) sits as a sibling next to it.
   const userMenu = (
     <DropdownMenu>
       {collapsed ? (
@@ -128,15 +139,22 @@ export function SidebarFooter({ collapsed }: Props) {
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size="icon"
-            className="h-8 w-8 rounded-full p-0 hover:bg-sidebar-accent/80 transition-colors"
+            className="flex h-auto w-full min-w-0 items-center justify-start gap-1.5 rounded-md px-1 py-1 text-left hover:bg-sidebar-accent/80 transition-colors"
             aria-label={userName}
           >
             <UserAvatar
               name={userName}
               image={avatarSrc}
-              className="h-7 w-7"
+              className="h-6 w-6 shrink-0"
             />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[12px] font-medium leading-tight">
+                {userName}
+              </span>
+              <span className="truncate text-[10px] leading-tight text-muted-foreground">
+                {subtitle}
+              </span>
+            </div>
           </Button>
         </DropdownMenuTrigger>
       )}
@@ -191,20 +209,16 @@ export function SidebarFooter({ collapsed }: Props) {
       <div
         className={cn(
           "shrink-0",
-          collapsed ? "px-1.5 py-2" : "px-2 py-2.5"
+          collapsed ? "px-1.5 py-2" : "px-1.5 py-2.5"
         )}
       >
-        {/* All four chrome triggers in a single unified pill — reads as
-            one cohesive footer toolbar rather than a fragmented cluster
-            of pill + lone avatar. The avatar carries a subtle teal ring
-            so it's still visually distinguishable from the
-            tool-style icons (theme, notifications, messages) without
-            breaking the row.
-            Collapsed: stacked vertically since horizontal won't fit a
-            52px rail. */}
+        {/* Two layouts:
+            - Collapsed (52px rail): four icons stacked vertically.
+            - Expanded: identity block on the left (avatar + name +
+              role subtitle, the whole row is the dropdown trigger) +
+              a right-aligned cluster of utility icons (theme, bell,
+              messages). */}
         {collapsed ? (
-          // Collapsed (52px rail): four icons stacked vertically, all
-          // same treatment, hover-bg only.
           <div className="flex flex-col items-center gap-1">
             {userMenu}
             <ThemeToggle />
@@ -214,18 +228,19 @@ export function SidebarFooter({ collapsed }: Props) {
             <ChatNotificationCenter />
           </div>
         ) : (
-          // Expanded: four icons in one flat row, evenly spaced, no
-          // pills/borders/cards/rings. Identical visual weight for
-          // all four; hover background on each button is the only
-          // chrome. This matches Linear/Notion/Vercel's minimal
-          // sidebar-footer pattern.
-          <div className="flex items-center justify-between gap-1 px-1">
-            {userMenu}
-            <ThemeToggle />
-            <NotificationCenter
-              onOpenSettings={() => setIsSettingsOpen(true)}
-            />
-            <ChatNotificationCenter />
+          <div className="flex items-center gap-0.5">
+            <div className="min-w-0 flex-1">{userMenu}</div>
+            {/* Compact icon cluster: shrink the default size-9 ghost
+                buttons to size-6 (24px) with ~13px svgs so all three
+                fit snugly next to the name. Gap-0 → buttons share
+                hover-bg boundaries without crowding the icons. */}
+            <div className="flex shrink-0 items-center gap-0 [&_button]:size-6 [&_button]:rounded-md [&_svg]:!size-[13px]">
+              <ThemeToggle />
+              <NotificationCenter
+                onOpenSettings={() => setIsSettingsOpen(true)}
+              />
+              <ChatNotificationCenter />
+            </div>
           </div>
         )}
         <NotificationSettings

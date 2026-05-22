@@ -1,12 +1,12 @@
 import prisma from '@/lib/prisma'
-import type { Agent, AiProvider } from '@prisma/client'
+import type { Agent } from '@prisma/client'
 
 export const COMPOSER_AGENT_NAME = 'Client Update Composer'
 // One-time bootstrap defaults used ONLY when lazy-creating the Composer agent
 // row for the very first time. After creation, admins control everything via
 // /agents/global/{id}/settings — these constants are NOT consulted again.
 const DEFAULT_MODEL = 'claude-haiku-4-5-20251001'
-const DEFAULT_PROVIDER: AiProvider = 'ANTHROPIC'
+const DEFAULT_PROVIDER: 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER' = 'ANTHROPIC'
 
 const DEFAULT_SYSTEM_PROMPT = `You are the Client Update Composer for a marketing agency.
 
@@ -72,7 +72,10 @@ export async function getComposerAgent(): Promise<Agent> {
 }
 
 export interface ComposerLLMConfig {
-  provider: AiProvider
+  // Composer pipeline runs LLM chat completions only — narrow to the LLM
+  // providers. Image-only providers (GOOGLE for Gemini image) are not
+  // valid here.
+  provider: 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'
   model: string
   temperature: number
   maxTokens: number
@@ -86,8 +89,15 @@ export interface ComposerLLMConfig {
 export async function getComposerLLMConfig(): Promise<ComposerLLMConfig> {
   try {
     const agent = await getComposerAgent()
+    // Defense: composer can only run LLM chat — if an admin somehow set
+    // the composer agent's provider to GOOGLE (which is image-only),
+    // fall back to the safer Anthropic default rather than crash.
+    const provider =
+      agent.provider === 'GOOGLE'
+        ? DEFAULT_PROVIDER
+        : (agent.provider as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER')
     return {
-      provider: agent.provider,
+      provider,
       model: agent.model,
       temperature: agent.temperature,
       maxTokens: agent.maxTokens,

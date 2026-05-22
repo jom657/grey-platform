@@ -9,7 +9,7 @@ import type { AiProvider } from '@/types/agents'
 import type { ApiKeyWithMasked } from '@/types/agents'
 
 const createKeySchema = z.object({
-  provider: z.enum(['ANTHROPIC', 'OPENAI', 'OPENROUTER']),
+  provider: z.enum(['ANTHROPIC', 'OPENAI', 'OPENROUTER', 'GOOGLE']),
   keyName: z.string().min(1).max(100),
   key: z.string().min(10),
   isDefault: z.boolean().default(false),

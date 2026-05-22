@@ -13,8 +13,12 @@ import prisma from '@/lib/prisma'
 import { getApiKeys } from '@/actions/agents/api-keys'
 import { ApiKeyForm } from '@/components/agents/ApiKeyForm'
 import { DeleteApiKeyButton } from '@/components/agents/DeleteApiKeyButton'
-import { getSystemDefaultLLMForAdmin } from '@/actions/agents/system-defaults'
+import {
+  getSystemDefaultLLMForAdmin,
+  getSystemImageDefaultsForAdmin,
+} from '@/actions/agents/system-defaults'
 import { SystemDefaultLLMForm } from './models/system-default-llm-form'
+import { SystemDefaultImageForm } from './models/system-default-image-form'
 
 export const dynamic = 'force-dynamic'
 
@@ -62,6 +66,16 @@ const PROVIDERS = [
       { id: 'meta-llama/llama-4-maverick', label: 'Llama 4 Maverick', tier: 'Meta', inputPer1M: '$0.20', outputPer1M: '$0.60' },
     ],
   },
+  {
+    name: 'Google (image)',
+    key: 'GOOGLE' as const,
+    envVar: 'GOOGLE_GEMINI_API_KEY',
+    accent: 'bg-amber-500/12 text-amber-500 ring-amber-500/20',
+    dot: 'bg-amber-500',
+    models: [
+      { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image (Nano Banana)', tier: 'Image', inputPer1M: '—', outputPer1M: '~$0.04 / image' },
+    ],
+  },
 ]
 
 const TIER_CHIPS: Record<string, string> = {
@@ -73,6 +87,7 @@ const TIER_CHIPS: Record<string, string> = {
   Anthropic: 'bg-primary/12 text-primary ring-primary/20',
   OpenAI: 'bg-emerald-500/12 text-emerald-500 ring-emerald-500/20',
   Google: 'bg-amber-500/12 text-amber-500 ring-amber-500/20',
+  Image: 'bg-amber-500/12 text-amber-500 ring-amber-500/20',
   Meta: 'bg-accent/12 text-accent ring-accent/20',
 }
 
@@ -87,10 +102,16 @@ export default async function AiSettingsPage() {
   })
   if (user?.role !== 'ADMIN') redirect('/agents')
 
-  const [systemDefault, keys] = await Promise.all([
+  const [systemDefault, systemImageDefault, keys] = await Promise.all([
     getSystemDefaultLLMForAdmin(),
+    getSystemImageDefaultsForAdmin(),
     getApiKeys(),
   ])
+  // The system-default image enum allows GOOGLE | OPENAI only in the UI
+  // (the DB enum accepts more values for text LLMs but those don't have
+  // image-gen providers wired up). Narrow safely for the form prop type.
+  const imageProvider: 'GOOGLE' | 'OPENAI' =
+    systemImageDefault.provider === 'OPENAI' ? 'OPENAI' : 'GOOGLE'
 
   return (
     <div className="mx-auto w-full max-w-[1100px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-10">
@@ -123,6 +144,12 @@ export default async function AiSettingsPage() {
           Default model
         </a>
         <a
+          href="#image-defaults"
+          className="px-3 py-1.5 rounded-md ring-1 ring-inset ring-border/60 hover:bg-muted/40 hover:text-foreground text-muted-foreground transition-colors"
+        >
+          Image generation
+        </a>
+        <a
           href="#api-keys"
           className="px-3 py-1.5 rounded-md ring-1 ring-inset ring-border/60 hover:bg-muted/40 hover:text-foreground text-muted-foreground transition-colors"
         >
@@ -146,8 +173,31 @@ export default async function AiSettingsPage() {
           <div className="flex-1 h-px bg-border/60" />
         </div>
         <SystemDefaultLLMForm
-          defaultProvider={systemDefault.provider}
+          // Narrow at the boundary — GOOGLE is image-only and shouldn't
+          // be a valid LLM default; fall back to ANTHROPIC if it ever
+          // leaked into this column.
+          defaultProvider={
+            systemDefault.provider === 'GOOGLE'
+              ? 'ANTHROPIC'
+              : (systemDefault.provider as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER')
+          }
           defaultModel={systemDefault.model}
+        />
+      </section>
+
+      {/* Section 1.5: Image Generation Defaults */}
+      <section id="image-defaults" className="space-y-3 scroll-mt-6">
+        <div className="flex items-center gap-3">
+          <Cpu className="h-4 w-4 text-muted-foreground" />
+          <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            Image Generation
+          </h2>
+          <div className="flex-1 h-px bg-border/60" />
+        </div>
+        <SystemDefaultImageForm
+          defaultProvider={imageProvider}
+          defaultModel={systemImageDefault.model}
+          driveParentFolderId={systemImageDefault.driveParentFolderId}
         />
       </section>
 

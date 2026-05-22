@@ -47,13 +47,12 @@ export function ProjectAiTab({
   const isAdmin = currentUserRole === 'ADMIN' || currentUserRole === 'MANAGER'
 
   // The Ask AI hero used to live here, but the assistant is now reachable
-  // from any project page via the floating ✨ button — no need to also
-  // surface it on this tab. Custom (non-built-in, non-global) agents still
-  // appear so members can pick a specialist; global agents are display-
-  // only and hidden from the grid to avoid empty placeholder cards.
-  const chattableOthers = data.agents.filter(
-    (a) => !a.isBuiltIn && !a.isGlobal,
-  )
+  // from any project page via the floating ✨ button. Custom per-client
+  // agents AND custom global agents both appear in the grid so members can
+  // pick a specialist. Built-ins are excluded because they're triggered via
+  // dedicated actions (Send Client Update via SendUpdateCard; the per-client
+  // Client Assistant via the floating ✨ button).
+  const chattableOthers = data.agents.filter((a) => !a.isBuiltIn)
 
   return (
     <div className="space-y-6 p-4 md:p-6 max-w-[1280px]">

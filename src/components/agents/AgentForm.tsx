@@ -29,7 +29,26 @@ const schema = z.object({
   enableMemory: z.boolean(),
   enableRag: z.boolean(),
   enableToolUse: z.boolean(),
+  enableImageGen: z.boolean(),
+  imageProviderOverride: z.enum(['GOOGLE', 'OPENAI']).nullable(),
+  imageModelOverride: z.string().nullable(),
 })
+
+// Per-provider catalog of image-generation models. Mirrors the catalog in
+// system-default-image-form.tsx — kept duplicated here so this form is
+// self-contained.
+const IMAGE_MODELS_BY_PROVIDER: Record<
+  'GOOGLE' | 'OPENAI',
+  Array<{ value: string; label: string }>
+> = {
+  GOOGLE: [
+    { value: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image (Nano Banana)' },
+  ],
+  OPENAI: [
+    { value: 'gpt-image-1', label: 'gpt-image-1 (newest)' },
+    { value: 'dall-e-3', label: 'DALL·E 3 (legacy)' },
+  ],
+}
 
 type FormData = z.infer<typeof schema>
 
@@ -65,6 +84,10 @@ export function AgentForm({ clientId, agent }: Props) {
           enableMemory: agent.enableMemory,
           enableRag: agent.enableRag,
           enableToolUse: agent.enableToolUse,
+          enableImageGen: agent.enableImageGen ?? false,
+          imageProviderOverride:
+            (agent.imageProviderOverride as 'GOOGLE' | 'OPENAI' | null) ?? null,
+          imageModelOverride: agent.imageModelOverride ?? null,
         }
       : {
           avatarEmoji: '🤖',
@@ -75,12 +98,18 @@ export function AgentForm({ clientId, agent }: Props) {
           enableMemory: true,
           enableRag: true,
           enableToolUse: true,
+          enableImageGen: false,
+          imageProviderOverride: null,
+          imageModelOverride: null,
         },
   })
 
   const enableMemory = watch('enableMemory')
   const enableRag = watch('enableRag')
   const enableToolUse = watch('enableToolUse')
+  const enableImageGen = watch('enableImageGen')
+  const imageProviderOverride = watch('imageProviderOverride')
+  const imageModelOverride = watch('imageModelOverride')
   const selectedProvider = watch('provider')
   const modelsForProvider = MODELS_BY_PROVIDER[selectedProvider] ?? MODELS_BY_PROVIDER.ANTHROPIC
 
@@ -261,6 +290,87 @@ export function AgentForm({ clientId, agent }: Props) {
               Let the agent search the web, read project tasks, and create or update them
               during chat. Turn off for chat-only personas.
             </p>
+          </div>
+        </div>
+        <div className="flex items-start gap-3">
+          <Switch
+            id="enableImageGen"
+            checked={enableImageGen}
+            onCheckedChange={(v) => setValue('enableImageGen', v)}
+            className="mt-0.5"
+            disabled={!enableToolUse}
+          />
+          <div className="space-y-0.5 flex-1 min-w-0">
+            <Label htmlFor="enableImageGen" className="cursor-pointer">
+              Image generation
+            </Label>
+            <p className="text-[12px] text-muted-foreground">
+              Allow this agent to call <code>generate_image</code> mid-chat. Images save
+              to the project&apos;s AI-images Drive folder (auto-created).{' '}
+              {!enableToolUse && (
+                <span className="text-amber-600 dark:text-amber-300">
+                  Requires &ldquo;Agentic tools&rdquo; above.
+                </span>
+              )}
+            </p>
+            {enableImageGen && (
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg border border-dashed border-border/60 bg-muted/30">
+                <div className="space-y-1">
+                  <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                    Image provider
+                  </Label>
+                  <Select
+                    value={imageProviderOverride ?? 'system'}
+                    onValueChange={(v) => {
+                      if (v === 'system') {
+                        setValue('imageProviderOverride', null)
+                        setValue('imageModelOverride', null)
+                      } else {
+                        const next = v as 'GOOGLE' | 'OPENAI'
+                        setValue('imageProviderOverride', next)
+                        const firstModel = IMAGE_MODELS_BY_PROVIDER[next][0]?.value
+                        if (firstModel) setValue('imageModelOverride', firstModel)
+                      }
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="system">Use system default</SelectItem>
+                      <SelectItem value="GOOGLE">Google (Gemini)</SelectItem>
+                      <SelectItem value="OPENAI">OpenAI</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                    Image model
+                  </Label>
+                  <Select
+                    key={imageProviderOverride ?? 'system'}
+                    value={imageModelOverride ?? 'system'}
+                    onValueChange={(v) =>
+                      setValue('imageModelOverride', v === 'system' ? null : v)
+                    }
+                    disabled={!imageProviderOverride}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Use system default" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="system">Use system default</SelectItem>
+                      {imageProviderOverride &&
+                        IMAGE_MODELS_BY_PROVIDER[imageProviderOverride].map((m) => (
+                          <SelectItem key={m.value} value={m.value}>
+                            {m.label}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

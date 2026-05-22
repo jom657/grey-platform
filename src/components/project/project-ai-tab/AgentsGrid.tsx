@@ -60,21 +60,14 @@ export function AgentsGrid({ agents, projectId }: Props) {
                   {agent.role}
                 </p>
               </div>
-              {!agent.isGlobal && (
-                <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
-              )}
+              <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
             </div>
           )
 
-          // Global agents are display-only here — they're invoked via
-          // specific actions like Send Client Update, not free-form chat.
-          if (agent.isGlobal) {
-            return (
-              <Card key={agent.id} className="!py-0 overflow-hidden h-full opacity-90">
-                {cardContent}
-              </Card>
-            )
-          }
+          // Global custom agents are chattable too — pmLoadAgentChat /
+          // pmCreateConversation both accept clientId=null agents and stamp
+          // the conversation with the invoking project's clientId, so RAG,
+          // memory, and Content Library still scope to this project's client.
           return (
             <ProjectChatSheet key={agent.id} projectId={projectId} agentId={agent.id}>
               <button type="button" className="group block w-full text-left">
