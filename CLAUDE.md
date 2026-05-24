@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Google Drive integration for task file storage per project
 - Email notifications with instant and daily/weekly digest modes — digests proactively include overdue and due-soon tasks
 - **AI Agents module** (`/agents`) — multi-tenant client workspaces with custom agents, knowledge base (RAG via pgvector), conversations, no-code skills, content library, and auto-extracted memories. Multi-provider (Anthropic / OpenAI / OpenRouter). See "AI Agents Module" section below.
-- **Analytics module** (`/analytics`) — cross-client marketing performance (admin/manager only). Aggregates ad spend, leads, calls, organic surface from a read-only external "magnet" Postgres. KPI grid, per-platform breakdowns (FB Ads, Google Ads, LSA, GHL Forms/Calls, GSC, GA), and an SEO-weighted **Client Health Score** (0–100, tier-classified: Star / Growing / Stable / At-risk / Critical / Tracking-issue / No-data). See "Analytics Module" section below.
+- **Analytics module** (`/analytics`) — cross-client marketing performance. Admin/manager get full portfolio access; CLIENT users get the same dashboard chrome auto-scoped server-side to their own magnet client. Aggregates ad spend, leads, calls, organic surface from a read-only external "magnet" Postgres. In-page source switcher (Overview + per-platform tabs: FB Ads, Google Ads, LSA, GSC, Bing, GA, LLM, combined GHL, Local Presence), and an SEO-weighted **Client Health Score** (0–100, tier-classified: Star / Growing / Stable / At-risk / Critical / Tracking-issue / No-data). See "Analytics Module" section below.
 - Admin controls for WhatsApp pairing, user management, and project templates
 - JWT-based authentication with role-based access (ADMIN / MANAGER / MEMBER / CLIENT)
 
@@ -63,7 +63,7 @@ Supabase PostgreSQL Database
   - `(dashboard)/` - Protected dashboard, projects, kanban board
   - `(dashboard)/admin/whatsapp/` - WhatsApp QR pairing admin page
   - `(dashboard)/agents/` - AI Agents module (clients, agents, conversations, knowledge, skills, content, tasks, settings, help)
-  - `(dashboard)/analytics/` - cross-client marketing analytics (admin/manager only) — KPIs, health scoring, per-platform breakdowns. See "Analytics Module" section below.
+  - `(dashboard)/analytics/` - cross-client marketing analytics. Admin/manager portfolio; CLIENT users get the same UI scoped to their linked magnet client. KPIs, health scoring, per-platform breakdowns. See "Analytics Module" section below.
   - `api/` - API routes (NextAuth, email, WhatsApp SSE feeds)
   - `api/whatsapp/` - QR stream, status, groups, link/unlink, SSE feed
   - `api/agents/` - Agent chat (SSE), KB upload, queue events, tool approval
@@ -238,12 +238,14 @@ A first-class part of MagnetOS. Each `Client` is an isolated workspace; agents i
 - **Auth gate**: `requireAdminOrManager()` wraps every server action in `src/actions/agents/` — only ADMIN or MANAGER roles can manage agents. PM-side actions use `requireProjectMembership(projectId)` (looser — any project member can chat) and tag conversations `origin=PROJECT_TAB` for the isolation enforcement.
 
 ### Analytics Module
-Cross-client marketing performance dashboard. Aggregates ad spend, leads, calls, and organic surface for every active client from a separate **read-only "magnet" Postgres DB** (the Magnet Marketing source-of-truth pipeline). Admin/Manager only.
+Cross-client marketing performance dashboard. Aggregates ad spend, leads, calls, and organic surface for every active client from a separate **read-only "magnet" Postgres DB** (the Magnet Marketing source-of-truth pipeline).
+
+**Access model**: ADMIN/MANAGER get the full portfolio (any client, "All clients" view). CLIENT role users get the same `/analytics` chrome auto-scoped to their own magnet client(s) — derived from `Project.clientUsers ↔ Project.magnetClientId`. The filter chip is locked (no "All clients", no clear ×), portfolio-only widgets (HealthCountTrio, TopMoversTable, AiInsightBanner, KeyFindings, PerformanceScores) are hidden naturally because they're already gated on `!filteringByClient`. Other roles redirect to `/dashboard`.
 
 - **Routes**:
-  - `/analytics` — main overview. KPI grid + Leads-per-day sparkline + Overall Analysis card + Client Health Score card + Detailed per-platform sections.
+  - `/analytics` — main view. Hero + `SourceTabsBar` (Overview + per-platform tabs) + body that switches based on `?source=` searchParam. Overview body: KPI grid + Leads-per-day sparkline + Conversion Funnel + By-Source 3×3 grid + (admin only) AiInsightBanner / PerformanceScores / KeyFindings / HealthCountTrio + TopMoversTable. Per-source body: dedicated view from `source-views/*` rendered inside a single `SourceHeader`.
   - `/analytics/clients` — admin-only list of every magnet `clients` row with inline edit (right-side sheet), create, and per-row project linking. Backed by `actions/analytics-clients.ts` and `lib/magnet/clients-admin.ts`. **This is the one place MagnetOS writes back to the magnet DB** — uses `magnetExecute` (the only write helper in `lib/magnet/db.ts`) and requires `MAGNET_DATABASE_URL_WRITE` (or an upgraded `MAGNET_DATABASE_URL` user). Editable columns are whitelisted in `lib/magnet/clients-admin-schema.ts`. Inverse project picker (`ProjectInlinePicker`) handles the reassign-confirm flow when the target project is already linked elsewhere.
-  - **Project-level**: every project's "AI Analytics" tab (`ProjectAnalyticsTab.tsx`) renders the same Detailed sections scoped to that project's linked magnet client. Surfaced inside the project layout via `project-page-tabs.tsx`.
+  - **Project-level**: every project's "Analytics" tab (`ProjectAnalyticsTab.tsx`) renders the same source-switcher + per-source views scoped to that project's linked magnet client. Surfaced inside the project layout via `project-page-tabs.tsx`. Project tabs honor `?tab=analytics` deep-links so sidebar / external nav can jump straight to a sub-tab.
 - **Data source**: external Postgres at `MAGNET_DATABASE_URL`. Accessed via a singleton `pg.Pool` in `src/lib/magnet/db.ts` (max 5 conns). **Read queries** (everything in `lib/magnet/queries.ts`, `detailed-queries.ts`, etc.) go through `magnetQuery`. **The only write surface** is `magnetExecute`, used exclusively by `lib/magnet/clients-admin.ts` for the `/analytics/clients` admin page. If `MAGNET_DATABASE_URL` is unset, the page renders a "not configured" banner and skips queries.
 - **Magnet schema (read-only tables we consume)**: `clients` (id, business_name, ga_id, ghl_location_id, fb_account_id, google_ads_id, lsa_customer_id, client_status), `gsc_by_date`, `ga_key_metrics`, `lsa_leads`, `google_ads`, `facebook_ads`, `ghl_forms`, `ghl_calls`. Plus per-platform breakdown tables (`google_ads_*`, `gsc_by_query`, `gsc_by_page`, `gsc_by_device`, `gsc_by_country`, `ga_by_*`, `ghl_forms_*`).
 - **Window toggle** (`AnalyticsWindowToggle`): four modes — `7d` / `30d` / `mtd` / `custom`. `resolveWindow()` in `lib/magnet/queries.ts` returns `{ currentStart, currentEnd, priorStart, priorEnd, days }` where current is **inclusive start, exclusive end** so periods compose cleanly. Prior period always matches current's length for like-for-like delta math. Custom range falls back to 30d if start/end are malformed.
@@ -254,13 +256,16 @@ Cross-client marketing performance dashboard. Aggregates ad spend, leads, calls,
 - **Unlinked client banner**: `getAnalyticsOverview` counts magnet clients that have NO matching project (`unlinkedClientCount`) and surfaces a banner pointing admins to link them. Migration `20260512120523_add_project_magnet_client_id` added the column.
 
 #### Server actions (`src/actions/analytics.ts`)
-All `requireAdminOrManager()`-gated.
-- `getAnalyticsOverview(window, custom?)` — returns `AnalyticsOverview`: KPIs + ClientRow[] + windowLabel + unlinkedClientCount.
-- `getDetailedOverview(window, custom?)` — returns the seven per-platform `DetailedAnalytics` blocks (FB Ads, Google Ads, LSA, GHL Forms, GHL Calls, GSC, GA).
-- `getOverallAnalysis(window, custom?)` — returns the narrative bullets + top-5 winners + top-5 needs-attention.
-- `getClientHealth(window, custom?)` — returns the per-client tier classification + portfolio score.
-- `getProjectAnalytics(projectId, window, custom?)` — project-scoped variant; auto-resolves the project's magnet client.
-- `setProjectMagnetClient(projectId, magnetClientId | null)` — admin action to wire a project to a magnet client.
+Gated by a new `requireAnalyticsAccess()` helper that returns `{ kind: "admin" } | { kind: "client", magnetClientIds }`. Read actions then run `effectiveClientId(access, requested)` to coerce any caller-supplied `magnetClientId` to one the user is allowed to see — CLIENT users can never escape their scope even by crafting URLs. Cross-client narrative endpoints return empty for CLIENT users instead of throwing.
+
+- `getAnalyticsOverview(window, custom?, magnetClientId?)` — returns `AnalyticsOverview`: KPIs + ClientRow[] + windowLabel + unlinkedClientCount. CLIENT users always get a single-client result.
+- `getDetailedOverview(window, custom?, magnetClientId?)` — returns the per-platform `DetailedAnalytics` blocks (FB Ads, Google Ads, LSA, GHL Forms, GHL Calls, GSC, Bing, GA, LLM).
+- `getOverallAnalysis(window, custom?)` — narrative bullets + winners + needs-attention. **Empty for CLIENT users** (portfolio-only).
+- `getClientHealth(window, custom?)` — per-client tier classification + portfolio score. **Empty for CLIENT users**.
+- `getClientLocalPresence(magnetClientId)` — geogrid + AdviceLocal embed URLs + `PlatformLinks` flags. 403s if a CLIENT user requests a client outside their scope.
+- `listMagnetClientsForPicker()` — clients for the filter chip. For CLIENT users, returns only their own clients.
+- `getProjectAnalytics(projectId, window, custom?)` — project-scoped variant; auto-resolves the project's magnet client and includes `links: PlatformLinks` derived inline from the magnet row.
+- `setProjectMagnetClient(projectId, magnetClientId | null)` / `linkProjectToMagnetClient` — admin actions to wire a project to a magnet client. Still `requireAdminOrManager()`.
 
 #### KPIs (`computeKpis` in `lib/magnet/queries.ts`)
 Six headline metrics, each carrying `{ current, prior, deltaPct }`:
@@ -282,9 +287,11 @@ A **0–100 SEO-weighted composite score** per client, where **50 = no change** 
 - Leads — `0.25` (LSA leads 40% + Ads conversions 35% + Ads phone calls 25%)
 - Ads — `0.10` (conv rate 50% + interactions 30% + clicks 20%)
 
-**Math**: each sub-metric becomes a `deltaPctOrNew` (capped ±100, with smart zero-prior handling), grouped into a `-100..+100` per-group score via weighted average, then composited and mapped to `0..100` via `50 + raw / 2`. Missing groups are excluded and remaining weights renormalized — so a client without Google Ads isn't penalized.
+**Math**: each sub-metric becomes a `deltaPctOrNew(current, prior, smoothing)` (capped ±100), grouped into a `-100..+100` per-group score via weighted average, then composited and mapped to `0..100` via `50 + raw / 2`. Missing groups are excluded and remaining weights renormalized — so a client without Google Ads isn't penalized.
 
-**Volume floors** (current + prior combined must clear these or the metric is excluded):
+**Bayesian smoothing**: each call site passes a per-metric `smoothing` constant (≈ the volume floor for that metric — `0.05` for ad conv rate). The delta divides by `prior + smoothing` instead of bare `prior`, so a small-volume site can't snap to ±100 just because it crossed a zero boundary. Real big movers still saturate; e.g. GSC clicks 0→3 now scores ~+11 (was +100), 0→250 scores +91 (still strong), 500→0 scores ~−95 (genuine drop preserved). This kills the bimodal "everyone is either Star/100 or Critical/0" artifact that low-data clients used to exhibit.
+
+**Volume floors** (current + prior combined must clear these or the metric is excluded entirely):
 - GSC impressions ≥ 100, GSC clicks ≥ 25, GA users ≥ 50
 - LSA leads ≥ 3, Ads conversions ≥ 3, Ads phone calls ≥ 3
 - Ads interactions ≥ 100, Ads clicks ≥ 100
@@ -300,23 +307,35 @@ A **0–100 SEO-weighted composite score** per client, where **50 = no change** 
 #### Overall Analysis (`lib/magnet/analysis.ts`)
 Narrative summary card. `pickHeadline()` picks each client's biggest-absolute sub-score movement (e.g. "Traffic +100" vs "Rank -64") so the winners/losers list answers *what's driving each client this period*. Bullets describe portfolio-level moves in organic surface, clicks, rank, conversions. Driven entirely off the same SEO-weighted sub-scores as Client Health, so the two cards always agree.
 
+#### Source switcher (`SourceTabsBar` + `source-registry.ts` + `source-views/`)
+The analytics layout is built around an **in-page source switcher** instead of stacked sections. One Overview view + one dedicated per-source view; switching is local state + `?source=` URL sync.
+
+- **Registry** (`source-registry.ts`): single source of truth for every tab. Each `SourceMeta` carries `id`, `label`, `short` (compact label rendered in the navbar — Overview / Facebook / GADS / LSA / GSC / Bing / GA / LLM / GHL / Presence; full name on hover tooltip), `subtitle`, `iconUrl` or `Icon`, identity `color`, optional `badge`, and `detailedKey` mapping to `DetailedAnalytics`. **Notable**: `ghl` is one tab combining Forms + Calls; `local` is hidden everywhere except single-client view where presence data exists.
+- **Navbar** (`SourceTabsBar.tsx` + CSS in `globals.css` under `.analytics-stage .src-nav*`): flat row (Stripe / Linear style) — no card chrome, single hairline border at the bottom. Active tab gets a glowing 2px underline in the source's identity color + bold text via inline `--tab-accent` CSS variable. "JUMP TO" eyebrow + vertical hairline divider on the left. Responsive: horizontal scroll with right-edge fade mask, scroll-snap, eyebrow drops below 640px, and active tab auto-scrolls into view via `useEffect` so phone users aren't stranded.
+- **Per-source views** (`source-views/{FacebookAds,GoogleAds,Lsa,Gsc,Bing,Ga,Llm,Ghl,Forms,Calls,LocalPresence}View.tsx`): each renders its own `SourceHeader` + body composed from the shared primitives. `FormsView` and `CallsView` accept `hideHeader` so `GhlView` can embed both under one combined header + "FORMS" / "CALLS" section eyebrows.
+- **By-Source grid** (`BySourceGrid.tsx`): the Overview's discoverability strip. Built from a custom `GridTile` array decoupled from `SOURCES` — drops Local Presence (no headline metric), **splits the single GHL tab into two tiles** (GHL Forms purple + GHL Calls green) that both jump to the combined `ghl` tab on click. Tile icons render naked (no chip background), 32px square in the source's color.
+- **Tabs / tiles per-platform link state**: when filtering to a single client, the view receives `links: PlatformLinks` (from `getClientLocalPresence` for the overview, inline on `ProjectAnalytics` for the project tab). `SourceTabsBar` hides tabs for unlinked platforms (active tab always renders); `BySourceGrid` renders unlinked tiles with grayscale icon + **"Not connected — No account linked for this client."** copy + disabled click. Linkage keys: fb_account_id, google_ads_id, lsa_customer_id, ghl_location_id, ga_id, website (GSC). Bing / LLM have no per-client signal and always render.
+
 #### Files
-- **Lib (DB-facing)**: `src/lib/magnet/{db,types,queries,detailed-queries,detailed-types,health-score,analysis,analysis-types,mapping}.ts`
+- **Lib (DB-facing)**: `src/lib/magnet/{db,types,queries,detailed-queries,detailed-types,health-score,analysis,analysis-types,mapping,funnel}.ts`
 - **Lib (LSA live API)**: `src/lib/lsa/{oauth,api,types}.ts` — OAuth-authenticated client for Google Local Services `accountReports:search` + `detailedLeadReports:search`, with a 15-min in-memory cache. Read-only.
-- **LSA actions**: `src/actions/lsa.ts` — `getLsaKpis()` server action (admin/manager). Fans out per LSA customer ID, optionally aggregates across multiple accounts per client. Returns `{ configured: false }` when env vars are missing.
-- **LSA panel**: `src/components/analytics/sections/LsaKpiPanel.tsx` — client component rendered at the top of the existing LSA section. Owns its own date range (default last 30 days, independent of the global window) and account picker (when client has multiple comma-separated `lsa_customer_id` values). Renders only on the single-client filtered view (`/analytics?clientId=X`); hidden on the all-clients overview. Multiple LSA IDs per client are stored as a comma-separated string in the existing `clients.lsa_customer_id` column.
+- **LSA actions**: `src/actions/lsa.ts` — `getLsaKpis()` server action. Fans out per LSA customer ID, optionally aggregates across multiple accounts per client. Returns `{ configured: false }` when env vars are missing.
+- **LSA panel** (`src/components/analytics/LsaKpiPanel.tsx`): rendered at the top of `LsaView` when the client has ≥1 customer ID. Owns its own date range (default last 30 days, independent of the global window) and account picker (when client has multiple comma-separated `lsa_customer_id` values). Multiple LSA IDs per client are stored as a comma-separated string in the existing `clients.lsa_customer_id` column.
 - **Server actions**: `src/actions/analytics.ts`
 - **Pages**: `src/app/(dashboard)/analytics/{page,loading}.tsx`
-- **UI**: `src/components/analytics/{AnalyticsOverviewView, AnalyticsKpiGrid, AnalyticsWindowToggle, AnalyticsClientsTable, ClientHealthSection, OverallAnalysisSection, DetailedSections, LeadsSparkline, MagnetClientPicker, ProjectAnalyticsTab, UnlinkedAnalyticsState, charts, primitives, AnalyticsCard}.tsx` + `sections/{FacebookAds,GoogleAds,Lsa,Gsc,Ga,GhlForms,GhlCalls,CombinedTotals}Section.tsx`
+- **Source registry / views**: `src/components/analytics/source-registry.ts`, `source-primitives.tsx` (`SourceKpiCard`, `ChartCard`, `TableCard`, `BreakdownCard`, `SectionTitle`, `DataTable`, `DeltaPill`, `Chip`, `ProgressBar`, `HourHeat`, `fmtNum`/`fmtMoney`/`fmtDuration`/`fmtPct`), and `source-views/*.tsx`.
+- **Orchestration**: `AnalyticsOverviewView.tsx` (main `/analytics`), `ProjectAnalyticsTab.tsx` (project tab — same source switcher, scoped to one client), `SourceTabsBar.tsx`, `SourceHeader.tsx`, `BySourceGrid.tsx`.
+- **Overview widgets**: `AnalyticsKpiGrid.tsx` + `FeatureKpi.tsx`, `LeadsDailyCard`, `ConversionFunnel.tsx`, `AiInsightBanner.tsx`, `HeadlineReadCard.tsx`, `PerformanceScoresCard.tsx`, `KeyFindingsCard.tsx`, `HealthCountTrio.tsx`, `TopMoversTable.tsx`.
+- **Shared**: `AnalyticsCard.tsx`, `AnalyticsWindowToggle.tsx`, `AnalyticsClientsTable.tsx`, `ClientFilterChip.tsx` (with `locked` prop for CLIENT users), `MagnetClientPicker.tsx`, `UnlinkedAnalyticsState.tsx`, `MiniSparkline.tsx`, `kpi-sparklines.ts`, `charts.tsx`.
 
 #### Design system (analytics-specific)
-The analytics module introduces a **two-variant card system** that the rest of the app may adopt over time:
-- **`AnalyticsCard` props**: `accent` (primary | accent | emerald | amber | rose | sky — controls top-line + corner-glow hue) and `variant`.
-- **`variant="elevated"` (default)**: full PulseCard lifted-navy surface. Use for **standalone cards** with no sub-cards inside (KPI tiles, Leads sparkline, OverallAnalysis, AnalyticsClientsTable, UnlinkedAnalyticsState).
-- **`variant="container"`**: **outline frame on canvas** — no bg fill, just a stronger ring + accent line + corner glow. Use for any card that *contains* sub-cards. Prevents "card-in-card" stacking. Every platform section + Client Health uses this.
-- **`SUBCARD_CHROME`** (in `primitives.tsx`): the lifted gradient/shadow recipe applied to every sub-card inside a container — `MetricTile`, `Tile`, `AnalyticsDataTable` (self-wrapping), and chart-only subsections via `<Subsection wrap>`. Joined as a plain string and applied via template literal because `tailwind-merge` (inside `cn()`) silently dedupes `dark:bg-card` against `dark:bg-gradient-to-b` — bypassing `cn()` is mandatory or the card renders transparent.
-- **Per-section identity color**: each platform section passes one of the accent hues to `AnalyticsCard` + its sparkline (`accent="text-X-500"`), donut (`accent="X"` → 6-tone tonal ladder), and breakdown `BarRow` (`barClass="bg-gradient-to-r from-X/40 to-X"`). Mapping: FB → sky, Google Ads → amber, LSA → emerald, GHL Calls → rose, GHL Forms → primary, GSC → accent (cyan), GA → primary.
-- **Sub-card content rule**: tables self-wrap → render naked under their label inside a container. Donuts/BarRow lists → wrapped in a sub-card with the label inside (since they aren't self-cards). Charts → use `<Subsection wrap>` to get the same chrome.
+The dashboard lives under a `.analytics-stage` wrapper that overrides global card chrome to the **flat handoff recipe** (`rgba(24, 34, 48, 0.88)`, 12px radius, hairline border, soft ambient drop, 14px backdrop blur) — replaces the teal-tinted glass used elsewhere. Fonts inside the scope swap to Geist Sans + Geist Mono (mono reserved for `.mono`, `.font-mono`, `.pill` — tabular figures use Geist Sans + `font-variant-numeric: tabular-nums` to avoid the period-spacing artifact monospaced numerals produce).
+
+- **`AnalyticsCard` variants** (still used inside the stage for back-compat where it composes well): `variant="elevated"` for standalone cards, `variant="container"` for cards that *contain* sub-cards — outline frame on canvas, no bg fill, prevents "card-in-card" stacking.
+- **Source-view primitives** (in `source-primitives.tsx`): `ChartCard` (subtitle + right slot for chips/CTAs + heightClass-bounded body), `TableCard` (sticky `<thead>` + max-height scroll via `.analytics-table-scroll`), `SourceKpiCard` (28px tabular value + delta pill + optional context line), `SectionTitle` (eyebrow icon + uppercase tracked label + gradient hairline separator + right slot). Eyebrow pattern is applied to every cross-section divider in the source views.
+- **Per-source identity color**: registered once on the `SourceMeta.color` field — used by the navbar (active underline + glow), the by-source tile icon + sparkline, the `SourceHeader` icon plate, and any inner accents. Mapping: FB → `#5b8def`, Google Ads → `--c-spend` (#d1b46f), LSA → `--c-organic` (#36d399), GSC → `--accent` (#18cfe3), Bing → `#b794f6`, GA → `#fb7185`, LLM → `--c-llm` (#f59e0b), GHL → `#c084fc` (Forms) / `--c-organic` (Calls split tile only), Local Presence → `--c-organic`.
+- **Charts** (`charts.tsx`): SVG with smooth Catmull-Rom curves + Gaussian-blur glow + dashed gridlines (non-baseline rows use `strokeDasharray="2 4"`). `AreaSparkline` / `DualLineChart` use a `ResizeObserver` to render with `width={containerW}` instead of `viewBox + preserveAspectRatio="none"` so labels don't horizontally stretch on wide containers.
+- **Tokens added inside `.dark` for the stage**: layered text hierarchy (`--text-0..4`), categorical brand (`--c-spend/leads/calls/organic/llm`), semantic deltas (`--pos`/`--neg`/`--warn` + `-soft` variants), accent extensions (`--accent-soft`/`--accent-line`).
 
 ### Project ↔ AI Integration
 Members interact with AI from inside the project (PM tool) without ever leaving the project context.
