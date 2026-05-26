@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ClientRequestForm } from "./ClientRequestForm";
@@ -12,11 +12,18 @@ interface Props {
   projectId: string;
   isClientUser: boolean;
   initialTickets: ClientTicketListItem[];
+  // Monotonically-increasing counter from the project header CTA. Every
+  // increment opens the submission form. 0 = never opened externally.
+  openFormSignal?: number;
 }
 
-export function RequestsTab({ projectId, isClientUser, initialTickets }: Props) {
+export function RequestsTab({ projectId, isClientUser, initialTickets, openFormSignal = 0 }: Props) {
   const [formOpen, setFormOpen] = useState(false);
   const [tickets, setTickets] = useState(initialTickets);
+
+  useEffect(() => {
+    if (openFormSignal > 0 && isClientUser) setFormOpen(true);
+  }, [openFormSignal, isClientUser]);
 
   return (
     <div className="px-3 py-6 md:px-6">

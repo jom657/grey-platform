@@ -94,6 +94,7 @@ export function ProjectPageTabs({
   const searchParams = useSearchParams();
   const validTabs: readonly Tab[] = [
     "boards",
+    "requests",
     "clientDetails",
     "quickLinks",
     "socialMediaAudit",
@@ -101,7 +102,6 @@ export function ProjectPageTabs({
     "credentials",
     "contentGmb",
     "activity",
-    "requests",
     "ai",
     "analytics",
     "crm",
@@ -113,6 +113,11 @@ export function ProjectPageTabs({
       : "boards";
   })();
   const [tab, setTab] = useState<Tab>(initialTab);
+
+  // Bumped each time the header CTA fires. RequestsTab watches the value
+  // and opens its submission modal on change — keeps the two components
+  // loosely coupled and lets the button live in the project header.
+  const [openFormSignal, setOpenFormSignal] = useState(0);
 
   // Keep the tab in sync if the URL changes (e.g. sidebar link click while
   // already on a project page) — without this, the second click does
@@ -185,6 +190,23 @@ export function ProjectPageTabs({
                 <span className="text-xs text-muted-foreground tabular-nums">{projectMembers.length}</span>
               </div>
             )}
+            {isClientUser && (
+              // Primary CTA — the most important action a CLIENT can take on
+              // a project. Sits above the tab strip and stays visible across
+              // every sub-tab, so they never have to hunt for it.
+              <Button
+                size="sm"
+                onClick={() => {
+                  setTab("requests");
+                  setOpenFormSignal((n) => n + 1);
+                }}
+                className="h-8 gap-1.5 shadow-sm"
+              >
+                <Inbox className="h-4 w-4" />
+                <span className="hidden sm:inline">New request</span>
+                <span className="sm:hidden">Request</span>
+              </Button>
+            )}
             {settingsHref && (
               <Link href={settingsHref}>
                 <Button variant="ghost" size="sm" className="h-8 gap-1.5 text-muted-foreground hover:text-foreground">
@@ -207,12 +229,12 @@ export function ProjectPageTabs({
           {(
             [
               { id: "boards",       label: "Board",          Icon: Kanban     },
+              { id: "requests",     label: "Requests",       Icon: Inbox      },
               { id: "clientDetails",label: "Client Details", Icon: User       },
               { id: "quickLinks",   label: "Quick Links",    Icon: Link2      },
               { id: "socialMediaAudit", label: "Social Media Audit", Icon: Share2 },
               { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
               { id: "activity",     label: "Activity",       Icon: Activity   },
-              { id: "requests",     label: "Requests",       Icon: Inbox      },
               { id: "analytics",    label: "Analytics",      Icon: BarChart3  },
               { id: "ai",           label: "AI",             Icon: Sparkles   },
               ...(ghlLocationId
@@ -272,6 +294,7 @@ export function ProjectPageTabs({
             projectId={projectId}
             isClientUser={isClientUser}
             initialTickets={initialClientTickets}
+            openFormSignal={openFormSignal}
           />
         )}
         {tab === "analytics" && (
