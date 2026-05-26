@@ -10,6 +10,7 @@ import {
   getProjectUsageStats,
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
+import { listProjectClientTickets } from "@/actions/client-tickets";
 import { ProjectPageTabs } from "@/components/project/project-page-tabs";
 import { FloatingChat } from "@/components/chat/floating-chat";
 
@@ -68,12 +69,13 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
 
   const canManage = isAdmin || isManager || isOwner;
 
-  const [subprojects, overview, initialActivity, initialMessages, chatUnreadCount] = await Promise.all([
+  const [subprojects, overview, initialActivity, initialMessages, chatUnreadCount, initialClientTickets] = await Promise.all([
     getSubprojectsForProject(projectId),
     getProjectOverview(projectId),
     getProjectActivity(projectId),
     getProjectMessages(projectId),
     getChatUnreadCount(projectId),
+    listProjectClientTickets(projectId),
   ]);
 
   // AI tab data — best-effort. If no client is linked, or the user lacks
@@ -118,6 +120,8 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
         currentUserRole={currentUser?.role ?? null}
         ghlLocationId={project.ghlLocation?.locationId ?? null}
         ghlLocationName={project.ghlLocation?.name ?? null}
+        isClientUser={isLinkedClient}
+        initialClientTickets={initialClientTickets}
       />
       <FloatingChat
         projectId={projectId}

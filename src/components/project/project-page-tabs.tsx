@@ -11,6 +11,8 @@ import { ActivityFeed } from "@/components/activity/activity-feed";
 import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
 import { ProjectAnalyticsTab } from "@/components/analytics/ProjectAnalyticsTab";
 import { ProjectCrmTab } from "./project-crm/ProjectCrmTab";
+import { RequestsTab } from "./project-requests/RequestsTab";
+import type { ClientTicketListItem } from "@/actions/client-tickets";
 import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
@@ -20,10 +22,10 @@ import type {
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
-import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, Link2, Share2, MessageSquare } from "lucide-react";
+import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, Link2, Share2, MessageSquare, Inbox } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "clientDetails" | "quickLinks" | "socialMediaAudit" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "analytics" | "crm";
+type Tab = "boards" | "clientDetails" | "quickLinks" | "socialMediaAudit" | "checklist" | "credentials" | "contentGmb" | "activity" | "requests" | "ai" | "analytics" | "crm";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -59,6 +61,10 @@ interface ProjectPageTabsProps {
   /** Display name for the linked sub-account — falls back to the locationId
    *  if HighLevel didn't return a name at install time. */
   ghlLocationName: string | null;
+  /** True when the viewer is in Project.clientUsers — drives Requests-tab content. */
+  isClientUser: boolean;
+  /** Server-rendered initial ticket list, scoped via getProjectClientTickets. */
+  initialClientTickets: ClientTicketListItem[];
 }
 
 export function ProjectPageTabs({
@@ -79,6 +85,8 @@ export function ProjectPageTabs({
   currentUserRole,
   ghlLocationId,
   ghlLocationName,
+  isClientUser,
+  initialClientTickets,
 }: ProjectPageTabsProps) {
   // Honor a `?tab=` deep-link from the sidebar / external nav. Validated
   // against the known Tab union so an arbitrary query value can't crash
@@ -93,6 +101,7 @@ export function ProjectPageTabs({
     "credentials",
     "contentGmb",
     "activity",
+    "requests",
     "ai",
     "analytics",
     "crm",
@@ -203,6 +212,7 @@ export function ProjectPageTabs({
               { id: "socialMediaAudit", label: "Social Media Audit", Icon: Share2 },
               { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
               { id: "activity",     label: "Activity",       Icon: Activity   },
+              { id: "requests",     label: "Requests",       Icon: Inbox      },
               { id: "analytics",    label: "Analytics",      Icon: BarChart3  },
               { id: "ai",           label: "AI",             Icon: Sparkles   },
               ...(ghlLocationId
@@ -256,6 +266,13 @@ export function ProjectPageTabs({
         )}
         {tab === "activity" && (
           <ActivityFeed entries={initialActivity} projectId={projectId} />
+        )}
+        {tab === "requests" && (
+          <RequestsTab
+            projectId={projectId}
+            isClientUser={isClientUser}
+            initialTickets={initialClientTickets}
+          />
         )}
         {tab === "analytics" && (
           <ProjectAnalyticsTab
