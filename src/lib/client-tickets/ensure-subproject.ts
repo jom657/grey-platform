@@ -54,7 +54,10 @@ export async function ensureClientRequestsSubproject(
       })),
     });
 
-    const fresh = await prisma.subproject.findFirst({
+    // Must read through `tx` — the outer prisma client uses a different
+    // connection and can't see the in-flight transaction's writes, which
+    // would make this branch throw "Failed to provision" even on success.
+    const fresh = await tx.subproject.findFirst({
       where: { id: sp.id },
       include: { columns: { select: { id: true, name: true, position: true } } },
     });

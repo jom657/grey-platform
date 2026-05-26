@@ -29,7 +29,14 @@ beforeEach(() => {
   jest.clearAllMocks();
   prismaMocks.transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
     fn({
-      subproject: { create: prismaMocks.subprojectCreate },
+      subproject: {
+        create: prismaMocks.subprojectCreate,
+        // Inside the transaction the helper reads back through `tx`, not
+        // through the outer prisma client. Mock the same fn on tx so the
+        // mockResolvedValueOnce queue we set up at the prisma level still
+        // drives the assertion.
+        findFirst: prismaMocks.subprojectFindFirst,
+      },
       column: { createMany: prismaMocks.columnCreateMany },
     }),
   );
