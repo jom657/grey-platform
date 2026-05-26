@@ -49,18 +49,8 @@ export async function getSubprojectsForProject(projectId: string) {
   const { hasAccess } = await getProjectAccess(projectId, session.user.id);
   if (!hasAccess) return [];
 
-  const me = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true },
-  });
-
-  const subprojects = await prisma.subproject.findMany({
-    where: {
-      projectId,
-      // CLIENT users access their tickets via the dedicated Requests tab —
-      // hide the Client Requests subproject from the Board tab for them.
-      ...(me?.role === "CLIENT" ? { isClientRequests: false } : {}),
-    },
+  return prisma.subproject.findMany({
+    where: { projectId },
     include: {
       department: { select: { id: true, name: true } },
       members: { select: { id: true, name: true, email: true, image: true } },
@@ -72,8 +62,6 @@ export async function getSubprojectsForProject(projectId: string) {
     },
     orderBy: { position: "asc" },
   });
-
-  return subprojects;
 }
 
 export async function getSubproject(subprojectId: string) {
