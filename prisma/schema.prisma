@@ -125,6 +125,10 @@ model Subproject {
   position     Int      @default(0)
   projectId    String
   departmentId String?
+  // Flags ONE subproject per project as the destination for client-submitted
+  // tickets. Lazy-created on first submission. The Board tab hides this
+  // subproject from CLIENT users — they access tickets via the Requests tab.
+  isClientRequests Boolean @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -162,6 +166,9 @@ model Task {
   position     Int
   priority     Priority  @default(MEDIUM)
   dueDate      DateTime?
+  // For tasks created via the Client Requests flow only. One of
+  // FEATURE / BUG / CONTENT / SEO_CONCERN / OTHER. Null for regular tasks.
+  requestCategory String?
   columnId     String
   projectId    String
   subprojectId String
@@ -393,6 +400,7 @@ enum EmailType {
   TASK_CREATED
   TASK_UPDATED
   PROJECT_UPDATED
+  CLIENT_REQUEST_SUBMITTED
 }
 
 enum EmailStatus {
