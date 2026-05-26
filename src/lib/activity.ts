@@ -18,6 +18,7 @@ export const ActivityTypes = {
   ATTACHMENT_DELETED:      "ATTACHMENT_DELETED",
   MEMBER_ADDED:            "MEMBER_ADDED",
   BOARD_CREATED:           "BOARD_CREATED",
+  CLIENT_REQUEST_SUBMITTED:"CLIENT_REQUEST_SUBMITTED",
 } as const;
 
 // ── Fire-and-forget logger ─────────────────────────────────────────────────
