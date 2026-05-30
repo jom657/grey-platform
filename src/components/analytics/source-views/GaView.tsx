@@ -219,6 +219,121 @@ export function GaView({
           </DataTable>
         </TableCard>
       )}
+
+      <div className="grid gap-3.5 grid-cols-1 lg:grid-cols-2">
+        {/* Users by country — magnet pipeline already exposes a per-country
+            rollup on the GaSection; render the top 10 with a share bar and
+            a Δ-vs-prior pill so admins can spot geographic shifts at a glance. */}
+        <TableCard title="Users by country">
+          <DataTable>
+            <thead>
+              <tr>
+                <Th>Country</Th>
+                <Th align="right">Active users</Th>
+                <Th width="28%">Share</Th>
+                <Th align="right">Δ vs prior</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.usersByCountry.slice(0, 10).map((c, i) => {
+                const max = data.usersByCountry[0]?.active_users ?? 1;
+                return (
+                  <tr key={i}>
+                    <Td>
+                      <span style={{ color: "var(--text-0, currentColor)" }}>
+                        {c.country || "(unknown)"}
+                      </span>
+                    </Td>
+                    <Td align="right" mono>
+                      {fmtNum(c.active_users)}
+                    </Td>
+                    <Td>
+                      <ProgressBar
+                        value={c.active_users}
+                        max={max}
+                        color="#fb7185"
+                      />
+                    </Td>
+                    <Td align="right">
+                      <DeltaPill
+                        current={c.active_users}
+                        prior={c.activeUsersPrior}
+                      />
+                    </Td>
+                  </tr>
+                );
+              })}
+              {data.usersByCountry.length === 0 && (
+                <tr>
+                  <Td>
+                    <span
+                      className="text-[12.5px]"
+                      style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
+                    >
+                      No country data in this window.
+                    </span>
+                  </Td>
+                </tr>
+              )}
+            </tbody>
+          </DataTable>
+        </TableCard>
+
+        {/* Events — most-fired GA4 events for the window. Useful for verifying
+            tag deployments (purchase, lead, click) and for diagnosing the
+            "tracking issue" tier (zero conversions despite paid traffic). */}
+        <TableCard title="Events">
+          <DataTable>
+            <thead>
+              <tr>
+                <Th>Event</Th>
+                <Th align="right">Count</Th>
+                <Th width="28%">Share</Th>
+                <Th align="right">Δ vs prior</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.topEvents.slice(0, 10).map((e, i) => {
+                const max = data.topEvents[0]?.count ?? 1;
+                return (
+                  <tr key={i}>
+                    <Td>
+                      <span style={{ color: "var(--text-0, currentColor)" }}>
+                        {e.event_name}
+                      </span>
+                    </Td>
+                    <Td align="right" mono>
+                      {fmtNum(e.count)}
+                    </Td>
+                    <Td>
+                      <ProgressBar
+                        value={e.count}
+                        max={max}
+                        color="var(--accent, #18cfe3)"
+                      />
+                    </Td>
+                    <Td align="right">
+                      <DeltaPill current={e.count} prior={e.countPrior} />
+                    </Td>
+                  </tr>
+                );
+              })}
+              {data.topEvents.length === 0 && (
+                <tr>
+                  <Td>
+                    <span
+                      className="text-[12.5px]"
+                      style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
+                    >
+                      No events tracked in this window.
+                    </span>
+                  </Td>
+                </tr>
+              )}
+            </tbody>
+          </DataTable>
+        </TableCard>
+      </div>
     </div>
   );
 }

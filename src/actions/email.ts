@@ -15,6 +15,7 @@ import {
   TaskCreatedEmail,
   TaskUpdatedEmail,
   ProjectUpdatedEmail,
+  ClientRequestSubmittedEmail,
   type DigestTask,
   type WeeklyStats,
 } from "@/lib/email-templates";
@@ -130,6 +131,10 @@ function getEmailSubject(type: EmailType, metadata?: Record<string, unknown>): s
       return `Task updated: ${taskTitle || "Task"}`;
     case "PROJECT_UPDATED":
       return `Project updated: ${projectName || "Project"}`;
+    case "CLIENT_REQUEST_SUBMITTED": {
+      const title = (metadata?.titlePreview as string) || "New request";
+      return `[${projectName || "Project"}] New client request: ${title}`;
+    }
     default:
       return "MagnetOS Notification";
   }
@@ -534,6 +539,32 @@ async function sendEmailNow(
         break;
       }
 
+      case "CLIENT_REQUEST_SUBMITTED": {
+        const task = await prisma.task.findUnique({
+          where: { id: data.taskId! },
+          select: {
+            id: true,
+            projectId: true,
+            subprojectId: true,
+            project: { select: { name: true } },
+          },
+        });
+        if (!task) throw new Error("Task not found");
+
+        emailComponent = ClientRequestSubmittedEmail({
+          recipientName: userName || "",
+          submitterName: (metadata.submitterName as string) || "Client",
+          category: (metadata.category as string) || "OTHER",
+          urgency: (metadata.urgency as string) || "MEDIUM",
+          titlePreview: (metadata.titlePreview as string) || "New request",
+          descriptionPreview: (metadata.descriptionPreview as string) || "",
+          projectName: task.project.name,
+          taskUrl: getTaskUrl(task.projectId, task.id, task.subprojectId),
+          unsubscribeUrl,
+        });
+        break;
+      }
+
       default:
         throw new Error(`Unsupported email type: ${type}`);
     }
@@ -929,6 +960,11 @@ function mapEmailTypeToDigestType(type: EmailType): DigestTask["type"] {
       return "comment";
     case "MENTION":
       return "mention";
+    case "CLIENT_REQUEST_SUBMITTED":
+      // Client requests show up in the digest under the new-tasks bucket.
+      // A dedicated section would mean adding to DigestTask["type"] +
+      // updating the daily-digest template — deferred from v1.
+      return "assigned";
     default:
       return "assigned";
   }

@@ -11,6 +11,7 @@ import { ActivityFeed } from "@/components/activity/activity-feed";
 import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
 import { ProjectAnalyticsTab } from "@/components/analytics/ProjectAnalyticsTab";
 import { ProjectCrmTab } from "./project-crm/ProjectCrmTab";
+import { ClientRequestForm } from "./project-requests/ClientRequestForm";
 import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
@@ -20,7 +21,7 @@ import type {
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
-import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, Link2, Share2, MessageSquare } from "lucide-react";
+import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, Link2, Share2, MessageSquare, Inbox } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
 type Tab = "boards" | "clientDetails" | "quickLinks" | "socialMediaAudit" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "analytics" | "crm";
@@ -59,6 +60,11 @@ interface ProjectPageTabsProps {
   /** Display name for the linked sub-account — falls back to the locationId
    *  if HighLevel didn't return a name at install time. */
   ghlLocationName: string | null;
+  /** True when the viewer is in Project.clientUsers — drives the "New request"
+   *  CTA in the project header. CLIENT users submit tickets directly into the
+   *  auto-created "Client Requests" subproject which now lives inside the
+   *  regular Board tab. */
+  isClientUser: boolean;
 }
 
 export function ProjectPageTabs({
@@ -79,6 +85,7 @@ export function ProjectPageTabs({
   currentUserRole,
   ghlLocationId,
   ghlLocationName,
+  isClientUser,
 }: ProjectPageTabsProps) {
   // Honor a `?tab=` deep-link from the sidebar / external nav. Validated
   // against the known Tab union so an arbitrary query value can't crash
@@ -104,6 +111,12 @@ export function ProjectPageTabs({
       : "boards";
   })();
   const [tab, setTab] = useState<Tab>(initialTab);
+
+  // Drives the client request submission modal. The "New request" header
+  // button opens it for CLIENT users; new tickets land directly in the
+  // auto-created "Client Requests" subproject which is now visible inside
+  // the regular Board tab.
+  const [requestFormOpen, setRequestFormOpen] = useState(false);
 
   // Keep the tab in sync if the URL changes (e.g. sidebar link click while
   // already on a project page) — without this, the second click does
@@ -175,6 +188,23 @@ export function ProjectPageTabs({
                 </div>
                 <span className="text-xs text-muted-foreground tabular-nums">{projectMembers.length}</span>
               </div>
+            )}
+            {isClientUser && (
+              // Primary CTA — the most important action a CLIENT can take on
+              // a project. Sits above the tab strip and stays visible across
+              // every sub-tab, so they never have to hunt for it. Submitting
+              // creates a task in the Client Requests subproject which is
+              // visible to everyone (including the client) inside the
+              // regular Board tab.
+              <Button
+                size="sm"
+                onClick={() => setRequestFormOpen(true)}
+                className="h-8 gap-1.5 shadow-sm"
+              >
+                <Inbox className="h-4 w-4" />
+                <span className="hidden sm:inline">New request</span>
+                <span className="sm:hidden">Request</span>
+              </Button>
             )}
             {settingsHref && (
               <Link href={settingsHref}>
@@ -282,6 +312,23 @@ export function ProjectPageTabs({
         )}
       </div>
 
+      {/* Submission modal — only mounted for CLIENT users. Lives at the
+          project-page root so the header CTA can open it regardless of
+          which tab is active. On submit, the new task lands in the
+          auto-created "Client Requests" subproject visible inside the
+          regular Board tab. */}
+      {isClientUser && (
+        <ClientRequestForm
+          projectId={projectId}
+          open={requestFormOpen}
+          onOpenChange={setRequestFormOpen}
+          onSubmitted={() => {
+            // No local list to update anymore — the Board tab re-reads on
+            // navigation, and the toast inside the form is sufficient
+            // immediate feedback.
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -173,6 +173,95 @@ export async function createComment(
       );
     }
 
+    // ── Client ticket counter-party auto-notification ──────────────────
+    // Tasks that live in an isClientRequests subproject get a different
+    // notification lane: every comment auto-notifies the other side,
+    // bypassing the @mention gate.
+    //   - CLIENT commented → notify owner + members[] (skip other clients)
+    //   - Team commented   → notify the submitting CLIENT (task.creatorId)
+    const ticketContext = await prisma.task.findUnique({
+      where: { id: taskId },
+      select: {
+        creatorId: true,
+        title: true,
+        subproject: { select: { isClientRequests: true } },
+        project: {
+          select: {
+            ownerId: true,
+            members: { select: { id: true } },
+            clientUsers: { select: { id: true } },
+          },
+        },
+      },
+    });
+
+    if (ticketContext?.subproject?.isClientRequests) {
+      const clientIds = new Set(ticketContext.project.clientUsers.map((c) => c.id));
+      const commenterIsClient = clientIds.has(session.user.id);
+
+      if (commenterIsClient) {
+        const teamRecipients = new Set<string>();
+        teamRecipients.add(ticketContext.project.ownerId);
+        for (const m of ticketContext.project.members) teamRecipients.add(m.id);
+        teamRecipients.delete(session.user.id);
+
+        for (const userId of teamRecipients) {
+          await queueEmailWithRoleCheck(
+            userId,
+            "COMMENT_ADDED",
+            "COMMENT_ADDED",
+            {
+              taskId,
+              metadata: {
+                commenterName,
+                commentPreview,
+                ticketReply: true,
+                ticketTitle: ticketContext.title,
+              },
+            },
+            { isMentioned: true }, // bypass mentionedOnly gate for ticket replies
+          );
+          await prisma.notification.create({
+            data: {
+              userId,
+              type: "MENTION",
+              title: `${commenterName} replied on '${ticketContext.title}'`,
+              message: commentPreview,
+              taskId,
+            },
+          });
+        }
+      } else if (
+        ticketContext.creatorId &&
+        ticketContext.creatorId !== session.user.id
+      ) {
+        await queueEmailWithRoleCheck(
+          ticketContext.creatorId,
+          "COMMENT_ADDED",
+          "COMMENT_ADDED",
+          {
+            taskId,
+            metadata: {
+              commenterName,
+              commentPreview,
+              ticketReply: true,
+              ticketTitle: ticketContext.title,
+            },
+          },
+          { isMentioned: true, isClientSafe: true },
+        );
+        await prisma.notification.create({
+          data: {
+            userId: ticketContext.creatorId,
+            type: "MENTION",
+            title: `${commenterName} replied on your request '${ticketContext.title}'`,
+            message: commentPreview,
+            taskId,
+          },
+        });
+      }
+    }
+
     logActivity({
       projectId: task.projectId,
       subprojectId: task.subprojectId,

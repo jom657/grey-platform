@@ -118,6 +118,7 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
         currentUserRole={currentUser?.role ?? null}
         ghlLocationId={project.ghlLocation?.locationId ?? null}
         ghlLocationName={project.ghlLocation?.name ?? null}
+        isClientUser={isLinkedClient}
       />
       <FloatingChat
         projectId={projectId}

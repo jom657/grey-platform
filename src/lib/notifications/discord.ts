@@ -1,0 +1,61 @@
+export type DiscordChannelKey = "email-tasks" | "client-requests" | "whatsapp-tasks";
+
+export interface DiscordEmbedField {
+  name: string;
+  value: string;
+  inline?: boolean;
+}
+
+export interface DiscordEmbed {
+  title?: string;
+  description?: string;
+  url?: string;
+  color?: number;
+  fields?: DiscordEmbedField[];
+  footer?: { text: string };
+  timestamp?: string;
+}
+
+export interface DiscordPayload {
+  content?: string;
+  embeds?: DiscordEmbed[];
+}
+
+const ENV_VAR_BY_CHANNEL: Record<DiscordChannelKey, string> = {
+  "email-tasks": "DISCORD_WEBHOOK_EMAIL_TASKS",
+  "client-requests": "DISCORD_WEBHOOK_CLIENT_REQUESTS",
+  "whatsapp-tasks": "DISCORD_WEBHOOK_WHATSAPP_TASKS",
+};
+
+// Fire-and-forget Discord webhook post. NEVER throws — Discord failures
+// must not break the work that triggered the notification.
+//
+// Missing env var for the channel = silent no-op (intentional). This is
+// how we ship `email-tasks` today without forcing the user to also wire
+// up `client-requests` + `whatsapp-tasks` env vars on day 1.
+export async function notifyDiscord(
+  channel: DiscordChannelKey,
+  payload: DiscordPayload,
+): Promise<void> {
+  const url = process.env[ENV_VAR_BY_CHANNEL[channel]];
+  if (!url) {
+    // Debug-only — don't escalate.
+    return;
+  }
+
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "<unreadable>");
+      console.error(
+        `[notifyDiscord:${channel}] webhook returned ${res.status}: ${body.slice(0, 200)}`,
+      );
+    }
+  } catch (err) {
+    console.error(`[notifyDiscord:${channel}] fetch failed:`, err);
+  }
+}
