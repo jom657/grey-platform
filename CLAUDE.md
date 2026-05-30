@@ -237,6 +237,15 @@ A first-class part of MagnetOS. Each `Client` is an isolated workspace; agents i
 - **Costs**: `src/lib/agents/cost-calculator.ts` — per-model pricing. `formatCostCents()` for display. SkillRun + AgentMessage both carry `costCents` for per-row attribution.
 - **Auth gate**: `requireAdminOrManager()` wraps every server action in `src/actions/agents/` — only ADMIN or MANAGER roles can manage agents. PM-side actions use `requireProjectMembership(projectId)` (looser — any project member can chat) and tag conversations `origin=PROJECT_TAB` for the isolation enforcement.
 
+### Inbox → Email Tasks (Cowork)
+A scheduled Cowork routine scans the shared company inbox `info@magnetmarketingseo.com` every 3 hours, identifies real client requests, matches them to a MagnetOS project, and POSTs them to a bearer-auth'd MagnetOS API that creates Tasks in a new per-project **Email Tasks** subproject. All LLM work lives in the Cowork routine (so it bills against the user's Max subscription, not the Anthropic API). MagnetOS is a dumb data plane for this feature.
+
+- **Routes**: `GET /api/inbox/projects` (active projects + match signals — domains, CLIENT-user emails, primary contact) and `POST /api/inbox/tasks` (idempotent on `sourceThreadId`; follow-up messages on the same thread become comments). Both bearer-auth'd via `INBOX_API_TOKEN`.
+- **Landing zone**: per-project subproject flagged `Subproject.isEmailTasks=true`, lazy-created by `src/lib/email-tasks/ensure-subproject.ts` (mirrors the Client Requests pattern). 4 columns: New / In Review / In Progress / Done. Team-only (CLIENT users don't see it).
+- **Source tracking**: `Task.sourceThreadId` (unique), `sourceMessageId`, `sourceFromEmail`, `sourceUrl` — null for every non-email task.
+- **Discord notifier** (`src/lib/notifications/discord.ts`): channel-keyed `notifyDiscord(channel, payload)`. Each channel resolves to a webhook URL via env var (`DISCORD_WEBHOOK_EMAIL_TASKS`, plus `DISCORD_WEBHOOK_CLIENT_REQUESTS` and `DISCORD_WEBHOOK_WHATSAPP_TASKS` reserved but unwired). Missing env = silent no-op. Failures are caught + logged, never block task creation. Embed sidebar color follows priority (URGENT red, HIGH orange, MEDIUM blue, LOW gray).
+- **Cowork routine** (configured at `claude.ai/code/routines`, not in this repo): cron `0 */3 * * *` = 8 runs/day. Prompt + setup steps live in `docs/cowork-routines/inbox-to-email-tasks.md`. Uses Gmail label `magnetos/triaged` as the "what's processed" state store — no MagnetOS DB needed for that.
+
 ### Client Request Tickets
 CLIENT users submit ticket-style requests (features, bugs, content changes, SEO concerns) directly from inside their project. Submissions become regular Tasks in an auto-created "Client Requests" subproject with 4 columns (New / In Review / In Progress / Done). **No dedicated tab** — the subproject lives inside the normal Board tab and is visible to everyone (team + linked CLIENT users) so a single Kanban serves both sides.
 
@@ -467,6 +476,20 @@ GOOGLE_GEMINI_API_KEY="..."          # for Gemini 2.5 Flash Image (Nano Banana)
 # with task files. Falls back to Drive root when unset. Admin can also
 # override at /agents/settings (Image Generation section).
 GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID="..."
+
+# Inbox → Email Tasks (Cowork routine + Discord)
+# The bearer token Cowork uses to call /api/inbox/*. Generate with
+# `openssl rand -hex 32`. Required for the inbox routine to work.
+INBOX_API_TOKEN="..."
+
+# Discord webhook for new email-task notifications. Missing = silent
+# no-op (Discord notifications skip; task creation still works).
+DISCORD_WEBHOOK_EMAIL_TASKS="https://discord.com/api/webhooks/..."
+
+# Reserved for future wiring — not used in v1. The notifier supports
+# these channels but the call sites aren't built yet.
+# DISCORD_WEBHOOK_CLIENT_REQUESTS="..."
+# DISCORD_WEBHOOK_WHATSAPP_TASKS="..."
 ```
 
 **Deployment:** App runs on **Railway** (Docker). `vercel.json` crons do **not** run — email digests are scheduled via `node-cron` inside `instrumentation.ts`.

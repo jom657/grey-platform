@@ -1,0 +1,149 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import prisma from "@/lib/prisma";
+import { checkInboxApiToken } from "@/lib/email-tasks/auth";
+import { ensureEmailTasksSubproject } from "@/lib/email-tasks/ensure-subproject";
+import { notifyDiscord } from "@/lib/notifications/discord";
+import { buildEmailTaskEmbed } from "@/lib/notifications/discord-formatters";
+
+const BodySchema = z.object({
+  projectId: z.string().min(1),
+  title: z.string().min(1).max(200),
+  description: z.string().min(1).max(20_000),
+  requestCategory: z.enum(["FEATURE", "BUG", "CONTENT", "SEO_CONCERN", "OTHER"]),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]),
+  sourceThreadId: z.string().min(1).max(200),
+  sourceMessageId: z.string().min(1).max(200),
+  sourceFromEmail: z.string().email(),
+  sourceUrl: z.string().url(),
+});
+
+export async function POST(req: Request): Promise<Response> {
+  const auth = checkInboxApiToken(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.reason }, { status: auth.status });
+  }
+
+  const parsed = BodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid body", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+  const body = parsed.data;
+
+  const project = await prisma.project.findUnique({
+    where: { id: body.projectId },
+    select: { id: true, ownerId: true },
+  });
+  if (!project) {
+    return NextResponse.json({ error: "Unknown projectId" }, { status: 404 });
+  }
+
+  // Dedup branch — task for this thread already exists.
+  const existing = await prisma.task.findUnique({
+    where: { sourceThreadId: body.sourceThreadId },
+    select: { id: true, projectId: true, sourceMessageId: true },
+  });
+  if (existing) {
+    // Same message redelivered (retry / Gmail re-fetch) → no-op.
+    if (existing.sourceMessageId === body.sourceMessageId) {
+      return NextResponse.json(
+        { taskId: existing.id, alreadyExisted: true },
+        { status: 200 },
+      );
+    }
+
+    // New message on the same thread → append as a comment on the task.
+    const ownerProject = await prisma.project.findUnique({
+      where: { id: existing.projectId },
+      select: { ownerId: true },
+    });
+    if (ownerProject) {
+      await prisma.comment.create({
+        data: {
+          taskId: existing.id,
+          authorId: ownerProject.ownerId,
+          content: [
+            `📧 Follow-up email from ${body.sourceFromEmail}`,
+            "",
+            body.description,
+            "",
+            `🔗 ${body.sourceUrl}`,
+            `🤖 Auto-imported from inbox`,
+          ].join("\n"),
+        },
+      });
+      await prisma.task.update({
+        where: { id: existing.id },
+        data: { sourceMessageId: body.sourceMessageId },
+      });
+    }
+    return NextResponse.json(
+      { taskId: existing.id, alreadyExisted: true },
+      { status: 200 },
+    );
+  }
+
+  // Fresh task path.
+  const { subprojectId, newColumnId } = await ensureEmailTasksSubproject(project.id);
+
+  // Position = max(position) + 1 in the target column.
+  const last = await prisma.task.findFirst({
+    where: { columnId: newColumnId },
+    orderBy: { position: "desc" },
+    select: { position: true },
+  });
+  const position = (last?.position ?? -1) + 1;
+
+  const task = await prisma.task.create({
+    data: {
+      title: body.title,
+      description: body.description,
+      priority: body.priority,
+      requestCategory: body.requestCategory,
+      projectId: project.id,
+      subprojectId,
+      columnId: newColumnId,
+      creatorId: project.ownerId,
+      position,
+      sourceThreadId: body.sourceThreadId,
+      sourceMessageId: body.sourceMessageId,
+      sourceFromEmail: body.sourceFromEmail,
+      sourceUrl: body.sourceUrl,
+    },
+    select: {
+      id: true,
+      createdAt: true,
+      project: { select: { name: true } },
+    },
+  });
+
+  // Fire Discord notification — notifier never throws past its helper, but
+  // wrap anyway so a bug in our formatter can't 500 the route.
+  try {
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+    await notifyDiscord("email-tasks", {
+      embeds: [
+        buildEmailTaskEmbed({
+          projectName: task.project.name,
+          taskTitle: body.title,
+          taskDescription: body.description,
+          requestCategory: body.requestCategory,
+          priority: body.priority,
+          sourceFromEmail: body.sourceFromEmail,
+          taskUrl: `${baseUrl}/projects/${project.id}?taskId=${task.id}`,
+          createdAt: task.createdAt,
+        }),
+      ],
+    });
+  } catch (err) {
+    console.error("[inbox/tasks] Discord notification failed:", err);
+  }
+
+  return NextResponse.json(
+    { taskId: task.id, alreadyExisted: false },
+    { status: 201 },
+  );
+}

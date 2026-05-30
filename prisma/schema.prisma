@@ -129,6 +129,10 @@ model Subproject {
   // tickets. Lazy-created on first submission. The Board tab hides this
   // subproject from CLIENT users — they access tickets via the Requests tab.
   isClientRequests Boolean @default(false)
+  // Same lazy-creation pattern as Client Requests — set on the per-project
+  // subproject that receives auto-imported tasks from the Cowork inbox
+  // routine (scans info@magnetmarketingseo.com every 3h).
+  isEmailTasks     Boolean @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -169,6 +173,13 @@ model Task {
   // For tasks created via the Client Requests flow only. One of
   // FEATURE / BUG / CONTENT / SEO_CONCERN / OTHER. Null for regular tasks.
   requestCategory String?
+  // Provenance fields populated only for tasks created via the Cowork
+  // inbox routine (POST /api/inbox/tasks). Null for every other task type.
+  // sourceThreadId is the Gmail thread id used as the dedup key.
+  sourceThreadId   String? @unique
+  sourceMessageId  String?
+  sourceFromEmail  String?
+  sourceUrl        String?
   columnId     String
   projectId    String
   subprojectId String
