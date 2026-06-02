@@ -127,6 +127,10 @@ async function executePromptSkill(
     maxTokens: 2048,
     temperature: 0.3,
     enablePromptCaching: false,
+    // Mirrors the HTTP path's timeout (skill.maxExecutionMs ?? 30_000): without
+    // this, a hung upstream LLM call waits the SDK default 10-minute timeout,
+    // which is what was making composer pipelines hang for 5+ minutes in prod.
+    signal: AbortSignal.timeout(skill.maxExecutionMs ?? 60_000),
   })
 
   // Update token usage

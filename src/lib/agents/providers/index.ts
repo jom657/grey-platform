@@ -18,6 +18,10 @@ export interface ChatParams {
   temperature: number
   enablePromptCaching: boolean
   tools?: ToolDefinition[]
+  // Optional abort signal for per-request timeouts. Both Anthropic and OpenAI
+  // SDKs accept `signal` in request options — without it, an upstream hiccup
+  // hangs the call until the SDK's default 10-minute timeout fires.
+  signal?: AbortSignal
 }
 
 export interface ChatResult {

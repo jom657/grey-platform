@@ -79,6 +79,7 @@ export async function selectPatternsForTasks(
       maxTokens: 1024,
       temperature: 0,
       enablePromptCaching: false,
+      signal: AbortSignal.timeout(45_000),
     })
     return parseSelectorResponse(
       result.content,
