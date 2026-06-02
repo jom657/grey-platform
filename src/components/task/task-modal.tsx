@@ -273,6 +273,19 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                     >
                       {currentPriority.label}
                     </Badge>
+                    {!readOnly && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        disabled={!canSendEmail}
+                        onClick={() => setEmailModalOpen(true)}
+                        title={buttonDisabledReason ?? buttonLabel}
+                        aria-label={buttonLabel}
+                        className="shrink-0 mt-1.5 h-7 w-7 rounded-full"
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
                     {readOnly && (
                       <Badge
                         variant="outline"
@@ -620,23 +633,6 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                 <div>
                   <SubtaskList subtasks={task.subtasks} taskId={task.id} projectMembers={projectMembers} />
                 </div>
-
-                {/* Email client button */}
-                {!readOnly && (
-                  <div className="pt-1">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={!canSendEmail}
-                      onClick={() => setEmailModalOpen(true)}
-                      title={buttonDisabledReason ?? undefined}
-                      className="gap-1.5"
-                    >
-                      <Mail className="h-4 w-4" />
-                      {buttonLabel}
-                    </Button>
-                  </div>
-                )}
 
                 {/* Delete Button */}
                 {canDelete && !readOnly && (
