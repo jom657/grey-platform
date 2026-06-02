@@ -2,12 +2,13 @@
 
 import { useState } from 'react'
 import { Card } from '@/components/ui/card'
-import { Send, ChevronRight, AlertCircle } from 'lucide-react'
+import { Send, ChevronRight, AlertCircle, Mail } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { cn } from '@/lib/utils'
 
 interface RecentUpdate {
   id: string
+  kind: 'BULK_PROGRESS' | 'TASK_EMAIL'
   subject: string
   bodyMarkdown: string
   recipientEmail: string
@@ -16,7 +17,7 @@ interface RecentUpdate {
   sentAt: Date | null
   createdAt: Date
   triggeredBy: { name: string | null; image: string | null } | null
-  taskLinks: { category: string }[]
+  taskLinks: { category: string; taskTitle: string }[]
 }
 
 interface Props {
@@ -71,10 +72,12 @@ export function RecentUpdatesPanel({ updates }: Props) {
                   )}
                 >
                   <div className="shrink-0 mt-0.5">
-                    {u.status === 'SENT' ? (
-                      <Send className="h-4 w-4 text-emerald-500" />
-                    ) : (
+                    {u.status === 'FAILED' ? (
                       <AlertCircle className="h-4 w-4 text-rose-500" />
+                    ) : u.kind === 'TASK_EMAIL' ? (
+                      <Mail className="h-4 w-4 text-sky-500" />
+                    ) : (
+                      <Send className="h-4 w-4 text-emerald-500" />
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -90,9 +93,10 @@ export function RecentUpdatesPanel({ updates }: Props) {
                       {u.sentAt
                         ? formatDistanceToNow(u.sentAt, { addSuffix: true })
                         : formatDistanceToNow(u.createdAt, { addSuffix: true })}{' '}
-                      · {u.triggeredBy?.name ?? 'Unknown'} · {u.taskLinks.length} task
-                      {u.taskLinks.length !== 1 ? 's' : ''} ({completedCount}✅ {ongoingCount}🔧{' '}
-                      {issueCount}⚠️)
+                      · {u.triggeredBy?.name ?? 'Unknown'}
+                      {u.kind === 'TASK_EMAIL' && u.taskLinks[0]?.taskTitle
+                        ? ` · task: ${u.taskLinks[0].taskTitle}`
+                        : ` · ${u.taskLinks.length} task${u.taskLinks.length !== 1 ? 's' : ''} (${completedCount}✅ ${ongoingCount}🔧 ${issueCount}⚠️)`}
                     </p>
                   </div>
                   <ChevronRight
