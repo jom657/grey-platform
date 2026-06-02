@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { requireAdminOrManager } from '@/lib/agents/auth'
+import { substituteVariables, parseFirstNameFromEmail } from '@/lib/email-templates/substitute'
 
 export interface EmailTemplateInput {
   name: string
@@ -97,4 +98,82 @@ export async function toggleEmailTemplate(id: string, enabled: boolean) {
   await requireAdminOrManager()
   await prisma.emailTemplate.update({ where: { id }, data: { enabled } })
   revalidatePath('/templates')
+}
+
+const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
+
+function buildSyntheticVars(): Record<string, string> {
+  return {
+    task_title: 'Sample task',
+    task_description: 'A short description of what was done.',
+    task_url: 'https://example.com/projects/sample/tasks/sample',
+    client_name: 'Acme Co',
+    client_first_name: 'Sam',
+    agency_name: AGENCY_NAME,
+  }
+}
+
+export interface ResolvedTemplate {
+  subject: string
+  body: string
+}
+
+export async function resolveTaskEmailTemplateSynthetic(
+  templateId: string,
+): Promise<ResolvedTemplate> {
+  const session = await auth()
+  if (!session?.user?.id) throw new Error('Unauthorized')
+  const tpl = await prisma.emailTemplate.findUnique({ where: { id: templateId } })
+  if (!tpl) throw new Error('Template not found')
+  const vars = buildSyntheticVars()
+  return {
+    subject: substituteVariables(tpl.subject, vars),
+    body: substituteVariables(tpl.bodyMarkdown, vars),
+  }
+}
+
+export async function resolveTaskEmailTemplate(
+  taskId: string,
+  templateId: string,
+): Promise<ResolvedTemplate> {
+  const session = await auth()
+  if (!session?.user?.id) throw new Error('Unauthorized')
+
+  const [task, tpl] = await Promise.all([
+    prisma.task.findUnique({
+      where: { id: taskId },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        column: { select: { project: { select: { id: true } } } },
+      },
+    }),
+    prisma.emailTemplate.findUnique({ where: { id: templateId } }),
+  ])
+  if (!task) throw new Error('Task not found')
+  if (!tpl) throw new Error('Template not found')
+
+  const projectId = task.column.project.id
+
+  // Resolve client off the project's primary clientLink.
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    include: { clientLinks: { include: { client: true } } },
+  })
+  const client = project?.clientLinks[0]?.client ?? null
+
+  const vars: Record<string, string> = {
+    task_title: task.title,
+    task_description: task.description ?? '',
+    task_url: `${process.env.NEXT_PUBLIC_APP_URL ?? ''}/projects/${projectId}?taskId=${task.id}`,
+    client_name: client?.name ?? '',
+    client_first_name: parseFirstNameFromEmail(client?.contactEmail ?? null),
+    agency_name: AGENCY_NAME,
+  }
+
+  return {
+    subject: substituteVariables(tpl.subject, vars),
+    body: substituteVariables(tpl.bodyMarkdown, vars),
+  }
 }
