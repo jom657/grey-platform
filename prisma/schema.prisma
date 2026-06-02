@@ -1222,7 +1222,7 @@ model EmailTemplate {
 
   createdBy User           @relation("EmailTemplateCreator", fields: [createdById], references: [id])
   defaultOn Task[]         @relation("TaskDefaultEmailTemplate")
-  sends     ClientUpdate[]
+  sends     ClientUpdate[] @relation("EmailTemplateSends")
 
   @@index([enabled, name])
 }
@@ -1252,7 +1252,7 @@ model ClientUpdate {
   client        Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
   project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
   triggeredBy   User               @relation("ClientUpdateTrigger", fields: [triggeredById], references: [id])
-  emailTemplate EmailTemplate?     @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
+  emailTemplate EmailTemplate?     @relation("EmailTemplateSends", fields: [emailTemplateId], references: [id], onDelete: SetNull)
   taskLinks     ClientUpdateTask[]
 
   @@index([projectId, createdAt])
