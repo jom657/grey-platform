@@ -3,7 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useBoardStore } from "@/stores/board-store";
-import { getTask, updateTask, deleteTask, canDeleteTasks, addTaskLink, updateTaskLink, removeTaskLink } from "@/actions/tasks";
+import { getTask, updateTask, deleteTask, canDeleteTasks, addTaskLink, updateTaskLink, removeTaskLink, setTaskDefaultEmailTemplate } from "@/actions/tasks";
+import { listEmailTemplates } from "@/actions/email-templates";
 import { TaskWithDetails, TaskLinkType, Priority } from "@/types";
 import {
   Dialog,
@@ -35,10 +36,13 @@ import { CommentSection } from "./comment-section";
 import { ReminderPicker } from "./reminder-picker";
 import { AttachmentList } from "./attachment-list";
 import { UserAvatar } from "@/components/shared/user-avatar";
+import { SendTaskEmailModal } from "@/components/task/send-task-email-modal/SendTaskEmailModal";
+import { toast } from "sonner";
 import {
   Building2,
   Calendar,
   Loader2,
+  Mail,
   Trash2,
   User,
   Flag,
@@ -55,6 +59,7 @@ import {
   ChevronRight,
   LayoutDashboard,
   Search,
+  BookTemplate,
 } from "lucide-react";
 import { format } from "date-fns";
 import React from "react";
@@ -75,6 +80,8 @@ interface TaskModalProps {
   filterSubtasksToUserId?: string;
   /** When true, viewer cannot edit anything (CLIENT role). Comments still allowed. */
   readOnly?: boolean;
+  /** The current viewer's role — used to gate the admin-only "Default email template" field. */
+  currentUserRole?: string | null;
 }
 
 const priorityConfig: Record<Priority, { label: string; color: string; bg: string }> = {
@@ -84,7 +91,7 @@ const priorityConfig: Record<Priority, { label: string; color: string; bg: strin
   URGENT: { label: "Urgent", color: "text-red-600", bg: "bg-red-100 dark:bg-red-900/30" },
 };
 
-export function TaskModal({ projectMembers, projectDepartments = [], projectId, filterSubtasksToUserId, readOnly = false }: TaskModalProps) {
+export function TaskModal({ projectMembers, projectDepartments = [], projectId, filterSubtasksToUserId, readOnly = false, currentUserRole }: TaskModalProps) {
   const { selectedTaskId, isTaskModalOpen, closeTaskModal } = useBoardStore();
   const [task, setTask] = useState<TaskWithDetails | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -102,6 +109,21 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
   const [taskLinks, setTaskLinks] = useState<TaskLinkType[]>([]);
   const [assigneeSearch, setAssigneeSearch] = useState("");
   const [deptSearch, setDeptSearch] = useState("");
+
+  // Email modal state
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+
+  // Email templates for the admin-only "Default email template" dropdown
+  const isAdminOrManager = currentUserRole === "ADMIN" || currentUserRole === "MANAGER";
+  const [emailTemplates, setEmailTemplates] = useState<{ id: string; name: string }[] | null>(null);
+
+  useEffect(() => {
+    if (!isAdminOrManager) return;
+    if (emailTemplates !== null) return;
+    void listEmailTemplates({ onlyEnabled: false })
+      .then((rows) => setEmailTemplates(rows.map((r) => ({ id: r.id, name: r.name }))))
+      .catch(() => setEmailTemplates([]));
+  }, [isAdminOrManager, emailTemplates]);
 
   useEffect(() => {
     if (selectedTaskId && isTaskModalOpen) {
@@ -178,6 +200,16 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
   ];
 
   const currentPriority = priorityConfig[priority];
+
+  // Derive client linkage from task data
+  const client = task?.project?.clientLinks?.[0]?.client ?? null;
+  const canSendEmail = !readOnly && !!client?.contactEmail;
+  const buttonLabel = task?.defaultEmailTemplateId ? "Send completion email" : "Email client";
+  const buttonDisabledReason = !client
+    ? "Link a client in project settings"
+    : !client.contactEmail
+    ? "Set a contact email for this client"
+    : null;
 
   return (
     <Dialog open={isTaskModalOpen} onOpenChange={handleClose}>
@@ -519,6 +551,43 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                       dueDate={dueDate ? new Date(dueDate) : null}
                     />
                   </div>
+
+                  {/* Default email template — admin/manager only */}
+                  {isAdminOrManager && emailTemplates && (
+                    <div className="sm:col-span-2 space-y-1.5">
+                      <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <BookTemplate className="h-3.5 w-3.5" />
+                        Default email template
+                      </Label>
+                      <Select
+                        value={task.defaultEmailTemplateId ?? "__none__"}
+                        onValueChange={async (v) => {
+                          const next = v === "__none__" ? null : v;
+                          try {
+                            await setTaskDefaultEmailTemplate(task.id, next);
+                            // Refresh local task state so button label updates
+                            const refreshed = await getTask(task.id);
+                            if (refreshed) setTask(refreshed as TaskWithDetails);
+                            toast.success(next ? "Default template set" : "Default template cleared");
+                          } catch (err) {
+                            toast.error(err instanceof Error ? err.message : "Update failed");
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="h-8 text-sm">
+                          <SelectValue placeholder="None" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">None</SelectItem>
+                          {emailTemplates.map((t) => (
+                            <SelectItem key={t.id} value={t.id}>
+                              {t.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
                 </div>
 
                 {/* Description */}
@@ -551,6 +620,23 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                 <div>
                   <SubtaskList subtasks={task.subtasks} taskId={task.id} projectMembers={projectMembers} />
                 </div>
+
+                {/* Email client button */}
+                {!readOnly && (
+                  <div className="pt-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!canSendEmail}
+                      onClick={() => setEmailModalOpen(true)}
+                      title={buttonDisabledReason ?? undefined}
+                      className="gap-1.5"
+                    >
+                      <Mail className="h-4 w-4" />
+                      {buttonLabel}
+                    </Button>
+                  </div>
+                )}
 
                 {/* Delete Button */}
                 {canDelete && !readOnly && (
@@ -624,6 +710,25 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
           </div>
         )}
       </DialogContent>
+
+      {/* Email modal — rendered outside DialogContent to avoid nesting issues */}
+      {client && client.contactEmail && task && (
+        <SendTaskEmailModal
+          open={emailModalOpen}
+          onOpenChange={setEmailModalOpen}
+          taskId={task.id}
+          clientName={client.name}
+          contactEmail={client.contactEmail}
+          defaultCcEmails={client.ccEmails ?? []}
+          defaultTemplateId={task.defaultEmailTemplateId ?? null}
+          attachments={(task.attachments ?? []).map((a) => ({
+            id: a.id,
+            filename: a.originalName,
+            mimeType: a.mimeType,
+            size: a.size,
+          }))}
+        />
+      )}
     </Dialog>
   );
 }

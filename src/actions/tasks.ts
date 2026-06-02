@@ -9,6 +9,7 @@ import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { getManagersForProject } from "@/lib/notification-permissions";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { rejectIfClient } from "@/lib/role-guards";
+import { requireAdminOrManager } from "@/lib/agents/auth";
 
 export interface TaskState {
   error?: string;
@@ -735,7 +736,20 @@ export async function getTask(taskId: string) {
           owner: {
             select: { id: true, name: true, email: true, image: true },
           },
+          clientLinks: {
+            include: {
+              client: {
+                select: { id: true, name: true, contactEmail: true, ccEmails: true },
+              },
+            },
+          },
         },
+      },
+      attachments: {
+        select: { id: true, originalName: true, mimeType: true, size: true },
+      },
+      defaultEmailTemplate: {
+        select: { id: true, name: true },
       },
     },
   });
@@ -837,4 +851,32 @@ export async function removeTaskLink(linkId: string): Promise<TaskLinkState> {
   } catch {
     return { error: "Failed to remove link" };
   }
+}
+
+// ---- Email template default ----
+
+export async function setTaskDefaultEmailTemplate(
+  taskId: string,
+  templateId: string | null,
+): Promise<void> {
+  // Admin/Manager only — members can't pre-attach templates.
+  const { userId } = await requireAdminOrManager();
+  void userId;
+
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    select: { column: { select: { project: { select: { id: true } } } } },
+  });
+  if (!task) throw new Error("Task not found");
+
+  if (templateId) {
+    const tpl = await prisma.emailTemplate.findUnique({ where: { id: templateId } });
+    if (!tpl) throw new Error("Template not found");
+  }
+
+  await prisma.task.update({
+    where: { id: taskId },
+    data: { defaultEmailTemplateId: templateId },
+  });
+  revalidatePath(`/projects/${task.column.project.id}`);
 }

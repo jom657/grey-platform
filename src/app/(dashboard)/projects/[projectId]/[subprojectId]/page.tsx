@@ -113,6 +113,7 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
         overview={overview}
         canManage={canManage}
         readOnly={readOnly}
+        currentUserRole={currentUser?.role}
       />
       <FloatingChat
         projectId={projectId}
