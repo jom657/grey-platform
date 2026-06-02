@@ -67,6 +67,7 @@ model User {
   chatMessages           ProjectMessage[]            @relation("ChatMessageAuthor")
   messageReadCursors     ProjectMessageReadCursor[]
   triggeredClientUpdates ClientUpdate[]              @relation("ClientUpdateTrigger")
+  emailTemplatesCreated  EmailTemplate[]             @relation("EmailTemplateCreator")
 }
 
 model Project {
@@ -184,14 +185,16 @@ model Task {
   projectId    String
   subprojectId String
   creatorId    String
+  defaultEmailTemplateId String?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  column            Column             @relation(fields: [columnId], references: [id], onDelete: Cascade)
-  project           Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  subproject        Subproject         @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
-  assignees         User[]             @relation("TaskAssignees")
-  creator           User               @relation("TaskCreator", fields: [creatorId], references: [id])
+  column                Column             @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  project               Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subproject            Subproject         @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
+  assignees             User[]             @relation("TaskAssignees")
+  creator               User               @relation("TaskCreator", fields: [creatorId], references: [id])
+  defaultEmailTemplate  EmailTemplate?     @relation("TaskDefaultEmailTemplate", fields: [defaultEmailTemplateId], references: [id], onDelete: SetNull)
   departments       Department[]       @relation("TaskDepartments")
   links             TaskLink[]
   subtasks          Subtask[]
@@ -1201,11 +1204,36 @@ enum ClientUpdateStatus {
   FAILED
 }
 
+enum ClientUpdateKind {
+  BULK_PROGRESS
+  TASK_EMAIL
+}
+
+model EmailTemplate {
+  id           String   @id @default(cuid())
+  name         String
+  description  String?
+  subject      String
+  bodyMarkdown String   @db.Text
+  enabled      Boolean  @default(true)
+  createdById  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  createdBy User           @relation("EmailTemplateCreator", fields: [createdById], references: [id])
+  defaultOn Task[]         @relation("TaskDefaultEmailTemplate")
+  sends     ClientUpdate[]
+
+  @@index([enabled, name])
+}
+
 model ClientUpdate {
   id             String             @id @default(cuid())
   clientId       String
   projectId      String
   triggeredById  String
+  kind            ClientUpdateKind   @default(BULK_PROGRESS)
+  emailTemplateId String?
   channel        String             @default("EMAIL")
   recipientEmail String
   ccEmails       String[]           @default([])
@@ -1221,10 +1249,11 @@ model ClientUpdate {
   sentAt         DateTime?
   createdAt      DateTime           @default(now())
 
-  client      Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  project     Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  triggeredBy User               @relation("ClientUpdateTrigger", fields: [triggeredById], references: [id])
-  taskLinks   ClientUpdateTask[]
+  client        Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  triggeredBy   User               @relation("ClientUpdateTrigger", fields: [triggeredById], references: [id])
+  emailTemplate EmailTemplate?     @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
+  taskLinks     ClientUpdateTask[]
 
   @@index([projectId, createdAt])
   @@index([clientId, status])
