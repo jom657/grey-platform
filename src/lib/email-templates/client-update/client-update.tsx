@@ -4,7 +4,7 @@ import { ClientUpdateBaseLayout } from './base-layout'
 import { SectionHeader } from './components/section-header'
 import { TaskList, type TaskListEntry } from './components/task-list'
 import { LinksBlock } from './components/links-block'
-import { AttachmentsBlock, type AttachmentItem } from './components/attachments-block'
+import { AttachmentsBlock, type AttachmentItem } from '../_shared/attachments-block'
 
 export interface ClientUpdateEmailProps {
   agencyName: string
