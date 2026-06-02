@@ -7,6 +7,7 @@ import { requireProjectMembership } from '@/lib/agents/auth'
 import { sendEmail, type SendEmailAttachment } from '@/lib/email'
 import { renderMarkdownToHtml, renderMarkdownToPlainText } from '@/lib/markdown'
 import { TaskEmailTemplate } from '@/lib/email-templates/task-email/task-email'
+import { resolveCcList } from '@/lib/email-templates/cc-list'
 import type { Prisma } from '@prisma/client'
 
 const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
@@ -36,21 +37,6 @@ export interface SendTaskEmailResult {
   id: string
   idempotent: boolean
 }
-
-function resolveCcList(
-  cc: string[],
-  senderEmail: string,
-  sendCopy: boolean,
-): string[] {
-  const trimmed = cc.map((c) => c.trim()).filter((c) => c.length > 0)
-  if (!sendCopy) return trimmed
-  const lower = trimmed.map((c) => c.toLowerCase())
-  if (lower.includes(senderEmail.toLowerCase())) return trimmed
-  return [...trimmed, senderEmail]
-}
-
-// Exported for unit testing only.
-export const __testHooks = { resolveCcList }
 
 async function fetchAttachmentBytes(url: string): Promise<Buffer | null> {
   try {
