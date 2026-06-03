@@ -18,7 +18,12 @@ export default async function AgentsLayout({
     where: { id: session.user.id },
     select: { role: true },
   })
-  if (user?.role !== 'ADMIN' && user?.role !== 'MANAGER') {
+  // Internal team only — CLIENT users (and unknown roles) bounce.
+  if (
+    user?.role !== 'ADMIN' &&
+    user?.role !== 'MANAGER' &&
+    user?.role !== 'MEMBER'
+  ) {
     redirect('/dashboard')
   }
 

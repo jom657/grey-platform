@@ -157,6 +157,9 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
   const isAdminOrManager = userRole === "ADMIN" || userRole === "MANAGER";
   const isAdmin = userRole === "ADMIN";
   const isClient = userRole === "CLIENT";
+  // AI features are available to the whole internal team (admins,
+  // managers, and members) — only CLIENT users are excluded.
+  const canAccessAi = !isClient;
   const isAgentsActive = pathname.startsWith("/agents");
   const isSettingsActive = pathname.startsWith("/admin");
 
@@ -331,8 +334,8 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
           </>
         )}
 
-        {/* AI Features — admins and managers */}
-        {isAdminOrManager && (
+        {/* AI Features — entire internal team (excludes CLIENT) */}
+        {canAccessAi && (
           <>
             <SectionLabel>AI Features</SectionLabel>
             <div className="space-y-[1px]">
@@ -472,7 +475,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
           />
         ))}
 
-        {isAdminOrManager && (
+        {canAccessAi && (
           <>
             <div className="my-2 mx-0.5 h-px bg-sidebar-border/60" />
             <Tooltip>
