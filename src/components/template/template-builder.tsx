@@ -39,6 +39,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { UserAvatar } from "@/components/shared/user-avatar";
+import { EmailTemplateSelect } from "@/components/task/email-template-select";
 import {
   ArrowLeft,
   Plus,
@@ -56,6 +57,7 @@ import {
   Check,
   X,
   Search,
+  Mail,
 } from "lucide-react";
 import { Priority } from "@prisma/client";
 import {
@@ -120,6 +122,8 @@ interface TemplateTaskData {
   priority: Priority;
   dueDays: number | null;
   columnId: string;
+  defaultEmailTemplateId: string | null;
+  defaultEmailTemplate: { id: string; name: string } | null;
   assignees: { id: string; name: string | null; email: string; image: string | null }[];
   departments: { id: string; name: string }[];
   subtasks: TemplateSubtaskData[];
@@ -387,6 +391,7 @@ function TemplateEditor({
       dueDays?: number | null;
       assigneeIds?: string[];
       departmentIds?: string[];
+      defaultEmailTemplateId?: string | null;
     }
   ) => {
     startTransition(async () => {
@@ -750,6 +755,7 @@ function TaskRow({
     dueDays?: number | null;
     assigneeIds?: string[];
     departmentIds?: string[];
+    defaultEmailTemplateId?: string | null;
   }) => void;
   onDeleteTask: (id: string) => void;
   onAddSubtask: (taskId: string) => void;
@@ -855,6 +861,17 @@ function TaskRow({
           isPending={isPending}
         />
 
+        {/* Default email template chip — shown when one is pre-attached */}
+        {task.defaultEmailTemplate && (
+          <span
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/12 text-sky-500 ring-1 ring-inset ring-sky-500/25 text-xs shrink-0"
+            title="Will pre-fill on new projects"
+          >
+            <Mail className="h-3 w-3" />
+            <span className="max-w-[120px] truncate">{task.defaultEmailTemplate.name}</span>
+          </span>
+        )}
+
         <Button
           variant="ghost"
           size="icon"
@@ -886,6 +903,14 @@ function TaskRow({
               disabled={isPending}
             />
           </div>
+
+          {/* Default email template — pre-fills on new projects created from this template */}
+          <EmailTemplateSelect
+            value={task.defaultEmailTemplateId}
+            onChange={(next) => onUpdateTask(task.id, { defaultEmailTemplateId: next })}
+            labelText="Default email template (pre-fills on new projects)"
+            disabled={isPending}
+          />
 
           {/* Subtasks */}
           <div className="space-y-1">

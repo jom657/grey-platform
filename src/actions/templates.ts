@@ -64,6 +64,7 @@ export async function getTemplate(templateId: string) {
                   links: { orderBy: { position: "asc" }, select: { id: true, url: true, title: true, position: true } },
                 },
               },
+              defaultEmailTemplate: { select: { id: true, name: true } },
             },
           },
         },
@@ -276,6 +277,7 @@ export async function updateTemplateTask(
     dueDays?: number | null;
     assigneeIds?: string[];
     departmentIds?: string[];
+    defaultEmailTemplateId?: string | null;
   }
 ): Promise<TemplateState> {
   const mgr = await requireManager();
@@ -294,6 +296,9 @@ export async function updateTemplateTask(
         }),
         ...(data.departmentIds !== undefined && {
           departments: { set: data.departmentIds.map((id) => ({ id })) },
+        }),
+        ...(data.defaultEmailTemplateId !== undefined && {
+          defaultEmailTemplateId: data.defaultEmailTemplateId,
         }),
       },
     });
@@ -730,6 +735,7 @@ export async function applyTemplateToProject(
           projectId,
           subprojectId,
           creatorId: mgr.userId,
+          defaultEmailTemplateId: task.defaultEmailTemplateId,
           ...(assigneeIdSet.size > 0 && {
             assignees: { connect: Array.from(assigneeIdSet).map((id) => ({ id })) },
           }),

@@ -522,12 +522,14 @@ model TemplateTask {
   dueDays     Int?
   columnId    String
   templateId  String
+  defaultEmailTemplateId String?
 
   template    ProjectTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
   column      TemplateColumn    @relation(fields: [columnId], references: [id], onDelete: Cascade)
   assignees   User[]            @relation("TemplateTaskAssignees")
   departments Department[]      @relation("TemplateTaskDepartments")
   subtasks    TemplateSubtask[]
+  defaultEmailTemplate EmailTemplate? @relation("TemplateTaskDefaultEmail", fields: [defaultEmailTemplateId], references: [id], onDelete: SetNull)
 }
 
 model TemplateSubtask {
@@ -1220,9 +1222,10 @@ model EmailTemplate {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  createdBy User           @relation("EmailTemplateCreator", fields: [createdById], references: [id])
-  defaultOn Task[]         @relation("TaskDefaultEmailTemplate")
-  sends     ClientUpdate[] @relation("EmailTemplateSends")
+  createdBy              User           @relation("EmailTemplateCreator", fields: [createdById], references: [id])
+  defaultOn              Task[]         @relation("TaskDefaultEmailTemplate")
+  defaultOnTemplateTasks TemplateTask[] @relation("TemplateTaskDefaultEmail")
+  sends                  ClientUpdate[] @relation("EmailTemplateSends")
 
   @@index([enabled, name])
 }

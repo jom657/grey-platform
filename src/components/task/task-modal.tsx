@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useBoardStore } from "@/stores/board-store";
 import { getTask, updateTask, deleteTask, canDeleteTasks, addTaskLink, updateTaskLink, removeTaskLink, setTaskDefaultEmailTemplate } from "@/actions/tasks";
-import { listEmailTemplates } from "@/actions/email-templates";
+import { EmailTemplateSelect } from "@/components/task/email-template-select";
 import { TaskWithDetails, TaskLinkType, Priority } from "@/types";
 import {
   Dialog,
@@ -59,7 +59,6 @@ import {
   ChevronRight,
   LayoutDashboard,
   Search,
-  BookTemplate,
 } from "lucide-react";
 import { format } from "date-fns";
 import React from "react";
@@ -113,17 +112,8 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
   // Email modal state
   const [emailModalOpen, setEmailModalOpen] = useState(false);
 
-  // Email templates for the admin-only "Default email template" dropdown
+  // Admin-only gate for the "Default email template" field
   const isAdminOrManager = currentUserRole === "ADMIN" || currentUserRole === "MANAGER";
-  const [emailTemplates, setEmailTemplates] = useState<{ id: string; name: string }[] | null>(null);
-
-  useEffect(() => {
-    if (!isAdminOrManager) return;
-    if (emailTemplates !== null) return;
-    void listEmailTemplates({ onlyEnabled: false })
-      .then((rows) => setEmailTemplates(rows.map((r) => ({ id: r.id, name: r.name }))))
-      .catch(() => setEmailTemplates([]));
-  }, [isAdminOrManager, emailTemplates]);
 
   useEffect(() => {
     if (selectedTaskId && isTaskModalOpen) {
@@ -566,16 +556,11 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                   </div>
 
                   {/* Default email template — admin/manager only */}
-                  {isAdminOrManager && emailTemplates && (
-                    <div className="sm:col-span-2 space-y-1.5">
-                      <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <BookTemplate className="h-3.5 w-3.5" />
-                        Default email template
-                      </Label>
-                      <Select
-                        value={task.defaultEmailTemplateId ?? "__none__"}
-                        onValueChange={async (v) => {
-                          const next = v === "__none__" ? null : v;
+                  {isAdminOrManager && (
+                    <div className="sm:col-span-2">
+                      <EmailTemplateSelect
+                        value={task.defaultEmailTemplateId ?? null}
+                        onChange={async (next) => {
                           try {
                             await setTaskDefaultEmailTemplate(task.id, next);
                             // Refresh local task state so button label updates
@@ -586,19 +571,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                             toast.error(err instanceof Error ? err.message : "Update failed");
                           }
                         }}
-                      >
-                        <SelectTrigger className="h-8 text-sm">
-                          <SelectValue placeholder="None" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__none__">None</SelectItem>
-                          {emailTemplates.map((t) => (
-                            <SelectItem key={t.id} value={t.id}>
-                              {t.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      />
                     </div>
                   )}
                 </div>
