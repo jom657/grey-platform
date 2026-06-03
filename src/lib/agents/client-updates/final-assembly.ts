@@ -112,6 +112,7 @@ No code fences, no commentary outside the JSON.`
       maxTokens: config.maxTokens,
       temperature: config.temperature,
       enablePromptCaching: false,
+      signal: AbortSignal.timeout(90_000),
     })
 
     const parsed = parseAssemblyResponse(result.content)

@@ -60,14 +60,17 @@ export class AnthropicProvider implements LLMProvider {
   }
 
   async chat(params: ChatParams): Promise<ChatResult> {
-    const response = await this.client.messages.create({
-      model: params.model,
-      max_tokens: params.maxTokens,
-      temperature: params.temperature,
-      system: this.buildSystem(params.system, params.enablePromptCaching) as Parameters<typeof this.client.messages.create>[0]['system'],
-      messages: toAnthropicMessages(params.messages) as Parameters<typeof this.client.messages.create>[0]['messages'],
-      ...(params.tools && params.tools.length > 0 ? { tools: toAnthropicTools(params.tools) } : {}),
-    })
+    const response = await this.client.messages.create(
+      {
+        model: params.model,
+        max_tokens: params.maxTokens,
+        temperature: params.temperature,
+        system: this.buildSystem(params.system, params.enablePromptCaching) as Parameters<typeof this.client.messages.create>[0]['system'],
+        messages: toAnthropicMessages(params.messages) as Parameters<typeof this.client.messages.create>[0]['messages'],
+        ...(params.tools && params.tools.length > 0 ? { tools: toAnthropicTools(params.tools) } : {}),
+      },
+      params.signal ? { signal: params.signal } : undefined,
+    )
 
     let content = ''
     const toolCalls: ProposedToolCall[] = []

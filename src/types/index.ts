@@ -88,12 +88,30 @@ export interface TaskWithDetails {
     email: string;
     image: string | null;
   };
-  project?: { id: string; name: string } | null;
+  project?: {
+    id: string;
+    name: string;
+    clientLinks?: {
+      client: {
+        id: string;
+        name: string;
+        contactEmail: string | null;
+        ccEmails: string[];
+      };
+    }[];
+  } | null;
   subproject?: { id: string; name: string } | null;
   column?: { id: string; name: string; color: string } | null;
   links?: TaskLinkType[];
   subtasks: SubtaskType[];
   comments: CommentWithAuthor[];
+  attachments?: {
+    id: string;
+    originalName: string;
+    mimeType: string;
+    size: number;
+  }[];
+  defaultEmailTemplateId?: string | null;
   _count?: {
     subtasks?: number;
     comments?: number;

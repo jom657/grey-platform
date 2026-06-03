@@ -28,6 +28,7 @@ interface SubprojectBoardTabsProps {
   overview: FullOverview | null;
   canManage?: boolean;
   readOnly?: boolean;
+  currentUserRole?: string | null;
 }
 
 export function SubprojectBoardTabs({
@@ -40,6 +41,7 @@ export function SubprojectBoardTabs({
   overview,
   canManage,
   readOnly = false,
+  currentUserRole,
 }: SubprojectBoardTabsProps) {
   const [tab, setTab] = useState<Tab>("board");
 
@@ -87,6 +89,7 @@ export function SubprojectBoardTabs({
             projectDepartments={projectDepartments}
             projectId={projectId}
             readOnly={readOnly}
+            currentUserRole={currentUserRole}
           />
         </>
       )}

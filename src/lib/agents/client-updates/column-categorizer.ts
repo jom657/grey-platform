@@ -70,6 +70,7 @@ export async function categorizeColumns(
       maxTokens: 512,
       temperature: 0,
       enablePromptCaching: false,
+      signal: AbortSignal.timeout(30_000),
     })
     const parsed = parseCategorizerResponse(result.content, unique)
     return applyCategoryDefaults(parsed, unique)

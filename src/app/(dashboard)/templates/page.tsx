@@ -1,35 +1,53 @@
-import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
-import prisma from "@/lib/prisma";
-import { getTemplates } from "@/actions/templates";
-import { TemplateList } from "@/components/template/template-list";
+import { redirect } from 'next/navigation'
+import { auth } from '@/lib/auth'
+import prisma from '@/lib/prisma'
+import { getTemplates } from '@/actions/templates'
+import { listEmailTemplates } from '@/actions/email-templates'
+import { TemplateList } from '@/components/template/template-list'
+import { TemplatesTabs, type TabId } from '@/components/templates/TemplatesTabs'
+import { EmailTemplatesList } from '@/components/templates/email/EmailTemplatesList'
 
-export default async function TemplatesPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
+interface PageProps {
+  searchParams: Promise<{ tab?: string }>
+}
+
+export default async function TemplatesPage({ searchParams }: PageProps) {
+  const session = await auth()
+  if (!session?.user) redirect('/login')
 
   const currentUser = await prisma.user.findUnique({
     where: { id: session.user.id },
     select: { role: true },
-  });
-
-  if (currentUser?.role !== "ADMIN" && currentUser?.role !== "MANAGER") {
-    redirect("/dashboard");
+  })
+  if (currentUser?.role !== 'ADMIN' && currentUser?.role !== 'MANAGER') {
+    redirect('/dashboard')
   }
 
-  const templates = await getTemplates();
+  const sp = await searchParams
+  const active: TabId = sp.tab === 'email' ? 'email' : 'project'
+
+  const projectTemplates = active === 'project' ? await getTemplates() : []
+  const emailTemplates =
+    active === 'email' ? await listEmailTemplates({ onlyEnabled: false }) : []
 
   return (
     <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Project Templates</h1>
-          <p className="text-muted-foreground">
-            Create reusable templates with pre-defined cards, subtasks, and assignments.
-          </p>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold">Templates</h1>
+        <p className="text-muted-foreground">
+          {active === 'project'
+            ? 'Reusable project scaffolds — pre-defined cards, subtasks, and assignments.'
+            : 'Reusable email templates members can send from any task card.'}
+        </p>
       </div>
-      <TemplateList templates={templates} />
+
+      <TemplatesTabs active={active} />
+
+      {active === 'project' ? (
+        <TemplateList templates={projectTemplates} />
+      ) : (
+        <EmailTemplatesList templates={emailTemplates} />
+      )}
     </div>
-  );
+  )
 }

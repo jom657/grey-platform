@@ -7,6 +7,10 @@ export type AuthorizedSession = {
   role: string
 }
 
+// Despite the historical name, this gate now allows any internal team
+// member (ADMIN / MANAGER / MEMBER) and only blocks CLIENT users. The
+// admin-only surfaces (provider API keys, system defaults that mutate
+// pricing) use requireAdmin() instead.
 export async function requireAdminOrManager(): Promise<AuthorizedSession> {
   const session = await auth()
   if (!session?.user?.id) redirect('/login')
@@ -15,8 +19,8 @@ export async function requireAdminOrManager(): Promise<AuthorizedSession> {
     select: { role: true },
   })
   const role = user?.role ?? ''
-  if (role !== 'ADMIN' && role !== 'MANAGER') {
-    throw new Error('Forbidden: ADMIN or MANAGER role required')
+  if (role !== 'ADMIN' && role !== 'MANAGER' && role !== 'MEMBER') {
+    throw new Error('Forbidden: internal team role required')
   }
   return { userId: session.user.id, role }
 }

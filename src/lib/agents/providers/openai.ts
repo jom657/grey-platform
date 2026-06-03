@@ -49,13 +49,16 @@ export class OpenAIProvider implements LLMProvider {
   }
 
   async chat(params: ChatParams): Promise<ChatResult> {
-    const response = await this.client.chat.completions.create({
-      model: params.model,
-      max_tokens: params.maxTokens,
-      temperature: params.temperature,
-      messages: toOpenAIMessages(params.system, params.messages),
-      ...(params.tools && params.tools.length > 0 ? { tools: toOpenAITools(params.tools) } : {}),
-    })
+    const response = await this.client.chat.completions.create(
+      {
+        model: params.model,
+        max_tokens: params.maxTokens,
+        temperature: params.temperature,
+        messages: toOpenAIMessages(params.system, params.messages),
+        ...(params.tools && params.tools.length > 0 ? { tools: toOpenAITools(params.tools) } : {}),
+      },
+      params.signal ? { signal: params.signal } : undefined,
+    )
 
     const choice = response.choices[0]
     const content = choice?.message?.content ?? ''

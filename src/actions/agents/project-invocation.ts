@@ -325,7 +325,7 @@ export async function getProjectAiTabData(projectId: string) {
       take: 10,
       include: {
         triggeredBy: { select: { name: true, image: true } },
-        taskLinks: { select: { category: true } },
+        taskLinks: { select: { category: true, taskTitle: true } },
       },
     }),
   ])
