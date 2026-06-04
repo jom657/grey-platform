@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Kanban, Activity, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ProjectBoardView } from "./project-board-view";
 import { TaskModal } from "@/components/task/task-modal";
 import { ActivityFeed } from "@/components/activity/activity-feed";
 import { ProjectOverview } from "@/components/project/project-overview";
+import { useBoardStore } from "@/stores/board-store";
 import type { ColumnWithTasks } from "@/types";
 import type { ActivityEntry } from "@/actions/activity";
 import type { FullOverview } from "@/actions/overview";
@@ -44,6 +46,22 @@ export function SubprojectBoardTabs({
   currentUserRole,
 }: SubprojectBoardTabsProps) {
   const [tab, setTab] = useState<Tab>("board");
+
+  // Deep-link: /projects/<p>/<sp>?taskId=<t> opens the task modal on mount.
+  // Used by Discord notifications from the email-tasks pipeline so a click
+  // on the embed lands directly on the task. Guarded with hasOpened so the
+  // modal doesn't re-open after the user closes it manually.
+  const searchParams = useSearchParams();
+  const openTaskModal = useBoardStore((s) => s.openTaskModal);
+  const [hasOpened, setHasOpened] = useState(false);
+  useEffect(() => {
+    if (hasOpened) return;
+    const taskId = searchParams.get("taskId");
+    if (!taskId) return;
+    setTab("board");
+    openTaskModal(taskId);
+    setHasOpened(true);
+  }, [searchParams, openTaskModal, hasOpened]);
 
   return (
     <div className="flex flex-col flex-1 overflow-y-auto md:overflow-hidden">

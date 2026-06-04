@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getSubprojectsForProject } from "@/actions/subprojects";
@@ -15,14 +15,29 @@ import { FloatingChat } from "@/components/chat/floating-chat";
 
 interface ProjectPageProps {
   params: Promise<{ projectId: string }>;
+  searchParams: Promise<{ taskId?: string }>;
 }
 
-export default async function ProjectPage({ params }: ProjectPageProps) {
+export default async function ProjectPage({ params, searchParams }: ProjectPageProps) {
   const { projectId } = await params;
+  const { taskId } = await searchParams;
   const session = await auth();
 
   if (!session?.user) {
     return null;
+  }
+
+  // Deep-link compat: legacy Discord notifications used /projects/<id>?taskId=<t>
+  // without the subprojectId. Resolve the task's subproject server-side and
+  // redirect to the canonical deep-link path so the modal auto-opens.
+  if (taskId) {
+    const task = await prisma.task.findUnique({
+      where: { id: taskId },
+      select: { projectId: true, subprojectId: true },
+    });
+    if (task && task.projectId === projectId) {
+      redirect(`/projects/${projectId}/${task.subprojectId}?taskId=${taskId}`);
+    }
   }
 
   const project = await prisma.project.findUnique({

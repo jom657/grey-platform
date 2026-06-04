@@ -133,7 +133,7 @@ export async function POST(req: Request): Promise<Response> {
           requestCategory: body.requestCategory,
           priority: body.priority,
           sourceFromEmail: body.sourceFromEmail,
-          taskUrl: `${baseUrl}/projects/${project.id}?taskId=${task.id}`,
+          taskUrl: `${baseUrl}/projects/${project.id}/${subprojectId}?taskId=${task.id}`,
           createdAt: task.createdAt,
         }),
       ],
