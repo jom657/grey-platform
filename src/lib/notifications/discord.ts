@@ -1,4 +1,8 @@
-export type DiscordChannelKey = "email-tasks" | "client-requests" | "whatsapp-tasks";
+export type DiscordChannelKey =
+  | "email-tasks"
+  | "meeting-notes"
+  | "client-requests"
+  | "whatsapp-tasks";
 
 export interface DiscordEmbedField {
   name: string;
@@ -23,6 +27,7 @@ export interface DiscordPayload {
 
 const ENV_VAR_BY_CHANNEL: Record<DiscordChannelKey, string> = {
   "email-tasks": "DISCORD_WEBHOOK_EMAIL_TASKS",
+  "meeting-notes": "DISCORD_WEBHOOK_MEETING_NOTES",
   "client-requests": "DISCORD_WEBHOOK_CLIENT_REQUESTS",
   "whatsapp-tasks": "DISCORD_WEBHOOK_WHATSAPP_TASKS",
 };

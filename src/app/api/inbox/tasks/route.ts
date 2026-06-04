@@ -16,6 +16,42 @@ const BodySchema = z.object({
   sourceMessageId: z.string().min(1).max(200),
   sourceFromEmail: z.string().email(),
   sourceUrl: z.string().url(),
+  // Optional — populates the Task's Links section. Used by the
+  // meeting-notes routine to attach Loom/Zoom recording URLs and
+  // Google Doc transcript URLs. Inserted as TaskLink rows after the
+  // task is created. Max 20 links per task to keep the UI sane.
+  // `.nullish()` so empty/null/undefined all behave the same — n8n
+  // sometimes serializes "no value" as null and we don't want that
+  // to 400 the request.
+  links: z
+    .array(
+      z.object({
+        url: z.string().url(),
+        title: z.string().max(200).nullish(),
+      }),
+    )
+    .max(20)
+    .nullish(),
+  // Optional — Discord channel to ping on successful create. Each value
+  // maps to its own webhook env var (DISCORD_WEBHOOK_EMAIL_TASKS,
+  // DISCORD_WEBHOOK_MEETING_NOTES, etc.). Defaults to "email-tasks" so
+  // existing callers (the inbox routine) keep their current behavior.
+  notifyChannel: z
+    .enum(["email-tasks", "meeting-notes", "client-requests", "whatsapp-tasks"])
+    .nullish(),
+  // Optional — auto-populates the task's Subtasks. Used by the
+  // meeting-notes routine to turn each "Suggested next step" into a
+  // checkable subtask row. Inserted in array order (position 0..N-1).
+  // Max 50 to keep the UI sane.
+  subtasks: z
+    .array(
+      z.object({
+        title: z.string().min(1).max(200),
+        description: z.string().max(2000).nullish(),
+      }),
+    )
+    .max(50)
+    .nullish(),
 });
 
 export async function POST(req: Request): Promise<Response> {
@@ -120,11 +156,49 @@ export async function POST(req: Request): Promise<Response> {
     },
   });
 
+  // Attach links (meeting recordings, transcripts, reference docs).
+  // Inserted as TaskLink rows so they appear in the task's Links section
+  // instead of being buried in the description markdown. Best-effort —
+  // a failure here logs but does not roll back the task.
+  if (body.links?.length) {
+    try {
+      await prisma.taskLink.createMany({
+        data: body.links.map((l, i) => ({
+          taskId: task.id,
+          url: l.url,
+          title: l.title ?? null,
+          position: i,
+        })),
+      });
+    } catch (err) {
+      console.error("[inbox/tasks] taskLink.createMany failed:", err);
+    }
+  }
+
+  // Auto-populate subtasks. Used by the meeting-notes routine to turn
+  // each "Suggested next step" line into a checkable subtask. Same
+  // best-effort pattern as links — a failure here doesn't roll back
+  // the task creation.
+  if (body.subtasks?.length) {
+    try {
+      await prisma.subtask.createMany({
+        data: body.subtasks.map((s, i) => ({
+          taskId: task.id,
+          title: s.title,
+          description: s.description ?? null,
+          position: i,
+        })),
+      });
+    } catch (err) {
+      console.error("[inbox/tasks] subtask.createMany failed:", err);
+    }
+  }
+
   // Fire Discord notification — notifier never throws past its helper, but
   // wrap anyway so a bug in our formatter can't 500 the route.
   try {
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-    await notifyDiscord("email-tasks", {
+    await notifyDiscord(body.notifyChannel ?? "email-tasks", {
       embeds: [
         buildEmailTaskEmbed({
           projectName: task.project.name,
