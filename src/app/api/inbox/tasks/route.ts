@@ -6,6 +6,22 @@ import { ensureEmailTasksSubproject } from "@/lib/email-tasks/ensure-subproject"
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { buildEmailTaskEmbed } from "@/lib/notifications/discord-formatters";
 
+// LLM tool callers (n8n MCP via $fromAI, Claude tools, etc.) sometimes
+// pass arrays as JSON-encoded strings rather than real arrays — the LLM
+// outputs JSON text and the transport doesn't re-parse it. Accept either
+// shape transparently. Strings that fail JSON.parse fall through and let
+// Zod reject with the normal "expected array" message.
+const parseMaybeJsonString = (val: unknown): unknown => {
+  if (typeof val !== "string") return val;
+  const trimmed = val.trim();
+  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) return val;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return val;
+  }
+};
+
 const BodySchema = z.object({
   projectId: z.string().min(1),
   title: z.string().min(1).max(200),
@@ -22,16 +38,20 @@ const BodySchema = z.object({
   // task is created. Max 20 links per task to keep the UI sane.
   // `.nullish()` so empty/null/undefined all behave the same — n8n
   // sometimes serializes "no value" as null and we don't want that
-  // to 400 the request.
-  links: z
-    .array(
-      z.object({
-        url: z.string().url(),
-        title: z.string().max(200).nullish(),
-      }),
-    )
-    .max(20)
-    .nullish(),
+  // to 400 the request. preprocess() also accepts JSON-string arrays
+  // for the same reason — LLM tool callers stringify arrays.
+  links: z.preprocess(
+    parseMaybeJsonString,
+    z
+      .array(
+        z.object({
+          url: z.string().url(),
+          title: z.string().max(200).nullish(),
+        }),
+      )
+      .max(20)
+      .nullish(),
+  ),
   // Optional — Discord channel to ping on successful create. Each value
   // maps to its own webhook env var (DISCORD_WEBHOOK_EMAIL_TASKS,
   // DISCORD_WEBHOOK_MEETING_NOTES, etc.). Defaults to "email-tasks" so
@@ -42,16 +62,20 @@ const BodySchema = z.object({
   // Optional — auto-populates the task's Subtasks. Used by the
   // meeting-notes routine to turn each "Suggested next step" into a
   // checkable subtask row. Inserted in array order (position 0..N-1).
-  // Max 50 to keep the UI sane.
-  subtasks: z
-    .array(
-      z.object({
-        title: z.string().min(1).max(200),
-        description: z.string().max(2000).nullish(),
-      }),
-    )
-    .max(50)
-    .nullish(),
+  // Max 50 to keep the UI sane. preprocess() accepts JSON-string arrays
+  // same as `links` above.
+  subtasks: z.preprocess(
+    parseMaybeJsonString,
+    z
+      .array(
+        z.object({
+          title: z.string().min(1).max(200),
+          description: z.string().max(2000).nullish(),
+        }),
+      )
+      .max(50)
+      .nullish(),
+  ),
 });
 
 export async function POST(req: Request): Promise<Response> {
