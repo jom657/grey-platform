@@ -502,6 +502,11 @@ INBOX_API_TOKEN="..."
 # no-op (Discord notifications skip; task creation still works).
 DISCORD_WEBHOOK_EMAIL_TASKS="https://discord.com/api/webhooks/..."
 
+# Discord webhook for meeting-notes routine. POSTs to /api/inbox/tasks
+# from that routine include notifyChannel="meeting-notes" so they route
+# here instead of the email-tasks channel. Missing = silent no-op.
+DISCORD_WEBHOOK_MEETING_NOTES="https://discord.com/api/webhooks/..."
+
 # Reserved for future wiring — not used in v1. The notifier supports
 # these channels but the call sites aren't built yet.
 # DISCORD_WEBHOOK_CLIENT_REQUESTS="..."
