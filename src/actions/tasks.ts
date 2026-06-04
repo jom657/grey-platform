@@ -10,6 +10,8 @@ import { getManagersForProject } from "@/lib/notification-permissions";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { rejectIfClient } from "@/lib/role-guards";
 import { requireAdminOrManager } from "@/lib/agents/auth";
+import { ensureEmailTasksSubproject } from "@/lib/email-tasks/ensure-subproject";
+import { ensureMeetingNotesSubproject } from "@/lib/email-tasks/ensure-meeting-notes-subproject";
 
 export interface TaskState {
   error?: string;
@@ -879,4 +881,178 @@ export async function setTaskDefaultEmailTemplate(
     data: { defaultEmailTemplateId: templateId },
   });
   revalidatePath(`/projects/${task.column.project.id}`);
+}
+
+// ---- Cross-project move (for tasks landed in Unsorted that need rerouting) ----
+
+/**
+ * Returns a flat list of active projects suitable for the reassignment
+ * picker. Admin/Manager only — anyone using this picker is doing it
+ * from inside the privileged "Move to project" action. Excludes
+ * archived projects (COMPLETED / CANCELED) so the dropdown stays clean.
+ */
+export async function listProjectsForReassignment(): Promise<
+  Array<{ id: string; name: string }>
+> {
+  try {
+    await requireAdminOrManager();
+  } catch {
+    return [];
+  }
+
+  const projects = await prisma.project.findMany({
+    where: { status: { notIn: ["COMPLETED", "CANCELED"] } },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
+  return projects;
+}
+
+
+export interface MoveTaskToProjectResult {
+  error?: string;
+  success?: boolean;
+  newProjectId?: string;
+  newSubprojectId?: string;
+}
+
+/**
+ * Move a task from its current project to a different project.
+ * Auto-creates the matching per-source subproject on the target (Email
+ * Tasks or Meeting Notes, mirroring the source). Lands the task in the
+ * target's "New" column.
+ *
+ * Admin/Manager only. Designed for re-routing tasks out of the Unsorted
+ * project once a human identifies the real owner.
+ */
+export async function moveTaskToProject(
+  taskId: string,
+  targetProjectId: string,
+): Promise<MoveTaskToProjectResult> {
+  // Admin / Manager only — reassignment is a privileged operation.
+  let userId: string;
+  try {
+    const auth = await requireAdminOrManager();
+    userId = auth.userId;
+  } catch {
+    return { error: "Forbidden" };
+  }
+
+  if (!taskId || !targetProjectId) {
+    return { error: "taskId and targetProjectId are required" };
+  }
+
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    select: {
+      id: true,
+      title: true,
+      columnId: true,
+      position: true,
+      projectId: true,
+      subprojectId: true,
+      subproject: {
+        select: {
+          isMeetingNotes: true,
+          isEmailTasks: true,
+        },
+      },
+      project: { select: { name: true } },
+    },
+  });
+  if (!task) return { error: "Task not found" };
+
+  if (task.projectId === targetProjectId) {
+    return { error: "Task is already in that project" };
+  }
+
+  const targetProject = await prisma.project.findUnique({
+    where: { id: targetProjectId },
+    select: { id: true, name: true },
+  });
+  if (!targetProject) return { error: "Target project not found" };
+
+  // Pick the destination per-source subproject on the target, mirroring
+  // the source. If the task was in Meeting Notes, land in target's
+  // Meeting Notes. Email Tasks (or any other kind) → target's Email
+  // Tasks. Auto-creates whichever is missing.
+  const destination = task.subproject?.isMeetingNotes
+    ? await ensureMeetingNotesSubproject(targetProject.id)
+    : await ensureEmailTasksSubproject(targetProject.id);
+
+  // Position = end of the target "New" column
+  const last = await prisma.task.findFirst({
+    where: { columnId: destination.newColumnId },
+    orderBy: { position: "desc" },
+    select: { position: true },
+  });
+  const newPosition = (last?.position ?? -1) + 1;
+
+  // Move the task: project + subproject + column all change at once.
+  // Also close the gap in the old column so positions stay dense.
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.task.updateMany({
+        where: {
+          columnId: task.columnId,
+          position: { gt: task.position },
+        },
+        data: { position: { decrement: 1 } },
+      });
+
+      await tx.task.update({
+        where: { id: taskId },
+        data: {
+          projectId: targetProject.id,
+          subprojectId: destination.subprojectId,
+          columnId: destination.newColumnId,
+          position: newPosition,
+        },
+      });
+    });
+  } catch {
+    return { error: "Failed to move task" };
+  }
+
+  // Log on BOTH projects so each one's activity feed shows the move.
+  logActivity({
+    projectId: task.projectId,
+    subprojectId: task.subprojectId,
+    taskId,
+    userId,
+    type: ActivityTypes.TASK_MOVED,
+    metadata: {
+      taskTitle:    task.title,
+      moveKind:     "cross-project",
+      fromProject:  task.project?.name ?? "",
+      toProject:    targetProject.name,
+      direction:    "out",
+    },
+  });
+  logActivity({
+    projectId: targetProject.id,
+    subprojectId: destination.subprojectId,
+    taskId,
+    userId,
+    type: ActivityTypes.TASK_MOVED,
+    metadata: {
+      taskTitle:    task.title,
+      moveKind:     "cross-project",
+      fromProject:  task.project?.name ?? "",
+      toProject:    targetProject.name,
+      direction:    "in",
+    },
+  });
+
+  revalidatePath(`/projects/${task.projectId}`);
+  revalidatePath(`/projects/${task.projectId}/${task.subprojectId}`);
+  revalidatePath(`/projects/${targetProject.id}`);
+  revalidatePath(`/projects/${targetProject.id}/${destination.subprojectId}`);
+  revalidatePath("/my-tasks");
+
+  return {
+    success: true,
+    newProjectId: targetProject.id,
+    newSubprojectId: destination.subprojectId,
+  };
 }

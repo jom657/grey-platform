@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useBoardStore } from "@/stores/board-store";
 import { getTask, updateTask, deleteTask, canDeleteTasks, addTaskLink, updateTaskLink, removeTaskLink, setTaskDefaultEmailTemplate } from "@/actions/tasks";
 import { EmailTemplateSelect } from "@/components/task/email-template-select";
+import { MoveTaskToProjectDialog } from "@/components/task/move-task-to-project-dialog";
 import { TaskWithDetails, TaskLinkType, Priority } from "@/types";
 import {
   Dialog,
@@ -43,6 +44,7 @@ import {
   Calendar,
   Loader2,
   Mail,
+  Move,
   Trash2,
   User,
   Flag,
@@ -96,6 +98,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
   const [isLoading, setIsLoading] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [canDelete, setCanDelete] = useState(false);
+  const [isMoveDialogOpen, setIsMoveDialogOpen] = useState(false);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -607,18 +610,31 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                   <SubtaskList subtasks={task.subtasks} taskId={task.id} projectMembers={projectMembers} />
                 </div>
 
-                {/* Delete Button */}
-                {canDelete && !readOnly && (
-                  <div className="pt-3 border-t">
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={handleDelete}
-                      disabled={isPending}
-                    >
-                      <Trash2 className="mr-2 h-4 w-4" />
-                      Delete Task
-                    </Button>
+                {/* Admin actions: move to project + delete */}
+                {(canDelete || isAdminOrManager) && !readOnly && (
+                  <div className="pt-3 border-t flex flex-wrap gap-2">
+                    {isAdminOrManager && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setIsMoveDialogOpen(true)}
+                        disabled={isPending}
+                      >
+                        <Move className="mr-2 h-4 w-4" />
+                        Move to project
+                      </Button>
+                    )}
+                    {canDelete && (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={handleDelete}
+                        disabled={isPending}
+                      >
+                        <Trash2 className="mr-2 h-4 w-4" />
+                        Delete Task
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
@@ -679,6 +695,20 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
           </div>
         )}
       </DialogContent>
+
+      {/* Cross-project move dialog — rendered outside DialogContent to
+          avoid nesting issues. Admin/manager only; gate is on the
+          trigger button, but harmless if the dialog renders unmounted. */}
+      {task && task.project && isAdminOrManager && (
+        <MoveTaskToProjectDialog
+          open={isMoveDialogOpen}
+          onOpenChange={setIsMoveDialogOpen}
+          taskId={task.id}
+          currentProjectId={task.projectId}
+          currentProjectName={task.project.name}
+          onMoved={() => closeTaskModal()}
+        />
+      )}
 
       {/* Email modal — rendered outside DialogContent to avoid nesting issues */}
       {client && client.contactEmail && task && (
