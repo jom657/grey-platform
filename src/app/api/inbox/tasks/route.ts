@@ -10,16 +10,29 @@ import { buildEmailTaskEmbed } from "@/lib/notifications/discord-formatters";
 // LLM tool callers (n8n MCP via $fromAI, Claude tools, etc.) sometimes
 // pass arrays as JSON-encoded strings rather than real arrays — the LLM
 // outputs JSON text and the transport doesn't re-parse it. Accept either
-// shape transparently. Strings that fail JSON.parse fall through and let
-// Zod reject with the normal "expected array" message.
+// shape transparently.
+//
+// Also: when there's no value to pass for an optional array field, some
+// LLMs default to placeholder strings like "N/A" / "none" / "test" /
+// empty string instead of omitting the field. Treat any non-JSON string
+// as null so the .nullish() wrapper takes over — better to drop silently
+// than 400 the whole request over a placeholder.
 const parseMaybeJsonString = (val: unknown): unknown => {
   if (typeof val !== "string") return val;
   const trimmed = val.trim();
-  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) return val;
+  if (!trimmed) return null;
+  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) {
+    // Non-JSON placeholder ("N/A", "none", "test", etc.) → treat as
+    // missing. The .nullish() on the field accepts null.
+    return null;
+  }
   try {
     return JSON.parse(trimmed);
   } catch {
-    return val;
+    // Looked like JSON but parse failed — return null so the request
+    // succeeds with no links/subtasks rather than rejecting the whole
+    // task. Real broken arrays should be rare; placeholders are common.
+    return null;
   }
 };
 
