@@ -134,6 +134,11 @@ model Subproject {
   // subproject that receives auto-imported tasks from the Cowork inbox
   // routine (scans info@magnetmarketingseo.com every 3h).
   isEmailTasks     Boolean @default(false)
+  // Per-source subproject for tasks created from the Meeting Notes
+  // Cowork routine (Fathom / Fireflies / Otter / Google Meet "Notes by
+  // Gemini" emails → one task per meeting + checkable subtasks for
+  // action items).
+  isMeetingNotes   Boolean @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

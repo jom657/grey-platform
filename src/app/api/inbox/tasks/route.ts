@@ -3,6 +3,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { checkInboxApiToken } from "@/lib/email-tasks/auth";
 import { ensureEmailTasksSubproject } from "@/lib/email-tasks/ensure-subproject";
+import { ensureMeetingNotesSubproject } from "@/lib/email-tasks/ensure-meeting-notes-subproject";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { buildEmailTaskEmbed } from "@/lib/notifications/discord-formatters";
 
@@ -59,6 +60,12 @@ const BodySchema = z.object({
   notifyChannel: z
     .enum(["email-tasks", "meeting-notes", "client-requests", "whatsapp-tasks"])
     .nullish(),
+  // Optional — which per-source subproject the task lands in inside the
+  // matched project. "email-tasks" (default) routes to the lazy-created
+  // Email Tasks board; "meeting-notes" routes to the lazy-created
+  // Meeting Notes board. Keeps inbox auto-imports and meeting summaries
+  // visually separate on the project's board nav.
+  subprojectKind: z.enum(["email-tasks", "meeting-notes"]).nullish(),
   // Optional — auto-populates the task's Subtasks. Used by the
   // meeting-notes routine to turn each "Suggested next step" into a
   // checkable subtask row. Inserted in array order (position 0..N-1).
@@ -147,7 +154,15 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   // Fresh task path.
-  const { subprojectId, newColumnId } = await ensureEmailTasksSubproject(project.id);
+  // Pick the per-source subproject helper based on the caller's
+  // subprojectKind. Defaults to "email-tasks" for back-compat with the
+  // existing inbox routine. Meeting Notes routine passes
+  // "meeting-notes" so its tasks land on a separate board.
+  const kind = body.subprojectKind ?? "email-tasks";
+  const { subprojectId, newColumnId } =
+    kind === "meeting-notes"
+      ? await ensureMeetingNotesSubproject(project.id)
+      : await ensureEmailTasksSubproject(project.id);
 
   // Position = max(position) + 1 in the target column.
   const last = await prisma.task.findFirst({
