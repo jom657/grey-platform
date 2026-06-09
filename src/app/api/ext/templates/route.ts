@@ -2,12 +2,11 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
 import { Priority } from "@prisma/client";
-
-const DEFAULT_TEMPLATE_COLUMNS = [
-  { name: "To Do", color: "#6366f1" },
-  { name: "In Progress", color: "#f59e0b" },
-  { name: "Done", color: "#22c55e" },
-];
+import {
+  createTemplateFromPayload,
+  DEFAULT_TEMPLATE_COLUMNS,
+  TemplateValidationError,
+} from "@/lib/templates/create";
 
 const VALID_PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
 
@@ -191,122 +190,26 @@ export async function POST(request: Request) {
     );
   }
 
-  // Reject tasks pointing at a column not in this template
-  const columnNameSet = new Set(columnsToCreate.map((c) => c.name.toLowerCase()));
-  const orphanedTasks = parsedTasks.filter(
-    (t) => !columnNameSet.has(t.columnName.toLowerCase())
-  );
-  if (orphanedTasks.length > 0) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: `tasks reference unknown columnName(s): ${[
-          ...new Set(orphanedTasks.map((t) => t.columnName)),
-        ].join(", ")}`,
-      },
-      { status: 400 }
-    );
-  }
-
   try {
-    const creator = await prisma.user.findUnique({
-      where: { id: createdById },
-      select: { id: true, isActive: true },
-    });
-    if (!creator || !creator.isActive) {
-      return NextResponse.json(
-        { success: false, error: "createdById user not found or inactive" },
-        { status: 404 }
-      );
-    }
-
-    const template = await prisma.$transaction(async (tx) => {
-      const created = await tx.projectTemplate.create({
-        data: {
-          name,
-          description,
-          createdById,
-          columns: {
-            create: columnsToCreate.map((c, i) => ({
-              name: c.name,
-              color: c.color,
-              position: i,
-            })),
-          },
-        },
-        include: { columns: true },
-      });
-
-      const columnIdByName = new Map<string, string>();
-      for (const col of created.columns) {
-        columnIdByName.set(col.name.toLowerCase(), col.id);
-      }
-
-      // Track per-column task position
-      const perColumnIndex = new Map<string, number>();
-
-      for (const t of parsedTasks) {
-        const columnId = columnIdByName.get(t.columnName.toLowerCase());
-        if (!columnId) continue;
-
-        const nextPos = perColumnIndex.get(columnId) ?? 0;
-        perColumnIndex.set(columnId, nextPos + 1);
-
-        await tx.templateTask.create({
-          data: {
-            title: t.title,
-            description: t.description,
-            position: nextPos,
-            priority: t.priority,
-            dueDays: t.dueDays,
-            templateId: created.id,
-            columnId,
-            defaultEmailTemplateId: t.defaultEmailTemplateId,
-            ...(t.assigneeIds.length > 0 && {
-              assignees: { connect: t.assigneeIds.map((id) => ({ id })) },
-            }),
-            ...(t.departmentIds.length > 0 && {
-              departments: { connect: t.departmentIds.map((id) => ({ id })) },
-            }),
-            ...(t.subtasks.length > 0 && {
-              subtasks: {
-                create: t.subtasks.map((s, si) => ({
-                  title: s.title,
-                  description: s.description,
-                  position: si,
-                  assigneeId: s.assigneeId,
-                  ...(s.links.length > 0 && {
-                    links: {
-                      create: s.links.map((l, li) => ({
-                        url: l.url,
-                        title: l.title,
-                        position: li,
-                      })),
-                    },
-                  }),
-                })),
-              },
-            }),
-          },
-        });
-      }
-
-      return created;
+    const result = await createTemplateFromPayload({
+      name,
+      description,
+      createdById,
+      columns: columnsToCreate,
+      tasks: parsedTasks,
     });
 
     return NextResponse.json(
-      {
-        success: true,
-        data: {
-          templateId: template.id,
-          name: template.name,
-          columnCount: columnsToCreate.length,
-          taskCount: parsedTasks.length,
-        },
-      },
+      { success: true, data: result },
       { status: 201 }
     );
   } catch (err) {
+    if (err instanceof TemplateValidationError) {
+      return NextResponse.json(
+        { success: false, error: err.message },
+        { status: err.statusCode }
+      );
+    }
     console.error("[API] POST /api/ext/templates error:", err);
     return NextResponse.json(
       { success: false, error: "Failed to create template" },
