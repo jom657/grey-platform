@@ -6,6 +6,11 @@ import prisma from "@/lib/prisma";
 import { validateApiKey } from "@/lib/api-auth";
 import { listFilesInFolder } from "@/lib/google-drive";
 import { Priority } from "@prisma/client";
+import {
+  createTemplateFromPayload,
+  DEFAULT_TEMPLATE_COLUMNS,
+  TemplateValidationError,
+} from "@/lib/templates/create";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -526,7 +531,130 @@ function buildServer() {
     }
   );
 
-  // ── 17. get_project_overview ─────────────────────────────────────────────
+  // ── 18. create_template ──────────────────────────────────────────────────
+  server.tool(
+    "create_template",
+    "Create a reusable project template with columns, tasks, subtasks, and links. The template can then be applied to any subproject. Tasks reference columns by columnName (case-insensitive) — that name must exist in this template's columns. Columns default to To Do / In Progress / Done when omitted.",
+    {
+      name: z.string().describe("Template name"),
+      createdById: z
+        .string()
+        .describe("User ID that owns the template (must exist and be active)"),
+      description: z.string().optional().describe("Template description"),
+      columns: z
+        .array(
+          z.object({
+            name: z.string().describe("Column name"),
+            color: z
+              .string()
+              .optional()
+              .describe("Hex color (defaults to #6366f1)"),
+          })
+        )
+        .optional()
+        .describe(
+          "Columns for the template. If omitted, defaults to To Do / In Progress / Done."
+        ),
+      tasks: z
+        .array(
+          z.object({
+            title: z.string().describe("Task title"),
+            columnName: z
+              .string()
+              .describe(
+                "Target column — must match one of the columns in this template (case-insensitive)"
+              ),
+            description: z.string().optional(),
+            priority: z
+              .enum(VALID_PRIORITIES)
+              .optional()
+              .describe("LOW | MEDIUM | HIGH | URGENT (default MEDIUM)"),
+            dueDays: z
+              .number()
+              .optional()
+              .describe(
+                "Days from apply-time when the due date should land (omit for no due date)"
+              ),
+            assigneeIds: z.array(z.string()).optional(),
+            departmentIds: z
+              .array(z.string())
+              .optional()
+              .describe(
+                "Department IDs — active members are folded into the task at apply-time"
+              ),
+            defaultEmailTemplateId: z
+              .string()
+              .optional()
+              .describe("Pre-attach an email template to this task"),
+            subtasks: z
+              .array(
+                z.object({
+                  title: z.string(),
+                  description: z.string().optional(),
+                  assigneeId: z.string().optional(),
+                  links: z
+                    .array(
+                      z.object({
+                        url: z.string(),
+                        title: z.string().optional(),
+                      })
+                    )
+                    .optional(),
+                })
+              )
+              .optional(),
+          })
+        )
+        .optional()
+        .describe("Tasks to seed the template with"),
+    },
+    async ({ name, createdById, description, columns, tasks }) => {
+      const columnsToCreate =
+        columns && columns.length > 0
+          ? columns.map((c) => ({
+              name: c.name,
+              color: c.color?.trim() || "#6366f1",
+            }))
+          : DEFAULT_TEMPLATE_COLUMNS;
+
+      const tasksToCreate = (tasks ?? []).map((t) => ({
+        title: t.title,
+        description: t.description ?? null,
+        columnName: t.columnName,
+        priority: (t.priority as Priority) ?? "MEDIUM",
+        dueDays: t.dueDays ?? null,
+        assigneeIds: t.assigneeIds ?? [],
+        departmentIds: t.departmentIds ?? [],
+        defaultEmailTemplateId: t.defaultEmailTemplateId ?? null,
+        subtasks: (t.subtasks ?? []).map((s) => ({
+          title: s.title,
+          description: s.description ?? null,
+          assigneeId: s.assigneeId ?? null,
+          links: (s.links ?? []).map((l) => ({
+            url: l.url,
+            title: l.title ?? null,
+          })),
+        })),
+      }));
+
+      try {
+        const result = await createTemplateFromPayload({
+          name,
+          description: description ?? null,
+          createdById,
+          columns: columnsToCreate,
+          tasks: tasksToCreate,
+        });
+        return ok(result);
+      } catch (e) {
+        if (e instanceof TemplateValidationError) return err(e.message);
+        console.error("[MCP] create_template error:", e);
+        return err("Failed to create template");
+      }
+    }
+  );
+
+  // ── 19. get_project_overview ─────────────────────────────────────────────
   server.tool(
     "get_project_overview",
     "Get the client details tab for a project — website, contact info, keywords, competitors, credentials checklist.",
