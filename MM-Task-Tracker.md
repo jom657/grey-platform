@@ -245,6 +245,7 @@ The recommended order for programmatic project setup:
 | **3** | Apply template *(optional)* | `POST /api/ext/projects/:projectId/apply-template` |
 | **4** | Update Client Details tab | `PATCH /api/projects/:projectId/overview` (session auth) |
 | **5** | Link Google Drive folder | `PUT /api/ext/projects/:projectId/drive-folder` |
+| **Library** | Manage project templates | `POST /api/ext/templates` · `GET /api/ext/templates` · `GET /api/ext/templates/:templateId` |
 
 ---
 
@@ -442,6 +443,170 @@ Applies a template to a **specific subproject**. Columns are matched by name (ca
 **Response `200`:**
 ```json
 { "success": true, "data": { "projectId": "clxyz001", "subprojectId": "clxyz002", "tasksCreated": 8 } }
+```
+
+---
+
+### Templates Library
+
+Templates are reusable column + task scaffolds that can be applied to any subproject via **Step 3**. The endpoints below let automations create and look up templates without going through the UI.
+
+**`POST /api/ext/templates`**
+
+Creates a project template in a single nested call. Columns default to **To Do / In Progress / Done** when omitted. Tasks reference columns by `columnName` (case-insensitive); a task whose `columnName` does not match any column in this template causes a `400`.
+
+**Request body:**
+```json
+{
+  "name": "SEO Onboarding",
+  "description": "Standard 30-day onboarding for new local SEO clients",
+  "createdById": "clxyz123",
+  "columns": [
+    { "name": "Backlog", "color": "#6366f1" },
+    { "name": "In Progress", "color": "#f59e0b" },
+    { "name": "Done", "color": "#22c55e" }
+  ],
+  "tasks": [
+    {
+      "title": "Audit GMB profile",
+      "description": "Check NAP, categories, services, photos.",
+      "columnName": "Backlog",
+      "priority": "HIGH",
+      "dueDays": 3,
+      "assigneeIds": ["clxyz456"],
+      "departmentIds": ["dept_seo"],
+      "defaultEmailTemplateId": "tmpl_email_audit_done",
+      "subtasks": [
+        {
+          "title": "Verify NAP across listings",
+          "description": "Use Advice Local report.",
+          "assigneeId": "clxyz456",
+          "links": [
+            { "url": "https://app.advicelocal.com/...", "title": "Advice Local dashboard" }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | ✅ | Template name |
+| `description` | string | — | Optional description |
+| `createdById` | string | ✅ | User ID that owns the template (must exist + be active) |
+| `columns` | object[] | — | `{ name, color? }` — defaults to To Do / In Progress / Done if omitted |
+| `tasks` | object[] | — | See Task fields below |
+
+**Task fields (per item in `tasks`)**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `title` | string | ✅ | Task title |
+| `columnName` | string | ✅ | Must match a column in this template (case-insensitive) |
+| `description` | string | — | |
+| `priority` | string | — | `LOW` \| `MEDIUM` \| `HIGH` \| `URGENT` (default `MEDIUM`) |
+| `dueDays` | number | — | Days from apply-time when due date should land |
+| `assigneeIds` | string[] | — | User IDs |
+| `departmentIds` | string[] | — | Department IDs — members are folded in at apply-time |
+| `defaultEmailTemplateId` | string | — | Per-task email template default |
+| `subtasks` | object[] | — | `{ title, description?, assigneeId?, links?: [{ url, title? }] }` |
+
+**Response `201`:**
+```json
+{
+  "success": true,
+  "data": {
+    "templateId": "tmpl_abc",
+    "name": "SEO Onboarding",
+    "columnCount": 3,
+    "taskCount": 1
+  }
+}
+```
+
+---
+
+**`GET /api/ext/templates?q=&limit=20`**
+
+Search templates by name (substring, case-insensitive). When `q` is empty, returns the most recently updated templates (capped at `limit`).
+
+| Query param | Description |
+|-------------|-------------|
+| `q` | Substring match against template name (optional) |
+| `limit` | Max results (1–100, default 20) |
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "tmpl_abc",
+      "name": "SEO Onboarding",
+      "description": "Standard 30-day onboarding for new local SEO clients",
+      "createdAt": "2026-06-01T00:00:00.000Z",
+      "updatedAt": "2026-06-09T12:00:00.000Z",
+      "createdBy": { "id": "clxyz123", "name": "Jane Smith", "email": "jane@example.com" },
+      "columnCount": 3,
+      "taskCount": 8
+    }
+  ]
+}
+```
+
+---
+
+**`GET /api/ext/templates/:templateId`**
+
+Returns a single template with the full column + task + subtask + link tree (the same shape used by the `/templates/[id]/edit` page).
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "tmpl_abc",
+    "name": "SEO Onboarding",
+    "description": "Standard 30-day onboarding for new local SEO clients",
+    "createdAt": "2026-06-01T00:00:00.000Z",
+    "updatedAt": "2026-06-09T12:00:00.000Z",
+    "createdBy": { "id": "clxyz123", "name": "Jane Smith", "email": "jane@example.com" },
+    "columns": [
+      { "id": "tcol_1", "name": "Backlog", "color": "#6366f1", "position": 0 }
+    ],
+    "tasks": [
+      {
+        "id": "ttask_1",
+        "title": "Audit GMB profile",
+        "description": "Check NAP, categories, services, photos.",
+        "priority": "HIGH",
+        "dueDays": 3,
+        "position": 0,
+        "columnId": "tcol_1",
+        "templateId": "tmpl_abc",
+        "defaultEmailTemplateId": "tmpl_email_audit_done",
+        "assignees": [{ "id": "clxyz456", "name": "John Doe", "email": "john@example.com" }],
+        "departments": [{ "id": "dept_seo", "name": "SEO" }],
+        "defaultEmailTemplate": { "id": "tmpl_email_audit_done", "name": "Audit complete" },
+        "subtasks": [
+          {
+            "id": "tsub_1",
+            "title": "Verify NAP across listings",
+            "description": "Use Advice Local report.",
+            "position": 0,
+            "assigneeId": "clxyz456",
+            "assignee": { "id": "clxyz456", "name": "John Doe", "email": "john@example.com" },
+            "links": [
+              { "id": "tlink_1", "url": "https://app.advicelocal.com/...", "title": "Advice Local dashboard", "position": 0 }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
 ```
 
 ---

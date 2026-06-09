@@ -212,6 +212,7 @@ export function ApiDocsContent() {
                 { step: "9", action: "Task attachments", endpoint: "GET /api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}/attachments" },
                 { step: "10", action: "Chat files", endpoint: "GET /api/ext/projects/{projectId}/chat-files" },
                 { step: "11", action: "Drive folder files & search", endpoint: "GET /api/ext/projects/{projectId}/drive-files" },
+                { step: "Library", action: "Manage project templates", endpoint: "POST /api/ext/templates" },
               ].map((row) => (
                 <tr key={row.step} className="border-b last:border-0">
                   <td className="px-3 py-2 font-medium">{row.step}</td>
@@ -1230,6 +1231,200 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
     }
   ],
   "meta": { "folderId": "1MGA...", "query": null, "count": 12 }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── Templates Library ── */}
+      <GroupHeader
+        step={13}
+        title="Templates Library"
+        description="Reusable column + task scaffolds applied to subprojects via Step 3. Create, list, and read templates without going through the UI."
+      />
+
+      <Endpoint
+        method="POST"
+        path="/api/ext/templates"
+        description="Create a project template in one nested call. Columns default to To Do / In Progress / Done. Tasks reference columns by name (case-insensitive)."
+      >
+        <Section title="Request Body (JSON)">
+          <ParamTable
+            params={[
+              { name: "name", type: "string", required: true, description: "Template name" },
+              { name: "createdById", type: "string", required: true, description: "User ID that owns the template (must exist and be active)" },
+              { name: "description", type: "string", required: false, description: "Template description" },
+              { name: "columns", type: "object[]", required: false, description: "Array of { name, color? } — defaults to To Do / In Progress / Done if omitted" },
+              { name: "tasks", type: "object[]", required: false, description: "Tasks to seed the template with — see Task fields below" },
+            ]}
+          />
+        </Section>
+
+        <Section title="Task fields (per item in tasks[])">
+          <ParamTable
+            params={[
+              { name: "title", type: "string", required: true, description: "Task title" },
+              { name: "columnName", type: "string", required: true, description: "Must match a column in this template (case-insensitive)" },
+              { name: "description", type: "string", required: false, description: "Task description" },
+              { name: "priority", type: "string", required: false, description: "LOW | MEDIUM | HIGH | URGENT (default: MEDIUM)" },
+              { name: "dueDays", type: "number", required: false, description: "Days from apply-time when the due date should land" },
+              { name: "assigneeIds", type: "string[]", required: false, description: "User IDs assigned to this task" },
+              { name: "departmentIds", type: "string[]", required: false, description: "Department IDs — members folded in at apply-time" },
+              { name: "defaultEmailTemplateId", type: "string", required: false, description: "Per-task email template default" },
+              { name: "subtasks", type: "object[]", required: false, description: "Array of { title, description?, assigneeId?, links?: [{ url, title? }] }" },
+            ]}
+          />
+        </Section>
+
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X POST https://your-domain.com/api/ext/templates \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "name": "SEO Onboarding",
+    "description": "Standard 30-day onboarding for new local SEO clients",
+    "createdById": "clxyz123",
+    "columns": [
+      { "name": "Backlog", "color": "#6366f1" },
+      { "name": "In Progress", "color": "#f59e0b" },
+      { "name": "Done", "color": "#22c55e" }
+    ],
+    "tasks": [
+      {
+        "title": "Audit GMB profile",
+        "columnName": "Backlog",
+        "priority": "HIGH",
+        "dueDays": 3,
+        "assigneeIds": ["clxyz456"],
+        "departmentIds": ["dept_seo"],
+        "subtasks": [
+          {
+            "title": "Verify NAP across listings",
+            "links": [
+              { "url": "https://app.advicelocal.com/...", "title": "Advice Local dashboard" }
+            ]
+          }
+        ]
+      }
+    ]
+  }'`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (201)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "templateId": "tmpl_abc",
+    "name": "SEO Onboarding",
+    "columnCount": 3,
+    "taskCount": 1
+  }
+}`}</CodeBlock>
+        </Section>
+
+        <Section title="Behavior Notes">
+          <ul className="list-disc list-inside text-sm text-muted-foreground space-y-1">
+            <li>
+              A task whose <code className="bg-muted rounded px-1 py-0.5 text-xs">columnName</code> does
+              not match any column in this template causes a <code className="bg-muted rounded px-1 py-0.5 text-xs">400</code>.
+            </li>
+            <li>
+              The whole template (columns + tasks + subtasks + links) is created in a single transaction —
+              partial template state never leaks on failure.
+            </li>
+            <li>
+              <code className="bg-muted rounded px-1 py-0.5 text-xs">assigneeIds</code> /{" "}
+              <code className="bg-muted rounded px-1 py-0.5 text-xs">departmentIds</code> /{" "}
+              <code className="bg-muted rounded px-1 py-0.5 text-xs">defaultEmailTemplateId</code> are
+              validated by foreign-key constraints — passing unknown IDs causes a <code className="bg-muted rounded px-1 py-0.5 text-xs">500</code>.
+            </li>
+          </ul>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/templates?q={query}&limit={limit}"
+        description="Search templates by name (substring, case-insensitive). When q is empty, returns the most recently updated templates."
+      >
+        <Section title="Query Parameters">
+          <ParamTable
+            params={[
+              { name: "q", type: "string", required: false, description: "Substring match against template name" },
+              { name: "limit", type: "number", required: false, description: "Max results to return (1–100, default 20)" },
+            ]}
+          />
+        </Section>
+
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/templates?q=onboarding" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": [
+    {
+      "id": "tmpl_abc",
+      "name": "SEO Onboarding",
+      "description": "Standard 30-day onboarding for new local SEO clients",
+      "createdAt": "2026-06-01T00:00:00.000Z",
+      "updatedAt": "2026-06-09T12:00:00.000Z",
+      "createdBy": { "id": "clxyz123", "name": "Jane Smith", "email": "jane@example.com" },
+      "columnCount": 3,
+      "taskCount": 8
+    }
+  ]
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/templates/{templateId}"
+        description="Fetch a single template with the full column + task + subtask + link tree."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/templates/tmpl_abc" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "id": "tmpl_abc",
+    "name": "SEO Onboarding",
+    "description": "Standard 30-day onboarding for new local SEO clients",
+    "createdAt": "2026-06-01T00:00:00.000Z",
+    "updatedAt": "2026-06-09T12:00:00.000Z",
+    "createdBy": { "id": "clxyz123", "name": "Jane Smith", "email": "jane@example.com" },
+    "columns": [
+      { "id": "tcol_1", "name": "Backlog", "color": "#6366f1", "position": 0 }
+    ],
+    "tasks": [
+      {
+        "id": "ttask_1",
+        "title": "Audit GMB profile",
+        "priority": "HIGH",
+        "dueDays": 3,
+        "columnId": "tcol_1",
+        "templateId": "tmpl_abc",
+        "assignees": [{ "id": "clxyz456", "name": "John Doe", "email": "john@example.com" }],
+        "departments": [{ "id": "dept_seo", "name": "SEO" }],
+        "subtasks": [
+          {
+            "id": "tsub_1",
+            "title": "Verify NAP across listings",
+            "position": 0,
+            "links": [
+              { "id": "tlink_1", "url": "https://app.advicelocal.com/...", "title": "Advice Local dashboard", "position": 0 }
+            ]
+          }
+        ]
+      }
+    ]
+  }
 }`}</CodeBlock>
         </Section>
       </Endpoint>
