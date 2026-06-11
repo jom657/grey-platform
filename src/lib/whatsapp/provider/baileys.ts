@@ -1,0 +1,43 @@
+import { getSocket } from "../connection";
+import prisma from "@/lib/prisma";
+import type { WhatsappProvider, WhatsappConnectionStatus } from "./types";
+
+/**
+ * Baileys-backed implementation. Reads / drives the in-process WhatsApp
+ * Web socket that lives in `connection.ts`. This file holds the
+ * abstraction shim only — the existing connect()/restart logic stays
+ * where it is to avoid disrupting prod cutover paths.
+ *
+ * sendTextToGroup is intentionally not implemented: v1 ships outbound
+ * via Whapi only. Calling it throws so misuse fails loudly.
+ */
+export const baileysProvider: WhatsappProvider = {
+  async sendTextToGroup() {
+    throw new Error(
+      "Outbound sending via Baileys is not implemented. Set WHATSAPP_PROVIDER=whapi to enable outbound."
+    );
+  },
+
+  async getGroups() {
+    const sock = getSocket();
+    if (!sock) return [];
+    const groups = await sock.groupFetchAllParticipating();
+    return Object.values(groups).map((g) => ({ jid: g.id, name: g.subject ?? "Untitled" }));
+  },
+
+  async getConnectionStatus(): Promise<WhatsappConnectionStatus> {
+    const row = await prisma.whatsappConnection.findUnique({ where: { id: "default" } });
+    return (row?.status ?? "DISCONNECTED") as WhatsappConnectionStatus;
+  },
+
+  async getPairingQr() {
+    // Baileys streams the QR via SSE on /api/whatsapp/qr — there is no
+    // synchronous PNG endpoint. The admin UI keeps using SSE for Baileys.
+    return null;
+  },
+
+  async disconnect() {
+    const sock = getSocket();
+    if (sock) await sock.logout();
+  },
+};
