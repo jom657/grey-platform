@@ -1,9 +1,16 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { autoConnect } = await import("./src/lib/whatsapp/connection");
-    await autoConnect().catch((err) =>
-      console.error("[WhatsApp] autoConnect failed:", err)
-    );
+    const waProvider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
+    if (waProvider === "baileys") {
+      const { autoConnect } = await import("./src/lib/whatsapp/connection");
+      await autoConnect().catch((err) =>
+        console.error("[WhatsApp] autoConnect failed:", err)
+      );
+    } else {
+      console.log(
+        `[instrumentation] WHATSAPP_PROVIDER=${waProvider} — skipping Baileys auto-connect`
+      );
+    }
 
     const { startScheduler } = await import("./src/lib/scheduler");
     startScheduler();

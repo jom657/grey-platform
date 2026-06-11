@@ -132,7 +132,7 @@ export async function handleIncomingMessages({
   }
 }
 
-async function createTaskFromMessage(
+export async function createTaskFromMessage(
   projectId: string,
   groupId: string,
   messageId: string,

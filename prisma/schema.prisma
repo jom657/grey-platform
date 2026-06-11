@@ -724,11 +724,19 @@ enum WhatsappStatus {
   CONNECTED
 }
 
+enum WhatsappProviderType {
+  BAILEYS
+  WHAPI
+}
+
 model WhatsappConnection {
-  id          String         @id // always "default" — singleton row
-  status      WhatsappStatus @default(DISCONNECTED)
-  phoneNumber String?
-  updatedAt   DateTime       @updatedAt
+  id              String                @id // always "default" — singleton row
+  status          WhatsappStatus        @default(DISCONNECTED)
+  phoneNumber     String?
+  providerType    WhatsappProviderType  @default(BAILEYS)
+  whapiChannelId  String?
+  whapiTokenEnc   String?               @db.Text
+  updatedAt       DateTime              @updatedAt
 }
 
 model WhatsappGroup {
@@ -753,6 +761,7 @@ model WhatsappMessage {
   senderPhone   String
   content       String
   isTaskCreated Boolean  @default(false)
+  isOutbound    Boolean  @default(false)
   taskId        String?
   timestamp     DateTime
   createdAt     DateTime @default(now())

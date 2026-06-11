@@ -1,0 +1,106 @@
+import prisma from "@/lib/prisma";
+import { decryptKey } from "@/lib/agents/security/crypto";
+import type { WhatsappProvider, WhatsappConnectionStatus } from "./types";
+
+const WHAPI_BASE_URL = process.env.WHAPI_BASE_URL ?? "https://gate.whapi.cloud";
+
+interface InternalClient {
+  sendTextToGroup(input: { groupJid: string; body: string }): Promise<{ messageId: string }>;
+  getGroups(): Promise<Array<{ jid: string; name: string }>>;
+  getConnectionStatus(): Promise<WhatsappConnectionStatus>;
+  getPairingQr(): Promise<{ qrPng: string } | null>;
+  disconnect(): Promise<void>;
+}
+
+async function loadToken(): Promise<string> {
+  const fromEnv = process.env.WHAPI_API_TOKEN;
+  if (fromEnv) return fromEnv;
+
+  const row = await prisma.whatsappConnection.findUnique({ where: { id: "default" } });
+  if (!row?.whapiTokenEnc) {
+    throw new Error(
+      "Whapi API token is not configured. Set it via /admin/whatsapp or the WHAPI_API_TOKEN env var."
+    );
+  }
+  return decryptKey(row.whapiTokenEnc);
+}
+
+async function whapiFetch<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
+  const url = `${WHAPI_BASE_URL}${path}`;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  const res = await fetch(url, { ...init, headers });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Whapi ${path} → ${res.status}: ${text.slice(0, 200)}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+async function buildClient(): Promise<InternalClient> {
+  const token = await loadToken();
+
+  return {
+    async sendTextToGroup({ groupJid, body }) {
+      const res = await whapiFetch<{ message?: { id?: string } }>(token, "/messages/text", {
+        method: "POST",
+        body: JSON.stringify({ to: groupJid, body }),
+      });
+      const id = res.message?.id;
+      if (!id) throw new Error("Whapi send returned no message id");
+      return { messageId: id };
+    },
+
+    async getGroups() {
+      const res = await whapiFetch<{ groups?: Array<{ id: string; name?: string; subject?: string }> }>(
+        token,
+        "/groups?count=200"
+      );
+      return (res.groups ?? []).map((g) => ({
+        jid: g.id,
+        name: g.name ?? g.subject ?? "Untitled",
+      }));
+    },
+
+    async getConnectionStatus() {
+      try {
+        const res = await whapiFetch<{ status?: string }>(token, "/health");
+        const raw = (res.status ?? "").toLowerCase();
+        if (raw === "ready" || raw === "authenticated" || raw === "connected") return "CONNECTED";
+        if (raw === "qr" || raw === "starting") return "QR_PENDING";
+        return "DISCONNECTED";
+      } catch {
+        return "DISCONNECTED";
+      }
+    },
+
+    async getPairingQr() {
+      try {
+        // Whapi's QR endpoint returns a base64 image. The exact path is
+        // /users/login per docs; confirm at implementation time.
+        const res = await whapiFetch<{ qr?: string; base64?: string }>(token, "/users/login");
+        const qr = res.qr ?? res.base64;
+        return qr ? { qrPng: qr } : null;
+      } catch {
+        return null;
+      }
+    },
+
+    async disconnect() {
+      await whapiFetch(token, "/users/logout", { method: "POST" });
+    },
+  };
+}
+
+export async function createWhapiProvider(): Promise<WhatsappProvider> {
+  const client = await buildClient();
+  return client;
+}
+
+// Exposed only for tests — do not import outside __tests__
+export const __testHelpers = {
+  makeClient: buildClient,
+};
