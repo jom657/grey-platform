@@ -54,11 +54,16 @@ export function startScheduler() {
     }
   });
 
-  // GHL → magnet DB reconcile — 2 AM Manila time (UTC+8 = 18:00 UTC the
-  // previous day). Picks up the last 2 days of form submissions + call
-  // logs from every connected sub-account. The 2-day window catches
-  // anything that arrived late or was missed by webhooks (once Phase 2
-  // lands) while staying cheap enough to fit a single nightly run.
+  // GHL → magnet DB reconcile — 2 AM Manila time. Picks up the last
+  // 3 days of form submissions + call logs from every connected
+  // sub-account. We pin `timezone: "UTC"` explicitly so the trigger
+  // doesn't drift if the host ever boots with a non-UTC TZ env (Railway
+  // defaults to UTC but it isn't guaranteed across redeploys).
+  //
+  // Why 3 days, not 2: a redeploy or transient outage that straddles
+  // 18:00 UTC can miss a tick. A 3-day window means the next successful
+  // tick self-heals the gap. Per-row upserts are ON CONFLICT DO NOTHING
+  // so the overlap costs nothing.
   //
   // We call the underlying lib functions directly rather than the
   // requireAdminOrManager-gated server action since this is a system
@@ -67,46 +72,85 @@ export function startScheduler() {
   // Caveat: single Railway replica only. Multi-replica deploys would
   // need DB-level locking to avoid double-runs — same constraint as
   // the existing skill scheduler.
-  cron.schedule("0 18 * * *", async () => {
-    console.log("[Scheduler] Starting GHL reconcile (forms + calls, 2 days back)…");
-    const startedAt = Date.now();
-    try {
-      const [forms, calls] = await Promise.all([
-        reconcileFormsForAllLocations({ daysBack: 2 }),
-        reconcileCallsForAllLocations({ daysBack: 2 }),
-      ]);
-
-      const formsInserted = forms.reduce((s, r) => s + r.inserted, 0);
-      const callsInserted = calls.reduce((s, r) => s + r.inserted, 0);
-      const formFailures = forms.filter((r) => r.error).length;
-      const callFailures = calls.filter((r) => r.error).length;
-      const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
-
+  cron.schedule(
+    "0 18 * * *",
+    async () => {
       console.log(
-        `[Scheduler] GHL reconcile done in ${elapsedSec}s: ` +
-          `forms inserted=${formsInserted} failures=${formFailures} | ` +
-          `calls inserted=${callsInserted} failures=${callFailures} | ` +
-          `locations=${forms.length}`
+        "[Scheduler] Starting GHL reconcile (forms + calls, 3 days back)…"
       );
+      const startedAt = Date.now();
+      try {
+        const [forms, calls] = await Promise.all([
+          reconcileFormsForAllLocations({ daysBack: 3 }),
+          reconcileCallsForAllLocations({ daysBack: 3 }),
+        ]);
 
-      // Per-location errors aren't fatal but are worth surfacing in
-      // logs so operators can spot a sub-account whose token went bad.
-      // We cap at 5 to avoid log spam on widespread outages.
-      const sample = [
-        ...forms.filter((r) => r.error).slice(0, 3),
-        ...calls.filter((r) => r.error).slice(0, 2),
-      ];
-      for (const r of sample) {
-        console.warn(
-          `[Scheduler] GHL reconcile failure: ${r.locationName ?? r.locationId} — ${r.error}`
+        const formsInserted = forms.reduce((s, r) => s + r.inserted, 0);
+        const callsInserted = calls.reduce((s, r) => s + r.inserted, 0);
+        const formFailures = forms.filter((r) => r.error).length;
+        const callFailures = calls.filter((r) => r.error).length;
+        const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+
+        console.log(
+          `[Scheduler] GHL reconcile done in ${elapsedSec}s: ` +
+            `forms inserted=${formsInserted} failures=${formFailures} | ` +
+            `calls inserted=${callsInserted} failures=${callFailures} | ` +
+            `locations=${forms.length}`
         );
+
+        // Per-location errors aren't fatal but are worth surfacing in
+        // logs so operators can spot a sub-account whose token went bad.
+        // We cap at 5 to avoid log spam on widespread outages.
+        const sample = [
+          ...forms.filter((r) => r.error).slice(0, 3),
+          ...calls.filter((r) => r.error).slice(0, 2),
+        ];
+        for (const r of sample) {
+          console.warn(
+            `[Scheduler] GHL reconcile failure: ${r.locationName ?? r.locationId} — ${r.error}`
+          );
+        }
+      } catch (err) {
+        console.error("[Scheduler] GHL reconcile crashed:", err);
       }
-    } catch (err) {
-      console.error("[Scheduler] GHL reconcile crashed:", err);
-    }
-  });
+    },
+    { timezone: "UTC" }
+  );
+
+  // Boot-time self-heal: if the previous container missed last night's
+  // 18:00 UTC tick (redeploy window, crash, scaling event), kick off a
+  // catch-up reconcile shortly after startup. The 3-day window above
+  // already covers most gaps, but a missed tick means up to ~48h with
+  // zero fresh ingestion. Idempotent + non-blocking — failures just log
+  // and the next nightly tick will retry.
+  //
+  // Delayed 60s so the rest of boot (Prisma warmup, worker startup)
+  // settles first. Fired as a Promise we don't await so it can't block
+  // the scheduler from registering.
+  setTimeout(() => {
+    void (async () => {
+      console.log("[Scheduler] Boot-time GHL catch-up reconcile starting…");
+      const startedAt = Date.now();
+      try {
+        const [forms, calls] = await Promise.all([
+          reconcileFormsForAllLocations({ daysBack: 3 }),
+          reconcileCallsForAllLocations({ daysBack: 3 }),
+        ]);
+        const formsInserted = forms.reduce((s, r) => s + r.inserted, 0);
+        const callsInserted = calls.reduce((s, r) => s + r.inserted, 0);
+        const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+        console.log(
+          `[Scheduler] Boot-time GHL catch-up done in ${elapsedSec}s: ` +
+            `forms inserted=${formsInserted}, calls inserted=${callsInserted}, ` +
+            `locations=${forms.length}`
+        );
+      } catch (err) {
+        console.error("[Scheduler] Boot-time GHL catch-up failed:", err);
+      }
+    })();
+  }, 60_000);
 
   console.log(
-    "[Scheduler] Cron jobs registered (digests: 9 AM PHT daily / Mon weekly; GHL reconcile: 2 AM PHT)"
+    "[Scheduler] Cron jobs registered (digests: 9 AM PHT daily / Mon weekly; GHL reconcile: 2 AM PHT / 18:00 UTC; +boot-time catch-up in 60s)"
   );
 }
