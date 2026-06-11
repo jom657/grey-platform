@@ -1,0 +1,163 @@
+import prisma from "@/lib/prisma";
+import { broadcastMessage } from "./broadcaster";
+import { createTaskFromMessage } from "./message-handler";
+
+interface WhapiMessage {
+  id: string;
+  from_me?: boolean;
+  chat_id: string; // group JID, ends with @g.us
+  from?: string; // sender JID
+  from_name?: string;
+  text?: { body?: string };
+  /**
+   * Reaction payload (present when this is a reaction event rather than a
+   * regular message). Schema follows the documented Whapi event shape:
+   * `reaction.emoji` is the unicode emoji; `reaction.message_id` is the
+   * target message id being reacted to.
+   */
+  reaction?: { emoji?: string; message_id?: string };
+  context?: { quoted_id?: string; quoted_content?: { body?: string } };
+  timestamp: number; // unix seconds
+  type: string; // "text", "image", "reaction" ...
+}
+
+interface WhapiEvent {
+  event?: string;
+  channel_id?: string;
+  messages?: WhapiMessage[];
+  groups?: Array<{ id: string; name?: string; subject?: string }>;
+  statuses?: Array<{ status?: string; phone?: string }>;
+}
+
+export async function handleWhapiEvent(event: WhapiEvent): Promise<void> {
+  if (event.messages?.length) {
+    for (const m of event.messages) {
+      if (m.from_me) continue; // skip echo of our own outbound
+      await handleIncomingMessage(m);
+    }
+  }
+
+  if (event.groups?.length) {
+    for (const g of event.groups) {
+      await prisma.whatsappGroup.updateMany({
+        where: { waGroupId: g.id },
+        data: { name: g.name ?? g.subject ?? "Untitled" },
+      });
+    }
+  }
+
+  if (event.statuses?.length) {
+    for (const s of event.statuses) {
+      const status = mapWhapiStatus(s.status);
+      if (status) {
+        await prisma.whatsappConnection.upsert({
+          where: { id: "default" },
+          create: {
+            id: "default",
+            status,
+            phoneNumber: s.phone ?? null,
+            providerType: "WHAPI",
+          },
+          update: {
+            status,
+            providerType: "WHAPI",
+            ...(s.phone ? { phoneNumber: s.phone } : {}),
+          },
+        });
+      }
+    }
+  }
+}
+
+function mapWhapiStatus(
+  s: string | undefined
+): "DISCONNECTED" | "QR_PENDING" | "CONNECTED" | null {
+  if (!s) return null;
+  const v = s.toLowerCase();
+  if (["ready", "authenticated", "connected"].includes(v)) return "CONNECTED";
+  if (["qr", "starting", "pairing"].includes(v)) return "QR_PENDING";
+  if (["disconnected", "failed", "logged_out"].includes(v)) return "DISCONNECTED";
+  return null;
+}
+
+async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
+  if (!m.chat_id.endsWith("@g.us")) return; // group-only
+
+  const group = await prisma.whatsappGroup.findUnique({
+    where: { waGroupId: m.chat_id },
+  });
+  if (!group) return; // not linked to any project
+
+  // ── 📌 reaction → create task ─────────────────────────────────────────
+  if (m.reaction && m.reaction.emoji === "📌") {
+    const targetId = m.reaction.message_id;
+    if (!targetId) return;
+    const target = await prisma.whatsappMessage.findUnique({
+      where: { waMessageId: targetId },
+    });
+    if (!target || target.isTaskCreated) return;
+    await createTaskFromMessage(
+      group.projectId,
+      group.id,
+      target.id,
+      target.content,
+      target.timestamp,
+      m.chat_id,
+      group.defaultSubprojectId ?? null
+    );
+    return; // reactions are never stored as messages themselves
+  }
+
+  // ── Regular text message ──────────────────────────────────────────────
+  const body = (m.text?.body ?? "").trim();
+  if (!body) return; // skip non-text / empty payloads in v1
+
+  const senderName = m.from_name ?? m.from ?? "Unknown";
+  const senderPhone = (m.from ?? "").split("@")[0] ?? "";
+  const ts = new Date(m.timestamp * 1000);
+
+  try {
+    const saved = await prisma.whatsappMessage.upsert({
+      where: { waMessageId: m.id },
+      create: {
+        waMessageId: m.id,
+        groupId: group.id,
+        senderName,
+        senderPhone,
+        content: body,
+        timestamp: ts,
+        isOutbound: false,
+      },
+      update: {}, // already saved — skip
+    });
+
+    broadcastMessage(group.projectId, {
+      id: saved.id,
+      senderName: saved.senderName,
+      content: saved.content,
+      timestamp: saved.timestamp.toISOString(),
+      isTaskCreated: saved.isTaskCreated,
+      taskId: saved.taskId,
+    });
+
+    // ── /task reply → create task ────────────────────────────────────────
+    if (body.toLowerCase() === "/task") {
+      const quoted = m.context?.quoted_content?.body;
+      if (quoted?.trim()) {
+        await createTaskFromMessage(
+          group.projectId,
+          group.id,
+          saved.id,
+          quoted.trim(),
+          saved.timestamp,
+          m.chat_id,
+          group.defaultSubprojectId ?? null
+        );
+      }
+    }
+  } catch (err: unknown) {
+    // Unique-constraint on waMessageId → duplicate, safe to ignore.
+    const code = (err as { code?: string }).code;
+    if (code !== "P2002") throw err;
+  }
+}

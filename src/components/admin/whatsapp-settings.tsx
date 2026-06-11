@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Wifi, WifiOff, Loader2, RefreshCw } from "lucide-react";
+import { Wifi, WifiOff, Loader2, RefreshCw, Cloud, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,7 +10,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { disconnectWhatsapp } from "@/actions/whatsapp";
+import {
+  disconnectWhatsapp,
+  saveWhapiToken,
+  getWhapiSetupStatus,
+  getWhapiPairingQrAction,
+} from "@/actions/whatsapp";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 interface Props {
@@ -18,12 +24,27 @@ interface Props {
   initialPhone: string | null;
 }
 
+type WhapiSetup = Awaited<ReturnType<typeof getWhapiSetupStatus>>;
+
 export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
   const [status, setStatus] = useState(initialStatus);
   const [phone, setPhone] = useState(initialPhone);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const esRef = useRef<EventSource | null>(null);
+
+  // Whapi state
+  const [setup, setSetup] = useState<WhapiSetup>(null);
+  const [tokenInput, setTokenInput] = useState("");
+  const [whapiQr, setWhapiQr] = useState<string | null>(null);
+
+  const refreshSetup = () => {
+    void getWhapiSetupStatus().then(setSetup);
+  };
+
+  useEffect(() => {
+    refreshSetup();
+  }, []);
 
   const startQRStream = () => {
     if (esRef.current) esRef.current.close();
@@ -79,8 +100,44 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
     });
   };
 
+  const handleSaveToken = () => {
+    startTransition(async () => {
+      const result = await saveWhapiToken(tokenInput);
+      if (result.ok) {
+        toast.success("Whapi token saved");
+        setTokenInput("");
+        refreshSetup();
+      } else {
+        toast.error(result.error ?? "Save failed");
+      }
+    });
+  };
+
+  const handlePairWhapi = () => {
+    startTransition(async () => {
+      const result = await getWhapiPairingQrAction();
+      if (result.ok) {
+        if (result.qrPng) {
+          setWhapiQr(result.qrPng);
+        } else {
+          toast.success("Phone is already paired with Whapi.Cloud");
+          refreshSetup();
+        }
+      } else {
+        toast.error(result.error ?? "Failed to fetch QR");
+      }
+    });
+  };
+
+  const handleCopyWebhook = () => {
+    if (!setup) return;
+    void navigator.clipboard.writeText(setup.webhookUrl);
+    toast.success("Webhook URL copied");
+  };
+
   return (
     <div className="space-y-6">
+      {/* Legacy Baileys connection card */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -89,10 +146,10 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
             ) : (
               <WifiOff className="h-5 w-5 text-muted-foreground" />
             )}
-            Connection Status
+            Connection Status (Baileys legacy)
           </CardTitle>
           <CardDescription>
-            One shared WhatsApp account for all projects.
+            In-process WhatsApp Web socket. Active when WHATSAPP_PROVIDER=baileys.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -120,7 +177,11 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
                 Not connected. Click below to generate a QR code, then scan it
                 with the WhatsApp app on your company phone.
               </p>
-              <Button onClick={startQRStream} className="gap-2" disabled={(status as string) === "QR_PENDING"}>
+              <Button
+                onClick={startQRStream}
+                className="gap-2"
+                disabled={(status as string) === "QR_PENDING"}
+              >
                 <RefreshCw className="h-4 w-4" />
                 Connect WhatsApp
               </Button>
@@ -154,6 +215,132 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
           )}
         </CardContent>
       </Card>
+
+      {/* Whapi.Cloud setup card */}
+      {setup && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Cloud className="h-5 w-5 text-primary" />
+              Whapi.Cloud setup
+            </CardTitle>
+            <CardDescription>
+              Hosted gateway that owns the persistent WhatsApp connection.
+              Active when WHATSAPP_PROVIDER=whapi.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {/* API token */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                API token
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  placeholder={
+                    setup.hasToken
+                      ? "Token already set — paste to replace"
+                      : "Paste your Whapi channel token"
+                  }
+                  className="flex-1 h-9 rounded-md border border-border/60 bg-background px-3 text-sm"
+                />
+                <Button
+                  size="sm"
+                  onClick={handleSaveToken}
+                  disabled={isPending || tokenInput.trim().length === 0}
+                >
+                  {isPending && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+                  Save
+                </Button>
+              </div>
+              {setup.hasToken && (
+                <p className="text-xs text-emerald-500">
+                  ✓ Token stored (encrypted)
+                </p>
+              )}
+            </div>
+
+            {/* Webhook URL + secret status */}
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">Webhook</p>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 truncate rounded bg-muted px-2 py-1.5 text-xs">
+                  {setup.webhookUrl}
+                </code>
+                <Button size="sm" variant="outline" onClick={handleCopyWebhook}>
+                  <Copy className="h-3 w-3" />
+                </Button>
+              </div>
+              <p
+                className={cn(
+                  "text-xs",
+                  setup.webhookSecretConfigured
+                    ? "text-emerald-500"
+                    : "text-destructive"
+                )}
+              >
+                {setup.webhookSecretConfigured
+                  ? "✓ WHAPI_WEBHOOK_SECRET configured"
+                  : "✗ WHAPI_WEBHOOK_SECRET missing"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Set this URL + the same secret in your Whapi.Cloud dashboard
+                under Channels → Webhooks.
+              </p>
+            </div>
+
+            {/* Pair phone */}
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Pair phone
+              </p>
+              <Button
+                size="sm"
+                onClick={handlePairWhapi}
+                disabled={isPending || !setup.hasToken}
+              >
+                {isPending ? (
+                  <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                Get pairing QR
+              </Button>
+              {whapiQr && (
+                <div className="mt-2 flex flex-col items-center gap-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`data:image/png;base64,${whapiQr}`}
+                    alt="Whapi pairing QR"
+                    className="rounded-lg border h-48 w-48"
+                  />
+                  <p className="text-xs text-muted-foreground text-center">
+                    Scan with the business phone&apos;s WhatsApp → Linked
+                    devices.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Active provider banner */}
+            <div className="rounded-md bg-muted/40 p-3 text-xs space-y-1">
+              <p className="font-medium">
+                Current provider:{" "}
+                <code className="bg-card/60 px-1.5 py-0.5 rounded">
+                  {setup.providerEnv}
+                </code>
+              </p>
+              {setup.providerEnv !== "whapi" && (
+                <p className="text-muted-foreground">
+                  Flip <code>WHATSAPP_PROVIDER=whapi</code> in Railway to
+                  activate the Whapi connection.
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

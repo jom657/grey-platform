@@ -198,3 +198,179 @@ export async function getWhatsappMessages(projectId: string, limit = 50) {
     take: limit,
   });
 }
+
+// ── Outbound send (Whapi provider) ───────────────────────────────────────
+
+const MAX_BODY = 4000;
+
+export async function sendWhatsappMessage(
+  projectId: string,
+  body: string
+): Promise<{ ok: true; messageId: string } | { ok: false; error: string }> {
+  // Provider gate
+  const provider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
+  if (provider !== "whapi") {
+    return {
+      ok: false,
+      error: "Outbound is only available when WHATSAPP_PROVIDER=whapi",
+    };
+  }
+
+  // Auth
+  const session = await auth();
+  if (!session?.user) return { ok: false, error: "Unauthorized" };
+
+  // Validation
+  const text = body.trim();
+  if (text.length === 0) return { ok: false, error: "Message body is empty" };
+  if (text.length > MAX_BODY) {
+    return { ok: false, error: `Message body is too long (max ${MAX_BODY} chars)` };
+  }
+
+  // Project membership
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    include: { members: { select: { id: true } } },
+  });
+  if (!project) return { ok: false, error: "Project not found" };
+  const isMember =
+    project.ownerId === session.user.id ||
+    project.members.some((m: { id: string }) => m.id === session.user!.id);
+  if (!isMember) return { ok: false, error: "Not a member of this project" };
+
+  // Resolve linked group
+  const group = await prisma.whatsappGroup.findUnique({ where: { projectId } });
+  if (!group) {
+    return { ok: false, error: "No WhatsApp group linked to this project" };
+  }
+
+  // Resolve sender phone (from singleton connection row)
+  const conn = await prisma.whatsappConnection.findUnique({
+    where: { id: "default" },
+  });
+  const senderPhone = conn?.phoneNumber ?? "";
+
+  // Send via active provider
+  try {
+    const { getProvider } = await import("@/lib/whatsapp/provider");
+    const { broadcastMessage } = await import("@/lib/whatsapp/broadcaster");
+
+    const prov = await getProvider();
+    const { messageId } = await prov.sendTextToGroup({
+      groupJid: group.waGroupId,
+      body: text,
+    });
+
+    const row = await prisma.whatsappMessage.create({
+      data: {
+        waMessageId: messageId,
+        groupId: group.id,
+        senderName: `${session.user.name ?? "Team"} (via MagnetOS)`,
+        senderPhone,
+        content: text,
+        timestamp: new Date(),
+        isTaskCreated: false,
+        isOutbound: true,
+      },
+    });
+
+    broadcastMessage(projectId, {
+      id: row.id,
+      senderName: row.senderName,
+      content: row.content,
+      timestamp: row.timestamp.toISOString(),
+      isTaskCreated: false,
+      taskId: null,
+    });
+
+    return { ok: true, messageId: row.id };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Send failed",
+    };
+  }
+}
+
+// ── Whapi admin actions ──────────────────────────────────────────────────
+
+async function requireAdmin() {
+  const session = await auth();
+  if (!session?.user) return null;
+  const u = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  return u?.role === "ADMIN" ? session.user : null;
+}
+
+export async function saveWhapiToken(
+  token: string
+): Promise<{ ok: boolean; error?: string }> {
+  const admin = await requireAdmin();
+  if (!admin) return { ok: false, error: "Unauthorized" };
+
+  const trimmed = token.trim();
+  if (trimmed.length < 20) {
+    return {
+      ok: false,
+      error: "Token looks too short — double-check the value from Whapi.Cloud.",
+    };
+  }
+
+  try {
+    const { encryptKey } = await import("@/lib/agents/security/crypto");
+    const enc = encryptKey(trimmed);
+    await prisma.whatsappConnection.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        whapiTokenEnc: enc,
+        providerType: "WHAPI",
+      },
+      update: { whapiTokenEnc: enc, providerType: "WHAPI" },
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Save failed" };
+  }
+}
+
+export async function getWhapiSetupStatus() {
+  const admin = await requireAdmin();
+  if (!admin) return null;
+
+  const row = await prisma.whatsappConnection.findUnique({
+    where: { id: "default" },
+  });
+  return {
+    hasToken: !!row?.whapiTokenEnc,
+    webhookSecretConfigured: !!process.env.WHAPI_WEBHOOK_SECRET,
+    webhookUrl: `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/api/whatsapp/webhook`,
+    providerEnv: (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase(),
+    phoneNumber: row?.phoneNumber ?? null,
+    status: row?.status ?? "DISCONNECTED",
+  };
+}
+
+export async function getWhapiPairingQrAction(): Promise<{
+  ok: boolean;
+  qrPng?: string;
+  error?: string;
+}> {
+  const admin = await requireAdmin();
+  if (!admin) return { ok: false, error: "Unauthorized" };
+
+  try {
+    const { getProvider } = await import("@/lib/whatsapp/provider");
+    const provider = await getProvider();
+    const qr = await provider.getPairingQr();
+    if (!qr) return { ok: true }; // already paired
+    return { ok: true, qrPng: qr.qrPng };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to fetch QR",
+    };
+  }
+}

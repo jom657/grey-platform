@@ -1,0 +1,150 @@
+/**
+ * @jest-environment node
+ */
+jest.mock("@/lib/whatsapp/connection", () => ({
+  connect: jest.fn(),
+  disconnect: jest.fn(),
+  getSocket: jest.fn(),
+  getStatus: jest.fn(async () => ({ status: "DISCONNECTED", phoneNumber: null })),
+  autoConnect: jest.fn(),
+}));
+
+jest.mock("@/lib/auth", () => ({
+  auth: jest.fn(async () => ({ user: { id: "u1", name: "Alice" } })),
+}));
+
+import { sendWhatsappMessage } from "../whatsapp";
+
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    project: { findUnique: jest.fn() },
+    whatsappGroup: { findUnique: jest.fn() },
+    whatsappConnection: { findUnique: jest.fn() },
+    whatsappMessage: { create: jest.fn() },
+  },
+}));
+
+jest.mock("@/lib/whatsapp/provider", () => ({
+  getProvider: jest.fn(),
+}));
+
+jest.mock("@/lib/whatsapp/broadcaster", () => ({
+  broadcastMessage: jest.fn(async () => {}),
+}));
+
+import prisma from "@/lib/prisma";
+import { getProvider } from "@/lib/whatsapp/provider";
+
+const projectFind = prisma.project.findUnique as jest.Mock;
+const groupFind = prisma.whatsappGroup.findUnique as jest.Mock;
+const connFind = prisma.whatsappConnection.findUnique as jest.Mock;
+const msgCreate = prisma.whatsappMessage.create as jest.Mock;
+const providerMock = getProvider as jest.Mock;
+
+const ORIGINAL = { ...process.env };
+
+beforeEach(() => {
+  [projectFind, groupFind, connFind, msgCreate, providerMock].forEach((m) =>
+    m.mockReset()
+  );
+  process.env.WHATSAPP_PROVIDER = "whapi";
+  projectFind.mockResolvedValue({
+    id: "p1",
+    members: [{ id: "u1" }],
+    ownerId: "owner1",
+  });
+  groupFind.mockResolvedValue({
+    id: "g1",
+    waGroupId: "12345@g.us",
+    projectId: "p1",
+  });
+  connFind.mockResolvedValue({ phoneNumber: "639170000000" });
+  msgCreate.mockResolvedValue({
+    id: "row-1",
+    senderName: "Alice (via MagnetOS)",
+    content: "hello team",
+    timestamp: new Date("2026-06-11T12:00:00Z"),
+    isTaskCreated: false,
+    taskId: null,
+  });
+});
+
+afterAll(() => {
+  process.env = ORIGINAL;
+});
+
+describe("sendWhatsappMessage", () => {
+  it("sends, inserts the outbound row, returns ok with row id", async () => {
+    const sendMock = jest.fn(async () => ({ messageId: "wa-msg-out" }));
+    providerMock.mockResolvedValue({ sendTextToGroup: sendMock });
+
+    const result = await sendWhatsappMessage("p1", "hello team");
+
+    expect(result).toEqual({ ok: true, messageId: "row-1" });
+    expect(sendMock).toHaveBeenCalledWith({
+      groupJid: "12345@g.us",
+      body: "hello team",
+    });
+    expect(msgCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          waMessageId: "wa-msg-out",
+          groupId: "g1",
+          content: "hello team",
+          isOutbound: true,
+          senderPhone: "639170000000",
+        }),
+      })
+    );
+  });
+
+  it("returns error when project has no linked group", async () => {
+    groupFind.mockResolvedValue(null);
+    const result = await sendWhatsappMessage("p1", "hi");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/no whatsapp group/i);
+  });
+
+  it("returns error when body is empty", async () => {
+    const result = await sendWhatsappMessage("p1", "   ");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/empty/i);
+  });
+
+  it("returns error when body exceeds 4000 chars", async () => {
+    const result = await sendWhatsappMessage("p1", "x".repeat(4001));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/too long/i);
+  });
+
+  it("returns error when caller is not a project member", async () => {
+    projectFind.mockResolvedValue({
+      id: "p1",
+      members: [],
+      ownerId: "owner-other",
+    });
+    const result = await sendWhatsappMessage("p1", "hi");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/unauthorized|not a member/i);
+  });
+
+  it("returns error when provider is baileys", async () => {
+    process.env.WHATSAPP_PROVIDER = "baileys";
+    const result = await sendWhatsappMessage("p1", "hi");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/whapi/i);
+  });
+
+  it("returns error when provider throws", async () => {
+    providerMock.mockResolvedValue({
+      sendTextToGroup: jest.fn(async () => {
+        throw new Error("network down");
+      }),
+    });
+    const result = await sendWhatsappMessage("p1", "hi");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/network down/i);
+    expect(msgCreate).not.toHaveBeenCalled();
+  });
+});

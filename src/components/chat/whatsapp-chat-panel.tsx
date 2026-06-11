@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, WifiOff } from "lucide-react";
-import { getWhatsappMessages, getProjectWhatsappGroup } from "@/actions/whatsapp";
+import { Loader2, WifiOff, Send } from "lucide-react";
+import {
+  getWhatsappMessages,
+  getProjectWhatsappGroup,
+  sendWhatsappMessage,
+} from "@/actions/whatsapp";
 import { cn } from "@/lib/utils";
 
 interface WaMessage {
@@ -11,7 +15,11 @@ interface WaMessage {
   content: string;
   timestamp: string;
   isTaskCreated: boolean;
+  isOutbound?: boolean;
   taskId?: string | null;
+  /** Client-side only — undefined for persisted rows. */
+  pendingStatus?: "sending" | "sent" | "failed";
+  pendingTempId?: string;
 }
 
 interface WaGroup {
@@ -29,6 +37,8 @@ export function WhatsappChatPanel({ projectId }: Props) {
   const [group, setGroup] = useState<WaGroup | null | undefined>(undefined);
   const [messages, setMessages] = useState<WaMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [composerBody, setComposerBody] = useState("");
+  const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const esRef = useRef<EventSource | null>(null);
 
@@ -51,6 +61,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
           content: m.content,
           timestamp: new Date(m.timestamp).toISOString(),
           isTaskCreated: m.isTaskCreated,
+          isOutbound: m.isOutbound,
           taskId: m.taskId,
         }))
       );
@@ -58,7 +69,9 @@ export function WhatsappChatPanel({ projectId }: Props) {
     }
 
     load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [projectId]);
 
   // SSE for real-time messages
@@ -82,7 +95,28 @@ export function WhatsappChatPanel({ projectId }: Props) {
           return;
         }
         setMessages((prev) => {
-          if (prev.some((m) => m.id === msg.id)) return prev; // dedup
+          // If we've already got a row with this DB id, ignore
+          if (prev.some((m) => m.id === msg.id)) return prev;
+
+          // If an optimistic pending bubble matches this echo (same content,
+          // outbound, still pending or just-sent), swap it in place rather
+          // than rendering twice.
+          const incomingIsOutbound =
+            msg.senderName?.endsWith("(via MagnetOS)") || msg.isOutbound;
+          if (incomingIsOutbound) {
+            const idx = prev.findIndex(
+              (m) =>
+                m.pendingTempId &&
+                m.content === msg.content &&
+                (m.pendingStatus === "sending" || m.pendingStatus === "sent")
+            );
+            if (idx >= 0) {
+              const next = prev.slice();
+              next[idx] = { ...msg, isOutbound: true };
+              return next;
+            }
+          }
+
           return [...prev, msg];
         });
       } catch {}
@@ -100,6 +134,73 @@ export function WhatsappChatPanel({ projectId }: Props) {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  async function handleSend() {
+    const body = composerBody.trim();
+    if (!body || sending) return;
+
+    const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const optimistic: WaMessage = {
+      id: tempId,
+      senderName: "You (via MagnetOS)",
+      content: body,
+      timestamp: new Date().toISOString(),
+      isTaskCreated: false,
+      isOutbound: true,
+      pendingStatus: "sending",
+      pendingTempId: tempId,
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    setComposerBody("");
+    setSending(true);
+
+    try {
+      const result = await sendWhatsappMessage(projectId, body);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.pendingTempId === tempId
+            ? { ...m, pendingStatus: result.ok ? "sent" : "failed" }
+            : m
+        )
+      );
+    } catch {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.pendingTempId === tempId ? { ...m, pendingStatus: "failed" } : m
+        )
+      );
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleRetry(failed: WaMessage) {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.pendingTempId === failed.pendingTempId
+          ? { ...m, pendingStatus: "sending" }
+          : m
+      )
+    );
+    try {
+      const result = await sendWhatsappMessage(projectId, failed.content);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.pendingTempId === failed.pendingTempId
+            ? { ...m, pendingStatus: result.ok ? "sent" : "failed" }
+            : m
+        )
+      );
+    } catch {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.pendingTempId === failed.pendingTempId
+            ? { ...m, pendingStatus: "failed" }
+            : m
+        )
+      );
+    }
+  }
 
   if (loading) {
     return (
@@ -143,24 +244,55 @@ export function WhatsappChatPanel({ projectId }: Props) {
           <div key={msg.id} className="flex gap-2 items-start">
             {/* Sender avatar */}
             <div
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/20 text-[10px] font-bold text-primary uppercase"
+              className={cn(
+                "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold uppercase",
+                msg.isOutbound
+                  ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+                  : "bg-primary/20 text-primary"
+              )}
             >
               {msg.senderName.slice(0, 2)}
             </div>
 
             <div className="flex-1 min-w-0">
               <div className="flex items-baseline gap-1.5 mb-0.5">
-                <span className="text-[11px] font-semibold truncate">{msg.senderName}</span>
+                <span className="text-[11px] font-semibold truncate">
+                  {msg.senderName}
+                </span>
                 <span className="text-[10px] text-muted-foreground shrink-0">
                   {new Date(msg.timestamp).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
                   })}
                 </span>
+                {msg.isOutbound && (
+                  <span
+                    className={cn(
+                      "text-[10px] uppercase tracking-wide shrink-0",
+                      msg.pendingStatus === "failed" && "text-destructive",
+                      msg.pendingStatus === "sending" && "text-muted-foreground",
+                      (msg.pendingStatus === "sent" || !msg.pendingStatus) &&
+                        "text-emerald-500"
+                    )}
+                  >
+                    {msg.pendingStatus === "sending" && "sending…"}
+                    {msg.pendingStatus === "failed" && (
+                      <button
+                        onClick={() => void handleRetry(msg)}
+                        className="underline"
+                      >
+                        failed — retry
+                      </button>
+                    )}
+                    {(msg.pendingStatus === "sent" ||
+                      (!msg.pendingStatus && msg.isOutbound)) && "✓ sent"}
+                  </span>
+                )}
               </div>
               <p
                 className={cn(
                   "text-xs break-words",
+                  msg.pendingStatus === "sending" && "opacity-70",
                   msg.content === "/task" && "text-muted-foreground italic"
                 )}
               >
@@ -178,11 +310,34 @@ export function WhatsappChatPanel({ projectId }: Props) {
         <div ref={bottomRef} />
       </div>
 
-      {/* Read-only footer */}
-      <div className="shrink-0 border-t px-3 py-2 bg-muted/20">
-        <p className="text-[11px] text-muted-foreground text-center">
-          Read-only · Reply in WhatsApp
-        </p>
+      {/* Composer */}
+      <div className="shrink-0 border-t bg-card/40 p-2 flex items-end gap-2">
+        <textarea
+          value={composerBody}
+          onChange={(e) => setComposerBody(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+              e.preventDefault();
+              void handleSend();
+            }
+          }}
+          placeholder="Reply to the group… (Ctrl+Enter to send)"
+          className="flex-1 min-h-[36px] max-h-[120px] resize-y rounded-md border border-border/60 bg-background px-3 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+          disabled={sending}
+          rows={1}
+        />
+        <button
+          onClick={() => void handleSend()}
+          disabled={sending || composerBody.trim().length === 0}
+          className="h-8 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-50 flex items-center gap-1.5"
+        >
+          {sending ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Send className="h-3.5 w-3.5" />
+          )}
+          Send
+        </button>
       </div>
     </div>
   );
