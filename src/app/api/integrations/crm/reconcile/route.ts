@@ -77,80 +77,140 @@ export async function POST(req: NextRequest) {
   let totalCallsInserted = 0;
   let failureCount = 0;
 
+  // Client-disconnect signal: when the browser tab closes or the user
+  // navigates away mid-run, Next.js aborts `req.signal`. We check this
+  // between locations so an orphaned tab doesn't keep churning through
+  // all 100 sub-accounts in the background.
+  const clientAbort = req.signal;
+
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      // Track open state so the heartbeat doesn't keep firing after the
+      // stream has been closed (or an enqueue threw because the client
+      // disconnected). `closed` flips true in exactly one place — at the
+      // bottom of `start()` — and any heartbeat tick that races past
+      // close becomes a no-op.
+      let closed = false;
+
       const send = (event: StreamEvent) => {
+        if (closed) return;
         // SSE wire format: lines beginning with "data: " followed by a
         // blank line. Multiple events stack with the blank-line
         // separator.
-        controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify(event)}\n\n`)
-        );
+        try {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify(event)}\n\n`)
+          );
+        } catch {
+          // controller already closed (client disconnected mid-write).
+          closed = true;
+        }
       };
 
-      send({ type: "start", total: locations.length });
+      // ── Heartbeat ───────────────────────────────────────────────
+      // Without this, a single fat sub-account (thousands of form
+      // submissions to paginate through, or hundreds of conversations
+      // to walk) goes minutes between `processing` and `done` events.
+      // Cloudflare / Railway / Node keep-alive all drop idle HTTP
+      // connections after ~100s of silence, which surfaces to the user
+      // as the dreaded "network error" mid-run.
+      //
+      // SSE comment lines (lines starting with `:`) are valid wire
+      // bytes the client parser already ignores — perfect for keeping
+      // the socket warm without polluting the event stream.
+      const HEARTBEAT_MS = 15_000;
+      const heartbeat = setInterval(() => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(": keepalive\n\n"));
+        } catch {
+          closed = true;
+          clearInterval(heartbeat);
+        }
+      }, HEARTBEAT_MS);
 
-      // Sequential per-location loop — same logic as before but each
-      // iteration emits two events: a `processing` so the UI can
-      // highlight the active row, and a `done` once that location's
-      // forms + calls have been reconciled.
-      for (let i = 0; i < locations.length; i += 1) {
-        const loc = locations[i];
+      // Wire client-abort to a flag we can check inside the loop. We
+      // intentionally don't `controller.close()` here — the `cancel()`
+      // callback on the stream handles that path. We just stop the
+      // forward progress so we don't waste API calls + DB writes on
+      // a connection nobody's listening to.
+      const onAbort = () => {
+        closed = true;
+      };
+      clientAbort.addEventListener("abort", onAbort);
+
+      try {
+        send({ type: "start", total: locations.length });
+
+        // Sequential per-location loop — same logic as before but each
+        // iteration emits two events: a `processing` so the UI can
+        // highlight the active row, and a `done` once that location's
+        // forms + calls have been reconciled.
+        for (let i = 0; i < locations.length; i += 1) {
+          if (closed) break;
+          const loc = locations[i];
+
+          send({
+            type: "progress",
+            index: i,
+            locationId: loc.locationId,
+            name: loc.name,
+            phase: "processing",
+          });
+
+          // Each per-location reconcile returns a non-throwing result —
+          // an outer try/catch would mask individual failures.
+          const forms = await reconcileFormsForLocation({
+            locationId: loc.locationId,
+            locationName: loc.name,
+            daysBack,
+          });
+          const calls = await reconcileCallsForLocation({
+            locationId: loc.locationId,
+            locationName: loc.name,
+            daysBack,
+          });
+
+          totalFormsInserted += forms.inserted;
+          totalCallsInserted += calls.inserted;
+          const error = forms.error ?? calls.error ?? null;
+          if (error) failureCount += 1;
+
+          send({
+            type: "progress",
+            index: i,
+            locationId: loc.locationId,
+            name: loc.name,
+            phase: "done",
+            formsInserted: forms.inserted,
+            callsInserted: calls.inserted,
+            error,
+          });
+        }
 
         send({
-          type: "progress",
-          index: i,
-          locationId: loc.locationId,
-          name: loc.name,
-          phase: "processing",
+          type: "complete",
+          totalFormsInserted,
+          totalCallsInserted,
+          failureCount,
         });
-
-        // Each per-location reconcile returns a non-throwing result —
-        // an outer try/catch would mask individual failures.
-        const forms = await reconcileFormsForLocation({
-          locationId: loc.locationId,
-          locationName: loc.name,
-          daysBack,
-        });
-        const calls = await reconcileCallsForLocation({
-          locationId: loc.locationId,
-          locationName: loc.name,
-          daysBack,
-        });
-
-        totalFormsInserted += forms.inserted;
-        totalCallsInserted += calls.inserted;
-        const error = forms.error ?? calls.error ?? null;
-        if (error) failureCount += 1;
-
-        send({
-          type: "progress",
-          index: i,
-          locationId: loc.locationId,
-          name: loc.name,
-          phase: "done",
-          formsInserted: forms.inserted,
-          callsInserted: calls.inserted,
-          error,
-        });
+      } finally {
+        closed = true;
+        clearInterval(heartbeat);
+        clientAbort.removeEventListener("abort", onAbort);
+        try {
+          controller.close();
+        } catch {
+          // already closed by client cancel — fine.
+        }
       }
-
-      send({
-        type: "complete",
-        totalFormsInserted,
-        totalCallsInserted,
-        failureCount,
-      });
-
-      controller.close();
     },
     // Best-effort cancellation when the client disconnects (browser tab
-    // closed, navigation, abort). Doesn't actually cancel in-flight
-    // HighLevel calls — that'd require threading the AbortController
-    // all the way through — but at least stops emitting events into
-    // a broken socket.
+    // closed, navigation, abort). The `closed` flag inside start() is
+    // what actually stops the loop; this callback just exists so Node
+    // doesn't warn about an unhandled stream cancel.
     cancel() {
-      // no-op
+      // no-op — loop checks req.signal directly
     },
   });
 
