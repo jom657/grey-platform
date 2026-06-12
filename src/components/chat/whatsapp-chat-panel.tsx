@@ -241,65 +241,89 @@ export function WhatsappChatPanel({ projectId }: Props) {
         )}
 
         {messages.map((msg) => (
-          <div key={msg.id} className="flex gap-2 items-start">
-            {/* Sender avatar */}
+          <div
+            key={msg.id}
+            className={cn(
+              "flex gap-2 items-end",
+              msg.isOutbound ? "flex-row-reverse" : "flex-row"
+            )}
+          >
+            {/* Avatar — only on incoming messages (WhatsApp style) */}
+            {!msg.isOutbound && (
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/20 text-primary text-[10px] font-bold uppercase">
+                {msg.senderName.slice(0, 2)}
+              </div>
+            )}
+
+            {/* Bubble column */}
             <div
               className={cn(
-                "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold uppercase",
-                msg.isOutbound
-                  ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
-                  : "bg-primary/20 text-primary"
+                "flex flex-col gap-0.5 max-w-[78%] min-w-0",
+                msg.isOutbound ? "items-end" : "items-start"
               )}
             >
-              {msg.senderName.slice(0, 2)}
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <div className="flex items-baseline gap-1.5 mb-0.5">
-                <span className="text-[11px] font-semibold truncate">
-                  {msg.senderName}
-                </span>
+              {/* Sender name + time row */}
+              <div
+                className={cn(
+                  "flex items-baseline gap-1.5",
+                  msg.isOutbound && "flex-row-reverse"
+                )}
+              >
+                {!msg.isOutbound && (
+                  <span className="text-[11px] font-semibold text-primary truncate max-w-[160px]">
+                    {msg.senderName}
+                  </span>
+                )}
                 <span className="text-[10px] text-muted-foreground shrink-0">
                   {new Date(msg.timestamp).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
                   })}
                 </span>
-                {msg.isOutbound && (
-                  <span
-                    className={cn(
-                      "text-[10px] uppercase tracking-wide shrink-0",
-                      msg.pendingStatus === "failed" && "text-destructive",
-                      msg.pendingStatus === "sending" && "text-muted-foreground",
-                      (msg.pendingStatus === "sent" || !msg.pendingStatus) &&
-                        "text-emerald-500"
-                    )}
-                  >
-                    {msg.pendingStatus === "sending" && "sending…"}
-                    {msg.pendingStatus === "failed" && (
-                      <button
-                        onClick={() => void handleRetry(msg)}
-                        className="underline"
-                      >
-                        failed — retry
-                      </button>
-                    )}
-                    {(msg.pendingStatus === "sent" ||
-                      (!msg.pendingStatus && msg.isOutbound)) && "✓ sent"}
-                  </span>
-                )}
               </div>
-              <p
+
+              {/* Message bubble */}
+              <div
                 className={cn(
-                  "text-xs break-words",
-                  msg.pendingStatus === "sending" && "opacity-70",
-                  msg.content === "/task" && "text-muted-foreground italic"
+                  "rounded-2xl px-3 py-1.5 text-xs break-words",
+                  msg.isOutbound
+                    ? "bg-emerald-500/15 text-foreground rounded-br-sm"
+                    : "bg-muted/60 text-foreground rounded-bl-sm",
+                  msg.pendingStatus === "sending" && "opacity-60",
+                  msg.content === "/task" && "italic text-muted-foreground"
                 )}
               >
                 {msg.content}
-              </p>
+              </div>
+
+              {/* Status row (sent/failed) for outbound */}
+              {msg.isOutbound && (
+                <span
+                  className={cn(
+                    "text-[10px] uppercase tracking-wide shrink-0",
+                    msg.pendingStatus === "failed" && "text-destructive",
+                    msg.pendingStatus === "sending" && "text-muted-foreground",
+                    (msg.pendingStatus === "sent" || !msg.pendingStatus) &&
+                      "text-emerald-500"
+                  )}
+                >
+                  {msg.pendingStatus === "sending" && "sending…"}
+                  {msg.pendingStatus === "failed" && (
+                    <button
+                      onClick={() => void handleRetry(msg)}
+                      className="underline"
+                    >
+                      failed — retry
+                    </button>
+                  )}
+                  {(msg.pendingStatus === "sent" ||
+                    (!msg.pendingStatus && msg.isOutbound)) && "✓ sent"}
+                </span>
+              )}
+
+              {/* Task-created pill */}
               {msg.isTaskCreated && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-600 dark:text-green-400">
+                <span className="inline-flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-600 dark:text-green-400">
                   ✅ Task created
                 </span>
               )}
