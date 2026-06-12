@@ -62,10 +62,12 @@ export async function getUserEmailPreferences(userId: string): Promise<EmailPref
   });
 
   if (!prefs) {
-    // Return defaults if no preferences exist
+    // Return defaults if no preferences exist. Default to the daily digest so
+    // users aren't flooded with one email per task event — the only instant
+    // emails are @-mentions (see queueEmail).
     return {
       enableEmail: true,
-      emailFrequency: "INSTANT",
+      emailFrequency: "DAILY_DIGEST",
       unsubscribeToken: null,
     };
   }
@@ -157,8 +159,11 @@ export async function queueEmail(
       return { success: true, queued: false, sent: false };
     }
 
-    // These types always send instantly regardless of frequency setting
-    const forceInstant = type === "TASK_ASSIGNED" || type === "MENTION";
+    // Only @-mentions send instantly. Every other notification (task created /
+    // updated / assigned, comments, due-soon, project updates, etc.) is always
+    // batched into the daily digest so users aren't flooded — even if their
+    // preference is INSTANT.
+    const forceInstant = type === "MENTION";
 
     // Get user email
     const user = await prisma.user.findUnique({
@@ -198,12 +203,12 @@ export async function queueEmail(
 
     const subject = getEmailSubject(type, metadata);
 
-    if (forceInstant || prefs.emailFrequency === "INSTANT") {
-      // Send immediately
+    if (forceInstant) {
+      // Send immediately (mentions only)
       const result = await sendEmailNow(userId, user.email, user.name || undefined, type, subject, data);
       return { success: result.success, queued: false, sent: result.success, error: result.error };
     } else {
-      // Queue for digest
+      // Queue for the daily digest
       await prisma.emailQueue.create({
         data: {
           userId,
@@ -657,16 +662,39 @@ export async function processEmailQueue(): Promise<{ processed: number; success:
  * Send daily digest emails
  */
 export async function sendDailyDigests(): Promise<{ sent: number; errors: number }> {
-  // Find users with daily digest preference
-  const users = await prisma.userNotificationPreference.findMany({
+  // Recipients are active users whose effective frequency is the daily digest.
+  // A user with NO preference row defaults to DAILY_DIGEST (see
+  // getUserEmailPreferences), so we include missing rows too. INSTANT-preference
+  // users are also included because non-mention emails are no longer sent
+  // instantly — the daily digest is now their only batched delivery channel
+  // (weekly stays on its own track; NONE / disabled are excluded).
+  const recipients = await prisma.user.findMany({
     where: {
-      enableEmail: true,
-      emailFrequency: "DAILY_DIGEST",
+      isActive: true,
+      OR: [
+        { notificationPreference: { is: null } },
+        {
+          notificationPreference: {
+            enableEmail: true,
+            emailFrequency: { in: ["DAILY_DIGEST", "INSTANT"] },
+          },
+        },
+      ],
     },
-    include: {
-      user: { select: { id: true, email: true, name: true } },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      notificationPreference: { select: { unsubscribeToken: true } },
     },
   });
+
+  // Normalize to the shape the digest loop below expects.
+  const users = recipients.map((u) => ({
+    userId: u.id,
+    unsubscribeToken: u.notificationPreference?.unsubscribeToken ?? null,
+    user: { id: u.id, email: u.email, name: u.name },
+  }));
 
   const now = new Date();
   const in48Hours = new Date(now.getTime() + 48 * 60 * 60 * 1000);
