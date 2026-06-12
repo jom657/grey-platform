@@ -112,7 +112,14 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
   const body = (m.text?.body ?? "").trim();
   if (!body) return; // skip non-text / empty payloads in v1
 
-  const senderName = m.from_name ?? m.from ?? "Unknown";
+  // from_me=true means the business number sent this. Two sources:
+  //  (a) MagnetOS composer → already stored locally by sendWhatsappMessage,
+  //      the unique constraint on waMessageId here will dedup.
+  //  (b) Team member typing directly on the business phone's WhatsApp →
+  //      we want to capture this so the chat panel reflects the full
+  //      conversation, not just composer-sent messages.
+  const isOutbound = m.from_me === true;
+  const senderName = m.from_name ?? m.from ?? (isOutbound ? "Team" : "Unknown");
   const senderPhone = (m.from ?? "").split("@")[0] ?? "";
   const ts = new Date(m.timestamp * 1000);
 
@@ -126,7 +133,7 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
         senderPhone,
         content: body,
         timestamp: ts,
-        isOutbound: false,
+        isOutbound,
       },
       update: {}, // already saved — skip
     });
