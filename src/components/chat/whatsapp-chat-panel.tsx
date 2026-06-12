@@ -204,7 +204,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
 
   if (loading) {
     return (
-      <div className="flex flex-1 items-center justify-center h-full">
+      <div className="flex flex-1 items-center justify-center h-full bg-card">
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       </div>
     );
@@ -212,7 +212,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
 
   if (!group) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 h-full text-center">
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 h-full text-center bg-card">
         <WifiOff className="h-8 w-8 text-muted-foreground" />
         <p className="text-sm text-muted-foreground">
           No WhatsApp group linked to this project.
@@ -225,7 +225,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
   }
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full bg-card">
       {/* GC name bar */}
       <div className="flex items-center gap-2 px-3 py-2 border-b shrink-0 bg-muted/30">
         <span className="h-2 w-2 rounded-full bg-green-500" />
