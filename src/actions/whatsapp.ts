@@ -388,6 +388,79 @@ export async function getWhapiPairingQrAction(): Promise<{
   }
 }
 
+// ── Pin a message from MagnetOS → create task ────────────────────────────
+
+export async function pinWhatsappMessage(
+  whatsappMessageId: string
+): Promise<{ ok: true; taskId?: string } | { ok: false; error: string }> {
+  const session = await auth();
+  if (!session?.user) return { ok: false, error: "Unauthorized" };
+
+  const message = await prisma.whatsappMessage.findUnique({
+    where: { id: whatsappMessageId },
+    include: { group: true },
+  });
+  if (!message) return { ok: false, error: "Message not found" };
+  if (message.isTaskCreated) {
+    return { ok: true, taskId: message.taskId ?? undefined };
+  }
+
+  // Project membership
+  const project = await prisma.project.findUnique({
+    where: { id: message.group.projectId },
+    include: { members: { select: { id: true } } },
+  });
+  if (!project) return { ok: false, error: "Project not found" };
+  const isMember =
+    project.ownerId === session.user.id ||
+    project.members.some((m: { id: string }) => m.id === session.user!.id);
+  if (!isMember) return { ok: false, error: "Not a member of this project" };
+
+  // Send 📌 reaction to WhatsApp (best-effort — if Whapi tier lacks
+  // reactions or the call fails, we still create the task locally so
+  // the team's workflow isn't blocked).
+  try {
+    const { getProvider } = await import("@/lib/whatsapp/provider");
+    const provider = await getProvider();
+    await provider.sendReaction({
+      groupJid: message.group.waGroupId,
+      messageId: message.waMessageId,
+      emoji: "📌",
+    });
+  } catch (err) {
+    console.warn(
+      "[pinWhatsappMessage] WA reaction failed — proceeding with task creation anyway:",
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  // Create the task locally — reuses the same AI-enriched path that the
+  // 📌 webhook trigger uses, so titles/descriptions/subtasks come from
+  // the System Default LLM.
+  try {
+    const { createTaskFromMessage } = await import("@/lib/whatsapp/message-handler");
+    await createTaskFromMessage(
+      message.group.projectId,
+      message.group.id,
+      message.id,
+      message.content,
+      message.timestamp,
+      message.group.waGroupId,
+      message.group.defaultSubprojectId ?? null
+    );
+    const refreshed = await prisma.whatsappMessage.findUnique({
+      where: { id: message.id },
+      select: { taskId: true },
+    });
+    return { ok: true, taskId: refreshed?.taskId ?? undefined };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Task creation failed",
+    };
+  }
+}
+
 // ── Group participants (for @-mention picker) ────────────────────────────
 
 export async function getProjectGroupParticipants(
