@@ -91,6 +91,24 @@ export interface TaskWithDetails {
   project?: {
     id: string;
     name: string;
+    owner?: {
+      id: string;
+      name: string | null;
+      email: string;
+      image: string | null;
+    };
+    members?: {
+      id: string;
+      name: string | null;
+      email: string;
+      image: string | null;
+    }[];
+    clientUsers?: {
+      id: string;
+      name: string | null;
+      email: string;
+      image: string | null;
+    }[];
     clientLinks?: {
       client: {
         id: string;

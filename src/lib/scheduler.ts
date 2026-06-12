@@ -1,5 +1,5 @@
 import cron from "node-cron";
-import { sendDailyDigests, sendWeeklyDigests, processEmailQueue } from "@/actions/email";
+import { sendDailyDigests, sendWeeklyDigests } from "@/actions/email";
 import { tickScheduledSkills } from "@/lib/agents/skills/scheduler";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
@@ -23,14 +23,10 @@ export function startScheduler() {
     }
   });
 
-  // Process email queue every hour (instant emails that failed, etc.)
-  cron.schedule("0 * * * *", async () => {
-    try {
-      await processEmailQueue();
-    } catch (err) {
-      console.error("[Scheduler] processEmailQueue failed:", err);
-    }
-  });
+  // NOTE: the hourly processEmailQueue cron was intentionally removed. It sent
+  // every PENDING row as an individual email, which flooded users with one
+  // email per task event. Queued (non-mention) emails are now delivered solely
+  // through the once-a-day digest (sendDailyDigests / sendWeeklyDigests).
 
   // Daily digest — 9 AM Manila time (UTC+8 = 01:00 UTC)
   cron.schedule("0 1 * * *", async () => {
