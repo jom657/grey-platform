@@ -35,6 +35,17 @@ export interface WhatsappProvider {
     mentions?: string[];
   }): Promise<{ messageId: string }>;
 
+  /**
+   * Send an emoji reaction to an existing message. Used for the
+   * pin-from-MagnetOS flow (📌 → task creation). Implementations should
+   * resolve void on success and throw on failure.
+   */
+  sendReaction(input: {
+    groupJid: string;
+    messageId: string;
+    emoji: string;
+  }): Promise<void>;
+
   /** Current connection state from this provider's perspective. */
   getConnectionStatus(): Promise<WhatsappConnectionStatus>;
 

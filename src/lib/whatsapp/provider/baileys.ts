@@ -46,6 +46,16 @@ export const baileysProvider: WhatsappProvider = {
     );
   },
 
+  async sendReaction({ groupJid, messageId, emoji }) {
+    const sock = getSocket();
+    if (!sock) {
+      throw new Error("Baileys socket is not connected");
+    }
+    await sock.sendMessage(groupJid, {
+      react: { text: emoji, key: { remoteJid: groupJid, id: messageId, fromMe: false } },
+    });
+  },
+
   async getConnectionStatus(): Promise<WhatsappConnectionStatus> {
     const row = await prisma.whatsappConnection.findUnique({ where: { id: "default" } });
     return (row?.status ?? "DISCONNECTED") as WhatsappConnectionStatus;

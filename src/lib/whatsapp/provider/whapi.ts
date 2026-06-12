@@ -23,6 +23,11 @@ interface InternalClient {
     caption?: string;
     mentions?: string[];
   }): Promise<{ messageId: string }>;
+  sendReaction(input: {
+    groupJid: string;
+    messageId: string;
+    emoji: string;
+  }): Promise<void>;
   getConnectionStatus(): Promise<WhatsappConnectionStatus>;
   getPairingQr(): Promise<{ qrPng: string } | null>;
   disconnect(): Promise<void>;
@@ -159,6 +164,16 @@ async function buildClient(): Promise<InternalClient> {
       const id = res.message?.id;
       if (!id) throw new Error(`Whapi ${endpoint} returned no message id`);
       return { messageId: id };
+    },
+
+    async sendReaction({ groupJid, messageId, emoji }) {
+      // Whapi's reaction endpoint: PUT /messages/{message_id}/reaction
+      // with body `{ emoji, to }`. If a different path is expected on
+      // this tier (e.g. POST /messages/reactions), adjust here.
+      await whapiFetch(token, `/messages/${encodeURIComponent(messageId)}/reaction`, {
+        method: "PUT",
+        body: JSON.stringify({ emoji, to: groupJid }),
+      });
     },
 
     async getConnectionStatus() {

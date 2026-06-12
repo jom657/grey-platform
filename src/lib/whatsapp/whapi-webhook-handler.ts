@@ -43,7 +43,10 @@ interface WhapiEvent {
 export async function handleWhapiEvent(event: WhapiEvent): Promise<void> {
   if (event.messages?.length) {
     for (const m of event.messages) {
-      if (m.from_me) continue; // skip echo of our own outbound
+      // No from_me filter here. Echoes of MagnetOS composer sends are
+      // deduped by the unique constraint on waMessageId in the upsert
+      // below; phone-side outbound and reactions need to fall through
+      // so they create rows + trigger task creation.
       await handleIncomingMessage(m);
     }
   }

@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, WifiOff, Send, Paperclip, FileText } from "lucide-react";
+import { Loader2, WifiOff, Send, Paperclip, FileText, Pin } from "lucide-react";
 import {
   getWhatsappMessages,
   getProjectWhatsappGroup,
   sendWhatsappMessage,
   getProjectGroupParticipants,
+  pinWhatsappMessage,
 } from "@/actions/whatsapp";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 interface WaMessage {
@@ -46,6 +48,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
   const [loading, setLoading] = useState(true);
   const [composerBody, setComposerBody] = useState("");
   const [sending, setSending] = useState(false);
+  const [pinningId, setPinningId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const esRef = useRef<EventSource | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -211,6 +214,30 @@ export function WhatsappChatPanel({ projectId }: Props) {
     }
   }
 
+  async function handlePin(msg: WaMessage) {
+    if (msg.isTaskCreated || pinningId === msg.id) return;
+    setPinningId(msg.id);
+    try {
+      const result = await pinWhatsappMessage(msg.id);
+      if (result.ok) {
+        toast.success("Task created from this message");
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msg.id
+              ? { ...m, isTaskCreated: true, taskId: result.taskId ?? null }
+              : m
+          )
+        );
+      } else {
+        toast.error(result.error);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to pin");
+    } finally {
+      setPinningId(null);
+    }
+  }
+
   async function handleSendMedia(file: File) {
     if (sending) return;
 
@@ -334,7 +361,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
           <div
             key={msg.id}
             className={cn(
-              "flex gap-2 items-end",
+              "group flex gap-2 items-end",
               msg.isOutbound ? "flex-row-reverse" : "flex-row"
             )}
           >
@@ -343,6 +370,26 @@ export function WhatsappChatPanel({ projectId }: Props) {
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/20 text-primary text-[10px] font-bold uppercase">
                 {msg.senderName.slice(0, 2)}
               </div>
+            )}
+
+            {/* Pin button — visible on hover for any non-pinned message */}
+            {!msg.isTaskCreated && !msg.pendingStatus && (
+              <button
+                onClick={() => void handlePin(msg)}
+                disabled={pinningId === msg.id}
+                title="Pin this message — create a task"
+                className={cn(
+                  "h-7 w-7 shrink-0 rounded-full bg-card/80 border border-border/60 flex items-center justify-center text-muted-foreground hover:text-amber-500 hover:border-amber-500/40 transition-all",
+                  "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                  pinningId === msg.id && "opacity-100"
+                )}
+              >
+                {pinningId === msg.id ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Pin className="h-3 w-3" />
+                )}
+              </button>
             )}
 
             {/* Bubble column */}
