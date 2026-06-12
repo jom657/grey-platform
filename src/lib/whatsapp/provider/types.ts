@@ -20,6 +20,21 @@ export interface WhatsappProvider {
     groupJid: string
   ): Promise<Array<{ jid: string; name: string; phone: string }>>;
 
+  /**
+   * Send a media file (image or document) to a group. The provider is
+   * given the file's raw bytes and is responsible for whatever transport
+   * the underlying service expects (URL upload, base64, multipart).
+   */
+  sendMediaToGroup(input: {
+    groupJid: string;
+    kind: "image" | "document";
+    mimeType: string;
+    filename: string;
+    bytes: Buffer;
+    caption?: string;
+    mentions?: string[];
+  }): Promise<{ messageId: string }>;
+
   /** Current connection state from this provider's perspective. */
   getConnectionStatus(): Promise<WhatsappConnectionStatus>;
 

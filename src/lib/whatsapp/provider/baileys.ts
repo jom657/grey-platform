@@ -40,6 +40,12 @@ export const baileysProvider: WhatsappProvider = {
     }
   },
 
+  async sendMediaToGroup() {
+    throw new Error(
+      "Outbound media via Baileys is not implemented. Set WHATSAPP_PROVIDER=whapi to enable media uploads."
+    );
+  },
+
   async getConnectionStatus(): Promise<WhatsappConnectionStatus> {
     const row = await prisma.whatsappConnection.findUnique({ where: { id: "default" } });
     return (row?.status ?? "DISCONNECTED") as WhatsappConnectionStatus;

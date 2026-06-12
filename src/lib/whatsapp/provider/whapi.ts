@@ -14,6 +14,15 @@ interface InternalClient {
   getGroupParticipants(
     groupJid: string
   ): Promise<Array<{ jid: string; name: string; phone: string }>>;
+  sendMediaToGroup(input: {
+    groupJid: string;
+    kind: "image" | "document";
+    mimeType: string;
+    filename: string;
+    bytes: Buffer;
+    caption?: string;
+    mentions?: string[];
+  }): Promise<{ messageId: string }>;
   getConnectionStatus(): Promise<WhatsappConnectionStatus>;
   getPairingQr(): Promise<{ qrPng: string } | null>;
   disconnect(): Promise<void>;
@@ -113,6 +122,43 @@ async function buildClient(): Promise<InternalClient> {
       } catch {
         return [];
       }
+    },
+
+    async sendMediaToGroup({ groupJid, kind, mimeType, filename, bytes, caption, mentions }) {
+      // Whapi accepts `media` as a data URI `data:<mime>;base64,<b64>` OR
+      // as a fetched URL. We send base64 since the file came up from the
+      // browser and is already in memory.
+      const base64 = bytes.toString("base64");
+      const dataUri = `data:${mimeType};base64,${base64}`;
+
+      const mentionJids = (mentions ?? [])
+        .map((m) => m.replace(/^@/, "").trim())
+        .filter(Boolean)
+        .map((p) => (p.includes("@") ? p : `${p}@s.whatsapp.net`));
+
+      const payload: Record<string, unknown> = {
+        to: groupJid,
+        media: dataUri,
+      };
+      if (caption) payload.caption = caption;
+      if (filename) payload.filename = filename;
+      if (mimeType) payload.mime_type = mimeType;
+      if (mentionJids.length > 0) payload.mentions = mentionJids;
+
+      const endpoint =
+        kind === "image" ? "/messages/image" : "/messages/document";
+
+      const res = await whapiFetch<{ message?: { id?: string } }>(
+        token,
+        endpoint,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+      const id = res.message?.id;
+      if (!id) throw new Error(`Whapi ${endpoint} returned no message id`);
+      return { messageId: id };
     },
 
     async getConnectionStatus() {

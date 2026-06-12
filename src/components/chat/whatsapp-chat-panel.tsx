@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, WifiOff, Send } from "lucide-react";
+import { Loader2, WifiOff, Send, Paperclip, FileText } from "lucide-react";
 import {
   getWhatsappMessages,
   getProjectWhatsappGroup,
@@ -18,9 +18,15 @@ interface WaMessage {
   isTaskCreated: boolean;
   isOutbound?: boolean;
   taskId?: string | null;
+  mediaType?: string | null; // "image" | "document"
+  mediaUrl?: string | null;
+  mediaMimeType?: string | null;
+  mediaFilename?: string | null;
   /** Client-side only — undefined for persisted rows. */
   pendingStatus?: "sending" | "sent" | "failed";
   pendingTempId?: string;
+  /** Client-side blob URL for optimistic media bubbles. */
+  pendingMediaBlobUrl?: string;
 }
 
 interface WaGroup {
@@ -43,6 +49,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const esRef = useRef<EventSource | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Mention picker state
   const [participants, setParticipants] = useState<
@@ -89,6 +96,10 @@ export function WhatsappChatPanel({ projectId }: Props) {
           isTaskCreated: m.isTaskCreated,
           isOutbound: m.isOutbound,
           taskId: m.taskId,
+          mediaType: m.mediaType,
+          mediaUrl: m.mediaUrl,
+          mediaMimeType: m.mediaMimeType,
+          mediaFilename: m.mediaFilename,
         }))
       );
       setLoading(false);
@@ -190,6 +201,59 @@ export function WhatsappChatPanel({ projectId }: Props) {
         )
       );
     } catch {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.pendingTempId === tempId ? { ...m, pendingStatus: "failed" } : m
+        )
+      );
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleSendMedia(file: File) {
+    if (sending) return;
+
+    const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const blobUrl = URL.createObjectURL(file);
+    const isImg = file.type.startsWith("image/");
+
+    const optimistic: WaMessage = {
+      id: tempId,
+      senderName: "You (via MagnetOS)",
+      content: composerBody.trim(),
+      timestamp: new Date().toISOString(),
+      isTaskCreated: false,
+      isOutbound: true,
+      mediaType: isImg ? "image" : "document",
+      mediaMimeType: file.type,
+      mediaFilename: isImg ? null : file.name,
+      pendingStatus: "sending",
+      pendingTempId: tempId,
+      pendingMediaBlobUrl: blobUrl,
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    const caption = composerBody.trim();
+    setComposerBody("");
+    setSending(true);
+
+    try {
+      const fd = new FormData();
+      fd.append("projectId", projectId);
+      fd.append("caption", caption);
+      fd.append("file", file);
+      const res = await fetch("/api/whatsapp/send-media", { method: "POST", body: fd });
+      const data = (await res.json()) as { ok: boolean; error?: string };
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.pendingTempId === tempId
+            ? { ...m, pendingStatus: data.ok ? "sent" : "failed" }
+            : m
+        )
+      );
+      if (!data.ok) console.warn("[WA media send]", data.error);
+    } catch (err) {
+      console.warn("[WA media send]", err);
       setMessages((prev) =>
         prev.map((m) =>
           m.pendingTempId === tempId ? { ...m, pendingStatus: "failed" } : m
@@ -316,10 +380,55 @@ export function WhatsappChatPanel({ projectId }: Props) {
                     ? "bg-emerald-500/15 text-foreground rounded-br-sm"
                     : "bg-muted/60 text-foreground rounded-bl-sm",
                   msg.pendingStatus === "sending" && "opacity-60",
-                  msg.content === "/task" && "italic text-muted-foreground"
+                  msg.content === "/task" && "italic text-muted-foreground",
+                  msg.mediaType && "p-1.5"
                 )}
               >
-                {msg.content}
+                {/* Image */}
+                {msg.mediaType === "image" && (
+                  <a
+                    href={msg.pendingMediaBlobUrl ?? msg.mediaUrl ?? "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={msg.pendingMediaBlobUrl ?? msg.mediaUrl ?? ""}
+                      alt={msg.content || "Image"}
+                      className="max-w-full max-h-64 rounded-xl object-cover"
+                    />
+                  </a>
+                )}
+
+                {/* Document */}
+                {msg.mediaType === "document" && (
+                  <a
+                    href={msg.mediaUrl ?? msg.pendingMediaBlobUrl ?? "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-foreground/5"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-500">
+                      <FileText className="h-4 w-4" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="truncate text-xs font-medium">
+                        {msg.mediaFilename ?? "Document"}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {(msg.mediaMimeType ?? "").split("/")[1]?.toUpperCase() ?? "FILE"}
+                      </p>
+                    </div>
+                  </a>
+                )}
+
+                {/* Caption / text body — shown below media or as the bubble body for text-only */}
+                {msg.content && (
+                  <p className={cn(msg.mediaType ? "mt-1.5 px-1.5 pb-1" : "")}>
+                    {msg.content}
+                  </p>
+                )}
               </div>
 
               {/* Status row (sent/failed) for outbound */}
@@ -444,6 +553,25 @@ export function WhatsappChatPanel({ projectId }: Props) {
             disabled={sending}
             rows={1}
           />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleSendMedia(f);
+              e.target.value = "";
+            }}
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={sending}
+            className="h-8 w-8 rounded-md border border-border/60 bg-background flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 disabled:opacity-50"
+            title="Attach image or PDF"
+          >
+            <Paperclip className="h-3.5 w-3.5" />
+          </button>
           <button
             onClick={() => void handleSend()}
             disabled={sending || composerBody.trim().length === 0}
