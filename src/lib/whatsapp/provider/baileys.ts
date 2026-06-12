@@ -25,6 +25,37 @@ export const baileysProvider: WhatsappProvider = {
     return Object.values(groups).map((g) => ({ jid: g.id, name: g.subject ?? "Untitled" }));
   },
 
+  async getGroupParticipants(groupJid: string) {
+    const sock = getSocket();
+    if (!sock) return [];
+    try {
+      const meta = await sock.groupMetadata(groupJid);
+      return meta.participants.map((p) => {
+        const jid = p.id;
+        const phone = jid.split("@")[0] ?? "";
+        return { jid, phone, name: phone };
+      });
+    } catch {
+      return [];
+    }
+  },
+
+  async sendMediaToGroup() {
+    throw new Error(
+      "Outbound media via Baileys is not implemented. Set WHATSAPP_PROVIDER=whapi to enable media uploads."
+    );
+  },
+
+  async sendReaction({ groupJid, messageId, emoji }) {
+    const sock = getSocket();
+    if (!sock) {
+      throw new Error("Baileys socket is not connected");
+    }
+    await sock.sendMessage(groupJid, {
+      react: { text: emoji, key: { remoteJid: groupJid, id: messageId, fromMe: false } },
+    });
+  },
+
   async getConnectionStatus(): Promise<WhatsappConnectionStatus> {
     const row = await prisma.whatsappConnection.findUnique({ where: { id: "default" } });
     return (row?.status ?? "DISCONNECTED") as WhatsappConnectionStatus;

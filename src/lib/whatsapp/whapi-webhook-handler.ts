@@ -2,6 +2,14 @@ import prisma from "@/lib/prisma";
 import { broadcastMessage } from "./broadcaster";
 import { createTaskFromMessage } from "./message-handler";
 
+interface WhapiMedia {
+  id?: string;
+  link?: string;
+  mime_type?: string;
+  filename?: string;
+  caption?: string;
+}
+
 interface WhapiMessage {
   id: string;
   from_me?: boolean;
@@ -9,6 +17,9 @@ interface WhapiMessage {
   from?: string; // sender JID
   from_name?: string;
   text?: { body?: string };
+  /** Media payloads — present when type is image/document/etc. */
+  image?: WhapiMedia;
+  document?: WhapiMedia;
   /**
    * Reaction payload (present when this is a reaction event rather than a
    * regular message). Schema follows the documented Whapi event shape:
@@ -18,7 +29,7 @@ interface WhapiMessage {
   reaction?: { emoji?: string; message_id?: string };
   context?: { quoted_id?: string; quoted_content?: { body?: string } };
   timestamp: number; // unix seconds
-  type: string; // "text", "image", "reaction" ...
+  type: string; // "text", "image", "document", "reaction", ...
 }
 
 interface WhapiEvent {
@@ -32,7 +43,10 @@ interface WhapiEvent {
 export async function handleWhapiEvent(event: WhapiEvent): Promise<void> {
   if (event.messages?.length) {
     for (const m of event.messages) {
-      if (m.from_me) continue; // skip echo of our own outbound
+      // No from_me filter here. Echoes of MagnetOS composer sends are
+      // deduped by the unique constraint on waMessageId in the upsert
+      // below; phone-side outbound and reactions need to fall through
+      // so they create rows + trigger task creation.
       await handleIncomingMessage(m);
     }
   }
@@ -108,11 +122,44 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
     return; // reactions are never stored as messages themselves
   }
 
-  // ── Regular text message ──────────────────────────────────────────────
-  const body = (m.text?.body ?? "").trim();
-  if (!body) return; // skip non-text / empty payloads in v1
+  // Detect message kind: text, image, or document. Anything else is
+  // skipped in v1 (audio, video, voice, stickers — future scope).
+  const image = m.image;
+  const document = m.document;
+  const textBody = (m.text?.body ?? "").trim();
+  const isImage = !!image && (image.link || image.id);
+  const isDocument = !!document && (document.link || document.id);
 
-  const senderName = m.from_name ?? m.from ?? "Unknown";
+  let mediaType: "image" | "document" | null = null;
+  let mediaUrl: string | null = null;
+  let mediaMimeType: string | null = null;
+  let mediaFilename: string | null = null;
+  let body = textBody;
+
+  if (isImage) {
+    mediaType = "image";
+    mediaUrl = image.link ?? null;
+    mediaMimeType = image.mime_type ?? "image/jpeg";
+    body = image.caption?.trim() ?? "";
+  } else if (isDocument) {
+    mediaType = "document";
+    mediaUrl = document.link ?? null;
+    mediaMimeType = document.mime_type ?? "application/octet-stream";
+    mediaFilename = document.filename ?? "document";
+    body = document.caption?.trim() ?? "";
+  }
+
+  // For pure-text messages with empty body, skip.
+  if (!mediaType && !body) return;
+
+  // from_me=true means the business number sent this. Two sources:
+  //  (a) MagnetOS composer → already stored locally by send actions,
+  //      the unique constraint on waMessageId here will dedup.
+  //  (b) Team member typing directly on the business phone's WhatsApp →
+  //      we want to capture this so the chat panel reflects the full
+  //      conversation, not just composer-sent messages.
+  const isOutbound = m.from_me === true;
+  const senderName = m.from_name ?? m.from ?? (isOutbound ? "Team" : "Unknown");
   const senderPhone = (m.from ?? "").split("@")[0] ?? "";
   const ts = new Date(m.timestamp * 1000);
 
@@ -126,7 +173,11 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
         senderPhone,
         content: body,
         timestamp: ts,
-        isOutbound: false,
+        isOutbound,
+        mediaType,
+        mediaUrl,
+        mediaMimeType,
+        mediaFilename,
       },
       update: {}, // already saved — skip
     });
@@ -137,7 +188,12 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
       content: saved.content,
       timestamp: saved.timestamp.toISOString(),
       isTaskCreated: saved.isTaskCreated,
+      isOutbound: saved.isOutbound,
       taskId: saved.taskId,
+      mediaType: saved.mediaType,
+      mediaUrl: saved.mediaUrl,
+      mediaMimeType: saved.mediaMimeType,
+      mediaFilename: saved.mediaFilename,
     });
 
     // ── /task reply → create task ────────────────────────────────────────

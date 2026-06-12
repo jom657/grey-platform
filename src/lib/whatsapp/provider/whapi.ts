@@ -5,8 +5,29 @@ import type { WhatsappProvider, WhatsappConnectionStatus } from "./types";
 const WHAPI_BASE_URL = process.env.WHAPI_BASE_URL ?? "https://gate.whapi.cloud";
 
 interface InternalClient {
-  sendTextToGroup(input: { groupJid: string; body: string }): Promise<{ messageId: string }>;
+  sendTextToGroup(input: {
+    groupJid: string;
+    body: string;
+    mentions?: string[];
+  }): Promise<{ messageId: string }>;
   getGroups(): Promise<Array<{ jid: string; name: string }>>;
+  getGroupParticipants(
+    groupJid: string
+  ): Promise<Array<{ jid: string; name: string; phone: string }>>;
+  sendMediaToGroup(input: {
+    groupJid: string;
+    kind: "image" | "document";
+    mimeType: string;
+    filename: string;
+    bytes: Buffer;
+    caption?: string;
+    mentions?: string[];
+  }): Promise<{ messageId: string }>;
+  sendReaction(input: {
+    groupJid: string;
+    messageId: string;
+    emoji: string;
+  }): Promise<void>;
   getConnectionStatus(): Promise<WhatsappConnectionStatus>;
   getPairingQr(): Promise<{ qrPng: string } | null>;
   disconnect(): Promise<void>;
@@ -44,11 +65,24 @@ async function buildClient(): Promise<InternalClient> {
   const token = await loadToken();
 
   return {
-    async sendTextToGroup({ groupJid, body }) {
-      const res = await whapiFetch<{ message?: { id?: string } }>(token, "/messages/text", {
-        method: "POST",
-        body: JSON.stringify({ to: groupJid, body }),
-      });
+    async sendTextToGroup({ groupJid, body, mentions }) {
+      // Whapi expects mentions as full JIDs (`<phone>@s.whatsapp.net`).
+      const mentionJids = (mentions ?? [])
+        .map((m) => m.replace(/^@/, "").trim())
+        .filter(Boolean)
+        .map((p) => (p.includes("@") ? p : `${p}@s.whatsapp.net`));
+
+      const payload: Record<string, unknown> = { to: groupJid, body };
+      if (mentionJids.length > 0) payload.mentions = mentionJids;
+
+      const res = await whapiFetch<{ message?: { id?: string } }>(
+        token,
+        "/messages/text",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
       const id = res.message?.id;
       if (!id) throw new Error("Whapi send returned no message id");
       return { messageId: id };
@@ -63,6 +97,83 @@ async function buildClient(): Promise<InternalClient> {
         jid: g.id,
         name: g.name ?? g.subject ?? "Untitled",
       }));
+    },
+
+    async getGroupParticipants(groupJid: string) {
+      try {
+        const res = await whapiFetch<{
+          participants?: Array<{
+            id?: string;
+            jid?: string;
+            name?: string;
+            contact?: { name?: string; pushname?: string };
+            phone?: string;
+          }>;
+        }>(token, `/groups/${encodeURIComponent(groupJid)}`);
+        const participants = res.participants ?? [];
+        return participants
+          .map((p) => {
+            const jid = p.jid ?? p.id ?? "";
+            const phone = (p.phone ?? jid.split("@")[0] ?? "").trim();
+            const name =
+              p.name ??
+              p.contact?.name ??
+              p.contact?.pushname ??
+              phone ??
+              "Unknown";
+            return { jid, phone, name };
+          })
+          .filter((p) => p.phone);
+      } catch {
+        return [];
+      }
+    },
+
+    async sendMediaToGroup({ groupJid, kind, mimeType, filename, bytes, caption, mentions }) {
+      // Whapi accepts `media` as a data URI `data:<mime>;base64,<b64>` OR
+      // as a fetched URL. We send base64 since the file came up from the
+      // browser and is already in memory.
+      const base64 = bytes.toString("base64");
+      const dataUri = `data:${mimeType};base64,${base64}`;
+
+      const mentionJids = (mentions ?? [])
+        .map((m) => m.replace(/^@/, "").trim())
+        .filter(Boolean)
+        .map((p) => (p.includes("@") ? p : `${p}@s.whatsapp.net`));
+
+      const payload: Record<string, unknown> = {
+        to: groupJid,
+        media: dataUri,
+      };
+      if (caption) payload.caption = caption;
+      if (filename) payload.filename = filename;
+      if (mimeType) payload.mime_type = mimeType;
+      if (mentionJids.length > 0) payload.mentions = mentionJids;
+
+      const endpoint =
+        kind === "image" ? "/messages/image" : "/messages/document";
+
+      const res = await whapiFetch<{ message?: { id?: string } }>(
+        token,
+        endpoint,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+      const id = res.message?.id;
+      if (!id) throw new Error(`Whapi ${endpoint} returned no message id`);
+      return { messageId: id };
+    },
+
+    async sendReaction({ groupJid, messageId, emoji }) {
+      // Whapi's reaction endpoint: PUT /messages/{message_id}/reaction
+      // with body `{ emoji, to }`. If a different path is expected on
+      // this tier (e.g. POST /messages/reactions), adjust here.
+      await whapiFetch(token, `/messages/${encodeURIComponent(messageId)}/reaction`, {
+        method: "PUT",
+        body: JSON.stringify({ emoji, to: groupJid }),
+      });
     },
 
     async getConnectionStatus() {

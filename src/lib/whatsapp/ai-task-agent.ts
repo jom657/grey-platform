@@ -1,4 +1,5 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { getSystemDefaultLLM } from "@/lib/agents/system-defaults";
+import { getProvider } from "@/lib/agents/providers";
 
 export interface AiTaskResult {
   title: string;
@@ -11,8 +12,6 @@ interface ContextMessage {
   content: string;
   timestamp: Date;
 }
-
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const SYSTEM_PROMPT = `You are a project management assistant for a marketing agency. Your job is to analyze WhatsApp group messages and produce clear, actionable tasks in English.
 
@@ -36,12 +35,37 @@ Respond with valid JSON only — no markdown, no explanation, just the JSON obje
   "subtasks": ["...", "..."]
 }`;
 
+/**
+ * Extracts the first JSON object from a string. Handles models that wrap
+ * their JSON in markdown fences or add a leading explanation despite the
+ * system prompt asking for raw JSON.
+ */
+function extractJsonObject(s: string): string {
+  const fenced = s.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fenced) return fenced[1].trim();
+  const start = s.indexOf("{");
+  const end = s.lastIndexOf("}");
+  if (start >= 0 && end > start) return s.slice(start, end + 1);
+  return s.trim();
+}
+
 export async function generateTaskFromMessages(
   targetMessage: ContextMessage,
   surroundingMessages: ContextMessage[]
 ): Promise<AiTaskResult | null> {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    console.warn("[WhatsApp AI] ANTHROPIC_API_KEY not set — skipping AI enrichment");
+  // Resolve System Default LLM (set on /agents/settings/models). Provider's
+  // API key is read from the encrypted ApiKey table first, env var fallback.
+  let provider: Awaited<ReturnType<typeof getProvider>>;
+  let modelUsed: string;
+  try {
+    const sysDefault = await getSystemDefaultLLM();
+    provider = await getProvider(sysDefault.provider);
+    modelUsed = sysDefault.model;
+  } catch (err) {
+    console.warn(
+      "[WhatsApp AI] System Default LLM is not usable — skipping AI enrichment:",
+      err instanceof Error ? err.message : err
+    );
     return null;
   }
 
@@ -52,8 +76,13 @@ export async function generateTaskFromMessages(
 
   const thread = allMessages
     .map((m) => {
-      const time = m.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      const isTarget = m.content === targetMessage.content && m.senderName === targetMessage.senderName;
+      const time = m.timestamp.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const isTarget =
+        m.content === targetMessage.content &&
+        m.senderName === targetMessage.senderName;
       const prefix = isTarget ? ">>> [FLAGGED FOR TASK] " : "";
       return `[${time}] ${m.senderName}: ${prefix}${m.content}`;
     })
@@ -62,25 +91,34 @@ export async function generateTaskFromMessages(
   const userMessage = `Here is the WhatsApp group conversation:\n\n${thread}\n\nCreate a task from the message marked as [FLAGGED FOR TASK].`;
 
   try {
-    const response = await client.messages.create({
-      model: "claude-haiku-4-5-20251001",
-      max_tokens: 512,
+    const result = await provider.chat({
+      model: modelUsed,
       system: SYSTEM_PROMPT,
       messages: [{ role: "user", content: userMessage }],
+      maxTokens: 512,
+      temperature: 0.4,
+      enablePromptCaching: false,
     });
 
-    const text = response.content[0].type === "text" ? response.content[0].text.trim() : "";
-    const parsed = JSON.parse(text) as AiTaskResult;
+    const parsed = JSON.parse(extractJsonObject(result.content)) as AiTaskResult;
 
     return {
-      title: String(parsed.title ?? "").slice(0, 100) || targetMessage.content.slice(0, 100),
+      title:
+        String(parsed.title ?? "").slice(0, 100) ||
+        targetMessage.content.slice(0, 100),
       description: String(parsed.description ?? ""),
       subtasks: Array.isArray(parsed.subtasks)
-        ? parsed.subtasks.map((s) => String(s).slice(0, 80)).filter(Boolean).slice(0, 6)
+        ? parsed.subtasks
+            .map((s) => String(s).slice(0, 80))
+            .filter(Boolean)
+            .slice(0, 6)
         : [],
     };
   } catch (err) {
-    console.error("[WhatsApp AI] failed to generate task:", err);
+    console.error(
+      "[WhatsApp AI] failed to generate task (model: " + modelUsed + "):",
+      err
+    );
     return null;
   }
 }
