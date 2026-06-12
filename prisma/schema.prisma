@@ -762,6 +762,10 @@ model WhatsappMessage {
   content       String
   isTaskCreated Boolean  @default(false)
   isOutbound    Boolean  @default(false)
+  mediaType     String?  // "image" | "document" | null (text)
+  mediaUrl      String?  // Whapi-hosted URL for the file
+  mediaMimeType String?  // e.g. "image/jpeg", "application/pdf"
+  mediaFilename String?  // original filename for documents
   taskId        String?
   timestamp     DateTime
   createdAt     DateTime @default(now())

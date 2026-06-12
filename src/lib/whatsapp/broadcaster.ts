@@ -63,7 +63,12 @@ export function broadcastMessage(
     content: string;
     timestamp: string;
     isTaskCreated: boolean;
+    isOutbound?: boolean;
     taskId?: string | null;
+    mediaType?: string | null;
+    mediaUrl?: string | null;
+    mediaMimeType?: string | null;
+    mediaFilename?: string | null;
   }
 ) {
   const clients = feedClients.get(projectId);
