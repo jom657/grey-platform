@@ -129,7 +129,7 @@ export function FloatingChat({
 
       {/* Desktop: floating popup */}
       {!isMobile && isOpen && (
-        <div className="w-[26rem] h-[34rem] rounded-2xl border bg-card shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200">
+        <div className="w-[26rem] h-[34rem] rounded-2xl border bg-background shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200 backdrop-blur-xl">
           {chatHeader(handleClose)}
           <div className="flex-1 min-h-0">
             {renderPanel}
