@@ -18,20 +18,14 @@ export default async function ProjectsPage() {
 
   const canManage =
     currentUser?.role === "ADMIN" || currentUser?.role === "MANAGER";
-  const isAdmin = currentUser?.role === "ADMIN";
   const isClient = currentUser?.role === "CLIENT";
 
+  // Every team role (ADMIN/MANAGER/MEMBER) sees the full project list.
+  // CLIENT users stay scoped to the projects they're explicitly linked to.
   const projects = await prisma.project.findMany({
-    where: isAdmin
-      ? {}
-      : isClient
-        ? { clientUsers: { some: { id: session.user.id } } }
-        : {
-            OR: [
-              { ownerId: session.user.id },
-              { members: { some: { id: session.user.id } } },
-            ],
-          },
+    where: isClient
+      ? { clientUsers: { some: { id: session.user.id } } }
+      : {},
     select: {
       id: true,
       name: true,

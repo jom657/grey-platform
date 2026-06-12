@@ -24,22 +24,23 @@ async function getProjectAccess(projectId: string, userId: string) {
   });
   if (user?.role === "ADMIN") return { hasAccess: true, isManager: true };
 
-  const project = await prisma.project.findFirst({
-    where: {
-      id: projectId,
-      OR: [
-        { ownerId: userId },
-        { members: { some: { id: userId } } },
-        // CLIENT users get access via the dedicated clientUsers relation.
-        { clientUsers: { some: { id: userId } } },
-      ],
-    },
-    select: { id: true, ownerId: true },
-  });
+  // Team roles (MANAGER/MEMBER) can reach any project. Manager privileges
+  // apply to MANAGER role or the project owner.
+  if (user?.role !== "CLIENT") {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { ownerId: true },
+    });
+    const isManager = user?.role === "MANAGER" || project?.ownerId === userId;
+    return { hasAccess: true, isManager };
+  }
 
-  if (!project) return { hasAccess: false, isManager: false };
-  const isManager = user?.role === "MANAGER" || project.ownerId === userId;
-  return { hasAccess: true, isManager };
+  // CLIENT users get access only via the dedicated clientUsers relation.
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, clientUsers: { some: { id: userId } } },
+    select: { id: true },
+  });
+  return { hasAccess: !!project, isManager: false };
 }
 
 export async function getSubprojectsForProject(projectId: string) {

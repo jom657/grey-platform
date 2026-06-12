@@ -1,6 +1,7 @@
 "use server";
 
 import { Role } from "@prisma/client";
+import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { sendEmail, getAppUrl } from "@/lib/email";
@@ -54,6 +55,29 @@ export async function sendInvitation(data: {
 
   if (existingUser) {
     return { success: false, error: "A user with this email already exists" };
+  }
+
+  // CLIENT users authenticate via magic-link — there's no accept/register
+  // step. Create the account immediately so admins can link it to a project
+  // right away instead of waiting for the client to act on an email. The
+  // welcome email still fires on first project link (see addProjectClient).
+  if (data.role === "CLIENT") {
+    try {
+      await prisma.user.create({
+        data: {
+          email: data.email,
+          name: data.name || null,
+          password: null,
+          role: "CLIENT",
+          isActive: true,
+        },
+      });
+      revalidatePath("/admin/users");
+      return { success: true };
+    } catch (error) {
+      console.error("Failed to create client user:", error);
+      return { success: false, error: "Failed to create client" };
+    }
   }
 
   // Check for pending invitation

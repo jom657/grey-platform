@@ -158,11 +158,12 @@ export function ProjectPageTabs({
               </span>
             </div>
             {projectDescription && (
-              // Description wraps now (was truncate-to-one-line). With
-              // the reclaimed vertical space we can afford to surface
-              // the project intent without making it disappear off the
-              // right edge.
-              <p className="text-sm text-muted-foreground mt-1 leading-snug md:text-[14px] max-w-[80ch]">
+              // Clamp to two lines so a long intro doesn't eat the header;
+              // the full text surfaces on hover via the native title tooltip.
+              <p
+                title={projectDescription}
+                className="text-sm text-muted-foreground mt-1 leading-snug md:text-[14px] max-w-[80ch] line-clamp-2 cursor-help"
+              >
                 {projectDescription}
               </p>
             )}

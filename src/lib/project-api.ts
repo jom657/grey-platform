@@ -26,7 +26,11 @@ export async function getProjectAccess(projectId: string): Promise<AccessResult>
   const [project, dbUser] = await Promise.all([
     prisma.project.findUnique({
       where: { id: projectId },
-      select: { id: true, ownerId: true, members: { select: { id: true } } },
+      select: {
+        id: true,
+        ownerId: true,
+        clientUsers: { where: { id: session.user.id }, select: { id: true } },
+      },
     }),
     prisma.user.findUnique({
       where: { id: session.user.id },
@@ -46,10 +50,13 @@ export async function getProjectAccess(projectId: string): Promise<AccessResult>
   }
 
   const isAdmin = dbUser?.role === "ADMIN";
+  const isClient = dbUser?.role === "CLIENT";
   const isOwner = project.ownerId === session.user.id;
-  const isMember = project.members.some((m) => m.id === session.user.id);
+  const isLinkedClient = project.clientUsers.length > 0;
 
-  if (!isAdmin && !isOwner && !isMember) {
+  // Team roles (ADMIN/MANAGER/MEMBER) can reach any project; CLIENT users
+  // only the projects they're explicitly linked to.
+  if (isClient && !isLinkedClient) {
     return {
       error: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
       userId: null,
