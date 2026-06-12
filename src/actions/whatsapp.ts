@@ -2,7 +2,8 @@
 
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { connect, disconnect, getSocket, getStatus } from "@/lib/whatsapp/connection";
+import { connect, disconnect, getStatus } from "@/lib/whatsapp/connection";
+import { getProvider } from "@/lib/whatsapp/provider";
 import { revalidatePath } from "next/cache";
 
 // ── Connection ────────────────────────────────────────────────────────────
@@ -56,19 +57,17 @@ export async function getAvailableGroups(): Promise<
   });
   if (user?.role !== "ADMIN") return { error: "Forbidden" };
 
-  const sock = getSocket();
-  if (!sock) return { error: "WhatsApp not connected" };
-
   try {
-    const groups = await sock.groupFetchAllParticipating();
+    const provider = await getProvider();
+    const groups = await provider.getGroups();
+    if (groups.length === 0) {
+      return { error: "WhatsApp not connected, or business number is not in any groups yet" };
+    }
     return {
-      groups: Object.entries(groups).map(([id, meta]) => ({
-        id,
-        name: (meta as { subject: string }).subject,
-      })),
+      groups: groups.map((g) => ({ id: g.jid, name: g.name })),
     };
-  } catch {
-    return { error: "Failed to fetch groups" };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Failed to fetch groups" };
   }
 }
 
@@ -94,16 +93,18 @@ export async function linkGroupToProject(
     if (project?.ownerId !== session.user.id) return { error: "Forbidden" };
   }
 
-  // Get group metadata for name
-  const sock = getSocket();
+  // Look up the group's display name from the active provider.
+  // Both Baileys and Whapi expose getGroups() — we fetch the full list and
+  // find the matching JID. Falls back to the raw waGroupId if not found
+  // (e.g. provider disconnected mid-link).
   let name = waGroupId;
-  if (sock) {
-    try {
-      const meta = await sock.groupMetadata(waGroupId);
-      name = meta.subject;
-    } catch (err) {
-      console.warn("[WhatsApp] could not fetch group metadata:", err);
-    }
+  try {
+    const provider = await getProvider();
+    const groups = await provider.getGroups();
+    const match = groups.find((g) => g.jid === waGroupId);
+    if (match) name = match.name;
+  } catch (err) {
+    console.warn("[WhatsApp] could not fetch group metadata:", err);
   }
 
   await prisma.whatsappGroup.upsert({
