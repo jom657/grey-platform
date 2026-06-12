@@ -5,8 +5,15 @@ import type { WhatsappProvider, WhatsappConnectionStatus } from "./types";
 const WHAPI_BASE_URL = process.env.WHAPI_BASE_URL ?? "https://gate.whapi.cloud";
 
 interface InternalClient {
-  sendTextToGroup(input: { groupJid: string; body: string }): Promise<{ messageId: string }>;
+  sendTextToGroup(input: {
+    groupJid: string;
+    body: string;
+    mentions?: string[];
+  }): Promise<{ messageId: string }>;
   getGroups(): Promise<Array<{ jid: string; name: string }>>;
+  getGroupParticipants(
+    groupJid: string
+  ): Promise<Array<{ jid: string; name: string; phone: string }>>;
   getConnectionStatus(): Promise<WhatsappConnectionStatus>;
   getPairingQr(): Promise<{ qrPng: string } | null>;
   disconnect(): Promise<void>;
@@ -44,11 +51,24 @@ async function buildClient(): Promise<InternalClient> {
   const token = await loadToken();
 
   return {
-    async sendTextToGroup({ groupJid, body }) {
-      const res = await whapiFetch<{ message?: { id?: string } }>(token, "/messages/text", {
-        method: "POST",
-        body: JSON.stringify({ to: groupJid, body }),
-      });
+    async sendTextToGroup({ groupJid, body, mentions }) {
+      // Whapi expects mentions as full JIDs (`<phone>@s.whatsapp.net`).
+      const mentionJids = (mentions ?? [])
+        .map((m) => m.replace(/^@/, "").trim())
+        .filter(Boolean)
+        .map((p) => (p.includes("@") ? p : `${p}@s.whatsapp.net`));
+
+      const payload: Record<string, unknown> = { to: groupJid, body };
+      if (mentionJids.length > 0) payload.mentions = mentionJids;
+
+      const res = await whapiFetch<{ message?: { id?: string } }>(
+        token,
+        "/messages/text",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
       const id = res.message?.id;
       if (!id) throw new Error("Whapi send returned no message id");
       return { messageId: id };
@@ -63,6 +83,36 @@ async function buildClient(): Promise<InternalClient> {
         jid: g.id,
         name: g.name ?? g.subject ?? "Untitled",
       }));
+    },
+
+    async getGroupParticipants(groupJid: string) {
+      try {
+        const res = await whapiFetch<{
+          participants?: Array<{
+            id?: string;
+            jid?: string;
+            name?: string;
+            contact?: { name?: string; pushname?: string };
+            phone?: string;
+          }>;
+        }>(token, `/groups/${encodeURIComponent(groupJid)}`);
+        const participants = res.participants ?? [];
+        return participants
+          .map((p) => {
+            const jid = p.jid ?? p.id ?? "";
+            const phone = (p.phone ?? jid.split("@")[0] ?? "").trim();
+            const name =
+              p.name ??
+              p.contact?.name ??
+              p.contact?.pushname ??
+              phone ??
+              "Unknown";
+            return { jid, phone, name };
+          })
+          .filter((p) => p.phone);
+      } catch {
+        return [];
+      }
     },
 
     async getConnectionStatus() {
