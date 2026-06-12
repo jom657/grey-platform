@@ -50,8 +50,10 @@ async function hasProjectAccess(userId: string, projectId: string): Promise<bool
     where: { id: userId },
     select: { role: true },
   });
-  if (user?.role === "ADMIN") return true;
+  // Team roles (ADMIN/MANAGER/MEMBER) can reach any project's chat.
+  if (user?.role !== "CLIENT") return true;
 
+  // CLIENT users are not part of the team chat (preserves prior behavior).
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     select: {

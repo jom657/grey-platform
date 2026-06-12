@@ -19,23 +19,15 @@ async function hasProjectAccess(projectId: string, userId: string): Promise<bool
     where: { id: userId },
     select: { role: true },
   });
-  if (user?.role === "ADMIN") return true;
+  // Team roles (ADMIN/MANAGER/MEMBER) can read any project.
+  if (user?.role !== "CLIENT") return true;
 
+  // CLIENT users get read access only via the dedicated clientUsers relation.
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: {
-      ownerId: true,
-      members: { where: { id: userId }, select: { id: true } },
-      // CLIENT users get read access via the dedicated clientUsers relation.
-      clientUsers: { where: { id: userId }, select: { id: true } },
-    },
+    select: { clientUsers: { where: { id: userId }, select: { id: true } } },
   });
-  if (!project) return false;
-  return (
-    project.ownerId === userId ||
-    project.members.length > 0 ||
-    project.clientUsers.length > 0
-  );
+  return !!project && project.clientUsers.length > 0;
 }
 
 function parseEntries(

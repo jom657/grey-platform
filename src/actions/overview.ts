@@ -37,7 +37,7 @@ async function ensureProjectAccess(projectId: string, userId: string) {
       select: {
         id: true,
         ownerId: true,
-        members: { select: { id: true } },
+        clientUsers: { where: { id: userId }, select: { id: true } },
       },
     }),
     prisma.user.findUnique({ where: { id: userId }, select: { role: true } }),
@@ -45,11 +45,12 @@ async function ensureProjectAccess(projectId: string, userId: string) {
 
   if (!project) throw new Error("Project not found");
 
-  const isAdmin = user?.role === "ADMIN";
-  const isOwner = project.ownerId === userId;
-  const isMember = project.members.some((m) => m.id === userId);
+  // Team roles (ADMIN/MANAGER/MEMBER) can reach any project. CLIENT users
+  // only the projects they're explicitly linked to.
+  const isClient = user?.role === "CLIENT";
+  const isLinkedClient = project.clientUsers.length > 0;
 
-  if (!isAdmin && !isOwner && !isMember) throw new Error("Forbidden");
+  if (isClient && !isLinkedClient) throw new Error("Forbidden");
 
   return project;
 }

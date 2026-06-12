@@ -73,11 +73,13 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
   });
   const isAdmin = currentUser?.role === "ADMIN";
   const isManager = currentUser?.role === "MANAGER";
+  const isClient = currentUser?.role === "CLIENT";
   const isOwner = project.ownerId === session.user.id;
-  const isMember = project.members.some((m) => m.id === session.user.id);
   const isLinkedClient = project.clientUsers.some((c) => c.id === session.user.id);
 
-  if (!isAdmin && !isOwner && !isMember && !isLinkedClient) {
+  // Team roles (ADMIN/MANAGER/MEMBER) can open any project. CLIENT users can
+  // only open the projects they're explicitly linked to.
+  if (isClient && !isLinkedClient) {
     notFound();
   }
 
