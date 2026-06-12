@@ -206,7 +206,8 @@ const MAX_BODY = 4000;
 
 export async function sendWhatsappMessage(
   projectId: string,
-  body: string
+  body: string,
+  options?: { mentions?: string[] }
 ): Promise<{ ok: true; messageId: string } | { ok: false; error: string }> {
   // Provider gate
   const provider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
@@ -257,9 +258,20 @@ export async function sendWhatsappMessage(
     const { broadcastMessage } = await import("@/lib/whatsapp/broadcaster");
 
     const prov = await getProvider();
+
+    // Auto-extract @-mentions from the body if not explicitly provided.
+    // Matches @ followed by 7-15 digits with optional country-code +.
+    const extracted = (text.match(/@\+?\d{7,15}/g) ?? []).map((m) =>
+      m.replace(/^@\+?/, "")
+    );
+    const allMentions = Array.from(
+      new Set([...(options?.mentions ?? []), ...extracted])
+    );
+
     const { messageId } = await prov.sendTextToGroup({
       groupJid: group.waGroupId,
       body: text,
+      mentions: allMentions.length > 0 ? allMentions : undefined,
     });
 
     const row = await prisma.whatsappMessage.create({
@@ -373,5 +385,35 @@ export async function getWhapiPairingQrAction(): Promise<{
       ok: false,
       error: err instanceof Error ? err.message : "Failed to fetch QR",
     };
+  }
+}
+
+// ── Group participants (for @-mention picker) ────────────────────────────
+
+export async function getProjectGroupParticipants(
+  projectId: string
+): Promise<Array<{ jid: string; name: string; phone: string }>> {
+  const session = await auth();
+  if (!session?.user) return [];
+
+  // Gate: any project member (same as chat panel access).
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    include: { members: { select: { id: true } } },
+  });
+  if (!project) return [];
+  const isMember =
+    project.ownerId === session.user.id ||
+    project.members.some((m: { id: string }) => m.id === session.user!.id);
+  if (!isMember) return [];
+
+  const group = await prisma.whatsappGroup.findUnique({ where: { projectId } });
+  if (!group) return [];
+
+  try {
+    const provider = await getProvider();
+    return await provider.getGroupParticipants(group.waGroupId);
+  } catch {
+    return [];
   }
 }

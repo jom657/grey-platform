@@ -6,6 +6,7 @@ import {
   getWhatsappMessages,
   getProjectWhatsappGroup,
   sendWhatsappMessage,
+  getProjectGroupParticipants,
 } from "@/actions/whatsapp";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +42,31 @@ export function WhatsappChatPanel({ projectId }: Props) {
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const esRef = useRef<EventSource | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Mention picker state
+  const [participants, setParticipants] = useState<
+    Array<{ jid: string; name: string; phone: string }>
+  >([]);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionFilter, setMentionFilter] = useState("");
+  const [mentionIndex, setMentionIndex] = useState(0);
+
+  // Cache participants on mount (one fetch per panel open)
+  useEffect(() => {
+    void getProjectGroupParticipants(projectId).then(setParticipants);
+  }, [projectId]);
+
+  const filteredParticipants = participants
+    .filter((p) => {
+      if (!mentionFilter) return true;
+      const f = mentionFilter.toLowerCase();
+      return (
+        p.name.toLowerCase().includes(f) ||
+        p.phone.toLowerCase().includes(f)
+      );
+    })
+    .slice(0, 8);
 
   // Initial load
   useEffect(() => {
@@ -335,34 +361,120 @@ export function WhatsappChatPanel({ projectId }: Props) {
       </div>
 
       {/* Composer */}
-      <div className="shrink-0 border-t bg-card/40 p-2 flex items-end gap-2">
-        <textarea
-          value={composerBody}
-          onChange={(e) => setComposerBody(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-              e.preventDefault();
-              void handleSend();
-            }
-          }}
-          placeholder="Reply to the group… (Ctrl+Enter to send)"
-          className="flex-1 min-h-[36px] max-h-[120px] resize-y rounded-md border border-border/60 bg-background px-3 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-          disabled={sending}
-          rows={1}
-        />
-        <button
-          onClick={() => void handleSend()}
-          disabled={sending || composerBody.trim().length === 0}
-          className="h-8 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-50 flex items-center gap-1.5"
-        >
-          {sending ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Send className="h-3.5 w-3.5" />
-          )}
-          Send
-        </button>
+      <div className="shrink-0 border-t bg-card/40 p-2 relative">
+        {/* @-mention picker */}
+        {mentionOpen && filteredParticipants.length > 0 && (
+          <div className="absolute bottom-full left-2 right-2 mb-1 max-h-48 overflow-y-auto rounded-lg border border-border/60 bg-popover shadow-lg z-10">
+            {filteredParticipants.map((p, i) => (
+              <button
+                key={p.jid}
+                type="button"
+                onClick={() => insertMention(p)}
+                onMouseEnter={() => setMentionIndex(i)}
+                className={cn(
+                  "w-full flex items-center gap-2 px-2 py-1.5 text-left text-xs hover:bg-muted/60",
+                  i === mentionIndex && "bg-muted/60"
+                )}
+              >
+                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/20 text-primary text-[9px] font-bold uppercase">
+                  {p.name.slice(0, 2)}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="truncate font-medium">{p.name}</p>
+                  <p className="truncate text-[10px] text-muted-foreground">
+                    +{p.phone}
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={textareaRef}
+            value={composerBody}
+            onChange={(e) => {
+              const next = e.target.value;
+              setComposerBody(next);
+              // Detect @-trigger immediately before the caret
+              const caret = e.target.selectionStart ?? next.length;
+              const upTo = next.slice(0, caret);
+              const m = upTo.match(/(?:^|\s)@([\w+\d]*)$/);
+              if (m && participants.length > 0) {
+                setMentionFilter(m[1]);
+                setMentionOpen(true);
+                setMentionIndex(0);
+              } else {
+                setMentionOpen(false);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (mentionOpen && filteredParticipants.length > 0) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setMentionIndex((i) =>
+                    Math.min(i + 1, filteredParticipants.length - 1)
+                  );
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionIndex((i) => Math.max(i - 1, 0));
+                  return;
+                }
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  insertMention(filteredParticipants[mentionIndex]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setMentionOpen(false);
+                  return;
+                }
+              }
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                e.preventDefault();
+                void handleSend();
+              }
+            }}
+            placeholder="Reply to the group… (@ to mention · Ctrl+Enter to send)"
+            className="flex-1 min-h-[36px] max-h-[120px] resize-y rounded-md border border-border/60 bg-background px-3 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+            disabled={sending}
+            rows={1}
+          />
+          <button
+            onClick={() => void handleSend()}
+            disabled={sending || composerBody.trim().length === 0}
+            className="h-8 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-50 flex items-center gap-1.5"
+          >
+            {sending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Send className="h-3.5 w-3.5" />
+            )}
+            Send
+          </button>
+        </div>
       </div>
     </div>
   );
+
+  function insertMention(p: { phone: string }) {
+    setComposerBody((prev) => {
+      const ta = textareaRef.current;
+      const caret = ta?.selectionStart ?? prev.length;
+      const upTo = prev.slice(0, caret);
+      // Replace the trailing @<partial> token with the full mention
+      const replaced = upTo.replace(/(?:^|\s)@[\w+\d]*$/, (m) => {
+        const lead = m.startsWith(" ") ? " " : "";
+        return `${lead}@${p.phone} `;
+      });
+      return replaced + prev.slice(caret);
+    });
+    setMentionOpen(false);
+    // Refocus after state update
+    setTimeout(() => textareaRef.current?.focus(), 0);
+  }
 }

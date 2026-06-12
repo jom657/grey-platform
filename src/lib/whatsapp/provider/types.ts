@@ -1,11 +1,24 @@
 export type WhatsappConnectionStatus = "DISCONNECTED" | "QR_PENDING" | "CONNECTED";
 
 export interface WhatsappProvider {
-  /** Send a text message to a group (identified by JID, e.g. `12345-1684@g.us`). */
-  sendTextToGroup(input: { groupJid: string; body: string }): Promise<{ messageId: string }>;
+  /**
+   * Send a text message to a group (identified by JID, e.g. `12345-1684@g.us`).
+   * `mentions` should be an array of plain phone numbers (no @ suffix) for
+   * any @-mention to be highlighted in the recipient's WhatsApp.
+   */
+  sendTextToGroup(input: {
+    groupJid: string;
+    body: string;
+    mentions?: string[];
+  }): Promise<{ messageId: string }>;
 
   /** Return the current set of groups the business number is a member of. */
   getGroups(): Promise<Array<{ jid: string; name: string }>>;
+
+  /** Return the participant list of a specific group. */
+  getGroupParticipants(
+    groupJid: string
+  ): Promise<Array<{ jid: string; name: string; phone: string }>>;
 
   /** Current connection state from this provider's perspective. */
   getConnectionStatus(): Promise<WhatsappConnectionStatus>;

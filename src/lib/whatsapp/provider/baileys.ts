@@ -25,6 +25,21 @@ export const baileysProvider: WhatsappProvider = {
     return Object.values(groups).map((g) => ({ jid: g.id, name: g.subject ?? "Untitled" }));
   },
 
+  async getGroupParticipants(groupJid: string) {
+    const sock = getSocket();
+    if (!sock) return [];
+    try {
+      const meta = await sock.groupMetadata(groupJid);
+      return meta.participants.map((p) => {
+        const jid = p.id;
+        const phone = jid.split("@")[0] ?? "";
+        return { jid, phone, name: phone };
+      });
+    } catch {
+      return [];
+    }
+  },
+
   async getConnectionStatus(): Promise<WhatsappConnectionStatus> {
     const row = await prisma.whatsappConnection.findUnique({ where: { id: "default" } });
     return (row?.status ?? "DISCONNECTED") as WhatsappConnectionStatus;
