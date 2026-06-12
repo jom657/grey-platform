@@ -16,15 +16,6 @@ export async function POST(req: Request): Promise<Response> {
     hasSecret: !!process.env.WHAPI_WEBHOOK_SECRET,
   });
 
-  const secret = process.env.WHAPI_WEBHOOK_SECRET;
-  if (!secret) {
-    console.warn("[whapi-webhook] 503: WHAPI_WEBHOOK_SECRET missing");
-    return NextResponse.json(
-      { error: "WHAPI_WEBHOOK_SECRET is not configured on the server." },
-      { status: 503 }
-    );
-  }
-
   const provider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
   if (provider !== "whapi") {
     console.warn(
@@ -42,8 +33,15 @@ export async function POST(req: Request): Promise<Response> {
   const raw = await req.text();
   console.log("[whapi-webhook] RAW BODY:", raw.slice(0, 2000));
 
-  // HMAC verify — try multiple known header names since Whapi's docs
-  // can vary across channel versions.
+  // HMAC verify — Whapi's webhook signing varies by tier:
+  //   • Some tiers send X-Whapi-Signature with HMAC-SHA256 of the body
+  //   • Other tiers (and the dashboard's "Check webhook" tool) don't sign at all
+  // Strategy: if a signature header is present AND we have the secret env
+  // var configured, we ENFORCE the HMAC check. Otherwise we accept the
+  // webhook with a warning log. The URL itself is treated as the shared
+  // secret in the no-signature case — keep it out of version control and
+  // public docs.
+  const secret = process.env.WHAPI_WEBHOOK_SECRET;
   const candidateHeaders = [
     "x-whapi-signature",
     "x-hub-signature-256",
@@ -60,44 +58,53 @@ export async function POST(req: Request): Promise<Response> {
       break;
     }
   }
-  console.log("[whapi-webhook] signature header lookup:", { usedHeader, present: !!given });
+  console.log("[whapi-webhook] signature header lookup:", {
+    usedHeader,
+    present: !!given,
+    secretConfigured: !!secret,
+  });
 
-  if (!given) {
-    console.warn("[whapi-webhook] 401: no signature header found in", candidateHeaders);
-    return NextResponse.json({ error: "missing signature" }, { status: 401 });
-  }
-  const expected = createHmac("sha256", secret).update(raw).digest("hex");
-  let isValid = false;
-  let encoding: "hex" | "base64" | "none" = "none";
-  // Try hex first
-  try {
-    const a = Buffer.from(given, "hex");
-    const b = Buffer.from(expected, "hex");
-    isValid = a.length === b.length && timingSafeEqual(a, b);
-    if (isValid) encoding = "hex";
-  } catch {
-    /* try base64 next */
-  }
-  // Try base64 if hex didn't match
-  if (!isValid) {
+  if (given && secret) {
+    // Enforce HMAC when both signature header and secret env var are present
+    const expected = createHmac("sha256", secret).update(raw).digest("hex");
+    let isValid = false;
+    let encoding: "hex" | "base64" | "none" = "none";
     try {
-      const expectedB64 = createHmac("sha256", secret).update(raw).digest("base64");
-      const a = Buffer.from(given, "base64");
-      const b = Buffer.from(expectedB64, "base64");
+      const a = Buffer.from(given, "hex");
+      const b = Buffer.from(expected, "hex");
       isValid = a.length === b.length && timingSafeEqual(a, b);
-      if (isValid) encoding = "base64";
+      if (isValid) encoding = "hex";
     } catch {
-      /* fall through */
+      /* try base64 next */
     }
-  }
-  console.log("[whapi-webhook] signature verify:", { isValid, encoding });
+    if (!isValid) {
+      try {
+        const expectedB64 = createHmac("sha256", secret).update(raw).digest("base64");
+        const a = Buffer.from(given, "base64");
+        const b = Buffer.from(expectedB64, "base64");
+        isValid = a.length === b.length && timingSafeEqual(a, b);
+        if (isValid) encoding = "base64";
+      } catch {
+        /* fall through */
+      }
+    }
+    console.log("[whapi-webhook] signature verify:", { isValid, encoding });
 
-  if (!isValid) {
-    console.warn("[whapi-webhook] 401: signature mismatch", {
-      givenHead: given.slice(0, 16),
-      expectedHexHead: expected.slice(0, 16),
-    });
-    return NextResponse.json({ error: "invalid signature" }, { status: 401 });
+    if (!isValid) {
+      console.warn("[whapi-webhook] 401: signature mismatch", {
+        givenHead: given.slice(0, 16),
+        expectedHexHead: expected.slice(0, 16),
+      });
+      return NextResponse.json({ error: "invalid signature" }, { status: 401 });
+    }
+  } else if (given && !secret) {
+    console.warn(
+      "[whapi-webhook] signature header sent but WHAPI_WEBHOOK_SECRET not configured — accepting unverified"
+    );
+  } else if (!given) {
+    console.warn(
+      "[whapi-webhook] no signature header — accepting unverified (Whapi tier without HMAC signing)"
+    );
   }
 
   let payload: unknown;

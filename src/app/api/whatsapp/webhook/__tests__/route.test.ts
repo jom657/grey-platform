@@ -39,12 +39,13 @@ describe("POST /api/whatsapp/webhook", () => {
     process.env = ORIGINAL_ENV;
   });
 
-  it("returns 503 when WHAPI_WEBHOOK_SECRET is missing", async () => {
+  it("accepts unsigned webhook when WHAPI_WEBHOOK_SECRET is missing (no HMAC enforceable)", async () => {
     delete process.env.WHAPI_WEBHOOK_SECRET;
-    const req = makeRequest({ event: "messages" }, "deadbeef");
+    const body = { event: "messages", messages: [{ id: "m1" }] };
+    const req = makeRequest(body, null);
     const res = await POST(req);
-    expect(res.status).toBe(503);
-    expect(handleMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(handleMock).toHaveBeenCalledWith(body);
   });
 
   it("returns 410 when WHATSAPP_PROVIDER != whapi", async () => {
@@ -57,14 +58,15 @@ describe("POST /api/whatsapp/webhook", () => {
     expect(handleMock).not.toHaveBeenCalled();
   });
 
-  it("returns 401 when signature is missing", async () => {
-    const req = makeRequest({ event: "messages" }, null);
+  it("accepts webhook with no signature header (Whapi tier without HMAC)", async () => {
+    const body = { event: "messages", messages: [{ id: "m1" }] };
+    const req = makeRequest(body, null);
     const res = await POST(req);
-    expect(res.status).toBe(401);
-    expect(handleMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(handleMock).toHaveBeenCalledWith(body);
   });
 
-  it("returns 401 when signature is wrong", async () => {
+  it("returns 401 when signature is wrong and secret is configured", async () => {
     const req = makeRequest({ event: "messages" }, "deadbeef");
     const res = await POST(req);
     expect(res.status).toBe(401);
