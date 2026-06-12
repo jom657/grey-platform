@@ -738,6 +738,9 @@ export async function getTask(taskId: string) {
           owner: {
             select: { id: true, name: true, email: true, image: true },
           },
+          clientUsers: {
+            select: { id: true, name: true, email: true, image: true },
+          },
           clientLinks: {
             include: {
               client: {
@@ -757,6 +760,47 @@ export async function getTask(taskId: string) {
   });
 
   return task;
+}
+
+/**
+ * Users that can be @-mentioned or assigned on a task. Every active team
+ * member (ADMIN/MANAGER/MEMBER) is taggable on any task regardless of project
+ * membership. CLIENT users are only included for their own linked projects so
+ * we never notify a client about a project they can't access.
+ */
+export async function getMentionableUsers(
+  projectId?: string
+): Promise<{ id: string; name: string | null; email: string; image: string | null }[]> {
+  const session = await auth();
+  if (!session?.user) return [];
+
+  const team = await prisma.user.findMany({
+    where: { isActive: true, role: { not: "CLIENT" } },
+    select: { id: true, name: true, email: true, image: true },
+    orderBy: [{ name: "asc" }, { email: "asc" }],
+  });
+
+  if (!projectId) return team;
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: {
+      clientUsers: {
+        where: { isActive: true },
+        select: { id: true, name: true, email: true, image: true },
+      },
+    },
+  });
+
+  const seen = new Set(team.map((u) => u.id));
+  const merged = [...team];
+  for (const c of project?.clientUsers ?? []) {
+    if (!seen.has(c.id)) {
+      seen.add(c.id);
+      merged.push(c);
+    }
+  }
+  return merged;
 }
 
 // ---- Task Link actions ----

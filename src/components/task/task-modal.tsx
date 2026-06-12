@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useBoardStore } from "@/stores/board-store";
-import { getTask, updateTask, deleteTask, canDeleteTasks, addTaskLink, updateTaskLink, removeTaskLink, setTaskDefaultEmailTemplate } from "@/actions/tasks";
+import { getTask, getMentionableUsers, updateTask, deleteTask, canDeleteTasks, addTaskLink, updateTaskLink, removeTaskLink, setTaskDefaultEmailTemplate } from "@/actions/tasks";
 import { EmailTemplateSelect } from "@/components/task/email-template-select";
 import { MoveTaskToProjectDialog } from "@/components/task/move-task-to-project-dialog";
 import { TaskWithDetails, TaskLinkType, Priority } from "@/types";
@@ -111,12 +111,38 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
   const [taskLinks, setTaskLinks] = useState<TaskLinkType[]>([]);
   const [assigneeSearch, setAssigneeSearch] = useState("");
   const [deptSearch, setDeptSearch] = useState("");
+  // Team-wide mentionable/assignable users for the open task, loaded on open.
+  const [mentionUsers, setMentionUsers] = useState<TaskModalProps["projectMembers"]>([]);
 
   // Email modal state
   const [emailModalOpen, setEmailModalOpen] = useState(false);
 
   // Admin-only gate for the "Default email template" field
   const isAdminOrManager = currentUserRole === "ADMIN" || currentUserRole === "MANAGER";
+
+  // Mentionable / assignable people. We load a team-wide list on open (every
+  // active team member is taggable on any task, plus the project's own
+  // clients) so collaboration isn't limited to project membership. Falls back
+  // to the prop, then the open task's own project members, before that loads.
+  const effectiveMembers = useMemo(() => {
+    if (mentionUsers.length > 0) return mentionUsers;
+    if (projectMembers.length > 0) return projectMembers;
+    const project = task?.project;
+    if (!project) return projectMembers;
+    const seen = new Set<string>();
+    const list: TaskModalProps["projectMembers"] = [];
+    for (const u of [
+      project.owner,
+      ...(project.members ?? []),
+      ...(project.clientUsers ?? []),
+    ]) {
+      if (u && !seen.has(u.id)) {
+        seen.add(u.id);
+        list.push(u);
+      }
+    }
+    return list;
+  }, [mentionUsers, projectMembers, task]);
 
   useEffect(() => {
     if (selectedTaskId && isTaskModalOpen) {
@@ -148,6 +174,9 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
           setTaskDepartmentIds(fetchedTask.departments?.map((d: { id: string }) => d.id) ?? []);
           setCommentCount(fetchedTask.comments?.length ?? 0);
           setTaskLinks((fetchedTask.links as TaskLinkType[]) ?? []);
+
+          // Team-wide mention/assign list scoped to this task's project.
+          getMentionableUsers(fetchedTask.projectId).then(setMentionUsers);
         }
         setIsLoading(false);
       });
@@ -157,6 +186,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
   const handleClose = () => {
     closeTaskModal();
     setTask(null);
+    setMentionUsers([]);
   };
 
   const handleSave = () => {
@@ -392,7 +422,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                             <div className="flex flex-wrap gap-1">
                               {assigneeIds.map((id) => {
                                 const member =
-                                  projectMembers.find((m) => m.id === id) ??
+                                  effectiveMembers.find((m) => m.id === id) ??
                                   task.assignees?.find((a: { id: string }) => a.id === id);
                                 return member ? (
                                   <span
@@ -423,7 +453,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                           />
                         </div>
                         <div className="scroll-modern space-y-1 max-h-48 overflow-y-auto">
-                          {projectMembers
+                          {effectiveMembers
                             .filter((m) => {
                               const q = assigneeSearch.toLowerCase();
                               return (m.name ?? "").toLowerCase().includes(q) || m.email.toLowerCase().includes(q);
@@ -458,7 +488,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                                 </label>
                               );
                             })}
-                          {projectMembers.filter((m) => {
+                          {effectiveMembers.filter((m) => {
                             const q = assigneeSearch.toLowerCase();
                             return (m.name ?? "").toLowerCase().includes(q) || m.email.toLowerCase().includes(q);
                           }).length === 0 && (
@@ -607,7 +637,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
 
                 {/* Subtasks */}
                 <div>
-                  <SubtaskList subtasks={task.subtasks} taskId={task.id} projectMembers={projectMembers} />
+                  <SubtaskList subtasks={task.subtasks} taskId={task.id} projectMembers={effectiveMembers} />
                 </div>
 
                 {/* Admin actions: move to project + delete */}
@@ -672,7 +702,7 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                       <CommentSection
                         comments={task.comments}
                         taskId={task.id}
-                        projectMembers={projectMembers}
+                        projectMembers={effectiveMembers}
                         onCountChange={setCommentCount}
                       />
                     </div>
