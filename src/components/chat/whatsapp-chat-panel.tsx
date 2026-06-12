@@ -372,26 +372,6 @@ export function WhatsappChatPanel({ projectId }: Props) {
               </div>
             )}
 
-            {/* Pin button — visible on hover for any non-pinned message */}
-            {!msg.isTaskCreated && !msg.pendingStatus && (
-              <button
-                onClick={() => void handlePin(msg)}
-                disabled={pinningId === msg.id}
-                title="Pin this message — create a task"
-                className={cn(
-                  "h-7 w-7 shrink-0 rounded-full bg-card/80 border border-border/60 flex items-center justify-center text-muted-foreground hover:text-amber-500 hover:border-amber-500/40 transition-all",
-                  "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
-                  pinningId === msg.id && "opacity-100"
-                )}
-              >
-                {pinningId === msg.id ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <Pin className="h-3 w-3" />
-                )}
-              </button>
-            )}
-
             {/* Bubble column */}
             <div
               className={cn(
@@ -510,6 +490,27 @@ export function WhatsappChatPanel({ projectId }: Props) {
                 </span>
               )}
             </div>
+
+            {/* Pin button — right side, after the bubble. Only on inbound
+                messages and only when not yet turned into a task. */}
+            {!msg.isOutbound && !msg.isTaskCreated && !msg.pendingStatus && (
+              <button
+                onClick={() => void handlePin(msg)}
+                disabled={pinningId === msg.id}
+                title="Pin this message — create a task"
+                className={cn(
+                  "h-7 w-7 shrink-0 self-center rounded-full bg-card/80 border border-border/60 flex items-center justify-center text-muted-foreground hover:text-amber-500 hover:border-amber-500/40 transition-all",
+                  "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                  pinningId === msg.id && "opacity-100"
+                )}
+              >
+                {pinningId === msg.id ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Pin className="h-3 w-3" />
+                )}
+              </button>
+            )}
           </div>
         ))}
 
