@@ -246,6 +246,7 @@ The recommended order for programmatic project setup:
 | **4** | Update Client Details tab | `PATCH /api/projects/:projectId/overview` (session auth) |
 | **5** | Link Google Drive folder | `PUT /api/ext/projects/:projectId/drive-folder` |
 | **Library** | Manage project templates | `POST /api/ext/templates` · `GET /api/ext/templates` · `GET /api/ext/templates/:templateId` |
+| **Library** | Manage email templates | `POST /api/ext/email-templates` · `GET /api/ext/email-templates` · `GET /api/ext/email-templates/:id` |
 
 ---
 
@@ -605,6 +606,109 @@ Returns a single template with the full column + task + subtask + link tree (the
         ]
       }
     ]
+  }
+}
+```
+
+---
+
+### Email Templates Library
+
+Reusable per-task email templates. The body is markdown with `{{variables}}` substituted per task at send-time. Templates can be pre-attached to a TemplateTask (or a real Task) via `defaultEmailTemplateId` so the **Email client** button on the TaskModal flips to **Send completion email** with this template pre-selected.
+
+**Supported body variables:** `{{task_title}}`, `{{task_description}}`, `{{task_url}}`, `{{client_name}}`, `{{client_first_name}}`, `{{agency_name}}`. Unknown tokens are left as-is so authoring mistakes are visible.
+
+**`POST /api/ext/email-templates`**
+
+Creates an email template.
+
+**Request body:**
+```json
+{
+  "name": "Audit complete",
+  "description": "Sent when a GMB audit task is closed",
+  "subject": "Your {{task_title}} is done",
+  "bodyMarkdown": "Hi {{client_first_name}},\n\nWe finished **{{task_title}}**.\n\n{{task_description}}\n\nView details: {{task_url}}\n\n— {{agency_name}}",
+  "createdById": "clxyz123",
+  "enabled": true
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | ✅ | Template name (1–120 chars) |
+| `subject` | string | ✅ | Email subject (1–250 chars) |
+| `bodyMarkdown` | string | ✅ | Markdown body, supports the variables listed above |
+| `createdById` | string | ✅ | User ID that owns the template (must exist + be active) |
+| `description` | string | — | Internal description shown in the picker |
+| `enabled` | boolean | — | Whether the template appears in pickers (default `true`) |
+
+**Response `201`:**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "etmpl_abc",
+    "name": "Audit complete",
+    "subject": "Your {{task_title}} is done",
+    "enabled": true
+  }
+}
+```
+
+---
+
+**`GET /api/ext/email-templates?q=&limit=20&enabled=true|false`**
+
+Search email templates by name (substring, case-insensitive). Defaults to enabled-only; pass `enabled=false` to include disabled templates.
+
+| Query param | Description |
+|-------------|-------------|
+| `q` | Substring match against template name |
+| `limit` | Max results (1–100, default 20) |
+| `enabled` | Defaults to `true`. Pass `false` to include disabled templates |
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "etmpl_abc",
+      "name": "Audit complete",
+      "description": "Sent when a GMB audit task is closed",
+      "subject": "Your {{task_title}} is done",
+      "enabled": true,
+      "createdAt": "2026-06-01T00:00:00.000Z",
+      "updatedAt": "2026-06-09T12:00:00.000Z",
+      "createdBy": { "id": "clxyz123", "name": "Jane Smith", "email": "jane@example.com" },
+      "sendCount": 14
+    }
+  ]
+}
+```
+
+---
+
+**`GET /api/ext/email-templates/:id`**
+
+Returns a single email template including the full `bodyMarkdown`.
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "etmpl_abc",
+    "name": "Audit complete",
+    "description": "Sent when a GMB audit task is closed",
+    "subject": "Your {{task_title}} is done",
+    "bodyMarkdown": "Hi {{client_first_name}}, ...",
+    "enabled": true,
+    "createdAt": "2026-06-01T00:00:00.000Z",
+    "updatedAt": "2026-06-09T12:00:00.000Z",
+    "createdBy": { "id": "clxyz123", "name": "Jane Smith", "email": "jane@example.com" },
+    "sendCount": 14
   }
 }
 ```
