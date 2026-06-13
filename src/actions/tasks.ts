@@ -1194,6 +1194,214 @@ export interface MoveTasksToProjectResult {
  * (no UI surface to multi-select more than a few hundred), but the
  * cap is enforced server-side as a safety net.
  */
+// ---- Bulk assignee management ----
+
+export interface BulkAssignResult {
+  updatedCount: number;
+  failedCount: number;
+  failures: Array<{ taskId: string; reason: string }>;
+}
+
+/**
+ * Returns the team roster (admin/manager/member) usable as assignees in
+ * the bulk-assign picker. CLIENT users are excluded — they don't take
+ * task assignments. Sorted by name. Includes id/name/email/image so the
+ * picker can render avatars and search by name.
+ */
+export async function listUsersForBulkAssign(): Promise<
+  Array<{ id: string; name: string | null; email: string; image: string | null }>
+> {
+  try {
+    await requireAdminOrManager();
+  } catch {
+    return [];
+  }
+
+  return prisma.user.findMany({
+    where: { role: { in: ["ADMIN", "MANAGER", "MEMBER"] } },
+    select: { id: true, name: true, email: true, image: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+/**
+ * Bulk add OR remove assignees across many tasks in one call.
+ *
+ * mode = "add"          → connect the given users to each task's
+ *                         assignee list (additive, leaves existing
+ *                         assignees in place). No-op for users already
+ *                         assigned.
+ * mode = "remove"       → disconnect the given users from each task.
+ *                         No-op for users that weren't assigned.
+ * mode = "unassignAll"  → clear all assignees on each task. userIds
+ *                         is ignored in this mode.
+ *
+ * Per-task failures don't block the others — the result summarises
+ * counts so the UI can toast "Updated 5 of 7. 2 failed." Activity is
+ * logged on each successful task using the existing
+ * TASK_ASSIGNEE_UPDATED type (same as single-task assign edits).
+ *
+ * No email is sent — TASK_ASSIGNED emails were removed; assignment
+ * notifications now flow only through the daily digest. Mentions in
+ * comments/chat still send instant emails through their own paths.
+ */
+export async function bulkAssignTasks(
+  taskIds: string[],
+  userIds: string[],
+  mode: "add" | "remove" | "unassignAll",
+): Promise<BulkAssignResult> {
+  // Admin / Manager only — assignment changes are privileged.
+  let actorId: string;
+  try {
+    const a = await requireAdminOrManager();
+    actorId = a.userId;
+  } catch {
+    return {
+      updatedCount: 0,
+      failedCount: taskIds.length,
+      failures: taskIds.map((id) => ({ taskId: id, reason: "Forbidden" })),
+    };
+  }
+
+  if (!Array.isArray(taskIds) || taskIds.length === 0) {
+    return { updatedCount: 0, failedCount: 0, failures: [] };
+  }
+  if (taskIds.length > 200) {
+    return {
+      updatedCount: 0,
+      failedCount: taskIds.length,
+      failures: taskIds.map((id) => ({
+        taskId: id,
+        reason: "Bulk assign limited to 200 tasks per call",
+      })),
+    };
+  }
+  if (mode !== "unassignAll" && (!Array.isArray(userIds) || userIds.length === 0)) {
+    return {
+      updatedCount: 0,
+      failedCount: taskIds.length,
+      failures: taskIds.map((id) => ({
+        taskId: id,
+        reason: "No users provided",
+      })),
+    };
+  }
+
+  // Pre-fetch user display names once. Used in activity log metadata.
+  const userDisplayMap = new Map<string, string>();
+  if (userIds.length > 0) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, name: true, email: true },
+    });
+    for (const u of users) {
+      userDisplayMap.set(u.id, u.name ?? u.email ?? "Unknown");
+    }
+  }
+
+  let updatedCount = 0;
+  const failures: Array<{ taskId: string; reason: string }> = [];
+  const touchedProjectIds = new Set<string>();
+
+  for (const taskId of taskIds) {
+    try {
+      const existing = await prisma.task.findUnique({
+        where: { id: taskId },
+        select: {
+          id: true,
+          title: true,
+          projectId: true,
+          subprojectId: true,
+          assignees: { select: { id: true, name: true, email: true } },
+        },
+      });
+      if (!existing) {
+        failures.push({ taskId, reason: "Task not found" });
+        continue;
+      }
+
+      const existingIds = new Set(existing.assignees.map((a) => a.id));
+      const added: string[] = [];
+      const removed: string[] = [];
+
+      if (mode === "add") {
+        for (const uid of userIds) {
+          if (!existingIds.has(uid)) added.push(uid);
+        }
+        if (added.length === 0) {
+          // Nothing to do — every user was already assigned. Count as
+          // success (no change required), don't log activity.
+          updatedCount += 1;
+          continue;
+        }
+        await prisma.task.update({
+          where: { id: taskId },
+          data: { assignees: { connect: added.map((id) => ({ id })) } },
+        });
+      } else if (mode === "remove") {
+        for (const uid of userIds) {
+          if (existingIds.has(uid)) removed.push(uid);
+        }
+        if (removed.length === 0) {
+          updatedCount += 1;
+          continue;
+        }
+        await prisma.task.update({
+          where: { id: taskId },
+          data: { assignees: { disconnect: removed.map((id) => ({ id })) } },
+        });
+      } else {
+        // unassignAll
+        if (existingIds.size === 0) {
+          updatedCount += 1;
+          continue;
+        }
+        removed.push(...existing.assignees.map((a) => a.id));
+        await prisma.task.update({
+          where: { id: taskId },
+          data: { assignees: { set: [] } },
+        });
+      }
+
+      logActivity({
+        projectId: existing.projectId,
+        subprojectId: existing.subprojectId,
+        taskId,
+        userId: actorId,
+        type: ActivityTypes.TASK_ASSIGNEE_UPDATED,
+        metadata: {
+          taskTitle: existing.title,
+          added: added.map((id) => userDisplayMap.get(id) ?? "Unknown"),
+          removed:
+            mode === "unassignAll"
+              ? existing.assignees.map((a) => a.name ?? a.email ?? "Unknown")
+              : removed.map((id) => userDisplayMap.get(id) ?? "Unknown"),
+          bulk: true,
+        },
+      });
+
+      touchedProjectIds.add(existing.projectId);
+      updatedCount += 1;
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(`[bulkAssignTasks] task ${taskId} failed:`, err);
+      failures.push({ taskId, reason: "Update failed" });
+    }
+  }
+
+  // Revalidate every touched project + the my-tasks view in one pass.
+  for (const projectId of touchedProjectIds) {
+    revalidatePath(`/projects/${projectId}`);
+  }
+  revalidatePath("/my-tasks");
+
+  return {
+    updatedCount,
+    failedCount: failures.length,
+    failures,
+  };
+}
+
 export async function moveTasksToProject(
   taskIds: string[],
   targetProjectId: string,
