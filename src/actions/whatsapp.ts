@@ -4,7 +4,20 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { connect, disconnect, getStatus } from "@/lib/whatsapp/connection";
 import { getProvider } from "@/lib/whatsapp/provider";
+import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 import { revalidatePath } from "next/cache";
+
+// Resolve the subproject WhatsApp tasks should land in. An explicit pick wins;
+// otherwise default to the project's "Client Requests" subproject, creating it
+// on the fly so the default always points at a real bucket.
+async function resolveWhatsappSubprojectId(
+  projectId: string,
+  picked?: string | null
+): Promise<string> {
+  if (picked) return picked;
+  const { subprojectId } = await ensureClientRequestsSubproject(projectId);
+  return subprojectId;
+}
 
 // ── Connection ────────────────────────────────────────────────────────────
 
@@ -107,13 +120,19 @@ export async function linkGroupToProject(
     console.warn("[WhatsApp] could not fetch group metadata:", err);
   }
 
+  const resolvedSubprojectId = await resolveWhatsappSubprojectId(
+    projectId,
+    defaultSubprojectId
+  );
+
   await prisma.whatsappGroup.upsert({
     where: { projectId },
-    create: { waGroupId, name, projectId, defaultSubprojectId: defaultSubprojectId ?? null },
-    update: { waGroupId, name, defaultSubprojectId: defaultSubprojectId ?? null },
+    create: { waGroupId, name, projectId, defaultSubprojectId: resolvedSubprojectId },
+    update: { waGroupId, name, defaultSubprojectId: resolvedSubprojectId },
   });
 
   revalidatePath(`/projects/${projectId}/settings`);
+  revalidatePath(`/projects/${projectId}`);
   return { success: true };
 }
 
@@ -136,12 +155,18 @@ export async function updateGroupDefaultSubproject(
     if (project?.ownerId !== session.user.id) return { error: "Forbidden" };
   }
 
+  const resolvedSubprojectId = await resolveWhatsappSubprojectId(
+    projectId,
+    defaultSubprojectId
+  );
+
   await prisma.whatsappGroup.update({
     where: { projectId },
-    data: { defaultSubprojectId },
+    data: { defaultSubprojectId: resolvedSubprojectId },
   });
 
   revalidatePath(`/projects/${projectId}/settings`);
+  revalidatePath(`/projects/${projectId}`);
   return { success: true };
 }
 

@@ -12,6 +12,7 @@ import { UserAvatar } from "@/components/shared/user-avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { SearchableCheckboxList } from "@/components/ui/searchable-checkbox-list";
 import { Label } from "@/components/ui/label";
 import {
   Card,
@@ -519,12 +520,14 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
                 No departments found. Create departments in Admin → Departments first.
               </p>
             ) : (
-              <div className="border rounded-md max-h-64 overflow-y-auto">
-                {allDepts.map((dept) => (
-                  <label
-                    key={dept.id}
-                    className="flex items-center gap-3 p-3 hover:bg-muted cursor-pointer border-b last:border-0"
-                  >
+              <SearchableCheckboxList
+                items={allDepts}
+                getKey={(dept) => dept.id}
+                filter={(dept, q) => dept.name.toLowerCase().includes(q)}
+                placeholder="Search departments…"
+                listClassName="border rounded-md max-h-64 space-y-0"
+                renderItem={(dept) => (
+                  <label className="flex items-center gap-3 p-3 hover:bg-muted cursor-pointer border-b last:border-0">
                     <Checkbox
                       checked={selectedDeptIds.includes(dept.id)}
                       onCheckedChange={(checked) => {
@@ -547,8 +550,8 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
                       {dept.users.length} member{dept.users.length !== 1 ? "s" : ""}
                     </Badge>
                   </label>
-                ))}
-              </div>
+                )}
+              />
             )}
             {selectedDeptIds.length > 0 && allDepts.length > 0 && (
               <p className="text-xs text-muted-foreground mt-3">

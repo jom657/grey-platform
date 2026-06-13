@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { CheckSquare, FolderInput, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { CheckSquare, FolderInput, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTaskSelectionStore } from "@/stores/task-selection-store";
 import { MoveTaskToProjectDialog } from "@/components/task/move-task-to-project-dialog";
+import { BulkAssignPopover } from "@/components/board/bulk-assign-popover";
 
 /**
  * Floating bottom-center action bar that appears when 1+ tasks are
@@ -21,6 +22,7 @@ export function TaskSelectionBar() {
   const [isMoveDialogOpen, setIsMoveDialogOpen] = useState(false);
 
   const count = selectedIds.size;
+  const taskIdsArr = useMemo(() => Array.from(selectedIds), [selectedIds]);
   if (count === 0) return null;
 
   return (
@@ -39,6 +41,17 @@ export function TaskSelectionBar() {
           </div>
 
           <div className="h-5 w-px bg-border/70" />
+
+          <BulkAssignPopover
+            taskIds={taskIdsArr}
+            onApplied={clear}
+            trigger={
+              <Button type="button" size="sm" variant="secondary">
+                <UserPlus className="mr-1.5 h-4 w-4" />
+                Assign
+              </Button>
+            }
+          />
 
           <Button
             type="button"
@@ -64,7 +77,7 @@ export function TaskSelectionBar() {
       <MoveTaskToProjectDialog
         open={isMoveDialogOpen}
         onOpenChange={setIsMoveDialogOpen}
-        taskIds={Array.from(selectedIds)}
+        taskIds={taskIdsArr}
         onMoved={() => {
           clear();
         }}

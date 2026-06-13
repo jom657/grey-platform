@@ -11,6 +11,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { SearchableCheckboxList } from "@/components/ui/searchable-checkbox-list";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -65,6 +66,7 @@ import {
   ArrowDown,
   ArrowUpDown,
   Wand2,
+  Plug,
 } from "lucide-react";
 import {
   deleteProject,
@@ -77,6 +79,7 @@ import {
 } from "@/actions/projects";
 import { ProjectLinkChips } from "./project-link-chips";
 import { ManageClientsDialog } from "./manage-clients-dialog";
+import { ProjectIntegrationsDialog } from "./project-integrations-dialog";
 import {
   getDepartmentsWithUsers,
   assignDepartmentsToProject,
@@ -754,20 +757,24 @@ function AssignDialog({
               value="members"
               className="flex-1 overflow-hidden flex flex-col gap-3 mt-3"
             >
-              <div className="flex-1 overflow-y-auto space-y-1 min-h-0">
+              <div className="flex-1 overflow-hidden flex flex-col min-h-0">
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">
                   Current Members
                 </p>
-                {members.length === 0 ? (
-                  <p className="text-sm text-muted-foreground py-2 text-center">
-                    No members yet
-                  </p>
-                ) : (
-                  members.map((m) => (
-                    <div
-                      key={m.id}
-                      className="flex items-center justify-between rounded-md border px-3 py-2"
-                    >
+                <SearchableCheckboxList
+                  items={members}
+                  getKey={(m) => m.id}
+                  filter={(m, q) =>
+                    (m.name ?? "").toLowerCase().includes(q) ||
+                    m.email.toLowerCase().includes(q)
+                  }
+                  placeholder="Search members…"
+                  emptyText="No members yet"
+                  searchThreshold={2}
+                  className="flex-1 flex flex-col min-h-0"
+                  listClassName="flex-1 min-h-0 max-h-none overflow-y-auto space-y-1"
+                  renderItem={(m) => (
+                    <div className="flex items-center justify-between rounded-md border px-3 py-2">
                       <div className="flex items-center gap-2">
                         <Avatar className="h-7 w-7">
                           <AvatarImage src={m.image ?? undefined} />
@@ -798,8 +805,8 @@ function AssignDialog({
                         </Button>
                       )}
                     </div>
-                  ))
-                )}
+                  )}
+                />
               </div>
 
               {availableToAdd.length > 0 && (
@@ -807,12 +814,18 @@ function AssignDialog({
                   <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
                     Add Members
                   </p>
-                  <div className="border rounded-md max-h-40 overflow-y-auto">
-                    {availableToAdd.map((u) => (
-                      <label
-                        key={u.id}
-                        className="flex items-center gap-3 px-3 py-2 hover:bg-muted cursor-pointer border-b last:border-0"
-                      >
+                  <SearchableCheckboxList
+                    items={availableToAdd}
+                    getKey={(u) => u.id}
+                    filter={(u, q) =>
+                      (u.name ?? "").toLowerCase().includes(q) ||
+                      u.email.toLowerCase().includes(q)
+                    }
+                    placeholder="Search users…"
+                    searchThreshold={2}
+                    listClassName="border rounded-md max-h-40 space-y-0"
+                    renderItem={(u) => (
+                      <label className="flex items-center gap-3 px-3 py-2 hover:bg-muted cursor-pointer border-b last:border-0">
                         <Checkbox
                           checked={selectedToAdd.includes(u.id)}
                           onCheckedChange={(checked) => {
@@ -843,8 +856,8 @@ function AssignDialog({
                           {u.role.charAt(0) + u.role.slice(1).toLowerCase()}
                         </Badge>
                       </label>
-                    ))}
-                  </div>
+                    )}
+                  />
                   <Button
                     size="sm"
                     className="w-full"
@@ -876,12 +889,16 @@ function AssignDialog({
                   Departments.
                 </p>
               ) : (
-                <div className="flex-1 overflow-y-auto border rounded-md min-h-0">
-                  {allDepts.map((dept) => (
-                    <label
-                      key={dept.id}
-                      className="flex items-center gap-3 px-3 py-2.5 hover:bg-muted cursor-pointer border-b last:border-0"
-                    >
+                <SearchableCheckboxList
+                  items={allDepts}
+                  getKey={(dept) => dept.id}
+                  filter={(dept, q) => dept.name.toLowerCase().includes(q)}
+                  placeholder="Search departments…"
+                  searchThreshold={2}
+                  className="flex-1 flex flex-col min-h-0"
+                  listClassName="flex-1 min-h-0 max-h-none overflow-y-auto border rounded-md space-y-0"
+                  renderItem={(dept) => (
+                    <label className="flex items-center gap-3 px-3 py-2.5 hover:bg-muted cursor-pointer border-b last:border-0">
                       <Checkbox
                         checked={selectedDeptIds.includes(dept.id)}
                         onCheckedChange={(checked) => {
@@ -903,8 +920,8 @@ function AssignDialog({
                         {dept.users.length !== 1 ? "s" : ""}
                       </Badge>
                     </label>
-                  ))}
-                </div>
+                  )}
+                />
               )}
 
               <DialogFooter className="shrink-0 pt-1">
@@ -1015,6 +1032,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
   const [copyingId, setCopyingId] = useState<string | null>(null);
   const [assignTarget, setAssignTarget] = useState<ProjectRow | null>(null);
   const [manageClientsTarget, setManageClientsTarget] = useState<ProjectRow | null>(null);
+  const [integrationsTarget, setIntegrationsTarget] = useState<ProjectRow | null>(null);
 
   // Filter state
   const [search, setSearch] = useState("");
@@ -1420,6 +1438,14 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                                 Manage clients
                               </DropdownMenuItem>
                             )}
+                            {canManage && (
+                              <DropdownMenuItem
+                                onClick={() => setIntegrationsTarget(project)}
+                              >
+                                <Plug className="mr-2 h-4 w-4" />
+                                Setup integrations
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem
                               onClick={() => handleCopy(project.id)}
                               disabled={isCopying}
@@ -1464,6 +1490,16 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
           open={!!manageClientsTarget}
           onOpenChange={(open) => !open && setManageClientsTarget(null)}
           onChange={() => router.refresh()}
+        />
+      )}
+
+      {/* Setup Integrations Dialog */}
+      {integrationsTarget && (
+        <ProjectIntegrationsDialog
+          projectId={integrationsTarget.id}
+          projectName={integrationsTarget.name}
+          open={!!integrationsTarget}
+          onOpenChange={(open) => !open && setIntegrationsTarget(null)}
         />
       )}
 
