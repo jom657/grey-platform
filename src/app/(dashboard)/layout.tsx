@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { Sidebar } from "@/components/shared/sidebar";
 import { MobileNavTrigger } from "@/components/shared/mobile-nav-trigger";
 import { NotificationInitializer } from "@/components/notifications/notification-initializer";
+import { TaskSelectionBar } from "@/components/board/task-selection-bar";
 
 export default async function DashboardLayout({
   children,
@@ -59,6 +60,13 @@ export default async function DashboardLayout({
               docs/ui-patterns.md "App canvas theme" for the full reference. */}
           <main className="app-canvas flex-1 overflow-auto">{children}</main>
         </div>
+        {/* Bulk task action bar — appears bottom-center when 1+ tasks
+            are selected on any board. Gated to admin/manager because
+            the only bulk action it surfaces (move to project) is
+            already admin/manager-only on the server side. */}
+        {(currentUser?.role === "ADMIN" || currentUser?.role === "MANAGER") && (
+          <TaskSelectionBar />
+        )}
       </div>
     </>
   );

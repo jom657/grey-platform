@@ -7,7 +7,8 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { useBoardStore } from "@/stores/board-store";
-import { Building2, Calendar, CheckSquare, MessageSquare, Paperclip } from "lucide-react";
+import { useTaskSelectionStore } from "@/stores/task-selection-store";
+import { Building2, Calendar, Check, CheckSquare, MessageSquare, Paperclip } from "lucide-react";
 import { format } from "date-fns";
 import { getDepartmentColor } from "@/lib/department-colors";
 
@@ -31,6 +32,9 @@ const priorityBorderColors = {
 
 export function TaskCard({ task }: TaskCardProps) {
   const openTaskModal = useBoardStore((state) => state.openTaskModal);
+  const isSelected = useTaskSelectionStore((s) => s.selectedIds.has(task.id));
+  const toggleSelection = useTaskSelectionStore((s) => s.toggle);
+  const anySelected = useTaskSelectionStore((s) => s.selectedIds.size > 0);
 
   const {
     attributes,
@@ -57,15 +61,52 @@ export function TaskCard({ task }: TaskCardProps) {
   const commentCount = task.comments?.length || 0;
   const attachmentCount = task._count?.attachments || 0;
 
+  // Click handler: if shift is held OR we're already in selection mode
+  // (anySelected), the click toggles selection instead of opening the
+  // modal. Plain clicks always open the modal.
+  const handleCardClick = (e: React.MouseEvent) => {
+    if (e.shiftKey || anySelected) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleSelection(task.id);
+      return;
+    }
+    openTaskModal(task.id);
+  };
+
+  const handleCheckboxClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    toggleSelection(task.id);
+  };
+
   return (
     <Card
       ref={setNodeRef}
       style={style}
       {...attributes}
       {...listeners}
-      className={`task-card border-l-4 overflow-hidden w-full ${priorityBorderColors[task.priority]} hover:scale-[1.02] ${isDragging ? "dragging" : ""}`}
-      onClick={() => openTaskModal(task.id)}
+      className={`task-card group relative border-l-4 overflow-hidden w-full ${priorityBorderColors[task.priority]} hover:scale-[1.02] ${isDragging ? "dragging" : ""} ${isSelected ? "ring-2 ring-primary ring-offset-1" : ""}`}
+      onClick={handleCardClick}
     >
+      {/* Selection checkbox — top-left corner. Visible on hover, or
+          always visible when 1+ tasks are selected (multi-select mode). */}
+      <button
+        type="button"
+        aria-label={isSelected ? "Deselect task" : "Select task"}
+        onClick={handleCheckboxClick}
+        onPointerDown={(e) => e.stopPropagation()}
+        className={`absolute left-1.5 top-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-md border transition-all ${
+          isSelected
+            ? "border-primary bg-primary text-primary-foreground opacity-100"
+            : anySelected
+              ? "border-border bg-background/90 opacity-100 hover:border-primary"
+              : "border-border bg-background/90 opacity-0 group-hover:opacity-100 hover:border-primary"
+        }`}
+      >
+        {isSelected && <Check className="h-3 w-3" strokeWidth={3} />}
+      </button>
+
       <div className="space-y-2 min-w-0 overflow-hidden">
         <div className="flex items-start justify-between gap-2">
           <h4 className="font-medium leading-tight min-w-0 truncate" title={task.title}>{task.title}</h4>

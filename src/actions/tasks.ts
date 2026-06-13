@@ -10,8 +10,7 @@ import { getManagersForProject } from "@/lib/notification-permissions";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { rejectIfClient } from "@/lib/role-guards";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { ensureEmailTasksSubproject } from "@/lib/email-tasks/ensure-subproject";
-import { ensureMeetingNotesSubproject } from "@/lib/email-tasks/ensure-meeting-notes-subproject";
+import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 
 export interface TaskState {
   error?: string;
@@ -952,6 +951,50 @@ export async function listProjectsForReassignment(): Promise<
   return projects;
 }
 
+/**
+ * Returns a project's subprojects (board destinations) for the
+ * reassignment picker. Admin/Manager only. Each entry carries the
+ * source-kind flags so the dialog can show a hint badge
+ * ("Email Tasks", "Meeting Notes", etc.) next to the name.
+ */
+export async function listSubprojectsForReassignment(
+  projectId: string,
+): Promise<
+  Array<{
+    id: string;
+    name: string;
+    isEmailTasks: boolean;
+    isMeetingNotes: boolean;
+    isClientRequests: boolean;
+  }>
+> {
+  try {
+    await requireAdminOrManager();
+  } catch {
+    return [];
+  }
+
+  const subprojects = await prisma.subproject.findMany({
+    where: { projectId },
+    select: {
+      id: true,
+      name: true,
+      position: true,
+      isEmailTasks: true,
+      isMeetingNotes: true,
+      isClientRequests: true,
+    },
+    orderBy: { position: "asc" },
+  });
+  return subprojects.map((s) => ({
+    id: s.id,
+    name: s.name,
+    isEmailTasks: s.isEmailTasks,
+    isMeetingNotes: s.isMeetingNotes,
+    isClientRequests: s.isClientRequests,
+  }));
+}
+
 
 export interface MoveTaskToProjectResult {
   error?: string;
@@ -972,6 +1015,7 @@ export interface MoveTaskToProjectResult {
 export async function moveTaskToProject(
   taskId: string,
   targetProjectId: string,
+  targetSubprojectId?: string | null,
 ): Promise<MoveTaskToProjectResult> {
   // Admin / Manager only — reassignment is a privileged operation.
   let userId: string;
@@ -1006,7 +1050,7 @@ export async function moveTaskToProject(
   });
   if (!task) return { error: "Task not found" };
 
-  if (task.projectId === targetProjectId) {
+  if (task.projectId === targetProjectId && !targetSubprojectId) {
     return { error: "Task is already in that project" };
   }
 
@@ -1016,13 +1060,42 @@ export async function moveTaskToProject(
   });
   if (!targetProject) return { error: "Target project not found" };
 
-  // Pick the destination per-source subproject on the target, mirroring
-  // the source. If the task was in Meeting Notes, land in target's
-  // Meeting Notes. Email Tasks (or any other kind) → target's Email
-  // Tasks. Auto-creates whichever is missing.
-  const destination = task.subproject?.isMeetingNotes
-    ? await ensureMeetingNotesSubproject(targetProject.id)
-    : await ensureEmailTasksSubproject(targetProject.id);
+  // Pick destination subproject. Two paths:
+  // 1. Caller passed targetSubprojectId — use it directly (caller chose
+  //    a specific board). Verify it belongs to the target project and
+  //    fetch its first column as the landing slot.
+  // 2. No targetSubprojectId — auto-pick the matching per-source
+  //    subproject on the target (Meeting Notes → Meeting Notes, else
+  //    Email Tasks). Auto-creates if missing.
+  let destination: { subprojectId: string; newColumnId: string };
+
+  if (targetSubprojectId) {
+    const sp = await prisma.subproject.findUnique({
+      where: { id: targetSubprojectId },
+      select: {
+        id: true,
+        projectId: true,
+        columns: {
+          select: { id: true, name: true, position: true },
+          orderBy: { position: "asc" },
+        },
+      },
+    });
+    if (!sp) return { error: "Target subproject not found" };
+    if (sp.projectId !== targetProject.id) {
+      return { error: "Target subproject does not belong to that project" };
+    }
+    const landing = sp.columns.find((c) => c.name === "New") ?? sp.columns[0];
+    if (!landing) {
+      return { error: "Target subproject has no columns to land in" };
+    }
+    destination = { subprojectId: sp.id, newColumnId: landing.id };
+  } else {
+    // Auto-pick fallback now always uses Client Requests, mirroring the
+    // unified inbox routine destination. Email Tasks / Meeting Notes
+    // subprojects have been retired in favor of one bucket.
+    destination = await ensureClientRequestsSubproject(targetProject.id);
+  }
 
   // Position = end of the target "New" column
   const last = await prisma.task.findFirst({
@@ -1098,5 +1171,67 @@ export async function moveTaskToProject(
     success: true,
     newProjectId: targetProject.id,
     newSubprojectId: destination.subprojectId,
+  };
+}
+
+export interface MoveTasksToProjectResult {
+  movedCount: number;
+  failedCount: number;
+  failures: Array<{ taskId: string; reason: string }>;
+}
+
+/**
+ * Bulk version of moveTaskToProject. Used by the floating selection
+ * action bar to move many tasks to a single target project/subproject
+ * in one click.
+ *
+ * Each task is moved independently — a failure on one doesn't block
+ * the others. The return value summarises the count + per-task
+ * failures so the UI can toast "Moved 5 of 7. 2 failed."
+ *
+ * Hard cap of 100 tasks per call to keep payload + transaction time
+ * bounded. The UI prevents selecting more than this in practice
+ * (no UI surface to multi-select more than a few hundred), but the
+ * cap is enforced server-side as a safety net.
+ */
+export async function moveTasksToProject(
+  taskIds: string[],
+  targetProjectId: string,
+  targetSubprojectId?: string | null,
+): Promise<MoveTasksToProjectResult> {
+  if (!Array.isArray(taskIds) || taskIds.length === 0) {
+    return { movedCount: 0, failedCount: 0, failures: [] };
+  }
+  if (taskIds.length > 100) {
+    return {
+      movedCount: 0,
+      failedCount: taskIds.length,
+      failures: taskIds.map((id) => ({
+        taskId: id,
+        reason: "Bulk move limited to 100 tasks per call",
+      })),
+    };
+  }
+
+  let movedCount = 0;
+  const failures: Array<{ taskId: string; reason: string }> = [];
+
+  // Serial — moveTaskToProject already does its own auth check, so
+  // each call is independent. Parallelising could trigger position
+  // collisions in the same destination column when multiple tasks
+  // land at the end at once.
+  for (const id of taskIds) {
+    const result = await moveTaskToProject(id, targetProjectId, targetSubprojectId);
+    if (result.success) {
+      movedCount += 1;
+    } else {
+      failures.push({ taskId: id, reason: result.error ?? "Unknown error" });
+    }
+  }
+
+  return {
+    movedCount,
+    failedCount: failures.length,
+    failures,
   };
 }

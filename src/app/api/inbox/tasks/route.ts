@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { checkInboxApiToken } from "@/lib/email-tasks/auth";
-import { ensureEmailTasksSubproject } from "@/lib/email-tasks/ensure-subproject";
-import { ensureMeetingNotesSubproject } from "@/lib/email-tasks/ensure-meeting-notes-subproject";
+import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { buildEmailTaskEmbed } from "@/lib/notifications/discord-formatters";
 
@@ -167,15 +166,17 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   // Fresh task path.
-  // Pick the per-source subproject helper based on the caller's
-  // subprojectKind. Defaults to "email-tasks" for back-compat with the
-  // existing inbox routine. Meeting Notes routine passes
-  // "meeting-notes" so its tasks land on a separate board.
-  const kind = body.subprojectKind ?? "email-tasks";
-  const { subprojectId, newColumnId } =
-    kind === "meeting-notes"
-      ? await ensureMeetingNotesSubproject(project.id)
-      : await ensureEmailTasksSubproject(project.id);
+  // All inbox auto-imports (regular emails AND meeting notes) land in
+  // the Client Requests subproject. Previously these were split into
+  // "Email Tasks" and "Meeting Notes" boards, but the practical case
+  // is that almost every triaged email is from a client anyway — the
+  // unified bucket is simpler and matches how the team actually thinks
+  // about incoming work. The `body.subprojectKind` field is preserved
+  // in the schema but ignored at routing time.
+  void body.subprojectKind;
+  const { subprojectId, newColumnId } = await ensureClientRequestsSubproject(
+    project.id,
+  );
 
   // Position = max(position) + 1 in the target column.
   const last = await prisma.task.findFirst({
