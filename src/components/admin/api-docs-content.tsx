@@ -213,6 +213,7 @@ export function ApiDocsContent() {
                 { step: "10", action: "Chat files", endpoint: "GET /api/ext/projects/{projectId}/chat-files" },
                 { step: "11", action: "Drive folder files & search", endpoint: "GET /api/ext/projects/{projectId}/drive-files" },
                 { step: "Library", action: "Manage project templates", endpoint: "POST /api/ext/templates" },
+                { step: "Library", action: "Manage email templates", endpoint: "POST /api/ext/email-templates" },
               ].map((row) => (
                 <tr key={row.step} className="border-b last:border-0">
                   <td className="px-3 py-2 font-medium">{row.step}</td>
@@ -1429,6 +1430,127 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
         </Section>
       </Endpoint>
 
+      {/* ── Email Templates Library ── */}
+      <GroupHeader
+        step={14}
+        title="Email Templates Library"
+        description="Reusable per-task email templates. Body is markdown with {{variables}} substituted per task at send-time. Templates can be pre-attached to a task via defaultEmailTemplateId so the 'Email client' button flips to 'Send completion email'."
+      />
+
+      <Endpoint
+        method="POST"
+        path="/api/ext/email-templates"
+        description="Create an email template. Supported body variables: {{task_title}}, {{task_description}}, {{task_url}}, {{client_name}}, {{client_first_name}}, {{agency_name}}. Unknown tokens are left as-is."
+      >
+        <Section title="Request Body (JSON)">
+          <ParamTable
+            params={[
+              { name: "name", type: "string", required: true, description: "Template name (1–120 chars)" },
+              { name: "subject", type: "string", required: true, description: "Email subject line (1–250 chars)" },
+              { name: "bodyMarkdown", type: "string", required: true, description: "Markdown body — supports {{variables}} listed above" },
+              { name: "createdById", type: "string", required: true, description: "User ID that owns the template (must exist and be active)" },
+              { name: "description", type: "string", required: false, description: "Internal description shown in the picker" },
+              { name: "enabled", type: "boolean", required: false, description: "Whether the template appears in pickers (default: true)" },
+            ]}
+          />
+        </Section>
+
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X POST https://your-domain.com/api/ext/email-templates \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "name": "Audit complete",
+    "description": "Sent when a GMB audit task is closed",
+    "subject": "Your {{task_title}} is done",
+    "bodyMarkdown": "Hi {{client_first_name}},\\n\\nWe finished **{{task_title}}**.\\n\\n{{task_description}}\\n\\nView details: {{task_url}}\\n\\n— {{agency_name}}",
+    "createdById": "clxyz123",
+    "enabled": true
+  }'`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (201)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "id": "etmpl_abc",
+    "name": "Audit complete",
+    "subject": "Your {{task_title}} is done",
+    "enabled": true
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/email-templates?q={query}&limit={limit}&enabled=true|false"
+        description="Search email templates by name (substring, case-insensitive). Defaults to enabled-only; pass enabled=false to include disabled templates too."
+      >
+        <Section title="Query Parameters">
+          <ParamTable
+            params={[
+              { name: "q", type: "string", required: false, description: "Substring match against template name" },
+              { name: "limit", type: "number", required: false, description: "Max results to return (1–100, default 20)" },
+              { name: "enabled", type: "boolean", required: false, description: "Default true. Set to false to include disabled templates" },
+            ]}
+          />
+        </Section>
+
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/email-templates?q=audit" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": [
+    {
+      "id": "etmpl_abc",
+      "name": "Audit complete",
+      "description": "Sent when a GMB audit task is closed",
+      "subject": "Your {{task_title}} is done",
+      "enabled": true,
+      "createdAt": "2026-06-01T00:00:00.000Z",
+      "updatedAt": "2026-06-09T12:00:00.000Z",
+      "createdBy": { "id": "clxyz123", "name": "Jane Smith", "email": "jane@example.com" },
+      "sendCount": 14
+    }
+  ]
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/email-templates/{id}"
+        description="Fetch a single email template including the full bodyMarkdown."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/email-templates/etmpl_abc" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "id": "etmpl_abc",
+    "name": "Audit complete",
+    "description": "Sent when a GMB audit task is closed",
+    "subject": "Your {{task_title}} is done",
+    "bodyMarkdown": "Hi {{client_first_name}},\\n\\nWe finished **{{task_title}}**.\\n\\n{{task_description}}\\n\\nView details: {{task_url}}\\n\\n— {{agency_name}}",
+    "enabled": true,
+    "createdAt": "2026-06-01T00:00:00.000Z",
+    "updatedAt": "2026-06-09T12:00:00.000Z",
+    "createdBy": { "id": "clxyz123", "name": "Jane Smith", "email": "jane@example.com" },
+    "sendCount": 14
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
       {/* ── MCP Server ── */}
       <div className="rounded-lg border p-5 space-y-4 bg-primary/5 border-primary/20">
         <h3 className="text-lg font-semibold">MCP Server (Claude AI Integration)</h3>
@@ -1462,9 +1584,9 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (18)</p>
+          <p className="text-sm font-medium mb-2">Available tools (19)</p>
           <div className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
-            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","create_template"].map((t) => (
+            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","create_template","create_email_template"].map((t) => (
               <code key={t} className="bg-muted rounded px-1.5 py-0.5">{t}</code>
             ))}
           </div>

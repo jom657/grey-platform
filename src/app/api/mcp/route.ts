@@ -11,6 +11,10 @@ import {
   DEFAULT_TEMPLATE_COLUMNS,
   TemplateValidationError,
 } from "@/lib/templates/create";
+import {
+  createEmailTemplateFromPayload,
+  EmailTemplateValidationError,
+} from "@/lib/email-templates/create";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -654,7 +658,57 @@ function buildServer() {
     }
   );
 
-  // ── 19. get_project_overview ─────────────────────────────────────────────
+  // ── 19. create_email_template ────────────────────────────────────────────
+  server.tool(
+    "create_email_template",
+    "Create a reusable email template. The body is markdown and supports the variables {{task_title}}, {{task_description}}, {{task_url}}, {{client_name}}, {{client_first_name}}, {{agency_name}} — substituted per task at send-time. Templates can be pre-attached to a task (defaultEmailTemplateId) so the 'Email client' button becomes 'Send completion email'.",
+    {
+      name: z.string().describe("Template name (1–120 chars)"),
+      subject: z.string().describe("Email subject line (1–250 chars)"),
+      bodyMarkdown: z
+        .string()
+        .describe(
+          "Markdown body. Supports {{task_title}}, {{task_description}}, {{task_url}}, {{client_name}}, {{client_first_name}}, {{agency_name}}"
+        ),
+      createdById: z
+        .string()
+        .describe("User ID that owns the template (must exist and be active)"),
+      description: z
+        .string()
+        .optional()
+        .describe("Optional internal description shown in the picker"),
+      enabled: z
+        .boolean()
+        .optional()
+        .describe("Whether the template appears in pickers (default true)"),
+    },
+    async ({
+      name,
+      subject,
+      bodyMarkdown,
+      createdById,
+      description,
+      enabled,
+    }) => {
+      try {
+        const result = await createEmailTemplateFromPayload({
+          name,
+          subject,
+          bodyMarkdown,
+          createdById,
+          description: description ?? null,
+          enabled: enabled ?? true,
+        });
+        return ok(result);
+      } catch (e) {
+        if (e instanceof EmailTemplateValidationError) return err(e.message);
+        console.error("[MCP] create_email_template error:", e);
+        return err("Failed to create email template");
+      }
+    }
+  );
+
+  // ── 20. get_project_overview ─────────────────────────────────────────────
   server.tool(
     "get_project_overview",
     "Get the client details tab for a project — website, contact info, keywords, competitors, credentials checklist.",
