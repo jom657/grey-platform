@@ -405,6 +405,20 @@ A reference workflow showing how Skills + Chains compose end-to-end without code
 4. **Test** — open the chain's edit page, upload a sample MP4 in the Test Run panel, pick a platform, run; output is the final post. Save sample for repeat runs.
 5. **Attach to a per-client "Content Creator" agent** (Settings → Skills → +) so the agent can invoke `skill__youtube_to_social` mid-chat. Optionally save the result to the Content Library so future drafts have voice examples.
 
+### External API (`/api/ext/*`)
+Bearer-auth'd REST surface for automations (Cowork routines, external scripts, etc.). Every route runs through `validateApiKey` in `src/lib/api-auth.ts`, which validates against the `AgentAccessKey` table and stamps `lastUsedAt`. Standard response shape: `{ success: true, data }` / `{ success: false, error }`. All routes documented in detail in `MM-Task-Tracker.md` (markdown) and `src/components/admin/api-docs-content.tsx` (in-app at `/admin/settings` → API Docs).
+
+- **Project setup workflow**: `POST /api/ext/projects` → `POST /api/ext/projects/[projectId]/subprojects` → `POST /api/ext/projects/[projectId]/apply-template` → `PATCH .../overview` → `PUT .../drive-folder`. Each step returns the IDs needed for the next.
+- **Tasks / subtasks / attachments / progress / chat-files / drive-files**: full CRUD + read surface scoped to a project → subproject → task.
+- **Templates Library** (`src/lib/templates/create.ts` + `src/app/api/ext/templates/`): `POST /api/ext/templates` accepts a fully nested `{ name, createdById, columns?, tasks? }` payload (tasks reference columns by `columnName` — case-insensitive; unknown name → `400`). One Prisma `$transaction`. `GET` list (substring search) and `GET /[templateId]` (full tree) also available.
+- **Email Templates Library** (`src/lib/email-templates/create.ts` + `src/app/api/ext/email-templates/`): `POST` creates reusable per-task email templates; body is markdown supporting `{{task_title}}`, `{{task_description}}`, `{{task_url}}`, `{{client_name}}`, `{{client_first_name}}`, `{{agency_name}}` (unknown tokens preserved). Defaults to enabled-only on list; pass `?enabled=false` to include disabled.
+- **Shared write helpers**: both library endpoints extract the validate-and-write path into `src/lib/{templates,email-templates}/create.ts` so the REST route + MCP tool can never drift. They throw typed `*ValidationError` subclasses with a `statusCode` (`400` / `404`) the route maps to HTTP and the MCP tool maps to `err()`.
+
+### MCP server (`/api/mcp`)
+Single MCP endpoint exposing all the read + write surface above to Claude.ai / Claude Desktop / Claude Code. Same `validateApiKey` check as the REST routes, plus a `?api_key=` query fallback for Claude.ai's connector UI (which doesn't support custom headers). Built with `@modelcontextprotocol/sdk` + `WebStandardStreamableHTTPServerTransport` (stateless, JSON responses).
+
+19 tools (kept in sync with `api-docs-content.tsx`'s visible grid + count badge): `search_projects`, `get_project`, `list_subprojects`, `list_tasks`, `get_task`, `create_task`, `update_task`, `create_subtask`, `update_subtask`, `get_project_progress`, `get_subproject_progress`, `list_completed_tasks`, `list_task_attachments`, `list_chat_files`, `list_drive_files`, `search_drive_files`, `get_project_overview`, `create_template`, `create_email_template`. Adding a new MCP tool: register in `src/app/api/mcp/route.ts`, bump the count + grid in `api-docs-content.tsx`, document in `MM-Task-Tracker.md`. If it's a writer, extract the core write to a shared helper in `src/lib/` and reuse it from both the REST route and the MCP tool (the templates pattern).
+
 ## Environment Variables
 
 ```env
