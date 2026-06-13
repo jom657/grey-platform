@@ -14,6 +14,7 @@ import {
 import { assignUserToDepartment } from "@/actions/departments";
 import {
   sendInvitation,
+  inviteClient,
   getPendingInvitations,
   revokeInvitation,
   resendInvitation,
@@ -66,6 +67,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { SearchableCheckboxList } from "@/components/ui/searchable-checkbox-list";
 import {
   Loader2,
   Search,
@@ -175,6 +177,14 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
     role: "MEMBER" as Role,
   });
 
+  // Invite client dialog
+  const [isInviteClientOpen, setIsInviteClientOpen] = useState(false);
+  const [inviteClientData, setInviteClientData] = useState({
+    name: "",
+    email: "",
+  });
+  const [inviteClientProjectIds, setInviteClientProjectIds] = useState<string[]>([]);
+
   // Pending invitations
   const [showPendingInvitations, setShowPendingInvitations] = useState(false);
   const [pendingInvitations, setPendingInvitations] = useState<Array<{
@@ -196,12 +206,7 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
   });
 
   const handleCreateUser = () => {
-    const passwordRequired = newUserData.role !== "CLIENT";
-    if (
-      !newUserData.email ||
-      !newUserData.name ||
-      (passwordRequired && !newUserData.password)
-    ) {
+    if (!newUserData.email || !newUserData.name || !newUserData.password) {
       toast.error("Please fill in all fields");
       return;
     }
@@ -318,6 +323,33 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
         }
       } else {
         toast.error(result.error || "Failed to send invitation");
+      }
+    });
+  };
+
+  const handleInviteClient = () => {
+    if (!inviteClientData.email) {
+      toast.error("Please enter an email address");
+      return;
+    }
+    if (inviteClientProjectIds.length === 0) {
+      toast.error("Select at least one project to link");
+      return;
+    }
+
+    startTransition(async () => {
+      const result = await inviteClient({
+        email: inviteClientData.email,
+        name: inviteClientData.name || undefined,
+        projectIds: inviteClientProjectIds,
+      });
+      if (result.success) {
+        toast.success("Client invited — welcome email sent");
+        setIsInviteClientOpen(false);
+        setInviteClientData({ name: "", email: "" });
+        setInviteClientProjectIds([]);
+      } else {
+        toast.error(result.error || "Failed to invite client");
       }
     });
   };
@@ -464,6 +496,112 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
               </CardDescription>
             </div>
             <div className="flex gap-2">
+              <Dialog open={isInviteClientOpen} onOpenChange={setIsInviteClientOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="outline">
+                    <Briefcase className="mr-2 h-4 w-4" />
+                    Invite Client
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Invite Client</DialogTitle>
+                    <DialogDescription>
+                      Create a client account, link them to projects, and send a
+                      welcome email with a portal sign-in link — all in one step.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-4 py-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="invite-client-email">Email</Label>
+                      <Input
+                        id="invite-client-email"
+                        type="email"
+                        value={inviteClientData.email}
+                        onChange={(e) =>
+                          setInviteClientData({
+                            ...inviteClientData,
+                            email: e.target.value,
+                          })
+                        }
+                        placeholder="client@example.com"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="invite-client-name">Name (optional)</Label>
+                      <Input
+                        id="invite-client-name"
+                        value={inviteClientData.name}
+                        onChange={(e) =>
+                          setInviteClientData({
+                            ...inviteClientData,
+                            name: e.target.value,
+                          })
+                        }
+                        placeholder="Jane Doe"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Link to projects</Label>
+                      <SearchableCheckboxList
+                        items={projects}
+                        getKey={(project) => project.id}
+                        filter={(project, q) =>
+                          project.name.toLowerCase().includes(q)
+                        }
+                        placeholder="Search projects…"
+                        emptyText="No projects available"
+                        listClassName="rounded-md border p-3"
+                        renderItem={(project) => (
+                          <div className="flex items-center space-x-3">
+                            <Checkbox
+                              id={`invite-client-project-${project.id}`}
+                              checked={inviteClientProjectIds.includes(project.id)}
+                              onCheckedChange={(checked) => {
+                                setInviteClientProjectIds((prev) =>
+                                  checked
+                                    ? [...prev, project.id]
+                                    : prev.filter((id) => id !== project.id)
+                                );
+                              }}
+                            />
+                            <Label
+                              htmlFor={`invite-client-project-${project.id}`}
+                              className="flex-1 cursor-pointer font-normal"
+                            >
+                              {project.name}
+                            </Label>
+                          </div>
+                        )}
+                      />
+                      {inviteClientProjectIds.length > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {inviteClientProjectIds.length} project
+                          {inviteClientProjectIds.length !== 1 ? "s" : ""} selected
+                        </p>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground rounded-md bg-muted/50 px-3 py-2">
+                      No password needed — the client signs in with a 6-digit email
+                      code. They&apos;ll get a welcome email with a link to their
+                      portal.
+                    </p>
+                  </div>
+                  <DialogFooter>
+                    <Button
+                      variant="outline"
+                      onClick={() => setIsInviteClientOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button onClick={handleInviteClient} disabled={isPending}>
+                      {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      Invite Client
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+
               <Dialog open={isInviteOpen} onOpenChange={setIsInviteOpen}>
                 <DialogTrigger asChild>
                   <Button variant="outline">
@@ -517,7 +655,6 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
                           <SelectItem value="ADMIN">Admin</SelectItem>
                           <SelectItem value="MANAGER">Manager</SelectItem>
                           <SelectItem value="MEMBER">Member</SelectItem>
-                          <SelectItem value="CLIENT">Client</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -572,27 +709,18 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
                       placeholder="john@example.com"
                     />
                   </div>
-                  {newUserData.role !== "CLIENT" && (
-                    <div className="space-y-2">
-                      <Label htmlFor="password">Password</Label>
-                      <Input
-                        id="password"
-                        type="password"
-                        value={newUserData.password}
-                        onChange={(e) =>
-                          setNewUserData({ ...newUserData, password: e.target.value })
-                        }
-                        placeholder="Min 6 characters"
-                      />
-                    </div>
-                  )}
-                  {newUserData.role === "CLIENT" && (
-                    <p className="text-xs text-muted-foreground rounded-md bg-muted/50 px-3 py-2">
-                      No password needed — clients sign in via a 6-digit
-                      email code. They&apos;ll receive a welcome email once
-                      linked to a project.
-                    </p>
-                  )}
+                  <div className="space-y-2">
+                    <Label htmlFor="password">Password</Label>
+                    <Input
+                      id="password"
+                      type="password"
+                      value={newUserData.password}
+                      onChange={(e) =>
+                        setNewUserData({ ...newUserData, password: e.target.value })
+                      }
+                      placeholder="Min 6 characters"
+                    />
+                  </div>
                   <div className="space-y-2">
                     <Label htmlFor="role">Role</Label>
                     <Select
@@ -608,7 +736,6 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
                         <SelectItem value="ADMIN">Admin</SelectItem>
                         <SelectItem value="MANAGER">Manager</SelectItem>
                         <SelectItem value="MEMBER">Member</SelectItem>
-                        <SelectItem value="CLIENT">Client</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -1005,33 +1132,35 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
           </DialogHeader>
           <div className="py-4 space-y-2">
             <Label>Departments</Label>
-            {departments.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-2">No departments available</p>
-            ) : (
-              <div className="max-h-[280px] overflow-y-auto space-y-2 rounded-md border p-3">
-                {departments.map((dept) => (
-                  <div key={dept.id} className="flex items-center gap-2">
-                    <Checkbox
-                      id={`dept-${dept.id}`}
-                      checked={selectedDeptIds.includes(dept.id)}
-                      onCheckedChange={(checked) => {
-                        setSelectedDeptIds((prev) =>
-                          checked
-                            ? [...prev, dept.id]
-                            : prev.filter((id) => id !== dept.id)
-                        );
-                      }}
-                    />
-                    <label
-                      htmlFor={`dept-${dept.id}`}
-                      className="text-sm cursor-pointer select-none"
-                    >
-                      {dept.name}
-                    </label>
-                  </div>
-                ))}
-              </div>
-            )}
+            <SearchableCheckboxList
+              items={departments}
+              getKey={(dept) => dept.id}
+              filter={(dept, q) => dept.name.toLowerCase().includes(q)}
+              placeholder="Search departments…"
+              emptyText="No departments available"
+              listClassName="rounded-md border p-3"
+              renderItem={(dept) => (
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id={`dept-${dept.id}`}
+                    checked={selectedDeptIds.includes(dept.id)}
+                    onCheckedChange={(checked) => {
+                      setSelectedDeptIds((prev) =>
+                        checked
+                          ? [...prev, dept.id]
+                          : prev.filter((id) => id !== dept.id)
+                      );
+                    }}
+                  />
+                  <label
+                    htmlFor={`dept-${dept.id}`}
+                    className="text-sm cursor-pointer select-none"
+                  >
+                    {dept.name}
+                  </label>
+                </div>
+              )}
+            />
             {selectedDeptIds.length > 0 && (
               <p className="text-xs text-muted-foreground">
                 {selectedDeptIds.length} department{selectedDeptIds.length !== 1 ? "s" : ""} selected
@@ -1059,17 +1188,16 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
               Select which projects this user should have access to
             </DialogDescription>
           </DialogHeader>
-          <div className="max-h-[300px] overflow-y-auto space-y-2 py-4">
-            {projects.length === 0 ? (
-              <p className="text-center text-muted-foreground py-4">
-                No projects available
-              </p>
-            ) : (
-              projects.map((project) => (
-                <div
-                  key={project.id}
-                  className="flex items-center space-x-3 p-2 rounded hover:bg-muted"
-                >
+          <div className="py-4">
+            <SearchableCheckboxList
+              items={projects}
+              getKey={(project) => project.id}
+              filter={(project, q) => project.name.toLowerCase().includes(q)}
+              placeholder="Search projects…"
+              emptyText="No projects available"
+              listClassName="max-h-[300px]"
+              renderItem={(project) => (
+                <div className="flex items-center space-x-3 p-2 rounded hover:bg-muted">
                   <Checkbox
                     id={`project-${project.id}`}
                     checked={selectedProjectIds.includes(project.id)}
@@ -1090,8 +1218,8 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
                     {project.name}
                   </Label>
                 </div>
-              ))
-            )}
+              )}
+            />
           </div>
           <DialogFooter>
             <Button

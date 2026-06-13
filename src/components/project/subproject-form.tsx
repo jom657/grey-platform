@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { SearchableCheckboxList } from "@/components/ui/searchable-checkbox-list";
 import {
   Dialog,
   DialogContent,
@@ -182,12 +183,17 @@ export function SubprojectForm({
           {projectMembers.length > 0 && (
             <div className="space-y-1.5">
               <Label>Members (optional)</Label>
-              <div className="border rounded-md overflow-y-auto max-h-40">
-                {projectMembers.map((user) => (
-                  <label
-                    key={user.id}
-                    className="flex items-center gap-3 px-3 py-2 hover:bg-muted cursor-pointer first:rounded-t-md last:rounded-b-md"
-                  >
+              <SearchableCheckboxList
+                items={projectMembers}
+                getKey={(user) => user.id}
+                filter={(user, q) =>
+                  (user.name ?? "").toLowerCase().includes(q) ||
+                  user.email.toLowerCase().includes(q)
+                }
+                placeholder="Search members…"
+                listClassName="border rounded-md max-h-40 space-y-0"
+                renderItem={(user) => (
+                  <label className="flex items-center gap-3 px-3 py-2 hover:bg-muted cursor-pointer first:rounded-t-md last:rounded-b-md">
                     <Checkbox
                       checked={selectedMemberIds.includes(user.id)}
                       onCheckedChange={(checked) => toggleMember(user.id, checked)}
@@ -196,8 +202,8 @@ export function SubprojectForm({
                     <UserAvatar name={user.name} image={user.image} className="h-6 w-6" />
                     <span className="text-sm">{user.name || user.email}</span>
                   </label>
-                ))}
-              </div>
+                )}
+              />
               <p className="text-xs text-muted-foreground">
                 {selectedMemberIds.length === 0
                   ? "No members selected"

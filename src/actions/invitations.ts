@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { sendEmail, getAppUrl } from "@/lib/email";
-import { UserInvitationEmail } from "@/lib/email-templates";
+import { UserInvitationEmail, ClientInviteEmail } from "@/lib/email-templates";
 
 const INVITATION_EXPIRY_DAYS = 7;
 
@@ -273,6 +273,140 @@ export async function revokeInvitation(invitationId: string): Promise<{ success:
   } catch (error) {
     console.error("Failed to revoke invitation:", error);
     return { success: false, error: "Failed to revoke invitation" };
+  }
+}
+
+// Join project names into a human-friendly label for the welcome email.
+// "Acme" / "Acme and Brand" / "Acme, Brand, and Foo".
+function joinNames(names: string[]): string {
+  if (names.length === 0) return "your projects";
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
+// One-step client onboarding: create (or reuse) a CLIENT account, link it to the
+// selected projects, and send a single welcome email with the portal sign-in link.
+// ADMIN only. Decoupled from addProjectClient so the welcome email fires exactly
+// once and lists every linked project.
+export async function inviteClient(data: {
+  email: string;
+  name?: string;
+  projectIds: string[];
+}): Promise<SendInvitationResult> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { success: false, error: "Not authenticated" };
+  }
+
+  const currentUser = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (!currentUser || currentUser.role !== "ADMIN") {
+    return { success: false, error: "Only admins can invite clients" };
+  }
+
+  const email = data.email.trim().toLowerCase();
+  if (!email) {
+    return { success: false, error: "Email is required" };
+  }
+  if (!data.projectIds || data.projectIds.length === 0) {
+    return { success: false, error: "Select at least one project to link" };
+  }
+
+  // Resolve target projects up front so we can both validate the ids and build
+  // the email label from real names.
+  const projects = await prisma.project.findMany({
+    where: { id: { in: data.projectIds } },
+    select: { id: true, name: true },
+  });
+  if (projects.length === 0) {
+    return { success: false, error: "No matching projects found" };
+  }
+
+  try {
+    // Resolve the user: create a fresh CLIENT, reuse an existing CLIENT, or
+    // reject an existing non-CLIENT account.
+    const existing = await prisma.user.findUnique({
+      where: { email },
+      select: { id: true, role: true, isActive: true },
+    });
+
+    let userId: string;
+    if (!existing) {
+      const created = await prisma.user.create({
+        data: {
+          email,
+          name: data.name?.trim() || null,
+          password: null,
+          role: "CLIENT",
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      userId = created.id;
+    } else if (existing.role === "CLIENT") {
+      userId = existing.id;
+      if (!existing.isActive) {
+        await prisma.user.update({
+          where: { id: existing.id },
+          data: { isActive: true },
+        });
+      }
+    } else {
+      return {
+        success: false,
+        error: "A non-client account already uses this email",
+      };
+    }
+
+    // Link the client to every selected project in one pass.
+    await Promise.all(
+      projects.map((p) =>
+        prisma.project.update({
+          where: { id: p.id },
+          data: { clientUsers: { connect: { id: userId } } },
+        })
+      )
+    );
+
+    // Single consolidated welcome email.
+    const client = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, name: true },
+    });
+    if (client?.email) {
+      const portalUrl = `${getAppUrl()}/client-login?email=${encodeURIComponent(client.email)}`;
+      const agencyName = process.env.AGENCY_NAME ?? "Magnet Marketing";
+      try {
+        await sendEmail({
+          to: client.email,
+          subject: `Welcome to ${agencyName} — your client portal`,
+          react: ClientInviteEmail({
+            recipientName: client.name ?? undefined,
+            projectName: joinNames(projects.map((p) => p.name)),
+            portalUrl,
+            agencyName,
+          }),
+        });
+      } catch (err) {
+        // Don't fail the invite if the email bounces — the account + links are
+        // already committed and the admin can re-send.
+        console.error("[inviteClient] welcome email failed:", err);
+      }
+    }
+
+    revalidatePath("/admin/users");
+    for (const p of projects) {
+      revalidatePath(`/projects/${p.id}`);
+    }
+    revalidatePath("/projects");
+
+    return { success: true };
+  } catch (error) {
+    console.error("Failed to invite client:", error);
+    return { success: false, error: "Failed to invite client" };
   }
 }
 

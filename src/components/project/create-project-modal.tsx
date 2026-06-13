@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { SearchableCheckboxList } from "@/components/ui/searchable-checkbox-list";
 import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import {
@@ -234,12 +235,17 @@ export function CreateProjectModal() {
                       <Users className="h-4 w-4" />
                       Team Members
                     </Label>
-                    <div className="border rounded-md max-h-32 overflow-y-auto">
-                      {teamMembers.map((user) => (
-                        <label
-                          key={user.id}
-                          className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer"
-                        >
+                    <SearchableCheckboxList
+                      items={teamMembers}
+                      getKey={(user) => user.id}
+                      filter={(user, q) =>
+                        (user.name ?? "").toLowerCase().includes(q) ||
+                        user.email.toLowerCase().includes(q)
+                      }
+                      placeholder="Search team members…"
+                      listClassName="border rounded-md max-h-32 space-y-0"
+                      renderItem={(user) => (
+                        <label className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer">
                           <Checkbox
                             checked={selectedMembers.includes(user.id)}
                             onCheckedChange={(checked) => {
@@ -262,8 +268,8 @@ export function CreateProjectModal() {
                           </div>
                           {getRoleBadge(user.role)}
                         </label>
-                      ))}
-                    </div>
+                      )}
+                    />
                   </div>
                 )}
 
@@ -274,12 +280,17 @@ export function CreateProjectModal() {
                       <Briefcase className="h-4 w-4" />
                       Clients
                     </Label>
-                    <div className="border rounded-md max-h-32 overflow-y-auto">
-                      {clients.map((user) => (
-                        <label
-                          key={user.id}
-                          className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer"
-                        >
+                    <SearchableCheckboxList
+                      items={clients}
+                      getKey={(user) => user.id}
+                      filter={(user, q) =>
+                        (user.name ?? "").toLowerCase().includes(q) ||
+                        user.email.toLowerCase().includes(q)
+                      }
+                      placeholder="Search clients…"
+                      listClassName="border rounded-md max-h-32 space-y-0"
+                      renderItem={(user) => (
+                        <label className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer">
                           <Checkbox
                             checked={selectedMembers.includes(user.id)}
                             onCheckedChange={(checked) => {
@@ -302,8 +313,8 @@ export function CreateProjectModal() {
                           </div>
                           {getRoleBadge(user.role)}
                         </label>
-                      ))}
-                    </div>
+                      )}
+                    />
                   </div>
                 )}
 
@@ -323,12 +334,14 @@ export function CreateProjectModal() {
                     <p className="text-xs text-muted-foreground">
                       All active users in selected departments will be automatically added.
                     </p>
-                    <div className="border rounded-md max-h-32 overflow-y-auto">
-                      {departments.map((dept) => (
-                        <label
-                          key={dept.id}
-                          className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer"
-                        >
+                    <SearchableCheckboxList
+                      items={departments}
+                      getKey={(dept) => dept.id}
+                      filter={(dept, q) => dept.name.toLowerCase().includes(q)}
+                      placeholder="Search departments…"
+                      listClassName="border rounded-md max-h-32 space-y-0"
+                      renderItem={(dept) => (
+                        <label className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer">
                           <Checkbox
                             checked={selectedDepartments.includes(dept.id)}
                             onCheckedChange={(checked) => {
@@ -348,8 +361,8 @@ export function CreateProjectModal() {
                             {dept.users.length} member{dept.users.length !== 1 ? "s" : ""}
                           </Badge>
                         </label>
-                      ))}
-                    </div>
+                      )}
+                    />
                     {selectedDepartments.length > 0 && (
                       <p className="text-xs text-muted-foreground">
                         {selectedDepartments.reduce(
