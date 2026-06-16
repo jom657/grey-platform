@@ -182,9 +182,28 @@ export async function createTaskFromMessage(
 
   const ai = await generateTaskFromMessages(targetMessage, surroundingMessages);
 
-  const title = ai?.title ?? rawContent.slice(0, 255);
-  const description = ai?.description ?? "";
+  // Title fallback: short slice + ellipsis if AI is unavailable. The full
+  // message always ends up in the description below, so we don't lose info.
+  const fallbackTitle =
+    rawContent.length > 80 ? rawContent.slice(0, 80).trimEnd() + "…" : rawContent;
+  const title = ai?.title ?? fallbackTitle;
+
+  // Description ALWAYS preserves the original WhatsApp message verbatim
+  // (as a blockquote). When AI succeeds, its narrative description is
+  // prepended above the original. When AI is unavailable, the raw message
+  // is still the description so nothing is lost.
+  const originalBlock = `**Original message:**\n> ${rawContent.replace(/\n/g, "\n> ")}`;
+  const description = ai?.description
+    ? `${ai.description}\n\n${originalBlock}`
+    : originalBlock;
+
   const subtaskTitles = ai?.subtasks ?? [];
+
+  if (!ai) {
+    console.warn(
+      "[WhatsApp AI] enrichment returned null — task created with raw fallback title and original-message description"
+    );
+  }
 
   // ── Create task + subtasks ───────────────────────────────────────────────
   const task = await prisma.task.create({
