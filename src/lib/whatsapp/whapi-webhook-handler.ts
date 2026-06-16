@@ -21,15 +21,24 @@ interface WhapiMessage {
   image?: WhapiMedia;
   document?: WhapiMedia;
   /**
-   * Reaction payload (present when this is a reaction event rather than a
-   * regular message). Schema follows the documented Whapi event shape:
-   * `reaction.emoji` is the unicode emoji; `reaction.message_id` is the
-   * target message id being reacted to.
+   * Legacy reaction shape — kept for forward-compat. The current Whapi
+   * tier ships reactions under `action` (see below) but older payloads
+   * or other providers may still use this.
    */
   reaction?: { emoji?: string; message_id?: string };
+  /**
+   * Whapi's current reaction shape. The message comes through with
+   * type='action' and the reaction details under `action`:
+   *   { type: 'reaction', emoji: '📌', target: '<target-message-id>' }
+   */
+  action?: {
+    type?: string;
+    emoji?: string;
+    target?: string;
+  };
   context?: { quoted_id?: string; quoted_content?: { body?: string } };
   timestamp: number; // unix seconds
-  type: string; // "text", "image", "document", "reaction", ...
+  type: string; // "text", "image", "document", "action" (reactions), ...
 }
 
 interface WhapiEvent {
@@ -103,11 +112,18 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
   if (!group) return; // not linked to any project
 
   // ── 📌 reaction → create task ─────────────────────────────────────────
-  if (m.reaction && m.reaction.emoji === "📌") {
-    const targetId = m.reaction.message_id;
-    if (!targetId) return;
+  // Whapi sends reactions as `type=action` with the details under `action`:
+  //   { type: 'reaction', emoji: '📌', target: '<target-message-id>' }
+  // Older or alternative shapes use `m.reaction.{emoji,message_id}`. We
+  // normalize both into one pair of locals before matching.
+  const reactionEmoji =
+    (m.action?.type === "reaction" ? m.action.emoji : undefined) ??
+    m.reaction?.emoji;
+  const reactionTargetId = m.action?.target ?? m.reaction?.message_id;
+
+  if (reactionEmoji === "📌" && reactionTargetId) {
     const target = await prisma.whatsappMessage.findUnique({
-      where: { waMessageId: targetId },
+      where: { waMessageId: reactionTargetId },
     });
     if (!target || target.isTaskCreated) return;
     await createTaskFromMessage(
@@ -121,6 +137,11 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
     );
     return; // reactions are never stored as messages themselves
   }
+
+  // Some Whapi tiers send non-📌 reactions through the same `action` path.
+  // Bail here so reaction events never fall through into text-message
+  // handling (which would create a stray empty row).
+  if (m.action?.type === "reaction" || m.reaction) return;
 
   // Detect message kind: text, image, or document. Anything else is
   // skipped in v1 (audio, video, voice, stickers — future scope).
