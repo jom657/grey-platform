@@ -172,12 +172,8 @@ export function SubprojectCard({
             )}
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                {subproject._count !== undefined && (
-                  <>
-                    <span>{subproject._count.tasks} task{subproject._count.tasks !== 1 ? "s" : ""}</span>
-                    <span>{subproject._count.columns} column{subproject._count.columns !== 1 ? "s" : ""}</span>
-                  </>
-                )}
+                <span>{totalTasks} task{totalTasks !== 1 ? "s" : ""}</span>
+                <span>{cols.length} column{cols.length !== 1 ? "s" : ""}</span>
               </div>
               <div className="flex items-center gap-2">
                 {members.length > 0 && (
