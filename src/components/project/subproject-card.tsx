@@ -74,12 +74,32 @@ export function SubprojectCard({
   const visibleMembers = members.slice(0, 3);
   const extraCount = members.length - visibleMembers.length;
 
-  const totalTasks = subproject._count?.tasks ?? 0;
   const cols = subproject.columns ?? [];
+
+  // Total and done are BOTH computed from the columns array so the
+  // numbers are self-consistent with what the kanban board displays.
+  // (Reading subproject._count.tasks directly produced inversions like
+  //  125% complete when a task's subprojectId and its column's
+  //  subprojectId got out of sync from a cross-subproject move.)
+  const totalTasks = cols.reduce((sum, c) => sum + c._count.tasks, 0);
+
+  // Match the broader DONE_NAMES list used by API routes + agent tools
+  // (src/app/api/mcp/route.ts, project-tools.ts, progress route). Done
+  // columns can be named Done / Complete / Completed / Finished.
+  const DONE_NAMES = ["done", "complete", "completed", "finished"];
   const doneTasks = cols
-    .filter((c) => c.name.trim().toLowerCase() === "done")
+    .filter((c) => {
+      const name = c.name.trim().toLowerCase();
+      return DONE_NAMES.some((d) => name === d || name.includes(d));
+    })
     .reduce((sum, c) => sum + c._count.tasks, 0);
-  const completionPct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
+
+  // Clamp to [0, 100] as a final safety net in case some other invariant
+  // gets violated; the cause-fix above should make this never trigger.
+  const completionPct =
+    totalTasks > 0
+      ? Math.min(100, Math.max(0, Math.round((doneTasks / totalTasks) * 100)))
+      : 0;
 
   return (
     <>
