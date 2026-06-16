@@ -72,12 +72,6 @@ const BodySchema = z.object({
   notifyChannel: z
     .enum(["email-tasks", "meeting-notes", "client-requests", "whatsapp-tasks"])
     .nullish(),
-  // Optional — which per-source subproject the task lands in inside the
-  // matched project. "email-tasks" (default) routes to the lazy-created
-  // Email Tasks board; "meeting-notes" routes to the lazy-created
-  // Meeting Notes board. Keeps inbox auto-imports and meeting summaries
-  // visually separate on the project's board nav.
-  subprojectKind: z.enum(["email-tasks", "meeting-notes"]).nullish(),
   // Optional — auto-populates the task's Subtasks. Used by the
   // meeting-notes routine to turn each "Suggested next step" into a
   // checkable subtask row. Inserted in array order (position 0..N-1).
@@ -168,12 +162,10 @@ export async function POST(req: Request): Promise<Response> {
   // Fresh task path.
   // All inbox auto-imports (regular emails AND meeting notes) land in
   // the Client Requests subproject. Previously these were split into
-  // "Email Tasks" and "Meeting Notes" boards, but the practical case
-  // is that almost every triaged email is from a client anyway — the
-  // unified bucket is simpler and matches how the team actually thinks
-  // about incoming work. The `body.subprojectKind` field is preserved
-  // in the schema but ignored at routing time.
-  void body.subprojectKind;
+  // separate per-source boards ("Email Tasks" / "Meeting Notes"), but
+  // since almost every triaged email is from a client anyway, the
+  // unified bucket is simpler and matches how the team thinks about
+  // incoming work.
   const { subprojectId, newColumnId } = await ensureClientRequestsSubproject(
     project.id,
   );

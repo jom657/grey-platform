@@ -77,8 +77,14 @@ export async function GET(request: NextRequest, context: RouteContext) {
     });
   }
 
-  // 2. Try Google Drive if configured
-  if (isDriveConfigured()) {
+  // 2. Try Google Drive if configured — but ONLY for non-avatar files.
+  // Avatars are uploaded local-only via /api/upload/avatar; they never
+  // get pushed to Drive. On Railway redeploys the uploads/ directory is
+  // ephemeral, so old avatars vanish — without this short-circuit, every
+  // page load that renders an orphaned avatar would hit Drive (which
+  // doesn't have the file either) and spam "File not found" errors into
+  // the logs on every avatar lookup.
+  if (isDriveConfigured() && !sanitized.startsWith("avatar-")) {
     const driveFile = await downloadFileFromDrive(sanitized);
     if (driveFile) {
       return new NextResponse(new Uint8Array(driveFile.buffer), {
