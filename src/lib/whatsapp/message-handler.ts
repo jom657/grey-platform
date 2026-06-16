@@ -141,22 +141,51 @@ export async function createTaskFromMessage(
   waGroupId: string,
   defaultSubprojectId: string | null
 ) {
-  // Use configured subproject, or fall back to first subproject
-  const subproject = await prisma.subproject.findFirst({
-    where: defaultSubprojectId ? { id: defaultSubprojectId } : { projectId },
-    orderBy: { position: "asc" },
-    include: {
-      columns: { orderBy: { position: "asc" }, take: 1 },
-    },
-  });
+  // Resolve target subproject + landing column. Two paths:
+  //   (a) Admin picked a specific subproject in Project Settings → WhatsApp.
+  //       Use that subproject's first column.
+  //   (b) No explicit pick (defaultSubprojectId === null). The UI labels
+  //       this option "Client Requests (default, auto-created)" so route
+  //       through ensureClientRequestsSubproject which lazy-creates the
+  //       subproject + 4 columns and tells us where 'New' lives.
+  let targetSubprojectId: string;
+  let targetColumnId: string;
 
-  const column = subproject?.columns[0];
-  if (!subproject || !column) return;
+  if (defaultSubprojectId) {
+    const subproject = await prisma.subproject.findFirst({
+      where: { id: defaultSubprojectId },
+      include: { columns: { orderBy: { position: "asc" }, take: 1 } },
+    });
+    const column = subproject?.columns[0];
+    if (!subproject || !column) {
+      console.warn(
+        `[WhatsApp] configured subproject ${defaultSubprojectId} not found or has no columns — skipping task creation`
+      );
+      return;
+    }
+    targetSubprojectId = subproject.id;
+    targetColumnId = column.id;
+  } else {
+    try {
+      const { ensureClientRequestsSubproject } = await import(
+        "@/lib/client-tickets/ensure-subproject"
+      );
+      const ensured = await ensureClientRequestsSubproject(projectId);
+      targetSubprojectId = ensured.subprojectId;
+      targetColumnId = ensured.newColumnId;
+    } catch (err) {
+      console.warn(
+        "[WhatsApp] failed to ensure Client Requests subproject — skipping task creation:",
+        err instanceof Error ? err.message : err
+      );
+      return;
+    }
+  }
 
   // Fetch project owner and last task position in parallel
   const [project, lastTask] = await Promise.all([
     prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } }),
-    prisma.task.findFirst({ where: { columnId: column.id }, orderBy: { position: "desc" }, select: { position: true } }),
+    prisma.task.findFirst({ where: { columnId: targetColumnId }, orderBy: { position: "desc" }, select: { position: true } }),
   ]);
   if (!project) return;
 
@@ -210,9 +239,9 @@ export async function createTaskFromMessage(
     data: {
       title,
       description: description || undefined,
-      columnId: column.id,
+      columnId: targetColumnId,
       projectId,
-      subprojectId: subproject.id,
+      subprojectId: targetSubprojectId,
       creatorId: project.ownerId,
       position: (lastTask?.position ?? 0) + 1000,
       subtasks: subtaskTitles.length > 0
