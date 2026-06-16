@@ -121,11 +121,36 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
     m.reaction?.emoji;
   const reactionTargetId = m.action?.target ?? m.reaction?.message_id;
 
-  if (reactionEmoji === "📌" && reactionTargetId) {
+  if (reactionEmoji && reactionTargetId) {
+    console.log(
+      `[whapi-webhook] reaction received emoji=${reactionEmoji} target=${reactionTargetId}`
+    );
+    if (reactionEmoji !== "📌") {
+      console.log(
+        `[whapi-webhook] reaction skipped — only 📌 triggers task creation, got "${reactionEmoji}"`
+      );
+      return;
+    }
     const target = await prisma.whatsappMessage.findUnique({
       where: { waMessageId: reactionTargetId },
     });
-    if (!target || target.isTaskCreated) return;
+    if (!target) {
+      console.warn(
+        `[whapi-webhook] reaction target not in DB (waMessageId=${reactionTargetId}). ` +
+          `The message was likely received before the webhook was wired up. ` +
+          `React to a newer message to test, or pin via the chat panel.`
+      );
+      return;
+    }
+    if (target.isTaskCreated) {
+      console.log(
+        `[whapi-webhook] reaction target already has a task (taskId=${target.taskId}) — skipping duplicate`
+      );
+      return;
+    }
+    console.log(
+      `[whapi-webhook] creating task from pinned message id=${target.id} project=${group.projectId}`
+    );
     await createTaskFromMessage(
       group.projectId,
       group.id,
@@ -135,6 +160,7 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
       m.chat_id,
       group.defaultSubprojectId ?? null
     );
+    console.log(`[whapi-webhook] task creation complete for message ${target.id}`);
     return; // reactions are never stored as messages themselves
   }
 
