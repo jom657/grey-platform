@@ -19,6 +19,7 @@ import {
   revokeInvitation,
   resendInvitation,
 } from "@/actions/invitations";
+import { cn } from "@/lib/utils";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -132,6 +133,8 @@ interface Department {
   name: string;
 }
 
+type UserFilter = "all" | "ADMIN" | "MANAGER" | "MEMBER" | "CLIENT" | "active";
+
 interface UserManagementProps {
   users: UserWithDetails[];
   projects: Project[];
@@ -142,6 +145,7 @@ interface UserManagementProps {
 export function UserManagement({ users, projects, departments, currentUserId }: UserManagementProps) {
   const [isPending, startTransition] = useTransition();
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState<UserFilter>("all");
   const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
 
@@ -199,10 +203,14 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
 
   const filteredUsers = users.filter((user) => {
     const query = searchQuery.toLowerCase();
-    return (
+    const matchesSearch =
       user.email.toLowerCase().includes(query) ||
-      user.name?.toLowerCase().includes(query)
-    );
+      user.name?.toLowerCase().includes(query);
+    if (!matchesSearch) return false;
+
+    if (activeFilter === "all") return true;
+    if (activeFilter === "active") return user.isActive;
+    return user.role === activeFilter;
   });
 
   const handleCreateUser = () => {
@@ -425,64 +433,64 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
   const clientCount = users.filter((u) => u.role === "CLIENT").length;
   const activeCount = users.filter((u) => u.isActive).length;
 
+  const statCards: {
+    key: UserFilter;
+    label: string;
+    value: number;
+    icon: typeof Users;
+  }[] = [
+    { key: "all", label: "Total Users", value: users.length, icon: Users },
+    { key: "ADMIN", label: "Admins", value: adminCount, icon: Shield },
+    { key: "MANAGER", label: "Managers", value: managerCount, icon: UserCheck },
+    { key: "MEMBER", label: "Members", value: memberCount, icon: User },
+    { key: "CLIENT", label: "Clients", value: clientCount, icon: Briefcase },
+    { key: "active", label: "Active", value: activeCount, icon: UserCheck },
+  ];
+
   return (
     <div className="space-y-6 p-6">
-      {/* Stats Cards */}
+      {/* Stats Cards — click to filter the table */}
       <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-6">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Users</CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{users.length}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Admins</CardTitle>
-            <Shield className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{adminCount}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Managers</CardTitle>
-            <UserCheck className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{managerCount}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Members</CardTitle>
-            <User className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{memberCount}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Clients</CardTitle>
-            <Briefcase className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{clientCount}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active</CardTitle>
-            <UserCheck className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{activeCount}</div>
-          </CardContent>
-        </Card>
+        {statCards.map((stat) => {
+          const Icon = stat.icon;
+          const isActive = activeFilter === stat.key;
+          return (
+            <Card
+              key={stat.key}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isActive}
+              onClick={() =>
+                setActiveFilter((prev) => (prev === stat.key ? "all" : stat.key))
+              }
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setActiveFilter((prev) =>
+                    prev === stat.key ? "all" : stat.key
+                  );
+                }
+              }}
+              className={cn(
+                "cursor-pointer transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isActive && "border-primary ring-1 ring-primary"
+              )}
+            >
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">{stat.label}</CardTitle>
+                <Icon
+                  className={cn(
+                    "h-4 w-4",
+                    isActive ? "text-primary" : "text-muted-foreground"
+                  )}
+                />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{stat.value}</div>
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
 
       {/* User List */}
@@ -757,14 +765,26 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
         <CardContent>
           {/* Search and Pending Invitations Toggle */}
           <div className="mb-4 flex items-center justify-between gap-4">
-            <div className="relative max-w-sm">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search users..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9"
-              />
+            <div className="flex items-center gap-2">
+              <div className="relative max-w-sm">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search users..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
+              {activeFilter !== "all" && (
+                <Badge
+                  variant="secondary"
+                  className="gap-1 cursor-pointer"
+                  onClick={() => setActiveFilter("all")}
+                >
+                  {statCards.find((s) => s.key === activeFilter)?.label}
+                  <X className="h-3 w-3" />
+                </Badge>
+              )}
             </div>
             <Button
               variant="ghost"
