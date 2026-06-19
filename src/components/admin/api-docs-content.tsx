@@ -340,7 +340,7 @@ export function ApiDocsContent() {
                 name: "templateId",
                 type: "string",
                 required: false,
-                description: "Apply a template to this board immediately on creation (creates columns + tasks from template)",
+                description: "Apply a template to this board immediately on creation (creates columns + tasks from template). An unresolvable templateId returns 404 rather than silently seeding default columns.",
               },
             ]}
           />
