@@ -244,6 +244,7 @@ export interface DriveFileInfo {
   name: string;
   mimeType: string;
   webViewLink: string;
+  thumbnailLink: string | null;
   size: string;
   modifiedTime: string;
 }
@@ -268,7 +269,7 @@ export async function listFilesInFolder(
 
     const response = await drive.files.list({
       q,
-      fields: "files(id, name, mimeType, webViewLink, size, modifiedTime)",
+      fields: "files(id, name, mimeType, webViewLink, thumbnailLink, size, modifiedTime)",
       orderBy: "modifiedTime desc",
       pageSize: 100,
       supportsAllDrives: true,
@@ -280,6 +281,7 @@ export async function listFilesInFolder(
       name: f.name || "",
       mimeType: f.mimeType || "",
       webViewLink: f.webViewLink || getDriveFileUrl(f.id || ""),
+      thumbnailLink: f.thumbnailLink || null,
       size: f.size || "0",
       modifiedTime: f.modifiedTime || "",
     }));

@@ -12,6 +12,7 @@ import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
 import { ProjectAnalyticsTab } from "@/components/analytics/ProjectAnalyticsTab";
 import { ProjectCrmTab } from "./project-crm/ProjectCrmTab";
 import { ClientRequestForm } from "./project-requests/ClientRequestForm";
+import { ApprovalsTab } from "./project-approvals/ApprovalsTab";
 import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
@@ -21,10 +22,10 @@ import type {
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
-import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, Link2, Share2, MessageSquare, Inbox } from "lucide-react";
+import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, Link2, Share2, MessageSquare, Inbox, CheckCircle2 } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "clientDetails" | "quickLinks" | "socialMediaAudit" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "analytics" | "crm";
+type Tab = "boards" | "clientDetails" | "quickLinks" | "socialMediaAudit" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "analytics" | "crm" | "approvals";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -103,6 +104,7 @@ export function ProjectPageTabs({
     "ai",
     "analytics",
     "crm",
+    "approvals",
   ];
   const initialTab = ((): Tab => {
     const raw = searchParams.get("tab");
@@ -236,6 +238,7 @@ export function ProjectPageTabs({
               { id: "activity",     label: "Activity",       Icon: Activity   },
               { id: "analytics",    label: "Analytics",      Icon: BarChart3  },
               { id: "ai",           label: "AI",             Icon: Sparkles   },
+              { id: "approvals",    label: "Approvals",      Icon: CheckCircle2 },
               ...(ghlLocationId
                 ? [{ id: "crm" as Tab, label: "GHL", Icon: MessageSquare }]
                 : []),
@@ -308,6 +311,13 @@ export function ProjectPageTabs({
             projectId={projectId}
             locationId={ghlLocationId}
             locationName={ghlLocationName}
+            canManage={canManage}
+          />
+        )}
+        {tab === "approvals" && (
+          <ApprovalsTab
+            projectId={projectId}
+            projectMembers={projectMembers}
             canManage={canManage}
           />
         )}

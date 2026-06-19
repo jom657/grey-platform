@@ -16,11 +16,7 @@ import {
   Users,
   Zap,
 } from "lucide-react";
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarImage,
-} from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/shared/user-avatar";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -67,36 +63,6 @@ export type CompanyPulseData = {
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function getInitials(name: string): string {
-  return name
-    .split(" ")
-    .map((n) => n[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-}
-
-const AVATAR_PALETTE = [
-  "bg-blue-500/15 text-blue-700 ring-blue-500/30 dark:text-blue-200",
-  "bg-emerald-500/15 text-emerald-700 ring-emerald-500/30 dark:text-emerald-200",
-  "bg-amber-500/20 text-amber-700 ring-amber-500/30 dark:text-amber-200",
-  "bg-violet-500/15 text-violet-700 ring-violet-500/30 dark:text-violet-200",
-  "bg-rose-500/15 text-rose-700 ring-rose-500/30 dark:text-rose-200",
-  "bg-cyan-500/15 text-cyan-700 ring-cyan-500/30 dark:text-cyan-200",
-  "bg-fuchsia-500/15 text-fuchsia-700 ring-fuchsia-500/30 dark:text-fuchsia-200",
-  "bg-teal-500/15 text-teal-700 ring-teal-500/30 dark:text-teal-200",
-];
-
-function memberColor(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) {
-    hash = (hash << 5) - hash + id.charCodeAt(i);
-    hash |= 0;
-  }
-  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
-}
 
 const STATUS_LABELS: Record<string, string> = {
   ONBOARDING: "Onboarding",
@@ -242,14 +208,7 @@ function AttentionCard({
                 <span className="text-[10.5px] font-semibold tabular-nums text-muted-foreground w-4">
                   {idx + 1}
                 </span>
-                <Avatar className="h-7 w-7 shrink-0 ring-0">
-                  <AvatarImage src={r.ownerImage ?? undefined} />
-                  <AvatarFallback
-                    className={`text-[10px] font-semibold ring-1 ring-inset ${memberColor(r.id)}`}
-                  >
-                    {r.ownerName ? getInitials(r.ownerName) : "?"}
-                  </AvatarFallback>
-                </Avatar>
+                <UserAvatar name={r.ownerName} image={r.ownerImage} id={r.id} className="h-7 w-7 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-semibold truncate group-hover:text-primary transition-colors leading-tight">
                     {r.name}
@@ -665,14 +624,7 @@ function WorkloadCard({ workload }: { workload: AssigneeWorkload[] }) {
                 className="flex items-center gap-3"
                 title={`${w.name}: ${w.count} open tasks`}
               >
-                <Avatar className="h-6 w-6 shrink-0 ring-0">
-                  <AvatarImage src={w.image ?? undefined} />
-                  <AvatarFallback
-                    className={`text-[9px] font-semibold ring-1 ring-inset ${memberColor(w.id)}`}
-                  >
-                    {getInitials(w.name)}
-                  </AvatarFallback>
-                </Avatar>
+                <UserAvatar name={w.name} image={w.image} id={w.id} className="h-6 w-6 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <span

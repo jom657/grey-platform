@@ -961,7 +961,7 @@ export default async function DashboardPage() {
                   </Link>
                 </div>
               </div>
-              <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
+              <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern lg:max-h-[200px]">
                 {urgentHighTasks.length === 0 ? (
                   <div className="flex flex-col items-center justify-center text-center py-8 px-4">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 mb-2 ring-1 ring-inset ring-emerald-500/20">
@@ -1122,7 +1122,7 @@ export default async function DashboardPage() {
                   </Link>
                 </div>
               </div>
-              <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern">
+              <div className="relative flex-1 min-h-0 overflow-y-auto scroll-modern lg:max-h-[200px]">
                 {overdueTasks.length === 0 ? (
                   <div className="flex flex-col items-center justify-center text-center py-8 px-4">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 mb-2 ring-1 ring-inset ring-emerald-500/20">

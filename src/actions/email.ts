@@ -16,6 +16,8 @@ import {
   TaskUpdatedEmail,
   ProjectUpdatedEmail,
   ClientRequestSubmittedEmail,
+  ApprovalReviewRequestedEmail,
+  ApprovalChangesRequestedEmail,
   type DigestTask,
   type WeeklyStats,
 } from "@/lib/email-templates";
@@ -136,6 +138,14 @@ function getEmailSubject(type: EmailType, metadata?: Record<string, unknown>): s
     case "CLIENT_REQUEST_SUBMITTED": {
       const title = (metadata?.titlePreview as string) || "New request";
       return `[${projectName || "Project"}] New client request: ${title}`;
+    }
+    case "APPROVAL_REVIEW_REQUESTED": {
+      const board = (metadata?.boardName as string) || "items";
+      return `[${projectName || "Project"}] Ready for your review: ${board}`;
+    }
+    case "APPROVAL_CHANGES_REQUESTED": {
+      const item = (metadata?.itemLabel as string) || "an item";
+      return `[${projectName || "Project"}] Changes requested: ${item}`;
     }
     default:
       return "MagnetOS Notification";
@@ -570,6 +580,31 @@ async function sendEmailNow(
         break;
       }
 
+      case "APPROVAL_REVIEW_REQUESTED": {
+        emailComponent = ApprovalReviewRequestedEmail({
+          recipientName: userName || "",
+          boardName: (metadata.boardName as string) || "items",
+          pendingCount: (metadata.pendingCount as number) || 0,
+          projectName: (metadata.projectName as string) || "Project",
+          reviewUrl: getProjectUrl(data.projectId!) + "?tab=approvals",
+          unsubscribeUrl,
+        });
+        break;
+      }
+
+      case "APPROVAL_CHANGES_REQUESTED": {
+        emailComponent = ApprovalChangesRequestedEmail({
+          recipientName: userName || "",
+          boardName: (metadata.boardName as string) || "a board",
+          itemLabel: (metadata.itemLabel as string) || "an item",
+          reason: (metadata.reason as string) || "",
+          deciderName: (metadata.deciderName as string) || "Client",
+          boardUrl: getProjectUrl(data.projectId!) + "?tab=approvals",
+          unsubscribeUrl,
+        });
+        break;
+      }
+
       default:
         throw new Error(`Unsupported email type: ${type}`);
     }
@@ -992,6 +1027,11 @@ function mapEmailTypeToDigestType(type: EmailType): DigestTask["type"] {
       // Client requests show up in the digest under the new-tasks bucket.
       // A dedicated section would mean adding to DigestTask["type"] +
       // updating the daily-digest template — deferred from v1.
+      return "assigned";
+    case "APPROVAL_REVIEW_REQUESTED":
+    case "APPROVAL_CHANGES_REQUESTED":
+      // Approval emails fold into the generic updates bucket in digests; a
+      // dedicated section is deferred (mirrors CLIENT_REQUEST_SUBMITTED).
       return "assigned";
     default:
       return "assigned";

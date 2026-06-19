@@ -11,7 +11,13 @@ export type NotificationEvent =
   | "DEADLINE_APPROACHING"
   | "DEADLINE_OVERDUE"
   | "COMMENT_ADDED"
-  | "SYSTEM_CHANGE";
+  | "SYSTEM_CHANGE"
+  // Approvals: review-requested goes to CLIENT users; decision (approve /
+  // changes-requested) goes to the board's creator + assignee, who are
+  // pre-resolved by resolveDecisionRecipients — so every team role is allowed
+  // here (the recipient list is already exact; no further role filtering).
+  | "APPROVAL_REVIEW_REQUESTED"
+  | "APPROVAL_DECISION";
 
 type PermissionValue = boolean | "assigneeOnly" | "mentionedOnly" | "clientSafeOnly";
 
@@ -86,6 +92,18 @@ const PERMISSION_MATRIX: PermissionMatrix = {
     ADMIN: true,
     MANAGER: false,
     MEMBER: false,
+    CLIENT: false,
+  },
+  APPROVAL_REVIEW_REQUESTED: {
+    ADMIN: false,
+    MANAGER: false,
+    MEMBER: false,
+    CLIENT: true,
+  },
+  APPROVAL_DECISION: {
+    ADMIN: true,
+    MANAGER: true,
+    MEMBER: true,
     CLIENT: false,
   },
 };
