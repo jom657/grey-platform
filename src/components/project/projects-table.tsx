@@ -47,7 +47,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/shared/user-avatar";
 import {
   FolderKanban,
   MoreVertical,
@@ -161,16 +161,6 @@ const ALL_STATUSES: { value: ProjectStatusValue; label: string }[] = [
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function getInitials(name: string | null): string {
-  if (!name) return "?";
-  return name
-    .split(" ")
-    .map((n) => n[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-}
 
 function getProgress(project: ProjectRow): number {
   const total = project._count.tasks;
@@ -440,27 +430,6 @@ function DepartmentsCell({
 // Members cell
 // ---------------------------------------------------------------------------
 
-// Dual-tone so initials read clearly in both themes
-const AVATAR_PALETTE = [
-  "bg-blue-500/15 text-blue-700 ring-blue-500/30 dark:text-blue-200",
-  "bg-emerald-500/15 text-emerald-700 ring-emerald-500/30 dark:text-emerald-200",
-  "bg-amber-500/20 text-amber-700 ring-amber-500/30 dark:text-amber-200",
-  "bg-violet-500/15 text-violet-700 ring-violet-500/30 dark:text-violet-200",
-  "bg-rose-500/15 text-rose-700 ring-rose-500/30 dark:text-rose-200",
-  "bg-cyan-500/15 text-cyan-700 ring-cyan-500/30 dark:text-cyan-200",
-  "bg-fuchsia-500/15 text-fuchsia-700 ring-fuchsia-500/30 dark:text-fuchsia-200",
-  "bg-teal-500/15 text-teal-700 ring-teal-500/30 dark:text-teal-200",
-];
-
-function memberColor(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) {
-    hash = (hash << 5) - hash + id.charCodeAt(i);
-    hash |= 0;
-  }
-  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
-}
-
 function MembersCell({ members }: { members: ProjectRow["members"] }) {
   const MAX_VISIBLE = 4;
   const visible = members.slice(0, MAX_VISIBLE);
@@ -472,26 +441,13 @@ function MembersCell({ members }: { members: ProjectRow["members"] }) {
 
   return (
     <div className="flex items-center">
-      {visible.map((m, i) => {
-        const palette = memberColor(m.id);
-        return (
-          <Avatar
-            key={m.id}
-            className="h-7 w-7 border-2 border-card ring-0"
-            style={{ marginLeft: i === 0 ? 0 : "-8px" }}
-            title={m.name ?? undefined}
-          >
-            <AvatarImage src={m.image ?? undefined} />
-            <AvatarFallback
-              className={`text-[10px] font-semibold ring-1 ring-inset ${palette}`}
-            >
-              {getInitials(m.name)}
-            </AvatarFallback>
-          </Avatar>
-        );
-      })}
+      {visible.map((m, i) => (
+        <span key={m.id} title={m.name ?? undefined} className={i === 0 ? "" : "-ml-2"}>
+          <UserAvatar name={m.name} image={m.image} id={m.id} className="h-7 w-7 border-2 border-card" />
+        </span>
+      ))}
       {overflow > 0 && (
-        <span className="ml-2 flex h-7 w-7 items-center justify-center rounded-full border-2 border-card bg-muted/70 text-[10px] font-medium text-muted-foreground">
+        <span className="-ml-2 flex h-7 w-7 items-center justify-center rounded-full border-2 border-card bg-muted/70 text-[10px] font-medium text-muted-foreground">
           +{overflow}
         </span>
       )}
@@ -776,12 +732,7 @@ function AssignDialog({
                   renderItem={(m) => (
                     <div className="flex items-center justify-between rounded-md border px-3 py-2">
                       <div className="flex items-center gap-2">
-                        <Avatar className="h-7 w-7">
-                          <AvatarImage src={m.image ?? undefined} />
-                          <AvatarFallback className="text-xs bg-primary/10 text-primary">
-                            {getInitials(m.name)}
-                          </AvatarFallback>
-                        </Avatar>
+                        <UserAvatar name={m.name} image={m.image} id={m.id} className="h-7 w-7" />
                         <div>
                           <p className="text-sm font-medium leading-none">
                             {m.name || m.email}
@@ -836,12 +787,7 @@ function AssignDialog({
                             );
                           }}
                         />
-                        <Avatar className="h-6 w-6">
-                          <AvatarImage src={u.image ?? undefined} />
-                          <AvatarFallback className="text-xs bg-primary/10 text-primary">
-                            {getInitials(u.name)}
-                          </AvatarFallback>
-                        </Avatar>
+                        <UserAvatar name={u.name} image={u.image} id={u.id} className="h-6 w-6" />
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium truncate">
                             {u.name || u.email}
@@ -1206,12 +1152,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
               const m = allMemberOptions.find((x) => x.value === opt.value);
               return (
                 <span className="flex items-center gap-2 flex-1">
-                  <Avatar className="h-5 w-5">
-                    <AvatarImage src={m?.image ?? undefined} />
-                    <AvatarFallback className="text-[9px] bg-primary/10 text-primary">
-                      {getInitials(m?.label ?? null)}
-                    </AvatarFallback>
-                  </Avatar>
+                  <UserAvatar name={m?.label} image={m?.image} id={m?.value} className="h-5 w-5" />
                   <span className="truncate">{opt.label}</span>
                 </span>
               );

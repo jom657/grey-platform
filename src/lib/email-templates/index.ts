@@ -17,3 +17,11 @@ export {
   ClientRequestSubmittedEmail,
   type ClientRequestSubmittedEmailProps,
 } from './client-request-submitted';
+export {
+  ApprovalReviewRequestedEmail,
+  type ApprovalReviewRequestedEmailProps,
+} from './approval-review-requested';
+export {
+  ApprovalChangesRequestedEmail,
+  type ApprovalChangesRequestedEmailProps,
+} from './approval-changes-requested';
