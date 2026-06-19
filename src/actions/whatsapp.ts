@@ -2,6 +2,7 @@
 
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { rejectIfClient } from "@/lib/role-guards";
 import { connect, disconnect, getStatus } from "@/lib/whatsapp/connection";
 import { getProvider } from "@/lib/whatsapp/provider";
 import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
@@ -196,6 +197,8 @@ export async function unlinkGroupFromProject(
 export async function getProjectWhatsappGroup(projectId: string) {
   const session = await auth();
   if (!session?.user) return null;
+  // CLIENT users must never see the WhatsApp surface.
+  if (!(await rejectIfClient()).ok) return null;
   return prisma.whatsappGroup.findUnique({ where: { projectId } });
 }
 
@@ -214,6 +217,7 @@ export async function getProjectSubprojects(projectId: string) {
 export async function getWhatsappMessages(projectId: string, limit = 50) {
   const session = await auth();
   if (!session?.user) return [];
+  if (!(await rejectIfClient()).ok) return [];
 
   const group = await prisma.whatsappGroup.findUnique({ where: { projectId } });
   if (!group) return [];
@@ -246,6 +250,7 @@ export async function sendWhatsappMessage(
   // Auth
   const session = await auth();
   if (!session?.user) return { ok: false, error: "Unauthorized" };
+  if (!(await rejectIfClient()).ok) return { ok: false, error: "Forbidden" };
 
   // Validation
   const text = body.trim();
@@ -420,6 +425,7 @@ export async function pinWhatsappMessage(
 ): Promise<{ ok: true; taskId?: string } | { ok: false; error: string }> {
   const session = await auth();
   if (!session?.user) return { ok: false, error: "Unauthorized" };
+  if (!(await rejectIfClient()).ok) return { ok: false, error: "Forbidden" };
 
   const message = await prisma.whatsappMessage.findUnique({
     where: { id: whatsappMessageId },
@@ -493,6 +499,7 @@ export async function getProjectGroupParticipants(
 ): Promise<Array<{ jid: string; name: string; phone: string }>> {
   const session = await auth();
   if (!session?.user) return [];
+  if (!(await rejectIfClient()).ok) return [];
 
   // Gate: any project member (same as chat panel access).
   const project = await prisma.project.findUnique({
