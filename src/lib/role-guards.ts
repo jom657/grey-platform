@@ -92,3 +92,5 @@ export async function canModifyClientTicket(
   });
   return teamComments === 0;
 }
+
+export { requireApprovalAccess, type ApprovalAccess } from "@/lib/approvals/access";

@@ -68,6 +68,9 @@ model User {
   messageReadCursors     ProjectMessageReadCursor[]
   triggeredClientUpdates ClientUpdate[]              @relation("ClientUpdateTrigger")
   emailTemplatesCreated  EmailTemplate[]             @relation("EmailTemplateCreator")
+  approvalBoardsAssigned ApprovalBoard[]             @relation("ApprovalBoardAssignees")
+  approvalBoardsCreated  ApprovalBoard[]             @relation("ApprovalBoardCreator")
+  approvalItemsDecided   ApprovalItem[]              @relation("ApprovalItemDecider")
 }
 
 model Project {
@@ -114,6 +117,7 @@ model Project {
   agentConversations AgentConversation[]        @relation("ProjectConversations")
   globalAgentAccess  GlobalAgentProject[]
   ghlLocation        GhlLocation?               @relation("GhlLocationProjects", fields: [ghlLocationId], references: [locationId], onDelete: SetNull)
+  approvalBoards     ApprovalBoard[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -315,6 +319,10 @@ model Notification {
   isDismissed  Boolean          @default(false)
   taskId       String?
   task         Task?            @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  // Optional precomputed deep link. When set, clicking the notification
+  // navigates here (e.g. an approvals board + item). When null, the click
+  // falls back to the linked task's subproject deep link.
+  linkUrl      String?
   userId       String
   user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   snoozedUntil DateTime?
@@ -420,6 +428,8 @@ enum EmailType {
   TASK_UPDATED
   PROJECT_UPDATED
   CLIENT_REQUEST_SUBMITTED
+  APPROVAL_REVIEW_REQUESTED
+  APPROVAL_CHANGES_REQUESTED
 }
 
 enum EmailStatus {
@@ -1399,4 +1409,74 @@ model GhlWebhookEvent {
   @@index([locationId, receivedAt])
   @@index([eventType, receivedAt])
   @@index([processedAt])
+}
+
+// ── Client Approvals ─────────────────────────────────────────────
+// Per-project boards where the team links work (a Google Drive folder or a
+// set of website links) and linked CLIENT users approve / request changes on
+// each item. Drive files are listed live at read time; only decisions persist.
+
+enum ApprovalBoardType {
+  DRIVE
+  WEBSITE
+}
+
+enum ApprovalItemStatus {
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+}
+
+enum ApprovalItemKind {
+  DRIVE_FILE
+  LINK
+}
+
+model ApprovalBoard {
+  id            String            @id @default(cuid())
+  projectId     String
+  name          String
+  type          ApprovalBoardType
+  // Set when type = DRIVE. Files are listed live from this folder; decisions
+  // persist as ApprovalItem rows keyed by driveFileId.
+  driveFolderId String?
+  createdById   String
+  archived      Boolean           @default(false)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  project   Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // The team members responsible for this board. Disapproval emails go to
+  // these people + the creator (not the whole team).
+  assignees User[]         @relation("ApprovalBoardAssignees")
+  createdBy User           @relation("ApprovalBoardCreator", fields: [createdById], references: [id])
+  items     ApprovalItem[]
+
+  @@index([projectId])
+}
+
+model ApprovalItem {
+  id          String             @id @default(cuid())
+  boardId     String
+  kind        ApprovalItemKind
+  // Set when kind = DRIVE_FILE — the Google Drive file id this decision tracks.
+  driveFileId String?
+  // Set when kind = LINK — the URL the client reviews.
+  url         String?
+  label       String
+  status      ApprovalItemStatus @default(PENDING)
+  // Required when status = CHANGES_REQUESTED.
+  reason      String?
+  decidedById String?
+  decidedAt   DateTime?
+  // Stamped when the team pushes the item to the client for review.
+  submittedAt DateTime?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  board     ApprovalBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  decidedBy User?         @relation("ApprovalItemDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@unique([boardId, driveFileId])
+  @@index([boardId])
 }

@@ -15,6 +15,7 @@ export interface NotificationWithTask {
   isRead: boolean;
   isDismissed: boolean;
   taskId: string | null;
+  linkUrl: string | null;
   userId: string;
   snoozedUntil: Date | null;
   createdAt: Date;
@@ -22,6 +23,7 @@ export interface NotificationWithTask {
     id: string;
     title: string;
     projectId: string;
+    subprojectId: string;
     project: {
       id: string;
       name: string;
