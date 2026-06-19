@@ -31,6 +31,7 @@ export async function getNotifications(): Promise<NotificationWithTask[]> {
           id: true,
           title: true,
           projectId: true,
+          subprojectId: true,
           project: {
             select: {
               id: true,
@@ -179,6 +180,7 @@ export async function createNotification(
             id: true,
             title: true,
             projectId: true,
+            subprojectId: true,
             project: {
               select: {
                 id: true,
@@ -217,6 +219,7 @@ export async function sendTestNotification(): Promise<{ success: boolean; notifi
             id: true,
             title: true,
             projectId: true,
+            subprojectId: true,
             project: {
               select: {
                 id: true,

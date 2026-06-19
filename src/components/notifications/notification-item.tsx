@@ -3,7 +3,7 @@
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
-import { Bell, AlertTriangle, Clock, X, AlarmClock, AtSign } from "lucide-react";
+import { Bell, AlertTriangle, Clock, X, AlarmClock, AtSign, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -30,6 +30,11 @@ export function NotificationItem({ notification, onClose }: NotificationItemProp
   const { markAsRead: markAsReadLocal, dismissNotification: dismissLocal, snoozeNotification: snoozeLocal } =
     useNotificationStore();
 
+  // Whether clicking the row navigates anywhere. Older approval notifications
+  // (created before linkUrl existed) and plain informational ones have no
+  // target — render them without a pointer cursor so the click isn't "dead".
+  const hasTarget = !!(notification.linkUrl || notification.task);
+
   const handleClick = () => {
     if (!notification.isRead) {
       startTransition(async () => {
@@ -38,9 +43,17 @@ export function NotificationItem({ notification, onClose }: NotificationItemProp
       });
     }
 
-    if (notification.task) {
+    // Navigate to the most specific target available:
+    //  1. linkUrl  — precomputed deep link (e.g. an approvals board + item)
+    //  2. task     — the task's subproject deep link, which opens the task
+    //                modal directly (not just the project root)
+    if (notification.linkUrl) {
       onClose();
-      router.push(`/projects/${notification.task.projectId}?task=${notification.task.id}`);
+      router.push(notification.linkUrl);
+    } else if (notification.task) {
+      onClose();
+      const { projectId, subprojectId, id } = notification.task;
+      router.push(`/projects/${projectId}/${subprojectId}?taskId=${id}`);
     }
   };
 
@@ -61,6 +74,9 @@ export function NotificationItem({ notification, onClose }: NotificationItemProp
   };
 
   const getIcon = () => {
+    if (notification.linkUrl?.includes("tab=approvals")) {
+      return <CheckCircle2 className="h-5 w-5 text-primary" />;
+    }
     switch (notification.type) {
       case "OVERDUE":
         return <AlertTriangle className="h-5 w-5 text-destructive" />;
@@ -87,7 +103,7 @@ export function NotificationItem({ notification, onClose }: NotificationItemProp
 
   return (
     <div
-      className={`flex gap-3 p-3 cursor-pointer transition-colors ${getBgClass()} ${
+      className={`flex gap-3 p-3 transition-colors ${hasTarget ? "cursor-pointer" : "cursor-default"} ${getBgClass()} ${
         isPending ? "opacity-50" : ""
       }`}
       onClick={handleClick}

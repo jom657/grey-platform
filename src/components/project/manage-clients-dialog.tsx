@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { SearchableCheckboxList } from "@/components/ui/searchable-checkbox-list";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/shared/user-avatar";
 import {
   addProjectClient,
   removeProjectClient,
@@ -28,17 +28,6 @@ type ClientUser = {
   image: string | null;
 };
 
-function getInitials(name: string | null, email: string): string {
-  if (name) {
-    return name
-      .split(" ")
-      .map((n) => n[0])
-      .slice(0, 2)
-      .join("")
-      .toUpperCase();
-  }
-  return email.charAt(0).toUpperCase();
-}
 
 interface ManageClientsDialogProps {
   projectId: string;
@@ -148,12 +137,7 @@ export function ManageClientsDialog({
                 renderItem={(u) => (
                   <div className="flex items-center justify-between rounded-md border px-3 py-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <Avatar className="h-7 w-7 shrink-0">
-                        <AvatarImage src={u.image ?? undefined} />
-                        <AvatarFallback className="text-xs bg-primary/10 text-primary">
-                          {getInitials(u.name, u.email)}
-                        </AvatarFallback>
-                      </Avatar>
+                      <UserAvatar name={u.name || u.email} image={u.image} id={u.id} className="h-7 w-7 shrink-0" />
                       <div className="min-w-0">
                         <p className="text-sm font-medium leading-none truncate">
                           {u.name || u.email}
