@@ -315,7 +315,7 @@ Search projects by exact name (case-insensitive).
 
 **`POST /api/ext/projects/:projectId/subprojects`**
 
-Creates a board (subproject) inside the project. Default columns (To Do, In Progress, Done) are added automatically unless a `templateId` is provided. If `templateId` is provided here, the template is applied immediately to this new subproject.
+Creates a board (subproject) inside the project. Default columns (To Do, In Progress, Done) are added automatically unless a `templateId` is provided. If `templateId` is provided here, the template is applied immediately to this new subproject (a `templateId` that doesn't resolve returns `404 Template not found` rather than silently seeding default columns).
 
 **Request body:**
 ```json
