@@ -340,7 +340,7 @@ export function ApiDocsContent() {
                 name: "templateId",
                 type: "string",
                 required: false,
-                description: "Apply a template to this board immediately on creation (creates columns + tasks from template)",
+                description: "Apply a template to this board immediately on creation (creates columns + tasks from template). An unresolvable templateId returns 404 rather than silently seeding default columns.",
               },
             ]}
           />
@@ -1584,9 +1584,9 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (19)</p>
+          <p className="text-sm font-medium mb-2">Available tools (21)</p>
           <div className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
-            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","create_template","create_email_template"].map((t) => (
+            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","create_template","create_email_template","create_subproject","apply_template"].map((t) => (
               <code key={t} className="bg-muted rounded px-1.5 py-0.5">{t}</code>
             ))}
           </div>

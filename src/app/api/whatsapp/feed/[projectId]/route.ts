@@ -22,6 +22,8 @@ export async function GET(
       projects: { where: { id: projectId }, select: { id: true } },
     },
   });
+  // CLIENT users must never receive the WhatsApp feed, even if linked to the project.
+  if (user?.role === "CLIENT") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const isMember = (user?.projects?.length ?? 0) > 0 || user?.role === "ADMIN";
   if (!isMember) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
