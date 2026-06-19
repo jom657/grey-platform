@@ -37,6 +37,7 @@ export function FloatingChat({
   currentUserRole,
   hasDriveFolder,
 }: FloatingChatProps) {
+  const isClient = currentUserRole === "CLIENT";
   const [isOpen, setIsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(initialUnreadCount);
   const [activeTab, setActiveTab] = useState<"team" | "whatsapp">("team");
@@ -80,24 +81,26 @@ export function FloatingChat({
         >
           💬 Team
         </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("whatsapp")}
-          className={cn(
-            "px-3 py-1.5 text-xs font-medium rounded-t-md transition-colors",
-            activeTab === "whatsapp"
-              ? "bg-green-500/10 text-green-600 dark:text-green-400 border-b-2 border-green-500"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          📱 WhatsApp
-        </button>
+        {!isClient && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("whatsapp")}
+            className={cn(
+              "px-3 py-1.5 text-xs font-medium rounded-t-md transition-colors",
+              activeTab === "whatsapp"
+                ? "bg-green-500/10 text-green-600 dark:text-green-400 border-b-2 border-green-500"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            📱 WhatsApp
+          </button>
+        )}
       </div>
     </div>
   );
 
   const renderPanel =
-    activeTab === "team" ? (
+    activeTab === "team" || isClient ? (
       <ProjectChatPanel
         projectId={projectId}
         projectMembers={projectMembers}

@@ -15,6 +15,11 @@ import {
   createEmailTemplateFromPayload,
   EmailTemplateValidationError,
 } from "@/lib/email-templates/create";
+import {
+  createSubproject,
+  applyTemplateToSubproject,
+  SubprojectValidationError,
+} from "@/lib/subprojects/create";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -708,7 +713,68 @@ function buildServer() {
     }
   );
 
-  // ── 20. get_project_overview ─────────────────────────────────────────────
+  // ── 20. create_subproject ────────────────────────────────────────────────
+  server.tool(
+    "create_subproject",
+    "Create a new board (subproject) inside a project. Seeds default To Do / In Progress / Done columns, OR — when templateId is supplied — applies that template's columns + tasks + subtasks. Returns the new subprojectId. Use this to spin up boards like 'GHL Onboarding' or 'LSA Monthly Management' across many projects.",
+    {
+      projectId: z.string().describe("Project ID to create the board in"),
+      name: z.string().describe("Board name"),
+      description: z.string().optional(),
+      templateId: z
+        .string()
+        .optional()
+        .describe("Optional project template to apply on creation (errors if not found). Omit for default columns."),
+      departmentIds: z
+        .array(z.string())
+        .optional()
+        .describe("Department IDs to attach — active members are folded into the board and project"),
+      memberIds: z
+        .array(z.string())
+        .optional()
+        .describe("Explicit user IDs to add as board members"),
+    },
+    async ({ projectId, name, description, templateId, departmentIds, memberIds }) => {
+      try {
+        const result = await createSubproject({
+          projectId,
+          name,
+          description: description ?? null,
+          templateId: templateId ?? null,
+          departmentIds: departmentIds ?? [],
+          memberIds: memberIds ?? [],
+        });
+        return ok(result);
+      } catch (e) {
+        if (e instanceof SubprojectValidationError) return err(e.message);
+        console.error("[MCP] create_subproject error:", e);
+        return err("Failed to create subproject");
+      }
+    }
+  );
+
+  // ── 21. apply_template ────────────────────────────────────────────────────
+  server.tool(
+    "apply_template",
+    "Apply a project template to an EXISTING board (subproject). Template columns are matched against the board's columns by name (case-insensitive) or created fresh; tasks + subtasks are appended. Returns tasksCreated. To create a new board from a template instead, use create_subproject with templateId.",
+    {
+      projectId: z.string().describe("Project ID the board belongs to"),
+      subprojectId: z.string().describe("Target board (subproject) ID"),
+      templateId: z.string().describe("Project template ID to apply"),
+    },
+    async ({ projectId, subprojectId, templateId }) => {
+      try {
+        const result = await applyTemplateToSubproject({ projectId, subprojectId, templateId });
+        return ok(result);
+      } catch (e) {
+        if (e instanceof SubprojectValidationError) return err(e.message);
+        console.error("[MCP] apply_template error:", e);
+        return err("Failed to apply template");
+      }
+    }
+  );
+
+  // ── 22. get_project_overview ─────────────────────────────────────────────
   server.tool(
     "get_project_overview",
     "Get the client details tab for a project — website, contact info, keywords, competitors, credentials checklist.",
