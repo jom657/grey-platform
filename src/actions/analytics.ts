@@ -80,6 +80,8 @@ import {
   emptyDetailedAnalytics,
 } from "@/lib/magnet/detailed-queries";
 import { magnetQuery } from "@/lib/magnet/db";
+import { isPageSpeedConfigured, fetchSiteHealth } from "@/lib/pagespeed/api";
+import type { PsiStrategy, SiteHealthResult } from "@/lib/pagespeed/types";
 import {
   computeOverallAnalysis,
   computeClientHeadline,
@@ -727,6 +729,40 @@ export async function getClientLocalPresence(
     adviceLocalLink,
     links,
   };
+}
+
+/** Site Health (Core Web Vitals via PageSpeed) for a single client. Resolves
+ *  the client's website from the magnet DB, then runs PageSpeed (mobile,
+ *  cached). Single-client only — driven by the on-demand SiteHealthView panel. */
+export async function getSiteHealth(
+  magnetClientId: number,
+  strategy: PsiStrategy = "mobile"
+): Promise<SiteHealthResult> {
+  const access = await requireAnalyticsAccess();
+  if (
+    access.kind === "client" &&
+    !access.magnetClientIds.includes(magnetClientId)
+  ) {
+    throw new Error("Forbidden: client not in your scope.");
+  }
+  if (!isMagnetConfigured()) {
+    return { configured: false, reason: "magnet-missing" };
+  }
+  if (!isPageSpeedConfigured()) {
+    return { configured: false, reason: "env-missing" };
+  }
+
+  const rows = await magnetQuery<{ website: string | null }>(
+    `SELECT website FROM clients WHERE id = $1 LIMIT 1`,
+    [magnetClientId]
+  );
+  const website = rows[0]?.website?.trim();
+  if (!website) {
+    return { configured: false, reason: "no-website" };
+  }
+
+  const data = await fetchSiteHealth(website, strategy);
+  return { configured: true, ...data };
 }
 
 function parseGeogridLinks(raw: string | null): GeogridLink[] {

@@ -4,25 +4,30 @@
 // scroll, with one SourceHeader and a "FORMS" / "CALLS" eyebrow before
 // each block.
 
-import { Inbox, Phone } from "lucide-react";
+import { Inbox, Phone, TrendingUp } from "lucide-react";
 import { SourceHeader } from "../SourceHeader";
 import { SectionTitle } from "../source-primitives";
 import { FormsView } from "./FormsView";
 import { CallsView } from "./CallsView";
+import { OpportunitiesView } from "./OpportunitiesView";
 import type { SourceMeta } from "../source-registry";
 import type {
   GhlCallsSection,
   GhlFormsSection,
+  GhlOpportunitiesSection,
 } from "@/lib/magnet/detailed-types";
 
 export function GhlView({
   forms,
   calls,
+  opportunities,
   meta,
   scopeLabel,
 }: {
   forms: GhlFormsSection;
   calls: GhlCallsSection;
+  /** Revenue/ROI — single-client only; `null` in portfolio view. */
+  opportunities: GhlOpportunitiesSection | null;
   meta: SourceMeta;
   scopeLabel?: string;
 }) {
@@ -47,6 +52,22 @@ export function GhlView({
         />
         <CallsView data={calls} meta={meta} scopeLabel={scopeLabel} hideHeader />
       </section>
+
+      {opportunities && (
+        <section className="space-y-5">
+          <SectionTitle
+            icon={TrendingUp}
+            title="Revenue"
+            subtitle="Opportunities — won by created date this window"
+          />
+          <OpportunitiesView
+            data={opportunities}
+            meta={meta}
+            scopeLabel={scopeLabel}
+            hideHeader
+          />
+        </section>
+      )}
     </div>
   );
 }

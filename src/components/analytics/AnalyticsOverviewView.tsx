@@ -21,6 +21,7 @@ import { FacebookAdsView } from "./source-views/FacebookAdsView";
 import { GoogleAdsView } from "./source-views/GoogleAdsView";
 import { LsaView } from "./source-views/LsaView";
 import { GhlView } from "./source-views/GhlView";
+import { SiteHealthView } from "./source-views/SiteHealthView";
 import { GscView } from "./source-views/GscView";
 import { BingView } from "./source-views/BingView";
 import { GaView } from "./source-views/GaView";
@@ -356,14 +357,19 @@ export function AnalyticsOverviewView({
              dashboard live on the magnet `clients` row). Hide the tab on
              the all-clients view; reveal it once a client is selected and
              we know the data exists. */
-          hiddenIds={
-            !filteringByClient ||
-            !localPresenceForView ||
-            (localPresenceForView.geogridLinks.length === 0 &&
-              !localPresenceForView.adviceLocalLink)
-              ? new Set(["local"])
-              : undefined
-          }
+          hiddenIds={(() => {
+            const hidden = new Set<SourceId>();
+            // Site Health (PageSpeed) runs against one site — single-client only.
+            if (!filteringByClient) hidden.add("siteHealth");
+            // Local Presence: single-client AND the magnet row actually has data.
+            const localOk =
+              filteringByClient &&
+              localPresenceForView &&
+              (localPresenceForView.geogridLinks.length > 0 ||
+                !!localPresenceForView.adviceLocalLink);
+            if (!localOk) hidden.add("local");
+            return hidden;
+          })()}
           /* Single-client view: hide tabs for unconnected platforms so the
              user doesn't waste a click on something they don't have. */
           links={filteringByClient ? localPresenceForView?.links ?? null : null}
@@ -545,6 +551,7 @@ export function AnalyticsOverviewView({
               sourceId={activeSource}
               detailed={detailedPayload}
               localPresence={localPresenceForView}
+              magnetClientId={clientId}
               meta={sourceMeta}
               scopeLabel={scopeLabel}
             />
@@ -578,12 +585,14 @@ function SourceSectionRenderer({
   sourceId,
   detailed,
   localPresence,
+  magnetClientId,
   meta,
   scopeLabel,
 }: {
   sourceId: SourceId;
   detailed: NonNullable<DetailedAnalyticsResult>["detailed"];
   localPresence: LocalPresence | null;
+  magnetClientId: number | null;
   meta: import("./source-registry").SourceMeta;
   scopeLabel?: string;
 }) {
@@ -602,6 +611,14 @@ function SourceSectionRenderer({
           scopeLabel={scopeLabel}
         />
       );
+    case "siteHealth":
+      return (
+        <SiteHealthView
+          magnetClientId={magnetClientId}
+          meta={meta}
+          scopeLabel={scopeLabel}
+        />
+      );
     case "gsc":
       return <GscView data={detailed.gsc} meta={meta} scopeLabel={scopeLabel} />;
     case "bing":
@@ -615,6 +632,7 @@ function SourceSectionRenderer({
         <GhlView
           forms={detailed.ghlForms}
           calls={detailed.ghlCalls}
+          opportunities={detailed.ghlOpportunities}
           meta={meta}
           scopeLabel={scopeLabel}
         />
