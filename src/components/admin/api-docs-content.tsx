@@ -201,7 +201,8 @@ export function ApiDocsContent() {
             </thead>
             <tbody>
               {[
-                { step: "1", action: "Create project", endpoint: "POST /api/ext/projects" },
+                { step: "1", action: "Create project (optional services[] drives onboarding)", endpoint: "POST /api/ext/projects" },
+                { step: "1b (optional)", action: "Set purchased services", endpoint: "PUT /api/ext/projects/{projectId}/services" },
                 { step: "2", action: "Create subproject(s) / board(s)", endpoint: "POST /api/ext/projects/{projectId}/subprojects" },
                 { step: "3 (optional)", action: "Apply template to a subproject", endpoint: "POST /api/ext/projects/{projectId}/apply-template" },
                 { step: "4", action: "Update client details tab", endpoint: "PATCH /api/ext/projects/{projectId}/overview" },

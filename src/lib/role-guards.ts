@@ -94,3 +94,9 @@ export async function canModifyClientTicket(
 }
 
 export { requireApprovalAccess, type ApprovalAccess } from "@/lib/approvals/access";
+
+// Onboarding shares the client-tickets access rule exactly (a CLIENT must be
+// linked to the project; any team member is allowed). Aliased for call-site
+// clarity in the onboarding actions.
+export const requireOnboardingAccess = requireClientTicketAccess;
+export type OnboardingAccess = ClientTicketAccess;

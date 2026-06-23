@@ -118,6 +118,11 @@ model Project {
   globalAgentAccess  GlobalAgentProject[]
   ghlLocation        GhlLocation?               @relation("GhlLocationProjects", fields: [ghlLocationId], references: [locationId], onDelete: SetNull)
   approvalBoards     ApprovalBoard[]
+  // Marketing services this project covers — populated by the n8n
+  // provisioning automation at checkout. Drives which steps the in-app
+  // onboarding wizard shows.
+  services           ProjectService[]
+  onboarding         ProjectOnboarding?
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -306,6 +311,77 @@ enum ProjectStatus {
   IN_REVIEW
   COMPLETED
   CANCELED
+}
+
+// Client Onboarding Models
+
+// Marketing services the agency sells. The n8n provisioning automation
+// passes the purchased codes when it creates the project; the onboarding
+// wizard branches its steps on these. Extend freely — unknown codes are
+// rejected by the intake route, never silently dropped.
+enum ServiceCode {
+  SEO
+  LOCAL_SEO
+  GBP
+  PPC_GOOGLE
+  LSA
+  META_ADS
+  WEB_DESIGN
+  BRAND_LOGO
+}
+
+enum OnboardingStepStatus {
+  PENDING
+  IN_PROGRESS
+  SKIPPED
+  COMPLETED
+}
+
+// One row per (project, service). Join model rather than a String[] so each
+// service can carry per-service state later. n8n upserts are idempotent via
+// the unique constraint.
+model ProjectService {
+  id        String      @id @default(cuid())
+  projectId String
+  code      ServiceCode
+  createdAt DateTime    @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, code])
+  @@index([projectId])
+}
+
+// One per project. Tracks the guided in-app onboarding wizard's lifecycle.
+// progressPct is a cached value recomputed on each step mutation.
+model ProjectOnboarding {
+  id          String    @id @default(cuid())
+  projectId   String    @unique
+  startedAt   DateTime?
+  completedAt DateTime?
+  progressPct Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  steps   OnboardingStepState[]
+}
+
+// Per-step state + autosaved partial answers (JSON), keyed by the catalog's
+// stable stepKey. Answers live here while the wizard is open; on completion
+// they project into ProjectOverview so the team's Overview tab renders them.
+model OnboardingStepState {
+  id           String               @id @default(cuid())
+  onboardingId String
+  stepKey      String
+  status       OnboardingStepStatus @default(PENDING)
+  answers      String? // JSON: Record<fieldKey, unknown>
+  updatedAt    DateTime             @updatedAt
+
+  onboarding ProjectOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+
+  @@unique([onboardingId, stepKey])
+  @@index([onboardingId])
 }
 
 // Notification System Models
