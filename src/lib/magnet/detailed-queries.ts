@@ -1,4 +1,5 @@
 import { magnetQuery } from "./db";
+import { buildOpportunitiesSection } from "../crm/opportunities";
 import {
   fetchBingRankAndTraffic,
   isBingConfigured,
@@ -121,6 +122,21 @@ function emptyForms(): GhlFormsSection {
   };
 }
 
+/** A call counts as "qualified" (a real conversation) at or above this many
+ *  seconds — filters hangups / wrong numbers / voicemail blips. */
+const QUALIFIED_CALL_SECONDS = 60;
+
+function emptyCallQuality(): GhlCallsSection["quality"] {
+  return {
+    qualifiedCount: 0,
+    qualifiedRate: 0,
+    connectedRate: 0,
+    newCallers: 0,
+    returningCallers: 0,
+    durationBuckets: [],
+  };
+}
+
 function emptyCalls(): GhlCallsSection {
   return {
     summary: { total: 0, totalDurationSeconds: 0, avgDurationSeconds: 0 },
@@ -129,6 +145,7 @@ function emptyCalls(): GhlCallsSection {
     daily: [],
     dailyPrior: [],
     recent: [],
+    quality: emptyCallQuality(),
   };
 }
 
@@ -139,9 +156,88 @@ function emptyGsc(): GscSection {
     dailyPriorClicks: [],
     topQueries: [],
     topPages: [],
+    strikingKeywords: null,
+    brandedSplit: null,
+    keywordMovement: null,
+    ctrOutliers: null,
+    cannibalization: null,
     byDevice: [],
     byCountry: [],
   };
+}
+
+/** Cannibalization thresholds. A page competes for a query when it clears
+ *  MIN_CANNIBAL_PAGE_IMPRESSIONS and ranks within CANNIBAL_MAX_POSITION; a query
+ *  is cannibalized when ≥2 such pages share ≥ MIN_CANNIBAL_QUERY_IMPRESSIONS. */
+const MIN_CANNIBAL_PAGE_IMPRESSIONS = 10;
+const CANNIBAL_MAX_POSITION = 20;
+const MIN_CANNIBAL_QUERY_IMPRESSIONS = 30;
+const CANNIBAL_QUERY_LIMIT = 15;
+const CANNIBAL_PAGE_LIMIT = 5;
+
+/** CTR-outlier thresholds + benchmark curve. A keyword is an outlier when it
+ *  ranks ≤10, clears the impressions floor, and earns ≤ RATIO of the expected
+ *  CTR for its position. Curve is approximate organic CTR by position (index 0 =
+ *  pos 1); all tunable in one place. */
+const MIN_CTR_IMPRESSIONS = 50;
+const CTR_OUTLIER_RATIO = 0.5;
+const CTR_OUTLIER_LIMIT = 20;
+const CTR_BY_POSITION = [0.30, 0.15, 0.10, 0.07, 0.05, 0.04, 0.03, 0.025, 0.02, 0.015];
+
+/** Expected CTR for an average position via the benchmark curve (clamped 1–10). */
+function expectedCtrForPosition(pos: number): number {
+  const idx = Math.min(10, Math.max(1, Math.round(pos))) - 1;
+  return CTR_BY_POSITION[idx];
+}
+
+/** Keyword-movement thresholds. A keyword must clear MIN_MOVEMENT_IMPRESSIONS in
+ *  a period to "exist" there; a rank move counts as improved/declined only at
+ *  ≥ MOVEMENT_POS_DELTA places. MOVEMENT_FETCH_CAP bounds the per-query set
+ *  pulled for in-TS bucketing (local clients won't realistically exceed it). */
+const MIN_MOVEMENT_IMPRESSIONS = 10;
+const MOVEMENT_POS_DELTA = 3;
+const MOVEMENT_FETCH_CAP = 3000;
+
+/** Noise floor for the striking-distance report: a keyword must have at least
+ *  this many impressions in the window to surface. Keeps single-impression
+ *  flukes out of the opportunity list. Tunable in one place. */
+const MIN_STRIKING_IMPRESSIONS = 10;
+
+/** Generic words stripped from a business name before deriving brand tokens,
+ *  so a lone industry word ("services") can't become a brand match. */
+const BRAND_STOPWORDS = new Set([
+  "the", "and", "of", "for", "llc", "inc", "co", "corp", "ltd", "group",
+  "company", "services", "service", "solutions", "agency", "studio", "studios",
+]);
+
+/** Derive lowercased brand-match patterns for a single client from its name +
+ *  website. Returns {brand phrase, lead token, domain label} deduped. Using the
+ *  full phrase + domain label (not every individual token) keeps generic
+ *  service words from over-tagging non-branded queries. Empty when nothing
+ *  usable can be derived. */
+function deriveBrandTerms(client: MagnetClient): string[] {
+  const terms = new Set<string>();
+
+  const name = (client.business_name ?? client.client_name ?? "").toLowerCase();
+  const tokens = name
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !BRAND_STOPWORDS.has(t));
+  if (tokens.length > 0) {
+    terms.add(tokens.join(" ")); // brand phrase, e.g. "acme plumbing"
+    terms.add(tokens[0]);        // lead token, e.g. "acme"
+  }
+
+  const host = normalizeBingSiteUrl(client.website); // → https://host or null
+  if (host) {
+    try {
+      const label = new URL(host).host.replace(/^www\./, "").split(".")[0];
+      if (label && label.length >= 3) terms.add(label); // e.g. "acmeplumbing"
+    } catch {
+      /* unparseable — skip the domain label */
+    }
+  }
+
+  return Array.from(terms);
 }
 
 function emptyGa(): GaSection {
@@ -865,7 +961,7 @@ async function ghlCallsSection(
 ): Promise<GhlCallsSection> {
   if (locationIds.length === 0) return emptyCalls();
 
-  const [currentSummaryRows, priorSummaryRows, byDirectionRows, byStatusRows, dailyRows, recentRows] = await Promise.all([
+  const [currentSummaryRows, priorSummaryRows, byDirectionRows, byStatusRows, dailyRows, recentRows, qualityRows, callerRows] = await Promise.all([
     ghlCallsSummaryQuery(locationIds, win.currentStart, win.currentEnd),
     ghlCallsSummaryQuery(locationIds, win.priorStart, win.priorEnd),
     magnetQuery<AnyRow>(
@@ -919,14 +1015,87 @@ async function ghlCallsSection(
         LIMIT 25`,
       [locationIds, win.currentStart, win.currentEnd]
     ),
+    // Call-quality aggregation: total, qualified (≥ threshold), duration buckets.
+    magnetQuery<AnyRow>(
+      `SELECT
+         COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE secs >= $4)::int AS qualified,
+         COUNT(*) FILTER (WHERE secs < 30)::int AS b_under30,
+         COUNT(*) FILTER (WHERE secs >= 30 AND secs < 120)::int AS b_30_120,
+         COUNT(*) FILTER (WHERE secs >= 120 AND secs < 300)::int AS b_120_300,
+         COUNT(*) FILTER (WHERE secs >= 300)::int AS b_300plus
+       FROM (
+         SELECT COALESCE(EXTRACT(EPOCH FROM duration), 0) AS secs
+           FROM ghl_calls_all_subaccounts
+          WHERE location_id = ANY($1::text[])
+            AND event_time >= $2::timestamp AND event_time < $3::timestamp
+       ) s`,
+      [locationIds, win.currentStart, win.currentEnd, QUALIFIED_CALL_SECONDS]
+    ),
+    // New vs returning callers: distinct phones in window, split by whether the
+    // number was ever called before the window start.
+    magnetQuery<AnyRow>(
+      `WITH in_window AS (
+         SELECT DISTINCT contact_phone
+           FROM ghl_calls_all_subaccounts
+          WHERE location_id = ANY($1::text[])
+            AND event_time >= $2::timestamp AND event_time < $3::timestamp
+            AND contact_phone IS NOT NULL AND contact_phone <> ''
+       )
+       SELECT
+         COUNT(*) FILTER (WHERE NOT EXISTS (
+           SELECT 1 FROM ghl_calls_all_subaccounts p
+            WHERE p.location_id = ANY($1::text[])
+              AND p.contact_phone = in_window.contact_phone
+              AND p.event_time < $2::timestamp
+         ))::int AS new_callers,
+         COUNT(*) FILTER (WHERE EXISTS (
+           SELECT 1 FROM ghl_calls_all_subaccounts p
+            WHERE p.location_id = ANY($1::text[])
+              AND p.contact_phone = in_window.contact_phone
+              AND p.event_time < $2::timestamp
+         ))::int AS returning_callers
+       FROM in_window`,
+      [locationIds, win.currentStart, win.currentEnd]
+    ),
   ]);
+
+  const byStatus = byStatusRows.map((r) => ({
+    call_status: str(r.call_status),
+    count: num(r.count),
+  }));
+
+  const qRow = qualityRows[0];
+  const qTotal = num(qRow?.total);
+  const qualifiedCount = num(qRow?.qualified);
+  const connectedCount = byStatus
+    .filter((s) => {
+      const st = s.call_status.toLowerCase();
+      return st === "answered" || st === "booked" || st === "completed";
+    })
+    .reduce((sum, s) => sum + s.count, 0);
+  const callerRow = callerRows[0];
+  const quality = {
+    qualifiedCount,
+    qualifiedRate: qTotal > 0 ? qualifiedCount / qTotal : 0,
+    connectedRate: qTotal > 0 ? connectedCount / qTotal : 0,
+    newCallers: num(callerRow?.new_callers),
+    returningCallers: num(callerRow?.returning_callers),
+    durationBuckets: [
+      { label: "< 30s", count: num(qRow?.b_under30) },
+      { label: "30s–2m", count: num(qRow?.b_30_120) },
+      { label: "2–5m", count: num(qRow?.b_120_300) },
+      { label: "5m+", count: num(qRow?.b_300plus) },
+    ],
+  };
 
   return {
     summary: buildGhlCallsSummary(currentSummaryRows[0]),
     priorSummary: buildGhlCallsSummary(priorSummaryRows[0]),
     byDirection: byDirectionRows.map((r) => ({ direction: str(r.direction), count: num(r.count) })),
-    byStatus: byStatusRows.map((r) => ({ call_status: str(r.call_status), count: num(r.count) })),
+    byStatus,
     daily: dailyRows.map((r) => ({ date: String(r.date), count: num(r.count) })),
+    quality,
     recent: recentRows.map((r) => ({
       event_time: String(r.event_time),
       contact_name: r.contact_name ? String(r.contact_name) : null,
@@ -969,10 +1138,33 @@ async function gscSummaryQuery(clientIds: number[], start: string, end: string) 
   );
 }
 
-async function gscSection(clientIds: number[], win: WindowRange): Promise<GscSection> {
+async function gscSection(
+  clientIds: number[],
+  win: WindowRange,
+  brandClient: MagnetClient | null = null
+): Promise<GscSection> {
   if (clientIds.length === 0) return emptyGsc();
 
-  const [currentSummaryRows, priorSummaryRows, dailyRows, topQueriesRows, topPagesRows, byDeviceRows, byCountryRows] =
+  // Striking-distance is single-client only — a portfolio mash-up of different
+  // clients' keywords isn't actionable. When more than one client is in scope
+  // we skip the query entirely and surface `null` to the UI.
+  const strikingEligible = clientIds.length === 1;
+
+  // Branded vs non-branded is also single-client only and needs derivable brand
+  // terms (name/domain). Empty terms → skip and surface `null`.
+  const brandTerms = brandClient ? deriveBrandTerms(brandClient) : [];
+  const brandedEligible = brandTerms.length > 0;
+
+  // Keyword movement is single-client only too (same gate as striking distance).
+  const movementEligible = clientIds.length === 1;
+
+  // CTR outliers — single-client only as well.
+  const ctrEligible = clientIds.length === 1;
+
+  // Cannibalization — single-client only.
+  const cannibalEligible = clientIds.length === 1;
+
+  const [currentSummaryRows, priorSummaryRows, dailyRows, topQueriesRows, topPagesRows, byDeviceRows, byCountryRows, strikingRows, brandedRows, movementRows, ctrRows, cannibalRows] =
     await Promise.all([
       gscSummaryQuery(clientIds, win.currentStart, win.currentEnd),
       gscSummaryQuery(clientIds, win.priorStart, win.priorEnd),
@@ -1167,7 +1359,350 @@ async function gscSection(clientIds: number[], win: WindowRange): Promise<GscSec
           LIMIT 15`,
         [clientIds, win.currentStart, win.currentEnd, win.priorStart, win.priorEnd]
       ),
+      // Striking-distance keywords — positions 4–20, ordered by impressions.
+      // One row per query: current weighted position + clicks/impressions/CTR,
+      // the dominant ranking page (max-impressions page for that query), and the
+      // prior-period weighted position for movement. Only run for a single
+      // client; otherwise resolve empty and map to null below.
+      strikingEligible
+        ? magnetQuery<AnyRow>(
+            `WITH cur AS (
+               SELECT query,
+                      SUM(clicks) AS clicks,
+                      SUM(impressions) AS impressions,
+                      CASE WHEN SUM(impressions) > 0
+                           THEN SUM(clicks)::float / SUM(impressions)
+                           ELSE 0 END AS ctr,
+                      CASE WHEN SUM(impressions) > 0
+                           THEN SUM(position * impressions)::float / SUM(impressions)
+                           ELSE 0 END AS position
+                 FROM google_search_console
+                WHERE id_client = ANY($1::int[])
+                  AND date >= $2::date AND date < $3::date
+                  AND query IS NOT NULL AND query <> ''
+                GROUP BY query
+             ),
+             pri AS (
+               SELECT query,
+                      CASE WHEN SUM(impressions) > 0
+                           THEN SUM(position * impressions)::float / SUM(impressions)
+                           ELSE 0 END AS position
+                 FROM google_search_console
+                WHERE id_client = ANY($1::int[])
+                  AND date >= $4::date AND date < $5::date
+                  AND query IS NOT NULL AND query <> ''
+                GROUP BY query
+             )
+             SELECT cur.query,
+                    cur.clicks::bigint AS clicks,
+                    cur.impressions::bigint AS impressions,
+                    cur.ctr,
+                    cur.position,
+                    pri.position AS position_prior,
+                    (SELECT g.page
+                       FROM google_search_console g
+                      WHERE g.id_client = ANY($1::int[])
+                        AND g.date >= $2::date AND g.date < $3::date
+                        AND g.query = cur.query
+                        AND g.page IS NOT NULL AND g.page <> ''
+                      GROUP BY g.page
+                      ORDER BY SUM(g.impressions) DESC
+                      LIMIT 1) AS page
+               FROM cur
+               LEFT JOIN pri USING (query)
+              WHERE cur.position >= 4 AND cur.position <= 20
+                AND cur.impressions >= $6::int
+              ORDER BY cur.impressions DESC
+              LIMIT 30`,
+            [
+              clientIds,
+              win.currentStart,
+              win.currentEnd,
+              win.priorStart,
+              win.priorEnd,
+              MIN_STRIKING_IMPRESSIONS,
+            ]
+          )
+        : Promise.resolve<AnyRow[]>([]),
+      // Branded vs non-branded — one query covering both windows, bucketed by
+      // branded (query contains any brand term) × period via FILTER. Only run
+      // when single-client brand terms exist; otherwise resolve empty → null.
+      brandedEligible
+        ? magnetQuery<AnyRow>(
+            `SELECT
+               COALESCE(SUM(clicks)      FILTER (WHERE cur AND br), 0)::bigint     AS b_clicks_cur,
+               COALESCE(SUM(impressions) FILTER (WHERE cur AND br), 0)::bigint     AS b_impr_cur,
+               COALESCE(SUM(clicks)      FILTER (WHERE cur AND NOT br), 0)::bigint AS n_clicks_cur,
+               COALESCE(SUM(impressions) FILTER (WHERE cur AND NOT br), 0)::bigint AS n_impr_cur,
+               COALESCE(SUM(clicks)      FILTER (WHERE pri AND br), 0)::bigint     AS b_clicks_pri,
+               COALESCE(SUM(impressions) FILTER (WHERE pri AND br), 0)::bigint     AS b_impr_pri,
+               COALESCE(SUM(clicks)      FILTER (WHERE pri AND NOT br), 0)::bigint AS n_clicks_pri,
+               COALESCE(SUM(impressions) FILTER (WHERE pri AND NOT br), 0)::bigint AS n_impr_pri
+             FROM (
+               SELECT clicks, impressions,
+                      (date >= $2::date AND date < $3::date) AS cur,
+                      (date >= $4::date AND date < $5::date) AS pri,
+                      EXISTS (SELECT 1 FROM unnest($6::text[]) t
+                               WHERE lower(query) LIKE '%' || t || '%') AS br
+                 FROM google_search_console
+                WHERE id_client = ANY($1::int[])
+                  AND ((date >= $2::date AND date < $3::date)
+                    OR (date >= $4::date AND date < $5::date))
+                  AND query IS NOT NULL AND query <> ''
+             ) s`,
+            [
+              clientIds,
+              win.currentStart,
+              win.currentEnd,
+              win.priorStart,
+              win.priorEnd,
+              brandTerms,
+            ]
+          )
+        : Promise.resolve<AnyRow[]>([]),
+      // Keyword movement — per-query current + prior aggregates (FULL OUTER JOIN
+      // so gained/lost keywords present in only one period are captured), for
+      // queries clearing the impressions floor in either period. Bucketing,
+      // counts and top-10 slicing happen in TS. Capped for very large accounts.
+      movementEligible
+        ? magnetQuery<AnyRow>(
+            `WITH cur AS (
+               SELECT query,
+                      SUM(impressions) AS impressions,
+                      CASE WHEN SUM(impressions) > 0
+                           THEN SUM(position * impressions)::float / SUM(impressions)
+                           ELSE 0 END AS position
+                 FROM google_search_console
+                WHERE id_client = ANY($1::int[])
+                  AND date >= $2::date AND date < $3::date
+                  AND query IS NOT NULL AND query <> ''
+                GROUP BY query
+             ),
+             pri AS (
+               SELECT query,
+                      SUM(impressions) AS impressions,
+                      CASE WHEN SUM(impressions) > 0
+                           THEN SUM(position * impressions)::float / SUM(impressions)
+                           ELSE 0 END AS position
+                 FROM google_search_console
+                WHERE id_client = ANY($1::int[])
+                  AND date >= $4::date AND date < $5::date
+                  AND query IS NOT NULL AND query <> ''
+                GROUP BY query
+             )
+             SELECT COALESCE(cur.query, pri.query) AS query,
+                    COALESCE(cur.impressions, 0)::bigint AS cur_impr,
+                    cur.position AS cur_pos,
+                    COALESCE(pri.impressions, 0)::bigint AS pri_impr,
+                    pri.position AS pri_pos
+               FROM cur
+               FULL OUTER JOIN pri USING (query)
+              WHERE COALESCE(cur.impressions, 0) >= $6::int
+                 OR COALESCE(pri.impressions, 0) >= $6::int
+              ORDER BY GREATEST(COALESCE(cur.impressions, 0), COALESCE(pri.impressions, 0)) DESC
+              LIMIT $7::int`,
+            [
+              clientIds,
+              win.currentStart,
+              win.currentEnd,
+              win.priorStart,
+              win.priorEnd,
+              MIN_MOVEMENT_IMPRESSIONS,
+              MOVEMENT_FETCH_CAP,
+            ]
+          )
+        : Promise.resolve<AnyRow[]>([]),
+      // CTR outliers — per-query aggregates + dominant page for queries ranking
+      // ≤10 with enough impressions. The expected-CTR curve, outlier filter and
+      // click-upside calc happen in TS. Single-client only.
+      ctrEligible
+        ? magnetQuery<AnyRow>(
+            `WITH cur AS (
+               SELECT query,
+                      SUM(clicks) AS clicks,
+                      SUM(impressions) AS impressions,
+                      CASE WHEN SUM(impressions) > 0
+                           THEN SUM(clicks)::float / SUM(impressions) ELSE 0 END AS ctr,
+                      CASE WHEN SUM(impressions) > 0
+                           THEN SUM(position * impressions)::float / SUM(impressions)
+                           ELSE 0 END AS position
+                 FROM google_search_console
+                WHERE id_client = ANY($1::int[])
+                  AND date >= $2::date AND date < $3::date
+                  AND query IS NOT NULL AND query <> ''
+                GROUP BY query
+             )
+             SELECT cur.query,
+                    cur.clicks::bigint AS clicks,
+                    cur.impressions::bigint AS impressions,
+                    cur.ctr,
+                    cur.position,
+                    (SELECT g.page
+                       FROM google_search_console g
+                      WHERE g.id_client = ANY($1::int[])
+                        AND g.date >= $2::date AND g.date < $3::date
+                        AND g.query = cur.query
+                        AND g.page IS NOT NULL AND g.page <> ''
+                      GROUP BY g.page
+                      ORDER BY SUM(g.impressions) DESC
+                      LIMIT 1) AS page
+               FROM cur
+              WHERE cur.position > 0 AND cur.position <= 10
+                AND cur.impressions >= $4::int
+              ORDER BY cur.impressions DESC
+              LIMIT 1000`,
+            [clientIds, win.currentStart, win.currentEnd, MIN_CTR_IMPRESSIONS]
+          )
+        : Promise.resolve<AnyRow[]>([]),
+      // Cannibalization — per-(query,page) aggregates already filtered to the
+      // competing-page thresholds (impressions + position). Grouping and the
+      // ≥2-pages / query-volume test happen in TS. Single-client only.
+      cannibalEligible
+        ? magnetQuery<AnyRow>(
+            `SELECT query, page,
+                    SUM(clicks)::bigint AS clicks,
+                    SUM(impressions)::bigint AS impressions,
+                    CASE WHEN SUM(impressions) > 0
+                         THEN SUM(position * impressions)::float / SUM(impressions)
+                         ELSE 0 END AS position
+               FROM google_search_console
+              WHERE id_client = ANY($1::int[])
+                AND date >= $2::date AND date < $3::date
+                AND query IS NOT NULL AND query <> ''
+                AND page  IS NOT NULL AND page  <> ''
+              GROUP BY query, page
+             HAVING SUM(impressions) >= $4::int
+                AND (CASE WHEN SUM(impressions) > 0
+                          THEN SUM(position * impressions)::float / SUM(impressions)
+                          ELSE 0 END) <= $5::int
+              ORDER BY query ASC, SUM(impressions) DESC
+              LIMIT 5000`,
+            [
+              clientIds,
+              win.currentStart,
+              win.currentEnd,
+              MIN_CANNIBAL_PAGE_IMPRESSIONS,
+              CANNIBAL_MAX_POSITION,
+            ]
+          )
+        : Promise.resolve<AnyRow[]>([]),
     ]);
+
+  // Bucket keyword movement in TS off the single per-query result set. Floor +
+  // position-delta thresholds applied here so the SQL stays a plain join.
+  const keywordMovement = movementEligible
+    ? (() => {
+        const gained: { query: string; impressions: number; position: number; positionPrior: number | null }[] = [];
+        const lost: typeof gained = [];
+        const improved: typeof gained = [];
+        const declined: typeof gained = [];
+
+        for (const r of movementRows) {
+          const query = str(r.query);
+          const curImpr = num(r.cur_impr);
+          const priImpr = num(r.pri_impr);
+          const curPos = num(r.cur_pos);
+          const priPos = num(r.pri_pos);
+          const floor = MIN_MOVEMENT_IMPRESSIONS;
+
+          if (priImpr === 0 && curImpr >= floor) {
+            gained.push({ query, impressions: curImpr, position: curPos, positionPrior: null });
+          } else if (curImpr === 0 && priImpr >= floor) {
+            lost.push({ query, impressions: priImpr, position: 0, positionPrior: priPos });
+          } else if (curImpr >= floor && priImpr >= floor) {
+            const delta = priPos - curPos; // positive = improved (rank went down/better)
+            if (delta >= MOVEMENT_POS_DELTA) {
+              improved.push({ query, impressions: curImpr, position: curPos, positionPrior: priPos });
+            } else if (-delta >= MOVEMENT_POS_DELTA) {
+              declined.push({ query, impressions: curImpr, position: curPos, positionPrior: priPos });
+            }
+          }
+        }
+
+        improved.sort((a, b) => (b.positionPrior! - b.position) - (a.positionPrior! - a.position));
+        declined.sort((a, b) => (a.positionPrior! - a.position) - (b.positionPrior! - b.position));
+        gained.sort((a, b) => b.impressions - a.impressions);
+        lost.sort((a, b) => b.impressions - a.impressions);
+
+        return {
+          counts: {
+            gained: gained.length,
+            lost: lost.length,
+            improved: improved.length,
+            declined: declined.length,
+          },
+          improved: improved.slice(0, 10),
+          declined: declined.slice(0, 10),
+          gained: gained.slice(0, 10),
+          lost: lost.slice(0, 10),
+        };
+      })()
+    : null;
+
+  // CTR outliers — apply the expected-CTR curve, flag under-clickers, rank by
+  // recoverable clicks.
+  const ctrOutliers = ctrEligible
+    ? ctrRows
+        .map((r) => {
+          const ctr = num(r.ctr);
+          const position = num(r.position);
+          const impressions = num(r.impressions);
+          const expectedCtr = expectedCtrForPosition(position);
+          return {
+            query: str(r.query),
+            page: str(r.page),
+            impressions,
+            clicks: num(r.clicks),
+            ctr,
+            expectedCtr,
+            position,
+            clickUpside: Math.max(0, Math.round(impressions * (expectedCtr - ctr))),
+          };
+        })
+        .filter((o) => o.ctr <= o.expectedCtr * CTR_OUTLIER_RATIO && o.clickUpside >= 1)
+        .sort((a, b) => b.clickUpside - a.clickUpside)
+        .slice(0, CTR_OUTLIER_LIMIT)
+    : null;
+
+  // Cannibalization — group competing pages by query, keep queries with ≥2
+  // competing pages clearing the combined-impressions floor.
+  const cannibalization = cannibalEligible
+    ? (() => {
+        const byQuery = new Map<
+          string,
+          { page: string; impressions: number; clicks: number; position: number }[]
+        >();
+        for (const r of cannibalRows) {
+          const query = str(r.query);
+          const arr = byQuery.get(query) ?? [];
+          arr.push({
+            page: str(r.page),
+            impressions: num(r.impressions),
+            clicks: num(r.clicks),
+            position: num(r.position),
+          });
+          byQuery.set(query, arr);
+        }
+
+        return Array.from(byQuery.entries())
+          .map(([query, pages]) => {
+            const totalImpressions = pages.reduce((s, p) => s + p.impressions, 0);
+            const totalClicks = pages.reduce((s, p) => s + p.clicks, 0);
+            return {
+              query,
+              totalImpressions,
+              totalClicks,
+              pageCount: pages.length,
+              pages: pages.slice(0, CANNIBAL_PAGE_LIMIT),
+            };
+          })
+          .filter(
+            (q) => q.pageCount >= 2 && q.totalImpressions >= MIN_CANNIBAL_QUERY_IMPRESSIONS
+          )
+          .sort((a, b) => b.totalImpressions - a.totalImpressions)
+          .slice(0, CANNIBAL_QUERY_LIMIT);
+      })()
+    : null;
 
   return {
     summary: buildGscSummary(currentSummaryRows[0]),
@@ -1219,6 +1754,42 @@ async function gscSection(clientIds: number[], win: WindowRange): Promise<GscSec
       clicksPrior: r.clicks_prior == null ? null : num(r.clicks_prior),
       impressionsPrior: r.impressions_prior == null ? null : num(r.impressions_prior),
     })),
+    strikingKeywords: strikingEligible
+      ? strikingRows.map((r) => ({
+          query: str(r.query),
+          page: str(r.page),
+          clicks: num(r.clicks),
+          impressions: num(r.impressions),
+          ctr: num(r.ctr),
+          position: num(r.position),
+          positionPrior: r.position_prior == null ? null : num(r.position_prior),
+        }))
+      : null,
+    brandedSplit:
+      brandedEligible && brandedRows[0]
+        ? {
+            branded: {
+              clicks: num(brandedRows[0].b_clicks_cur),
+              impressions: num(brandedRows[0].b_impr_cur),
+            },
+            nonBranded: {
+              clicks: num(brandedRows[0].n_clicks_cur),
+              impressions: num(brandedRows[0].n_impr_cur),
+            },
+            priorBranded: {
+              clicks: num(brandedRows[0].b_clicks_pri),
+              impressions: num(brandedRows[0].b_impr_pri),
+            },
+            priorNonBranded: {
+              clicks: num(brandedRows[0].n_clicks_pri),
+              impressions: num(brandedRows[0].n_impr_pri),
+            },
+            brandTerms,
+          }
+        : null,
+    keywordMovement,
+    ctrOutliers,
+    cannibalization,
   };
 }
 
@@ -1906,7 +2477,7 @@ export async function computeDetailedAnalytics(
       lsaSection(lsaIds, perClientLsaIds, win),
       ghlFormsSection(ghlIds, win),
       ghlCallsSection(ghlIds, win),
-      gscSection(idClients, win),
+      gscSection(idClients, win, clients.length === 1 ? clients[0] : null),
       gaSection(idClients, win),
       llmSection(idClients, win),
       bingSection(clients, win),
@@ -1925,6 +2496,15 @@ export async function computeDetailedAnalytics(
     totalUsers: ga.summary.totalUsers,
   };
 
+  // Revenue / ROI — single-client only, live via the wired GHL OAuth. Needs the
+  // paid spend from `totals`, so it runs after the main fan-out. Skipped (null)
+  // in the portfolio view or when the single client has no GHL location.
+  const perClientGhlId =
+    clients.length === 1 ? clients[0].ghl_location_id ?? null : null;
+  const ghlOpportunities = perClientGhlId
+    ? await buildOpportunitiesSection(perClientGhlId, win, totals.totalSpend)
+    : null;
+
   return {
     configured: true,
     scopeLabel,
@@ -1934,6 +2514,7 @@ export async function computeDetailedAnalytics(
     lsa,
     ghlForms,
     ghlCalls,
+    ghlOpportunities,
     gsc,
     bing,
     ga,
@@ -1960,6 +2541,7 @@ export function emptyDetailedAnalytics(scopeLabel: string): DetailedAnalytics {
     lsa: emptyLsa(),
     ghlForms: emptyForms(),
     ghlCalls: emptyCalls(),
+    ghlOpportunities: null,
     gsc: emptyGsc(),
     bing: emptyBing(false),
     ga: emptyGa(),

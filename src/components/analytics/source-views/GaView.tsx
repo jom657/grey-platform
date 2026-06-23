@@ -18,6 +18,7 @@ import {
   ProgressBar,
   DeltaPill,
   fmtNum,
+  fmtPct,
 } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
 import type { GaSection as GaData } from "@/lib/magnet/detailed-types";
@@ -188,6 +189,71 @@ export function GaView({
           <ShareDonut data={deviceData} unit="users" accent="primary" />
         </ChartCard>
       </div>
+
+      {/* Engagement by source/medium — already fetched on the section, surfaced
+          here. Engagement rate (engaged ÷ sessions) reveals which channels send
+          traffic that sticks vs bounces. Works in portfolio + single-client. */}
+      {data.sourceMedium.length > 0 && (
+        <>
+          <SectionTitle
+            title="Engagement by source / medium"
+            subtitle="Which channels send traffic that sticks"
+          />
+          <TableCard title="Source / medium">
+            <DataTable>
+              <thead>
+                <tr>
+                  <Th>Source / medium</Th>
+                  <Th align="right">Sessions</Th>
+                  <Th align="right">Δ</Th>
+                  <Th align="right">Engaged</Th>
+                  <Th align="right">Engagement rate</Th>
+                  <Th align="right">Δ rate</Th>
+                  <Th align="right">Events</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.sourceMedium.slice(0, 12).map((sm, i) => {
+                  const rate = sm.sessions > 0 ? sm.engaged_sessions / sm.sessions : 0;
+                  const priorRate =
+                    sm.sessionsPrior != null &&
+                    sm.sessionsPrior > 0 &&
+                    sm.engagedSessionsPrior != null
+                      ? sm.engagedSessionsPrior / sm.sessionsPrior
+                      : null;
+                  return (
+                    <tr key={i}>
+                      <Td>
+                        <span style={{ color: "var(--text-0, currentColor)" }}>
+                          {sm.source_medium}
+                        </span>
+                      </Td>
+                      <Td align="right" mono>
+                        {fmtNum(sm.sessions)}
+                      </Td>
+                      <Td align="right">
+                        <DeltaPill current={sm.sessions} prior={sm.sessionsPrior} />
+                      </Td>
+                      <Td align="right" mono>
+                        {fmtNum(sm.engaged_sessions)}
+                      </Td>
+                      <Td align="right" mono>
+                        {fmtPct(rate, 1)}
+                      </Td>
+                      <Td align="right">
+                        <DeltaPill current={rate} prior={priorRate} />
+                      </Td>
+                      <Td align="right" mono>
+                        {fmtNum(sm.event_count)}
+                      </Td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </DataTable>
+          </TableCard>
+        </>
+      )}
 
       {data.topPages.length > 0 && (
         <TableCard title="Top pages">

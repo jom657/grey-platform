@@ -263,7 +263,8 @@ Creates a bare project with members. Does **not** create subprojects or apply te
   "description": "Full website redesign",
   "ownerId": "clxyz123",
   "memberIds": ["clxyz456", "clxyz789"],
-  "departmentIds": ["dept_abc"]
+  "departmentIds": ["dept_abc"],
+  "services": ["SEO", "PPC_GOOGLE"]
 }
 ```
 
@@ -274,10 +275,31 @@ Creates a bare project with members. Does **not** create subprojects or apply te
 | `ownerId` | string | ✅ | User ID of the project owner |
 | `memberIds` | string[] | — | Additional member user IDs |
 | `departmentIds` | string[] | — | Department IDs — all active members are auto-added |
+| `services` | string[] | — | Purchased service codes — drives the in-app onboarding wizard. Valid: `SEO`, `LOCAL_SEO`, `GBP`, `PPC_GOOGLE`, `LSA`, `META_ADS`, `WEB_DESIGN`, `BRAND_LOGO`. Unknown codes → `400`. |
 
 **Response `201`:**
 ```json
-{ "success": true, "data": { "projectId": "clxyz001" } }
+{ "success": true, "data": { "projectId": "clxyz001", "services": ["SEO", "PPC_GOOGLE"] } }
+```
+
+---
+
+**`GET /api/ext/projects/:projectId/services`** — list a project's purchased service codes.
+
+**`PUT /api/ext/projects/:projectId/services`** — set/add services after creation (idempotent; never removes). Used by the n8n provisioning automation.
+
+**Request body:**
+```json
+{ "services": ["SEO", "GBP"] }
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `services` | string[] | ✅ | Service codes (see valid list above). Unknown codes → `400`. |
+
+**Response `200`:**
+```json
+{ "success": true, "data": { "services": ["GBP", "SEO"], "added": 2 } }
 ```
 
 ---

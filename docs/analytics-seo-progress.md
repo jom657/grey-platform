@@ -1,0 +1,90 @@
+# Analytics SEO Roadmap — Progress & Handoff
+
+_Last updated: 2026-06-24. Continuation doc so work can resume on any machine._
+
+## Goal
+
+Evolve `/analytics` from lagging-outcome reporting into actionable SEO
+intelligence. Two tiers of additions (see "Remaining" for what's left). Full
+per-feature design specs live in `docs/superpowers/specs/2026-06-22-*.md`.
+
+## Git state at last update
+
+- Work committed on `staging`: `00813ef` — _feat(analytics): SEO reports, GHL
+  revenue, site health, call quality_.
+- Merged into **local** `main` (merge commit `59a5f54`). **Not pushed** — `main`
+  is ahead of `origin/main`. Push from the machine you continue on once ready
+  (push needs explicit go-ahead per the repo workflow).
+- To continue on the laptop: pull/fetch, ensure you have `staging` + local
+  `main` up to date.
+
+## Shipped this session ✅
+
+All read-only off the existing magnet DB / wired GHL OAuth / free PageSpeed API.
+All `npx tsc --noEmit` clean. **Not yet browser-verified** (see Verification).
+
+**Tier 1 — GSC/GA reports** (in the GSC & GA source views):
+1. **Striking distance** — keywords at positions 4–20 by impressions + the page to optimize. (GSC, single-client)
+2. **Branded vs non-branded** — organic split via brand terms from business name + domain. (GSC, single-client)
+3. **Keyword movement** — gained / lost / improved / declined vs prior period. (GSC, single-client)
+4. **CTR opportunities** — ranks well but under-clicked vs expected-CTR curve, with est. click upside. (GSC, single-client)
+5. **Keyword cannibalization** — ≥2 pages competing for one query. (GSC, single-client)
+6. **GA engagement by source/medium** — sessions, engaged sessions, engagement rate, events. (GA, portfolio + single-client)
+
+**Tier 2:**
+- **GHL Revenue / ROI** (#9) — won revenue, open pipeline, win rate, ROAS, recent deals. Live via `crmFetch`, single-client. `src/lib/crm/opportunities.ts`, GHL view 3rd section.
+- **Site Health** (#12) — new tab. Core Web Vitals (CrUX) + Lighthouse score via PageSpeed, mobile/desktop toggle. `src/lib/pagespeed/*`, `SiteHealthView.tsx`. Needs `PAGESPEED_API_KEY`.
+- **Call quality** (#15) — qualified-call rate, duration mix, new/returning callers. In the GHL Calls view, off `ghl_calls_all_subaccounts`.
+
+Plus: project header **Analytics deep-link button** (replaced the inline Analytics sub-tab).
+
+## Verification TODO (do on next dev run)
+
+- [ ] Set **`PAGESPEED_API_KEY`** (free; Google Cloud → enable "PageSpeed
+      Insights API" → Credentials → API key) for the Site Health tab.
+- [ ] **GHL Revenue**: parsing is coded against the documented `/opportunities/search`
+      v2 API but **not verified on the live account** — confirm tiles populate for
+      a client with known deals; if empty, check pagination param / `monetaryValue`
+      / `status` field names in `src/lib/crm/opportunities.ts`.
+- [ ] Spot-check each GSC report in single-client view (light + dark).
+- [ ] Confirm portfolio view hides single-client-only sections/tabs.
+
+## Remaining roadmap items ⏳ (each needs an external dependency)
+
+- **#6 Google Ads Lost IS (budget vs rank)** — BLOCKED. Live `google_ads` table
+  only has `search_impression_share`. Needs the external magnet pipeline to
+  ingest `search_budget_lost_impression_share` + `search_rank_lost_impression_share`.
+  Then mirror the existing IS plumbing.
+- **#8 Google Business Profile API ⭐** — biggest gap. Needs: Google Cloud project
+  + **Business Profile API access approval** (application + review), an OAuth token
+  with `business.manage` scope (new `GOOGLE_GBP_*` env), and a per-client
+  `gbp_location_id` (new column + admin field). Then build Slice 1 plumbing →
+  Slice 2 metrics → Slice 3 reviews, following the LSA live-API pattern.
+- **#10 Reviews & reputation** — depends on GBP (or a reviews API).
+- **#11 Keyword rank tracking + SERP features** — needs a rank-tracking provider/API.
+- **#13 Backlinks / domain authority** — needs a paid Ahrefs/Moz/Semrush API key.
+- **#14 AI Overview / LLM visibility** — track citations in ChatGPT/Perplexity/AI
+  Overviews; needs a prompt-checking harness (can reuse the agents module LLM keys).
+- **#16 Rework health score** — fold GBP, reviews, off-page, technical signals into
+  `lib/magnet/health-score.ts`. Do AFTER the above land.
+
+## Key patterns (for resuming)
+
+- **Single-client-only report**: compute in the section builder only when
+  `clientIds.length === 1` (else return `null`); the view omits the section when null.
+- **Single-client-only source tab**: omit `detailedKey` in `source-registry.ts`;
+  add the id to the `hiddenIds` set in `AnalyticsOverviewView` when `!filteringByClient`.
+- **Slow/live external API**: client-side on-demand panel (useEffect → server
+  action → useTransition), graceful "not configured" when env key missing.
+  Templates: `LsaKpiPanel` (panel), `bing/api.ts` (key gating), `crm/client.ts`
+  (`crmFetch` for GHL).
+- **Magnet DB is read-only** except `/analytics/clients`. To introspect the live
+  schema, a standalone script can use `@next/env` (default import) + `pg`.
+- **Warehouse gaps (verified 2026-06-22):** `google_ads` lacks lost-IS columns;
+  GA tables have no conversions column. Both need pipeline changes.
+
+## Per-feature specs
+
+`docs/superpowers/specs/2026-06-22-{striking-distance-keywords, branded-vs-nonbranded,
+keyword-movement, ctr-outliers, keyword-cannibalization, ga-engagement-by-source,
+ghl-revenue-roi, site-health-cwv, call-quality}-design.md`

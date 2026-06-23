@@ -23,8 +23,12 @@ import {
   Lightbulb,
   Minus,
   MessageSquare,
+  Rocket,
 } from "lucide-react";
 import { getHomeAnalyticsKpis } from "@/actions/analytics";
+import { getClientOnboardingBanners } from "@/actions/onboarding";
+import { getClientProjectsLite, type ClientProjectLite } from "@/actions/client-home";
+import { ClientRequestLauncher } from "@/components/dashboard/ClientRequestLauncher";
 import { cn } from "@/lib/utils";
 import { LeadsSparkline } from "@/components/analytics/LeadsSparkline";
 import type { NarrativeBullet } from "@/lib/magnet/analysis-types";
@@ -823,6 +827,9 @@ export default async function DashboardPage() {
     "shadow-[0_1px_3px_0_oklch(0_0_0_/_0.04),0_12px_30px_-14px_oklch(0_0_0_/_0.10)]",
   ].join(" ");
 
+  const onboardingBanners = isClient ? await getClientOnboardingBanners() : [];
+  const clientReqProjects: ClientProjectLite[] = isClient ? await getClientProjectsLite() : [];
+
   return (
     <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-5 lg:p-6 space-y-4 sm:space-y-5">
       {/* Header */}
@@ -836,7 +843,54 @@ export default async function DashboardPage() {
             Welcome back, <span className="text-brand-gradient">{session.user.name?.split(" ")[0]}</span>
           </h1>
         </div>
+        {isClient && clientReqProjects.length > 0 && (
+          <ClientRequestLauncher projects={clientReqProjects} />
+        )}
       </div>
+
+      {/* ── Resume setup: shown on top while any project is still onboarding ── */}
+      {onboardingBanners.map((b) => (
+        <Link
+          key={b.projectId}
+          href={`/projects/${b.projectId}/onboarding`}
+          className="group relative block overflow-hidden rounded-2xl border border-primary/30 bg-gradient-to-br from-primary/[0.12] to-secondary/[0.16] p-4 sm:p-5 transition hover:border-primary/50"
+        >
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -top-16 -right-12 h-40 w-40 rounded-full bg-primary/15 blur-3xl"
+          />
+          <div className="relative flex items-center gap-4">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-inset ring-primary/30">
+              <Rocket className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
+                Finish setting up
+              </p>
+              <h2 className="mt-0.5 truncate text-[16px] font-bold tracking-tight">
+                {b.projectName}
+              </h2>
+              <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+                {b.progressPct > 0
+                  ? `You're ${b.progressPct}% done — pick up where you left off so we can launch.`
+                  : "A few quick steps so we can start working on your marketing."}
+              </p>
+              {b.progressPct > 0 && (
+                <div className="mt-2 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-foreground/10">
+                  <div
+                    className="h-full rounded-full bg-brand-gradient"
+                    style={{ width: `${b.progressPct}%` }}
+                  />
+                </div>
+              )}
+            </div>
+            <span className="hidden shrink-0 items-center gap-1.5 rounded-lg bg-brand-gradient px-3.5 py-2 text-[13px] font-semibold text-white sm:inline-flex">
+              {b.progressPct > 0 ? "Resume setup" : "Start setup"}
+              <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
+            </span>
+          </div>
+        </Link>
+      ))}
 
       {/* ── Section 1: Project Management ─────────────────────────────────
           Sketch layout: 2x2 stat grid (left) | Urgent panel | Overdue panel.
