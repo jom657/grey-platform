@@ -49,6 +49,9 @@ next-env.d.ts
 # Uploaded files (KB documents, skill test inputs)
 /uploads/
 
+# Superpowers brainstorm scratch (visual companion mockups)
+/.superpowers/
+
 # Claude Code local worktree scratch
 /.claude/worktrees/
 # Personal IDE/launcher config (per-machine, not shared)

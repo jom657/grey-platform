@@ -22,6 +22,7 @@ export const ActivityTypes = {
   APPROVAL_BOARD_CREATED:  "APPROVAL_BOARD_CREATED",
   APPROVAL_SUBMITTED:      "APPROVAL_SUBMITTED",
   APPROVAL_DECIDED:        "APPROVAL_DECIDED",
+  ONBOARDING_COMPLETED:    "ONBOARDING_COMPLETED",
 } as const;
 
 // ── Fire-and-forget logger ─────────────────────────────────────────────────

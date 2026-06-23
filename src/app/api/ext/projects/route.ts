@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
+import { parseServiceCodes, addProjectServices } from "@/lib/onboarding/services";
 
 // ---------------------------------------------------------------------------
 // POST /api/ext/projects — Create a project (Step 1 of setup workflow)
-// Body: { name, description?, ownerId, memberIds?, departmentIds? }
+// Body: { name, description?, ownerId, memberIds?, departmentIds?, services? }
+// `services` is an optional array of ServiceCode strings (e.g. ["SEO",
+// "PPC_GOOGLE"]) the n8n automation passes at checkout — drives the in-app
+// onboarding wizard. Unknown codes are rejected (400), never silently dropped.
 // Note: Subprojects are created separately (Step 2). Templates are applied
 //       per-subproject via /api/ext/projects/[projectId]/apply-template (Step 3).
 // ---------------------------------------------------------------------------
@@ -42,6 +46,16 @@ export async function POST(request: Request) {
   if (!ownerId) {
     return NextResponse.json(
       { success: false, error: "ownerId is required" },
+      { status: 400 }
+    );
+  }
+
+  // Optional services — validate up front so a bad code fails the whole call.
+  const { valid: serviceCodes, invalid: invalidServices } =
+    "services" in body ? parseServiceCodes(body.services) : { valid: [], invalid: [] };
+  if (invalidServices.length > 0) {
+    return NextResponse.json(
+      { success: false, error: `Unknown service code(s): ${invalidServices.join(", ")}` },
       { status: 400 }
     );
   }
@@ -94,8 +108,13 @@ export async function POST(request: Request) {
       },
     });
 
+    // Attach purchased services (idempotent) so the onboarding wizard branches.
+    if (serviceCodes.length > 0) {
+      await addProjectServices(project.id, serviceCodes);
+    }
+
     return NextResponse.json(
-      { success: true, data: { projectId: project.id } },
+      { success: true, data: { projectId: project.id, services: serviceCodes } },
       { status: 201 }
     );
   } catch (err) {
