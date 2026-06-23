@@ -18,6 +18,7 @@ import {
   Td,
   HourHeat,
   Chip,
+  ProgressBar,
   fmtNum,
   fmtDuration,
   fmtPct,
@@ -242,6 +243,90 @@ export function CallsView({
           )}
         </ChartCard>
       </div>
+
+      {/* Call quality — qualified conversations vs hangups/voicemail, and how
+          many callers are fresh leads. From duration + caller history. */}
+      <SectionTitle
+        title="Call quality"
+        subtitle="Qualified conversations & fresh leads"
+      />
+      <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-4">
+        <SourceKpiCard
+          label="Qualified calls"
+          value={fmtNum(data.quality.qualifiedCount)}
+          context={
+            s.total > 0
+              ? `${fmtPct(data.quality.qualifiedRate, 0)} of calls · ≥60s`
+              : "—"
+          }
+        />
+        <SourceKpiCard
+          label="Connected rate"
+          value={s.total > 0 ? fmtPct(data.quality.connectedRate, 0) : "—"}
+          context="Answered or booked"
+        />
+        <SourceKpiCard
+          label="New callers"
+          value={fmtNum(data.quality.newCallers)}
+          context="First-time numbers"
+        />
+        <SourceKpiCard
+          label="Returning callers"
+          value={fmtNum(data.quality.returningCallers)}
+          context="Called before"
+        />
+      </div>
+
+      <TableCard title="Call duration mix">
+        {(() => {
+          const buckets = data.quality.durationBuckets;
+          const max = Math.max(1, ...buckets.map((b) => b.count));
+          const total = buckets.reduce((sum, b) => sum + b.count, 0);
+          if (total === 0) {
+            return (
+              <div className="px-1 py-8 text-center text-sm text-muted-foreground">
+                No calls in this window.
+              </div>
+            );
+          }
+          return (
+            <DataTable>
+              <thead>
+                <tr>
+                  <Th>Length</Th>
+                  <Th align="right">Calls</Th>
+                  <Th width="45%">Share</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {buckets.map((b, i) => (
+                  <tr key={i}>
+                    <Td>
+                      <span style={{ color: "var(--text-0, currentColor)" }}>
+                        {b.label}
+                      </span>
+                    </Td>
+                    <Td align="right" mono>
+                      {fmtNum(b.count)}
+                    </Td>
+                    <Td>
+                      <div className="flex items-center gap-2.5">
+                        <ProgressBar value={b.count} max={max} color={accent} />
+                        <span
+                          className="text-[11px] tabular-nums shrink-0 w-9 text-right"
+                          style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
+                        >
+                          {Math.round((b.count / total) * 100)}%
+                        </span>
+                      </div>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </DataTable>
+          );
+        })()}
+      </TableCard>
 
       <TableCard
         title="Recent calls"

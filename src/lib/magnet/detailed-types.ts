@@ -212,6 +212,22 @@ export type GhlCallsSummary = {
   avgDurationSeconds: number;
 };
 
+/** Call-quality metrics derived from duration + caller history. */
+export type GhlCallQuality = {
+  /** Calls with duration ≥ the qualified threshold (60s). */
+  qualifiedCount: number;
+  /** qualifiedCount / total, 0..1. */
+  qualifiedRate: number;
+  /** (Answered + Booked) / total, 0..1. */
+  connectedRate: number;
+  /** Distinct callers (by phone) with no prior call before the window. */
+  newCallers: number;
+  /** Distinct callers seen before the window. */
+  returningCallers: number;
+  /** Call-length distribution buckets. */
+  durationBuckets: { label: string; count: number }[];
+};
+
 export type GhlCallsSection = {
   summary: GhlCallsSummary;
   priorSummary?: GhlCallsSummary;
@@ -220,6 +236,7 @@ export type GhlCallsSection = {
   daily: { date: string; count: number }[];
   dailyPrior?: { value: number }[];
   recent: GhlCallRow[];
+  quality: GhlCallQuality;
 };
 
 // ── Google Search Console ─────────────────────────────────────────────────────
@@ -260,6 +277,94 @@ export type GscSummary = {
   avgPosition: number;
 };
 
+/** Branded vs non-branded organic split. "Branded" = queries containing the
+ *  client's name/domain (existing awareness); "non-branded" = service/problem
+ *  queries from people who didn't know the business (new demand captured).
+ *  Current + prior totals for delta math. Single-client scope only. */
+export type BrandedSplit = {
+  branded: { clicks: number; impressions: number };
+  nonBranded: { clicks: number; impressions: number };
+  priorBranded: { clicks: number; impressions: number };
+  priorNonBranded: { clicks: number; impressions: number };
+  /** Detection patterns used (lowercased) — surfaced in the UI so the split is
+   *  transparent and auditable. */
+  brandTerms: string[];
+};
+
+/** A page competing for a query that several pages rank for (cannibalization). */
+export type CannibalPage = {
+  page: string;
+  impressions: number;
+  clicks: number;
+  position: number;
+};
+
+/** A query where multiple pages compete — splitting clicks / diluting authority. */
+export type CannibalQuery = {
+  query: string;
+  totalImpressions: number;
+  totalClicks: number;
+  /** Number of competing pages for this query. */
+  pageCount: number;
+  /** Top competing pages (≤ 5), strongest first. */
+  pages: CannibalPage[];
+};
+
+/** A keyword that ranks well but is under-clicked vs the expected CTR for its
+ *  position — a title/meta optimization opportunity. */
+export type CtrOutlierRow = {
+  query: string;
+  /** Dominant ranking page for this query (where to fix the snippet). */
+  page: string;
+  impressions: number;
+  clicks: number;
+  /** Actual CTR (clicks / impressions). */
+  ctr: number;
+  /** Benchmark CTR expected at this average position. */
+  expectedCtr: number;
+  position: number;
+  /** Estimated extra clicks if CTR reached expected (impressions × gap). */
+  clickUpside: number;
+};
+
+/** One keyword in a movement bucket (gained / lost / improved / declined). */
+export type KeywordMovementItem = {
+  query: string;
+  /** Current impressions for gained/improved/declined; prior impressions for lost. */
+  impressions: number;
+  /** Current weighted position; 0 when the keyword is absent this period (lost). */
+  position: number;
+  /** Prior weighted position; null when newly gained. */
+  positionPrior: number | null;
+};
+
+/** Period-over-period change in the organic keyword set. `counts` are the full
+ *  bucket sizes; the arrays are the top 10 of each. Single-client scope only. */
+export type KeywordMovement = {
+  counts: { gained: number; lost: number; improved: number; declined: number };
+  improved: KeywordMovementItem[];
+  declined: KeywordMovementItem[];
+  gained: KeywordMovementItem[];
+  lost: KeywordMovementItem[];
+};
+
+/** A keyword ranking in the "striking distance" band (positions 4–20) — the
+ *  near-miss queries where a small ranking nudge yields the biggest click
+ *  gains. One row per query. */
+export type StrikingKeywordRow = {
+  query: string;
+  /** The page with the most impressions for this query (what to optimize). */
+  page: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  /** Impressions-weighted average position this period (4–20 by definition). */
+  position: number;
+  /** Prior-period weighted position. `null` = the keyword had no impressions
+   *  in the prior window (new this period). Lower is better. */
+  positionPrior: number | null;
+};
+
 export type GscSection = {
   summary: GscSummary;
   priorSummary?: GscSummary;
@@ -267,6 +372,22 @@ export type GscSection = {
   dailyPriorClicks?: { value: number }[];
   topQueries: GscQueryRow[];
   topPages: GscPageRow[];
+  /** Keywords on positions 4–20, ranked by impressions. Single-client scope
+   *  only: `null` = portfolio view (not applicable), `[]` = single client with
+   *  no keywords currently in the band, `[...]` = ranked opportunity rows. */
+  strikingKeywords: StrikingKeywordRow[] | null;
+  /** Branded vs non-branded organic split. Single-client scope only: `null`
+   *  = portfolio view or no brand terms derivable; otherwise the split totals. */
+  brandedSplit: BrandedSplit | null;
+  /** Period-over-period keyword set movement. Single-client scope only:
+   *  `null` = portfolio view; otherwise the buckets. */
+  keywordMovement: KeywordMovement | null;
+  /** Keywords ranking well but under-clicked vs expected CTR. Single-client
+   *  scope only: `null` = portfolio view; otherwise the outlier rows. */
+  ctrOutliers: CtrOutlierRow[] | null;
+  /** Queries with multiple competing pages (cannibalization). Single-client
+   *  scope only: `null` = portfolio view; otherwise the cannibalized queries. */
+  cannibalization: CannibalQuery[] | null;
   byDevice: {
     device: string;
     clicks: number;
@@ -431,6 +552,35 @@ export type CombinedTotals = {
   };
 };
 
+// ── GHL Opportunities (revenue / ROI) ─────────────────────────────────────────
+
+export type GhlOpportunityDeal = {
+  name: string;
+  value: number;
+  /** GHL status — won | open | lost | abandoned. */
+  status: string;
+  createdAt: string; // ISO
+};
+
+/** Revenue / ROI from GHL opportunities. Single-client scope only (live API).
+ *  `connected: false` = no GHL location linked / token / fetch failed. */
+export type GhlOpportunitiesSection = {
+  connected: boolean;
+  wonRevenue: number;
+  openValue: number;
+  lostValue: number;
+  counts: { won: number; open: number; lost: number; abandoned: number; total: number };
+  /** won / (won + lost), 0..1. */
+  winRate: number;
+  /** Average won deal value. */
+  avgDeal: number;
+  /** wonRevenue / paid spend (FB + Google Ads); null when spend is 0. */
+  roas: number | null;
+  paidSpend: number;
+  /** Top recent won deals, newest first. */
+  recentWon: GhlOpportunityDeal[];
+};
+
 // ── Detailed payload returned by the server action ────────────────────────────
 
 export type DetailedAnalytics = {
@@ -442,6 +592,9 @@ export type DetailedAnalytics = {
   lsa: LsaSection;
   ghlForms: GhlFormsSection;
   ghlCalls: GhlCallsSection;
+  /** GHL opportunity revenue/ROI. Single-client scope only: `null` in the
+   *  portfolio view or when no client GHL location is in scope. */
+  ghlOpportunities: GhlOpportunitiesSection | null;
   gsc: GscSection;
   bing: BingSection;
   ga: GaSection;

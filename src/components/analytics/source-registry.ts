@@ -13,7 +13,7 @@
 
 import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
 import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
-import { Bot, Sparkles, type LucideIcon } from "lucide-react";
+import { Bot, Sparkles, Gauge, type LucideIcon } from "lucide-react";
 
 export type SourceId =
   | "overview"
@@ -25,7 +25,8 @@ export type SourceId =
   | "ga"
   | "llm"
   | "ghl"
-  | "local";
+  | "local"
+  | "siteHealth";
 
 export type SourceMeta = {
   id: SourceId;
@@ -139,6 +140,15 @@ export const SOURCES: readonly SourceMeta[] = [
     subtitle: "Geogrid + AdviceLocal citations",
     iconUrl: PLATFORM_LOGOS.geogrid.url,
     color: "var(--c-organic, #36d399)",
+  },
+  {
+    id: "siteHealth",
+    label: "Site Health",
+    short: "Health",
+    subtitle: "Core Web Vitals & PageSpeed (mobile)",
+    Icon: Gauge,
+    color: "var(--c-llm, #f59e0b)",
+    // No detailedKey — single-client-only, fetched on demand (like `local`).
   },
 ] as const;
 

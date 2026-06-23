@@ -222,6 +222,7 @@ function ProjectSourceRenderer({
         <GhlView
           forms={detailed.ghlForms}
           calls={detailed.ghlCalls}
+          opportunities={detailed.ghlOpportunities}
           meta={meta}
           scopeLabel={scopeLabel}
         />

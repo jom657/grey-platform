@@ -9,7 +9,6 @@ import { SubprojectList } from "./subproject-list";
 import { ProjectOverview } from "./project-overview";
 import { ActivityFeed } from "@/components/activity/activity-feed";
 import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
-import { ProjectAnalyticsTab } from "@/components/analytics/ProjectAnalyticsTab";
 import { ProjectCrmTab } from "./project-crm/ProjectCrmTab";
 import { ClientRequestForm } from "./project-requests/ClientRequestForm";
 import { ApprovalsTab } from "./project-approvals/ApprovalsTab";
@@ -22,10 +21,10 @@ import type {
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
-import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, Link2, Share2, MessageSquare, Inbox, CheckCircle2 } from "lucide-react";
+import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2 } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "clientDetails" | "quickLinks" | "socialMediaAudit" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "analytics" | "crm" | "approvals";
+type Tab = "boards" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -49,6 +48,10 @@ interface ProjectPageTabsProps {
   departments: { id: string; name: string }[];
   projectMembers: ProjectMember[];
   canManage: boolean;
+  /** Authoritative analytics link — `Project.magnetClientId`. When set, the
+   *  header "Analytics" button deep-links to `/analytics?clientId=<id>`;
+   *  when null the button renders disabled (no analytics linked). */
+  magnetClientId: number | null;
   overview: FullOverview | null;
   initialActivity: ActivityEntry[];
   aiTabData: AiTabData | null;
@@ -78,6 +81,7 @@ export function ProjectPageTabs({
   departments,
   projectMembers,
   canManage,
+  magnetClientId,
   overview,
   initialActivity,
   aiTabData,
@@ -95,14 +99,11 @@ export function ProjectPageTabs({
   const validTabs: readonly Tab[] = [
     "boards",
     "clientDetails",
-    "quickLinks",
-    "socialMediaAudit",
     "checklist",
     "credentials",
     "contentGmb",
     "activity",
     "ai",
-    "analytics",
     "crm",
     "approvals",
   ];
@@ -172,6 +173,34 @@ export function ProjectPageTabs({
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0">
+            {/* Analytics deep-link — sits beside the assigned-user avatars.
+                Replaces the old "Analytics" sub-tab: instead of an inline
+                panel, it jumps to the main dashboard pre-filtered to this
+                project's linked magnet client. Disabled (non-clickable) when
+                no analytics client is linked to the project. */}
+            {magnetClientId != null ? (
+              <Link href={`/analytics?clientId=${magnetClientId}`}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 gap-1.5 text-muted-foreground hover:text-foreground"
+                >
+                  <BarChart3 className="h-4 w-4" />
+                  <span className="hidden sm:inline">Analytics</span>
+                </Button>
+              </Link>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled
+                title="No analytics linked to this project"
+                className="h-8 gap-1.5 text-muted-foreground/50 cursor-not-allowed"
+              >
+                <BarChart3 className="h-4 w-4" />
+                <span className="hidden sm:inline">Analytics</span>
+              </Button>
+            )}
             {projectMembers.length > 0 && (
               <div className="flex items-center gap-1.5 mr-1">
                 <div className="flex -space-x-2">
@@ -232,11 +261,8 @@ export function ProjectPageTabs({
             [
               { id: "boards",       label: "Board",          Icon: Kanban     },
               { id: "clientDetails",label: "Client Details", Icon: User       },
-              { id: "quickLinks",   label: "Quick Links",    Icon: Link2      },
-              { id: "socialMediaAudit", label: "Social Media Audit", Icon: Share2 },
               { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
               { id: "activity",     label: "Activity",       Icon: Activity   },
-              { id: "analytics",    label: "Analytics",      Icon: BarChart3  },
               { id: "ai",           label: "AI",             Icon: Sparkles   },
               { id: "approvals",    label: "Approvals",      Icon: CheckCircle2 },
               ...(ghlLocationId
@@ -279,24 +305,11 @@ export function ProjectPageTabs({
         {tab === "clientDetails" && (
           <ProjectOverview projectId={projectId} initialOverview={overview} group="clientDetails" canManage={canManage} />
         )}
-        {tab === "quickLinks" && (
-          <ProjectOverview projectId={projectId} initialOverview={overview} group="quickLinks" canManage={canManage} />
-        )}
-        {tab === "socialMediaAudit" && (
-          <ProjectOverview projectId={projectId} initialOverview={overview} group="socialMediaAudit" canManage={canManage} />
-        )}
         {tab === "credentials" && (
           <ProjectOverview projectId={projectId} initialOverview={overview} group="credentials" canManage={canManage} />
         )}
         {tab === "activity" && (
           <ActivityFeed entries={initialActivity} projectId={projectId} />
-        )}
-        {tab === "analytics" && (
-          <ProjectAnalyticsTab
-            projectId={projectId}
-            projectName={projectName}
-            canManage={canManage}
-          />
         )}
         {tab === "ai" && (
           <ProjectAiTab

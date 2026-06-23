@@ -11,8 +11,8 @@ import {
   Eye, EyeOff, Copy, ExternalLink,
   User, Building2, Globe, MapPin, Mail, Phone,
   Briefcase, CalendarDays, Tag,
-  Image, Star, BarChart3, Search, Link2,
-  Apple, HardDrive, FileText,
+  Image, Star, Search, Link2,
+  HardDrive, FileText,
 } from "lucide-react";
 import type { FullOverview } from "@/actions/overview";
 import { updateSectionData } from "@/actions/overview";
@@ -64,10 +64,7 @@ interface TabDef {
 const TABS: TabDef[] = [
   { id: "frontPage",       label: "Front Page",        type: "info"      },
   { id: "quickLinks",      label: "Quick Links",       type: "info"      },
-  { id: "socialMediaAudit",label: "Social Media Audit",type: "table"     },
   { id: "onboarding",      label: "Onboarding",        type: "checklist" },
-  { id: "brandedProfiles", label: "Brand Profile",     type: "table"     },
-  { id: "reputation",      label: "Reputation",        type: "table"     },
   { id: "allLogins",       label: "All Accounts",      type: "table"     },
   { id: "onPageSEO",       label: "On-Page SEO",       type: "checklist" },
   { id: "keywords",        label: "Keyword Density",   type: "table"     },
@@ -91,11 +88,11 @@ const TABS: TabDef[] = [
 
 // Group name → tab IDs shown when that top-level tab is active
 export const SECTION_GROUPS: Record<string, string[]> = {
-  clientDetails:      ["frontPage"],
-  quickLinks:         ["quickLinks"],
-  socialMediaAudit:   ["socialMediaAudit"],
+  // Client Details now also hosts the Resources (former Quick Links) section
+  // as a second sub-tab — Quick Links is no longer a standalone top-level tab.
+  clientDetails:      ["frontPage", "quickLinks"],
   checklist:          ["onboarding", "onPageSEO", "googleAds", "localSEO", "webGoLive"],
-  credentials:        ["allLogins", "brandedProfiles", "reputation"],
+  credentials:        ["allLogins"],
   seoResearch:        ["keywords", "competitors", "nicheEdits", "pbns", "web20"],
   contentGmb:         ["video", "pressRelease", "reviews", "gmbPosts", "googleStack", "gmbPhotos", "notes"],
   subprojectOverview: ["frontPage", "allLogins"],
@@ -109,8 +106,13 @@ const GROUP_LABEL_OVERRIDES: Record<string, Record<string, string>> = {
   },
 };
 
+// Groups rendered as one stacked view (all sections vertically) instead of a
+// sub-tab bar. Client Details stacks its Details + Resources sections so there's
+// no second row of sub-tabs inside the tab.
+const STACKED_GROUPS = new Set(["clientDetails"]);
+
 // Tabs where only managers/owners/admins may delete rows
-const CREDENTIAL_TAB_IDS = new Set(["allLogins", "brandedProfiles", "reputation"]);
+const CREDENTIAL_TAB_IDS = new Set(["allLogins"]);
 
 // ── Front Page ────────────────────────────────────────────────────────────────
 const FRONT_PAGE_GROUPS: FieldGroup[] = [
@@ -139,10 +141,7 @@ const QUICK_LINKS_GROUPS: FieldGroup[] = [
     fields: [
       { key: "clientPhotos",      label: "Client Photos",            type: "url", icon: <Image className="h-3.5 w-3.5" />     },
       { key: "customReviewUrl",   label: "Custom Review URL",        type: "url", icon: <Star className="h-3.5 w-3.5" />      },
-      { key: "dashboardLink",     label: "Dashboard Reporting Link", type: "url", icon: <BarChart3 className="h-3.5 w-3.5" /> },
       { key: "gmbUrl",            label: "GMB URL",                  type: "url", icon: <Search className="h-3.5 w-3.5" />    },
-      { key: "bingPlacesUrl",     label: "Bing Places URL",          type: "url", icon: <Link2 className="h-3.5 w-3.5" />     },
-      { key: "appleMapsUrl",      label: "Apple Maps URL",           type: "url", icon: <Apple className="h-3.5 w-3.5" />     },
       { key: "googleDriveUrl",    label: "Google Drive",             type: "url", icon: <HardDrive className="h-3.5 w-3.5" /> },
       { key: "ghlUrl",            label: "GHL",                      type: "url", icon: <Link2 className="h-3.5 w-3.5" />, defaultValue: "https://app.magnetmarketingseo.com" },
       { key: "calendarLink",      label: "Calendar Link",            type: "url", icon: <CalendarDays className="h-3.5 w-3.5" /> },
@@ -435,23 +434,6 @@ const WEB_GO_LIVE_GROUPS: CGroup[] = [
 
 // ── Table column definitions ──────────────────────────────────────────────────
 const TABLE_COLS: Record<string, ColDef[]> = {
-  brandedProfiles: [
-    { key: "name",      label: "Directory / Site",  readOnly: true, width: "lg" },
-    { key: "signupUrl", label: "Signup URL",         type: "url",   width: "lg" },
-    { key: "liveUrl",   label: "Live URL",           type: "url",   width: "md" },
-    { key: "username",  label: "Username",           width: "md" },
-    { key: "password",  label: "Password",           type: "password", width: "md" },
-    { key: "notes",     label: "Notes",              width: "xl" },
-  ],
-  reputation: [
-    { key: "platform",   label: "Platform",     readOnly: true, width: "md" },
-    { key: "baseUrl",    label: "Base URL",     type: "url",    width: "md" },
-    { key: "brandedPage",label: "Branded Page", type: "url",    width: "md" },
-    { key: "reviewUrl",  label: "Review URL",   type: "url",    width: "md" },
-    { key: "username",   label: "Username",     width: "sm" },
-    { key: "password",   label: "Password",     type: "password", width: "sm" },
-    { key: "notes",      label: "Notes",        width: "lg" },
-  ],
   social: [
     { key: "platform",    label: "Platform",       readOnly: true, width: "sm" },
     { key: "profileLink", label: "Profile Link",   type: "url",    width: "lg" },
@@ -540,88 +522,10 @@ const TABLE_COLS: Record<string, ColDef[]> = {
     { key: "cost",          label: "Cost",            width: "xs" },
     { key: "indexed",       label: "Indexed?",        width: "xs" },
   ],
-  socialMediaAudit: [
-    { key: "platform",      label: "Social Profile",  width: "sm" },
-    { key: "liveLink",      label: "Live Link",       type: "url",      width: "lg" },
-    { key: "username",      label: "Username / Email", width: "md" },
-    { key: "password",      label: "Password",        type: "password", width: "md" },
-    { key: "lastPost",      label: "Last Post",       width: "sm" },
-    { key: "ghl",           label: "GHL?",            type: "check",    width: "xs" },
-    { key: "headerPhoto",   label: "Header Photo?",   type: "check",    width: "xs" },
-    { key: "profilePhoto",  label: "Profile Photo?",  type: "check",    width: "xs" },
-    { key: "websiteFooter", label: "Website Footer?", type: "check",    width: "xs" },
-    { key: "correctInfo",   label: "Correct Bus. Info?", type: "check", width: "xs" },
-    { key: "gmb",           label: "GMB?",            type: "check",    width: "xs" },
-    { key: "signalGenius",  label: "Signal Genius?",  type: "check",    width: "xs" },
-    { key: "notes",         label: "Notes",           type: "textarea", width: "xl" },
-  ],
 };
 
 // ── Default pre-populated rows ────────────────────────────────────────────────
 const DEFAULT_ROWS: Record<string, Row[]> = {
-  brandedProfiles: [
-    { name: "Apple Maps",              signupUrl: "https://businessconnect.apple.com/",          liveUrl: "", username: "", password: "", notes: "Need EIN and domain access to set up." },
-    { name: "Bing Places",             signupUrl: "https://www.bingplaces.com/",                  liveUrl: "", username: "", password: "", notes: "Requires phone call, text message, or postcard verification." },
-    { name: "Localeze",                signupUrl: "https://www.neustarlocaleze.biz/",             liveUrl: "", username: "", password: "", notes: "Requires business document verification and paid subscription." },
-    { name: "Do Not Call Registry",    signupUrl: "https://www.donotcall.gov/register.html",      liveUrl: "", username: "", password: "", notes: "Requires verification of a legitimate business phone number." },
-    { name: "BBB",                     signupUrl: "https://www.bbb.org/get-listed",               liveUrl: "", username: "", password: "", notes: "Requires business document checks and accreditation verification." },
-    { name: "Home Advisor",            signupUrl: "https://pro.homeadvisor.com/",                 liveUrl: "", username: "", password: "", notes: "Requires phone verification, licensing checks, and client approval for billing." },
-    { name: "Thumbtack",               signupUrl: "https://www.thumbtack.com/pro",                liveUrl: "", username: "", password: "", notes: "Requires identity verification + phone verification." },
-    { name: "Yellow Pages",            signupUrl: "https://adsolutions.yp.com/claim-your-business",liveUrl: "", username: "", password: "", notes: "Phone verification required to claim listing." },
-    { name: "Angi / Angie's List",     signupUrl: "https://business.angi.com/",                  liveUrl: "", username: "", password: "", notes: "Requires business verification and approval to pay for leads." },
-    { name: "Yelp",                    signupUrl: "https://biz.yelp.com/",                        liveUrl: "", username: "", password: "", notes: "Requires phone verification to claim the listing." },
-    { name: "Nextdoor",                signupUrl: "https://business.nextdoor.com/",               liveUrl: "", username: "", password: "", notes: "Requires domain email or phone verification." },
-    { name: "Local Chamber of Commerce",signupUrl: "https://www.uschamber.com/co/chambers",      liveUrl: "", username: "", password: "", notes: "Requires membership, payment, and business identity verification." },
-    { name: "Porch",                   signupUrl: "https://pro.porch.com/pro/account/create/account-create", liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Consumer Affairs",        signupUrl: "https://brands.consumeraffairs.com/",          liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Super Pages",             signupUrl: "https://advertising.superpages.com/",           liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Three Best Rated",        signupUrl: "https://threebestrated.com/",                  liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Twitter / X",             signupUrl: "https://twitter.com/i/flow/signup",             liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Prime Buyer Reports",     signupUrl: "https://www.primebuyersreport.org/",            liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Dex Knows",               signupUrl: "https://www.dexknows.com/",                    liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Dun & Bradstreet",        signupUrl: "https://www.dnb.com/",                         liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Groupon",                 signupUrl: "https://www.groupon.com/merchant/",             liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Trust Index",             signupUrl: "https://www.trustindex.io/",                   liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Facebook",                signupUrl: "https://www.facebook.com/pages/create",         liveUrl: "", username: "", password: "", notes: "" },
-    { name: "LinkedIn",                signupUrl: "https://www.linkedin.com/company/setup/new/",  liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Pinterest",               signupUrl: "https://www.pinterest.com/business/create/",   liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Tumblr",                  signupUrl: "https://www.tumblr.com/register",              liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Reddit",                  signupUrl: "https://www.reddit.com/register/",             liveUrl: "", username: "", password: "", notes: "" },
-    { name: "YouTube",                 signupUrl: "https://www.youtube.com/create_channel",       liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Houzz",                   signupUrl: "https://www.houzz.com/professionals/c/signup", liveUrl: "", username: "", password: "", notes: "" },
-    { name: "MapQuest Business",       signupUrl: "https://www.mapquest.com/places/business",     liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Trustpilot",              signupUrl: "https://business.trustpilot.com/",             liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Manta",                   signupUrl: "https://www.manta.com/add-your-company",       liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Whitepages",              signupUrl: "https://www.whitepages.com/",                  liveUrl: "", username: "", password: "", notes: "" },
-    { name: "EZlocal",                 signupUrl: "https://ezlocal.com/add-business",             liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Clutch",                  signupUrl: "https://vendor.clutch.co/",                    liveUrl: "", username: "", password: "", notes: "" },
-    { name: "Hot Frog",                signupUrl: "https://www.hotfrog.com/add",                  liveUrl: "", username: "", password: "", notes: "" },
-    { name: "City Squares",            signupUrl: "https://citysquares.com/",                     liveUrl: "", username: "", password: "", notes: "" },
-    { name: "N49",                     signupUrl: "https://www.n49.com/",                         liveUrl: "", username: "", password: "", notes: "" },
-  ],
-  reputation: [
-    { platform: "Google Business Profile (GBP)", baseUrl: "https://www.google.com/maps", brandedPage: "", reviewUrl: "https://google.com/business", username: "", password: "", notes: "" },
-    { platform: "Better Business Bureau (BBB)",  baseUrl: "https://www.bbb.org",          brandedPage: "", reviewUrl: "", username: "", password: "", notes: "" },
-    { platform: "Facebook",                       baseUrl: "https://www.facebook.com/",   brandedPage: "", reviewUrl: "", username: "", password: "", notes: "" },
-    { platform: "Apple Maps",                     baseUrl: "https://www.apple.com/maps/", brandedPage: "", reviewUrl: "https://register.apple.com/placesonmaps/", username: "", password: "", notes: "" },
-    { platform: "Bing Places",                    baseUrl: "https://www.bing.com/map",    brandedPage: "", reviewUrl: "https://www.bingplaces.com/", username: "", password: "", notes: "" },
-    { platform: "Trust Index",                    baseUrl: "https://www.trustindex.io/",  brandedPage: "", reviewUrl: "https://www.trustindex.io/", username: "", password: "", notes: "" },
-    { platform: "HomeAdvisor",                    baseUrl: "https://www.homeadvisor.com", brandedPage: "", reviewUrl: "", username: "", password: "", notes: "" },
-    { platform: "ConsumerAffairs",                baseUrl: "https://www.consumeraffairs.com", brandedPage: "", reviewUrl: "https://www.consumeraffairs.com/for-business/", username: "", password: "", notes: "" },
-    { platform: "Thumbtack",                      baseUrl: "https://www.thumbtack.com",   brandedPage: "", reviewUrl: "https://www.thumbtack.com/pro", username: "", password: "", notes: "" },
-    { platform: "Yellow Pages",                   baseUrl: "Claim Your Business Listing", brandedPage: "", reviewUrl: "", username: "", password: "", notes: "" },
-    { platform: "Angi (Angie's List)",            baseUrl: "https://www.angi.com",        brandedPage: "", reviewUrl: "", username: "", password: "", notes: "" },
-    { platform: "Yelp",                           baseUrl: "https://www.yelp.com",        brandedPage: "", reviewUrl: "https://biz.yelp.com/", username: "", password: "", notes: "" },
-    { platform: "Houzz",                          baseUrl: "https://www.houzz.com",       brandedPage: "", reviewUrl: "https://www.houzz.com/pro/signup", username: "", password: "", notes: "" },
-    { platform: "Trustpilot",                     baseUrl: "https://www.trustpilot.com",  brandedPage: "", reviewUrl: "https://signup.trustpilot.com/", username: "", password: "", notes: "" },
-    { platform: "Porch",                          baseUrl: "https://porch.com",           brandedPage: "", reviewUrl: "https://porch.com/pro/signup", username: "", password: "", notes: "" },
-    { platform: "Bark",                           baseUrl: "https://www.bark.com/",       brandedPage: "", reviewUrl: "", username: "", password: "", notes: "" },
-    { platform: "Superpages",                     baseUrl: "https://www.superpages.com",  brandedPage: "", reviewUrl: "https://www.neustarlocaleze.biz/products/superpages/", username: "", password: "", notes: "" },
-    { platform: "Manta",                          baseUrl: "https://www.manta.com",       brandedPage: "", reviewUrl: "https://www.manta.com/claim", username: "", password: "", notes: "" },
-    { platform: "MerchantCircle",                 baseUrl: "https://www.merchantcircle.com", brandedPage: "", reviewUrl: "https://www.merchantcircle.com/signup", username: "", password: "", notes: "" },
-    { platform: "Glassdoor",                      baseUrl: "https://www.glassdoor.com",   brandedPage: "", reviewUrl: "https://www.glassdoor.com/employers/", username: "", password: "", notes: "" },
-    { platform: "Indeed",                         baseUrl: "https://www.indeed.com",      brandedPage: "", reviewUrl: "https://www.indeed.com/hire", username: "", password: "", notes: "" },
-  ],
   social: [
     { platform: "Facebook",   profileLink: "", username: "", password: "", lastPost: "", notes: "" },
     { platform: "Twitter / X",profileLink: "", username: "", password: "", lastPost: "", notes: "" },
@@ -639,7 +543,6 @@ const DEFAULT_ROWS: Record<string, Row[]> = {
     { platform: "Website Hosting",  profileLink: "", username: "", email: "", password: "", lastPost: "", notes: "" },
     { platform: "Domain Registrar", profileLink: "", username: "", email: "", password: "", lastPost: "", notes: "" },
     { platform: "GMB",              profileLink: "https://business.google.com/", username: "", email: "", password: "", lastPost: "", notes: "" },
-    { platform: "Recovery Email / Phone", profileLink: "", username: "", email: "", password: "", lastPost: "", notes: "" },
     // ── Social accounts ──
     { platform: "Facebook",         profileLink: "https://www.facebook.com/", username: "", email: "", password: "", lastPost: "", notes: "" },
     { platform: "Instagram",        profileLink: "https://www.instagram.com/", username: "", email: "", password: "", lastPost: "", notes: "" },
@@ -650,15 +553,6 @@ const DEFAULT_ROWS: Record<string, Row[]> = {
     { platform: "Tumblr",           profileLink: "https://www.tumblr.com/", username: "", email: "", password: "", lastPost: "", notes: "" },
     { platform: "Reddit",           profileLink: "https://www.reddit.com/", username: "", email: "", password: "", lastPost: "", notes: "" },
     { platform: "TikTok",           profileLink: "https://www.tiktok.com/", username: "", email: "", password: "", lastPost: "", notes: "" },
-  ],
-  socialMediaAudit: [
-    { platform: "Facebook",  liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
-    { platform: "X",         liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
-    { platform: "Instagram", liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
-    { platform: "LinkedIn",  liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
-    { platform: "Pinterest", liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
-    { platform: "YouTube",   liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
-    { platform: "TikTok",    liveLink: "", username: "", password: "", lastPost: "", ghl: "", headerPhoto: "", profilePhoto: "", websiteFooter: "", correctInfo: "", gmb: "", signalGenius: "", notes: "" },
   ],
 };
 
@@ -739,20 +633,22 @@ function InfoTab({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
-        {!editing ? (
-          <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-            <Pencil className="h-3.5 w-3.5 mr-1.5" />Edit
-          </Button>
-        ) : (
-          <SaveCancel onSave={handleSave} onCancel={handleCancel} isPending={isPending} />
-        )}
-      </div>
-
-      {groups.map((group) => (
+      {groups.map((group, gi) => (
         <div key={group.title} className="rounded-xl border bg-card shadow-sm overflow-hidden">
-          <div className="px-5 py-3.5 border-b bg-muted/30">
+          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b bg-muted/30">
             <h3 className="text-sm font-semibold tracking-wide">{group.title}</h3>
+            {/* Edit / Save controls live in the first card's header so the action
+                sits inside the box rather than floating above it. The edit state
+                spans every group in this section. */}
+            {gi === 0 && (
+              !editing ? (
+                <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                  <Pencil className="h-3.5 w-3.5 mr-1.5" />Edit
+                </Button>
+              ) : (
+                <SaveCancel onSave={handleSave} onCancel={handleCancel} isPending={isPending} />
+              )
+            )}
           </div>
           <div className={cn("p-5 grid gap-4", group.cols === 2 ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1")}>
             {group.fields.map((f) => (
@@ -1256,11 +1152,12 @@ export function ProjectOverview({ projectId, initialOverview, group, canManage }
   };
 
   const activeTabDef = visibleTabs.find((t) => t.id === activeTab) ?? visibleTabs[0];
+  const stacked = group ? STACKED_GROUPS.has(group) : false;
 
   return (
     <div className="flex flex-col h-full">
-      {/* ── Sub-tab bar (hidden when only one section in the group) ─────────── */}
-      {visibleTabs.length > 1 && (
+      {/* ── Sub-tab bar (hidden when stacked or when only one section) ──────── */}
+      {!stacked && visibleTabs.length > 1 && (
         <div className="border-b bg-card overflow-x-auto flex-shrink-0">
           <nav className="flex gap-0.5 px-4 py-1" role="tablist">
             {visibleTabs.map((tab) => (
@@ -1287,7 +1184,13 @@ export function ProjectOverview({ projectId, initialOverview, group, canManage }
       {/* ── Tab content ─────────────────────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto p-6">
         <div className="max-w-6xl mx-auto">
-          {activeTabDef && renderTab(activeTabDef)}
+          {stacked ? (
+            <div className="space-y-8">
+              {visibleTabs.map((tab) => renderTab(tab))}
+            </div>
+          ) : (
+            activeTabDef && renderTab(activeTabDef)
+          )}
         </div>
       </div>
     </div>
