@@ -12,6 +12,7 @@ import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
 import { ProjectCrmTab } from "./project-crm/ProjectCrmTab";
 import { ClientRequestForm } from "./project-requests/ClientRequestForm";
 import { ApprovalsTab } from "./project-approvals/ApprovalsTab";
+import { ProjectFormsTab } from "./project-forms-tab";
 import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
@@ -21,10 +22,11 @@ import type {
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
-import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2 } from "lucide-react";
+import type { OnboardingCounts } from "@/actions/onboarding";
+import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2, ListChecks, ClipboardList } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals";
+type Tab = "boards" | "forms" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -69,6 +71,9 @@ interface ProjectPageTabsProps {
    *  auto-created "Client Requests" subproject which now lives inside the
    *  regular Board tab. */
   isClientUser: boolean;
+  /** CLIENT onboarding tallies — drives the "Finish setup" header pill. Null
+   *  for team viewers (no onboarding to finish on their behalf). */
+  setup: OnboardingCounts | null;
 }
 
 export function ProjectPageTabs({
@@ -91,6 +96,7 @@ export function ProjectPageTabs({
   ghlLocationId,
   ghlLocationName,
   isClientUser,
+  setup,
 }: ProjectPageTabsProps) {
   // Honor a `?tab=` deep-link from the sidebar / external nav. Validated
   // against the known Tab union so an arbitrary query value can't crash
@@ -98,6 +104,7 @@ export function ProjectPageTabs({
   const searchParams = useSearchParams();
   const validTabs: readonly Tab[] = [
     "boards",
+    "forms",
     "clientDetails",
     "checklist",
     "credentials",
@@ -133,8 +140,9 @@ export function ProjectPageTabs({
   }, [searchParams]);
 
   const status = STATUS_MAP[projectStatus] ?? STATUS_MAP.IN_PROGRESS;
-  const visibleMembers = projectMembers.slice(0, 5);
+  const visibleMembers = projectMembers.slice(0, 4);
   const extraMembers = projectMembers.length - visibleMembers.length;
+  const needsSetup = isClientUser && !!setup && setup.completed < setup.total;
 
   return (
     <div className="flex h-full flex-col">
@@ -172,62 +180,91 @@ export function ProjectPageTabs({
             )}
           </div>
 
-          <div className="flex items-center gap-2 flex-shrink-0">
-            {/* Analytics deep-link — sits beside the assigned-user avatars.
-                Replaces the old "Analytics" sub-tab: instead of an inline
-                panel, it jumps to the main dashboard pre-filtered to this
-                project's linked magnet client. Disabled (non-clickable) when
-                no analytics client is linked to the project. */}
-            {magnetClientId != null ? (
-              <Link href={`/analytics?clientId=${magnetClientId}`}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 gap-1.5 text-muted-foreground hover:text-foreground"
-                >
-                  <BarChart3 className="h-4 w-4" />
-                  <span className="hidden sm:inline">Analytics</span>
-                </Button>
-              </Link>
-            ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled
-                title="No analytics linked to this project"
-                className="h-8 gap-1.5 text-muted-foreground/50 cursor-not-allowed"
-              >
-                <BarChart3 className="h-4 w-4" />
-                <span className="hidden sm:inline">Analytics</span>
-              </Button>
-            )}
+          {/* Header actions — one 32px baseline, read left→right as
+              info → secondary → primary:
+              · member-avatar cluster (one unit, exact count in tooltip)
+              · a quiet grouped icon rail for secondary nav (Analytics / Settings)
+              · the Finish-setup pill (CLIENT, while setup unfinished)
+              · the primary CTA (New request)                                    */}
+          <div className="flex items-center gap-2.5 flex-shrink-0">
             {projectMembers.length > 0 && (
-              <div className="flex items-center gap-1.5 mr-1">
-                <div className="flex -space-x-2">
-                  {visibleMembers.map((m) => (
-                    <UserAvatar
-                      key={m.id}
-                      name={m.name}
-                      image={m.image}
-                      className="h-6 w-6 ring-2 ring-background text-[10px]"
-                    />
-                  ))}
-                  {extraMembers > 0 && (
-                    <div className="h-6 w-6 rounded-full ring-2 ring-background bg-muted flex items-center justify-center text-[10px] font-medium text-muted-foreground">
-                      +{extraMembers}
-                    </div>
-                  )}
-                </div>
-                <span className="text-xs text-muted-foreground tabular-nums">{projectMembers.length}</span>
+              <div
+                className="flex -space-x-2"
+                title={`${projectMembers.length} member${projectMembers.length === 1 ? "" : "s"}`}
+              >
+                {visibleMembers.map((m) => (
+                  <UserAvatar
+                    key={m.id}
+                    name={m.name}
+                    image={m.image}
+                    className="h-7 w-7 ring-2 ring-background text-[10px]"
+                  />
+                ))}
+                {extraMembers > 0 && (
+                  <div className="h-7 w-7 rounded-full ring-2 ring-background bg-muted flex items-center justify-center text-[10px] font-medium text-muted-foreground tabular-nums">
+                    +{extraMembers}
+                  </div>
+                )}
               </div>
             )}
+
+            {/* Secondary icon rail — grouped + quiet, separated from the CTA. */}
+            <div className="flex items-center rounded-lg border border-border/60 bg-card/40">
+              {magnetClientId != null ? (
+                <Link
+                  href={`/analytics?clientId=${magnetClientId}`}
+                  title="Analytics"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+                >
+                  <BarChart3 className="h-4 w-4" />
+                </Link>
+              ) : (
+                <span
+                  title="No analytics linked to this project"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground/40 cursor-not-allowed"
+                >
+                  <BarChart3 className="h-4 w-4" />
+                </span>
+              )}
+              {settingsHref && (
+                <>
+                  <span aria-hidden className="h-4 w-px bg-border/60" />
+                  <Link
+                    href={settingsHref}
+                    title="Settings"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+                  >
+                    <Settings className="h-4 w-4" />
+                  </Link>
+                </>
+              )}
+            </div>
+
+            {needsSetup && setup && (
+              <Link
+                href={`/projects/${projectId}/onboarding`}
+                title={
+                  setup.skipped > 0
+                    ? `${setup.skipped} step${setup.skipped === 1 ? "" : "s"} still need your answers`
+                    : "Finish your project setup"
+                }
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 text-[12.5px] font-medium text-amber-600 transition hover:bg-amber-500/15 dark:text-amber-400"
+              >
+                <ListChecks className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Finish setup</span>
+                {setup.skipped > 0 && (
+                  <span className="rounded-full bg-amber-500/20 px-1.5 text-[10px] tabular-nums leading-[18px]">
+                    {setup.skipped}
+                  </span>
+                )}
+              </Link>
+            )}
+
             {isClientUser && (
-              // Primary CTA — the most important action a CLIENT can take on
-              // a project. Sits above the tab strip and stays visible across
-              // every sub-tab, so they never have to hunt for it. Submitting
-              // creates a task in the Client Requests subproject which is
-              // visible to everyone (including the client) inside the
-              // regular Board tab.
+              // Primary CTA — the most important action a CLIENT can take on a
+              // project. Stays visible across every sub-tab. Submitting creates
+              // a task in the Client Requests subproject, visible to everyone
+              // inside the regular Board tab.
               <Button
                 size="sm"
                 onClick={() => setRequestFormOpen(true)}
@@ -237,14 +274,6 @@ export function ProjectPageTabs({
                 <span className="hidden sm:inline">New request</span>
                 <span className="sm:hidden">Request</span>
               </Button>
-            )}
-            {settingsHref && (
-              <Link href={settingsHref}>
-                <Button variant="ghost" size="sm" className="h-8 gap-1.5 text-muted-foreground hover:text-foreground">
-                  <Settings className="h-4 w-4" />
-                  <span className="hidden sm:inline">Settings</span>
-                </Button>
-              </Link>
             )}
           </div>
         </div>
@@ -259,8 +288,9 @@ export function ProjectPageTabs({
         <div className="flex items-center gap-1 mt-4 overflow-x-auto">
           {(
             [
-              { id: "boards",       label: "Board",          Icon: Kanban     },
-              { id: "clientDetails",label: "Client Details", Icon: User       },
+              { id: "boards",       label: "Board",          Icon: Kanban        },
+              { id: "forms",        label: "Forms",          Icon: ClipboardList },
+              { id: "clientDetails",label: "Client Details", Icon: User          },
               { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
               { id: "activity",     label: "Activity",       Icon: Activity   },
               { id: "ai",           label: "AI",             Icon: Sparkles   },
@@ -302,6 +332,7 @@ export function ProjectPageTabs({
             canManage={canManage}
           />
         )}
+        {tab === "forms" && <ProjectFormsTab projectId={projectId} />}
         {tab === "clientDetails" && (
           <ProjectOverview projectId={projectId} initialOverview={overview} group="clientDetails" canManage={canManage} />
         )}

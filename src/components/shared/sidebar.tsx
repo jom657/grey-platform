@@ -27,6 +27,7 @@ import {
   Globe,
   BarChart3,
   Plug,
+  CreditCard,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -210,6 +211,11 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
           : []),
       ];
 
+  // Account section — CLIENT-only billing/plan surface, its own group.
+  const accountItems: NavItemDef[] = isClient
+    ? [{ title: "My Plan", href: "/plan", icon: CreditCard }]
+    : [];
+
   // Admin/manager get the full portfolio dashboard + clients admin.
   // CLIENT users get the same `/analytics` chrome — the page resolves
   // their allowed magnet client(s) server-side and locks the filter
@@ -327,6 +333,25 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
                   icon={item.icon}
                   title={item.title}
                   isActive={isAnalyticsItemActive(item.href)}
+                  onClick={onNavigate}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* Account — CLIENT-only plan/billing, its own group */}
+        {accountItems.length > 0 && (
+          <>
+            <SectionLabel>Account</SectionLabel>
+            <div className="space-y-[1px]">
+              {accountItems.map((item) => (
+                <NavItem
+                  key={item.href}
+                  href={item.href}
+                  icon={item.icon}
+                  title={item.title}
+                  isActive={pathname === item.href}
                   onClick={onNavigate}
                 />
               ))}
@@ -471,6 +496,16 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
             icon={item.icon}
             title={item.title}
             isActive={isAnalyticsItemActive(item.href)}
+            collapsed
+          />
+        ))}
+        {accountItems.map((item) => (
+          <NavItem
+            key={item.href}
+            href={item.href}
+            icon={item.icon}
+            title={item.title}
+            isActive={pathname === item.href}
             collapsed
           />
         ))}

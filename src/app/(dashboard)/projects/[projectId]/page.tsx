@@ -10,6 +10,7 @@ import {
   getProjectUsageStats,
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
+import { getOnboardingSummary } from "@/actions/onboarding";
 import { ProjectPageTabs } from "@/components/project/project-page-tabs";
 import { FloatingChat } from "@/components/chat/floating-chat";
 
@@ -115,6 +116,9 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
   for (const c of project.clientUsers) allMemberMap.set(c.id, c);
   const projectMembers = Array.from(allMemberMap.values());
 
+  // Onboarding summary drives the CLIENT-only "Finish setup" pill in the header.
+  const setup = isLinkedClient ? await getOnboardingSummary(projectId) : null;
+
   return (
     <div className="flex h-full flex-col">
       <ProjectPageTabs
@@ -137,6 +141,7 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
         ghlLocationId={project.ghlLocation?.locationId ?? null}
         ghlLocationName={project.ghlLocation?.name ?? null}
         isClientUser={isLinkedClient}
+        setup={setup}
       />
       <FloatingChat
         projectId={projectId}

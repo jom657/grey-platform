@@ -31,8 +31,14 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
   const current = steps[stepIndex];
   const isLast = stepIndex === steps.length - 1;
 
+  // Progress = completed only. Skipped steps are tracked separately so skipping
+  // everything never reads as "done" (and the team can see what's outstanding).
   const completedCount = useMemo(
-    () => Object.values(statusByKey).filter((s) => s === "COMPLETED" || s === "SKIPPED").length,
+    () => Object.values(statusByKey).filter((s) => s === "COMPLETED").length,
+    [statusByKey],
+  );
+  const skippedCount = useMemo(
+    () => Object.values(statusByKey).filter((s) => s === "SKIPPED").length,
     [statusByKey],
   );
   const progressPct = steps.length ? Math.round((completedCount / steps.length) * 100) : 0;
@@ -140,6 +146,7 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
           <Progress value={progressPct} className="h-2 flex-1" />
           <span className="text-xs tabular-nums text-muted-foreground">
             {completedCount}/{steps.length} done
+            {skippedCount > 0 && ` · ${skippedCount} skipped`}
           </span>
         </div>
       </div>
