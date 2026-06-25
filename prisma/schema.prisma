@@ -352,11 +352,25 @@ enum OnboardingStepStatus {
 // One row per (project, service). Join model rather than a String[] so each
 // service can carry per-service state later. n8n upserts are idempotent via
 // the unique constraint.
+enum BillingStatus {
+  PENDING // requested, awaiting payment — the "new" service
+  ACTIVE // currently paying (recurring)
+  PAID // one-time, fully paid
+  CANCELED // stopped
+}
+
 model ProjectService {
-  id        String      @id @default(cuid())
-  projectId String
-  code      ServiceCode
-  createdAt DateTime    @default(now())
+  id                String        @id @default(cuid())
+  projectId         String
+  code              ServiceCode
+  // Billing/plan details. Cadence is NOT stored — it's fixed per service and
+  // derived from SERVICE_META in src/lib/onboarding/catalog.ts. Default ACTIVE
+  // so n8n-provisioned purchases + team-picker adds (real/live purchases) come
+  // in Active automatically; only the client self-add path writes PENDING.
+  billingStatus     BillingStatus @default(ACTIVE)
+  lastPaidAt        DateTime?
+  requestedByClient Boolean       @default(false)
+  createdAt         DateTime      @default(now())
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
