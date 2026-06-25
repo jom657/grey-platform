@@ -20,6 +20,7 @@ import { AlertCircle, ArrowLeft, Loader2, Save, Trash2 } from "lucide-react";
 import NextLink from "next/link";
 import { ProjectMembersSettings } from "@/components/project/project-members-settings";
 import { ProjectIntegrationsPanel } from "@/components/project/project-integrations-panel";
+import { ProjectServicesPanel } from "@/components/project/project-services-panel";
 
 interface ProjectSettingsPageProps {
   params: Promise<{ projectId: string }>;
@@ -161,6 +162,9 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
             </CardFooter>
           </form>
         </Card>
+
+        {/* Onboarding services — drives the guided wizard's steps */}
+        <ProjectServicesPanel projectId={projectId} />
 
         {/* Integrations — Drive, HighLevel, WhatsApp */}
         <ProjectIntegrationsPanel projectId={projectId} />

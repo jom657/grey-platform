@@ -6,6 +6,7 @@ import { ServiceCode, OnboardingStepStatus } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { requireOnboardingAccess } from "@/lib/role-guards";
 import { resolveSteps, type StepDef } from "@/lib/onboarding/catalog";
+import { parseServiceCodes } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 
 // Front-page fields the team's Overview tab renders. Onboarding answers with
@@ -389,4 +390,111 @@ export async function completeOnboarding(
   revalidatePath(`/projects/${projectId}`);
   revalidatePath("/dashboard");
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// In-app service management (Project Settings → Onboarding services)
+//
+// Replaces the SQL/n8n-only path for setting a project's purchased services.
+// Team-only: ADMIN / MANAGER may manage any project; a MEMBER may manage a
+// project they own or belong to. CLIENT users are always rejected — clients
+// fill in their onboarding answers, they don't pick their own services.
+// ---------------------------------------------------------------------------
+async function requireServiceManageAccess(
+  projectId: string,
+): Promise<{ ok: true; userId: string } | { ok: false; error: string }> {
+  const session = await auth();
+  if (!session?.user?.id) return { ok: false, error: "Unauthorized" };
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (!user || user.role === "CLIENT") return { ok: false, error: "Forbidden" };
+
+  if (user.role === "ADMIN" || user.role === "MANAGER") {
+    return { ok: true, userId: session.user.id };
+  }
+
+  // MEMBER: must own or belong to the project.
+  const member = await prisma.project.findFirst({
+    where: {
+      id: projectId,
+      OR: [
+        { ownerId: session.user.id },
+        { members: { some: { id: session.user.id } } },
+      ],
+    },
+    select: { id: true },
+  });
+  if (!member) return { ok: false, error: "Forbidden" };
+  return { ok: true, userId: session.user.id };
+}
+
+// Read a project's purchased service codes (team-only). Returns null on
+// forbidden so the settings panel can hide itself gracefully.
+export async function getProjectServices(
+  projectId: string,
+): Promise<ServiceCode[] | null> {
+  const access = await requireServiceManageAccess(projectId);
+  if (!access.ok) return null;
+  return loadServices(projectId);
+}
+
+// Set the full list of a project's services (add missing, remove deselected).
+// Idempotent. Recomputes onboarding progress when an onboarding row exists,
+// since changing services changes the resolved step count. Never deletes
+// already-answered OnboardingStepState rows — orphaned answers are simply not
+// surfaced unless the service is re-added.
+export async function setProjectServices(
+  projectId: string,
+  codes: string[],
+): Promise<{ ok: boolean; services?: ServiceCode[]; error?: string }> {
+  const access = await requireServiceManageAccess(projectId);
+  if (!access.ok) return { ok: false, error: access.error };
+
+  const { valid, invalid } = parseServiceCodes(codes);
+  if (invalid.length > 0) {
+    return { ok: false, error: `Unknown service code(s): ${invalid.join(", ")}` };
+  }
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { id: true },
+  });
+  if (!project) return { ok: false, error: "Project not found" };
+
+  const existing = await loadServices(projectId);
+  const target = new Set(valid);
+  const toAdd = valid.filter((c) => !existing.includes(c));
+  const toRemove = existing.filter((c) => !target.has(c));
+
+  await prisma.$transaction(async (tx) => {
+    if (toRemove.length > 0) {
+      await tx.projectService.deleteMany({
+        where: { projectId, code: { in: toRemove } },
+      });
+    }
+    if (toAdd.length > 0) {
+      await tx.projectService.createMany({
+        data: toAdd.map((code) => ({ projectId, code })),
+        skipDuplicates: true,
+      });
+    }
+  });
+
+  // Keep cached progress honest if onboarding is already underway.
+  const onboarding = await prisma.projectOnboarding.findUnique({
+    where: { projectId },
+    select: { id: true, completedAt: true },
+  });
+  if (onboarding && !onboarding.completedAt) {
+    const totalSteps = resolveSteps(valid).length;
+    await recomputeProgress(onboarding.id, totalSteps);
+  }
+
+  revalidatePath(`/projects/${projectId}/onboarding`);
+  revalidatePath(`/projects/${projectId}/settings`);
+
+  return { ok: true, services: valid };
 }

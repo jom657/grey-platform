@@ -4,6 +4,37 @@ import prisma from "@/lib/prisma";
 const ALL_CODES = new Set<string>(Object.values(ServiceCode));
 
 /**
+ * Normalize the client email used as the provisioning dedup key + client
+ * linkage key. Lowercased + trimmed so case/whitespace variants of the same
+ * address collapse to one project (the stored `Project.clientEmail` column is
+ * always normalized, so its case-sensitive unique index is safe). Returns null
+ * for missing/blank input.
+ */
+export function normalizeClientEmail(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const v = input.trim().toLowerCase();
+  return v.length > 0 ? v : null;
+}
+
+/**
+ * Build the compound provisioning dedup key `<normEmail>::<normName>`. One
+ * client (email) may own several projects, but each must be a distinct
+ * business name — so dedup is keyed on (client, business name), not email
+ * alone. The name is trimmed, internal whitespace collapsed, and lowercased so
+ * casing/spacing variants of the SAME name collapse, while a genuinely
+ * different name ("Bloom Roofing" vs "Bloom Roofing LLC") stays separate.
+ * Returns null when there's no email (no email → no dedup → always create).
+ */
+export function buildClientDedupKey(
+  email: string | null,
+  name: string,
+): string | null {
+  if (!email) return null;
+  const normName = name.trim().replace(/\s+/g, " ").toLowerCase();
+  return `${email}::${normName}`;
+}
+
+/**
  * Normalize + validate an incoming list of service codes (e.g. from the n8n
  * provisioning payload). Codes are upper-cased and de-duplicated. Unknown
  * codes are returned in `invalid` so the route can reject rather than silently

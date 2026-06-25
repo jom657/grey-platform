@@ -17,8 +17,13 @@ Branch: `feat/client-portal-onboarding`. Migration: `20260623103010_client_onboa
 
 ```
 1 · PROVISION (n8n, outside the app)
-    Client pays → n8n calls POST /api/ext/projects { services:[...] }
-    → Project (status=ONBOARDING) + ProjectService rows + CLIENT account + welcome email
+    Client pays → n8n calls POST /api/ext/projects { clientEmail, services:[...] }
+    → Project (status=ONBOARDING) + ProjectService rows
+    then PUT /api/ext/projects/{id}/client { clientEmail }
+    → find-or-create CLIENT account + link to project (clientUsers) + welcome email
+    Repeat purchase (same clientEmail + business name) → services merged onto
+    the existing project, same projectId, NO duplicate. Same client, a
+    DIFFERENT business name → a separate project (see "Idempotent provisioning")
 
 2 · ENTER
     Magic-link login → /dashboard
@@ -63,6 +68,8 @@ team's existing Overview tab renders them with no new team-side UI.
 | Wizard UI | `src/components/onboarding/{OnboardingWizard,StepFields}.tsx` |
 | Wizard route | `src/app/(dashboard)/projects/[projectId]/onboarding/page.tsx` |
 | n8n intake (services) | `src/app/api/ext/projects/route.ts`, `src/app/api/ext/projects/[projectId]/services/route.ts` |
+| n8n client assignment | `src/app/api/ext/projects/[projectId]/client/route.ts` (PUT assign / GET / DELETE) |
+| In-app service picker | `src/components/project/project-services-panel.tsx` (mounted in Project Settings) |
 | Resume banner + Request-work | `src/app/(dashboard)/dashboard/page.tsx`, `src/actions/client-home.ts`, `src/components/dashboard/ClientRequestLauncher.tsx` |
 | Access guard alias | `src/lib/role-guards.ts` (`requireOnboardingAccess`) |
 | API docs | `MM-Task-Tracker.md`, `src/components/admin/api-docs-content.tsx` |
@@ -85,11 +92,143 @@ rename once data exists.
 - **Completion notify = in-app only.** A dedicated completion email (new EmailType
   + template) was deferred.
 
-## Known gap / next step
+## In-app service picker
 
-Nothing in the app **writes** `ProjectService` except the n8n API — there is no
-in-app admin UI to set a project's services. Add a service picker to Project
-Settings so onboarding can be configured without SQL/n8n.
+Project Settings → **Onboarding Services** card (`ProjectServicesPanel`) lets the
+team set a project's purchased services without SQL/n8n. Team-only — `ADMIN`/
+`MANAGER` can manage any project, a `MEMBER` only one they own/belong to; CLIENT
+users are rejected. Backed by `getProjectServices` / `setProjectServices` in
+`src/actions/onboarding.ts` (the only in-app **writer** of `ProjectService`; the
+n8n `PUT .../services` route still does idempotent add-only upserts). Labels/
+blurbs come from `SERVICE_META` in `catalog.ts`.
+
+Save semantics: the selection is the full target set — deselecting removes that
+`ProjectService` row, selecting adds it. Already-answered `OnboardingStepState`
+rows for a removed service are **not** deleted (orphaned answers reappear if the
+service is re-added). Onboarding `progressPct` is recomputed on save when an
+incomplete onboarding row exists, since the resolved step count changes.
+
+## Idempotent provisioning (no duplicate projects)
+
+A client may own **multiple projects — one per distinct business name**. So dedup
+is keyed on the **compound** `(client email, business name)`, not email alone.
+Two columns on `Project` (migration `20260624000000_add_project_client_dedup`):
+
+- `clientEmail` — nullable, **non-unique** tag (normalized lowercase+trim); the
+  denormalized "who's the client". Authoritative linkage is `clientUsers`.
+- `clientDedupKey` — nullable, **`@unique`**, `<normEmail>::<normName>` where the
+  name is lowercased + whitespace-collapsed. Built by `buildClientDedupKey` in
+  `src/lib/onboarding/services.ts`.
+
+`POST /api/ext/projects` behavior:
+
+- **New (client, business)** → no row matches the key → project created with both
+  columns set, `201 { created: true }`.
+- **Repeat purchase, same business** → key matches → new `services` merge via
+  `addProjectServices` onto the existing project, **same** `projectId`,
+  `200 { created: false }`. The wizard re-resolves to include the new service's
+  steps; the resume banner returns the client to the same onboarding.
+- **Same client, different business name** → different key → a **separate**
+  project is created (intended — one client, many projects).
+- **Concurrent double-fire** → one loses the unique-index insert (`P2002`); the
+  route catches it and falls through to the merge path, so the retry is safe.
+
+Email alone is too coarse (blocks a client's second business); name alone is
+unreliable (clients type it differently each form — "Bloom Roofing LLC" vs
+"Bloom Roofing"). The compound key collapses true duplicates (same client + same
+name) while allowing genuinely separate businesses. n8n must send `clientEmail`
+on every provisioning call; omitting it falls back to legacy create-always.
+
+This is **prevention only** — it stops *new* duplicates. Pre-existing duplicate
+projects (created before this shipped) are not retroactively merged; consolidate
+those manually (or build a one-off merge tool — deferred).
+
+### Assigning the client to the project
+
+`PUT /api/ext/projects/[projectId]/client { clientEmail, name? }` is the n8n call
+that links the paying client to their project. It (1) stamps `Project.clientEmail`
++ the compound `clientDedupKey` (from the email and the project's name) and (2)
+finds-or-creates the CLIENT `User` for that email and connects it to
+`Project.clientUsers` — which is what actually surfaces the project in the
+client's portal + the "Resume setup" banner. Password stays null (magic-link
+login). Idempotent re-link; `GET` reads the current assignment, `DELETE ?email=`
+unlinks (clearing both columns). Conflicts: this client already has a *different*
+project with the **same business name** → `409` with that `projectId` (a
+different name is fine — one client, many projects); email owned by a non-CLIENT
+(team) account → `409`. Route: `src/app/api/ext/projects/[projectId]/client/route.ts`.
+
+### Next step
+
+A dedicated completion email (new `EmailType` + template) is still deferred —
+completion notifies the team in-app only.
+
+## Session handoff (2026-06-25) — for continuing on another machine
+
+This session continued the feature on `main` (the branch is already merged). All
+work below is **committed but NOT pushed** unless you push it. Everything
+typechecks (`npx tsc --noEmit`) and lints clean.
+
+### ⚠️ Do this first on the other machine
+
+1. **Pull** the branch you committed to (`main` unless told otherwise).
+2. **Deploy the migration** — the new columns don't exist in the DB yet:
+   ```bash
+   npx prisma generate
+   npx prisma migrate deploy   # NOT migrate dev — dev/prod share one VPS DB
+   ```
+   Migration: `20260624000000_add_project_client_dedup` (adds
+   `Project.clientEmail` non-unique + `Project.clientDedupKey` unique). Until
+   this runs, the provisioning + client routes throw at runtime.
+
+### What shipped this session
+
+1. **In-app service picker** (Project Settings → "Onboarding Services") — closes
+   the original "no in-app way to set services" gap. Files:
+   `src/components/project/project-services-panel.tsx`,
+   `getProjectServices`/`setProjectServices` + `requireServiceManageAccess` in
+   `src/actions/onboarding.ts`, `SERVICE_META` in `catalog.ts`. See "In-app
+   service picker" above.
+2. **Idempotent provisioning** (no duplicate projects) — compound dedup key
+   `(clientEmail, business name)`. One client can own many projects, one per
+   distinct business name. See "Idempotent provisioning" above. Files:
+   `schema.prisma` (`clientEmail` + `clientDedupKey`), migration above,
+   `buildClientDedupKey`/`normalizeClientEmail` in `lib/onboarding/services.ts`,
+   `POST /api/ext/projects/route.ts`.
+3. **Assign-client endpoint + shared helper** — `PUT/GET/DELETE
+   /api/ext/projects/[id]/client`. Core logic in
+   `src/lib/onboarding/assign-client.ts` (`assignClientToProject` +
+   `ClientAssignValidationError`), reused by the REST route. Find-or-creates the
+   CLIENT user (magic-link, no password) and links `clientUsers`. See "Assigning
+   the client to the project" above.
+4. **MCP tools** (now 24 total) — `assign_project_client`,
+   `set_project_services`, `list_project_services` in `src/app/api/mcp/route.ts`,
+   reusing the same shared helpers as the REST routes. Count + grid bumped in
+   `src/components/admin/api-docs-content.tsx`; tool list updated in `CLAUDE.md`.
+5. **Docs** — `MM-Task-Tracker.md` (REST reference), `api-docs-content.tsx`
+   (in-app cards + workflow steps 1/1a/1b), this file.
+
+### Provisioning flow n8n should follow
+
+```
+POST /api/ext/projects { name, ownerId, clientEmail, services:[...] }
+  → dedup on (clientEmail, name); 201 created:true | 200 created:false (merged)
+PUT  /api/ext/projects/{projectId}/client { clientEmail, name }
+  → find-or-create CLIENT account + link to portal
+PUT  /api/ext/projects/{projectId}/services { services:[...] }   (or set at POST)
+```
+
+### Open follow-ups (not started)
+
+- **Pre-existing duplicate projects** (e.g. the 3 "Bloom Roofing" rows) are NOT
+  retroactively merged — prevention only. Needs a one-off consolidation/merge
+  pass or manual cleanup.
+- **No `create_project` MCP tool** — project creation is REST-only. To expose
+  the dedup-aware POST over MCP, extract its logic into a shared `src/lib/`
+  helper (mirror `assign-client.ts`) and register a tool.
+- **Name normalization does NOT strip suffixes** — "Bloom Roofing LLC" vs "Bloom
+  Roofing" are treated as different businesses (separate projects). Revisit if
+  they should dedup as the same business.
+- **Completion email** still deferred (see "Next step" above).
 
 ## Testing locally
 
