@@ -25,19 +25,33 @@ import { ServiceCode } from "@prisma/client";
 // agency's real access mailbox / MCC if different.
 export const AGENCY_ACCESS_EMAIL = "access@magnetmarketingseo.com";
 
-// Human-friendly labels + blurbs for each ServiceCode. Used by the in-app
-// service picker (Project Settings) and any other surface that lists services.
-// Keep in sync with the ServiceCode enum — every code must have an entry.
-export const SERVICE_META: Record<ServiceCode, { label: string; blurb: string }> = {
-  SEO: { label: "SEO", blurb: "Organic search growth + content." },
-  LOCAL_SEO: { label: "Local SEO", blurb: "Map pack + local rankings." },
-  GBP: { label: "Google Business Profile", blurb: "Profile management + posts." },
-  PPC_GOOGLE: { label: "Google Ads", blurb: "Paid search campaigns." },
-  LSA: { label: "Local Services Ads", blurb: "Google Guaranteed lead ads." },
-  META_ADS: { label: "Social Media Management", blurb: "Facebook / Instagram content + ads." },
-  WEB_DESIGN: { label: "Website Design", blurb: "New build or redesign." },
-  BRAND_LOGO: { label: "Brand & Logo", blurb: "Logo + brand identity design." },
+// Billing cadence is FIXED per service (not per client) — a recurring retainer
+// (MONTHLY) or a one-off project (ONE_TIME). It lives here as the single source
+// of truth and is derived everywhere; it is never stored on ProjectService.
+export type BillingCadence = "MONTHLY" | "ONE_TIME";
+
+// Human-friendly labels + blurbs + cadence for each ServiceCode. Used by the
+// in-app service picker (Project Settings), the client "Your plan" card, and any
+// other surface that lists services. Keep in sync with the ServiceCode enum —
+// every code must have an entry.
+export const SERVICE_META: Record<
+  ServiceCode,
+  { label: string; blurb: string; cadence: BillingCadence }
+> = {
+  SEO: { label: "SEO", blurb: "Organic search growth + content.", cadence: "MONTHLY" },
+  LOCAL_SEO: { label: "Local SEO", blurb: "Map pack + local rankings.", cadence: "MONTHLY" },
+  GBP: { label: "Google Business Profile", blurb: "Profile management + posts.", cadence: "MONTHLY" },
+  PPC_GOOGLE: { label: "Google Ads", blurb: "Paid search campaigns.", cadence: "MONTHLY" },
+  LSA: { label: "Local Services Ads", blurb: "Google Guaranteed lead ads.", cadence: "MONTHLY" },
+  META_ADS: { label: "Social Media Management", blurb: "Facebook / Instagram content + ads.", cadence: "MONTHLY" },
+  WEB_DESIGN: { label: "Website Design", blurb: "New build or redesign.", cadence: "ONE_TIME" },
+  BRAND_LOGO: { label: "Brand & Logo", blurb: "Logo + brand identity design.", cadence: "ONE_TIME" },
 };
+
+// Cadence for a service code. Fixed per service — see BillingCadence above.
+export function serviceCadence(code: ServiceCode): BillingCadence {
+  return SERVICE_META[code].cadence;
+}
 
 export type FieldType =
   | "text"
@@ -560,8 +574,10 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
   ],
 };
 
-// Stable order in which services contribute their steps.
-const SERVICE_ORDER: ServiceCode[] = [
+// Stable order in which services contribute their steps. Also the single source
+// of truth for display order on every surface that lists services (team picker,
+// client "Your plan" card, add-a-service dialog).
+export const SERVICE_ORDER: ServiceCode[] = [
   ServiceCode.SEO,
   ServiceCode.LOCAL_SEO,
   ServiceCode.GBP,
@@ -593,4 +609,43 @@ export function resolveSteps(codes: ServiceCode[]): StepDef[] {
     (SERVICE_STEPS[code] ?? []).forEach(push);
   }
   return out;
+}
+
+// A resolved section of steps, tagged with where it came from — the shared
+// "General" basics or a specific purchased service. Lets the Forms tab show
+// which service each form belongs to (SEO / Website Design / Google Ads / …).
+export interface StepGroup {
+  /** "common" for shared basics, otherwise the ServiceCode. */
+  key: string;
+  /** Display label — "General" or the service's SERVICE_META label. */
+  label: string;
+  steps: StepDef[];
+}
+
+// Same dedup + ordering as resolveSteps, but grouped by origin. A step shared
+// across services is attributed to the first group that introduces it (General
+// wins over any service; earlier services win over later ones).
+export function resolveStepGroups(codes: ServiceCode[]): StepGroup[] {
+  const seen = new Set<string>();
+  const groups: StepGroup[] = [];
+
+  const take = (steps: StepDef[]): StepDef[] => {
+    const picked: StepDef[] = [];
+    for (const s of steps) {
+      if (seen.has(s.key)) continue;
+      seen.add(s.key);
+      picked.push(s);
+    }
+    return picked;
+  };
+
+  const common = take(COMMON_STEPS);
+  if (common.length) groups.push({ key: "common", label: "General", steps: common });
+
+  for (const code of SERVICE_ORDER) {
+    if (!codes.includes(code)) continue;
+    const steps = take(SERVICE_STEPS[code] ?? []);
+    if (steps.length) groups.push({ key: code, label: SERVICE_META[code].label, steps });
+  }
+  return groups;
 }

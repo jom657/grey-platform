@@ -2,10 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
-import { ServiceCode, OnboardingStepStatus } from "@prisma/client";
+import { ServiceCode, OnboardingStepStatus, BillingStatus } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { requireOnboardingAccess } from "@/lib/role-guards";
-import { resolveSteps, type StepDef } from "@/lib/onboarding/catalog";
+import {
+  resolveSteps,
+  type StepDef,
+  SERVICE_META,
+  SERVICE_ORDER,
+  type BillingCadence,
+} from "@/lib/onboarding/catalog";
 import { parseServiceCodes } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 
@@ -76,21 +82,67 @@ async function ensureOnboarding(projectId: string) {
   return created.id;
 }
 
-// Recompute + persist progress = (completed + skipped) / totalSteps.
+// Recompute + persist progress = completed / totalSteps. Skipped steps do NOT
+// count as progress — skipping all steps must never read as 100% done.
 async function recomputeProgress(onboardingId: string, totalSteps: number) {
   if (totalSteps <= 0) return 0;
-  const done = await prisma.onboardingStepState.count({
-    where: {
-      onboardingId,
-      status: { in: [OnboardingStepStatus.COMPLETED, OnboardingStepStatus.SKIPPED] },
-    },
+  const completed = await prisma.onboardingStepState.count({
+    where: { onboardingId, status: OnboardingStepStatus.COMPLETED },
   });
-  const pct = Math.min(100, Math.round((done / totalSteps) * 100));
+  const pct = Math.min(100, Math.round((completed / totalSteps) * 100));
   await prisma.projectOnboarding.update({
     where: { id: onboardingId },
     data: { progressPct: pct },
   });
   return pct;
+}
+
+// Per-project onboarding tallies. "Addressed" = COMPLETED or SKIPPED (the client
+// consciously dealt with the step); untouched steps (no state / PENDING /
+// IN_PROGRESS) are what keeps the first-run banner alive. Orphaned states for
+// services that were since removed are ignored.
+export interface OnboardingCounts {
+  total: number;
+  completed: number;
+  skipped: number;
+  pending: number; // untouched — never seen/decided
+  completedAt: string | null;
+}
+
+async function computeOnboardingCounts(projectId: string): Promise<OnboardingCounts> {
+  const services = await loadServices(projectId);
+  const steps = resolveSteps(services);
+  const total = steps.length;
+
+  const onboarding = await prisma.projectOnboarding.findUnique({
+    where: { projectId },
+    select: { id: true, completedAt: true },
+  });
+  if (!onboarding) {
+    return { total, completed: 0, skipped: 0, pending: total, completedAt: null };
+  }
+
+  const resolvedKeys = new Set(steps.map((s) => s.key));
+  const states = await prisma.onboardingStepState.findMany({
+    where: { onboardingId: onboarding.id },
+    select: { stepKey: true, status: true },
+  });
+
+  let completed = 0;
+  let skipped = 0;
+  for (const s of states) {
+    if (!resolvedKeys.has(s.stepKey)) continue; // service removed since
+    if (s.status === OnboardingStepStatus.COMPLETED) completed++;
+    else if (s.status === OnboardingStepStatus.SKIPPED) skipped++;
+  }
+  const pending = Math.max(0, total - completed - skipped);
+  return {
+    total,
+    completed,
+    skipped,
+    pending,
+    completedAt: onboarding.completedAt?.toISOString() ?? null,
+  };
 }
 
 export interface OnboardingBanner {
@@ -99,10 +151,11 @@ export interface OnboardingBanner {
   progressPct: number;
 }
 
-// For the client home: projects whose onboarding is incomplete and that the
-// current user is a CLIENT on. Drives the "Resume setup" banner. "Incomplete"
-// = the project is still in ONBOARDING status, OR onboarding was started but
-// not finished — so skipping out always leaves a visible way back.
+// For the client home: the loud "Start/Resume setup" banner. It is a first-run
+// nudge only — it shows while the client still has UNTOUCHED steps (pending > 0).
+// Once they've addressed every step (filled or consciously skipped), the banner
+// retires so they aren't nagged about steps they chose to skip. The quiet "Your
+// setup" card on /plan (with a skipped badge) is the durable way back after that.
 export async function getClientOnboardingBanners(): Promise<OnboardingBanner[]> {
   const session = await auth();
   if (!session?.user?.id) return [];
@@ -115,21 +168,102 @@ export async function getClientOnboardingBanners(): Promise<OnboardingBanner[]> 
         { onboarding: { is: { startedAt: { not: null } } } },
       ],
     },
-    select: {
-      id: true,
-      name: true,
-      onboarding: { select: { progressPct: true, completedAt: true } },
-    },
+    select: { id: true, name: true },
     orderBy: { createdAt: "desc" },
   });
 
-  return projects
-    .filter((p) => !p.onboarding?.completedAt)
-    .map((p) => ({
+  const banners: OnboardingBanner[] = [];
+  for (const p of projects) {
+    const counts = await computeOnboardingCounts(p.id);
+    if (counts.pending <= 0) continue; // every step addressed → no nag
+    banners.push({
       projectId: p.id,
       projectName: p.name,
-      progressPct: p.onboarding?.progressPct ?? 0,
-    }));
+      progressPct: counts.total ? Math.round((counts.completed / counts.total) * 100) : 0,
+    });
+  }
+  return banners;
+}
+
+// Client-accessible onboarding summary for the persistent "Your setup" card on
+// /plan. Returns null on forbidden so the card hides itself.
+export async function getOnboardingSummary(
+  projectId: string,
+): Promise<OnboardingCounts | null> {
+  try {
+    await requireOnboardingAccess(projectId);
+  } catch {
+    return null;
+  }
+  return computeOnboardingCounts(projectId);
+}
+
+// Save edits made from the project "Forms" tab (the structured view/edit of the
+// onboarding answers). Any project member (team or linked client) may edit.
+// A step that now holds a value is marked COMPLETED; empty steps keep their
+// existing status (no silent downgrade). Re-syncs into the team's Overview but
+// does NOT notify — this is an edit, not a first completion.
+export async function saveProjectForms(
+  projectId: string,
+  answersByKey: Record<string, Record<string, unknown>>,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await requireOnboardingAccess(projectId);
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Forbidden" };
+  }
+
+  const services = await loadServices(projectId);
+  const steps = resolveSteps(services);
+  const stepByKey = new Map(steps.map((s) => [s.key, s]));
+  const onboardingId = await ensureOnboarding(projectId);
+
+  const existing = await prisma.onboardingStepState.findMany({
+    where: { onboardingId },
+    select: { stepKey: true, status: true },
+  });
+  const statusByKey = new Map(existing.map((s) => [s.stepKey, s.status]));
+
+  const hasValue = (ans: Record<string, unknown>) =>
+    Object.values(ans).some(
+      (v) =>
+        v !== undefined &&
+        v !== null &&
+        v !== "" &&
+        !(Array.isArray(v) && v.length === 0),
+    );
+
+  const ops = Object.entries(answersByKey)
+    .filter(([stepKey]) => stepByKey.has(stepKey))
+    .map(([stepKey, ans]) => {
+      const status = hasValue(ans)
+        ? OnboardingStepStatus.COMPLETED
+        : statusByKey.get(stepKey) ?? OnboardingStepStatus.PENDING;
+      return prisma.onboardingStepState.upsert({
+        where: { onboardingId_stepKey: { onboardingId, stepKey } },
+        create: { onboardingId, stepKey, status, answers: JSON.stringify(ans) },
+        update: { status, answers: JSON.stringify(ans) },
+      });
+    });
+  if (ops.length > 0) await prisma.$transaction(ops);
+
+  await recomputeProgress(onboardingId, steps.length);
+
+  // Keep the team's Overview tab in sync with the edit (no notification).
+  const allStates = await prisma.onboardingStepState.findMany({
+    where: { onboardingId },
+    select: { stepKey: true, status: true, answers: true },
+  });
+  const flat = flattenAnswers(allStates);
+  const skippedTitles = allStates
+    .filter((s) => s.status === OnboardingStepStatus.SKIPPED && stepByKey.has(s.stepKey))
+    .map((s) => stepByKey.get(s.stepKey)!.title);
+  await projectAnswersToOverview(projectId, flat, services, skippedTitles);
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath(`/projects/${projectId}/onboarding`);
+  revalidatePath("/dashboard");
+  return { ok: true };
 }
 
 export async function getOnboardingState(projectId: string): Promise<OnboardingState | null> {
@@ -273,6 +407,7 @@ async function projectAnswersToOverview(
   projectId: string,
   flat: Record<string, unknown>,
   services: ServiceCode[],
+  skippedTitles: string[],
 ) {
   await prisma.projectOverview.upsert({
     where: { projectId },
@@ -298,7 +433,12 @@ async function projectAnswersToOverview(
   const merged = {
     ...current,
     frontPage: { ...currentFrontPage, ...frontPagePatch },
-    onboarding: { answers: flat, services, completedAt: new Date().toISOString() },
+    onboarding: {
+      answers: flat,
+      services,
+      skippedSteps: skippedTitles,
+      completedAt: new Date().toISOString(),
+    },
   };
 
   const brandColors = typeof flat.brandColors === "string" ? flat.brandColors : undefined;
@@ -327,19 +467,48 @@ export async function completeOnboarding(
   }
 
   const services = await loadServices(projectId);
+  const steps = resolveSteps(services);
+  const totalSteps = steps.length;
   const onboardingId = await ensureOnboarding(projectId);
 
   const states = await prisma.onboardingStepState.findMany({
     where: { onboardingId },
-    select: { answers: true },
+    select: { stepKey: true, status: true, answers: true },
   });
   const flat = flattenAnswers(states);
 
-  await projectAnswersToOverview(projectId, flat, services);
+  // Finishing means "I'm done" — any resolved step the client never marked
+  // COMPLETED is recorded as SKIPPED so nothing is left dangling as untouched.
+  // This is what lets the first-run banner retire after Finish (pending → 0)
+  // while the /plan "Your setup" card still shows the skipped count.
+  const statusByKey = new Map(states.map((s) => [s.stepKey, s.status]));
+  const toSkip = steps.filter(
+    (s) => statusByKey.get(s.key) !== OnboardingStepStatus.COMPLETED,
+  );
+  if (toSkip.length > 0) {
+    await prisma.$transaction(
+      toSkip.map((s) =>
+        prisma.onboardingStepState.upsert({
+          where: { onboardingId_stepKey: { onboardingId, stepKey: s.key } },
+          create: { onboardingId, stepKey: s.key, status: OnboardingStepStatus.SKIPPED },
+          update: { status: OnboardingStepStatus.SKIPPED },
+        }),
+      ),
+    );
+  }
+
+  const completedCount = steps.length - toSkip.length;
+  const skippedTitles = toSkip.map((s) => s.title);
+
+  await projectAnswersToOverview(projectId, flat, services, skippedTitles);
 
   await prisma.projectOnboarding.update({
     where: { id: onboardingId },
-    data: { completedAt: new Date(), progressPct: 100 },
+    data: {
+      completedAt: new Date(),
+      // Honest progress — completed steps only, never a flat 100% on skips.
+      progressPct: totalSteps ? Math.round((completedCount / totalSteps) * 100) : 0,
+    },
   });
 
   // Move the project out of ONBOARDING (only if it hasn't already advanced).
@@ -367,13 +536,17 @@ export async function completeOnboarding(
     for (const m of project.members) recipientIds.add(m.id);
     recipientIds.delete(access.userId);
 
+    const skippedNote =
+      skippedTitles.length > 0
+        ? ` ${skippedTitles.length} step${skippedTitles.length === 1 ? "" : "s"} skipped: ${skippedTitles.join(", ")}.`
+        : "";
     for (const userId of recipientIds) {
       await prisma.notification.create({
         data: {
           userId,
           type: "PROJECT_UPDATED",
           title: `${project.name}: onboarding complete`,
-          message: "The client finished onboarding — review their answers in the project Overview.",
+          message: `The client finished onboarding — review their answers in the project Overview.${skippedNote}`,
         },
       });
     }
@@ -383,7 +556,7 @@ export async function completeOnboarding(
     projectId,
     userId: access.userId,
     type: ActivityTypes.ONBOARDING_COMPLETED,
-    metadata: { services },
+    metadata: { services, skipped: skippedTitles },
   });
 
   revalidatePath(`/projects/${projectId}/onboarding`);
@@ -497,4 +670,206 @@ export async function setProjectServices(
   revalidatePath(`/projects/${projectId}/settings`);
 
   return { ok: true, services: valid };
+}
+
+// ---------------------------------------------------------------------------
+// Service plan details (billing status + cadence + last-paid)
+//
+// Cadence is fixed per service (from SERVICE_META) and never stored. The client
+// sees a read-only "Your plan" card and can self-add a service (→ PENDING). The
+// team manages status + last-paid on the Project Settings picker.
+// ---------------------------------------------------------------------------
+export interface ServicePlanItem {
+  code: ServiceCode;
+  label: string;
+  cadence: BillingCadence;
+  billingStatus: BillingStatus;
+  lastPaidAt: string | null;
+  requestedByClient: boolean;
+}
+
+// Load a project's services with billing details, in stable catalog order.
+// Includes CANCELED rows (callers decide whether to surface them).
+async function loadServiceDetails(projectId: string): Promise<ServicePlanItem[]> {
+  const rows = await prisma.projectService.findMany({
+    where: { projectId },
+    select: { code: true, billingStatus: true, lastPaidAt: true, requestedByClient: true },
+  });
+  const byCode = new Map(rows.map((r) => [r.code, r]));
+  return SERVICE_ORDER.filter((c) => byCode.has(c)).map((c) => {
+    const r = byCode.get(c)!;
+    return {
+      code: c,
+      label: SERVICE_META[c].label,
+      cadence: SERVICE_META[c].cadence,
+      billingStatus: r.billingStatus,
+      lastPaidAt: r.lastPaidAt?.toISOString() ?? null,
+      requestedByClient: r.requestedByClient,
+    };
+  });
+}
+
+// Notify a project's team (owner + members, minus one user) in-app.
+async function notifyProjectTeam(
+  projectId: string,
+  excludeUserId: string,
+  title: string,
+  message: string,
+) {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { owner: { select: { id: true } }, members: { select: { id: true } } },
+  });
+  if (!project) return;
+  const ids = new Set<string>();
+  ids.add(project.owner.id);
+  for (const m of project.members) ids.add(m.id);
+  ids.delete(excludeUserId);
+  for (const userId of ids) {
+    await prisma.notification.create({
+      data: { userId, type: "PROJECT_UPDATED", title, message },
+    });
+  }
+}
+
+// Client-facing: read the plan for a project (CLIENT must be linked; team
+// allowed too). Returns null on forbidden so the card hides itself gracefully.
+export async function getClientPlan(projectId: string): Promise<ServicePlanItem[] | null> {
+  try {
+    await requireOnboardingAccess(projectId);
+  } catch {
+    return null;
+  }
+  return loadServiceDetails(projectId);
+}
+
+// Team-facing read with billing details, for the Project Settings picker.
+export async function getProjectServiceDetails(
+  projectId: string,
+): Promise<ServicePlanItem[] | null> {
+  const access = await requireServiceManageAccess(projectId);
+  if (!access.ok) return null;
+  return loadServiceDetails(projectId);
+}
+
+// Client self-serve "Add a service". Records the service as PENDING (awaiting
+// payment — Stripe later), attaches its onboarding steps, reopens a completed
+// onboarding so the client is guided to fill them, and notifies the team.
+export async function addClientService(
+  projectId: string,
+  code: string,
+): Promise<{ ok: boolean; error?: string; redirectTo?: string }> {
+  let access;
+  try {
+    access = await requireOnboardingAccess(projectId);
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Forbidden" };
+  }
+
+  const { valid, invalid } = parseServiceCodes([code]);
+  if (invalid.length > 0 || valid.length !== 1) {
+    return { ok: false, error: "Unknown service" };
+  }
+  const svc = valid[0];
+
+  const existing = await prisma.projectService.findUnique({
+    where: { projectId_code: { projectId, code: svc } },
+    select: { id: true, billingStatus: true },
+  });
+  if (existing) {
+    if (existing.billingStatus === BillingStatus.CANCELED) {
+      // Re-activating a previously canceled service — flip back to PENDING.
+      await prisma.projectService.update({
+        where: { id: existing.id },
+        data: { billingStatus: BillingStatus.PENDING, requestedByClient: true },
+      });
+    } else {
+      return { ok: false, error: "That service is already on your plan." };
+    }
+  } else {
+    await prisma.projectService.create({
+      data: {
+        projectId,
+        code: svc,
+        billingStatus: BillingStatus.PENDING,
+        requestedByClient: true,
+      },
+    });
+  }
+
+  // The new service adds onboarding steps. Reopen a completed onboarding so the
+  // "Resume setup" banner returns and the client is guided to fill them.
+  const onboardingId = await ensureOnboarding(projectId);
+  const totalSteps = resolveSteps(await loadServices(projectId)).length;
+  await prisma.projectOnboarding.update({
+    where: { id: onboardingId },
+    data: { completedAt: null },
+  });
+  await recomputeProgress(onboardingId, totalSteps);
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { name: true },
+  });
+  await notifyProjectTeam(
+    projectId,
+    access.userId,
+    `${project?.name ?? "Project"}: new service requested`,
+    `The client added ${SERVICE_META[svc].label} — pending payment. Review their onboarding answers as they come in.`,
+  );
+
+  logActivity({
+    projectId,
+    userId: access.userId,
+    type: ActivityTypes.SERVICE_ADDED,
+    metadata: { code: svc, requestedByClient: true },
+  });
+
+  revalidatePath("/dashboard");
+  revalidatePath(`/projects/${projectId}/onboarding`);
+  revalidatePath(`/projects/${projectId}/settings`);
+  return { ok: true, redirectTo: `/projects/${projectId}/onboarding` };
+}
+
+// Team-facing: update a single service's billing status + last-paid date.
+// Cadence is fixed per service and not editable. Team-only.
+export async function updateServiceBilling(
+  projectId: string,
+  code: string,
+  input: { billingStatus: string; lastPaidAt: string | null },
+): Promise<{ ok: boolean; error?: string }> {
+  const access = await requireServiceManageAccess(projectId);
+  if (!access.ok) return { ok: false, error: access.error };
+
+  const { valid, invalid } = parseServiceCodes([code]);
+  if (invalid.length > 0 || valid.length !== 1) {
+    return { ok: false, error: "Unknown service" };
+  }
+  const svc = valid[0];
+
+  const validStatuses = Object.values(BillingStatus) as string[];
+  if (!validStatuses.includes(input.billingStatus)) {
+    return { ok: false, error: "Invalid billing status" };
+  }
+
+  let lastPaidAt: Date | null = null;
+  if (input.lastPaidAt) {
+    lastPaidAt = new Date(input.lastPaidAt);
+    if (isNaN(lastPaidAt.getTime())) return { ok: false, error: "Invalid date" };
+  }
+
+  const existing = await prisma.projectService.findUnique({
+    where: { projectId_code: { projectId, code: svc } },
+    select: { id: true },
+  });
+  if (!existing) return { ok: false, error: "Service not on this project" };
+
+  await prisma.projectService.update({
+    where: { id: existing.id },
+    data: { billingStatus: input.billingStatus as BillingStatus, lastPaidAt },
+  });
+
+  revalidatePath(`/projects/${projectId}/settings`);
+  revalidatePath("/dashboard");
+  return { ok: true };
 }
