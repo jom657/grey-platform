@@ -25,6 +25,20 @@ import { ServiceCode } from "@prisma/client";
 // agency's real access mailbox / MCC if different.
 export const AGENCY_ACCESS_EMAIL = "access@magnetmarketingseo.com";
 
+// Human-friendly labels + blurbs for each ServiceCode. Used by the in-app
+// service picker (Project Settings) and any other surface that lists services.
+// Keep in sync with the ServiceCode enum — every code must have an entry.
+export const SERVICE_META: Record<ServiceCode, { label: string; blurb: string }> = {
+  SEO: { label: "SEO", blurb: "Organic search growth + content." },
+  LOCAL_SEO: { label: "Local SEO", blurb: "Map pack + local rankings." },
+  GBP: { label: "Google Business Profile", blurb: "Profile management + posts." },
+  PPC_GOOGLE: { label: "Google Ads", blurb: "Paid search campaigns." },
+  LSA: { label: "Local Services Ads", blurb: "Google Guaranteed lead ads." },
+  META_ADS: { label: "Social Media Management", blurb: "Facebook / Instagram content + ads." },
+  WEB_DESIGN: { label: "Website Design", blurb: "New build or redesign." },
+  BRAND_LOGO: { label: "Brand & Logo", blurb: "Logo + brand identity design." },
+};
+
 export type FieldType =
   | "text"
   | "textarea"

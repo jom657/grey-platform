@@ -92,6 +92,18 @@ model Project {
   // clients.business_name; admins can override in Project Settings. No FK
   // — the target row lives in a different database.
   magnetClientId      Int?
+  // The paying client's email, normalized to lowercase + trimmed. NON-unique:
+  // one client can own several projects (one per distinct business). Stored as
+  // a denormalized "who's the client" tag; the authoritative client linkage is
+  // the `clientUsers` relation. The dedup happens on `clientDedupKey` below.
+  clientEmail         String?
+  // Compound dedup key for n8n provisioning: `<normEmail>::<normName>` (lower
+  // + whitespace-collapsed business name). UNIQUE so a repeat purchase for the
+  // SAME business finds this project and merges the new services in, while the
+  // same client buying for a DIFFERENT business name creates a separate
+  // project. Nullable — only n8n-provisioned projects carry it; in-app projects
+  // leave it null (Postgres treats NULLs as distinct under a unique index).
+  clientDedupKey      String?       @unique
   // HighLevel sub-account this project surfaces (messages, calendar,
   // contacts). Nullable — most projects have no CRM linkage. Set from the
   // admin integrations page after the OAuth install completes.

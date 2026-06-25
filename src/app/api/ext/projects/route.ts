@@ -1,14 +1,31 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
-import { parseServiceCodes, addProjectServices } from "@/lib/onboarding/services";
+import {
+  parseServiceCodes,
+  addProjectServices,
+  normalizeClientEmail,
+  buildClientDedupKey,
+} from "@/lib/onboarding/services";
 
 // ---------------------------------------------------------------------------
-// POST /api/ext/projects — Create a project (Step 1 of setup workflow)
-// Body: { name, description?, ownerId, memberIds?, departmentIds?, services? }
+// POST /api/ext/projects — Create-or-update a project (Step 1 of setup workflow)
+// Body: { name, description?, ownerId, clientEmail?, memberIds?, departmentIds?, services? }
 // `services` is an optional array of ServiceCode strings (e.g. ["SEO",
 // "PPC_GOOGLE"]) the n8n automation passes at checkout — drives the in-app
 // onboarding wizard. Unknown codes are rejected (400), never silently dropped.
+//
+// `clientEmail` is the paying client's email. When present (with `name`) it
+// makes this call IDEMPOTENT per (client, business): a repeat purchase for the
+// SAME business finds the existing project and merges in the newly-bought
+// services instead of creating a duplicate. A client buying for a DIFFERENT
+// business name gets a separate project — one client can own many projects,
+// one per distinct business. Dedup is on the compound key
+// `<normEmail>::<normBusinessName>`, never email alone (that would wrongly
+// block a client's second business) and never name alone (two real clients can
+// share a name). When `clientEmail` is omitted the call falls back to legacy
+// create-only behavior (no dedup possible).
+//
 // Note: Subprojects are created separately (Step 2). Templates are applied
 //       per-subproject via /api/ext/projects/[projectId]/apply-template (Step 3).
 // ---------------------------------------------------------------------------
@@ -29,6 +46,7 @@ export async function POST(request: Request) {
   const description =
     typeof body.description === "string" ? body.description.trim() : null;
   const ownerId = typeof body.ownerId === "string" ? body.ownerId : "";
+  const clientEmail = normalizeClientEmail(body.clientEmail);
   const memberIds = Array.isArray(body.memberIds)
     ? (body.memberIds as string[]).filter((id) => typeof id === "string")
     : [];
@@ -60,6 +78,11 @@ export async function POST(request: Request) {
     );
   }
 
+  // Compound dedup key: <normEmail>::<normBusinessName>. Null when no email
+  // (→ no dedup → always create). Same (client, business) collapses; same
+  // client + different business name → separate project.
+  const clientDedupKey = buildClientDedupKey(clientEmail, name);
+
   try {
     // Verify owner exists and is active
     const owner = await prisma.user.findUnique({
@@ -71,6 +94,42 @@ export async function POST(request: Request) {
         { success: false, error: "Owner not found or inactive" },
         { status: 404 }
       );
+    }
+
+    // Idempotency: if this (client, business name) already has a project, this
+    // is a repeat purchase for the same business — merge the new services onto
+    // it rather than spawning a duplicate. Return the SAME projectId with
+    // created:false so n8n can tell the two cases apart. A different business
+    // name yields a different key, so the same client's other businesses fall
+    // through to the create path below.
+    if (clientDedupKey) {
+      const existing = await prisma.project.findUnique({
+        where: { clientDedupKey },
+        select: { id: true },
+      });
+      if (existing) {
+        const added =
+          serviceCodes.length > 0
+            ? await addProjectServices(existing.id, serviceCodes)
+            : 0;
+        const rows = await prisma.projectService.findMany({
+          where: { projectId: existing.id },
+          select: { code: true },
+          orderBy: { code: "asc" },
+        });
+        return NextResponse.json(
+          {
+            success: true,
+            data: {
+              projectId: existing.id,
+              created: false,
+              servicesAdded: added,
+              services: rows.map((r) => r.code),
+            },
+          },
+          { status: 200 }
+        );
+      }
     }
 
     // Resolve department members
@@ -97,6 +156,8 @@ export async function POST(request: Request) {
         name,
         description: description || null,
         ownerId,
+        ...(clientEmail && { clientEmail }),
+        ...(clientDedupKey && { clientDedupKey }),
         members: {
           connect: allMemberIds.map((id) => ({ id })),
         },
@@ -114,10 +175,60 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(
-      { success: true, data: { projectId: project.id, services: serviceCodes } },
+      {
+        success: true,
+        data: {
+          projectId: project.id,
+          created: true,
+          servicesAdded: serviceCodes.length,
+          services: serviceCodes,
+        },
+      },
       { status: 201 }
     );
   } catch (err) {
+    // Race: two provisioning calls for the same brand-new (client, business)
+    // can both pass the existence check, then one loses the unique-index
+    // insert (P2002). Recover by treating the loser as the returning-client
+    // path — merge services onto the row the winner created.
+    if (
+      clientDedupKey &&
+      typeof err === "object" &&
+      err !== null &&
+      (err as { code?: string }).code === "P2002"
+    ) {
+      try {
+        const winner = await prisma.project.findUnique({
+          where: { clientDedupKey },
+          select: { id: true },
+        });
+        if (winner) {
+          const added =
+            serviceCodes.length > 0
+              ? await addProjectServices(winner.id, serviceCodes)
+              : 0;
+          const rows = await prisma.projectService.findMany({
+            where: { projectId: winner.id },
+            select: { code: true },
+            orderBy: { code: "asc" },
+          });
+          return NextResponse.json(
+            {
+              success: true,
+              data: {
+                projectId: winner.id,
+                created: false,
+                servicesAdded: added,
+                services: rows.map((r) => r.code),
+              },
+            },
+            { status: 200 }
+          );
+        }
+      } catch {
+        // fall through to the generic 500 below
+      }
+    }
     console.error("[API] POST /api/ext/projects error:", err);
     return NextResponse.json(
       { success: false, error: "Failed to create project" },

@@ -20,6 +20,11 @@ import {
   applyTemplateToSubproject,
   SubprojectValidationError,
 } from "@/lib/subprojects/create";
+import {
+  assignClientToProject,
+  ClientAssignValidationError,
+} from "@/lib/onboarding/assign-client";
+import { parseServiceCodes, addProjectServices } from "@/lib/onboarding/services";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -791,6 +796,91 @@ function buildServer() {
       });
       if (!overview) return err("Project overview not found");
       return ok(overview);
+    }
+  );
+
+  // ── 23. assign_project_client ────────────────────────────────────────────
+  server.tool(
+    "assign_project_client",
+    "Assign a client to a project by email. Stamps the project's clientEmail tag + compound dedup key AND finds-or-creates the CLIENT user account for that email, linking it so the client sees the project in their portal. Idempotent. One client can own many projects, but each must be a distinct business name — assigning a client who already has a different project with this project's name returns a 409 (conflictProjectId points at the existing one). The client signs in via magic link (no password).",
+    {
+      projectId: z.string().describe("Project ID to assign the client to"),
+      clientEmail: z.string().describe("Paying client's email — becomes the CLIENT account login + dedup key"),
+      name: z
+        .string()
+        .optional()
+        .describe("Display name — used only when creating a brand-new CLIENT account for this email"),
+    },
+    async ({ projectId, clientEmail, name }) => {
+      try {
+        const result = await assignClientToProject({ projectId, clientEmail, name: name ?? null });
+        return ok(result);
+      } catch (e) {
+        if (e instanceof ClientAssignValidationError) {
+          return err(
+            e.conflictProjectId
+              ? `${e.message} (existing projectId: ${e.conflictProjectId})`
+              : e.message
+          );
+        }
+        console.error("[MCP] assign_project_client error:", e);
+        return err("Failed to assign client");
+      }
+    }
+  );
+
+  // ── 24. set_project_services ─────────────────────────────────────────────
+  server.tool(
+    "set_project_services",
+    "Add a project's purchased marketing services (drives the in-app onboarding wizard's steps). Idempotent — adds any missing codes, never removes or duplicates. Valid codes: SEO, LOCAL_SEO, GBP, PPC_GOOGLE, LSA, META_ADS, WEB_DESIGN, BRAND_LOGO (unknown codes are rejected). Returns the full service list + how many were newly added.",
+    {
+      projectId: z.string().describe("Project ID to set services on"),
+      services: z
+        .array(z.string())
+        .describe("Service codes to add, e.g. [\"SEO\",\"PPC_GOOGLE\"]"),
+    },
+    async ({ projectId, services }) => {
+      try {
+        const project = await prisma.project.findUnique({
+          where: { id: projectId },
+          select: { id: true },
+        });
+        if (!project) return err("Project not found");
+
+        const { valid, invalid } = parseServiceCodes(services);
+        if (invalid.length > 0) return err(`Unknown service code(s): ${invalid.join(", ")}`);
+
+        const added = await addProjectServices(projectId, valid);
+        const rows = await prisma.projectService.findMany({
+          where: { projectId },
+          select: { code: true },
+          orderBy: { code: "asc" },
+        });
+        return ok({ services: rows.map((r) => r.code), added });
+      } catch (e) {
+        console.error("[MCP] set_project_services error:", e);
+        return err("Failed to set services");
+      }
+    }
+  );
+
+  // ── 25. list_project_services ────────────────────────────────────────────
+  server.tool(
+    "list_project_services",
+    "List a project's purchased marketing service codes.",
+    { projectId: z.string() },
+    async ({ projectId }) => {
+      const project = await prisma.project.findUnique({
+        where: { id: projectId },
+        select: { id: true },
+      });
+      if (!project) return err("Project not found");
+      const rows = await prisma.projectService.findMany({
+        where: { projectId },
+        select: { code: true },
+        orderBy: { code: "asc" },
+      });
+      return ok({ services: rows.map((r) => r.code) });
     }
   );
 

@@ -201,7 +201,8 @@ export function ApiDocsContent() {
             </thead>
             <tbody>
               {[
-                { step: "1", action: "Create project (optional services[] drives onboarding)", endpoint: "POST /api/ext/projects" },
+                { step: "1", action: "Create project (clientEmail dedups returning clients; services[] drives onboarding)", endpoint: "POST /api/ext/projects" },
+                { step: "1a", action: "Assign client to project by email (find-or-create CLIENT account + link)", endpoint: "PUT /api/ext/projects/{projectId}/client" },
                 { step: "1b (optional)", action: "Set purchased services", endpoint: "PUT /api/ext/projects/{projectId}/services" },
                 { step: "2", action: "Create subproject(s) / board(s)", endpoint: "POST /api/ext/projects/{projectId}/subprojects" },
                 { step: "3 (optional)", action: "Apply template to a subproject", endpoint: "POST /api/ext/projects/{projectId}/apply-template" },
@@ -232,20 +233,32 @@ export function ApiDocsContent() {
       {/* ── Step 1: Create Project ── */}
       <GroupHeader
         step={1}
-        title="Create Project"
-        description="Creates a bare project with members and departments. Subprojects and templates are set up in subsequent steps."
+        title="Create Project & Assign Client"
+        description="Create the project (deduped by clientEmail so a returning client never spawns a duplicate), assign the paying client by email, and set purchased services. Subprojects and templates follow."
       />
 
       <Endpoint
         method="POST"
         path="/api/ext/projects"
-        description="Create a new project. Returns the projectId needed for all subsequent steps."
+        description="Create a project, or — when the same (clientEmail, name) already has a project — merge the new services onto it instead of creating a duplicate. One client can own many projects (one per distinct business name). Returns the projectId needed for all subsequent steps."
       >
         <Section title="Request Body (JSON)">
           <ParamTable
             params={[
               { name: "name", type: "string", required: true, description: "Project name" },
-              { name: "ownerId", type: "string", required: true, description: "User ID of the project owner" },
+              { name: "ownerId", type: "string", required: true, description: "User ID of the project owner (your internal PM)" },
+              {
+                name: "clientEmail",
+                type: "string",
+                required: false,
+                description: "Paying client's email. Combined with name into the dedup key <email>::<business name>. Same client + same business name → services merge onto the existing project (same projectId, created:false). Same client + a different business name → a separate project (one client may own many). Omit for legacy create-always.",
+              },
+              {
+                name: "services",
+                type: "string[]",
+                required: false,
+                description: "Purchased service codes — drives the onboarding wizard. Valid: SEO, LOCAL_SEO, GBP, PPC_GOOGLE, LSA, META_ADS, WEB_DESIGN, BRAND_LOGO. Unknown codes → 400.",
+              },
               { name: "description", type: "string", required: false, description: "Project description" },
               { name: "memberIds", type: "string[]", required: false, description: "Array of user IDs to add as members" },
               {
@@ -265,18 +278,170 @@ export function ApiDocsContent() {
   -d '{
     "name": "Acme Corp Website",
     "ownerId": "cm4x7abc123",
-    "description": "Full website redesign",
-    "departmentIds": ["dept-design-id"],
-    "memberIds": ["cm4x7def456"]
+    "clientEmail": "owner@acmecorp.com",
+    "services": ["SEO", "PPC_GOOGLE"],
+    "description": "Full website redesign"
   }'`}</CodeBlock>
         </Section>
 
-        <Section title="Success Response (201)">
+        <Section title="Success Response — new client (201)">
           <CodeBlock>{`{
   "success": true,
   "data": {
-    "projectId": "cm5abc123xyz"
+    "projectId": "cm5abc123xyz",
+    "created": true,
+    "servicesAdded": 2,
+    "services": ["SEO", "PPC_GOOGLE"]
   }
+}`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response — returning client, services merged (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "projectId": "cm5abc123xyz",
+    "created": false,
+    "servicesAdded": 1,
+    "services": ["META_ADS", "PPC_GOOGLE", "SEO"]
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── Step 1a: Assign client ── */}
+      <Endpoint
+        method="PUT"
+        path="/api/ext/projects/{projectId}/client"
+        description="Assign a client to the project by email. Stamps the clientEmail tag + compound dedup key AND finds-or-creates the CLIENT account for that email, linking it so the client sees the project in their portal. One client can be on many projects (distinct business names). Idempotent. The client signs in via magic link (no password); n8n owns the welcome email."
+      >
+        <Section title="Request Body (JSON)">
+          <ParamTable
+            params={[
+              { name: "clientEmail", type: "string", required: true, description: "Client's email. Normalized (lowercase + trimmed). Becomes the dedup key + the linked CLIENT account's login." },
+              { name: "name", type: "string", required: false, description: "Display name — used only when a brand-new CLIENT account is created for this email." },
+            ]}
+          />
+        </Section>
+
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X PUT https://your-domain.com/api/ext/projects/cm5abc123xyz/client \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "clientEmail": "owner@acmecorp.com",
+    "name": "Acme Corp"
+  }'`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "projectId": "cm5abc123xyz",
+    "clientEmail": "owner@acmecorp.com",
+    "clientUserId": "clu_abc",
+    "accountCreated": true,
+    "clientUsers": [
+      { "id": "clu_abc", "email": "owner@acmecorp.com", "name": "Acme Corp", "isActive": true }
+    ]
+  }
+}`}</CodeBlock>
+        </Section>
+
+        <Section title="Conflicts (409)">
+          <CodeBlock>{`// This client already has a DIFFERENT project with the same business
+// name — reuse that one (assigning to a project with a different name
+// is fine; one client can own many projects):
+{ "success": false, "error": "This client already has a project with this business name",
+  "data": { "projectId": "cm5other999" } }
+
+// Email belongs to a team (non-CLIENT) account:
+{ "success": false, "error": "A non-client account already uses this email" }`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/client"
+        description="Read the project's assigned client email and linked CLIENT account(s)."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/client" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "clientEmail": "owner@acmecorp.com",
+    "clientUsers": [
+      { "id": "clu_abc", "email": "owner@acmecorp.com", "name": "Acme Corp", "isActive": true }
+    ]
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="DELETE"
+        path="/api/ext/projects/{projectId}/client?email={email}"
+        description="Unassign a client: disconnects the CLIENT user from the project and clears clientEmail if that client owned it. The user account itself is never deleted."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X DELETE "https://your-domain.com/api/ext/projects/cm5abc123xyz/client?email=owner@acmecorp.com" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": { "clientEmail": null, "clientUsers": [] }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── Step 1b: Set services ── */}
+      <Endpoint
+        method="PUT"
+        path="/api/ext/projects/{projectId}/services"
+        description="Set/add a project's purchased services after creation. Idempotent — adds any missing codes, never removes or duplicates. Drives which steps the onboarding wizard shows."
+      >
+        <Section title="Request Body (JSON)">
+          <ParamTable
+            params={[
+              { name: "services", type: "string[]", required: true, description: "Service codes. Valid: SEO, LOCAL_SEO, GBP, PPC_GOOGLE, LSA, META_ADS, WEB_DESIGN, BRAND_LOGO. Unknown codes → 400." },
+            ]}
+          />
+        </Section>
+
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X PUT https://your-domain.com/api/ext/projects/cm5abc123xyz/services \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "services": ["SEO", "GBP"] }'`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": { "services": ["GBP", "SEO"], "added": 2 }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/services"
+        description="List a project's purchased service codes."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/services" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": { "services": ["GBP", "SEO"] }
 }`}</CodeBlock>
         </Section>
       </Endpoint>
@@ -1585,9 +1750,9 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (21)</p>
+          <p className="text-sm font-medium mb-2">Available tools (24)</p>
           <div className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
-            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","create_template","create_email_template","create_subproject","apply_template"].map((t) => (
+            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","create_template","create_email_template","create_subproject","apply_template","assign_project_client","set_project_services","list_project_services"].map((t) => (
               <code key={t} className="bg-muted rounded px-1.5 py-0.5">{t}</code>
             ))}
           </div>
