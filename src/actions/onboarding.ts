@@ -18,13 +18,25 @@ import { logActivity, ActivityTypes } from "@/lib/activity";
 // Front-page fields the team's Overview tab renders. Onboarding answers with
 // these keys project straight into ProjectOverview.sectionData.frontPage.
 const FRONT_PAGE_KEYS = [
+  // Business basics
   "companyName",
+  "clientName",
   "website",
   "businessPhone",
   "businessEmail",
   "businessAddress",
   "serviceArea",
   "businessDescription",
+  // Goals
+  "primaryGoal",
+  "targetAudience",
+  "competitors",
+  // Brand & voice
+  "logo",
+  "brandColors",
+  "brandFonts",
+  "toneOfVoice",
+  "brandNotes",
 ] as const;
 
 export interface OnboardingStepView {
@@ -294,12 +306,39 @@ export async function getOnboardingState(projectId: string): Promise<OnboardingS
     select: { progressPct: true, completedAt: true },
   });
 
+  // Pre-fill fields already captured at payment (pushed by n8n into
+  // ProjectOverview.frontPage) so the client never re-enters business name,
+  // contact name, phone, email, etc. Only seeds fields the client hasn't
+  // answered yet — saved answers always win. Keys match by design (the
+  // business-basics field keys are the FRONT_PAGE_FIELDS keys).
+  const overviewRow = await prisma.projectOverview.findUnique({
+    where: { projectId },
+    select: { sectionData: true },
+  });
+  let frontPage: Record<string, unknown> = {};
+  if (overviewRow?.sectionData) {
+    try {
+      const parsed = JSON.parse(overviewRow.sectionData) as Record<string, unknown>;
+      frontPage = (parsed.frontPage as Record<string, unknown>) ?? {};
+    } catch {
+      frontPage = {};
+    }
+  }
+  const seedIsEmpty = (v: unknown) =>
+    v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+
   const stepViews: OnboardingStepView[] = steps.map((step) => {
     const st = byKey.get(step.key);
+    const answers = parseAnswers(st?.answers ?? null);
+    for (const f of step.fields) {
+      if (seedIsEmpty(answers[f.key]) && !seedIsEmpty(frontPage[f.key])) {
+        answers[f.key] = frontPage[f.key];
+      }
+    }
     return {
       step,
       status: st?.status ?? OnboardingStepStatus.PENDING,
-      answers: parseAnswers(st?.answers ?? null),
+      answers,
     };
   });
 
