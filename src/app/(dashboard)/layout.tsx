@@ -5,6 +5,7 @@ import { Sidebar } from "@/components/shared/sidebar";
 import { MobileNavTrigger } from "@/components/shared/mobile-nav-trigger";
 import { NotificationInitializer } from "@/components/notifications/notification-initializer";
 import { TaskSelectionBar } from "@/components/board/task-selection-bar";
+import { ClientTourProvider } from "@/components/tour/ClientTourProvider";
 
 export default async function DashboardLayout({
   children,
@@ -40,6 +41,7 @@ export default async function DashboardLayout({
       <style>{`html, body { height: 100%; overflow: hidden; }`}</style>
       <div className="dashboard-shell flex h-screen overflow-hidden">
         <NotificationInitializer />
+        {currentUser?.role === "CLIENT" && <ClientTourProvider />}
         {/* Sidebar runs full viewport height — its own header (brand +
             collapse button) sits flush with the top of the screen, matching
             the SEO Command Dashboard reference. */}

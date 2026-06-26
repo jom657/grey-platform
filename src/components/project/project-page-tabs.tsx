@@ -229,6 +229,7 @@ export function ProjectPageTabs({
                 <Link
                   href={`/analytics?clientId=${magnetClientId}`}
                   title="Analytics"
+                  data-tour="proj-analytics"
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
                 >
                   <BarChart3 className="h-4 w-4" />
@@ -236,6 +237,7 @@ export function ProjectPageTabs({
               ) : (
                 <span
                   title="No analytics linked to this project"
+                  data-tour="proj-analytics"
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground/40 cursor-not-allowed"
                 >
                   <BarChart3 className="h-4 w-4" />
@@ -258,6 +260,7 @@ export function ProjectPageTabs({
             {needsSetup && setup && (
               <Link
                 href={`/projects/${projectId}/onboarding`}
+                data-tour="proj-finish-setup"
                 title={
                   setup.skipped > 0
                     ? `${setup.skipped} step${setup.skipped === 1 ? "" : "s"} still need your answers`
@@ -283,6 +286,7 @@ export function ProjectPageTabs({
               <Button
                 size="sm"
                 onClick={() => setRequestFormOpen(true)}
+                data-tour="proj-new-request"
                 className="h-8 gap-1.5 shadow-sm"
               >
                 <Inbox className="h-4 w-4" />
@@ -319,6 +323,7 @@ export function ProjectPageTabs({
             return (
               <button
                 key={id}
+                data-tour={`proj-tab-${id}`}
                 onClick={() => setTab(id)}
                 className={cn(
                   "relative inline-flex items-center gap-1.5 px-3 py-1.5 mb-1 rounded-md text-sm font-medium whitespace-nowrap flex-shrink-0 transition-all",

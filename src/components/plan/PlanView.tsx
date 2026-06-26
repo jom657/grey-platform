@@ -59,7 +59,10 @@ export function PlanView({ projects }: { projects: PlanProject[] }) {
           The services we&apos;re running for you, and how each is billed.
         </p>
         {allVisible.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px]">
+          <div
+            data-tour="plan-billing"
+            className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px]"
+          >
             <span className="inline-flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
               <span className="font-medium tabular-nums">{activeCount}</span>
@@ -90,6 +93,7 @@ export function PlanView({ projects }: { projects: PlanProject[] }) {
             return (
               <div
                 key={p.projectId}
+                data-tour="plan-services"
                 className="overflow-hidden rounded-2xl border border-border/60 bg-card/50"
               >
                 <div className="flex items-center justify-between gap-3 border-b border-border/50 px-5 py-3.5">
@@ -103,7 +107,9 @@ export function PlanView({ projects }: { projects: PlanProject[] }) {
                       </p>
                     )}
                   </div>
-                  <AddServiceDialog projectId={p.projectId} existing={p.plan} />
+                  <span data-tour="plan-add-service">
+                    <AddServiceDialog projectId={p.projectId} existing={p.plan} />
+                  </span>
                 </div>
 
                 {visible.length === 0 ? (

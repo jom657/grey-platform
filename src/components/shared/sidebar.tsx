@@ -47,6 +47,9 @@ interface NavItemDef {
   title: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
+  /** Optional `data-tour` hook so the client guided tour can highlight + let
+   *  the user click this nav item to continue the tour inside that page. */
+  dataTour?: string;
 }
 
 interface SidebarProps {
@@ -65,6 +68,7 @@ function NavItem({
   collapsed,
   depth = 0,
   onClick,
+  dataTour,
 }: {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -73,12 +77,13 @@ function NavItem({
   collapsed?: boolean;
   depth?: number;
   onClick?: () => void;
+  dataTour?: string;
 }) {
   if (collapsed) {
     return (
       <Tooltip>
         <TooltipTrigger asChild>
-          <Link href={href} onClick={onClick} className="block">
+          <Link href={href} onClick={onClick} data-tour={dataTour} className="block">
             <span
               className={cn(
                 "flex h-8 w-8 mx-auto items-center justify-center rounded-lg transition-all duration-150",
@@ -99,7 +104,7 @@ function NavItem({
   }
 
   return (
-    <Link href={href} onClick={onClick} className="block">
+    <Link href={href} onClick={onClick} data-tour={dataTour} className="block">
       <span
         className={cn(
           "flex items-center gap-2.5 rounded-md transition-all duration-150 border border-transparent",
@@ -189,18 +194,29 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     });
   };
 
-  const homeItem: NavItemDef = { title: "Home", href: "/dashboard", icon: Home };
+  const homeItem: NavItemDef = {
+    title: "Home",
+    href: "/dashboard",
+    icon: Home,
+    dataTour: "nav-home",
+  };
 
   // CLIENT users see their linked projects listed directly (no generic
   // /projects entry) plus My Tasks for personal assignments. Internal team
   // keeps the original PM nav.
   const pmItems: NavItemDef[] = isClient
     ? [
-        { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
+        {
+          title: "My Tasks",
+          href: "/my-tasks",
+          icon: CheckSquare,
+          dataTour: "nav-my-tasks",
+        },
         ...clientProjects.map((p) => ({
           title: p.name,
           href: `/projects/${p.id}`,
           icon: FolderKanban,
+          dataTour: `nav-project-${p.id}`,
         })),
       ]
     : [
@@ -213,7 +229,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
 
   // Account section — CLIENT-only billing/plan surface, its own group.
   const accountItems: NavItemDef[] = isClient
-    ? [{ title: "My Plan", href: "/plan", icon: CreditCard }]
+    ? [{ title: "My Plan", href: "/plan", icon: CreditCard, dataTour: "nav-plan" }]
     : [];
 
   // Admin/manager get the full portfolio dashboard + clients admin.
@@ -226,7 +242,14 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
         { title: "Clients", href: "/analytics/clients", icon: Building2 },
       ]
     : isClient && clientProjects.length > 0
-      ? [{ title: "Dashboard", href: "/analytics", icon: BarChart3 }]
+      ? [
+          {
+            title: "Dashboard",
+            href: "/analytics",
+            icon: BarChart3,
+            dataTour: "nav-analytics",
+          },
+        ]
       : [];
 
   const agentChildren: NavItemDef[] = [
@@ -303,6 +326,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
             title={homeItem.title}
             isActive={pathname === homeItem.href}
             onClick={onNavigate}
+            dataTour={homeItem.dataTour}
           />
         </div>
 
@@ -317,6 +341,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
               title={item.title}
               isActive={isPmItemActive(item.href)}
               onClick={onNavigate}
+              dataTour={item.dataTour}
             />
           ))}
         </div>
@@ -334,6 +359,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
                   title={item.title}
                   isActive={isAnalyticsItemActive(item.href)}
                   onClick={onNavigate}
+                  dataTour={item.dataTour}
                 />
               ))}
             </div>
@@ -353,6 +379,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
                   title={item.title}
                   isActive={pathname === item.href}
                   onClick={onNavigate}
+                  dataTour={item.dataTour}
                 />
               ))}
             </div>
@@ -478,6 +505,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
           title={homeItem.title}
           isActive={pathname === homeItem.href}
           collapsed
+          dataTour={homeItem.dataTour}
         />
         {pmItems.map((item) => (
           <NavItem
@@ -487,6 +515,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
             title={item.title}
             isActive={isPmItemActive(item.href)}
             collapsed
+            dataTour={item.dataTour}
           />
         ))}
         {analyticsItems.map((item) => (
@@ -497,6 +526,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
             title={item.title}
             isActive={isAnalyticsItemActive(item.href)}
             collapsed
+            dataTour={item.dataTour}
           />
         ))}
         {accountItems.map((item) => (
@@ -507,6 +537,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
             title={item.title}
             isActive={pathname === item.href}
             collapsed
+            dataTour={item.dataTour}
           />
         ))}
 
