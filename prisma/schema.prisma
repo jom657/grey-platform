@@ -36,6 +36,10 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Set the first time a CLIENT user finishes OR skips the guided product
+  // tour. Null = never seen → eligible for auto-start (see getClientTourState).
+  clientTourSeenAt DateTime?
+
   departments            Department[]                @relation("UserDepartments")
   projects               Project[]                   @relation("ProjectMembers")
   clientOf               Project[]                   @relation("ProjectClients")
