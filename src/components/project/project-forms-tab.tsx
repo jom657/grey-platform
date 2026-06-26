@@ -158,6 +158,26 @@ export function ProjectFormsTab({ projectId }: { projectId: string }) {
     [groups],
   );
 
+  // Linked fields shared across the service forms shown here (General lives in
+  // Client Details, so only service↔service duplicates sync on this surface).
+  const linkLocations = useMemo(() => {
+    const m: Record<string, { stepKey: string; fieldKey: string }[]> = {};
+    for (const step of visibleSteps) {
+      for (const f of step.fields) {
+        if (!f.link) continue;
+        (m[f.link] ??= []).push({ stepKey: step.key, fieldKey: f.key });
+      }
+    }
+    return m;
+  }, [visibleSteps]);
+  const sharedLinks = useMemo(() => {
+    const set = new Set<string>();
+    for (const [link, locs] of Object.entries(linkLocations)) {
+      if (locs.length >= 2) set.add(link);
+    }
+    return set;
+  }, [linkLocations]);
+
   const activeKey = groups.some((g) => g.key === activeGroup)
     ? activeGroup
     : groups[0]?.key ?? "";
@@ -185,10 +205,20 @@ export function ProjectFormsTab({ projectId }: { projectId: string }) {
   };
 
   const updateField = (stepKey: string, fieldKey: string, value: unknown) => {
-    setDraft((prev) => ({
-      ...prev,
-      [stepKey]: { ...prev[stepKey], [fieldKey]: value },
-    }));
+    const link = visibleSteps
+      .find((s) => s.key === stepKey)
+      ?.fields.find((f) => f.key === fieldKey)?.link;
+    setDraft((prev) => {
+      const next = { ...prev, [stepKey]: { ...prev[stepKey], [fieldKey]: value } };
+      // Keep duplicate (linked) fields across the service forms in sync.
+      if (link) {
+        for (const loc of linkLocations[link] ?? []) {
+          if (loc.stepKey === stepKey && loc.fieldKey === fieldKey) continue;
+          next[loc.stepKey] = { ...next[loc.stepKey], [loc.fieldKey]: value };
+        }
+      }
+      return next;
+    });
   };
 
   const save = () => {
@@ -340,6 +370,7 @@ export function ProjectFormsTab({ projectId }: { projectId: string }) {
                       answers={draft[step.key] ?? {}}
                       errors={{}}
                       columns={3}
+                      sharedLinks={sharedLinks}
                       onChange={(fieldKey, value) => updateField(step.key, fieldKey, value)}
                     />
                   ) : (

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Link2, ShieldCheck } from "lucide-react";
 import type { FieldDef } from "@/lib/onboarding/catalog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,9 +26,12 @@ interface StepFieldsProps {
    *  field types (textarea, multiselect, grant-access) always span every
    *  column so long inputs aren't cramped. */
   columns?: 1 | 2 | 3;
+  /** Link tokens that are actually shared (present on 2+ fields in the resolved
+   *  forms). A field whose `link` is in here shows a "synced" hint. */
+  sharedLinks?: Set<string>;
 }
 
-export function StepFields({ fields, answers, errors, onChange, columns = 1 }: StepFieldsProps) {
+export function StepFields({ fields, answers, errors, onChange, columns = 1, sharedLinks }: StepFieldsProps) {
   const wrapClass =
     columns === 1
       ? "flex flex-col gap-6"
@@ -50,6 +53,7 @@ export function StepFields({ fields, answers, errors, onChange, columns = 1 }: S
               field={field}
               value={answers[field.key]}
               error={errors[field.key]}
+              shared={!!field.link && !!sharedLinks?.has(field.link)}
               onChange={(v) => onChange(field.key, v)}
             />
           </div>
@@ -63,11 +67,13 @@ function Field({
   field,
   value,
   error,
+  shared,
   onChange,
 }: {
   field: FieldDef;
   value: AnswerValue;
   error?: string;
+  shared?: boolean;
   onChange: (v: AnswerValue) => void;
 }) {
   const str = typeof value === "string" ? value : "";
@@ -109,9 +115,20 @@ function Field({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label className="text-[13px] font-medium">
-        {field.label}
-        {field.required && <span className="ml-1 text-rose-500">*</span>}
+      <Label className="flex items-center gap-1.5 text-[13px] font-medium">
+        <span>
+          {field.label}
+          {field.required && <span className="ml-1 text-rose-500">*</span>}
+        </span>
+        {shared && (
+          <span
+            title="Shared with your other forms — change it here and it updates everywhere"
+            className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary ring-1 ring-inset ring-primary/20"
+          >
+            <Link2 className="h-2.5 w-2.5" />
+            Synced
+          </span>
+        )}
       </Label>
 
       {field.type === "textarea" && (

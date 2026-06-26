@@ -14,13 +14,69 @@ import { Progress } from "@/components/ui/progress";
 
 type StepStatus = "PENDING" | "IN_PROGRESS" | "SKIPPED" | "COMPLETED";
 
+type FieldLoc = { stepKey: string; fieldKey: string };
+type AnswersByKey = Record<string, Record<string, unknown>>;
+
+const isBlank = (v: unknown) =>
+  v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+
+// Propagate a value across every field sharing a `link` token so duplicate
+// fields (asked by more than one service) stay in sync — fill one, the rest
+// auto-populate. Only links with 2+ present fields do anything.
+function syncLinkedAnswers(
+  base: AnswersByKey,
+  linkLocations: Record<string, FieldLoc[]>,
+): AnswersByKey {
+  for (const locs of Object.values(linkLocations)) {
+    if (locs.length < 2) continue;
+    let val: unknown;
+    for (const loc of locs) {
+      const v = base[loc.stepKey]?.[loc.fieldKey];
+      if (!isBlank(v)) {
+        val = v;
+        break;
+      }
+    }
+    if (val === undefined) continue;
+    for (const loc of locs) {
+      if (isBlank(base[loc.stepKey]?.[loc.fieldKey])) {
+        base[loc.stepKey] = { ...base[loc.stepKey], [loc.fieldKey]: val };
+      }
+    }
+  }
+  return base;
+}
+
 export function OnboardingWizard({ state }: { state: OnboardingState }) {
   const router = useRouter();
   const steps = state.steps;
 
+  // Map each shared-concept `link` token to every field carrying it. Drives the
+  // fill-once-show-everywhere behavior + the "Synced" hint.
+  const linkLocations = useMemo(() => {
+    const m: Record<string, FieldLoc[]> = {};
+    for (const s of steps) {
+      for (const f of s.step.fields) {
+        if (!f.link) continue;
+        (m[f.link] ??= []).push({ stepKey: s.step.key, fieldKey: f.key });
+      }
+    }
+    return m;
+  }, [steps]);
+  const sharedLinks = useMemo(() => {
+    const set = new Set<string>();
+    for (const [link, locs] of Object.entries(linkLocations)) {
+      if (locs.length >= 2) set.add(link);
+    }
+    return set;
+  }, [linkLocations]);
+
   const [stepIndex, setStepIndex] = useState(0);
-  const [answersByKey, setAnswersByKey] = useState<Record<string, Record<string, unknown>>>(
-    () => Object.fromEntries(steps.map((s) => [s.step.key, { ...s.answers }])),
+  const [answersByKey, setAnswersByKey] = useState<AnswersByKey>(() =>
+    syncLinkedAnswers(
+      Object.fromEntries(steps.map((s) => [s.step.key, { ...s.answers }])),
+      linkLocations,
+    ),
   );
   const [statusByKey, setStatusByKey] = useState<Record<string, StepStatus>>(
     () => Object.fromEntries(steps.map((s) => [s.step.key, s.status as StepStatus])),
@@ -103,14 +159,25 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
   const updateAnswer = useCallback(
     (fieldKey: string, value: unknown) => {
       const stepKey = current.step.key;
+      const link = current.step.fields.find((f) => f.key === fieldKey)?.link;
       setAnswersByKey((prev) => {
-        const nextStepAnswers = { ...prev[stepKey], [fieldKey]: value };
-        scheduleAutosave(stepKey, nextStepAnswers);
-        return { ...prev, [stepKey]: nextStepAnswers };
+        const next: AnswersByKey = { ...prev };
+        next[stepKey] = { ...next[stepKey], [fieldKey]: value };
+        // Mirror into every other field sharing this link so duplicates stay in
+        // sync. Only the edited step autosaves now; mirrored steps persist when
+        // the user reaches/saves them (and re-sync from saved state on reload).
+        if (link) {
+          for (const loc of linkLocations[link] ?? []) {
+            if (loc.stepKey === stepKey && loc.fieldKey === fieldKey) continue;
+            next[loc.stepKey] = { ...next[loc.stepKey], [loc.fieldKey]: value };
+          }
+        }
+        scheduleAutosave(stepKey, next[stepKey]);
+        return next;
       });
       setErrors((prev) => (prev[fieldKey] ? { ...prev, [fieldKey]: "" } : prev));
     },
-    [current, scheduleAutosave],
+    [current, scheduleAutosave, linkLocations],
   );
 
   const validateRequired = useCallback(() => {
@@ -338,6 +405,7 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
             answers={answersByKey[current.step.key] ?? {}}
             errors={errors}
             onChange={updateAnswer}
+            sharedLinks={sharedLinks}
           />
 
           <div className="mt-7 flex items-center justify-between gap-3 border-t border-border/50 pt-5">
