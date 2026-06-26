@@ -10,7 +10,7 @@ import {
   getProjectUsageStats,
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
-import { getOnboardingSummary } from "@/actions/onboarding";
+import { getOnboardingSummary, getClientPlan } from "@/actions/onboarding";
 import { ProjectPageTabs } from "@/components/project/project-page-tabs";
 import { FloatingChat } from "@/components/chat/floating-chat";
 
@@ -118,6 +118,8 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
 
   // Onboarding summary drives the CLIENT-only "Finish setup" pill in the header.
   const setup = isLinkedClient ? await getOnboardingSummary(projectId) : null;
+  // Purchased services — rendered as colour-coded pills beside the project name.
+  const services = (await getClientPlan(projectId)) ?? [];
 
   return (
     <div className="flex h-full flex-col">
@@ -142,6 +144,7 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
         ghlLocationName={project.ghlLocation?.name ?? null}
         isClientUser={isLinkedClient}
         setup={setup}
+        services={services}
       />
       <FloatingChat
         projectId={projectId}

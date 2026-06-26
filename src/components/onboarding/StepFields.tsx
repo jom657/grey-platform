@@ -21,20 +21,40 @@ interface StepFieldsProps {
   answers: Record<string, AnswerValue>;
   errors: Record<string, string>;
   onChange: (key: string, value: AnswerValue) => void;
+  /** Lay the fields out in a responsive grid. 1 = single column (wizard
+   *  default); 2/3 = multi-column (used by the wider Forms tab). Full-width
+   *  field types (textarea, multiselect, grant-access) always span every
+   *  column so long inputs aren't cramped. */
+  columns?: 1 | 2 | 3;
 }
 
-export function StepFields({ fields, answers, errors, onChange }: StepFieldsProps) {
+export function StepFields({ fields, answers, errors, onChange, columns = 1 }: StepFieldsProps) {
+  const wrapClass =
+    columns === 1
+      ? "flex flex-col gap-6"
+      : columns === 2
+        ? "grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2"
+        : "grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3";
+  const fullSpan = columns === 3 ? "sm:col-span-2 xl:col-span-3" : "sm:col-span-2";
+
   return (
-    <div className="flex flex-col gap-6">
-      {fields.map((field) => (
-        <Field
-          key={field.key}
-          field={field}
-          value={answers[field.key]}
-          error={errors[field.key]}
-          onChange={(v) => onChange(field.key, v)}
-        />
-      ))}
+    <div className={wrapClass}>
+      {fields.map((field) => {
+        const wide =
+          field.type === "textarea" ||
+          field.type === "multiselect" ||
+          field.type === "grant-access";
+        return (
+          <div key={field.key} className={columns !== 1 && wide ? fullSpan : undefined}>
+            <Field
+              field={field}
+              value={answers[field.key]}
+              error={errors[field.key]}
+              onChange={(v) => onChange(field.key, v)}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -99,6 +119,7 @@ function Field({
           value={str}
           placeholder={field.placeholder}
           rows={4}
+          className="placeholder:italic placeholder:text-muted-foreground/50"
           onChange={(e) => onChange(e.target.value)}
         />
       )}
@@ -108,6 +129,7 @@ function Field({
           type={field.type === "date" ? "date" : field.type === "url" ? "url" : "text"}
           value={str}
           placeholder={field.placeholder}
+          className="placeholder:italic placeholder:text-muted-foreground/50"
           onChange={(e) => onChange(e.target.value)}
         />
       )}
@@ -117,6 +139,7 @@ function Field({
           type="url"
           value={str}
           placeholder={field.placeholder ?? "Paste a shareable link (Google Drive, Dropbox, …)"}
+          className="placeholder:italic placeholder:text-muted-foreground/50"
           onChange={(e) => onChange(e.target.value)}
         />
       )}
@@ -130,7 +153,7 @@ function Field({
 
       {field.type === "select" && (
         <Select value={str || undefined} onValueChange={(v) => onChange(v)}>
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="Select…" />
           </SelectTrigger>
           <SelectContent>

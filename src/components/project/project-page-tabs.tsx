@@ -22,7 +22,7 @@ import type {
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
-import type { OnboardingCounts } from "@/actions/onboarding";
+import type { OnboardingCounts, ServicePlanItem } from "@/actions/onboarding";
 import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2, ListChecks, ClipboardList } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
@@ -32,12 +32,20 @@ export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
 export type AiConversations = Awaited<ReturnType<typeof listProjectConversations>>;
 
-const STATUS_MAP: Record<string, { label: string; className: string }> = {
-  ONBOARDING:  { label: "Onboarding",  className: "bg-blue-500/10 text-blue-500 border-blue-500/20" },
-  IN_PROGRESS: { label: "In Progress", className: "bg-amber-500/10 text-amber-500 border-amber-500/20" },
-  IN_REVIEW:   { label: "In Review",   className: "bg-purple-500/10 text-purple-500 border-purple-500/20" },
-  COMPLETED:   { label: "Completed",   className: "bg-green-500/10 text-green-500 border-green-500/20" },
-  CANCELED:    { label: "Canceled",    className: "bg-muted text-muted-foreground border-border" },
+// Service pills beside the project name are colour-coded by billing health —
+// green = paying/paid, amber = awaiting payment, red = cancelled. The exact
+// status + cadence surface on hover via the title tooltip.
+const SERVICE_PILL: Record<string, string> = {
+  ACTIVE:   "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/25",
+  PAID:     "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/25",
+  PENDING:  "bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-amber-500/25",
+  CANCELED: "bg-red-500/12 text-red-600 dark:text-red-400 ring-red-500/25",
+};
+const SERVICE_STATUS_LABEL: Record<string, string> = {
+  ACTIVE:   "Active",
+  PAID:     "Paid",
+  PENDING:  "Pending payment",
+  CANCELED: "Cancelled",
 };
 
 interface ProjectPageTabsProps {
@@ -74,13 +82,14 @@ interface ProjectPageTabsProps {
   /** CLIENT onboarding tallies — drives the "Finish setup" header pill. Null
    *  for team viewers (no onboarding to finish on their behalf). */
   setup: OnboardingCounts | null;
+  /** Purchased services — rendered as colour-coded pills beside the title. */
+  services: ServicePlanItem[];
 }
 
 export function ProjectPageTabs({
   projectId,
   projectName,
   projectDescription,
-  projectStatus,
   settingsHref,
   subprojects,
   departments,
@@ -97,6 +106,7 @@ export function ProjectPageTabs({
   ghlLocationName,
   isClientUser,
   setup,
+  services,
 }: ProjectPageTabsProps) {
   // Honor a `?tab=` deep-link from the sidebar / external nav. Validated
   // against the known Tab union so an arbitrary query value can't crash
@@ -139,7 +149,6 @@ export function ProjectPageTabs({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
-  const status = STATUS_MAP[projectStatus] ?? STATUS_MAP.IN_PROGRESS;
   const visibleMembers = projectMembers.slice(0, 4);
   const extraMembers = projectMembers.length - visibleMembers.length;
   const needsSetup = isClientUser && !!setup && setup.completed < setup.total;
@@ -153,20 +162,26 @@ export function ProjectPageTabs({
           edge. */}
       <div className="border-b px-3 pt-5 pb-1 md:px-6 md:pt-6">
 
-        {/* Row 1: title + status pill (left) | members + actions (right) */}
+        {/* Row 1: title + service pills (left) | members + actions (right).
+            The pills replace the old project-status badge — colour = billing
+            health (green paid/active · amber pending · red cancelled), with the
+            exact status + cadence on hover. */}
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl font-bold leading-tight md:text-2xl truncate">{projectName}</h1>
-              <span
-                className={cn(
-                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                  status.className
-                )}
-              >
-                <span className="mr-1 h-1.5 w-1.5 rounded-full bg-current" />
-                {status.label}
-              </span>
+              {services.map((s) => (
+                <span
+                  key={s.code}
+                  title={`${SERVICE_STATUS_LABEL[s.billingStatus] ?? s.billingStatus} · ${s.cadence === "MONTHLY" ? "Monthly" : "One-time"}`}
+                  className={cn(
+                    "inline-flex cursor-default items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset",
+                    SERVICE_PILL[s.billingStatus] ?? SERVICE_PILL.ACTIVE
+                  )}
+                >
+                  {s.label}
+                </span>
+              ))}
             </div>
             {projectDescription && (
               // Clamp to two lines so a long intro doesn't eat the header;
@@ -289,15 +304,15 @@ export function ProjectPageTabs({
           {(
             [
               { id: "boards",       label: "Board",          Icon: Kanban        },
-              { id: "forms",        label: "Forms",          Icon: ClipboardList },
               { id: "clientDetails",label: "Client Details", Icon: User          },
+              { id: "forms",        label: "Forms",          Icon: ClipboardList },
               { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
-              { id: "activity",     label: "Activity",       Icon: Activity   },
               { id: "ai",           label: "AI",             Icon: Sparkles   },
               { id: "approvals",    label: "Approvals",      Icon: CheckCircle2 },
               ...(ghlLocationId
                 ? [{ id: "crm" as Tab, label: "GHL", Icon: MessageSquare }]
                 : []),
+              { id: "activity",     label: "Activity",       Icon: Activity   },
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
           ).map(({ id, label, Icon }) => {
             const isActive = tab === id;
