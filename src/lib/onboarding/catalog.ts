@@ -25,19 +25,33 @@ import { ServiceCode } from "@prisma/client";
 // agency's real access mailbox / MCC if different.
 export const AGENCY_ACCESS_EMAIL = "access@magnetmarketingseo.com";
 
-// Human-friendly labels + blurbs for each ServiceCode. Used by the in-app
-// service picker (Project Settings) and any other surface that lists services.
-// Keep in sync with the ServiceCode enum — every code must have an entry.
-export const SERVICE_META: Record<ServiceCode, { label: string; blurb: string }> = {
-  SEO: { label: "SEO", blurb: "Organic search growth + content." },
-  LOCAL_SEO: { label: "Local SEO", blurb: "Map pack + local rankings." },
-  GBP: { label: "Google Business Profile", blurb: "Profile management + posts." },
-  PPC_GOOGLE: { label: "Google Ads", blurb: "Paid search campaigns." },
-  LSA: { label: "Local Services Ads", blurb: "Google Guaranteed lead ads." },
-  META_ADS: { label: "Social Media Management", blurb: "Facebook / Instagram content + ads." },
-  WEB_DESIGN: { label: "Website Design", blurb: "New build or redesign." },
-  BRAND_LOGO: { label: "Brand & Logo", blurb: "Logo + brand identity design." },
+// Billing cadence is FIXED per service (not per client) — a recurring retainer
+// (MONTHLY) or a one-off project (ONE_TIME). It lives here as the single source
+// of truth and is derived everywhere; it is never stored on ProjectService.
+export type BillingCadence = "MONTHLY" | "ONE_TIME";
+
+// Human-friendly labels + blurbs + cadence for each ServiceCode. Used by the
+// in-app service picker (Project Settings), the client "Your plan" card, and any
+// other surface that lists services. Keep in sync with the ServiceCode enum —
+// every code must have an entry.
+export const SERVICE_META: Record<
+  ServiceCode,
+  { label: string; blurb: string; cadence: BillingCadence }
+> = {
+  SEO: { label: "SEO", blurb: "Organic search growth + content.", cadence: "MONTHLY" },
+  LOCAL_SEO: { label: "Local SEO", blurb: "Map pack + local rankings.", cadence: "MONTHLY" },
+  GBP: { label: "Google Business Profile", blurb: "Profile management + posts.", cadence: "MONTHLY" },
+  PPC_GOOGLE: { label: "Google Ads", blurb: "Paid search campaigns.", cadence: "MONTHLY" },
+  LSA: { label: "Local Services Ads", blurb: "Google Guaranteed lead ads.", cadence: "MONTHLY" },
+  META_ADS: { label: "Social Media Management", blurb: "Facebook / Instagram content + ads.", cadence: "MONTHLY" },
+  WEB_DESIGN: { label: "Website Design", blurb: "New build or redesign.", cadence: "ONE_TIME" },
+  BRAND_LOGO: { label: "Brand & Logo", blurb: "Logo + brand identity design.", cadence: "ONE_TIME" },
 };
+
+// Cadence for a service code. Fixed per service — see BillingCadence above.
+export function serviceCadence(code: ServiceCode): BillingCadence {
+  return SERVICE_META[code].cadence;
+}
 
 export type FieldType =
   | "text"
@@ -63,6 +77,12 @@ export interface FieldDef {
   instructions?: string[];
   /** grant-access only — the email/account to grant access to */
   grantTo?: string;
+  /** Shared-concept token. Fields across different forms that ask the same
+   *  thing carry the same `link` — the wizard keeps them in sync (fill one and
+   *  the others auto-populate), so the client never answers a duplicate twice.
+   *  The field still renders in every form, so a solo subscriber still sees it.
+   *  Links only kick in when 2+ of the linked fields are actually present. */
+  link?: string;
 }
 
 export interface StepDef {
@@ -80,16 +100,18 @@ export const COMMON_STEPS: StepDef[] = [
     title: "Business basics",
     description: "The essentials so we can set up your account correctly.",
     fields: [
-      { key: "companyName", label: "Business name", type: "text", required: true, placeholder: "Acme Dental" },
-      { key: "website", label: "Website", type: "url", placeholder: "https://acmedental.com" },
-      { key: "businessPhone", label: "Business phone", type: "text", placeholder: "(480) 555-0123" },
-      { key: "businessEmail", label: "Best contact email", type: "text", placeholder: "owner@acmedental.com" },
-      { key: "businessAddress", label: "Business address", type: "text", placeholder: "123 Main St, Gilbert, AZ" },
-      { key: "serviceArea", label: "Service area", type: "text", placeholder: "Phoenix metro + East Valley" },
+      { key: "companyName", label: "Business name", type: "text", required: true, placeholder: "—" },
+      { key: "clientName", label: "Your name", type: "text", placeholder: "—", link: "contactName" },
+      { key: "website", label: "Website", type: "url", placeholder: "—" },
+      { key: "businessPhone", label: "Business phone", type: "text", placeholder: "—" },
+      { key: "businessEmail", label: "Best contact email", type: "text", placeholder: "—" },
+      { key: "businessAddress", label: "Business address", type: "text", placeholder: "—" },
+      { key: "serviceArea", label: "Service area", type: "text", placeholder: "—", link: "serviceArea" },
       {
         key: "businessDescription",
         label: "Briefly describe your business — what do you offer?",
         type: "textarea",
+        link: "offering",
       },
     ],
   },
@@ -104,8 +126,14 @@ export const COMMON_STEPS: StepDef[] = [
         type: "textarea",
         placeholder: "More leads, more bookings, brand awareness…",
       },
-      { key: "targetAudience", label: "Who is your ideal/target customer?", type: "textarea" },
-      { key: "competitors", label: "Top 2–3 competitor website URLs", type: "textarea" },
+      {
+        key: "targetAudience",
+        label: "Who is your ideal/target customer?",
+        type: "textarea",
+        placeholder: "e.g. Homeowners 35–65 in the East Valley needing roof repair or replacement",
+        link: "idealCustomer",
+      },
+      { key: "competitors", label: "Top 2–3 competitor website URLs", type: "textarea", link: "competitors" },
     ],
   },
   {
@@ -188,7 +216,7 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
           type: "select",
           options: ["1–5", "6–20", "21–50", "51–200", "200+"],
         },
-        { key: "seoCurrentCrm", label: "Current CRM", type: "text", placeholder: "e.g. HighLevel, HubSpot, none" },
+        { key: "seoCurrentCrm", label: "Current CRM", type: "text", placeholder: "e.g. HighLevel, HubSpot, none", link: "crm" },
         { key: "seoAvgSaleValue", label: "Average sale value", type: "text", placeholder: "$" },
       ],
     },
@@ -258,7 +286,7 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
       key: "gbp",
       title: "Google Business Profile",
       fields: [
-        { key: "gmbUrl", label: "Google Business Profile URL", type: "url" },
+        { key: "gmbUrl", label: "Google Business Profile URL", type: "url", link: "gbpUrl" },
         GBP_ACCESS_FIELD,
       ],
     },
@@ -293,13 +321,13 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
         },
         { key: "ppcTargetAreas", label: "Target areas you want to run ads for", type: "textarea" },
         { key: "ppcQualifyQuestions", label: "What should we ask to qualify leads?", type: "textarea" },
-        { key: "ppcLeadPhone", label: "Phone number we can send calls to", type: "text" },
+        { key: "ppcLeadPhone", label: "Phone number we can send calls to", type: "text", link: "leadPhone" },
         { key: "ppcLeadEmails", label: "Email(s) to forward lead form submissions to", type: "text" },
         { key: "ppcAdSchedule", label: "What days/times (and timezone) should we run ads?", type: "textarea" },
         { key: "ppcPromote", label: "Services/products to promote with your ads", type: "textarea" },
         { key: "ppcOffers", label: "Offers we can put on the ads", type: "textarea" },
         { key: "ppcAvoid", label: "Services/products (or keywords) to avoid", type: "textarea" },
-        { key: "ppcCrm", label: "What CRM are you using?", type: "text" },
+        { key: "ppcCrm", label: "What CRM are you using?", type: "text", link: "crm" },
         { key: "ppcCrmIntegration", label: "CRM integration notes (if needed)", type: "textarea" },
       ],
     },
@@ -334,13 +362,13 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
       key: "lsa",
       title: "Local Services Ads",
       fields: [
-        { key: "lsaOwnerName", label: "Business owner name", type: "text", required: true },
-        { key: "lsaGmbLink", label: "Google Business Profile link", type: "url", required: true },
+        { key: "lsaOwnerName", label: "Business owner name", type: "text", required: true, link: "contactName" },
+        { key: "lsaGmbLink", label: "Google Business Profile link", type: "url", required: true, link: "gbpUrl" },
         { key: "lsaYearStarted", label: "What year did your company start?", type: "text" },
         { key: "lsaFieldWorkers", label: "How many field workers do you have?", type: "text" },
         { key: "lsaServices", label: "What services do you want leads for?", type: "text", required: true },
         { key: "lsaDriveRadius", label: "How far are you willing to drive for leads?", type: "text" },
-        { key: "lsaLeadPhone", label: "What phone number should we send leads to?", type: "text", required: true },
+        { key: "lsaLeadPhone", label: "What phone number should we send leads to?", type: "text", required: true, link: "leadPhone" },
         { key: "lsaLicenseNumber", label: "License number", type: "text", required: true },
         { key: "lsaLicenseExpiration", label: "License expiration date", type: "date" },
         { key: "lsaInsurance", label: "Proof of insurance", type: "file", help: "Paste a shareable link to a copy of your insurance." },
@@ -385,14 +413,14 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
       key: "social-vision",
       title: "Vision & goals",
       fields: [
-        { key: "socialWhy", label: "What's your company's “why”?", type: "textarea" },
+        { key: "socialWhy", label: "What's your company's “why”?", type: "textarea", link: "mission" },
         { key: "socialBrandPromise", label: "What's your brand promise?", type: "textarea" },
         { key: "socialCoreValues", label: "Top 3 core values", type: "textarea" },
         { key: "socialVipProgram", label: "Do you have a VIP / membership program?", type: "boolean" },
         { key: "socialVipPerks", label: "VIP perks & pricing rules", type: "textarea" },
         { key: "socialPriorityJobs", label: "High-priority jobs/services to push", type: "textarea" },
         { key: "socialFinancing", label: "Financing options?", type: "textarea" },
-        { key: "socialGuarantees", label: "Standard guarantees & warranties", type: "textarea" },
+        { key: "socialGuarantees", label: "Standard guarantees & warranties", type: "textarea", link: "guarantees" },
       ],
     },
     {
@@ -400,15 +428,15 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
       title: "Brand voice",
       fields: [
         { key: "socialCustomersLove", label: "What do customers already love about you?", type: "textarea" },
-        { key: "socialDifferentiator", label: "What makes you genuinely different?", type: "textarea" },
+        { key: "socialDifferentiator", label: "What makes you genuinely different?", type: "textarea", link: "whyDifferent" },
         {
           key: "socialVoiceVibes",
           label: "Pick the vibes for your voice",
           type: "multiselect",
           options: ["Friendly", "Professional", "Bold", "Playful", "Authoritative", "Inspirational", "Down-to-earth"],
         },
-        { key: "socialLocalCompetitors", label: "Top 1–2 local competitors", type: "textarea" },
-        { key: "socialCertifications", label: "Certifications, licenses, awards", type: "textarea" },
+        { key: "socialLocalCompetitors", label: "Top 1–2 local competitors", type: "textarea", link: "competitors" },
+        { key: "socialCertifications", label: "Certifications, licenses, awards", type: "textarea", link: "awards" },
         {
           key: "socialContentTypes",
           label: "What kind of content do you want?",
@@ -431,7 +459,7 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
       key: "social-ops",
       title: "Collaboration & ops",
       fields: [
-        { key: "socialMarketingContact", label: "Primary marketing contact", type: "text" },
+        { key: "socialMarketingContact", label: "Primary marketing contact", type: "text", link: "contactName" },
         {
           key: "socialUploadFrequency",
           label: "How often will your team upload raw content?",
@@ -462,7 +490,7 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
       title: "Your brand story",
       fields: [
         { key: "webBrandStory", label: "How and why did you start this business?", type: "textarea" },
-        { key: "webMission", label: "What's your mission or core purpose?", type: "textarea" },
+        { key: "webMission", label: "What's your mission or core purpose?", type: "textarea", link: "mission" },
         { key: "webTagline", label: "Tagline, slogan, or motto (if any)", type: "text" },
         { key: "webBrandWords", label: "3–5 words you'd use to describe your brand", type: "text" },
       ],
@@ -471,17 +499,17 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
       key: "web-services",
       title: "Services & audience",
       fields: [
-        { key: "webServices", label: "What services do you offer?", type: "textarea" },
-        { key: "webIdealCustomer", label: "Who is your ideal customer?", type: "text" },
+        { key: "webServices", label: "What services do you offer?", type: "textarea", link: "offering" },
+        { key: "webIdealCustomer", label: "Who is your ideal customer?", type: "text", link: "idealCustomer" },
         { key: "webCustomerProblem", label: "The #1 problem your customer faces that you solve", type: "text" },
-        { key: "webServiceAreas", label: "What areas do you serve?", type: "text" },
+        { key: "webServiceAreas", label: "What areas do you serve?", type: "text", link: "serviceArea" },
         {
           key: "webPrimaryCta",
           label: "The #1 action you want visitors to take",
           type: "select",
           options: ["Call", "Fill out a form", "Book / schedule online", "Buy online", "Other"],
         },
-        { key: "webGuarantees", label: "Guarantees, warranties, or unique policies", type: "textarea" },
+        { key: "webGuarantees", label: "Guarantees, warranties, or unique policies", type: "textarea", link: "guarantees" },
         { key: "webPromos", label: "Special offers, discounts, or seasonal promos", type: "textarea" },
       ],
     },
@@ -493,7 +521,7 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
         { key: "webProducts", label: "Specific products/brands you use", type: "textarea" },
         { key: "webPartnerships", label: "Official partnerships with manufacturers/suppliers", type: "textarea" },
         { key: "webTrustBadges", label: "Trust badges we can include (link)", type: "text" },
-        { key: "webWhyChoose", label: "Why should someone choose you over competitors?", type: "textarea" },
+        { key: "webWhyChoose", label: "Why should someone choose you over competitors?", type: "textarea", link: "whyDifferent" },
         { key: "webProjectPhotos", label: "Photos of completed projects (link)", type: "file", help: "Paste a shareable link." },
         { key: "webOwnerPhotos", label: "Owner/partner photos for the About Us section (link)", type: "file", help: "Paste a shareable link." },
         { key: "webMethods", label: "Specialized methods or techniques you use", type: "textarea" },
@@ -529,7 +557,7 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
       title: "Trust & notes",
       fields: [
         { key: "webLicensedInsured", label: "Are you licensed, bonded, and insured?", type: "boolean" },
-        { key: "webAwards", label: "Awards, recognitions, or community honors", type: "textarea" },
+        { key: "webAwards", label: "Awards, recognitions, or community honors", type: "textarea", link: "awards" },
         { key: "webNotes", label: "Notes and comments", type: "textarea" },
         {
           key: "webSiteAccess",
@@ -560,8 +588,10 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
   ],
 };
 
-// Stable order in which services contribute their steps.
-const SERVICE_ORDER: ServiceCode[] = [
+// Stable order in which services contribute their steps. Also the single source
+// of truth for display order on every surface that lists services (team picker,
+// client "Your plan" card, add-a-service dialog).
+export const SERVICE_ORDER: ServiceCode[] = [
   ServiceCode.SEO,
   ServiceCode.LOCAL_SEO,
   ServiceCode.GBP,
@@ -593,4 +623,43 @@ export function resolveSteps(codes: ServiceCode[]): StepDef[] {
     (SERVICE_STEPS[code] ?? []).forEach(push);
   }
   return out;
+}
+
+// A resolved section of steps, tagged with where it came from — the shared
+// "General" basics or a specific purchased service. Lets the Forms tab show
+// which service each form belongs to (SEO / Website Design / Google Ads / …).
+export interface StepGroup {
+  /** "common" for shared basics, otherwise the ServiceCode. */
+  key: string;
+  /** Display label — "General" or the service's SERVICE_META label. */
+  label: string;
+  steps: StepDef[];
+}
+
+// Same dedup + ordering as resolveSteps, but grouped by origin. A step shared
+// across services is attributed to the first group that introduces it (General
+// wins over any service; earlier services win over later ones).
+export function resolveStepGroups(codes: ServiceCode[]): StepGroup[] {
+  const seen = new Set<string>();
+  const groups: StepGroup[] = [];
+
+  const take = (steps: StepDef[]): StepDef[] => {
+    const picked: StepDef[] = [];
+    for (const s of steps) {
+      if (seen.has(s.key)) continue;
+      seen.add(s.key);
+      picked.push(s);
+    }
+    return picked;
+  };
+
+  const common = take(COMMON_STEPS);
+  if (common.length) groups.push({ key: "common", label: "General", steps: common });
+
+  for (const code of SERVICE_ORDER) {
+    if (!codes.includes(code)) continue;
+    const steps = take(SERVICE_STEPS[code] ?? []);
+    if (steps.length) groups.push({ key: code, label: SERVICE_META[code].label, steps });
+  }
+  return groups;
 }

@@ -38,6 +38,7 @@ import { NotificationSettings } from "@/components/notifications/notification-se
 import { ChatNotificationCenter } from "@/components/chat/chat-notification-center";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "./user-avatar";
+import { TourHelpButton } from "@/components/tour/TourHelpButton";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -226,6 +227,7 @@ export function SidebarFooter({ collapsed }: Props) {
               onOpenSettings={() => setIsSettingsOpen(true)}
             />
             <ChatNotificationCenter />
+            {userRole === "CLIENT" && <TourHelpButton />}
           </div>
         ) : (
           <div className="flex items-center gap-0.5">
@@ -240,6 +242,7 @@ export function SidebarFooter({ collapsed }: Props) {
                 onOpenSettings={() => setIsSettingsOpen(true)}
               />
               <ChatNotificationCenter />
+              {userRole === "CLIENT" && <TourHelpButton />}
             </div>
           </div>
         )}

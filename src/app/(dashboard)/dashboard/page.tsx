@@ -29,6 +29,7 @@ import { getHomeAnalyticsKpis } from "@/actions/analytics";
 import { getClientOnboardingBanners } from "@/actions/onboarding";
 import { getClientProjectsLite, type ClientProjectLite } from "@/actions/client-home";
 import { ClientRequestLauncher } from "@/components/dashboard/ClientRequestLauncher";
+import { TourLaunchBadge } from "@/components/tour/TourLaunchBadge";
 import { cn } from "@/lib/utils";
 import { LeadsSparkline } from "@/components/analytics/LeadsSparkline";
 import type { NarrativeBullet } from "@/lib/magnet/analysis-types";
@@ -843,12 +844,21 @@ export default async function DashboardPage() {
             Welcome back, <span className="text-brand-gradient">{session.user.name?.split(" ")[0]}</span>
           </h1>
         </div>
-        {isClient && clientReqProjects.length > 0 && (
-          <ClientRequestLauncher projects={clientReqProjects} />
+        {isClient && (
+          <div className="flex items-center gap-2">
+            <TourLaunchBadge />
+            {clientReqProjects.length > 0 && (
+              <span data-tour="dash-request">
+                <ClientRequestLauncher projects={clientReqProjects} />
+              </span>
+            )}
+          </div>
         )}
       </div>
 
       {/* ── Resume setup: shown on top while any project is still onboarding ── */}
+      {onboardingBanners.length > 0 && (
+      <div data-tour="dash-setup" className="space-y-4 sm:space-y-5">
       {onboardingBanners.map((b) => (
         <Link
           key={b.projectId}
@@ -891,11 +901,13 @@ export default async function DashboardPage() {
           </div>
         </Link>
       ))}
+      </div>
+      )}
 
       {/* ── Section 1: Project Management ─────────────────────────────────
           Sketch layout: 2x2 stat grid (left) | Urgent panel | Overdue panel.
           Panels span both grid rows so their height matches the stat block. */}
-      <section className="space-y-3">
+      <section data-tour="dash-snapshot" className="space-y-3">
         <div className="space-y-1">
           <div className="flex items-center gap-3">
             <p className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary shrink-0">

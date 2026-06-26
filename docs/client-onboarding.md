@@ -230,6 +230,61 @@ PUT  /api/ext/projects/{projectId}/services { services:[...] }   (or set at POST
   they should dedup as the same business.
 - **Completion email** still deferred (see "Next step" above).
 
+## Service plans + client self-serve "Add a service" (2026-06-26)
+
+Each `ProjectService` now carries billing/plan details, and clients can add new
+services themselves. Design spec: `docs/superpowers/specs/2026-06-26-client-service-plans-design.md`.
+Migration: `20260625163847_add_service_billing` (additive — `billingStatus` enum
+default `ACTIVE`, `lastPaidAt`, `requestedByClient`; backfills one-time codes
+`WEB_DESIGN`/`BRAND_LOGO` → `PAID`). Run `prisma migrate deploy` + `prisma
+generate` on other machines.
+
+- **Cadence is fixed per service** (MONTHLY vs ONE_TIME), stored in `SERVICE_META`
+  in `catalog.ts`, derived everywhere — never a DB column. `serviceCadence(code)`.
+- **Billing model = "request, then we handle money"** (Model B). No in-app
+  checkout in v1 — Stripe is the deferred end goal. `billingStatus` + `lastPaidAt`
+  are the seam Stripe webhooks will flip later.
+- **Client self-add** (`addClientService` in `src/actions/onboarding.ts`): records
+  the service as `PENDING` + `requestedByClient=true` (re-activates a `CANCELED`
+  row instead of erroring), **reopens a completed onboarding** so the new service's
+  steps reappear and the "Resume setup" banner returns, notifies the team in-app,
+  and routes the client into the wizard. `resolveSteps()` is unchanged — it reads
+  whatever services exist regardless of status. Payment status never gates filling
+  or finishing onboarding.
+- **Client UI**: `ClientPlanCard` (read-only "Your plan" — status badge · cadence ·
+  last-paid) + `AddServiceDialog`, mounted in the CLIENT branch of
+  `dashboard/page.tsx` (one card per project). Canceled services hidden.
+- **Team UI**: `ProjectServicesPanel` (Project Settings) upgraded from a toggle
+  grid to membership toggles + a **billing table** (status `<select>` + last-paid
+  date, auto-saves per row via `updateServiceBilling`). Cadence read-only. A
+  "client added" pill flags `requestedByClient && PENDING` rows for follow-up.
+- **n8n / ext API unchanged** — new rows default `ACTIVE`, which correctly models a
+  real purchase. Only the client self-add writes `PENDING`.
+- New read actions: `getClientPlan` (client-scoped), `getProjectServiceDetails`
+  (team). Activity type `SERVICE_ADDED`.
+
+## Skip handling & re-entry (2026-06-26)
+
+Fixes the "skipped everything → 100% complete, no way back" bug. New model:
+
+- **Progress counts COMPLETED only.** Skipping never inflates to 100%
+  (`recomputeProgress` + the wizard's local tally + `completeOnboarding`).
+- **The dashboard banner is a first-run nudge only** — it shows while any step is
+  still *untouched* (`pending > 0` in `computeOnboardingCounts`). Once every step
+  is addressed (filled or skipped) it retires, so clients aren't nagged about
+  steps they chose to skip.
+- **"Finish setup" converts untouched steps to SKIPPED** (`completeOnboarding`) —
+  finishing means "I'm done"; nothing is left dangling, so the banner retires.
+- **Persistent re-entry on `/plan`** — a "Finish your setup" card with a
+  **"N skipped"** badge and a "Finish setup →" link to the wizard, shown whenever
+  `completed < total`. The durable way back to fill skipped pages anytime; the
+  wizard's left rail lets the client jump straight to any skipped step.
+- **Team sees what's missing** — `completeOnboarding` records `skippedSteps`
+  (titles) in `ProjectOverview.sectionData.onboarding` and lists them in the team
+  completion notification; activity metadata carries `skipped`.
+- New read action `getOnboardingSummary(projectId)` → `OnboardingCounts`
+  ({total, completed, skipped, pending, completedAt}), client-accessible.
+
 ## Testing locally
 
 Put a project into the onboarding state (you have VPS DB access):

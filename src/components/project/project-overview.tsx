@@ -120,7 +120,6 @@ const FRONT_PAGE_GROUPS: FieldGroup[] = [
     title: "Client Info", cols: 2,
     fields: [
       { key: "clientName",          label: "Client Name",          type: "text",     icon: <User className="h-3.5 w-3.5" /> },
-      { key: "projectType",         label: "Project Type",         type: "text",     icon: <Briefcase className="h-3.5 w-3.5" /> },
       { key: "website",             label: "Website",              type: "url",      icon: <Globe className="h-3.5 w-3.5" /> },
       { key: "companyName",         label: "Company Name",         type: "text",     icon: <Building2 className="h-3.5 w-3.5" /> },
       { key: "businessAddress",     label: "Business Address",     type: "text",     icon: <MapPin className="h-3.5 w-3.5" /> },
@@ -130,6 +129,24 @@ const FRONT_PAGE_GROUPS: FieldGroup[] = [
       { key: "businessPhone",       label: "Business Phone",       type: "text",     icon: <Phone className="h-3.5 w-3.5" /> },
       { key: "services",            label: "Services",             type: "textarea", icon: <Briefcase className="h-3.5 w-3.5" /> },
       { key: "businessDescription", label: "Business Description", type: "textarea", icon: <FileText className="h-3.5 w-3.5" />, span: 2 },
+    ],
+  },
+  {
+    title: "Goals", cols: 1,
+    fields: [
+      { key: "primaryGoal",    label: "Main Goal",        type: "textarea", icon: <Star className="h-3.5 w-3.5" />,     span: 2 },
+      { key: "targetAudience", label: "Ideal Customer",   type: "textarea", icon: <User className="h-3.5 w-3.5" />,     span: 2 },
+      { key: "competitors",    label: "Top Competitors",  type: "textarea", icon: <Search className="h-3.5 w-3.5" />,   span: 2 },
+    ],
+  },
+  {
+    title: "Brand & Voice", cols: 2,
+    fields: [
+      { key: "logo",         label: "Logo",          type: "url",      icon: <Link2 className="h-3.5 w-3.5" />    },
+      { key: "brandColors",  label: "Brand Colors",  type: "text",     icon: <Tag className="h-3.5 w-3.5" />      },
+      { key: "brandFonts",   label: "Brand Fonts",   type: "text",     icon: <FileText className="h-3.5 w-3.5" /> },
+      { key: "toneOfVoice",  label: "Tone of Voice", type: "textarea", icon: <Star className="h-3.5 w-3.5" />, span: 2 },
+      { key: "brandNotes",   label: "Brand Notes",   type: "textarea", icon: <FileText className="h-3.5 w-3.5" />, span: 2 },
     ],
   },
 ];

@@ -1,14 +1,24 @@
 "use client";
 
-// In-app service picker for a project's guided onboarding. Replaces the
-// SQL/n8n-only path for setting which services a client purchased — the
-// selected set drives which steps the onboarding wizard resolves. Team-only
-// (the server action rejects CLIENT users). Mounted on Project Settings.
+// In-app service picker + billing manager for a project's guided onboarding.
+// Replaces the SQL/n8n-only path for setting which services a client purchased
+// and lets the team reconcile each service's billing status + last-paid date.
+// Team-only (the server actions reject CLIENT users). Mounted on Project Settings.
+//
+// Two parts:
+//  1. Membership — toggle which services are on the project (declarative save).
+//  2. Billing    — per-service status + last-paid date (auto-saves on change).
+// Cadence is fixed per service (from the catalog) and shown read-only.
 
-import { useEffect, useState, useTransition } from "react";
-import { ServiceCode } from "@prisma/client";
-import { getProjectServices, setProjectServices } from "@/actions/onboarding";
-import { SERVICE_META } from "@/lib/onboarding/catalog";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { ServiceCode, BillingStatus } from "@prisma/client";
+import {
+  getProjectServiceDetails,
+  setProjectServices,
+  updateServiceBilling,
+  type ServicePlanItem,
+} from "@/actions/onboarding";
+import { SERVICE_META, SERVICE_ORDER } from "@/lib/onboarding/catalog";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -24,17 +34,19 @@ interface ProjectServicesPanelProps {
   projectId: string;
 }
 
-// Stable display order, mirroring the catalog's SERVICE_ORDER.
-const SERVICE_ORDER: ServiceCode[] = [
-  ServiceCode.SEO,
-  ServiceCode.LOCAL_SEO,
-  ServiceCode.GBP,
-  ServiceCode.PPC_GOOGLE,
-  ServiceCode.LSA,
-  ServiceCode.META_ADS,
-  ServiceCode.WEB_DESIGN,
-  ServiceCode.BRAND_LOGO,
+const STATUS_OPTIONS: BillingStatus[] = [
+  BillingStatus.PENDING,
+  BillingStatus.ACTIVE,
+  BillingStatus.PAID,
+  BillingStatus.CANCELED,
 ];
+
+const STATUS_LABEL: Record<BillingStatus, string> = {
+  PENDING: "Pending payment",
+  ACTIVE: "Active",
+  PAID: "Paid",
+  CANCELED: "Canceled",
+};
 
 function sameSet(a: ServiceCode[], b: ServiceCode[]): boolean {
   if (a.length !== b.length) return false;
@@ -42,22 +54,36 @@ function sameSet(a: ServiceCode[], b: ServiceCode[]): boolean {
   return a.every((c) => sb.has(c));
 }
 
+// ISO datetime → yyyy-mm-dd for <input type="date">.
+function toDateInput(iso: string | null): string {
+  return iso ? iso.slice(0, 10) : "";
+}
+
 export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
   const [loaded, setLoaded] = useState(false);
-  const [saved, setSaved] = useState<ServiceCode[]>([]);
+  const [details, setDetails] = useState<ServicePlanItem[]>([]);
   const [selected, setSelected] = useState<Set<ServiceCode>>(new Set());
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [savingCode, setSavingCode] = useState<ServiceCode | null>(null);
+
+  const reload = async () => {
+    const rows = await getProjectServiceDetails(projectId);
+    if (rows) {
+      setDetails(rows);
+      setSelected(new Set(rows.map((r) => r.code)));
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const services = await getProjectServices(projectId);
+      const rows = await getProjectServiceDetails(projectId);
       if (cancelled) return;
-      if (services) {
-        setSaved(services);
-        setSelected(new Set(services));
+      if (rows) {
+        setDetails(rows);
+        setSelected(new Set(rows.map((r) => r.code)));
       }
       setLoaded(true);
     })();
@@ -66,8 +92,12 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
     };
   }, [projectId]);
 
+  const savedCodes = useMemo(() => details.map((d) => d.code), [details]);
+  const selectedArr = SERVICE_ORDER.filter((c) => selected.has(c));
+  const membershipDirty = !sameSet(selectedArr, savedCodes);
+
   const toggle = (code: ServiceCode) => {
-    setSuccess(false);
+    setSuccess("");
     setError("");
     setSelected((prev) => {
       const next = new Set(prev);
@@ -77,22 +107,43 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
     });
   };
 
-  const selectedArr = SERVICE_ORDER.filter((c) => selected.has(c));
-  const dirty = !sameSet(selectedArr, saved);
-
-  const handleSave = () => {
+  const handleSaveMembership = () => {
     setError("");
-    setSuccess(false);
+    setSuccess("");
     startTransition(async () => {
       const res = await setProjectServices(projectId, selectedArr);
-      if (res.ok && res.services) {
-        setSaved(res.services);
-        setSelected(new Set(res.services));
-        setSuccess(true);
-        setTimeout(() => setSuccess(false), 3000);
+      if (res.ok) {
+        await reload();
+        setSuccess("Services updated.");
+        setTimeout(() => setSuccess(""), 3000);
       } else {
         setError(res.error || "Failed to save services");
       }
+    });
+  };
+
+  const saveBilling = (
+    code: ServiceCode,
+    billingStatus: BillingStatus,
+    lastPaidAt: string | null,
+  ) => {
+    setError("");
+    // Optimistic local update so the controls stay responsive.
+    setDetails((prev) =>
+      prev.map((d) =>
+        d.code === code
+          ? { ...d, billingStatus, lastPaidAt: lastPaidAt ? new Date(lastPaidAt).toISOString() : null }
+          : d,
+      ),
+    );
+    setSavingCode(code);
+    startTransition(async () => {
+      const res = await updateServiceBilling(projectId, code, { billingStatus, lastPaidAt });
+      if (!res.ok) {
+        setError(res.error || "Failed to update billing");
+        await reload();
+      }
+      setSavingCode(null);
     });
   };
 
@@ -114,11 +165,12 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
           Onboarding Services
         </CardTitle>
         <CardDescription>
-          Pick the services this client purchased. The selection drives which
-          steps appear in their guided onboarding wizard.
+          Pick the services this client purchased and keep their billing status
+          up to date. The selection drives which steps appear in their guided
+          onboarding wizard.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-6">
         {error && (
           <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
             {error}
@@ -126,59 +178,145 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
         )}
         {success && (
           <div className="rounded-md bg-green-100 p-3 text-sm text-green-700 dark:bg-green-500/15 dark:text-green-400">
-            Services updated.
+            {success}
           </div>
         )}
 
-        <div className="grid gap-2 sm:grid-cols-2">
-          {SERVICE_ORDER.map((code) => {
-            const meta = SERVICE_META[code];
-            const isOn = selected.has(code);
-            return (
-              <button
-                key={code}
-                type="button"
-                onClick={() => toggle(code)}
-                disabled={isPending}
-                aria-pressed={isOn}
-                className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
-                  isOn
-                    ? "border-primary/40 bg-primary/5"
-                    : "border-border hover:bg-muted/50"
-                } ${isPending ? "opacity-60" : ""}`}
-              >
-                <span
-                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
-                    isOn
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-background"
-                  }`}
+        {/* ── Membership ─────────────────────────────────────────────── */}
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Services on this project
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {SERVICE_ORDER.map((code) => {
+              const meta = SERVICE_META[code];
+              const isOn = selected.has(code);
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => toggle(code)}
+                  disabled={isPending}
+                  aria-pressed={isOn}
+                  className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
+                    isOn ? "border-primary/40 bg-primary/5" : "border-border hover:bg-muted/50"
+                  } ${isPending ? "opacity-60" : ""}`}
                 >
-                  {isOn && <Check className="h-3.5 w-3.5" />}
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">{meta.label}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {meta.blurb}
+                  <span
+                    className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
+                      isOn
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background"
+                    }`}
+                  >
+                    {isOn && <Check className="h-3.5 w-3.5" />}
                   </span>
-                </span>
-              </button>
-            );
-          })}
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      {meta.label}
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        {meta.cadence === "MONTHLY" ? "Monthly" : "One-time"}
+                      </span>
+                    </span>
+                    <span className="block text-xs text-muted-foreground">{meta.blurb}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-3 pt-1">
+            <Button onClick={handleSaveMembership} disabled={!membershipDirty || isPending}>
+              {isPending && savingCode === null ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Check className="mr-2 h-4 w-4" />
+              )}
+              Save Services
+            </Button>
+            {membershipDirty && (
+              <span className="text-xs text-muted-foreground">Unsaved changes</span>
+            )}
+          </div>
         </div>
-      </CardContent>
-      <CardFooter className="flex items-center gap-3">
-        <Button onClick={handleSave} disabled={!dirty || isPending}>
-          {isPending ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <Check className="mr-2 h-4 w-4" />
-          )}
-          Save Services
-        </Button>
-        {dirty && !isPending && (
-          <span className="text-xs text-muted-foreground">Unsaved changes</span>
+
+        {/* ── Billing ────────────────────────────────────────────────── */}
+        {details.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Billing status
+            </p>
+            <div className="overflow-x-auto rounded-lg border border-border/60">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-3 py-2 font-medium">Service</th>
+                    <th className="px-3 py-2 font-medium">Cadence</th>
+                    <th className="px-3 py-2 font-medium">Status</th>
+                    <th className="px-3 py-2 font-medium">Last paid</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {details.map((s) => (
+                    <tr key={s.code} className="border-t border-border/50">
+                      <td className="px-3 py-2 font-medium">
+                        <span className="flex items-center gap-2">
+                          {s.label}
+                          {s.requestedByClient && s.billingStatus === "PENDING" && (
+                            <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-600 ring-1 ring-inset ring-amber-500/25 dark:text-amber-400">
+                              client added
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {s.cadence === "MONTHLY" ? "Monthly" : "One-time"}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={s.billingStatus}
+                            disabled={isPending}
+                            onChange={(e) =>
+                              saveBilling(
+                                s.code,
+                                e.target.value as BillingStatus,
+                                toDateInput(s.lastPaidAt) || null,
+                              )
+                            }
+                            className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+                          >
+                            {STATUS_OPTIONS.map((st) => (
+                              <option key={st} value={st}>
+                                {STATUS_LABEL[st]}
+                              </option>
+                            ))}
+                          </select>
+                          {savingCode === s.code && (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2">
+                        <input
+                          type="date"
+                          value={toDateInput(s.lastPaidAt)}
+                          disabled={isPending}
+                          onChange={(e) =>
+                            saveBilling(s.code, s.billingStatus, e.target.value || null)
+                          }
+                          className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
+      </CardContent>
+      <CardFooter className="text-xs text-muted-foreground">
+        Cadence is fixed per service. Status + last-paid save automatically.
       </CardFooter>
     </Card>
   );
