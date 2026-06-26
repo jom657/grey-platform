@@ -25,6 +25,18 @@ import {
   ClientAssignValidationError,
 } from "@/lib/onboarding/assign-client";
 import { parseServiceCodes, addProjectServices } from "@/lib/onboarding/services";
+import {
+  listMagnetClients,
+  computeKpis,
+  resolveWindow,
+} from "@/lib/magnet/queries";
+import { computeDetailedAnalytics } from "@/lib/magnet/detailed-queries";
+import { isMagnetConfigured } from "@/lib/magnet/db";
+import type {
+  AnalyticsWindow,
+  CustomRange,
+  WindowRange,
+} from "@/lib/magnet/types";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -53,6 +65,50 @@ function ok(data: unknown) {
 }
 function err(message: string) {
   return { content: [{ type: "text" as const, text: `Error: ${message}` }], isError: true };
+}
+
+// ─── Analytics window resolution ──────────────────────────────────────────────
+
+const ANALYTICS_WINDOW_LABELS: Record<AnalyticsWindow, string> = {
+  "7d": "Last 7 days",
+  "30d": "Last 30 days",
+  mtd: "Month to date",
+  custom: "Custom range",
+};
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Resolve a window key (+ optional custom start/end) into a concrete
+ * WindowRange and a human label. Mirrors the gated server-action logic in
+ * `src/actions/analytics.ts` without importing its session-bound helpers:
+ *  - unknown window → "30d"
+ *  - both start & end must be valid YYYY-MM-DD to form a custom range
+ *  - reversed dates are swapped; an invalid custom range falls back to 30d
+ */
+function resolveAnalyticsWindow(
+  window: string | undefined,
+  start: string | undefined,
+  end: string | undefined
+): { range: WindowRange; label: string } {
+  // A valid start+end pair always wins and is treated as a custom range.
+  let custom: CustomRange | undefined;
+  if (start && end && ISO_DATE.test(start) && ISO_DATE.test(end)) {
+    custom = end < start ? { start: end, end: start } : { start, end };
+  }
+
+  const key: AnalyticsWindow = custom
+    ? "custom"
+    : window === "7d" || window === "30d" || window === "mtd"
+      ? window
+      : "30d";
+
+  const range = resolveWindow(key, new Date(), custom);
+  const label =
+    key === "custom" && custom
+      ? `${custom.start} → ${custom.end}`
+      : ANALYTICS_WINDOW_LABELS[key];
+  return { range, label };
 }
 
 // ─── MCP Server factory ─────────────────────────────────────────────────────
@@ -881,6 +937,94 @@ function buildServer() {
         orderBy: { code: "asc" },
       });
       return ok({ services: rows.map((r) => r.code) });
+    }
+  );
+
+  // ── 26. search_analytics_clients ─────────────────────────────────────────
+  server.tool(
+    "search_analytics_clients",
+    "Search the analytics (reporting dashboard) clients by business name. Returns matching clients with their magnetClientId — the ID required by get_client_kpis and get_client_platform_report. Use this first to resolve a client name into an ID.",
+    {
+      query: z.string().describe("Business or client name to search for (substring, case-insensitive)"),
+      limit: z.number().optional().describe("Max results (default 20, max 50)"),
+    },
+    async ({ query, limit = 20 }) => {
+      if (!isMagnetConfigured()) return err("Analytics (magnet) database is not configured on this server");
+      const q = query.trim().toLowerCase();
+      const all = await listMagnetClients();
+      const matched = all
+        .filter((c) => {
+          const bn = (c.business_name ?? "").toLowerCase();
+          const cn = (c.client_name ?? "").toLowerCase();
+          return bn.includes(q) || cn.includes(q);
+        })
+        .slice(0, Math.min(limit, 50))
+        .map((c) => ({
+          magnetClientId: c.id,
+          businessName: c.business_name ?? c.client_name ?? `Client ${c.id}`,
+          clientName: c.client_name,
+          active: c.client_status !== false,
+        }));
+      return ok({ clients: matched, total: matched.length });
+    }
+  );
+
+  // ── 27. get_client_kpis ──────────────────────────────────────────────────
+  server.tool(
+    "get_client_kpis",
+    "Get headline reporting KPIs for a single analytics client — paid spend (FB + Google), leads (GHL forms + LSA), calls, GA sessions, GSC clicks + impressions. Each metric carries current, prior (equal-length prior period), and deltaPct. Also returns leadsByDay for the window. Resolve magnetClientId via search_analytics_clients first.",
+    {
+      magnetClientId: z.number().describe("Magnet client ID (from search_analytics_clients)"),
+      window: z.enum(["7d", "30d", "mtd"]).optional().describe("Time window (default 30d). Ignored if start+end are given."),
+      start: z.string().optional().describe("Custom range start, YYYY-MM-DD (requires end)"),
+      end: z.string().optional().describe("Custom range end, YYYY-MM-DD (requires start)"),
+    },
+    async ({ magnetClientId, window, start, end }) => {
+      if (!isMagnetConfigured()) return err("Analytics (magnet) database is not configured on this server");
+      const all = await listMagnetClients();
+      const client = all.find((c) => c.id === magnetClientId);
+      if (!client) return err(`Analytics client #${magnetClientId} not found`);
+
+      const { range, label } = resolveAnalyticsWindow(window, start, end);
+      const kpis = await computeKpis([client], range);
+      return ok({
+        magnetClientId: client.id,
+        businessName: client.business_name ?? client.client_name ?? `Client ${client.id}`,
+        windowLabel: label,
+        kpis,
+      });
+    }
+  );
+
+  // ── 28. get_client_platform_report ───────────────────────────────────────
+  server.tool(
+    "get_client_platform_report",
+    "Get the per-platform reporting breakdown for a single analytics client: FB Ads, Google Ads, LSA, GHL Forms, GHL Calls, GSC, Bing, GA, LLM. Pass a `platform` to return just one block (recommended — the full report is large). Resolve magnetClientId via search_analytics_clients first.",
+    {
+      magnetClientId: z.number().describe("Magnet client ID (from search_analytics_clients)"),
+      platform: z
+        .enum(["fbAds", "googleAds", "lsa", "ghlForms", "ghlCalls", "gsc", "bing", "ga", "llm"])
+        .optional()
+        .describe("Return only this platform's block. Omit to return all platforms (large)."),
+      window: z.enum(["7d", "30d", "mtd"]).optional().describe("Time window (default 30d). Ignored if start+end are given."),
+      start: z.string().optional().describe("Custom range start, YYYY-MM-DD (requires end)"),
+      end: z.string().optional().describe("Custom range end, YYYY-MM-DD (requires start)"),
+    },
+    async ({ magnetClientId, platform, window, start, end }) => {
+      if (!isMagnetConfigured()) return err("Analytics (magnet) database is not configured on this server");
+      const all = await listMagnetClients();
+      const client = all.find((c) => c.id === magnetClientId);
+      if (!client) return err(`Analytics client #${magnetClientId} not found`);
+
+      const businessName = client.business_name ?? client.client_name ?? `Client ${client.id}`;
+      const { range, label } = resolveAnalyticsWindow(window, start, end);
+      const detailed = await computeDetailedAnalytics([client], range, businessName);
+
+      const base = { magnetClientId: client.id, businessName, windowLabel: label };
+      if (platform) {
+        return ok({ ...base, platform, totals: detailed.totals, [platform]: detailed[platform] });
+      }
+      return ok({ ...base, detailed });
     }
   );
 
