@@ -3,9 +3,11 @@
 import { useCallback, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Check, Sparkles, SkipForward, PartyPopper } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronRight, Sparkles, SkipForward, PartyPopper } from "lucide-react";
 import type { OnboardingState } from "@/actions/onboarding";
 import { autosaveStep, completeStep, skipStep, completeOnboarding } from "@/actions/onboarding";
+import { resolveStepGroups } from "@/lib/onboarding/catalog";
+import { cn } from "@/lib/utils";
 import { StepFields } from "./StepFields";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -30,6 +32,52 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
 
   const current = steps[stepIndex];
   const isLast = stepIndex === steps.length - 1;
+
+  // Map each step to the service group it belongs to ("General" or a specific
+  // service) so the stepper rail can show which questions come from which
+  // service — resolveStepGroups uses the same order/dedup as the flat steps.
+  const groupByKey = useMemo(() => {
+    const m: Record<string, { key: string; label: string }> = {};
+    for (const g of resolveStepGroups(state.services)) {
+      for (const st of g.steps) m[st.key] = { key: g.key, label: g.label };
+    }
+    return m;
+  }, [state.services]);
+  const currentGroup = groupByKey[current.step.key];
+  const currentGroupKey = currentGroup?.key;
+
+  // Grouped view for the accordion rail: each service group with its steps and
+  // their global indices (so navigation + numbering stay correct).
+  const groupsView = useMemo(() => {
+    const indexByKey: Record<string, number> = {};
+    steps.forEach((s, i) => {
+      indexByKey[s.step.key] = i;
+    });
+    return resolveStepGroups(state.services)
+      .map((g) => ({
+        key: g.key,
+        label: g.label,
+        items: g.steps
+          .filter((st) => indexByKey[st.key] !== undefined)
+          .map((st) => ({ key: st.key, title: st.title, index: indexByKey[st.key] })),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [state.services, steps]);
+
+  // Only the active group is open by default; the user can expand others to peek.
+  const [manualOpen, setManualOpen] = useState<Set<string>>(new Set());
+  const isGroupOpen = useCallback(
+    (key: string) => key === currentGroupKey || manualOpen.has(key),
+    [currentGroupKey, manualOpen],
+  );
+  const toggleGroup = useCallback((key: string) => {
+    setManualOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
 
   // Progress = completed only. Skipped steps are tracked separately so skipping
   // everything never reads as "done" (and the team can see what's outstanding).
@@ -152,30 +200,121 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
       </div>
 
       <div className="grid gap-6 md:grid-cols-[220px_1fr]">
-        {/* Stepper rail */}
-        <nav className="flex flex-col gap-1">
-          {steps.map((s, i) => {
-            const st = statusByKey[s.step.key];
-            const active = i === stepIndex;
+        {/* Stepper rail — collapsible accordion per service so it's clear which
+            questions belong to General vs each purchased service (SEO, LSA, …),
+            with per-service progress. Only the active group is open by default. */}
+        <nav className="flex flex-col gap-2">
+          {groupsView.map((g) => {
+            const open = isGroupOpen(g.key);
+            const isActiveGroup = g.key === currentGroupKey;
+            const done = g.items.filter(
+              (it) => statusByKey[it.key] === "COMPLETED",
+            ).length;
+            const skipped = g.items.filter(
+              (it) => statusByKey[it.key] === "SKIPPED",
+            ).length;
+            const total = g.items.length;
+            const allDone = done === total;
+            const pct = total ? Math.round((done / total) * 100) : 0;
             return (
-              <button
-                key={s.step.key}
-                type="button"
-                onClick={() => {
-                  if (timer.current) clearTimeout(timer.current);
-                  setErrors({});
-                  setStepIndex(i);
-                }}
-                className={
-                  "flex items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-left text-[13px] transition " +
-                  (active
-                    ? "sidebar-active-highlight font-medium text-foreground"
-                    : "text-muted-foreground hover:bg-muted/60")
-                }
+              <div
+                key={g.key}
+                className={cn(
+                  "rounded-xl transition-colors",
+                  isActiveGroup
+                    ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/20"
+                    : "ring-1 ring-inset ring-transparent",
+                )}
               >
-                <StepDot status={st} index={i} active={active} />
-                <span className="truncate">{s.step.title}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(g.key)}
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2.5 text-left transition hover:bg-foreground/[0.03]"
+                >
+                  <ChevronRight
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0 transition-transform duration-200",
+                      open && "rotate-90",
+                      isActiveGroup ? "text-primary" : "text-muted-foreground/55",
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      "flex-1 truncate text-[11px] font-bold uppercase tracking-[0.11em]",
+                      isActiveGroup ? "text-primary" : "text-foreground/65",
+                    )}
+                  >
+                    {g.label}
+                  </span>
+                  {allDone ? (
+                    <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500 ring-1 ring-inset ring-emerald-500/30">
+                      <Check className="h-2.5 w-2.5" />
+                    </span>
+                  ) : (
+                    <span
+                      className={cn(
+                        "shrink-0 text-[10.5px] font-medium tabular-nums",
+                        isActiveGroup ? "text-primary/90" : "text-muted-foreground/65",
+                      )}
+                    >
+                      {done}/{total}
+                    </span>
+                  )}
+                </button>
+
+                {/* per-service progress bar (always visible, even collapsed) */}
+                <div className="mx-2.5 h-[3px] overflow-hidden rounded-full bg-foreground/[0.08]">
+                  <div
+                    className={cn(
+                      "h-full rounded-full transition-all duration-300",
+                      allDone ? "bg-emerald-500" : "bg-brand-gradient",
+                    )}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                {skipped > 0 && !open && (
+                  <p className="px-2.5 pb-2 pt-1.5 text-[10px] text-muted-foreground/55">
+                    {skipped} skipped
+                  </p>
+                )}
+
+                {open && (
+                  <div className="flex flex-col gap-0.5 px-1.5 pb-2 pt-1.5">
+                    {g.items.map((it) => {
+                      const st = statusByKey[it.key];
+                      const active = it.index === stepIndex;
+                      return (
+                        <button
+                          key={it.key}
+                          type="button"
+                          onClick={() => {
+                            if (timer.current) clearTimeout(timer.current);
+                            setErrors({});
+                            setStepIndex(it.index);
+                          }}
+                          className={cn(
+                            "relative flex items-center gap-2.5 rounded-lg py-2 pl-3 pr-3 text-left text-[13px] transition",
+                            active
+                              ? "bg-primary/12 font-semibold text-foreground ring-1 ring-inset ring-primary/30"
+                              : st === "COMPLETED"
+                                ? "text-foreground/75 hover:bg-foreground/[0.04]"
+                                : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
+                          )}
+                        >
+                          {active && (
+                            <span
+                              aria-hidden
+                              className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-primary"
+                            />
+                          )}
+                          <StepDot status={st} index={it.index} active={active} />
+                          <span className="truncate">{it.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>
@@ -183,6 +322,11 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
         {/* Step content */}
         <div className="rounded-2xl border border-border/60 bg-card/40 p-5 sm:p-6">
           <div className="mb-5">
+            {currentGroup && currentGroup.label !== current.step.title && (
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-primary">
+                {currentGroup.label}
+              </p>
+            )}
             <h2 className="text-lg font-semibold tracking-tight">{current.step.title}</h2>
             {current.step.description && (
               <p className="mt-1 text-sm text-muted-foreground">{current.step.description}</p>
