@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
-import { parseServiceCodes, addProjectServices } from "@/lib/onboarding/services";
+import { parseServiceSelections, addProjectServices } from "@/lib/onboarding/services";
 
 interface RouteContext {
   params: Promise<{ projectId: string }>;
@@ -57,10 +57,10 @@ export async function PUT(request: Request, { params }: RouteContext) {
     return NextResponse.json({ success: false, error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { valid, invalid } = parseServiceCodes(body.services);
+  const { valid, invalid } = parseServiceSelections(body.services);
   if (invalid.length > 0) {
     return NextResponse.json(
-      { success: false, error: `Unknown service code(s): ${invalid.join(", ")}` },
+      { success: false, error: `Unknown service/package: ${invalid.join(", ")}` },
       { status: 400 }
     );
   }
@@ -69,12 +69,12 @@ export async function PUT(request: Request, { params }: RouteContext) {
 
   const rows = await prisma.projectService.findMany({
     where: { projectId },
-    select: { code: true },
+    select: { code: true, packageKey: true },
     orderBy: { code: "asc" },
   });
 
   return NextResponse.json({
     success: true,
-    data: { services: rows.map((r) => r.code), added },
+    data: { services: rows.map((r) => ({ code: r.code, package: r.packageKey })), added },
   });
 }

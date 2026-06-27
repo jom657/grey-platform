@@ -123,11 +123,11 @@ export function parseServiceSelections(input: unknown): {
  */
 export async function addProjectServices(
   projectId: string,
-  codes: ServiceCode[]
+  selections: ServiceSelection[]
 ): Promise<number> {
-  if (codes.length === 0) return 0;
+  if (selections.length === 0) return 0;
   const res = await prisma.projectService.createMany({
-    data: codes.map((code) => ({ projectId, code })),
+    data: selections.map((s) => ({ projectId, code: s.code, packageKey: s.packageKey })),
     skipDuplicates: true,
   });
   return res.count;

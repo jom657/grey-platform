@@ -24,7 +24,7 @@ import {
   assignClientToProject,
   ClientAssignValidationError,
 } from "@/lib/onboarding/assign-client";
-import { parseServiceCodes, addProjectServices } from "@/lib/onboarding/services";
+import { parseServiceSelections, addProjectServices } from "@/lib/onboarding/services";
 import {
   listMagnetClients,
   computeKpis,
@@ -888,12 +888,19 @@ function buildServer() {
   // ── 24. set_project_services ─────────────────────────────────────────────
   server.tool(
     "set_project_services",
-    "Add a project's purchased marketing services (drives the in-app onboarding wizard's steps). Idempotent — adds any missing codes, never removes or duplicates. Valid codes: SEO, LOCAL_SEO, GBP, PPC_GOOGLE, LSA, META_ADS, WEB_DESIGN, BRAND_LOGO (unknown codes are rejected). Returns the full service list + how many were newly added.",
+    "Add a project's purchased marketing services (drives the in-app onboarding wizard's steps). Idempotent — adds any missing codes, never removes or duplicates. Valid codes: SEO, WEB, ADS. Each entry is either a bare code (\"SEO\") or an object { code, package } where package is a tier key (SEO: foundation|maps-domination|omni-presence; WEB: web-design|brand-story|brand-foundation; ADS: local-service-ads|pay-per-click). Unknown codes/packages are rejected. Returns the full service list + how many were newly added.",
     {
       projectId: z.string().describe("Project ID to set services on"),
       services: z
-        .array(z.string())
-        .describe("Service codes to add, e.g. [\"SEO\",\"PPC_GOOGLE\"]"),
+        .array(
+          z.union([
+            z.string(),
+            z.object({ code: z.string(), package: z.string().optional() }),
+          ]),
+        )
+        .describe(
+          "Services to add, e.g. [\"SEO\"] or [{\"code\":\"SEO\",\"package\":\"omni-presence\"}]",
+        ),
     },
     async ({ projectId, services }) => {
       try {
@@ -903,16 +910,16 @@ function buildServer() {
         });
         if (!project) return err("Project not found");
 
-        const { valid, invalid } = parseServiceCodes(services);
-        if (invalid.length > 0) return err(`Unknown service code(s): ${invalid.join(", ")}`);
+        const { valid, invalid } = parseServiceSelections(services);
+        if (invalid.length > 0) return err(`Unknown service/package: ${invalid.join(", ")}`);
 
         const added = await addProjectServices(projectId, valid);
         const rows = await prisma.projectService.findMany({
           where: { projectId },
-          select: { code: true },
+          select: { code: true, packageKey: true },
           orderBy: { code: "asc" },
         });
-        return ok({ services: rows.map((r) => r.code), added });
+        return ok({ services: rows.map((r) => ({ code: r.code, package: r.packageKey })), added });
       } catch (e) {
         console.error("[MCP] set_project_services error:", e);
         return err("Failed to set services");
