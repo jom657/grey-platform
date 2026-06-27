@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { sendEmail, getAppUrl } from "@/lib/email";
-import { UserInvitationEmail, ClientInviteEmail } from "@/lib/email-templates";
+import { UserInvitationEmail } from "@/lib/email-templates";
+import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 
 const INVITATION_EXPIRY_DAYS = 7;
 
@@ -276,15 +277,6 @@ export async function revokeInvitation(invitationId: string): Promise<{ success:
   }
 }
 
-// Join project names into a human-friendly label for the welcome email.
-// "Acme" / "Acme and Brand" / "Acme, Brand, and Foo".
-function joinNames(names: string[]): string {
-  if (names.length === 0) return "your projects";
-  if (names.length === 1) return names[0];
-  if (names.length === 2) return `${names[0]} and ${names[1]}`;
-  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
-}
-
 // One-step client onboarding: create (or reuse) a CLIENT account, link it to the
 // selected projects, and send a single welcome email with the portal sign-in link.
 // ADMIN only. Decoupled from addProjectClient so the welcome email fires exactly
@@ -377,18 +369,11 @@ export async function inviteClient(data: {
       select: { email: true, name: true },
     });
     if (client?.email) {
-      const portalUrl = `${getAppUrl()}/client-login?email=${encodeURIComponent(client.email)}`;
-      const agencyName = process.env.AGENCY_NAME ?? "Magnet Marketing";
       try {
-        await sendEmail({
-          to: client.email,
-          subject: `Welcome to ${agencyName} — your client portal`,
-          react: ClientInviteEmail({
-            recipientName: client.name ?? undefined,
-            projectName: joinNames(projects.map((p) => p.name)),
-            portalUrl,
-            agencyName,
-          }),
+        await sendClientWelcomeEmail({
+          email: client.email,
+          name: client.name,
+          projectNames: projects.map((p) => p.name),
         });
       } catch (err) {
         // Don't fail the invite if the email bounces — the account + links are

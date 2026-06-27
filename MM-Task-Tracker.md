@@ -317,17 +317,18 @@ Creates a project with members, **or** — when the same `(clientEmail, name)` a
 
 **`PUT /api/ext/projects/:projectId/client`** — assign a client to the project by email.
 
-This is the call n8n makes right after creating the project: it stamps the project's `clientEmail` tag + compound `clientDedupKey` **and** finds-or-creates the CLIENT user account for that email, linking it so the client can see the project in their portal. Idempotent — re-running with the same email is a safe no-op. The user account password stays null (clients sign in via the magic-link portal); n8n owns the welcome email. One client can be assigned to many projects, as long as each has a distinct business name.
+This is the call n8n makes right after creating the project: it stamps the project's `clientEmail` tag + compound `clientDedupKey` **and** finds-or-creates the CLIENT user account for that email, linking it so the client can see the project in their portal. Idempotent — re-running with the same email is a safe no-op. The user account password stays null (clients sign in via the magic-link portal). Pass `"notify": true` to also send the branded welcome email (the same one the admin "Invite client" button sends), with a button to `/client-login`. One client can be assigned to many projects, as long as each has a distinct business name.
 
 **Request body:**
 ```json
-{ "clientEmail": "owner@acmecorp.com", "name": "Acme Corp" }
+{ "clientEmail": "owner@acmecorp.com", "name": "Acme Corp", "notify": true }
 ```
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `clientEmail` | string | ✅ | Client's email. Normalized (lowercase + trimmed). Becomes the project's `clientEmail` tag, feeds the compound `clientDedupKey` (with the project's name), and is the linked CLIENT account's login. |
 | `name` | string | — | Display name used **only** when a brand-new CLIENT account is created for this email. (The dedup key uses the **project's** name, not this field.) |
+| `notify` | boolean | — | When `true`, send the branded magic-link welcome email to the client (portal link prefilled with their email). Non-fatal — a send failure never fails the call. Silent no-op if Gmail OAuth env vars are unset. Defaults to `false` (no email). |
 
 **Response `200`:**
 ```json
@@ -338,6 +339,7 @@ This is the call n8n makes right after creating the project: it stamps the proje
     "clientEmail": "owner@acmecorp.com",
     "clientUserId": "clu_abc",
     "accountCreated": true,
+    "emailSent": true,
     "clientUsers": [{ "id": "clu_abc", "email": "owner@acmecorp.com", "name": "Acme Corp", "isActive": true }]
   }
 }

@@ -6,6 +6,7 @@ import {
   assignClientToProject,
   ClientAssignValidationError,
 } from "@/lib/onboarding/assign-client";
+import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 
 interface RouteContext {
   params: Promise<{ projectId: string }>;
@@ -80,7 +81,32 @@ export async function PUT(request: Request, { params }: RouteContext) {
       clientEmail: typeof body.clientEmail === "string" ? body.clientEmail : "",
       name: typeof body.name === "string" ? body.name : null,
     });
-    return NextResponse.json({ success: true, data: result });
+
+    // Optional: send the branded magic-link welcome email (same one the admin
+    // "Invite client" button sends). Non-fatal — the account + link are already
+    // committed, so a bounce never fails the call. Silent no-op when Gmail OAuth
+    // env vars are unset. Returns emailSent so n8n can branch on it.
+    let emailSent = false;
+    if (body.notify === true) {
+      try {
+        const project = await prisma.project.findUnique({
+          where: { id: projectId },
+          select: { name: true },
+        });
+        const clientName =
+          result.clientUsers.find((u) => u.id === result.clientUserId)?.name ?? null;
+        await sendClientWelcomeEmail({
+          email: result.clientEmail,
+          name: clientName,
+          projectNames: project ? [project.name] : [],
+        });
+        emailSent = true;
+      } catch (err) {
+        console.error("[API] client invite email failed:", err);
+      }
+    }
+
+    return NextResponse.json({ success: true, data: { ...result, emailSent } });
   } catch (e) {
     if (e instanceof ClientAssignValidationError) {
       return NextResponse.json(
