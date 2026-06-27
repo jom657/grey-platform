@@ -1,5 +1,6 @@
 import { ServiceCode } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { getPackages, type ServiceSelection } from "@/lib/onboarding/catalog";
 
 const ALL_CODES = new Set<string>(Object.values(ServiceCode));
 
@@ -59,6 +60,58 @@ export function parseServiceCodes(input: unknown): {
     } else {
       invalid.push(raw);
     }
+  }
+  return { valid, invalid };
+}
+
+/**
+ * Parse an incoming services list (e.g. from the n8n provisioning payload).
+ * Each entry is either a bare code string ("SEO") or an object
+ * `{ code, package }`. Codes are upper-cased + validated against ServiceCode;
+ * package keys are validated against SERVICE_PACKAGES for that code. Invalid
+ * entries are returned in `invalid` (code as-is, or "CODE:package" for a bad
+ * package) so routes can 400. Duplicate codes collapse to the first occurrence.
+ */
+export function parseServiceSelections(input: unknown): {
+  valid: ServiceSelection[];
+  invalid: string[];
+} {
+  const valid: ServiceSelection[] = [];
+  const invalid: string[] = [];
+  if (!Array.isArray(input)) return { valid, invalid };
+
+  for (const raw of input) {
+    const codeRaw =
+      typeof raw === "string"
+        ? raw
+        : raw && typeof raw === "object" && typeof (raw as { code?: unknown }).code === "string"
+          ? (raw as { code: string }).code
+          : null;
+    if (!codeRaw) {
+      invalid.push(String(raw));
+      continue;
+    }
+
+    const code = codeRaw.trim().toUpperCase();
+    if (!ALL_CODES.has(code)) {
+      invalid.push(codeRaw);
+      continue;
+    }
+    const sc = code as ServiceCode;
+
+    const pkgRaw =
+      raw && typeof raw === "object" ? (raw as { package?: unknown }).package : undefined;
+    let packageKey: string | null = null;
+    if (typeof pkgRaw === "string" && pkgRaw.trim()) {
+      const key = pkgRaw.trim();
+      if (!getPackages(sc).some((p) => p.key === key)) {
+        invalid.push(`${code}:${key}`);
+        continue;
+      }
+      packageKey = key;
+    }
+
+    if (!valid.some((v) => v.code === sc)) valid.push({ code: sc, packageKey });
   }
   return { valid, invalid };
 }
