@@ -11,6 +11,10 @@ import {
   SERVICE_META,
   SERVICE_ORDER,
   type BillingCadence,
+  type ServiceSelection,
+  getPackages,
+  resolvePackageLabel,
+  formatServicePrice,
 } from "@/lib/onboarding/catalog";
 import { parseServiceCodes } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
@@ -48,7 +52,7 @@ export interface OnboardingStepView {
 export interface OnboardingState {
   projectId: string;
   projectName: string;
-  services: ServiceCode[];
+  services: ServiceSelection[];
   steps: OnboardingStepView[];
   progressPct: number;
   completedAt: string | null;
@@ -64,12 +68,15 @@ function parseAnswers(raw: string | null): Record<string, unknown> {
   }
 }
 
-async function loadServices(projectId: string): Promise<ServiceCode[]> {
+async function loadServices(projectId: string): Promise<ServiceSelection[]> {
   const rows = await prisma.projectService.findMany({
     where: { projectId },
-    select: { code: true },
+    select: { code: true, packageKey: true },
   });
-  return rows.map((r) => r.code);
+  return SERVICE_ORDER.filter((c) => rows.some((r) => r.code === c)).map((c) => ({
+    code: c,
+    packageKey: rows.find((r) => r.code === c)!.packageKey,
+  }));
 }
 
 // Upsert the per-project onboarding row, stamping startedAt on first touch.
@@ -270,7 +277,7 @@ export async function saveProjectForms(
   const skippedTitles = allStates
     .filter((s) => s.status === OnboardingStepStatus.SKIPPED && stepByKey.has(s.stepKey))
     .map((s) => stepByKey.get(s.stepKey)!.title);
-  await projectAnswersToOverview(projectId, flat, services, skippedTitles);
+  await projectAnswersToOverview(projectId, flat, services.map((s) => s.code), skippedTitles);
 
   revalidatePath(`/projects/${projectId}`);
   revalidatePath(`/projects/${projectId}/onboarding`);
@@ -539,7 +546,7 @@ export async function completeOnboarding(
   const completedCount = steps.length - toSkip.length;
   const skippedTitles = toSkip.map((s) => s.title);
 
-  await projectAnswersToOverview(projectId, flat, services, skippedTitles);
+  await projectAnswersToOverview(projectId, flat, services.map((s) => s.code), skippedTitles);
 
   await prisma.projectOnboarding.update({
     where: { id: onboardingId },
@@ -650,7 +657,7 @@ export async function getProjectServices(
 ): Promise<ServiceCode[] | null> {
   const access = await requireServiceManageAccess(projectId);
   if (!access.ok) return null;
-  return loadServices(projectId);
+  return (await loadServices(projectId)).map((s) => s.code);
 }
 
 // Set the full list of a project's services (add missing, remove deselected).
@@ -676,7 +683,7 @@ export async function setProjectServices(
   });
   if (!project) return { ok: false, error: "Project not found" };
 
-  const existing = await loadServices(projectId);
+  const existing = (await loadServices(projectId)).map((s) => s.code);
   const target = new Set(valid);
   const toAdd = valid.filter((c) => !existing.includes(c));
   const toRemove = existing.filter((c) => !target.has(c));
@@ -701,7 +708,7 @@ export async function setProjectServices(
     select: { id: true, completedAt: true },
   });
   if (onboarding && !onboarding.completedAt) {
-    const totalSteps = resolveSteps(valid).length;
+    const totalSteps = resolveSteps(valid.map((code) => ({ code, packageKey: null }))).length;
     await recomputeProgress(onboarding.id, totalSteps);
   }
 
@@ -725,6 +732,9 @@ export interface ServicePlanItem {
   billingStatus: BillingStatus;
   lastPaidAt: string | null;
   requestedByClient: boolean;
+  packageKey: string | null;
+  packageLabel: string | null;
+  priceDisplay: string; // "" when the service has no package
 }
 
 // Load a project's services with billing details, in stable catalog order.
@@ -732,7 +742,13 @@ export interface ServicePlanItem {
 async function loadServiceDetails(projectId: string): Promise<ServicePlanItem[]> {
   const rows = await prisma.projectService.findMany({
     where: { projectId },
-    select: { code: true, billingStatus: true, lastPaidAt: true, requestedByClient: true },
+    select: {
+      code: true,
+      billingStatus: true,
+      lastPaidAt: true,
+      requestedByClient: true,
+      packageKey: true,
+    },
   });
   const byCode = new Map(rows.map((r) => [r.code, r]));
   return SERVICE_ORDER.filter((c) => byCode.has(c)).map((c) => {
@@ -744,6 +760,9 @@ async function loadServiceDetails(projectId: string): Promise<ServicePlanItem[]>
       billingStatus: r.billingStatus,
       lastPaidAt: r.lastPaidAt?.toISOString() ?? null,
       requestedByClient: r.requestedByClient,
+      packageKey: r.packageKey,
+      packageLabel: resolvePackageLabel(c, r.packageKey),
+      priceDisplay: formatServicePrice(c, r.packageKey),
     };
   });
 }
@@ -797,6 +816,7 @@ export async function getProjectServiceDetails(
 export async function addClientService(
   projectId: string,
   code: string,
+  packageKey?: string | null,
 ): Promise<{ ok: boolean; error?: string; redirectTo?: string }> {
   let access;
   try {
@@ -811,6 +831,17 @@ export async function addClientService(
   }
   const svc = valid[0];
 
+  // A package is required whenever the service offers them; validate against
+  // the catalog so a stale/invalid key can't be persisted.
+  const pkgs = getPackages(svc);
+  let pkgKey: string | null = null;
+  if (pkgs.length > 0) {
+    if (!packageKey || !pkgs.some((p) => p.key === packageKey)) {
+      return { ok: false, error: "Please choose a package for this service." };
+    }
+    pkgKey = packageKey;
+  }
+
   const existing = await prisma.projectService.findUnique({
     where: { projectId_code: { projectId, code: svc } },
     select: { id: true, billingStatus: true },
@@ -820,7 +851,7 @@ export async function addClientService(
       // Re-activating a previously canceled service — flip back to PENDING.
       await prisma.projectService.update({
         where: { id: existing.id },
-        data: { billingStatus: BillingStatus.PENDING, requestedByClient: true },
+        data: { billingStatus: BillingStatus.PENDING, requestedByClient: true, packageKey: pkgKey },
       });
     } else {
       return { ok: false, error: "That service is already on your plan." };
@@ -830,6 +861,7 @@ export async function addClientService(
       data: {
         projectId,
         code: svc,
+        packageKey: pkgKey,
         billingStatus: BillingStatus.PENDING,
         requestedByClient: true,
       },
