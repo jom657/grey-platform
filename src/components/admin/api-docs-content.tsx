@@ -255,9 +255,9 @@ export function ApiDocsContent() {
               },
               {
                 name: "services",
-                type: "string[]",
+                type: "(string | { code, package })[]",
                 required: false,
-                description: "Purchased service codes — drives the onboarding wizard. Valid: SEO, LOCAL_SEO, GBP, PPC_GOOGLE, LSA, META_ADS, WEB_DESIGN, BRAND_LOGO. Unknown codes → 400.",
+                description: "Purchased services — drives the onboarding wizard. Each entry is a bare code (\"SEO\") or { code, package }. Codes: SEO, WEB, ADS. Packages — SEO: foundation | maps-domination | omni-presence; WEB: web-design | brand-story | brand-foundation; ADS: local-service-ads | pay-per-click. Unknown code/package → 400.",
               },
               { name: "description", type: "string", required: false, description: "Project description" },
               { name: "memberIds", type: "string[]", required: false, description: "Array of user IDs to add as members" },
@@ -279,7 +279,7 @@ export function ApiDocsContent() {
     "name": "Acme Corp Website",
     "ownerId": "cm4x7abc123",
     "clientEmail": "owner@acmecorp.com",
-    "services": ["SEO", "PPC_GOOGLE"],
+    "services": [{ "code": "SEO", "package": "omni-presence" }, { "code": "WEB", "package": "web-design" }],
     "description": "Full website redesign"
   }'`}</CodeBlock>
         </Section>
@@ -291,7 +291,7 @@ export function ApiDocsContent() {
     "projectId": "cm5abc123xyz",
     "created": true,
     "servicesAdded": 2,
-    "services": ["SEO", "PPC_GOOGLE"]
+    "services": ["SEO", "WEB"]
   }
 }`}</CodeBlock>
         </Section>
@@ -303,7 +303,7 @@ export function ApiDocsContent() {
     "projectId": "cm5abc123xyz",
     "created": false,
     "servicesAdded": 1,
-    "services": ["META_ADS", "PPC_GOOGLE", "SEO"]
+    "services": ["SEO", "WEB", "ADS"]
   }
 }`}</CodeBlock>
         </Section>
@@ -409,7 +409,7 @@ export function ApiDocsContent() {
         <Section title="Request Body (JSON)">
           <ParamTable
             params={[
-              { name: "services", type: "string[]", required: true, description: "Service codes. Valid: SEO, LOCAL_SEO, GBP, PPC_GOOGLE, LSA, META_ADS, WEB_DESIGN, BRAND_LOGO. Unknown codes → 400." },
+              { name: "services", type: "(string | { code, package })[]", required: true, description: "Services to add — bare code or { code, package }. Codes: SEO, WEB, ADS. See POST /projects for package keys. Unknown code/package → 400." },
             ]}
           />
         </Section>

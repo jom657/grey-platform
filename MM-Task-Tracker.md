@@ -265,7 +265,7 @@ Creates a project with members, **or** — when the same `(clientEmail, name)` a
   "clientEmail": "owner@acmecorp.com",
   "memberIds": ["clxyz456", "clxyz789"],
   "departmentIds": ["dept_abc"],
-  "services": ["SEO", "PPC_GOOGLE"]
+  "services": [{ "code": "SEO", "package": "omni-presence" }, { "code": "WEB", "package": "web-design" }]
 }
 ```
 
@@ -277,16 +277,16 @@ Creates a project with members, **or** — when the same `(clientEmail, name)` a
 | `clientEmail` | string | — | The paying client's email (normalized lowercase + trimmed). Combined with `name` into the compound dedup key `<email>::<business name>`. When that key matches an existing project (same client, **same** business name), the call is idempotent — the new `services` merge onto it and the **same** `projectId` returns with `created:false`. A **different** business name for the same client creates a separate project (one client may own many projects). Omit `clientEmail` for legacy create-always. |
 | `memberIds` | string[] | — | Additional member user IDs (ignored on the returning-client path) |
 | `departmentIds` | string[] | — | Department IDs — all active members are auto-added (ignored on the returning-client path) |
-| `services` | string[] | — | Purchased service codes — drives the in-app onboarding wizard. Valid: `SEO`, `LOCAL_SEO`, `GBP`, `PPC_GOOGLE`, `LSA`, `META_ADS`, `WEB_DESIGN`, `BRAND_LOGO`. Unknown codes → `400`. |
+| `services` | (string \| {code, package})[] | — | Purchased services — drives the in-app onboarding wizard. Each entry is a bare code (`"SEO"`) or `{ code, package }`. Codes: `SEO`, `WEB`, `ADS`. Packages — SEO: `foundation`/`maps-domination`/`omni-presence`; WEB: `web-design`/`brand-story`/`brand-foundation`; ADS: `local-service-ads`/`pay-per-click`. Unknown code/package → `400`. |
 
 **Response — new client (`201`):**
 ```json
-{ "success": true, "data": { "projectId": "clxyz001", "created": true, "servicesAdded": 2, "services": ["SEO", "PPC_GOOGLE"] } }
+{ "success": true, "data": { "projectId": "clxyz001", "created": true, "servicesAdded": 2, "services": ["SEO", "WEB"] } }
 ```
 
 **Response — returning client, services merged (`200`):**
 ```json
-{ "success": true, "data": { "projectId": "clxyz001", "created": false, "servicesAdded": 1, "services": ["META_ADS", "PPC_GOOGLE", "SEO"] } }
+{ "success": true, "data": { "projectId": "clxyz001", "created": false, "servicesAdded": 1, "services": ["SEO", "WEB", "ADS"] } }
 ```
 
 > **Why the compound `(email, name)` key?** Email alone is too coarse — it would block a client's legitimate second business. Name alone is unreliable — two real clients can share a name, and one client types it differently each form. Keying on both means: same client + same business name = the duplicate to collapse (merge services); same client + a genuinely different business name = a separate project. The name is normalized (lowercase, whitespace-collapsed), so "Bloom Roofing LLC" vs "bloom  roofing llc" still dedup, while "Bloom Roofing" vs "Bloom Roofing LLC" stay separate. Pass `clientEmail` on every provisioning call for this to engage.

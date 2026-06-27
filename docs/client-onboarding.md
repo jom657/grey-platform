@@ -49,8 +49,8 @@ Branch: `feat/client-portal-onboarding`. Migration: `20260623103010_client_onboa
 
 ## Data model (Prisma)
 
-- `enum ServiceCode { SEO LOCAL_SEO GBP PPC_GOOGLE LSA META_ADS WEB_DESIGN BRAND_LOGO }`
-- `ProjectService` — one row per (project, service); `@@unique([projectId, code])` for idempotent n8n upserts.
+- `enum ServiceCode { SEO WEB ADS }` — broad services (SEO Services / Brand Services / Paid Ads). Priced **packages** (tiers) live in `SERVICE_PACKAGES` in `src/lib/onboarding/catalog.ts`, not the enum.
+- `ProjectService` — one row per (project, service); `@@unique([projectId, code])` for idempotent n8n upserts. `packageKey String?` holds the chosen tier (e.g. `omni-presence`), validated against the catalog.
 - `ProjectOnboarding` — one per project: `startedAt`, `completedAt`, cached `progressPct`.
 - `OnboardingStepState` — per-step `status` (PENDING/IN_PROGRESS/SKIPPED/COMPLETED) + autosaved `answers` JSON; `@@unique([onboardingId, stepKey])`.
 
@@ -235,9 +235,15 @@ PUT  /api/ext/projects/{projectId}/services { services:[...] }   (or set at POST
 Each `ProjectService` now carries billing/plan details, and clients can add new
 services themselves. Design spec: `docs/superpowers/specs/2026-06-26-client-service-plans-design.md`.
 Migration: `20260625163847_add_service_billing` (additive — `billingStatus` enum
-default `ACTIVE`, `lastPaidAt`, `requestedByClient`; backfills one-time codes
-`WEB_DESIGN`/`BRAND_LOGO` → `PAID`). Run `prisma migrate deploy` + `prisma
-generate` on other machines.
+default `ACTIVE`, `lastPaidAt`, `requestedByClient`; backfilled one-time codes
+→ `PAID`). Run `prisma migrate deploy` + `prisma generate` on other machines.
+
+**Service packages (2026-06-28):** the `ServiceCode` enum was collapsed from 8
+codes to 3 (`SEO`/`WEB`/`ADS`) and each service gained priced packages. Migration
+`service_packages` remaps old rows (`LOCAL_SEO,GBP→SEO`, `WEB_DESIGN,BRAND_LOGO→WEB`,
+`PPC_GOOGLE,LSA,META_ADS→ADS`) and adds `ProjectService.packageKey`. Packages +
+prices + per-package ADS onboarding steps live in `SERVICE_PACKAGES`
+(`src/lib/onboarding/catalog.ts`). Plan: `docs/superpowers/plans/2026-06-28-service-packages.md`.
 
 - **Cadence is fixed per service** (MONTHLY vs ONE_TIME), stored in `SERVICE_META`
   in `catalog.ts`, derived everywhere — never a DB column. `serviceCadence(code)`.
