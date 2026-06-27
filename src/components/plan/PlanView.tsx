@@ -128,8 +128,21 @@ export function PlanView({ projects }: { projects: PlanProject[] }) {
                           className="flex items-center justify-between gap-3 px-5 py-3.5"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-[14px] font-medium">{s.label}</p>
+                            <p className="truncate text-[14px] font-medium">
+                              {s.label}
+                              {s.packageLabel && (
+                                <span className="ml-1.5 font-normal text-muted-foreground">
+                                  · {s.packageLabel}
+                                </span>
+                              )}
+                            </p>
                             <p className="mt-0.5 text-[12px] text-muted-foreground">
+                              {s.priceDisplay && (
+                                <span className="font-medium tabular-nums text-foreground/80">
+                                  {s.priceDisplay}
+                                </span>
+                              )}
+                              {s.priceDisplay && <> · </>}
                               {s.cadence === "MONTHLY" ? "Monthly" : "One-time"}
                               {s.lastPaidAt && <> · Last paid {formatDate(s.lastPaidAt)}</>}
                             </p>

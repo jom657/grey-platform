@@ -250,6 +250,7 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
                 <thead>
                   <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
                     <th className="px-3 py-2 font-medium">Service</th>
+                    <th className="px-3 py-2 font-medium">Package</th>
                     <th className="px-3 py-2 font-medium">Cadence</th>
                     <th className="px-3 py-2 font-medium">Status</th>
                     <th className="px-3 py-2 font-medium">Last paid</th>
@@ -267,6 +268,18 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
                             </span>
                           )}
                         </span>
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {s.packageLabel ? (
+                          <span className="flex flex-col">
+                            <span className="text-foreground">{s.packageLabel}</span>
+                            {s.priceDisplay && (
+                              <span className="text-[11px] tabular-nums">{s.priceDisplay}</span>
+                            )}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className="px-3 py-2 text-muted-foreground">
                         {s.cadence === "MONTHLY" ? "Monthly" : "One-time"}
