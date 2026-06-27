@@ -265,7 +265,7 @@ Creates a project with members, **or** — when the same `(clientEmail, name)` a
   "clientEmail": "owner@acmecorp.com",
   "memberIds": ["clxyz456", "clxyz789"],
   "departmentIds": ["dept_abc"],
-  "services": ["SEO", "PPC_GOOGLE"]
+  "services": [{ "code": "SEO", "package": "omni-presence" }, { "code": "WEB", "package": "web-design" }]
 }
 ```
 
@@ -277,16 +277,16 @@ Creates a project with members, **or** — when the same `(clientEmail, name)` a
 | `clientEmail` | string | — | The paying client's email (normalized lowercase + trimmed). Combined with `name` into the compound dedup key `<email>::<business name>`. When that key matches an existing project (same client, **same** business name), the call is idempotent — the new `services` merge onto it and the **same** `projectId` returns with `created:false`. A **different** business name for the same client creates a separate project (one client may own many projects). Omit `clientEmail` for legacy create-always. |
 | `memberIds` | string[] | — | Additional member user IDs (ignored on the returning-client path) |
 | `departmentIds` | string[] | — | Department IDs — all active members are auto-added (ignored on the returning-client path) |
-| `services` | string[] | — | Purchased service codes — drives the in-app onboarding wizard. Valid: `SEO`, `LOCAL_SEO`, `GBP`, `PPC_GOOGLE`, `LSA`, `META_ADS`, `WEB_DESIGN`, `BRAND_LOGO`. Unknown codes → `400`. |
+| `services` | (string \| {code, package})[] | — | Purchased services — drives the in-app onboarding wizard. Each entry is a bare code (`"SEO"`) or `{ code, package }`. Codes: `SEO`, `WEB`, `ADS`. Packages — SEO: `foundation`/`maps-domination`/`omni-presence`; WEB: `web-design`/`brand-story`/`brand-foundation`; ADS: `local-service-ads`/`pay-per-click`. Unknown code/package → `400`. |
 
 **Response — new client (`201`):**
 ```json
-{ "success": true, "data": { "projectId": "clxyz001", "created": true, "servicesAdded": 2, "services": ["SEO", "PPC_GOOGLE"] } }
+{ "success": true, "data": { "projectId": "clxyz001", "created": true, "servicesAdded": 2, "services": ["SEO", "WEB"] } }
 ```
 
 **Response — returning client, services merged (`200`):**
 ```json
-{ "success": true, "data": { "projectId": "clxyz001", "created": false, "servicesAdded": 1, "services": ["META_ADS", "PPC_GOOGLE", "SEO"] } }
+{ "success": true, "data": { "projectId": "clxyz001", "created": false, "servicesAdded": 1, "services": ["SEO", "WEB", "ADS"] } }
 ```
 
 > **Why the compound `(email, name)` key?** Email alone is too coarse — it would block a client's legitimate second business. Name alone is unreliable — two real clients can share a name, and one client types it differently each form. Keying on both means: same client + same business name = the duplicate to collapse (merge services); same client + a genuinely different business name = a separate project. The name is normalized (lowercase, whitespace-collapsed), so "Bloom Roofing LLC" vs "bloom  roofing llc" still dedup, while "Bloom Roofing" vs "Bloom Roofing LLC" stay separate. Pass `clientEmail` on every provisioning call for this to engage.
@@ -317,17 +317,18 @@ Creates a project with members, **or** — when the same `(clientEmail, name)` a
 
 **`PUT /api/ext/projects/:projectId/client`** — assign a client to the project by email.
 
-This is the call n8n makes right after creating the project: it stamps the project's `clientEmail` tag + compound `clientDedupKey` **and** finds-or-creates the CLIENT user account for that email, linking it so the client can see the project in their portal. Idempotent — re-running with the same email is a safe no-op. The user account password stays null (clients sign in via the magic-link portal); n8n owns the welcome email. One client can be assigned to many projects, as long as each has a distinct business name.
+This is the call n8n makes right after creating the project: it stamps the project's `clientEmail` tag + compound `clientDedupKey` **and** finds-or-creates the CLIENT user account for that email, linking it so the client can see the project in their portal. Idempotent — re-running with the same email is a safe no-op. The user account password stays null (clients sign in via the magic-link portal). Pass `"notify": true` to also send the branded welcome email (the same one the admin "Invite client" button sends), with a button to `/client-login`. One client can be assigned to many projects, as long as each has a distinct business name.
 
 **Request body:**
 ```json
-{ "clientEmail": "owner@acmecorp.com", "name": "Acme Corp" }
+{ "clientEmail": "owner@acmecorp.com", "name": "Acme Corp", "notify": true }
 ```
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `clientEmail` | string | ✅ | Client's email. Normalized (lowercase + trimmed). Becomes the project's `clientEmail` tag, feeds the compound `clientDedupKey` (with the project's name), and is the linked CLIENT account's login. |
 | `name` | string | — | Display name used **only** when a brand-new CLIENT account is created for this email. (The dedup key uses the **project's** name, not this field.) |
+| `notify` | boolean | — | When `true`, send the branded magic-link welcome email to the client (portal link prefilled with their email). Non-fatal — a send failure never fails the call. Silent no-op if Gmail OAuth env vars are unset. Defaults to `false` (no email). |
 
 **Response `200`:**
 ```json
@@ -338,6 +339,7 @@ This is the call n8n makes right after creating the project: it stamps the proje
     "clientEmail": "owner@acmecorp.com",
     "clientUserId": "clu_abc",
     "accountCreated": true,
+    "emailSent": true,
     "clientUsers": [{ "id": "clu_abc", "email": "owner@acmecorp.com", "name": "Acme Corp", "isActive": true }]
   }
 }

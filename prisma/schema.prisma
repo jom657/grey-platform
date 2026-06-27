@@ -337,13 +337,8 @@ enum ProjectStatus {
 // rejected by the intake route, never silently dropped.
 enum ServiceCode {
   SEO
-  LOCAL_SEO
-  GBP
-  PPC_GOOGLE
-  LSA
-  META_ADS
-  WEB_DESIGN
-  BRAND_LOGO
+  WEB
+  ADS
 }
 
 enum OnboardingStepStatus {
@@ -367,6 +362,10 @@ model ProjectService {
   id                String        @id @default(cuid())
   projectId         String
   code              ServiceCode
+  // Priced tier within the service (e.g. "omni-presence"). Null for services
+  // with no packages or legacy rows. Validated against SERVICE_PACKAGES in
+  // src/lib/onboarding/catalog.ts — never a free-form value from the client.
+  packageKey        String?
   // Billing/plan details. Cadence is NOT stored — it's fixed per service and
   // derived from SERVICE_META in src/lib/onboarding/catalog.ts. Default ACTIVE
   // so n8n-provisioned purchases + team-picker adds (real/live purchases) come

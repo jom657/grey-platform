@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
 import {
-  parseServiceCodes,
+  parseServiceSelections,
   addProjectServices,
   normalizeClientEmail,
   buildClientDedupKey,
@@ -68,12 +68,14 @@ export async function POST(request: Request) {
     );
   }
 
-  // Optional services — validate up front so a bad code fails the whole call.
+  // Optional services — validate up front so a bad code/package fails the call.
+  // Entries are either "SEO" or { code, package }; packages are validated
+  // against SERVICE_PACKAGES.
   const { valid: serviceCodes, invalid: invalidServices } =
-    "services" in body ? parseServiceCodes(body.services) : { valid: [], invalid: [] };
+    "services" in body ? parseServiceSelections(body.services) : { valid: [], invalid: [] };
   if (invalidServices.length > 0) {
     return NextResponse.json(
-      { success: false, error: `Unknown service code(s): ${invalidServices.join(", ")}` },
+      { success: false, error: `Unknown service/package: ${invalidServices.join(", ")}` },
       { status: 400 }
     );
   }
@@ -181,7 +183,7 @@ export async function POST(request: Request) {
           projectId: project.id,
           created: true,
           servicesAdded: serviceCodes.length,
-          services: serviceCodes,
+          services: serviceCodes.map((s) => s.code),
         },
       },
       { status: 201 }

@@ -255,9 +255,9 @@ export function ApiDocsContent() {
               },
               {
                 name: "services",
-                type: "string[]",
+                type: "(string | { code, package })[]",
                 required: false,
-                description: "Purchased service codes — drives the onboarding wizard. Valid: SEO, LOCAL_SEO, GBP, PPC_GOOGLE, LSA, META_ADS, WEB_DESIGN, BRAND_LOGO. Unknown codes → 400.",
+                description: "Purchased services — drives the onboarding wizard. Each entry is a bare code (\"SEO\") or { code, package }. Codes: SEO, WEB, ADS. Packages — SEO: foundation | maps-domination | omni-presence; WEB: web-design | brand-story | brand-foundation; ADS: local-service-ads | pay-per-click. Unknown code/package → 400.",
               },
               { name: "description", type: "string", required: false, description: "Project description" },
               { name: "memberIds", type: "string[]", required: false, description: "Array of user IDs to add as members" },
@@ -279,7 +279,7 @@ export function ApiDocsContent() {
     "name": "Acme Corp Website",
     "ownerId": "cm4x7abc123",
     "clientEmail": "owner@acmecorp.com",
-    "services": ["SEO", "PPC_GOOGLE"],
+    "services": [{ "code": "SEO", "package": "omni-presence" }, { "code": "WEB", "package": "web-design" }],
     "description": "Full website redesign"
   }'`}</CodeBlock>
         </Section>
@@ -291,7 +291,7 @@ export function ApiDocsContent() {
     "projectId": "cm5abc123xyz",
     "created": true,
     "servicesAdded": 2,
-    "services": ["SEO", "PPC_GOOGLE"]
+    "services": ["SEO", "WEB"]
   }
 }`}</CodeBlock>
         </Section>
@@ -303,7 +303,7 @@ export function ApiDocsContent() {
     "projectId": "cm5abc123xyz",
     "created": false,
     "servicesAdded": 1,
-    "services": ["META_ADS", "PPC_GOOGLE", "SEO"]
+    "services": ["SEO", "WEB", "ADS"]
   }
 }`}</CodeBlock>
         </Section>
@@ -313,13 +313,14 @@ export function ApiDocsContent() {
       <Endpoint
         method="PUT"
         path="/api/ext/projects/{projectId}/client"
-        description="Assign a client to the project by email. Stamps the clientEmail tag + compound dedup key AND finds-or-creates the CLIENT account for that email, linking it so the client sees the project in their portal. One client can be on many projects (distinct business names). Idempotent. The client signs in via magic link (no password); n8n owns the welcome email."
+        description="Assign a client to the project by email. Stamps the clientEmail tag + compound dedup key AND finds-or-creates the CLIENT account for that email, linking it so the client sees the project in their portal. One client can be on many projects (distinct business names). Idempotent. The client signs in via magic link (no password); pass notify:true to also send the branded welcome email."
       >
         <Section title="Request Body (JSON)">
           <ParamTable
             params={[
               { name: "clientEmail", type: "string", required: true, description: "Client's email. Normalized (lowercase + trimmed). Becomes the dedup key + the linked CLIENT account's login." },
               { name: "name", type: "string", required: false, description: "Display name — used only when a brand-new CLIENT account is created for this email." },
+              { name: "notify", type: "boolean", required: false, description: "When true, send the branded magic-link welcome email (portal link prefilled with the client's email). Non-fatal; silent no-op if Gmail OAuth is unset. Default false." },
             ]}
           />
         </Section>
@@ -330,7 +331,8 @@ export function ApiDocsContent() {
   -H "Content-Type: application/json" \\
   -d '{
     "clientEmail": "owner@acmecorp.com",
-    "name": "Acme Corp"
+    "name": "Acme Corp",
+    "notify": true
   }'`}</CodeBlock>
         </Section>
 
@@ -409,7 +411,7 @@ export function ApiDocsContent() {
         <Section title="Request Body (JSON)">
           <ParamTable
             params={[
-              { name: "services", type: "string[]", required: true, description: "Service codes. Valid: SEO, LOCAL_SEO, GBP, PPC_GOOGLE, LSA, META_ADS, WEB_DESIGN, BRAND_LOGO. Unknown codes → 400." },
+              { name: "services", type: "(string | { code, package })[]", required: true, description: "Services to add — bare code or { code, package }. Codes: SEO, WEB, ADS. See POST /projects for package keys. Unknown code/package → 400." },
             ]}
           />
         </Section>

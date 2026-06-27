@@ -1,16 +1,18 @@
 import { ServiceCode } from "@prisma/client";
 
 // ---------------------------------------------------------------------------
-// Onboarding step catalog
+// Onboarding step + service catalog
 //
-// Pure config (no DB). Maps each purchased ServiceCode to the wizard steps a
-// client must complete. The wizard resolves the client's services into an
-// ordered, de-duplicated step list via `resolveSteps`.
+// Pure config (no DB). Two layers:
+//   1. ServiceCode (SEO / WEB / ADS) — the broad service. Drives the broad
+//      onboarding form via SERVICE_STEPS.
+//   2. Packages (SERVICE_PACKAGES) — priced tiers within a service. A package
+//      carries a label + price and, for ADS, its own onboarding steps (PPC vs
+//      LSA ask different things). SEO and WEB packages share their service's
+//      one form — the package there is purely commercial (scope + price).
 //
-// Fields here mirror the agency's external per-service onboarding forms
-// (onboarding.magnetmarketingseo.com/{seo,web,fb,google,lsa}). Shared basics
-// (business name, website, goals, brand) live in COMMON_STEPS so we don't ask
-// twice; service steps carry only the fields unique to that form.
+// The wizard resolves a client's purchased SELECTIONS ({ code, packageKey })
+// into an ordered, de-duplicated step list via `resolveSteps`.
 //
 // Common front-page field keys reuse the FRONT_PAGE_FIELDS names from
 // /api/ext/projects/[id]/overview so `completeOnboarding` can project them
@@ -30,22 +32,18 @@ export const AGENCY_ACCESS_EMAIL = "access@magnetmarketingseo.com";
 // of truth and is derived everywhere; it is never stored on ProjectService.
 export type BillingCadence = "MONTHLY" | "ONE_TIME";
 
-// Human-friendly labels + blurbs + cadence for each ServiceCode. Used by the
-// in-app service picker (Project Settings), the client "Your plan" card, and any
-// other surface that lists services. Keep in sync with the ServiceCode enum —
-// every code must have an entry.
+// Human-friendly labels + blurbs + cadence for each ServiceCode. Labels follow
+// the public website's menu wording (SEO Services / Brand Services / Paid Ads).
+// Used by the in-app service picker, the client "Your plan" card, and any other
+// surface that lists services. Keep in sync with the ServiceCode enum — every
+// code must have an entry.
 export const SERVICE_META: Record<
   ServiceCode,
   { label: string; blurb: string; cadence: BillingCadence }
 > = {
-  SEO: { label: "SEO", blurb: "Organic search growth + content.", cadence: "MONTHLY" },
-  LOCAL_SEO: { label: "Local SEO", blurb: "Map pack + local rankings.", cadence: "MONTHLY" },
-  GBP: { label: "Google Business Profile", blurb: "Profile management + posts.", cadence: "MONTHLY" },
-  PPC_GOOGLE: { label: "Google Ads", blurb: "Paid search campaigns.", cadence: "MONTHLY" },
-  LSA: { label: "Local Services Ads", blurb: "Google Guaranteed lead ads.", cadence: "MONTHLY" },
-  META_ADS: { label: "Social Media Management", blurb: "Facebook / Instagram content + ads.", cadence: "MONTHLY" },
-  WEB_DESIGN: { label: "Website Design", blurb: "New build or redesign.", cadence: "ONE_TIME" },
-  BRAND_LOGO: { label: "Brand & Logo", blurb: "Logo + brand identity design.", cadence: "ONE_TIME" },
+  SEO: { label: "SEO Services", blurb: "Organic search growth + local rankings.", cadence: "MONTHLY" },
+  WEB: { label: "Brand Services", blurb: "Website design + brand identity.", cadence: "ONE_TIME" },
+  ADS: { label: "Paid Ads", blurb: "Google Ads + Local Services Ads.", cadence: "MONTHLY" },
 };
 
 // Cadence for a service code. Fixed per service — see BillingCadence above.
@@ -182,7 +180,7 @@ const SEARCH_CONSOLE_ACCESS: StepDef = {
   ],
 };
 
-// Shared "grant Google Business Profile access" step (SEO + Local SEO + GBP).
+// Shared "grant Google Business Profile access" step.
 const GBP_ACCESS_FIELD: FieldDef = {
   key: "gbpAccess",
   label: "Grant Google Business Profile manager access",
@@ -195,439 +193,414 @@ const GBP_ACCESS_FIELD: FieldDef = {
   ],
 };
 
+// Local presence (map pack / GBP) folded into SEO — the old LOCAL_SEO + GBP
+// services collapsed into SEO Services, so their unique fields live here.
+const LOCAL_PRESENCE_STEP: StepDef = {
+  key: "local-presence",
+  title: "Local presence",
+  fields: [
+    { key: "localServiceAreas", label: "Service areas / neighborhoods", type: "textarea", link: "serviceArea" },
+    { key: "localCategories", label: "Business categories", type: "text", placeholder: "Primary + secondary categories" },
+    { key: "gmbUrl", label: "Google Business Profile URL", type: "url", link: "gbpUrl" },
+  ],
+};
+
+// ── SEO Services (organic + local) onboarding ──
+const SEO_STEPS: StepDef[] = [
+  {
+    key: "seo-profile",
+    title: "Business profile",
+    description: "Helps us size the opportunity and prioritize.",
+    fields: [
+      {
+        key: "seoAnnualRevenue",
+        label: "Annual revenue",
+        type: "select",
+        options: ["< $250k", "$250k–$500k", "$500k–$1M", "$1M–$5M", "$5M+"],
+      },
+      { key: "seoProfitMargin", label: "Average profit margin %", type: "text", placeholder: "e.g. 30%" },
+      {
+        key: "seoCompanySize",
+        label: "Company size",
+        type: "select",
+        options: ["1–5", "6–20", "21–50", "51–200", "200+"],
+      },
+      { key: "seoCurrentCrm", label: "Current CRM", type: "text", placeholder: "e.g. HighLevel, HubSpot, none", link: "crm" },
+      { key: "seoAvgSaleValue", label: "Average sale value", type: "text", placeholder: "$" },
+    ],
+  },
+  {
+    key: "seo-marketing",
+    title: "Marketing & content",
+    fields: [
+      { key: "seoCollectsContacts", label: "Do you currently collect customers' emails & phone numbers?", type: "boolean" },
+      { key: "seoRunsOffers", label: "Do you currently run frequent special offers?", type: "boolean" },
+      { key: "seoHasExtraContent", label: "Do you have additional content not already on your website?", type: "boolean" },
+      { key: "seoAiReviewReplies", label: "Want us to use AI to respond to your reviews?", type: "boolean" },
+      { key: "seoRepostReviews", label: "Want us to post your 5-star reviews on your social media?", type: "boolean" },
+      { key: "seoRepostGbpPosts", label: "Want us to re-post your Google Business Profile posts?", type: "boolean" },
+    ],
+  },
+  {
+    key: "seo-access",
+    title: "Grant access",
+    description: "So we can manage your profiles. Share links/usernames only — never passwords.",
+    fields: [
+      GBP_ACCESS_FIELD,
+      {
+        key: "seoWebsiteAccess",
+        label: "Website / CMS access",
+        type: "grant-access",
+        grantTo: AGENCY_ACCESS_EMAIL,
+        instructions: [
+          "Add us as an admin user on your website CMS (e.g. WordPress).",
+          `Use ${AGENCY_ACCESS_EMAIL} where an email is required.`,
+          "Toggle below once you've added us (or describe access in notes).",
+        ],
+      },
+      {
+        key: "seoDirectoryNotes",
+        label: "Business directories (Yelp, etc.)",
+        type: "textarea",
+        help: "List your main directory profiles + how we can manage them. Please don't paste passwords.",
+      },
+      {
+        key: "seoDomainHostingNotes",
+        label: "Domain registrar & hosting",
+        type: "textarea",
+        help: "Tell us who hosts your site / registers your domain so we can request access. No passwords.",
+      },
+    ],
+  },
+  SEARCH_CONSOLE_ACCESS,
+  LOCAL_PRESENCE_STEP,
+];
+
+// ── Paid Ads: Pay-Per-Click (Google Ads) package steps ──
+const ADS_PPC_STEPS: StepDef[] = [
+  {
+    key: "ppc-account",
+    title: "Google Ads account",
+    fields: [
+      { key: "ppcHasAccount", label: "Do you have a Google Ads account?", type: "boolean" },
+      {
+        key: "ppcAccountId",
+        label: "Google Ads Account ID (if you have one)",
+        type: "text",
+        help: "Top-right corner under your email once you log in to the Ads dashboard.",
+      },
+      { key: "ppcLandingPage", label: "Landing page (if you have one)", type: "url" },
+    ],
+  },
+  {
+    key: "ppc-campaign",
+    title: "Campaign details",
+    fields: [
+      { key: "ppcMonthlyBudget", label: "Monthly budget for Google Ads", type: "text", placeholder: "$1,500" },
+      {
+        key: "ppcLeadPreference",
+        label: "Do you prefer phone calls or form submissions?",
+        type: "select",
+        options: ["Phone calls", "Form submissions", "Both"],
+      },
+      { key: "ppcTargetAreas", label: "Target areas you want to run ads for", type: "textarea" },
+      { key: "ppcQualifyQuestions", label: "What should we ask to qualify leads?", type: "textarea" },
+      { key: "ppcLeadPhone", label: "Phone number we can send calls to", type: "text", link: "leadPhone" },
+      { key: "ppcLeadEmails", label: "Email(s) to forward lead form submissions to", type: "text" },
+      { key: "ppcAdSchedule", label: "What days/times (and timezone) should we run ads?", type: "textarea" },
+      { key: "ppcPromote", label: "Services/products to promote with your ads", type: "textarea" },
+      { key: "ppcOffers", label: "Offers we can put on the ads", type: "textarea" },
+      { key: "ppcAvoid", label: "Services/products (or keywords) to avoid", type: "textarea" },
+      { key: "ppcCrm", label: "What CRM are you using?", type: "text", link: "crm" },
+      { key: "ppcCrmIntegration", label: "CRM integration notes (if needed)", type: "textarea" },
+    ],
+  },
+  {
+    key: "ppc-access",
+    title: "Grant Google Ads access",
+    fields: [
+      {
+        key: "googleAdsAccess",
+        label: "Google Ads access",
+        type: "grant-access",
+        grantTo: AGENCY_ACCESS_EMAIL,
+        instructions: [
+          "Open Google Ads → Admin → Access and security.",
+          `Invite ${AGENCY_ACCESS_EMAIL} (or accept our manager-account link request).`,
+          "Toggle below once access is granted.",
+        ],
+      },
+      {
+        key: "ppcHostingNotes",
+        label: "Hosting / landing-page access",
+        type: "textarea",
+        help: "Tell us who hosts your site (e.g. Namecheap, GoDaddy) so we can request access. No passwords.",
+      },
+    ],
+  },
+];
+
+// ── Paid Ads: Local Service Ads package steps ──
+const ADS_LSA_STEPS: StepDef[] = [
+  {
+    key: "lsa",
+    title: "Local Services Ads",
+    fields: [
+      { key: "lsaOwnerName", label: "Business owner name", type: "text", required: true, link: "contactName" },
+      { key: "lsaGmbLink", label: "Google Business Profile link", type: "url", required: true, link: "gbpUrl" },
+      { key: "lsaYearStarted", label: "What year did your company start?", type: "text" },
+      { key: "lsaFieldWorkers", label: "How many field workers do you have?", type: "text" },
+      { key: "lsaServices", label: "What services do you want leads for?", type: "text", required: true },
+      { key: "lsaDriveRadius", label: "How far are you willing to drive for leads?", type: "text" },
+      { key: "lsaLeadPhone", label: "What phone number should we send leads to?", type: "text", required: true, link: "leadPhone" },
+      { key: "lsaLicenseNumber", label: "License number", type: "text", required: true },
+      { key: "lsaLicenseExpiration", label: "License expiration date", type: "date" },
+      { key: "lsaInsurance", label: "Proof of insurance", type: "file", help: "Paste a shareable link to a copy of your insurance." },
+    ],
+  },
+  {
+    key: "lsa-access",
+    title: "Grant LSA access",
+    fields: [
+      {
+        key: "lsaAccess",
+        label: "Local Services Ads access",
+        type: "grant-access",
+        grantTo: AGENCY_ACCESS_EMAIL,
+        instructions: [
+          "Open your Local Services Ads account → Settings → Account access.",
+          `Add ${AGENCY_ACCESS_EMAIL} as a manager.`,
+          "Toggle below once you've added us.",
+        ],
+      },
+    ],
+  },
+];
+
+// ── Brand Services (website + brand identity) onboarding ──
+const WEB_STEPS: StepDef[] = [
+  {
+    key: "web-story",
+    title: "Your brand story",
+    fields: [
+      { key: "webBrandStory", label: "How and why did you start this business?", type: "textarea" },
+      { key: "webMission", label: "What's your mission or core purpose?", type: "textarea", link: "mission" },
+      { key: "webTagline", label: "Tagline, slogan, or motto (if any)", type: "text" },
+      { key: "webBrandWords", label: "3–5 words you'd use to describe your brand", type: "text" },
+    ],
+  },
+  {
+    key: "web-services",
+    title: "Services & audience",
+    fields: [
+      { key: "webServices", label: "What services do you offer?", type: "textarea", link: "offering" },
+      { key: "webIdealCustomer", label: "Who is your ideal customer?", type: "text", link: "idealCustomer" },
+      { key: "webCustomerProblem", label: "The #1 problem your customer faces that you solve", type: "text" },
+      { key: "webServiceAreas", label: "What areas do you serve?", type: "text", link: "serviceArea" },
+      {
+        key: "webPrimaryCta",
+        label: "The #1 action you want visitors to take",
+        type: "select",
+        options: ["Call", "Fill out a form", "Book / schedule online", "Buy online", "Other"],
+      },
+      { key: "webGuarantees", label: "Guarantees, warranties, or unique policies", type: "textarea", link: "guarantees" },
+      { key: "webPromos", label: "Special offers, discounts, or seasonal promos", type: "textarea" },
+    ],
+  },
+  {
+    key: "web-content",
+    title: "Content & credibility",
+    fields: [
+      { key: "webFounded", label: "When was it founded?", type: "date" },
+      { key: "webProducts", label: "Specific products/brands you use", type: "textarea" },
+      { key: "webPartnerships", label: "Official partnerships with manufacturers/suppliers", type: "textarea" },
+      { key: "webTrustBadges", label: "Trust badges we can include (link)", type: "text" },
+      { key: "webWhyChoose", label: "Why should someone choose you over competitors?", type: "textarea", link: "whyDifferent" },
+      { key: "webProjectPhotos", label: "Photos of completed projects (link)", type: "file", help: "Paste a shareable link." },
+      { key: "webOwnerPhotos", label: "Owner/partner photos for the About Us section (link)", type: "file", help: "Paste a shareable link." },
+      { key: "webMethods", label: "Specialized methods or techniques you use", type: "textarea" },
+      { key: "webTools", label: "Advanced tools or technology you use", type: "textarea" },
+      { key: "webQuality", label: "How do you ensure high quality on each project?", type: "textarea" },
+      { key: "webEcoFriendly", label: "Eco-friendly or sustainable practices", type: "textarea" },
+      { key: "webAssociations", label: "Professional industry associations", type: "textarea" },
+      { key: "webApprovedVendor", label: "Approved contractor or vendor?", type: "textarea" },
+    ],
+  },
+  {
+    key: "web-look",
+    title: "Look & feel",
+    fields: [
+      { key: "webLikes", label: "Websites or designs you like", type: "textarea" },
+      { key: "webFeel", label: "How would you like your website to feel?", type: "text" },
+    ],
+  },
+  {
+    key: "web-social-seo",
+    title: "Social & SEO",
+    fields: [
+      { key: "webFacebookUrl", label: "Facebook URL", type: "url" },
+      { key: "webInstagramUrl", label: "Instagram URL", type: "url" },
+      { key: "webTwitterUrl", label: "Twitter / X URL", type: "url" },
+      { key: "webYoutubeUrl", label: "YouTube URL", type: "url" },
+      { key: "webLinkedinUrl", label: "LinkedIn URL", type: "url" },
+      { key: "webKeywords", label: "Specific keywords you'd like to rank for", type: "textarea" },
+    ],
+  },
+  {
+    key: "web-trust",
+    title: "Trust & notes",
+    fields: [
+      { key: "webLicensedInsured", label: "Are you licensed, bonded, and insured?", type: "boolean" },
+      { key: "webAwards", label: "Awards, recognitions, or community honors", type: "textarea", link: "awards" },
+      { key: "webNotes", label: "Notes and comments", type: "textarea" },
+      {
+        key: "webSiteAccess",
+        label: "Website / hosting access",
+        type: "grant-access",
+        grantTo: AGENCY_ACCESS_EMAIL,
+        instructions: [
+          "Add us as an admin user on your CMS and/or hosting once it exists.",
+          `Use ${AGENCY_ACCESS_EMAIL} where an email is required.`,
+          "Toggle below once shared (or describe access in notes).",
+        ],
+      },
+    ],
+  },
+  {
+    key: "brand-logo",
+    title: "Brand & logo design",
+    fields: [
+      { key: "logoRequirements", label: "What do you need designed?", type: "textarea", placeholder: "New logo, refresh, brand kit…" },
+      { key: "existingAssets", label: "Existing assets (link)", type: "file", help: "Paste a shareable link." },
+      { key: "styleReferences", label: "Styles / brands you like", type: "textarea" },
+    ],
+  },
+];
+
+// Code-level steps. ADS is empty — its onboarding is package-specific (PPC vs
+// LSA ask different things), carried on the packages in SERVICE_PACKAGES.
 export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
-  // ── SEO (onboarding.magnetmarketingseo.com/seo) ──
+  SEO: SEO_STEPS,
+  WEB: WEB_STEPS,
+  ADS: [],
+};
+
+// ---------------------------------------------------------------------------
+// Packages (priced tiers)
+// ---------------------------------------------------------------------------
+
+export interface PackageDef {
+  /** stable key persisted in ProjectService.packageKey — never change once shipped */
+  key: string;
+  label: string;
+  /** Price in cents. Null when the price is non-numeric (use priceLabel). */
+  priceCents: number | null;
+  /** Display string shown when priceCents is null (e.g. "Included"). */
+  priceLabel?: string;
+  /** Optional package-specific onboarding steps, appended after the code's steps. */
+  steps?: StepDef[];
+}
+
+export const SERVICE_PACKAGES: Record<ServiceCode, PackageDef[]> = {
   SEO: [
-    {
-      key: "seo-profile",
-      title: "Business profile",
-      description: "Helps us size the opportunity and prioritize.",
-      fields: [
-        {
-          key: "seoAnnualRevenue",
-          label: "Annual revenue",
-          type: "select",
-          options: ["< $250k", "$250k–$500k", "$500k–$1M", "$1M–$5M", "$5M+"],
-        },
-        { key: "seoProfitMargin", label: "Average profit margin %", type: "text", placeholder: "e.g. 30%" },
-        {
-          key: "seoCompanySize",
-          label: "Company size",
-          type: "select",
-          options: ["1–5", "6–20", "21–50", "51–200", "200+"],
-        },
-        { key: "seoCurrentCrm", label: "Current CRM", type: "text", placeholder: "e.g. HighLevel, HubSpot, none", link: "crm" },
-        { key: "seoAvgSaleValue", label: "Average sale value", type: "text", placeholder: "$" },
-      ],
-    },
-    {
-      key: "seo-marketing",
-      title: "Marketing & content",
-      fields: [
-        { key: "seoCollectsContacts", label: "Do you currently collect customers' emails & phone numbers?", type: "boolean" },
-        { key: "seoRunsOffers", label: "Do you currently run frequent special offers?", type: "boolean" },
-        { key: "seoHasExtraContent", label: "Do you have additional content not already on your website?", type: "boolean" },
-        { key: "seoAiReviewReplies", label: "Want us to use AI to respond to your reviews?", type: "boolean" },
-        { key: "seoRepostReviews", label: "Want us to post your 5-star reviews on your social media?", type: "boolean" },
-        { key: "seoRepostGbpPosts", label: "Want us to re-post your Google Business Profile posts?", type: "boolean" },
-      ],
-    },
-    {
-      key: "seo-access",
-      title: "Grant access",
-      description: "So we can manage your profiles. Share links/usernames only — never passwords.",
-      fields: [
-        GBP_ACCESS_FIELD,
-        {
-          key: "seoWebsiteAccess",
-          label: "Website / CMS access",
-          type: "grant-access",
-          grantTo: AGENCY_ACCESS_EMAIL,
-          instructions: [
-            "Add us as an admin user on your website CMS (e.g. WordPress).",
-            `Use ${AGENCY_ACCESS_EMAIL} where an email is required.`,
-            "Toggle below once you've added us (or describe access in notes).",
-          ],
-        },
-        {
-          key: "seoDirectoryNotes",
-          label: "Business directories (Yelp, etc.)",
-          type: "textarea",
-          help: "List your main directory profiles + how we can manage them. Please don't paste passwords.",
-        },
-        {
-          key: "seoDomainHostingNotes",
-          label: "Domain registrar & hosting",
-          type: "textarea",
-          help: "Tell us who hosts your site / registers your domain so we can request access. No passwords.",
-        },
-      ],
-    },
-    SEARCH_CONSOLE_ACCESS,
+    { key: "foundation", label: "Foundation Package", priceCents: 39700 },
+    { key: "maps-domination", label: "Maps Domination", priceCents: 109700 },
+    { key: "omni-presence", label: "Omni Presence", priceCents: 199700 },
   ],
-
-  // ── Local SEO (no dedicated form — minimal extras + shared access) ──
-  LOCAL_SEO: [
-    {
-      key: "local-seo",
-      title: "Local SEO",
-      fields: [
-        { key: "localServiceAreas", label: "Service areas / neighborhoods", type: "textarea", required: true },
-        { key: "localCategories", label: "Business categories", type: "text", placeholder: "Primary + secondary categories" },
-      ],
-    },
-    { key: "gbp-access", title: "Grant Business Profile access", fields: [GBP_ACCESS_FIELD] },
-    SEARCH_CONSOLE_ACCESS,
+  WEB: [
+    { key: "web-design", label: "Web Design", priceCents: 249700 },
+    { key: "brand-story", label: "Brand Story Session", priceCents: 49700 },
+    { key: "brand-foundation", label: "Brand Foundation", priceCents: 79700 },
   ],
-
-  // ── Google Business Profile ──
-  GBP: [
+  ADS: [
     {
-      key: "gbp",
-      title: "Google Business Profile",
-      fields: [
-        { key: "gmbUrl", label: "Google Business Profile URL", type: "url", link: "gbpUrl" },
-        GBP_ACCESS_FIELD,
-      ],
-    },
-  ],
-
-  // ── Google Ads (onboarding.magnetmarketingseo.com/google) ──
-  PPC_GOOGLE: [
-    {
-      key: "ppc-account",
-      title: "Google Ads account",
-      fields: [
-        { key: "ppcHasAccount", label: "Do you have a Google Ads account?", type: "boolean" },
-        {
-          key: "ppcAccountId",
-          label: "Google Ads Account ID (if you have one)",
-          type: "text",
-          help: "Top-right corner under your email once you log in to the Ads dashboard.",
-        },
-        { key: "ppcLandingPage", label: "Landing page (if you have one)", type: "url" },
-      ],
+      key: "local-service-ads",
+      label: "Local Service Ads",
+      priceCents: null,
+      priceLabel: "Included — no separate fee",
+      steps: ADS_LSA_STEPS,
     },
     {
-      key: "ppc-campaign",
-      title: "Campaign details",
-      fields: [
-        { key: "ppcMonthlyBudget", label: "Monthly budget for Google Ads", type: "text", placeholder: "$1,500" },
-        {
-          key: "ppcLeadPreference",
-          label: "Do you prefer phone calls or form submissions?",
-          type: "select",
-          options: ["Phone calls", "Form submissions", "Both"],
-        },
-        { key: "ppcTargetAreas", label: "Target areas you want to run ads for", type: "textarea" },
-        { key: "ppcQualifyQuestions", label: "What should we ask to qualify leads?", type: "textarea" },
-        { key: "ppcLeadPhone", label: "Phone number we can send calls to", type: "text", link: "leadPhone" },
-        { key: "ppcLeadEmails", label: "Email(s) to forward lead form submissions to", type: "text" },
-        { key: "ppcAdSchedule", label: "What days/times (and timezone) should we run ads?", type: "textarea" },
-        { key: "ppcPromote", label: "Services/products to promote with your ads", type: "textarea" },
-        { key: "ppcOffers", label: "Offers we can put on the ads", type: "textarea" },
-        { key: "ppcAvoid", label: "Services/products (or keywords) to avoid", type: "textarea" },
-        { key: "ppcCrm", label: "What CRM are you using?", type: "text", link: "crm" },
-        { key: "ppcCrmIntegration", label: "CRM integration notes (if needed)", type: "textarea" },
-      ],
-    },
-    {
-      key: "ppc-access",
-      title: "Grant Google Ads access",
-      fields: [
-        {
-          key: "googleAdsAccess",
-          label: "Google Ads access",
-          type: "grant-access",
-          grantTo: AGENCY_ACCESS_EMAIL,
-          instructions: [
-            "Open Google Ads → Admin → Access and security.",
-            `Invite ${AGENCY_ACCESS_EMAIL} (or accept our manager-account link request).`,
-            "Toggle below once access is granted.",
-          ],
-        },
-        {
-          key: "ppcHostingNotes",
-          label: "Hosting / landing-page access",
-          type: "textarea",
-          help: "Tell us who hosts your site (e.g. Namecheap, GoDaddy) so we can request access. No passwords.",
-        },
-      ],
-    },
-  ],
-
-  // ── Local Services Ads (onboarding.magnetmarketingseo.com/lsa) ──
-  LSA: [
-    {
-      key: "lsa",
-      title: "Local Services Ads",
-      fields: [
-        { key: "lsaOwnerName", label: "Business owner name", type: "text", required: true, link: "contactName" },
-        { key: "lsaGmbLink", label: "Google Business Profile link", type: "url", required: true, link: "gbpUrl" },
-        { key: "lsaYearStarted", label: "What year did your company start?", type: "text" },
-        { key: "lsaFieldWorkers", label: "How many field workers do you have?", type: "text" },
-        { key: "lsaServices", label: "What services do you want leads for?", type: "text", required: true },
-        { key: "lsaDriveRadius", label: "How far are you willing to drive for leads?", type: "text" },
-        { key: "lsaLeadPhone", label: "What phone number should we send leads to?", type: "text", required: true, link: "leadPhone" },
-        { key: "lsaLicenseNumber", label: "License number", type: "text", required: true },
-        { key: "lsaLicenseExpiration", label: "License expiration date", type: "date" },
-        { key: "lsaInsurance", label: "Proof of insurance", type: "file", help: "Paste a shareable link to a copy of your insurance." },
-      ],
-    },
-    {
-      key: "lsa-access",
-      title: "Grant LSA access",
-      fields: [
-        {
-          key: "lsaAccess",
-          label: "Local Services Ads access",
-          type: "grant-access",
-          grantTo: AGENCY_ACCESS_EMAIL,
-          instructions: [
-            "Open your Local Services Ads account → Settings → Account access.",
-            `Add ${AGENCY_ACCESS_EMAIL} as a manager.`,
-            "Toggle below once you've added us.",
-          ],
-        },
-      ],
-    },
-  ],
-
-  // ── Social media management (onboarding.magnetmarketingseo.com/fb) ──
-  META_ADS: [
-    {
-      key: "social-basics",
-      title: "Social media basics",
-      fields: [
-        {
-          key: "socialPlatforms",
-          label: "Which platforms do you want us to manage?",
-          type: "multiselect",
-          required: true,
-          options: ["Facebook", "Instagram", "YouTube", "TikTok", "LinkedIn", "X (Twitter)"],
-        },
-        { key: "socialIndustry", label: "What industry are you in?", type: "text" },
-      ],
-    },
-    {
-      key: "social-vision",
-      title: "Vision & goals",
-      fields: [
-        { key: "socialWhy", label: "What's your company's “why”?", type: "textarea", link: "mission" },
-        { key: "socialBrandPromise", label: "What's your brand promise?", type: "textarea" },
-        { key: "socialCoreValues", label: "Top 3 core values", type: "textarea" },
-        { key: "socialVipProgram", label: "Do you have a VIP / membership program?", type: "boolean" },
-        { key: "socialVipPerks", label: "VIP perks & pricing rules", type: "textarea" },
-        { key: "socialPriorityJobs", label: "High-priority jobs/services to push", type: "textarea" },
-        { key: "socialFinancing", label: "Financing options?", type: "textarea" },
-        { key: "socialGuarantees", label: "Standard guarantees & warranties", type: "textarea", link: "guarantees" },
-      ],
-    },
-    {
-      key: "social-voice",
-      title: "Brand voice",
-      fields: [
-        { key: "socialCustomersLove", label: "What do customers already love about you?", type: "textarea" },
-        { key: "socialDifferentiator", label: "What makes you genuinely different?", type: "textarea", link: "whyDifferent" },
-        {
-          key: "socialVoiceVibes",
-          label: "Pick the vibes for your voice",
-          type: "multiselect",
-          options: ["Friendly", "Professional", "Bold", "Playful", "Authoritative", "Inspirational", "Down-to-earth"],
-        },
-        { key: "socialLocalCompetitors", label: "Top 1–2 local competitors", type: "textarea", link: "competitors" },
-        { key: "socialCertifications", label: "Certifications, licenses, awards", type: "textarea", link: "awards" },
-        {
-          key: "socialContentTypes",
-          label: "What kind of content do you want?",
-          type: "multiselect",
-          options: ["Educational tips", "Promotional", "Behind-the-scenes", "Customer testimonials", "Reels / short video", "Company culture"],
-        },
-        { key: "socialOnCamera", label: "Open to being on camera for Reels?", type: "boolean" },
-      ],
-    },
-    {
-      key: "social-visuals",
-      title: "Visuals",
-      fields: [
-        { key: "socialBrandDeck", label: "Brand deck (if you have one)", type: "file", help: "Paste a shareable link." },
-        { key: "socialAiEmployees", label: "Want realistic AI-generated employee images?", type: "boolean" },
-        { key: "socialUniformRefs", label: "Uniform & vehicle reference photos", type: "file", help: "Paste a shareable link." },
-      ],
-    },
-    {
-      key: "social-ops",
-      title: "Collaboration & ops",
-      fields: [
-        { key: "socialMarketingContact", label: "Primary marketing contact", type: "text", link: "contactName" },
-        {
-          key: "socialUploadFrequency",
-          label: "How often will your team upload raw content?",
-          type: "select",
-          options: ["Daily", "A few times a week", "Weekly", "Monthly", "As available"],
-        },
-        {
-          key: "socialPrimaryCta",
-          label: "Preferred primary CTA",
-          type: "select",
-          options: ["Call", "Message us", "Book / schedule", "Visit website", "Buy online"],
-        },
-        { key: "socialInboundHandling", label: "How should inbound messages be handled?", type: "textarea" },
-        {
-          key: "socialNegativeComments",
-          label: "How should we handle negative comments?",
-          type: "select",
-          options: ["Delete them", "Escalate to me first"],
-        },
-      ],
-    },
-  ],
-
-  // ── Website build (onboarding.magnetmarketingseo.com/web) ──
-  WEB_DESIGN: [
-    {
-      key: "web-story",
-      title: "Your brand story",
-      fields: [
-        { key: "webBrandStory", label: "How and why did you start this business?", type: "textarea" },
-        { key: "webMission", label: "What's your mission or core purpose?", type: "textarea", link: "mission" },
-        { key: "webTagline", label: "Tagline, slogan, or motto (if any)", type: "text" },
-        { key: "webBrandWords", label: "3–5 words you'd use to describe your brand", type: "text" },
-      ],
-    },
-    {
-      key: "web-services",
-      title: "Services & audience",
-      fields: [
-        { key: "webServices", label: "What services do you offer?", type: "textarea", link: "offering" },
-        { key: "webIdealCustomer", label: "Who is your ideal customer?", type: "text", link: "idealCustomer" },
-        { key: "webCustomerProblem", label: "The #1 problem your customer faces that you solve", type: "text" },
-        { key: "webServiceAreas", label: "What areas do you serve?", type: "text", link: "serviceArea" },
-        {
-          key: "webPrimaryCta",
-          label: "The #1 action you want visitors to take",
-          type: "select",
-          options: ["Call", "Fill out a form", "Book / schedule online", "Buy online", "Other"],
-        },
-        { key: "webGuarantees", label: "Guarantees, warranties, or unique policies", type: "textarea", link: "guarantees" },
-        { key: "webPromos", label: "Special offers, discounts, or seasonal promos", type: "textarea" },
-      ],
-    },
-    {
-      key: "web-content",
-      title: "Content & credibility",
-      fields: [
-        { key: "webFounded", label: "When was it founded?", type: "date" },
-        { key: "webProducts", label: "Specific products/brands you use", type: "textarea" },
-        { key: "webPartnerships", label: "Official partnerships with manufacturers/suppliers", type: "textarea" },
-        { key: "webTrustBadges", label: "Trust badges we can include (link)", type: "text" },
-        { key: "webWhyChoose", label: "Why should someone choose you over competitors?", type: "textarea", link: "whyDifferent" },
-        { key: "webProjectPhotos", label: "Photos of completed projects (link)", type: "file", help: "Paste a shareable link." },
-        { key: "webOwnerPhotos", label: "Owner/partner photos for the About Us section (link)", type: "file", help: "Paste a shareable link." },
-        { key: "webMethods", label: "Specialized methods or techniques you use", type: "textarea" },
-        { key: "webTools", label: "Advanced tools or technology you use", type: "textarea" },
-        { key: "webQuality", label: "How do you ensure high quality on each project?", type: "textarea" },
-        { key: "webEcoFriendly", label: "Eco-friendly or sustainable practices", type: "textarea" },
-        { key: "webAssociations", label: "Professional industry associations", type: "textarea" },
-        { key: "webApprovedVendor", label: "Approved contractor or vendor?", type: "textarea" },
-      ],
-    },
-    {
-      key: "web-look",
-      title: "Look & feel",
-      fields: [
-        { key: "webLikes", label: "Websites or designs you like", type: "textarea" },
-        { key: "webFeel", label: "How would you like your website to feel?", type: "text" },
-      ],
-    },
-    {
-      key: "web-social-seo",
-      title: "Social & SEO",
-      fields: [
-        { key: "webFacebookUrl", label: "Facebook URL", type: "url" },
-        { key: "webInstagramUrl", label: "Instagram URL", type: "url" },
-        { key: "webTwitterUrl", label: "Twitter / X URL", type: "url" },
-        { key: "webYoutubeUrl", label: "YouTube URL", type: "url" },
-        { key: "webLinkedinUrl", label: "LinkedIn URL", type: "url" },
-        { key: "webKeywords", label: "Specific keywords you'd like to rank for", type: "textarea" },
-      ],
-    },
-    {
-      key: "web-trust",
-      title: "Trust & notes",
-      fields: [
-        { key: "webLicensedInsured", label: "Are you licensed, bonded, and insured?", type: "boolean" },
-        { key: "webAwards", label: "Awards, recognitions, or community honors", type: "textarea", link: "awards" },
-        { key: "webNotes", label: "Notes and comments", type: "textarea" },
-        {
-          key: "webSiteAccess",
-          label: "Website / hosting access",
-          type: "grant-access",
-          grantTo: AGENCY_ACCESS_EMAIL,
-          instructions: [
-            "Add us as an admin user on your CMS and/or hosting once it exists.",
-            `Use ${AGENCY_ACCESS_EMAIL} where an email is required.`,
-            "Toggle below once shared (or describe access in notes).",
-          ],
-        },
-      ],
-    },
-  ],
-
-  // ── Brand & logo (no dedicated form) ──
-  BRAND_LOGO: [
-    {
-      key: "brand-logo",
-      title: "Brand & logo design",
-      fields: [
-        { key: "logoRequirements", label: "What do you need designed?", type: "textarea", placeholder: "New logo, refresh, brand kit…" },
-        { key: "existingAssets", label: "Existing assets (link)", type: "file", help: "Paste a shareable link." },
-        { key: "styleReferences", label: "Styles / brands you like", type: "textarea" },
-      ],
+      key: "pay-per-click",
+      label: "Pay-Per-Click Advertising",
+      priceCents: null,
+      priceLabel: "Flat monthly fee · existing SEO clients",
+      steps: ADS_PPC_STEPS,
     },
   ],
 };
+
+// A purchased service + its chosen tier. packageKey is null for services with
+// no packages or legacy rows.
+export interface ServiceSelection {
+  code: ServiceCode;
+  packageKey: string | null;
+}
+
+export function getPackages(code: ServiceCode): PackageDef[] {
+  return SERVICE_PACKAGES[code] ?? [];
+}
+
+export function findPackage(code: ServiceCode, key: string | null): PackageDef | null {
+  if (!key) return null;
+  return getPackages(code).find((p) => p.key === key) ?? null;
+}
+
+export function resolvePackageLabel(code: ServiceCode, key: string | null): string | null {
+  return findPackage(code, key)?.label ?? null;
+}
+
+// Display string for a service+package's price. "" when no package is set.
+export function formatServicePrice(code: ServiceCode, key: string | null): string {
+  const pkg = findPackage(code, key);
+  if (!pkg) return "";
+  if (pkg.priceCents == null) return pkg.priceLabel ?? "";
+  const dollars = (pkg.priceCents / 100).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+  return SERVICE_META[code].cadence === "MONTHLY" ? `${dollars}/mo` : dollars;
+}
 
 // Stable order in which services contribute their steps. Also the single source
 // of truth for display order on every surface that lists services (team picker,
 // client "Your plan" card, add-a-service dialog).
 export const SERVICE_ORDER: ServiceCode[] = [
   ServiceCode.SEO,
-  ServiceCode.LOCAL_SEO,
-  ServiceCode.GBP,
-  ServiceCode.PPC_GOOGLE,
-  ServiceCode.LSA,
-  ServiceCode.META_ADS,
-  ServiceCode.WEB_DESIGN,
-  ServiceCode.BRAND_LOGO,
+  ServiceCode.WEB,
+  ServiceCode.ADS,
 ];
 
 /**
- * Resolve a client's purchased services into the ordered, de-duplicated list
- * of onboarding steps. Common steps always lead; shared steps (e.g. search
- * access, Business Profile access) appear once even when multiple services
- * include them.
+ * Resolve a client's purchased selections into the ordered, de-duplicated list
+ * of onboarding steps. Common steps always lead; a service contributes its
+ * code-level steps plus the selected package's steps (ADS only). Shared steps
+ * (e.g. search access) appear once.
  */
-export function resolveSteps(codes: ServiceCode[]): StepDef[] {
+export function resolveSteps(selections: ServiceSelection[]): StepDef[] {
   const seen = new Set<string>();
   const out: StepDef[] = [];
-  const push = (step: StepDef) => {
-    if (seen.has(step.key)) return;
-    seen.add(step.key);
-    out.push(step);
+  const push = (s: StepDef) => {
+    if (seen.has(s.key)) return;
+    seen.add(s.key);
+    out.push(s);
   };
 
   COMMON_STEPS.forEach(push);
   for (const code of SERVICE_ORDER) {
-    if (!codes.includes(code)) continue;
+    const sel = selections.find((s) => s.code === code);
+    if (!sel) continue;
     (SERVICE_STEPS[code] ?? []).forEach(push);
+    findPackage(code, sel.packageKey)?.steps?.forEach(push);
   }
   return out;
 }
 
 // A resolved section of steps, tagged with where it came from — the shared
 // "General" basics or a specific purchased service. Lets the Forms tab show
-// which service each form belongs to (SEO / Website Design / Google Ads / …).
+// which service each form belongs to (SEO Services / Brand Services / Paid Ads).
 export interface StepGroup {
   /** "common" for shared basics, otherwise the ServiceCode. */
   key: string;
@@ -638,8 +611,9 @@ export interface StepGroup {
 
 // Same dedup + ordering as resolveSteps, but grouped by origin. A step shared
 // across services is attributed to the first group that introduces it (General
-// wins over any service; earlier services win over later ones).
-export function resolveStepGroups(codes: ServiceCode[]): StepGroup[] {
+// wins over any service; earlier services win over later ones). Package steps
+// are attributed to their service's group.
+export function resolveStepGroups(selections: ServiceSelection[]): StepGroup[] {
   const seen = new Set<string>();
   const groups: StepGroup[] = [];
 
@@ -657,8 +631,10 @@ export function resolveStepGroups(codes: ServiceCode[]): StepGroup[] {
   if (common.length) groups.push({ key: "common", label: "General", steps: common });
 
   for (const code of SERVICE_ORDER) {
-    if (!codes.includes(code)) continue;
-    const steps = take(SERVICE_STEPS[code] ?? []);
+    const sel = selections.find((s) => s.code === code);
+    if (!sel) continue;
+    const pkgSteps = findPackage(code, sel.packageKey)?.steps ?? [];
+    const steps = take([...(SERVICE_STEPS[code] ?? []), ...pkgSteps]);
     if (steps.length) groups.push({ key: code, label: SERVICE_META[code].label, steps });
   }
   return groups;
