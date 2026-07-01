@@ -58,7 +58,7 @@ const FEATURES = [
     icon: MessageSquare,
     title: "WhatsApp + Comments",
     description:
-      "Surface client GC messages inside the app. Create tasks from WhatsApp with /task or 📌 — AI fills in the details.",
+      "Surface client GC messages inside the app. Create tasks from WhatsApp with /task or 📌 / 📍 — AI fills in the details.",
     accent: "rose",
   },
   {
