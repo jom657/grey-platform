@@ -18,6 +18,7 @@ import {
 } from "@/lib/onboarding/catalog";
 import { parseServiceCodes } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
+import { enqueueProvisioning } from "@/lib/provisioning/queue";
 
 // Front-page fields the team's Overview tab renders. Onboarding answers with
 // these keys project straight into ProjectOverview.sectionData.frontPage.
@@ -608,6 +609,11 @@ export async function completeOnboarding(
   revalidatePath(`/projects/${projectId}/onboarding`);
   revalidatePath(`/projects/${projectId}`);
   revalidatePath("/dashboard");
+
+  // Auto-provision boards + Drive templates for any not-yet-provisioned service
+  // packages. Backgrounded — never blocks or fails the client's completion.
+  void enqueueProvisioning(projectId);
+
   return { ok: true };
 }
 

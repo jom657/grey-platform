@@ -37,6 +37,27 @@ export async function register() {
       );
     }
 
+    // Provisioning worker — always on (independent of AGENTS_MODULE_ENABLED).
+    // Redis optional: completeOnboarding falls back to inline provisioning when
+    // the queue can't be reached.
+    try {
+      const { startProvisioningWorker } = await import(
+        "./src/lib/provisioning/worker"
+      );
+      const provWorker = startProvisioningWorker();
+      provWorker.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
+          console.error("[provisioning] worker error:", err.message);
+        }
+      });
+      console.log("[provisioning] BullMQ worker started (Redis optional)");
+    } catch (err) {
+      console.warn(
+        "[provisioning] worker could not start — inline fallback active:",
+        (err as Error).message
+      );
+    }
+
     if (process.env.AGENTS_MODULE_ENABLED === "true") {
       try {
         const { startIngestionWorker } = await import(

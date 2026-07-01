@@ -1,11 +1,13 @@
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
-import { getTemplates } from '@/actions/templates'
+import { getTemplates, getTemplatesForSelect } from '@/actions/templates'
 import { listEmailTemplates } from '@/actions/email-templates'
+import { listServicePackageConfigs } from '@/actions/service-config'
 import { TemplateList } from '@/components/template/template-list'
 import { TemplatesTabs, type TabId } from '@/components/templates/TemplatesTabs'
 import { EmailTemplatesList } from '@/components/templates/email/EmailTemplatesList'
+import { ServiceSetupPanel } from '@/components/templates/service-setup/ServiceSetupPanel'
 
 interface PageProps {
   searchParams: Promise<{ tab?: string }>
@@ -24,11 +26,20 @@ export default async function TemplatesPage({ searchParams }: PageProps) {
   }
 
   const sp = await searchParams
-  const active: TabId = sp.tab === 'email' ? 'email' : 'project'
+  const active: TabId =
+    sp.tab === 'email'
+      ? 'email'
+      : sp.tab === 'service-setup'
+        ? 'service-setup'
+        : 'project'
 
   const projectTemplates = active === 'project' ? await getTemplates() : []
   const emailTemplates =
     active === 'email' ? await listEmailTemplates({ onlyEnabled: false }) : []
+  const [templateOptions, serviceConfigs] =
+    active === 'service-setup'
+      ? await Promise.all([getTemplatesForSelect(), listServicePackageConfigs()])
+      : [[], {}]
 
   return (
     <div className="p-6 space-y-6">
@@ -37,16 +48,21 @@ export default async function TemplatesPage({ searchParams }: PageProps) {
         <p className="text-muted-foreground">
           {active === 'project'
             ? 'Reusable project scaffolds — pre-defined cards, subtasks, and assignments.'
-            : 'Reusable email templates members can send from any task card.'}
+            : active === 'email'
+              ? 'Reusable email templates members can send from any task card.'
+              : 'Map which boards + Drive template each service package provisions on onboarding completion.'}
         </p>
       </div>
 
       <TemplatesTabs active={active} />
 
-      {active === 'project' ? (
-        <TemplateList templates={projectTemplates} />
-      ) : (
-        <EmailTemplatesList templates={emailTemplates} />
+      {active === 'project' && <TemplateList templates={projectTemplates} />}
+      {active === 'email' && <EmailTemplatesList templates={emailTemplates} />}
+      {active === 'service-setup' && (
+        <ServiceSetupPanel
+          templateOptions={templateOptions.map((t) => ({ id: t.id, name: t.name }))}
+          initialConfigs={serviceConfigs}
+        />
       )}
     </div>
   )

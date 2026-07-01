@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 const TABS = [
   { id: 'project', label: 'Project templates' },
   { id: 'email', label: 'Email templates' },
+  { id: 'service-setup', label: 'Service setup' },
 ] as const
 type TabId = (typeof TABS)[number]['id']
 
