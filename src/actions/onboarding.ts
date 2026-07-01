@@ -19,6 +19,7 @@ import {
 import { parseServiceCodes } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { enqueueProvisioning } from "@/lib/provisioning/queue";
+import { sectionServiceToProvision } from "@/lib/provisioning/section-complete";
 
 // Front-page fields the team's Overview tab renders. Onboarding answers with
 // these keys project straight into ProjectOverview.sectionData.frontPage.
@@ -424,6 +425,32 @@ async function setStepStatus(
   });
 
   const progressPct = await recomputeProgress(onboardingId, totalSteps);
+
+  // If this made a *service* section fully addressed (all steps completed or
+  // skipped), provision that service now — no need to wait for Finish setup.
+  // Fire-and-forget; provisioning never blocks or fails the client's save.
+  if (status === OnboardingStepStatus.COMPLETED || status === OnboardingStepStatus.SKIPPED) {
+    try {
+      const states = await prisma.onboardingStepState.findMany({
+        where: { onboardingId },
+        select: { stepKey: true, status: true },
+      });
+      const terminal = new Set(
+        states
+          .filter(
+            (s) =>
+              s.status === OnboardingStepStatus.COMPLETED ||
+              s.status === OnboardingStepStatus.SKIPPED,
+          )
+          .map((s) => s.stepKey),
+      );
+      const code = sectionServiceToProvision(stepKey, services, (k) => terminal.has(k));
+      if (code) void enqueueProvisioning(projectId, [code]);
+    } catch (err) {
+      console.error("[provisioning] section-complete check failed:", (err as Error).message);
+    }
+  }
+
   revalidatePath(`/projects/${projectId}/onboarding`);
   return { ok: true, progressPct };
 }
