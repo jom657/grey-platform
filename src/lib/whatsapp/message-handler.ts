@@ -217,7 +217,10 @@ export async function createTaskFromMessage(
   // message always ends up in the description below, so we don't lose info.
   const fallbackTitle =
     rawContent.length > 80 ? rawContent.slice(0, 80).trimEnd() + "…" : rawContent;
-  const title = ai?.title ?? fallbackTitle;
+  const bareTitle = ai?.title ?? fallbackTitle;
+  // Prefix so tasks originating from WhatsApp are visually distinct at
+  // a glance on the board — "WA -> " points at the summary/original message.
+  const title = `WA -> ${bareTitle}`;
 
   // Description ALWAYS preserves the original WhatsApp message verbatim
   // (as a blockquote). When AI succeeds, its narrative description is
