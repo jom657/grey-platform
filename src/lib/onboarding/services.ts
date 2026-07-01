@@ -31,8 +31,16 @@ export function buildClientDedupKey(
   name: string,
 ): string | null {
   if (!email) return null;
-  const normName = name.trim().replace(/\s+/g, " ").toLowerCase();
-  return `${email}::${normName}`;
+  return `${email}::${normalizeBusinessName(name)}`;
+}
+
+/**
+ * Normalize a business name for comparison: trim, collapse internal whitespace,
+ * lowercase. The name half of the compound dedup key uses this, and the POST
+ * route reuses it to match a keyless legacy project by (linked client + name).
+ */
+export function normalizeBusinessName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 /**
