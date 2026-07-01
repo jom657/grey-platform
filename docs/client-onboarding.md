@@ -259,6 +259,15 @@ copy is skipped if the project has no `googleDriveFolderId`. Discord is out of
 scope — wired separately in n8n. Migration `20260701000000_service_provisioning`.
 Spec/plan: `docs/superpowers/{specs,plans}/2026-07-01-service-package-provisioning*.md`.
 
+**Per-service trigger (2026-07-02):** a service provisions as soon as its
+onboarding *section* is fully addressed (every step COMPLETED or SKIPPED), so the
+team can start on SEO while the client is still on Brand. `setStepStatus` calls
+`sectionServiceToProvision` (`src/lib/provisioning/section-complete.ts`) and, when
+a service group is complete, `enqueueProvisioning(projectId, [code])`;
+`provisionProject(projectId, { codes })` scopes to that service. `completeOnboarding`
+stays the final full sweep; `provisionedAt` keeps both paths idempotent.
+Spec/plan: `docs/superpowers/{specs,plans}/2026-07-02-per-service-provisioning*.md`.
+
 - **Cadence is fixed per service** (MONTHLY vs ONE_TIME), stored in `SERVICE_META`
   in `catalog.ts`, derived everywhere — never a DB column. `serviceCadence(code)`.
 - **Billing model = "request, then we handle money"** (Model B). No in-app

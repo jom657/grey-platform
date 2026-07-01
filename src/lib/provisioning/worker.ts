@@ -1,4 +1,5 @@
 import { Worker } from "bullmq";
+import type { ServiceCode } from "@prisma/client";
 import { getRedisConnection } from "@/lib/agents/queue";
 import { provisionProject } from "./provision";
 import type { ProvisioningJob } from "./queue";
@@ -7,8 +8,9 @@ export function startProvisioningWorker() {
   const worker = new Worker<ProvisioningJob>(
     "provisioning",
     async (job) => {
-      const summary = await provisionProject(job.data.projectId);
-      console.log("[provisioning] done", job.data.projectId, JSON.stringify(summary));
+      const codes = job.data.codes as ServiceCode[] | undefined;
+      const summary = await provisionProject(job.data.projectId, { codes });
+      console.log("[provisioning] done", job.data.projectId, codes ?? "all", JSON.stringify(summary));
     },
     { connection: getRedisConnection(), concurrency: 2 },
   );
