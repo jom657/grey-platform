@@ -291,3 +291,75 @@ export async function listFilesInFolder(
     return null;
   }
 }
+
+const MAX_TREE_DEPTH = 20;
+const MAX_CHILDREN_PER_FOLDER = 1000;
+
+/**
+ * Recursively copy a Drive folder tree. Injectable drive client for testing.
+ * Creates a folder mirroring `sourceFolderId` under `destParentId`, copies each
+ * file (files.copy), and recurses into subfolders. Bounded by depth + child
+ * count so a pathological template can't run away.
+ */
+export async function copyFolderTreeWith(
+  drive: drive_v3.Drive,
+  sourceFolderId: string,
+  destParentId: string,
+  depth = 0
+): Promise<{ folderId: string; filesCopied: number }> {
+  const srcMeta = await drive.files.get({
+    fileId: sourceFolderId,
+    fields: "id, name",
+    supportsAllDrives: true,
+  });
+  const folder = await drive.files.create({
+    requestBody: {
+      name: srcMeta.data.name || "Copy",
+      mimeType: "application/vnd.google-apps.folder",
+      parents: [destParentId],
+    },
+    fields: "id",
+    supportsAllDrives: true,
+  });
+  const newFolderId = folder.data.id as string;
+
+  const listing = await drive.files.list({
+    q: `'${sourceFolderId}' in parents and trashed = false`,
+    fields: "files(id, name, mimeType)",
+    pageSize: MAX_CHILDREN_PER_FOLDER,
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
+  });
+  const children = listing.data.files ?? [];
+
+  let filesCopied = 0;
+  for (const child of children) {
+    if (child.mimeType === "application/vnd.google-apps.folder") {
+      if (depth >= MAX_TREE_DEPTH) continue; // guard — don't recurse deeper
+      const sub = await copyFolderTreeWith(drive, child.id as string, newFolderId, depth + 1);
+      filesCopied += sub.filesCopied;
+    } else {
+      await drive.files.copy({
+        fileId: child.id as string,
+        requestBody: { parents: [newFolderId] },
+        fields: "id",
+        supportsAllDrives: true,
+      });
+      filesCopied += 1;
+    }
+  }
+  return { folderId: newFolderId, filesCopied };
+}
+
+/**
+ * Public entry: copy a Drive template folder tree into `destParentId`.
+ * Returns null when Drive isn't configured.
+ */
+export async function copyDriveFolderTree(
+  sourceFolderId: string,
+  destParentId: string
+): Promise<{ folderId: string; filesCopied: number } | null> {
+  const drive = getDriveClient();
+  if (!drive) return null;
+  return copyFolderTreeWith(drive, sourceFolderId, destParentId);
+}
