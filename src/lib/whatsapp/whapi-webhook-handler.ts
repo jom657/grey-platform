@@ -125,9 +125,12 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
     console.log(
       `[whapi-webhook] reaction received emoji=${reactionEmoji} target=${reactionTargetId}`
     );
-    if (reactionEmoji !== "📌") {
+    // Accept both pushpin variants — 📌 (U+1F4CC) and 📍 (U+1F4CD).
+    // They look nearly identical on many keyboards and users reach for
+    // whichever surfaces first; both should create a task.
+    if (reactionEmoji !== "📌" && reactionEmoji !== "📍") {
       console.log(
-        `[whapi-webhook] reaction skipped — only 📌 triggers task creation, got "${reactionEmoji}"`
+        `[whapi-webhook] reaction skipped — only 📌 or 📍 triggers task creation, got "${reactionEmoji}"`
       );
       return;
     }

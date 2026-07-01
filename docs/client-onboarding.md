@@ -245,6 +245,20 @@ codes to 3 (`SEO`/`WEB`/`ADS`) and each service gained priced packages. Migratio
 prices + per-package ADS onboarding steps live in `SERVICE_PACKAGES`
 (`src/lib/onboarding/catalog.ts`). Plan: `docs/superpowers/plans/2026-06-28-service-packages.md`.
 
+**Auto-provisioning (2026-07-01):** finishing onboarding auto-creates the
+project's boards and copies a Drive template per purchased package. The team
+maps each package at **`/templates` → Service Setup** (`ServicePackageConfig`:
+ordered `templateIds` → boards, `driveTemplateFolderId` → recursive Drive copy).
+`completeOnboarding` fires `enqueueProvisioning(projectId)` (BullMQ
+`provisioning` queue + worker in `instrumentation.ts`; inline fallback when Redis
+is down) → `provisionProject` creates each board via `createSubproject`, copies
+the Drive tree via `copyDriveFolderTree`, and stamps `ProjectService.provisionedAt`
+so each package provisions exactly once (a service added later provisions on its
+own). Boards are name-deduped (across packages + existing subprojects); the Drive
+copy is skipped if the project has no `googleDriveFolderId`. Discord is out of
+scope — wired separately in n8n. Migration `20260701000000_service_provisioning`.
+Spec/plan: `docs/superpowers/{specs,plans}/2026-07-01-service-package-provisioning*.md`.
+
 - **Cadence is fixed per service** (MONTHLY vs ONE_TIME), stored in `SERVICE_META`
   in `catalog.ts`, derived everywhere — never a DB column. `serviceCadence(code)`.
 - **Billing model = "request, then we handle money"** (Model B). No in-app

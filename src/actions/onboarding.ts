@@ -18,6 +18,7 @@ import {
 } from "@/lib/onboarding/catalog";
 import { parseServiceCodes } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
+import { enqueueProvisioning } from "@/lib/provisioning/queue";
 
 // Front-page fields the team's Overview tab renders. Onboarding answers with
 // these keys project straight into ProjectOverview.sectionData.frontPage.
@@ -608,6 +609,11 @@ export async function completeOnboarding(
   revalidatePath(`/projects/${projectId}/onboarding`);
   revalidatePath(`/projects/${projectId}`);
   revalidatePath("/dashboard");
+
+  // Auto-provision boards + Drive templates for any not-yet-provisioned service
+  // packages. Backgrounded — never blocks or fails the client's completion.
+  void enqueueProvisioning(projectId);
+
   return { ok: true };
 }
 
@@ -941,6 +947,44 @@ export async function updateServiceBilling(
   });
 
   revalidatePath(`/projects/${projectId}/settings`);
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+// Set (or clear) a service's package tier from the team's Project Settings
+// panel. Validated against the catalog. For ADS this also changes which
+// onboarding steps apply (PPC vs LSA); progress recomputes on next completion.
+export async function setServicePackage(
+  projectId: string,
+  code: string,
+  packageKey: string | null,
+): Promise<{ ok: boolean; error?: string }> {
+  const access = await requireServiceManageAccess(projectId);
+  if (!access.ok) return { ok: false, error: access.error };
+
+  const { valid, invalid } = parseServiceCodes([code]);
+  if (invalid.length > 0 || valid.length !== 1) {
+    return { ok: false, error: "Unknown service" };
+  }
+  const svc = valid[0];
+
+  if (packageKey != null && !getPackages(svc).some((p) => p.key === packageKey)) {
+    return { ok: false, error: "Unknown package" };
+  }
+
+  const existing = await prisma.projectService.findUnique({
+    where: { projectId_code: { projectId, code: svc } },
+    select: { id: true },
+  });
+  if (!existing) return { ok: false, error: "Service not on this project" };
+
+  await prisma.projectService.update({
+    where: { id: existing.id },
+    data: { packageKey },
+  });
+
+  revalidatePath(`/projects/${projectId}/settings`);
+  revalidatePath(`/projects/${projectId}`);
   revalidatePath("/dashboard");
   return { ok: true };
 }

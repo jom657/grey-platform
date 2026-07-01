@@ -18,6 +18,7 @@ import { sendWhatsappMessage } from "../whatsapp";
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
+    user: { findUnique: jest.fn() },
     project: { findUnique: jest.fn() },
     whatsappGroup: { findUnique: jest.fn() },
     whatsappConnection: { findUnique: jest.fn() },
@@ -36,6 +37,7 @@ jest.mock("@/lib/whatsapp/broadcaster", () => ({
 import prisma from "@/lib/prisma";
 import { getProvider } from "@/lib/whatsapp/provider";
 
+const userFind = prisma.user.findUnique as jest.Mock;
 const projectFind = prisma.project.findUnique as jest.Mock;
 const groupFind = prisma.whatsappGroup.findUnique as jest.Mock;
 const connFind = prisma.whatsappConnection.findUnique as jest.Mock;
@@ -45,10 +47,11 @@ const providerMock = getProvider as jest.Mock;
 const ORIGINAL = { ...process.env };
 
 beforeEach(() => {
-  [projectFind, groupFind, connFind, msgCreate, providerMock].forEach((m) =>
+  [userFind, projectFind, groupFind, connFind, msgCreate, providerMock].forEach((m) =>
     m.mockReset()
   );
   process.env.WHATSAPP_PROVIDER = "whapi";
+  userFind.mockResolvedValue({ id: "u1", role: "MEMBER" });
   projectFind.mockResolvedValue({
     id: "p1",
     members: [{ id: "u1" }],

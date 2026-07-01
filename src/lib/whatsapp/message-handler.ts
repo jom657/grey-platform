@@ -35,11 +35,13 @@ export async function handleIncomingMessages({
 
       console.log(`[WA-MSG] Matched project ${group.projectId}`);
 
-      // ── 📌 reaction → create task ───────────────────────────────────────
+      // ── 📌 / 📍 reaction → create task ───────────────────────────────
+      // Accept both pushpin variants (U+1F4CC and U+1F4CD) — they look
+      // nearly identical on many keyboards and users reach for whichever.
       const reactionMsg = msg.message?.reactionMessage;
       if (reactionMsg) {
         console.log(`[WA-MSG] Reaction "${reactionMsg.text}" received`);
-        if (reactionMsg.text === "📌") {
+        if (reactionMsg.text === "📌" || reactionMsg.text === "📍") {
           const targetWaMessageId = reactionMsg.key?.id;
           if (targetWaMessageId) {
             const targetMessage = await prisma.whatsappMessage.findFirst({
@@ -215,7 +217,10 @@ export async function createTaskFromMessage(
   // message always ends up in the description below, so we don't lose info.
   const fallbackTitle =
     rawContent.length > 80 ? rawContent.slice(0, 80).trimEnd() + "…" : rawContent;
-  const title = ai?.title ?? fallbackTitle;
+  const bareTitle = ai?.title ?? fallbackTitle;
+  // Prefix so tasks originating from WhatsApp are visually distinct at
+  // a glance on the board — "WA -> " points at the summary/original message.
+  const title = `WA -> ${bareTitle}`;
 
   // Description ALWAYS preserves the original WhatsApp message verbatim
   // (as a blockquote). When AI succeeds, its narrative description is

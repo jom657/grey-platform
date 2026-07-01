@@ -6,6 +6,7 @@ import {
   addProjectServices,
   normalizeClientEmail,
   buildClientDedupKey,
+  normalizeBusinessName,
 } from "@/lib/onboarding/services";
 
 // ---------------------------------------------------------------------------
@@ -131,6 +132,64 @@ export async function POST(request: Request) {
           },
           { status: 200 }
         );
+      }
+    }
+
+    // Fallback dedup: a project may pre-exist WITHOUT a dedup key — created via
+    // the admin UI (which links clientUsers but never stamps the key) or before
+    // dedup existed. Match a keyless project that already has THIS client linked
+    // AND the same normalized business name, then ADOPT it: stamp the key (so
+    // it's dedup-visible from now on) and merge services, instead of spawning a
+    // duplicate. This is what makes reconciliation/backfill merge into legacy
+    // projects rather than duplicating them.
+    if (clientEmail && clientDedupKey) {
+      const keyless = await prisma.project.findMany({
+        where: {
+          clientDedupKey: null,
+          clientUsers: { some: { email: clientEmail } },
+        },
+        select: { id: true, name: true },
+      });
+      const wantName = normalizeBusinessName(name);
+      const match = keyless.find((p) => normalizeBusinessName(p.name) === wantName);
+      if (match) {
+        // Stamp the key. If a concurrent writer already claimed it (P2002), fall
+        // through to the create/recover path below rather than crashing.
+        let adopted = true;
+        try {
+          await prisma.project.update({
+            where: { id: match.id },
+            data: { clientEmail, clientDedupKey },
+          });
+        } catch (e) {
+          if (typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002") {
+            adopted = false;
+          } else {
+            throw e;
+          }
+        }
+        if (adopted) {
+          const added =
+            serviceCodes.length > 0 ? await addProjectServices(match.id, serviceCodes) : 0;
+          const rows = await prisma.projectService.findMany({
+            where: { projectId: match.id },
+            select: { code: true },
+            orderBy: { code: "asc" },
+          });
+          return NextResponse.json(
+            {
+              success: true,
+              data: {
+                projectId: match.id,
+                created: false,
+                adopted: true,
+                servicesAdded: added,
+                services: rows.map((r) => r.code),
+              },
+            },
+            { status: 200 }
+          );
+        }
       }
     }
 
