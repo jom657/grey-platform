@@ -62,3 +62,23 @@ export async function upsertServicePackageConfig(input: {
   revalidatePath("/templates");
   return { ok: true };
 }
+
+/**
+ * Remove a package's provisioning config. Team-only. No-op if it doesn't exist.
+ */
+export async function deleteServicePackageConfig(input: {
+  code: string;
+  packageKey: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  await requireAdminOrManager();
+
+  const code = input.code.trim().toUpperCase();
+  if (!ALL_CODES.has(code)) return { ok: false, error: "Unknown service code" };
+
+  await prisma.servicePackageConfig.deleteMany({
+    where: { code: code as ServiceCode, packageKey: input.packageKey },
+  });
+
+  revalidatePath("/templates");
+  return { ok: true };
+}
