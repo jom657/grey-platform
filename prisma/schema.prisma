@@ -373,12 +373,34 @@ model ProjectService {
   billingStatus     BillingStatus @default(ACTIVE)
   lastPaidAt        DateTime?
   requestedByClient Boolean       @default(false)
+  // Set once this service's package boards + Drive template are provisioned.
+  // Null = pending. Idempotency key: re-completion provisions only null rows,
+  // so a service added later provisions independently.
+  provisionedAt     DateTime?
   createdAt         DateTime      @default(now())
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, code])
   @@index([projectId])
+}
+
+// Per-package provisioning mapping — team-editable at /templates → Service Setup.
+// On onboarding completion, each package's templates become boards and its
+// Drive template folder is copied into the project's Drive folder.
+model ServicePackageConfig {
+  id                    String      @id @default(cuid())
+  code                  ServiceCode
+  packageKey            String
+  // Ordered ProjectTemplate ids; each becomes one board (subproject).
+  templateIds           String[]    @default([])
+  // Source Drive folder (dir with folders/subfolders) copied into the project
+  // Drive folder. Null = no Drive copy for this package.
+  driveTemplateFolderId String?
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+
+  @@unique([code, packageKey])
 }
 
 // One per project. Tracks the guided in-app onboarding wizard's lifecycle.
