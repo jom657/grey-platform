@@ -35,11 +35,13 @@ export async function handleIncomingMessages({
 
       console.log(`[WA-MSG] Matched project ${group.projectId}`);
 
-      // ── 📌 reaction → create task ───────────────────────────────────────
+      // ── 📌 / 📍 reaction → create task ───────────────────────────────
+      // Accept both pushpin variants (U+1F4CC and U+1F4CD) — they look
+      // nearly identical on many keyboards and users reach for whichever.
       const reactionMsg = msg.message?.reactionMessage;
       if (reactionMsg) {
         console.log(`[WA-MSG] Reaction "${reactionMsg.text}" received`);
-        if (reactionMsg.text === "📌") {
+        if (reactionMsg.text === "📌" || reactionMsg.text === "📍") {
           const targetWaMessageId = reactionMsg.key?.id;
           if (targetWaMessageId) {
             const targetMessage = await prisma.whatsappMessage.findFirst({
