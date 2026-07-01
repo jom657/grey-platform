@@ -173,13 +173,23 @@ export function ProjectPageTabs({
               {services.map((s) => (
                 <span
                   key={s.code}
-                  title={`${SERVICE_STATUS_LABEL[s.billingStatus] ?? s.billingStatus} · ${s.cadence === "MONTHLY" ? "Monthly" : "One-time"}`}
+                  title={[
+                    SERVICE_STATUS_LABEL[s.billingStatus] ?? s.billingStatus,
+                    s.cadence === "MONTHLY" ? "Monthly" : "One-time",
+                    s.packageLabel,
+                    s.priceDisplay,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                   className={cn(
                     "inline-flex cursor-default items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset",
                     SERVICE_PILL[s.billingStatus] ?? SERVICE_PILL.ACTIVE
                   )}
                 >
                   {s.label}
+                  {s.packageLabel && (
+                    <span className="ml-1 font-normal opacity-75">· {s.packageLabel}</span>
+                  )}
                 </span>
               ))}
             </div>

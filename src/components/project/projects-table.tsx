@@ -77,6 +77,14 @@ import {
   removeProjectMember,
   getAssignableUsers,
 } from "@/actions/projects";
+import type { ServiceCode, BillingStatus } from "@prisma/client";
+import {
+  SERVICE_META,
+  SERVICE_ORDER,
+  resolvePackageLabel,
+  formatServicePrice,
+} from "@/lib/onboarding/catalog";
+import { cn } from "@/lib/utils";
 import { ProjectLinkChips } from "./project-link-chips";
 import { ManageClientsDialog } from "./manage-clients-dialog";
 import { ProjectIntegrationsDialog } from "./project-integrations-dialog";
@@ -103,6 +111,7 @@ export type ProjectRow = {
   magnetClientId: number | null;
   magnetBusinessName: string | null;
   departments: { name: string }[];
+  services: { code: ServiceCode; packageKey: string | null; billingStatus: BillingStatus }[];
   members: { id: string; name: string | null; image: string | null }[];
   clientUsers: { id: string; name: string | null; image: string | null }[];
   owner: { name: string | null };
@@ -418,6 +427,81 @@ function DepartmentsCell({
         <span
           title={overflow.map((d) => d.name).join(", ")}
           className={`${DEPT_CHIP} cursor-help`}
+        >
+          +{overflow.length}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Services cell — service pills (label · package tier), colored by billing
+// status. Capped at 2 visible + overflow chip. Canceled services are hidden.
+// ---------------------------------------------------------------------------
+
+const SERVICE_BILLING_PILL: Record<string, string> = {
+  ACTIVE: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/25",
+  PAID: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/25",
+  PENDING: "bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-amber-500/25",
+  CANCELED: "bg-red-500/12 text-red-600 dark:text-red-400 ring-red-500/25",
+};
+
+const SVC_STATUS_TEXT: Record<string, string> = {
+  ACTIVE: "Active",
+  PAID: "Paid",
+  PENDING: "Pending payment",
+  CANCELED: "Canceled",
+};
+
+function serviceDetail(s: ProjectRow["services"][number]): string {
+  return [
+    SERVICE_META[s.code].label,
+    resolvePackageLabel(s.code, s.packageKey),
+    formatServicePrice(s.code, s.packageKey),
+    SVC_STATUS_TEXT[s.billingStatus] ?? s.billingStatus,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function ServicesCell({ services }: { services: ProjectRow["services"] }) {
+  const MAX = 2;
+  // Stable catalog order; hide canceled.
+  const visible = SERVICE_ORDER.map((code) => services.find((s) => s.code === code)).filter(
+    (s): s is ProjectRow["services"][number] => !!s && s.billingStatus !== "CANCELED",
+  );
+
+  if (visible.length === 0) {
+    return <span className="text-[11px] text-muted-foreground">—</span>;
+  }
+
+  const shown = visible.slice(0, MAX);
+  const overflow = visible.slice(MAX);
+
+  return (
+    <div className="flex items-center gap-1 min-w-0">
+      {shown.map((s) => {
+        const label = SERVICE_META[s.code].label;
+        const pkg = resolvePackageLabel(s.code, s.packageKey);
+        return (
+          <span
+            key={s.code}
+            title={serviceDetail(s)}
+            className={cn(
+              "inline-flex max-w-[150px] cursor-default items-center truncate rounded-full px-2 py-0.5 text-[10.5px] font-medium leading-[1.4] ring-1 ring-inset",
+              SERVICE_BILLING_PILL[s.billingStatus] ?? SERVICE_BILLING_PILL.ACTIVE,
+            )}
+          >
+            {label}
+            {pkg && <span className="ml-1 font-normal opacity-75">· {pkg}</span>}
+          </span>
+        );
+      })}
+      {overflow.length > 0 && (
+        <span
+          title={overflow.map(serviceDetail).join("\n")}
+          className="inline-flex cursor-help items-center rounded-full bg-muted/80 px-1.5 py-0.5 text-[10.5px] font-medium text-foreground/70 ring-1 ring-inset ring-border/70"
         >
           +{overflow.length}
         </span>
@@ -1239,6 +1323,9 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                 <TableHead className="w-[170px] font-semibold text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
                   Departments
                 </TableHead>
+                <TableHead className="w-[200px] font-semibold text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
+                  Services
+                </TableHead>
                 <TableHead className="w-[130px] font-semibold text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
                   Members
                 </TableHead>
@@ -1274,7 +1361,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
             <TableBody>
               {filteredProjects.length === 0 ? (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="text-center py-16">
+                  <TableCell colSpan={8} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2">
                       <SlidersHorizontal className="h-8 w-8 text-muted-foreground" />
                       <p className="text-sm font-medium text-muted-foreground">
@@ -1327,6 +1414,11 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                       {/* Departments — capped so row stays single-line */}
                       <TableCell className="py-4">
                         <DepartmentsCell departments={project.departments} />
+                      </TableCell>
+
+                      {/* Services — label · package tier, colored by billing status */}
+                      <TableCell className="py-4">
+                        <ServicesCell services={project.services} />
                       </TableCell>
 
                       {/* Members */}

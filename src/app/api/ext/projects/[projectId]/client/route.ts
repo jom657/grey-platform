@@ -86,8 +86,10 @@ export async function PUT(request: Request, { params }: RouteContext) {
     // "Invite client" button sends). Non-fatal — the account + link are already
     // committed, so a bounce never fails the call. Silent no-op when Gmail OAuth
     // env vars are unset. Returns emailSent so n8n can branch on it.
+    // Accept a real boolean or the string "true" — automation tools (n8n's
+    // "fields below" body mode, etc.) often send the value as a string.
     let emailSent = false;
-    if (body.notify === true) {
+    if (body.notify === true || body.notify === "true") {
       try {
         const project = await prisma.project.findUnique({
           where: { id: projectId },

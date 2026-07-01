@@ -37,6 +37,7 @@ export default async function ProjectsPage() {
       magnetClientId: true,
       owner: { select: { name: true } },
       departments: { select: { name: true } },
+      services: { select: { code: true, packageKey: true, billingStatus: true } },
       members: { select: { id: true, name: true, image: true } },
       clientUsers: { select: { id: true, name: true, image: true } },
       columns: {
