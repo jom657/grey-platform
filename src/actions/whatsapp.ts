@@ -447,27 +447,15 @@ export async function pinWhatsappMessage(
     project.members.some((m: { id: string }) => m.id === session.user!.id);
   if (!isMember) return { ok: false, error: "Not a member of this project" };
 
-  // Send 📌 reaction to WhatsApp (best-effort — if Whapi tier lacks
-  // reactions or the call fails, we still create the task locally so
-  // the team's workflow isn't blocked).
-  try {
-    const { getProvider } = await import("@/lib/whatsapp/provider");
-    const provider = await getProvider();
-    await provider.sendReaction({
-      groupJid: message.group.waGroupId,
-      messageId: message.waMessageId,
-      emoji: "📌",
-    });
-  } catch (err) {
-    console.warn(
-      "[pinWhatsappMessage] WA reaction failed — proceeding with task creation anyway:",
-      err instanceof Error ? err.message : err
-    );
-  }
-
-  // Create the task locally — reuses the same AI-enriched path that the
-  // 📌 webhook trigger uses, so titles/descriptions/subtasks come from
-  // the System Default LLM.
+  // ORDER MATTERS: create the task FIRST, then send the WA reaction.
+  //
+  // If we sent the reaction first, Whapi would echo it back as a
+  // from_me webhook — and our webhook handler would race the action's
+  // own createTaskFromMessage call, sometimes producing 2 tasks for a
+  // single pin click. Creating the task first sets
+  // whatsappMessage.isTaskCreated=true, so the echoed webhook sees the
+  // already-pinned state and bails at the target.isTaskCreated check.
+  let taskId: string | undefined;
   try {
     const { createTaskFromMessage } = await import("@/lib/whatsapp/message-handler");
     await createTaskFromMessage(
@@ -483,13 +471,34 @@ export async function pinWhatsappMessage(
       where: { id: message.id },
       select: { taskId: true },
     });
-    return { ok: true, taskId: refreshed?.taskId ?? undefined };
+    taskId = refreshed?.taskId ?? undefined;
   } catch (err) {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Task creation failed",
     };
   }
+
+  // Now the task exists — send the 📌 reaction so other GC participants
+  // see the acknowledgement on their WhatsApp. Best-effort: if Whapi's
+  // reaction endpoint fails, the task is already created so nothing is
+  // lost.
+  try {
+    const { getProvider } = await import("@/lib/whatsapp/provider");
+    const provider = await getProvider();
+    await provider.sendReaction({
+      groupJid: message.group.waGroupId,
+      messageId: message.waMessageId,
+      emoji: "📌",
+    });
+  } catch (err) {
+    console.warn(
+      "[pinWhatsappMessage] WA reaction failed (task already created, safe to ignore):",
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  return { ok: true, taskId };
 }
 
 // ── Group participants (for @-mention picker) ────────────────────────────
