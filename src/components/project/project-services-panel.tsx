@@ -16,9 +16,16 @@ import {
   getProjectServiceDetails,
   setProjectServices,
   updateServiceBilling,
+  setServicePackage,
   type ServicePlanItem,
 } from "@/actions/onboarding";
-import { SERVICE_META, SERVICE_ORDER } from "@/lib/onboarding/catalog";
+import {
+  SERVICE_META,
+  SERVICE_ORDER,
+  getPackages,
+  resolvePackageLabel,
+  formatServicePrice,
+} from "@/lib/onboarding/catalog";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -119,6 +126,32 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
       } else {
         setError(res.error || "Failed to save services");
       }
+    });
+  };
+
+  const savePackage = (code: ServiceCode, packageKey: string | null) => {
+    setError("");
+    // Optimistic — recompute label + price locally via the catalog.
+    setDetails((prev) =>
+      prev.map((d) =>
+        d.code === code
+          ? {
+              ...d,
+              packageKey,
+              packageLabel: resolvePackageLabel(code, packageKey),
+              priceDisplay: formatServicePrice(code, packageKey),
+            }
+          : d,
+      ),
+    );
+    setSavingCode(code);
+    startTransition(async () => {
+      const res = await setServicePackage(projectId, code, packageKey);
+      if (!res.ok) {
+        setError(res.error || "Failed to update package");
+        await reload();
+      }
+      setSavingCode(null);
     });
   };
 
@@ -269,16 +302,30 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
                           )}
                         </span>
                       </td>
-                      <td className="px-3 py-2 text-muted-foreground">
-                        {s.packageLabel ? (
-                          <span className="flex flex-col">
-                            <span className="text-foreground">{s.packageLabel}</span>
-                            {s.priceDisplay && (
-                              <span className="text-[11px] tabular-nums">{s.priceDisplay}</span>
-                            )}
-                          </span>
+                      <td className="px-3 py-2">
+                        {getPackages(s.code).length === 0 ? (
+                          <span className="text-muted-foreground">—</span>
                         ) : (
-                          "—"
+                          <div className="flex flex-col gap-0.5">
+                            <select
+                              value={s.packageKey ?? ""}
+                              disabled={isPending}
+                              onChange={(e) => savePackage(s.code, e.target.value || null)}
+                              className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+                            >
+                              <option value="">— Select tier —</option>
+                              {getPackages(s.code).map((p) => (
+                                <option key={p.key} value={p.key}>
+                                  {p.label}
+                                </option>
+                              ))}
+                            </select>
+                            {s.priceDisplay && (
+                              <span className="text-[11px] tabular-nums text-muted-foreground">
+                                {s.priceDisplay}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="px-3 py-2 text-muted-foreground">

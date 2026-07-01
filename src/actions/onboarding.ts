@@ -950,3 +950,41 @@ export async function updateServiceBilling(
   revalidatePath("/dashboard");
   return { ok: true };
 }
+
+// Set (or clear) a service's package tier from the team's Project Settings
+// panel. Validated against the catalog. For ADS this also changes which
+// onboarding steps apply (PPC vs LSA); progress recomputes on next completion.
+export async function setServicePackage(
+  projectId: string,
+  code: string,
+  packageKey: string | null,
+): Promise<{ ok: boolean; error?: string }> {
+  const access = await requireServiceManageAccess(projectId);
+  if (!access.ok) return { ok: false, error: access.error };
+
+  const { valid, invalid } = parseServiceCodes([code]);
+  if (invalid.length > 0 || valid.length !== 1) {
+    return { ok: false, error: "Unknown service" };
+  }
+  const svc = valid[0];
+
+  if (packageKey != null && !getPackages(svc).some((p) => p.key === packageKey)) {
+    return { ok: false, error: "Unknown package" };
+  }
+
+  const existing = await prisma.projectService.findUnique({
+    where: { projectId_code: { projectId, code: svc } },
+    select: { id: true },
+  });
+  if (!existing) return { ok: false, error: "Service not on this project" };
+
+  await prisma.projectService.update({
+    where: { id: existing.id },
+    data: { packageKey },
+  });
+
+  revalidatePath(`/projects/${projectId}/settings`);
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
