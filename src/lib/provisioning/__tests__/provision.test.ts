@@ -68,3 +68,14 @@ it("does nothing when no unprovisioned services", async () => {
   expect(res.boardsCreated).toBe(0);
   expect(createSubproject).not.toHaveBeenCalled();
 });
+
+it("with codes filter, only queries the given services", async () => {
+  m.project.findUnique.mockResolvedValue({ id: "p1", googleDriveFolderId: null });
+  m.projectService.findMany.mockResolvedValue([]); // return value irrelevant; we assert the WHERE
+  await provisionProject("p1", { codes: ["SEO"] as never });
+  expect(m.projectService.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { projectId: "p1", provisionedAt: null, code: { in: ["SEO"] } },
+    }),
+  );
+});

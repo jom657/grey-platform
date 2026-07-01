@@ -1,3 +1,4 @@
+import type { ServiceCode } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { createSubproject } from "@/lib/subprojects/create";
 import { copyDriveFolderTree } from "@/lib/google-drive";
@@ -16,7 +17,10 @@ export interface ProvisionSummary {
  * Stamps ProjectService.provisionedAt once processed. Never throws — collects
  * per-package errors in the summary.
  */
-export async function provisionProject(projectId: string): Promise<ProvisionSummary> {
+export async function provisionProject(
+  projectId: string,
+  opts?: { codes?: ServiceCode[] },
+): Promise<ProvisionSummary> {
   const summary: ProvisionSummary = { boardsCreated: 0, drivesCopied: 0, skipped: [], errors: [] };
 
   const project = await prisma.project.findUnique({
@@ -29,7 +33,11 @@ export async function provisionProject(projectId: string): Promise<ProvisionSumm
   }
 
   const services = await prisma.projectService.findMany({
-    where: { projectId, provisionedAt: null },
+    where: {
+      projectId,
+      provisionedAt: null,
+      ...(opts?.codes && opts.codes.length > 0 ? { code: { in: opts.codes } } : {}),
+    },
     select: { id: true, code: true, packageKey: true },
   });
   if (services.length === 0) return summary;
