@@ -113,10 +113,10 @@ export function ClientsTable({
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/30">
-      <div className="overflow-x-auto">
+      <div className="overflow-auto max-h-[calc(100vh-330px)] min-h-[280px]">
         <table className="w-full border-collapse text-left">
           <thead>
-            <tr className="border-b border-border/60 text-[10.5px] uppercase tracking-wide text-muted-foreground/80">
+            <tr className="text-[10.5px] uppercase tracking-wide text-muted-foreground/80 [&>th]:sticky [&>th]:top-0 [&>th]:z-[2] [&>th]:bg-card [&>th]:border-b [&>th]:border-border/60">
               <th className="font-medium px-4 py-2.5">Client</th>
               <th className="font-medium px-3 py-2.5 hidden md:table-cell">Services</th>
               <th className="font-medium px-3 py-2.5 hidden md:table-cell">Billing</th>
