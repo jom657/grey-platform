@@ -19,6 +19,8 @@ import {
 import { parseServiceCodes } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { enqueueProvisioning } from "@/lib/provisioning/queue";
+import { sectionServiceToProvision } from "@/lib/provisioning/section-complete";
+import { upsertClientAccountForProject } from "@/lib/clients/upsert";
 
 // Front-page fields the team's Overview tab renders. Onboarding answers with
 // these keys project straight into ProjectOverview.sectionData.frontPage.
@@ -69,9 +71,22 @@ function parseAnswers(raw: string | null): Record<string, unknown> {
   }
 }
 
+// Services are owned by the ClientAccount (the root aggregate). Resolve a
+// project's client so the service read/write helpers below can stay
+// project-facing. Returns null for INTERNAL projects (no client → no services).
+async function resolveClientAccountId(projectId: string): Promise<string | null> {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { clientAccountId: true },
+  });
+  return project?.clientAccountId ?? null;
+}
+
 async function loadServices(projectId: string): Promise<ServiceSelection[]> {
-  const rows = await prisma.projectService.findMany({
-    where: { projectId },
+  const clientAccountId = await resolveClientAccountId(projectId);
+  if (!clientAccountId) return [];
+  const rows = await prisma.clientService.findMany({
+    where: { clientAccountId },
     select: { code: true, packageKey: true },
   });
   return SERVICE_ORDER.filter((c) => rows.some((r) => r.code === c)).map((c) => ({
@@ -280,6 +295,13 @@ export async function saveProjectForms(
     .map((s) => stepByKey.get(s.stepKey)!.title);
   await projectAnswersToOverview(projectId, flat, services.map((s) => s.code), skippedTitles);
 
+  // Mirror the client identity/contact fields into the central ClientAccount.
+  try {
+    await upsertClientAccountForProject(projectId, { frontPage: flat });
+  } catch (err) {
+    console.error("[clients] ClientAccount sync from forms failed:", (err as Error).message);
+  }
+
   revalidatePath(`/projects/${projectId}`);
   revalidatePath(`/projects/${projectId}/onboarding`);
   revalidatePath("/dashboard");
@@ -424,6 +446,32 @@ async function setStepStatus(
   });
 
   const progressPct = await recomputeProgress(onboardingId, totalSteps);
+
+  // If this made a *service* section fully addressed (all steps completed or
+  // skipped), provision that service now — no need to wait for Finish setup.
+  // Fire-and-forget; provisioning never blocks or fails the client's save.
+  if (status === OnboardingStepStatus.COMPLETED || status === OnboardingStepStatus.SKIPPED) {
+    try {
+      const states = await prisma.onboardingStepState.findMany({
+        where: { onboardingId },
+        select: { stepKey: true, status: true },
+      });
+      const terminal = new Set(
+        states
+          .filter(
+            (s) =>
+              s.status === OnboardingStepStatus.COMPLETED ||
+              s.status === OnboardingStepStatus.SKIPPED,
+          )
+          .map((s) => s.stepKey),
+      );
+      const code = sectionServiceToProvision(stepKey, services, (k) => terminal.has(k));
+      if (code) void enqueueProvisioning(projectId, [code]);
+    } catch (err) {
+      console.error("[provisioning] section-complete check failed:", (err as Error).message);
+    }
+  }
+
   revalidatePath(`/projects/${projectId}/onboarding`);
   return { ok: true, progressPct };
 }
@@ -548,6 +596,18 @@ export async function completeOnboarding(
   const skippedTitles = toSkip.map((s) => s.title);
 
   await projectAnswersToOverview(projectId, flat, services.map((s) => s.code), skippedTitles);
+
+  // Centralize the client into the canonical ClientAccount hub (shared by
+  // Projects + Analytics) and push it down to the magnet warehouse so
+  // analytics can resolve it. Never blocks onboarding completion.
+  try {
+    await upsertClientAccountForProject(projectId, { frontPage: flat });
+  } catch (err) {
+    console.error(
+      "[clients] ClientAccount upsert on onboarding complete failed:",
+      (err as Error).message,
+    );
+  }
 
   await prisma.projectOnboarding.update({
     where: { id: onboardingId },
@@ -683,11 +743,13 @@ export async function setProjectServices(
     return { ok: false, error: `Unknown service code(s): ${invalid.join(", ")}` };
   }
 
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    select: { id: true },
-  });
-  if (!project) return { ok: false, error: "Project not found" };
+  const clientAccountId = await resolveClientAccountId(projectId);
+  if (!clientAccountId) {
+    return {
+      ok: false,
+      error: "This project has no linked client — services are managed on the client.",
+    };
+  }
 
   const existing = (await loadServices(projectId)).map((s) => s.code);
   const target = new Set(valid);
@@ -696,13 +758,13 @@ export async function setProjectServices(
 
   await prisma.$transaction(async (tx) => {
     if (toRemove.length > 0) {
-      await tx.projectService.deleteMany({
-        where: { projectId, code: { in: toRemove } },
+      await tx.clientService.deleteMany({
+        where: { clientAccountId, code: { in: toRemove } },
       });
     }
     if (toAdd.length > 0) {
-      await tx.projectService.createMany({
-        data: toAdd.map((code) => ({ projectId, code })),
+      await tx.clientService.createMany({
+        data: toAdd.map((code) => ({ clientAccountId, code })),
         skipDuplicates: true,
       });
     }
@@ -746,8 +808,10 @@ export interface ServicePlanItem {
 // Load a project's services with billing details, in stable catalog order.
 // Includes CANCELED rows (callers decide whether to surface them).
 async function loadServiceDetails(projectId: string): Promise<ServicePlanItem[]> {
-  const rows = await prisma.projectService.findMany({
-    where: { projectId },
+  const clientAccountId = await resolveClientAccountId(projectId);
+  if (!clientAccountId) return [];
+  const rows = await prisma.clientService.findMany({
+    where: { clientAccountId },
     select: {
       code: true,
       billingStatus: true,
@@ -848,14 +912,19 @@ export async function addClientService(
     pkgKey = packageKey;
   }
 
-  const existing = await prisma.projectService.findUnique({
-    where: { projectId_code: { projectId, code: svc } },
+  const clientAccountId = await resolveClientAccountId(projectId);
+  if (!clientAccountId) {
+    return { ok: false, error: "This project has no linked client." };
+  }
+
+  const existing = await prisma.clientService.findUnique({
+    where: { clientAccountId_code: { clientAccountId, code: svc } },
     select: { id: true, billingStatus: true },
   });
   if (existing) {
     if (existing.billingStatus === BillingStatus.CANCELED) {
       // Re-activating a previously canceled service — flip back to PENDING.
-      await prisma.projectService.update({
+      await prisma.clientService.update({
         where: { id: existing.id },
         data: { billingStatus: BillingStatus.PENDING, requestedByClient: true, packageKey: pkgKey },
       });
@@ -863,9 +932,9 @@ export async function addClientService(
       return { ok: false, error: "That service is already on your plan." };
     }
   } else {
-    await prisma.projectService.create({
+    await prisma.clientService.create({
       data: {
-        projectId,
+        clientAccountId,
         code: svc,
         packageKey: pkgKey,
         billingStatus: BillingStatus.PENDING,
@@ -935,13 +1004,16 @@ export async function updateServiceBilling(
     if (isNaN(lastPaidAt.getTime())) return { ok: false, error: "Invalid date" };
   }
 
-  const existing = await prisma.projectService.findUnique({
-    where: { projectId_code: { projectId, code: svc } },
+  const clientAccountId = await resolveClientAccountId(projectId);
+  if (!clientAccountId) return { ok: false, error: "This project has no linked client." };
+
+  const existing = await prisma.clientService.findUnique({
+    where: { clientAccountId_code: { clientAccountId, code: svc } },
     select: { id: true },
   });
-  if (!existing) return { ok: false, error: "Service not on this project" };
+  if (!existing) return { ok: false, error: "Service not on this client" };
 
-  await prisma.projectService.update({
+  await prisma.clientService.update({
     where: { id: existing.id },
     data: { billingStatus: input.billingStatus as BillingStatus, lastPaidAt },
   });
@@ -972,13 +1044,16 @@ export async function setServicePackage(
     return { ok: false, error: "Unknown package" };
   }
 
-  const existing = await prisma.projectService.findUnique({
-    where: { projectId_code: { projectId, code: svc } },
+  const clientAccountId = await resolveClientAccountId(projectId);
+  if (!clientAccountId) return { ok: false, error: "This project has no linked client." };
+
+  const existing = await prisma.clientService.findUnique({
+    where: { clientAccountId_code: { clientAccountId, code: svc } },
     select: { id: true },
   });
-  if (!existing) return { ok: false, error: "Service not on this project" };
+  if (!existing) return { ok: false, error: "Service not on this client" };
 
-  await prisma.projectService.update({
+  await prisma.clientService.update({
     where: { id: existing.id },
     data: { packageKey },
   });

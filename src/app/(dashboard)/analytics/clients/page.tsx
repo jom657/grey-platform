@@ -2,10 +2,9 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import {
-  listClientsWithProjects,
-  listProjectsForPicker,
-} from "@/actions/analytics-clients";
-import { isMagnetConfigured } from "@/lib/magnet/db";
+  listClientAccounts,
+  listProjectsForClientPicker,
+} from "@/actions/clients";
 import { ClientsAdminView } from "@/components/analytics/clients/ClientsAdminView";
 
 export const dynamic = "force-dynamic";
@@ -22,25 +21,10 @@ export default async function AnalyticsClientsPage() {
     redirect("/dashboard");
   }
 
-  if (!isMagnetConfigured()) {
-    return (
-      <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8">
-        <div className="rounded-2xl border border-border/60 p-6 text-[13px] text-muted-foreground">
-          Analytics is not configured. Set <code>MAGNET_DATABASE_URL</code> to
-          enable.
-        </div>
-      </div>
-    );
-  }
-
   const [clients, projectOptions] = await Promise.all([
-    listClientsWithProjects(),
-    listProjectsForPicker(),
+    listClientAccounts(),
+    listProjectsForClientPicker(),
   ]);
 
-  return (
-    <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8">
-      <ClientsAdminView clients={clients} projectOptions={projectOptions} />
-    </div>
-  );
+  return <ClientsAdminView clients={clients} projectOptions={projectOptions} />;
 }

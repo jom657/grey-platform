@@ -24,7 +24,11 @@ import {
   assignClientToProject,
   ClientAssignValidationError,
 } from "@/lib/onboarding/assign-client";
-import { parseServiceSelections, addProjectServices } from "@/lib/onboarding/services";
+import {
+  parseServiceSelections,
+  addProjectServices,
+  listProjectServiceRows,
+} from "@/lib/onboarding/services";
 import {
   listMagnetClients,
   computeKpis,
@@ -914,11 +918,7 @@ function buildServer() {
         if (invalid.length > 0) return err(`Unknown service/package: ${invalid.join(", ")}`);
 
         const added = await addProjectServices(projectId, valid);
-        const rows = await prisma.projectService.findMany({
-          where: { projectId },
-          select: { code: true, packageKey: true },
-          orderBy: { code: "asc" },
-        });
+        const rows = await listProjectServiceRows(projectId);
         return ok({ services: rows.map((r) => ({ code: r.code, package: r.packageKey })), added });
       } catch (e) {
         console.error("[MCP] set_project_services error:", e);
@@ -938,11 +938,7 @@ function buildServer() {
         select: { id: true },
       });
       if (!project) return err("Project not found");
-      const rows = await prisma.projectService.findMany({
-        where: { projectId },
-        select: { code: true },
-        orderBy: { code: "asc" },
-      });
+      const rows = await listProjectServiceRows(projectId);
       return ok({ services: rows.map((r) => r.code) });
     }
   );

@@ -1,13 +1,39 @@
 import { NextResponse } from "next/server";
+import { ProjectKind } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
 import {
   parseServiceSelections,
   addProjectServices,
+  listProjectServiceRows,
+  ensureClientAccount,
   normalizeClientEmail,
   buildClientDedupKey,
   normalizeBusinessName,
 } from "@/lib/onboarding/services";
+
+/**
+ * Ensure a (client) project is linked to a ClientAccount before services are
+ * attached — services are client-owned. No-op if already linked or if there's
+ * no client email to key on (INTERNAL projects).
+ */
+async function ensureProjectLinkedToClient(
+  projectId: string,
+  businessName: string,
+  clientEmail: string | null
+): Promise<void> {
+  if (!clientEmail) return;
+  const p = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { clientAccountId: true },
+  });
+  if (p?.clientAccountId) return;
+  const ensured = await ensureClientAccount({ businessName, contactEmail: clientEmail });
+  await prisma.project.update({
+    where: { id: projectId },
+    data: { clientAccountId: ensured.id },
+  });
+}
 
 // ---------------------------------------------------------------------------
 // POST /api/ext/projects — Create-or-update a project (Step 1 of setup workflow)
@@ -86,6 +112,19 @@ export async function POST(request: Request) {
   // client + different business name → separate project.
   const clientDedupKey = buildClientDedupKey(clientEmail, name);
 
+  // Project kind: explicit `kind` wins; otherwise infer CLIENT when a client
+  // email is present, else INTERNAL (team/personal project — no client, no
+  // services).
+  const kindRaw = typeof body.kind === "string" ? body.kind.trim().toUpperCase() : "";
+  const kind: ProjectKind =
+    kindRaw === "INTERNAL"
+      ? ProjectKind.INTERNAL
+      : kindRaw === "CLIENT"
+        ? ProjectKind.CLIENT
+        : clientEmail
+          ? ProjectKind.CLIENT
+          : ProjectKind.INTERNAL;
+
   try {
     // Verify owner exists and is active
     const owner = await prisma.user.findUnique({
@@ -111,15 +150,13 @@ export async function POST(request: Request) {
         select: { id: true },
       });
       if (existing) {
+        if (serviceCodes.length > 0)
+          await ensureProjectLinkedToClient(existing.id, name, clientEmail);
         const added =
           serviceCodes.length > 0
             ? await addProjectServices(existing.id, serviceCodes)
             : 0;
-        const rows = await prisma.projectService.findMany({
-          where: { projectId: existing.id },
-          select: { code: true },
-          orderBy: { code: "asc" },
-        });
+        const rows = await listProjectServiceRows(existing.id);
         return NextResponse.json(
           {
             success: true,
@@ -169,13 +206,11 @@ export async function POST(request: Request) {
           }
         }
         if (adopted) {
+          if (serviceCodes.length > 0)
+            await ensureProjectLinkedToClient(match.id, name, clientEmail);
           const added =
             serviceCodes.length > 0 ? await addProjectServices(match.id, serviceCodes) : 0;
-          const rows = await prisma.projectService.findMany({
-            where: { projectId: match.id },
-            select: { code: true },
-            orderBy: { code: "asc" },
-          });
+          const rows = await listProjectServiceRows(match.id);
           return NextResponse.json(
             {
               success: true,
@@ -211,12 +246,25 @@ export async function POST(request: Request) {
       ...new Set([ownerId, ...memberIds, ...deptMemberIds]),
     ];
 
+    // Ensure the client hub exists first (client-first model). CLIENT projects
+    // link to a ClientAccount; services live there.
+    let clientAccountId: string | null = null;
+    if (kind === ProjectKind.CLIENT && clientEmail) {
+      const ensured = await ensureClientAccount({
+        businessName: name,
+        contactEmail: clientEmail,
+      });
+      clientAccountId = ensured.id;
+    }
+
     // Create the project
     const project = await prisma.project.create({
       data: {
         name,
         description: description || null,
         ownerId,
+        kind,
+        ...(clientAccountId && { clientAccountId }),
         ...(clientEmail && { clientEmail }),
         ...(clientDedupKey && { clientDedupKey }),
         members: {
@@ -230,8 +278,9 @@ export async function POST(request: Request) {
       },
     });
 
-    // Attach purchased services (idempotent) so the onboarding wizard branches.
-    if (serviceCodes.length > 0) {
+    // Attach purchased services to the client (idempotent) so the onboarding
+    // wizard branches. Skipped for INTERNAL projects / no client.
+    if (serviceCodes.length > 0 && clientAccountId) {
       await addProjectServices(project.id, serviceCodes);
     }
 
@@ -264,15 +313,13 @@ export async function POST(request: Request) {
           select: { id: true },
         });
         if (winner) {
+          if (serviceCodes.length > 0)
+            await ensureProjectLinkedToClient(winner.id, name, clientEmail);
           const added =
             serviceCodes.length > 0
               ? await addProjectServices(winner.id, serviceCodes)
               : 0;
-          const rows = await prisma.projectService.findMany({
-            where: { projectId: winner.id },
-            select: { code: true },
-            orderBy: { code: "asc" },
-          });
+          const rows = await listProjectServiceRows(winner.id);
           return NextResponse.json(
             {
               success: true,

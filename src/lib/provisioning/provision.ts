@@ -1,3 +1,4 @@
+import type { ServiceCode } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { createSubproject } from "@/lib/subprojects/create";
 import { copyDriveFolderTree } from "@/lib/google-drive";
@@ -16,20 +17,30 @@ export interface ProvisionSummary {
  * Stamps ProjectService.provisionedAt once processed. Never throws — collects
  * per-package errors in the summary.
  */
-export async function provisionProject(projectId: string): Promise<ProvisionSummary> {
+export async function provisionProject(
+  projectId: string,
+  opts?: { codes?: ServiceCode[] },
+): Promise<ProvisionSummary> {
   const summary: ProvisionSummary = { boardsCreated: 0, drivesCopied: 0, skipped: [], errors: [] };
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, googleDriveFolderId: true },
+    select: { id: true, googleDriveFolderId: true, clientAccountId: true },
   });
   if (!project) {
     summary.errors.push("project not found");
     return summary;
   }
+  // Services are client-owned; INTERNAL projects (no client) have nothing to
+  // provision.
+  if (!project.clientAccountId) return summary;
 
-  const services = await prisma.projectService.findMany({
-    where: { projectId, provisionedAt: null },
+  const services = await prisma.clientService.findMany({
+    where: {
+      clientAccountId: project.clientAccountId,
+      provisionedAt: null,
+      ...(opts?.codes && opts.codes.length > 0 ? { code: { in: opts.codes } } : {}),
+    },
     select: { id: true, code: true, packageKey: true },
   });
   if (services.length === 0) return summary;
@@ -103,7 +114,7 @@ export async function provisionProject(projectId: string): Promise<ProvisionSumm
   // Stamp provisionedAt on every service we processed.
   const now = new Date();
   for (const svc of services) {
-    await prisma.projectService.update({ where: { id: svc.id }, data: { provisionedAt: now } });
+    await prisma.clientService.update({ where: { id: svc.id }, data: { provisionedAt: now } });
   }
   return summary;
 }

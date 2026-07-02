@@ -1,0 +1,56 @@
+import { z } from "zod";
+
+const trimToNull = (v: unknown) => {
+  if (typeof v !== "string") return v;
+  const t = v.trim();
+  return t.length === 0 ? null : t;
+};
+
+const optStr = (max: number) =>
+  z.preprocess(trimToNull, z.string().max(max).nullable().optional());
+
+/**
+ * Editable ClientAccount fields (the hub). camelCase mirror of the magnet
+ * `clients` editable columns plus the app-owned contact block. `businessName`
+ * is required on create; everything else is optional/nullable.
+ */
+export const clientAccountPatchSchema = z.object({
+  // Identity
+  businessName: optStr(255),
+  website: optStr(2048),
+  status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
+  // Contact / owner
+  contactName: optStr(255),
+  contactEmail: optStr(320),
+  phone: optStr(64),
+  address: optStr(1024),
+  serviceArea: optStr(1024),
+  // Platform IDs
+  gaId: optStr(255),
+  fbAccountId: optStr(255),
+  googleAdsId: optStr(255),
+  lsaCustomerId: optStr(255),
+  ghlLocationId: optStr(255),
+  // Links & dashboards
+  services: optStr(1024),
+  clientDrive: optStr(1024),
+  clientSheet: optStr(1024),
+  swydoDashboardLink: optStr(2048),
+  geogrids: optStr(1024),
+  geogridLinks: optStr(8192),
+  reviewLink: optStr(2048),
+  adviceLocalLink: optStr(2048),
+  // Free-form internal notes.
+  notes: optStr(8192),
+});
+
+export type ClientAccountPatch = z.infer<typeof clientAccountPatchSchema>;
+
+export const clientAccountCreateSchema = clientAccountPatchSchema.extend({
+  businessName: z.preprocess(
+    trimToNull,
+    z.string().min(1, "Business name is required").max(255)
+  ),
+});
+
+export type ClientAccountCreate = z.infer<typeof clientAccountCreateSchema>;
