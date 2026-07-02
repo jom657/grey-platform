@@ -2,7 +2,6 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { CreateProjectModal } from "@/components/project/create-project-modal";
 import { ProjectsTable } from "@/components/project/projects-table";
-import { isMagnetConfigured, magnetQuery } from "@/lib/magnet/db";
 
 export default async function ProjectsPage() {
   const session = await auth();
@@ -22,6 +21,9 @@ export default async function ProjectsPage() {
 
   // Every team role (ADMIN/MANAGER/MEMBER) sees the full project list.
   // CLIENT users stay scoped to the projects they're explicitly linked to.
+  // Services + the linked analytics business name come from the local
+  // ClientAccount now — the list no longer makes an external magnet DB call,
+  // which was the main source of the slow render under cross-region latency.
   const projects = await prisma.project.findMany({
     where: isClient
       ? { clientUsers: { some: { id: session.user.id } } }
@@ -38,9 +40,11 @@ export default async function ProjectsPage() {
       kind: true,
       owner: { select: { name: true } },
       departments: { select: { name: true } },
-      // Services are client-owned now — read them through the linked client.
+      // Services + the linked analytics business name come straight from the
+      // local ClientAccount now — no external magnet DB call on the list.
       clientAccount: {
         select: {
+          businessName: true,
           clientServices: {
             select: { code: true, packageKey: true, billingStatus: true },
           },
@@ -59,28 +63,10 @@ export default async function ProjectsPage() {
     orderBy: { createdAt: "asc" },
   });
 
-  // Batch-resolve linked magnet business names (read-only, single query).
-  const magnetIds = projects
-    .map((p) => p.magnetClientId)
-    .filter((id): id is number => id != null);
-
-  let magnetNameById = new Map<number, string>();
-  if (isMagnetConfigured() && magnetIds.length > 0) {
-    const rows = await magnetQuery<{ id: number; business_name: string | null }>(
-      `SELECT id, business_name FROM clients WHERE id = ANY($1::int[])`,
-      [magnetIds]
-    );
-    magnetNameById = new Map(
-      rows.map((r) => [Number(r.id), r.business_name ?? `Client ${r.id}`])
-    );
-  }
-
   const projectsForTable = projects.map(({ clientAccount, ...p }) => ({
     ...p,
     services: clientAccount?.clientServices ?? [],
-    magnetBusinessName: p.magnetClientId
-      ? magnetNameById.get(p.magnetClientId) ?? null
-      : null,
+    magnetBusinessName: clientAccount?.businessName ?? null,
   }));
 
   return (
