@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { ProjectStatus } from "@prisma/client";
+import { ProjectStatus, ProjectKind } from "@prisma/client";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { sendEmail, getAppUrl } from "@/lib/email";
@@ -99,9 +99,32 @@ export async function createProject(
   const memberIds = formData.getAll("memberIds") as string[];
   const departmentIds = formData.getAll("departmentIds") as string[];
   const templateId = formData.get("templateId") as string | null;
+  const clientAccountId =
+    (formData.get("clientAccountId") as string | null)?.trim() || null;
+  // CLIENT when a client is attached (or explicitly requested); else INTERNAL
+  // team/personal project.
+  const kindRaw = (formData.get("kind") as string | null)?.trim().toUpperCase();
+  const kind: ProjectKind =
+    kindRaw === "CLIENT" || clientAccountId
+      ? ProjectKind.CLIENT
+      : ProjectKind.INTERNAL;
 
   if (!name || name.trim().length === 0) {
     return { error: "Project name is required" };
+  }
+
+  if (kind === ProjectKind.CLIENT && !clientAccountId) {
+    return { error: "Select a client for a client project" };
+  }
+  if (clientAccountId) {
+    const client = await prisma.clientAccount.findUnique({
+      where: { id: clientAccountId },
+      select: { id: true, project: { select: { id: true } } },
+    });
+    if (!client) return { error: "Selected client not found" };
+    if (client.project) {
+      return { error: "That client already has a project linked" };
+    }
   }
 
   // Case-insensitive duplicate guard. Prisma's `mode: "insensitive"` is the
@@ -177,6 +200,8 @@ export async function createProject(
         name: name.trim(),
         description: description?.trim() || null,
         ownerId: session.user.id,
+        kind,
+        ...(clientAccountId && { clientAccountId }),
         members: {
           connect: allMemberIds.map((id) => ({ id })),
         },

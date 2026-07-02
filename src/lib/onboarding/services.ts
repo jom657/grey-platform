@@ -125,18 +125,96 @@ export function parseServiceSelections(input: unknown): {
 }
 
 /**
- * Idempotently attach services to a project. Safe to call repeatedly (n8n
- * retries) — existing (projectId, code) rows are skipped. Returns the number
- * of newly-inserted rows.
+ * Find-or-create the canonical ClientAccount for a (business, contact) pair.
+ * Dedups on `<normEmail>::<normBusinessName>` so one contact can own several
+ * businesses while the same business isn't duplicated. When no email is given
+ * there's no deterministic key — a new client is created.
+ */
+export async function ensureClientAccount(input: {
+  businessName: string;
+  contactEmail?: string | null;
+  contactName?: string | null;
+}): Promise<{ id: string; created: boolean }> {
+  const email = normalizeClientEmail(input.contactEmail);
+  const dedupKey = buildClientDedupKey(email, input.businessName);
+  if (dedupKey) {
+    const existing = await prisma.clientAccount.findUnique({
+      where: { dedupKey },
+      select: { id: true },
+    });
+    if (existing) return { id: existing.id, created: false };
+  }
+  const created = await prisma.clientAccount.create({
+    data: {
+      businessName: input.businessName.trim(),
+      contactEmail: email,
+      contactName: input.contactName ?? null,
+      dedupKey,
+    },
+    select: { id: true },
+  });
+  return { id: created.id, created: true };
+}
+
+/**
+ * Idempotently attach services to a client. Safe to call repeatedly — existing
+ * (clientAccountId, code) rows are skipped. Returns newly-inserted count.
+ */
+export async function addClientServices(
+  clientAccountId: string,
+  selections: ServiceSelection[]
+): Promise<number> {
+  if (selections.length === 0) return 0;
+  const res = await prisma.clientService.createMany({
+    data: selections.map((s) => ({
+      clientAccountId,
+      code: s.code,
+      packageKey: s.packageKey,
+    })),
+    skipDuplicates: true,
+  });
+  return res.count;
+}
+
+/**
+ * List a project's services (resolved through its ClientAccount), in stable
+ * code order. Empty for INTERNAL projects. Project-facing so REST/MCP read-backs
+ * don't need the client hop.
+ */
+export async function listProjectServiceRows(
+  projectId: string
+): Promise<{ code: ServiceCode; packageKey: string | null }[]> {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { clientAccountId: true },
+  });
+  if (!project?.clientAccountId) return [];
+  return prisma.clientService.findMany({
+    where: { clientAccountId: project.clientAccountId },
+    select: { code: true, packageKey: true },
+    orderBy: { code: "asc" },
+  });
+}
+
+/**
+ * Idempotently attach services to a project by resolving its ClientAccount —
+ * services are client-owned. Throws if the project has no linked client
+ * (INTERNAL projects have no services). Kept project-facing so callers (n8n
+ * POST, MCP, onboarding) don't need to know about the client hop.
  */
 export async function addProjectServices(
   projectId: string,
   selections: ServiceSelection[]
 ): Promise<number> {
   if (selections.length === 0) return 0;
-  const res = await prisma.projectService.createMany({
-    data: selections.map((s) => ({ projectId, code: s.code, packageKey: s.packageKey })),
-    skipDuplicates: true,
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { clientAccountId: true },
   });
-  return res.count;
+  if (!project?.clientAccountId) {
+    throw new Error(
+      "Project has no linked client — services are managed on the client. Link or create a client first."
+    );
+  }
+  return addClientServices(project.clientAccountId, selections);
 }

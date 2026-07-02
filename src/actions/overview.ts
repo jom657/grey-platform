@@ -3,6 +3,7 @@
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { upsertClientAccountForProject } from "@/lib/clients/upsert";
 import type {
   ProjectOverview,
   OverviewCredential,
@@ -402,6 +403,19 @@ export async function updateSectionData(
       create: { projectId, sectionData: JSON.stringify(merged) },
       update: { sectionData: JSON.stringify(merged) },
     });
+
+    // Client Details edits are the live source — mirror the identity/contact
+    // fields into the central ClientAccount so the Clients page stays current.
+    if (sectionKey === "frontPage") {
+      try {
+        await upsertClientAccountForProject(projectId);
+      } catch (err) {
+        console.error(
+          "[clients] ClientAccount sync from overview failed:",
+          (err as Error).message
+        );
+      }
+    }
 
     revalidatePath(`/projects/${projectId}`);
     return { success: true };

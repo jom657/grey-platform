@@ -1,0 +1,294 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type {
+  ClientAccount,
+  Prisma,
+  ServiceCode,
+  BillingStatus,
+} from "@prisma/client";
+import prisma from "@/lib/prisma";
+import { requireAdminOrManager } from "@/lib/agents/auth";
+import {
+  clientAccountPatchSchema,
+  clientAccountCreateSchema,
+} from "@/lib/clients/schema";
+import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
+import { syncClientAccountToProjectOverview } from "@/lib/clients/upsert";
+import { LINK_CONFLICT_MARKER } from "@/lib/magnet/clients-admin-schema";
+import {
+  SERVICE_META,
+  SERVICE_ORDER,
+  resolvePackageLabel,
+  formatServicePrice,
+} from "@/lib/onboarding/catalog";
+
+export type LinkedProject = { id: string; name: string } | null;
+
+/** One purchased service on the linked project, ready for display. */
+export type ServiceSummary = {
+  code: ServiceCode;
+  label: string;
+  packageLabel: string | null;
+  price: string;
+  billingStatus: BillingStatus;
+  lastPaidAt: string | null;
+};
+
+/** Overall billing state across a client's services (priority: paying wins). */
+export type BillingRollup = "ACTIVE" | "PAID" | "PENDING" | "CANCELED" | null;
+
+export type ClientAccountWithProject = ClientAccount & {
+  linkedProject: LinkedProject;
+  servicePlans: ServiceSummary[];
+  billing: BillingRollup;
+};
+
+type ProjectServiceRow = {
+  code: ServiceCode;
+  packageKey: string | null;
+  billingStatus: BillingStatus;
+  lastPaidAt: Date | null;
+};
+
+function summarizeServices(rows: ProjectServiceRow[]): ServiceSummary[] {
+  return [...rows]
+    .sort((a, b) => SERVICE_ORDER.indexOf(a.code) - SERVICE_ORDER.indexOf(b.code))
+    .map((r) => ({
+      code: r.code,
+      label: SERVICE_META[r.code]?.label ?? r.code,
+      packageLabel: resolvePackageLabel(r.code, r.packageKey),
+      price: formatServicePrice(r.code, r.packageKey),
+      billingStatus: r.billingStatus,
+      lastPaidAt: r.lastPaidAt ? r.lastPaidAt.toISOString() : null,
+    }));
+}
+
+function rollupBilling(plans: ServiceSummary[]): BillingRollup {
+  if (plans.length === 0) return null;
+  if (plans.some((p) => p.billingStatus === "ACTIVE")) return "ACTIVE";
+  if (plans.some((p) => p.billingStatus === "PAID")) return "PAID";
+  if (plans.some((p) => p.billingStatus === "PENDING")) return "PENDING";
+  return "CANCELED";
+}
+
+export type HubProjectOption = {
+  id: string;
+  name: string;
+  clientAccountId: string | null;
+  clientBusinessName: string | null;
+};
+
+type AccountRow = ClientAccount & {
+  project: { id: string; name: string } | null;
+  clientServices: ProjectServiceRow[];
+};
+
+function withProject(account: AccountRow): ClientAccountWithProject {
+  const { project, clientServices, ...rest } = account;
+  const servicePlans = summarizeServices(clientServices);
+  return {
+    ...rest,
+    linkedProject: project ? { id: project.id, name: project.name } : null,
+    servicePlans,
+    billing: rollupBilling(servicePlans),
+  };
+}
+
+// Services are owned by the ClientAccount (root aggregate) — read them directly.
+const ACCOUNT_INCLUDE = {
+  project: { select: { id: true, name: true } },
+  clientServices: {
+    select: {
+      code: true,
+      packageKey: true,
+      billingStatus: true,
+      lastPaidAt: true,
+    },
+  },
+} as const;
+
+export async function listClientAccounts(): Promise<ClientAccountWithProject[]> {
+  await requireAdminOrManager();
+  const rows = await prisma.clientAccount.findMany({
+    include: ACCOUNT_INCLUDE,
+    orderBy: { businessName: "asc" },
+  });
+  return rows.map(withProject);
+}
+
+export async function getClientAccount(
+  id: string
+): Promise<ClientAccountWithProject | null> {
+  await requireAdminOrManager();
+  const row = await prisma.clientAccount.findUnique({
+    where: { id },
+    include: ACCOUNT_INCLUDE,
+  });
+  return row ? withProject(row) : null;
+}
+
+async function returnWithProject(id: string): Promise<ClientAccountWithProject> {
+  const row = await prisma.clientAccount.findUnique({
+    where: { id },
+    include: ACCOUNT_INCLUDE,
+  });
+  if (!row) throw new Error(`ClientAccount ${id} not found`);
+  return withProject(row);
+}
+
+export async function createClientAccount(
+  input: unknown
+): Promise<ClientAccountWithProject> {
+  await requireAdminOrManager();
+  const parsed = clientAccountCreateSchema.parse(input);
+  const created = await prisma.clientAccount.create({ data: parsed });
+  // Push down to the magnet warehouse so analytics can resolve it.
+  await syncClientAccountToMagnet(created);
+  revalidatePath("/analytics/clients");
+  revalidatePath("/analytics");
+  return returnWithProject(created.id);
+}
+
+export async function updateClientAccount(
+  id: string,
+  patch: unknown
+): Promise<ClientAccountWithProject> {
+  await requireAdminOrManager();
+  const parsed = clientAccountPatchSchema.parse(patch);
+  // businessName is required (non-nullable) — never clear it on update.
+  const { businessName, ...rest } = parsed;
+  const data: Prisma.ClientAccountUpdateInput = {
+    ...rest,
+    ...(businessName ? { businessName } : {}),
+  };
+  const updated = await prisma.clientAccount.update({ where: { id }, data });
+  await syncClientAccountToMagnet(updated);
+  // Mirror identity/contact back into the linked project's Client Details tab.
+  await syncClientAccountToProjectOverview(id).catch(() => {});
+  revalidatePath("/analytics/clients");
+  revalidatePath("/analytics");
+  const result = await returnWithProject(id);
+  if (result.linkedProject) revalidatePath(`/projects/${result.linkedProject.id}`);
+  return result;
+}
+
+/**
+ * Delete a hub record. Leaves the magnet warehouse row intact (analytics KPI
+ * history lives there). The linked project's `clientAccountId` auto-nulls via
+ * the FK; we also clear its legacy `magnetClientId` so it fully detaches.
+ */
+export async function deleteClientAccount(id: string): Promise<void> {
+  await requireAdminOrManager();
+  await prisma.$transaction(async (tx) => {
+    await tx.project.updateMany({
+      where: { clientAccountId: id },
+      data: { magnetClientId: null },
+    });
+    await tx.clientAccount.delete({ where: { id } });
+  });
+  revalidatePath("/analytics/clients");
+  revalidatePath("/analytics");
+}
+
+/** Clients not yet linked to a project — for the create-project client picker. */
+export async function listUnlinkedClientAccounts(): Promise<
+  { id: string; businessName: string; contactEmail: string | null }[]
+> {
+  await requireAdminOrManager();
+  const rows = await prisma.clientAccount.findMany({
+    where: { project: null },
+    select: { id: true, businessName: true, contactEmail: true },
+    orderBy: { businessName: "asc" },
+  });
+  return rows;
+}
+
+export async function listProjectsForClientPicker(): Promise<HubProjectOption[]> {
+  await requireAdminOrManager();
+  const projects = await prisma.project.findMany({
+    select: {
+      id: true,
+      name: true,
+      clientAccountId: true,
+      clientAccount: { select: { businessName: true } },
+    },
+    orderBy: { name: "asc" },
+  });
+  return projects.map((p) => ({
+    id: p.id,
+    name: p.name,
+    clientAccountId: p.clientAccountId,
+    clientBusinessName: p.clientAccount?.businessName ?? null,
+  }));
+}
+
+/**
+ * Link a hub record to a project (1:1). Pivots on the ClientAccount.
+ *
+ * - projectId === null → unlink whichever project currently holds this account.
+ * - projectId !== null → if the target project is already linked to a DIFFERENT
+ *   account and opts.reassign !== true, throw an Error tagged with
+ *   LINK_CONFLICT_MARKER so the UI can prompt. Otherwise clear any project
+ *   currently holding this account, then link the target — keeping the legacy
+ *   Project.magnetClientId in sync from the account.
+ */
+export async function setClientAccountProject(
+  clientAccountId: string,
+  projectId: string | null,
+  opts: { reassign?: boolean } = {}
+): Promise<void> {
+  await requireAdminOrManager();
+
+  if (projectId === null) {
+    await prisma.project.updateMany({
+      where: { clientAccountId },
+      data: { clientAccountId: null, magnetClientId: null },
+    });
+    revalidatePath("/analytics/clients");
+    revalidatePath("/analytics");
+    return;
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const account = await tx.clientAccount.findUnique({
+      where: { id: clientAccountId },
+      select: { magnetClientId: true },
+    });
+    if (!account) throw new Error(`ClientAccount ${clientAccountId} not found`);
+
+    const target = await tx.project.findUnique({
+      where: { id: projectId },
+      select: { id: true, name: true, clientAccountId: true },
+    });
+    if (!target) throw new Error(`Project ${projectId} not found`);
+
+    if (
+      target.clientAccountId != null &&
+      target.clientAccountId !== clientAccountId &&
+      !opts.reassign
+    ) {
+      throw new Error(
+        `${LINK_CONFLICT_MARKER}: Project "${target.name}" is already linked to another client`
+      );
+    }
+
+    // Clear any other project holding this account.
+    await tx.project.updateMany({
+      where: { clientAccountId, NOT: { id: projectId } },
+      data: { clientAccountId: null, magnetClientId: null },
+    });
+
+    await tx.project.update({
+      where: { id: projectId },
+      data: {
+        clientAccountId,
+        magnetClientId: account.magnetClientId,
+      },
+    });
+  });
+
+  revalidatePath("/analytics/clients");
+  revalidatePath("/analytics");
+  revalidatePath(`/projects/${projectId}`);
+}

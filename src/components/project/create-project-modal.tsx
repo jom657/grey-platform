@@ -4,6 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { createProject, getAssignableUsers, ProjectState } from "@/actions/projects";
 import { getDepartmentsWithUsers } from "@/actions/departments";
+import { listUnlinkedClientAccounts } from "@/actions/clients";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,6 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { getTemplatesForSelect } from "@/actions/templates";
 import { AlertCircle, ArrowRight, Building2, FolderOpen, LayoutTemplate, Loader2, Plus, Users, Briefcase } from "lucide-react";
 
@@ -47,8 +49,27 @@ interface DepartmentWithUsers {
   users: AssignableUser[];
 }
 
-export function CreateProjectModal() {
-  const [open, setOpen] = useState(false);
+interface ClientOption {
+  id: string;
+  businessName: string;
+  contactEmail: string | null;
+}
+
+export function CreateProjectModal({
+  presetClient,
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
+}: {
+  /** Pre-select a client + lock to a client project (from the Clients page). */
+  presetClient?: { id: string; businessName: string };
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+} = {}) {
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = onOpenChange ?? setOpenState;
   const [state, formAction, isPending] = useActionState(createProject, initialState);
   const [users, setUsers] = useState<AssignableUser[]>([]);
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
@@ -57,16 +78,39 @@ export function CreateProjectModal() {
   const [selectedDepartments, setSelectedDepartments] = useState<string[]>([]);
   const [templates, setTemplates] = useState<{ id: string; name: string; description: string | null; _count: { tasks: number } }[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<string>("");
+  // Project kind: internal (team, default) vs client. Preset forces client.
+  const [projectType, setProjectType] = useState<"internal" | "client">(
+    presetClient ? "client" : "internal"
+  );
+  const [clientAccounts, setClientAccounts] = useState<ClientOption[]>([]);
+  const [selectedClientId, setSelectedClientId] = useState<string>(
+    presetClient?.id ?? ""
+  );
 
   // Load users and departments when dialog opens
   useEffect(() => {
     if (open) {
       setLoadingUsers(true);
-      Promise.all([getAssignableUsers(), getDepartmentsWithUsers(), getTemplatesForSelect()])
-        .then(([usersData, deptsData, templatesData]) => {
+      Promise.all([
+        getAssignableUsers(),
+        getDepartmentsWithUsers(),
+        getTemplatesForSelect(),
+        listUnlinkedClientAccounts().catch(() => [] as ClientOption[]),
+      ])
+        .then(([usersData, deptsData, templatesData, clientsData]) => {
           setUsers(usersData);
           setDepartments(deptsData);
           setTemplates(templatesData);
+          // Keep the preset client selectable even if it's already filtered out.
+          const list = [...clientsData];
+          if (presetClient && !list.some((c) => c.id === presetClient.id)) {
+            list.unshift({
+              id: presetClient.id,
+              businessName: presetClient.businessName,
+              contactEmail: null,
+            });
+          }
+          setClientAccounts(list);
         })
         .finally(() => setLoadingUsers(false));
     } else {
@@ -76,8 +120,11 @@ export function CreateProjectModal() {
       setDepartments([]);
       setTemplates([]);
       setSelectedTemplate("");
+      setClientAccounts([]);
+      setProjectType(presetClient ? "client" : "internal");
+      setSelectedClientId(presetClient?.id ?? "");
     }
-  }, [open]);
+  }, [open, presetClient]);
 
   // Close dialog on success
   useEffect(() => {
@@ -85,6 +132,7 @@ export function CreateProjectModal() {
       setOpen(false);
       setSelectedMembers([]);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.success]);
 
   const teamMembers = users.filter((u) => u.role === "ADMIN" || u.role === "MANAGER" || u.role === "MEMBER");
@@ -107,13 +155,15 @@ export function CreateProjectModal() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button className="group transition-all duration-200 hover:scale-105 hover:shadow-md">
-          <Plus className="mr-2 h-4 w-4 transition-transform duration-200 group-hover:rotate-90" />
-          New Project
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button className="group transition-all duration-200 hover:scale-105 hover:shadow-md">
+            <Plus className="mr-2 h-4 w-4 transition-transform duration-200 group-hover:rotate-90" />
+            New Project
+          </Button>
+        </DialogTrigger>
+      )}
+      <DialogContent className="sm:max-w-[680px] max-h-[90vh] overflow-y-auto">
         <form action={formAction}>
           <DialogHeader>
             <DialogTitle>Create Project</DialogTitle>
@@ -176,6 +226,69 @@ export function CreateProjectModal() {
               />
             </div>
 
+            {/* Project kind + client */}
+            <input
+              type="hidden"
+              name="kind"
+              value={projectType === "client" ? "CLIENT" : "INTERNAL"}
+            />
+            {projectType === "client" && selectedClientId && (
+              <input type="hidden" name="clientAccountId" value={selectedClientId} />
+            )}
+
+            <div className="space-y-2">
+              <Label>Project type</Label>
+              <Select
+                value={projectType}
+                onValueChange={(v) => setProjectType(v as "internal" | "client")}
+                disabled={isPending || !!presetClient}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="client">Client project</SelectItem>
+                  <SelectItem value="internal">Internal / team</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {projectType === "client" && (
+              <div className="space-y-2">
+                <Label className="flex items-center gap-2">
+                  <Briefcase className="h-4 w-4" />
+                  Client
+                </Label>
+                {presetClient ? (
+                  <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+                    {presetClient.businessName}
+                  </div>
+                ) : (
+                  <SearchableSelect
+                    value={selectedClientId || null}
+                    onChange={setSelectedClientId}
+                    disabled={isPending}
+                    placeholder="Select a client…"
+                    searchPlaceholder="Search clients…"
+                    emptyText={
+                      clientAccounts.length === 0
+                        ? "No unlinked clients — create one on the Clients page first."
+                        : "No matches"
+                    }
+                    options={clientAccounts.map((c) => ({
+                      value: c.id,
+                      label: c.businessName,
+                      sublabel: c.contactEmail ?? undefined,
+                    }))}
+                  />
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Services &amp; billing are managed on the client. Create the
+                  client first, then its project.
+                </p>
+              </div>
+            )}
+
             {/* Hidden inputs for selected members */}
             {selectedMembers.map((id) => (
               <input key={id} type="hidden" name="memberIds" value={id} />
@@ -198,23 +311,20 @@ export function CreateProjectModal() {
                   <LayoutTemplate className="h-4 w-4" />
                   Template (optional)
                 </Label>
-                <Select
+                <SearchableSelect
                   value={selectedTemplate || "none"}
-                  onValueChange={(val) => setSelectedTemplate(val === "none" ? "" : val)}
+                  onChange={(val) => setSelectedTemplate(val === "none" ? "" : val)}
                   disabled={isPending}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="No template - start blank" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">No template</SelectItem>
-                    {templates.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>
-                        {t.name} ({t._count.tasks} tasks)
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  placeholder="No template - start blank"
+                  searchPlaceholder="Search templates…"
+                  options={[
+                    { value: "none", label: "No template" },
+                    ...templates.map((t) => ({
+                      value: t.id,
+                      label: `${t.name} (${t._count.tasks} tasks)`,
+                    })),
+                  ]}
+                />
                 <p className="text-xs text-muted-foreground">
                   Template columns and tasks will be cloned into the new project.
                 </p>

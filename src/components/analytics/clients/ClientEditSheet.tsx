@@ -9,7 +9,16 @@ import {
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { Loader2, Trash2 } from "lucide-react";
+import {
+  Building2,
+  Contact as ContactIcon,
+  KeyRound,
+  Link2,
+  Loader2,
+  Plus,
+  StickyNote,
+  Trash2,
+} from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -22,6 +31,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,22 +43,53 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  magnetClientPatchSchema,
-  magnetClientCreateSchema,
-  type MagnetClientPatch,
-} from "@/lib/magnet/clients-admin-schema";
+  clientAccountPatchSchema,
+  clientAccountCreateSchema,
+  type ClientAccountPatch,
+} from "@/lib/clients/schema";
 import {
-  updateClient,
-  createClient,
-  deleteClient,
-  type ClientWithProject,
-} from "@/actions/analytics-clients";
+  updateClientAccount,
+  createClientAccount,
+  deleteClientAccount,
+  type ClientAccountWithProject,
+} from "@/actions/clients";
 
 type Mode = "edit" | "create";
+type FormShape = ClientAccountPatch;
 
-type FormShape = MagnetClientPatch;
+const FORM_ID = "client-edit-form";
 
-// Defined at module scope — stable identity, won't remount inputs on parent re-render.
+function initials(name?: string | null): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+// Card section with an icon-led header.
+function Section({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-border/60 bg-card/40 p-4">
+      <div className="mb-3.5 flex items-center gap-2">
+        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 ring-1 ring-inset ring-primary/20">
+          <Icon className="h-3.5 w-3.5 text-primary" />
+        </div>
+        <h3 className="text-[13px] font-semibold tracking-tight">{title}</h3>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// Defined at module scope — stable identity, won't remount inputs on re-render.
 function TextField({
   name,
   label,
@@ -65,10 +106,13 @@ function TextField({
   const error = errors[name];
   return (
     <div className={full ? "col-span-2" : undefined}>
-      <Label htmlFor={String(name)} className="text-[12px] text-muted-foreground">
+      <Label
+        htmlFor={String(name)}
+        className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70"
+      >
         {label}
       </Label>
-      <Input id={String(name)} {...register(name)} className="mt-1" />
+      <Input id={String(name)} {...register(name)} className="mt-1.5 h-9" />
       {error && (
         <p className="mt-1 text-[11px] text-rose-500">
           {String(error.message ?? "")}
@@ -89,35 +133,40 @@ export function ClientEditSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: Mode;
-  client: ClientWithProject | null;
-  onSaved: (saved: ClientWithProject) => void;
-  onDeleted?: (id: number) => void;
+  client: ClientAccountWithProject | null;
+  onSaved: (saved: ClientAccountWithProject) => void;
+  onDeleted?: (id: string) => void;
 }) {
   const schema =
-    mode === "create" ? magnetClientCreateSchema : magnetClientPatchSchema;
+    mode === "create" ? clientAccountCreateSchema : clientAccountPatchSchema;
 
-  const buildDefaults = (c: ClientWithProject | null): FormShape =>
+  const buildDefaults = (c: ClientAccountWithProject | null): FormShape =>
     c
       ? {
-          client_name: c.client_name,
-          business_name: c.business_name,
-          services: c.services,
-          client_drive: c.client_drive,
-          client_sheet: c.client_sheet,
+          businessName: c.businessName,
           website: c.website,
-          ga_id: c.ga_id,
-          swydo_dasboard_link: c.swydo_dasboard_link,
+          status: c.status,
+          contactName: c.contactName,
+          contactEmail: c.contactEmail,
+          phone: c.phone,
+          address: c.address,
+          serviceArea: c.serviceArea,
+          gaId: c.gaId,
+          googleAdsId: c.googleAdsId,
+          fbAccountId: c.fbAccountId,
+          ghlLocationId: c.ghlLocationId,
+          lsaCustomerId: c.lsaCustomerId,
+          services: c.services,
+          clientDrive: c.clientDrive,
+          clientSheet: c.clientSheet,
+          swydoDashboardLink: c.swydoDashboardLink,
           geogrids: c.geogrids,
-          ghl_location_id: c.ghl_location_id,
-          fb_account_id: c.fb_account_id,
-          google_ads_id: c.google_ads_id,
-          lsa_customer_id: c.lsa_customer_id,
-          geogrid_links: c.geogrid_links,
-          review_link: c.review_link,
-          client_status: c.client_status ?? false,
-          advice_local_link: c.advice_local_link,
+          geogridLinks: c.geogridLinks,
+          reviewLink: c.reviewLink,
+          adviceLocalLink: c.adviceLocalLink,
+          notes: c.notes,
         }
-      : { client_status: false };
+      : { status: "ACTIVE" };
 
   const {
     register,
@@ -131,13 +180,13 @@ export function ClientEditSheet({
     defaultValues: buildDefaults(client),
   });
 
-  // Reset whenever the underlying record (or mode) changes.
   useEffect(() => {
     reset(buildDefaults(client));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client?.id, mode]);
 
-  const status = watch("client_status");
+  const status = watch("status");
+  const businessName = watch("businessName");
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -146,7 +195,7 @@ export function ClientEditSheet({
     if (!client) return;
     setDeleting(true);
     try {
-      await deleteClient(client.id);
+      await deleteClientAccount(client.id);
       toast.success("Client deleted");
       onDeleted?.(client.id);
       setConfirmOpen(false);
@@ -162,8 +211,8 @@ export function ClientEditSheet({
     try {
       const saved =
         mode === "create"
-          ? await createClient(values)
-          : await updateClient(client!.id, values);
+          ? await createClientAccount(values)
+          : await updateClientAccount(client!.id, values);
       toast.success(mode === "create" ? "Client created" : "Saved");
       onSaved(saved);
     } catch (err) {
@@ -171,236 +220,214 @@ export function ClientEditSheet({
     }
   });
 
+  const headerName =
+    mode === "create" ? "New client" : businessName || client?.businessName || "Edit client";
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="w-full sm:max-w-[720px] overflow-y-auto"
+        className="w-full sm:max-w-[680px] p-0 flex flex-col gap-0"
       >
-        <SheetHeader>
-          <SheetTitle>
-            {mode === "create"
-              ? "New client"
-              : client?.business_name ?? "Edit client"}
-          </SheetTitle>
-          <SheetDescription>
-            {mode === "create"
-              ? "Add a client to the magnet DB. Only Business name is required."
-              : `Magnet client #${client?.id}`}
-          </SheetDescription>
-        </SheetHeader>
+        {/* Header */}
+        <div className="relative overflow-hidden border-b border-border/60 px-6 pt-6 pb-5">
+          <div className="pointer-events-none absolute -top-16 -right-10 h-40 w-40 rounded-full bg-primary/10 blur-3xl" />
+          <SheetHeader className="relative space-y-0 p-0 text-left">
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary/12 ring-1 ring-inset ring-primary/25 text-primary text-[15px] font-semibold">
+                {mode === "create" ? (
+                  <Plus className="h-5 w-5" />
+                ) : (
+                  initials(headerName)
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <SheetTitle className="text-[19px] font-bold tracking-tight leading-tight truncate">
+                  {headerName}
+                </SheetTitle>
+                <SheetDescription className="mt-0.5 text-[12.5px]">
+                  {mode === "create"
+                    ? "Shared by Projects & Analytics. Only Business name is required."
+                    : client?.magnetClientId != null
+                      ? `Central client record · analytics id #${client.magnetClientId}`
+                      : "Central client record"}
+                </SheetDescription>
+                {mode === "edit" && (
+                  <span
+                    className={cn(
+                      "mt-2 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide ring-1 ring-inset",
+                      status === "ACTIVE"
+                        ? "bg-emerald-500/15 text-emerald-400 ring-emerald-500/25"
+                        : "bg-muted/40 text-muted-foreground/80 ring-border/60"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "h-1.5 w-1.5 rounded-full",
+                        status === "ACTIVE" ? "bg-emerald-400" : "bg-muted-foreground/50"
+                      )}
+                    />
+                    {status === "ACTIVE" ? "Active" : "Archived"}
+                  </span>
+                )}
+              </div>
+            </div>
+          </SheetHeader>
+        </div>
 
-        <form onSubmit={onSubmit} className="mt-6 space-y-8 px-4 pb-6">
+        {/* Body */}
+        <form
+          id={FORM_ID}
+          onSubmit={onSubmit}
+          className="flex-1 overflow-y-auto px-6 py-5 space-y-4"
+        >
           {/* Identity */}
-          <section className="space-y-3">
-            <h3 className="text-[13px] font-semibold tracking-tight">
-              Identity
-            </h3>
+          <Section icon={Building2} title="Identity">
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                name="business_name"
-                label="Business name (required)"
+                name="businessName"
+                label="Business name *"
                 register={register}
                 errors={errors}
               />
-              <TextField
-                name="client_name"
-                label="Client name"
-                register={register}
-                errors={errors}
-              />
-              <TextField
-                name="services"
-                label="Services"
-                full
-                register={register}
-                errors={errors}
-              />
-              <TextField
-                name="website"
-                label="Website"
-                full
-                register={register}
-                errors={errors}
-              />
-              <div className="col-span-2 flex items-center justify-between rounded-md border border-border/60 px-3 py-2">
+              <TextField name="website" label="Website" register={register} errors={errors} />
+              <TextField name="services" label="Services" full register={register} errors={errors} />
+              <div className="col-span-2 mt-1 flex items-center justify-between rounded-xl border border-border/60 bg-background/30 px-3.5 py-2.5">
                 <div>
-                  <Label className="text-[13px]">Status</Label>
+                  <Label className="text-[13px] font-medium">Active</Label>
                   <p className="text-[11px] text-muted-foreground">
                     Active clients appear in analytics summaries.
                   </p>
                 </div>
                 <Switch
-                  checked={!!status}
+                  checked={status === "ACTIVE"}
                   onCheckedChange={(v) =>
-                    setValue("client_status", v, { shouldDirty: true })
+                    setValue("status", v ? "ACTIVE" : "ARCHIVED", { shouldDirty: true })
                   }
                 />
               </div>
             </div>
-          </section>
+          </Section>
+
+          {/* Contact */}
+          <Section icon={ContactIcon} title="Contact">
+            <div className="grid grid-cols-2 gap-3">
+              <TextField name="contactName" label="Contact name" register={register} errors={errors} />
+              <TextField name="contactEmail" label="Contact email" register={register} errors={errors} />
+              <TextField name="phone" label="Phone" register={register} errors={errors} />
+              <TextField name="serviceArea" label="Service area" register={register} errors={errors} />
+              <TextField name="address" label="Address" full register={register} errors={errors} />
+            </div>
+          </Section>
 
           {/* Platform IDs */}
-          <section className="space-y-3">
-            <h3 className="text-[13px] font-semibold tracking-tight">
-              Platform IDs
-            </h3>
+          <Section icon={KeyRound} title="Platform IDs">
             <div className="grid grid-cols-2 gap-3">
-              <TextField name="ga_id" label="GA ID" register={register} errors={errors} />
-              <TextField
-                name="google_ads_id"
-                label="Google Ads ID"
-                register={register}
-                errors={errors}
-              />
-              <TextField
-                name="fb_account_id"
-                label="Facebook Account ID"
-                register={register}
-                errors={errors}
-              />
-              <TextField
-                name="ghl_location_id"
-                label="GHL Location ID"
-                register={register}
-                errors={errors}
-              />
+              <TextField name="gaId" label="GA ID" register={register} errors={errors} />
+              <TextField name="googleAdsId" label="Google Ads ID" register={register} errors={errors} />
+              <TextField name="fbAccountId" label="Facebook Account ID" register={register} errors={errors} />
+              <TextField name="ghlLocationId" label="GHL Location ID" register={register} errors={errors} />
               <div className="col-span-2">
-                <TextField
-                  name="lsa_customer_id"
-                  label="LSA Customer ID"
-                  full
-                  register={register}
-                  errors={errors}
-                />
+                <TextField name="lsaCustomerId" label="LSA Customer ID" full register={register} errors={errors} />
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   Multiple LSA accounts? Separate IDs with commas (e.g.{" "}
                   <code className="font-mono">1705360921,1234567890</code>).
                 </p>
               </div>
             </div>
-          </section>
+          </Section>
 
           {/* Links & dashboards */}
-          <section className="space-y-3">
-            <h3 className="text-[13px] font-semibold tracking-tight">
-              Links &amp; dashboards
-            </h3>
+          <Section icon={Link2} title="Links & dashboards">
             <div className="grid grid-cols-2 gap-3">
-              <TextField
-                name="client_drive"
-                label="Client Drive"
-                full
-                register={register}
-                errors={errors}
-              />
-              <TextField
-                name="client_sheet"
-                label="Client Sheet"
-                full
-                register={register}
-                errors={errors}
-              />
-              <TextField
-                name="swydo_dasboard_link"
-                label="Swydo dashboard"
-                full
-                register={register}
-                errors={errors}
-              />
-              <TextField
-                name="geogrids"
-                label="Geogrids"
-                full
-                register={register}
-                errors={errors}
-              />
+              <TextField name="clientDrive" label="Client Drive" full register={register} errors={errors} />
+              <TextField name="clientSheet" label="Client Sheet" full register={register} errors={errors} />
+              <TextField name="swydoDashboardLink" label="Swydo dashboard" full register={register} errors={errors} />
+              <TextField name="geogrids" label="Geogrids" full register={register} errors={errors} />
               <div className="col-span-2">
                 <Label
-                  htmlFor="geogrid_links"
-                  className="text-[12px] text-muted-foreground"
+                  htmlFor="geogridLinks"
+                  className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70"
                 >
                   Geogrid links{" "}
-                  <span className="text-[11px] text-muted-foreground/70">
-                    (JSON format)
+                  <span className="normal-case text-[10.5px] text-muted-foreground/60">
+                    (JSON)
                   </span>
                 </Label>
                 <Textarea
-                  id="geogrid_links"
-                  {...register("geogrid_links")}
-                  rows={6}
+                  id="geogridLinks"
+                  {...register("geogridLinks")}
+                  rows={5}
                   spellCheck={false}
                   placeholder={`{\n  "1455 E University Dr, Mesa, AZ 85203": "https://share.seoutils.app/gb/..."\n}`}
-                  className="mt-1 font-mono text-[12px] leading-relaxed"
+                  className="mt-1.5 font-mono text-[12px] leading-relaxed"
                 />
-                {errors.geogrid_links && (
+                {errors.geogridLinks && (
                   <p className="mt-1 text-[11px] text-rose-500">
-                    {String(errors.geogrid_links.message ?? "")}
+                    {String(errors.geogridLinks.message ?? "")}
                   </p>
                 )}
               </div>
-              <TextField
-                name="review_link"
-                label="Review link"
-                full
-                register={register}
-                errors={errors}
-              />
-              <TextField
-                name="advice_local_link"
-                label="AdviceLocal link"
-                full
-                register={register}
-                errors={errors}
-              />
+              <TextField name="reviewLink" label="Review link" full register={register} errors={errors} />
+              <TextField name="adviceLocalLink" label="AdviceLocal link" full register={register} errors={errors} />
             </div>
-          </section>
+          </Section>
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60">
-            <div>
-              {mode === "edit" && client && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setConfirmOpen(true)}
-                  disabled={isSubmitting || deleting}
-                  className="text-rose-500 hover:bg-rose-500/10 hover:text-rose-500 gap-1.5"
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> Delete
-                </Button>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
+          {/* Notes */}
+          <Section icon={StickyNote} title="Notes">
+            <Textarea
+              id="notes"
+              {...register("notes")}
+              rows={4}
+              placeholder="Internal notes about this client…"
+              className="text-[13px] leading-relaxed"
+            />
+          </Section>
+        </form>
+
+        {/* Sticky footer */}
+        <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-card/50 px-6 py-3.5 backdrop-blur">
+          <div>
+            {mode === "edit" && client && (
               <Button
                 type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
+                variant="ghost"
+                size="sm"
+                onClick={() => setConfirmOpen(true)}
                 disabled={isSubmitting || deleting}
+                className="text-rose-500 hover:bg-rose-500/10 hover:text-rose-500 gap-1.5"
               >
-                Cancel
+                <Trash2 className="h-3.5 w-3.5" /> Delete
               </Button>
-              <Button type="submit" disabled={isSubmitting || deleting}>
-                {isSubmitting && (
-                  <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                )}
-                {mode === "create" ? "Create" : "Save"}
-              </Button>
-            </div>
+            )}
           </div>
-        </form>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={isSubmitting || deleting}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form={FORM_ID} disabled={isSubmitting || deleting}>
+              {isSubmitting && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+              {mode === "create" ? "Create client" : "Save changes"}
+            </Button>
+          </div>
+        </div>
 
         <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Delete this client?</AlertDialogTitle>
               <AlertDialogDescription>
-                This permanently removes{" "}
+                This removes{" "}
                 <span className="font-medium text-foreground">
-                  {client?.business_name ?? client?.client_name ?? `client #${client?.id}`}
+                  {client?.businessName ?? "this client"}
                 </span>{" "}
-                from the magnet database. Any project linked to it will be
-                unlinked. This cannot be undone.
+                from the central client list and unlinks any project. Analytics
+                history in the warehouse is left untouched. This cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -413,9 +440,7 @@ export function ClientEditSheet({
                 disabled={deleting}
                 className="bg-rose-500 text-white hover:bg-rose-500/90 focus-visible:ring-rose-500/40"
               >
-                {deleting && (
-                  <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                )}
+                {deleting && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
                 Delete
               </AlertDialogAction>
             </AlertDialogFooter>

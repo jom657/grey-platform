@@ -2,7 +2,7 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     project: { findUnique: jest.fn() },
-    projectService: { findMany: jest.fn(), update: jest.fn() },
+    clientService: { findMany: jest.fn(), update: jest.fn() },
     servicePackageConfig: { findMany: jest.fn() },
     subproject: { findMany: jest.fn() },
     projectTemplate: { findMany: jest.fn() },
@@ -20,8 +20,8 @@ const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 beforeEach(() => jest.clearAllMocks());
 
 it("creates deduped boards + copies drive, then stamps provisionedAt", async () => {
-  m.project.findUnique.mockResolvedValue({ id: "p1", googleDriveFolderId: "drive_p1" });
-  m.projectService.findMany.mockResolvedValue([{ id: "svc1", code: "SEO", packageKey: "omni-presence" }]);
+  m.project.findUnique.mockResolvedValue({ id: "p1", googleDriveFolderId: "drive_p1", clientAccountId: "ca1" });
+  m.clientService.findMany.mockResolvedValue([{ id: "svc1", code: "SEO", packageKey: "omni-presence" }]);
   m.servicePackageConfig.findMany.mockResolvedValue([
     { code: "SEO", packageKey: "omni-presence", templateIds: ["t1", "t2"], driveTemplateFolderId: "src_folder" },
   ]);
@@ -40,14 +40,14 @@ it("creates deduped boards + copies drive, then stamps provisionedAt", async () 
     expect.objectContaining({ projectId: "p1", name: "Board One", templateId: "t1" }),
   );
   expect(copyDriveFolderTree).toHaveBeenCalledWith("src_folder", "drive_p1");
-  expect(m.projectService.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "svc1" } }));
+  expect(m.clientService.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "svc1" } }));
   expect(res.boardsCreated).toBe(2);
   expect(res.drivesCopied).toBe(1);
 });
 
 it("skips a board whose name already exists as a subproject", async () => {
-  m.project.findUnique.mockResolvedValue({ id: "p1", googleDriveFolderId: null });
-  m.projectService.findMany.mockResolvedValue([{ id: "svc1", code: "SEO", packageKey: "foundation" }]);
+  m.project.findUnique.mockResolvedValue({ id: "p1", googleDriveFolderId: null, clientAccountId: "ca1" });
+  m.clientService.findMany.mockResolvedValue([{ id: "svc1", code: "SEO", packageKey: "foundation" }]);
   m.servicePackageConfig.findMany.mockResolvedValue([
     { code: "SEO", packageKey: "foundation", templateIds: ["t1"], driveTemplateFolderId: null },
   ]);
@@ -58,24 +58,31 @@ it("skips a board whose name already exists as a subproject", async () => {
   expect(createSubproject).not.toHaveBeenCalled();
   expect(copyDriveFolderTree).not.toHaveBeenCalled(); // no drive folder on project
   expect(res.boardsCreated).toBe(0);
-  expect(m.projectService.update).toHaveBeenCalled(); // still stamped provisionedAt
+  expect(m.clientService.update).toHaveBeenCalled(); // still stamped provisionedAt
 });
 
 it("does nothing when no unprovisioned services", async () => {
-  m.project.findUnique.mockResolvedValue({ id: "p1", googleDriveFolderId: "d" });
-  m.projectService.findMany.mockResolvedValue([]);
+  m.project.findUnique.mockResolvedValue({ id: "p1", googleDriveFolderId: "d", clientAccountId: "ca1" });
+  m.clientService.findMany.mockResolvedValue([]);
   const res = await provisionProject("p1");
   expect(res.boardsCreated).toBe(0);
   expect(createSubproject).not.toHaveBeenCalled();
 });
 
+it("does nothing for an internal project (no client)", async () => {
+  m.project.findUnique.mockResolvedValue({ id: "p1", googleDriveFolderId: "d", clientAccountId: null });
+  const res = await provisionProject("p1");
+  expect(res.boardsCreated).toBe(0);
+  expect(m.clientService.findMany).not.toHaveBeenCalled();
+});
+
 it("with codes filter, only queries the given services", async () => {
-  m.project.findUnique.mockResolvedValue({ id: "p1", googleDriveFolderId: null });
-  m.projectService.findMany.mockResolvedValue([]); // return value irrelevant; we assert the WHERE
+  m.project.findUnique.mockResolvedValue({ id: "p1", googleDriveFolderId: null, clientAccountId: "ca1" });
+  m.clientService.findMany.mockResolvedValue([]); // return value irrelevant; we assert the WHERE
   await provisionProject("p1", { codes: ["SEO"] as never });
-  expect(m.projectService.findMany).toHaveBeenCalledWith(
+  expect(m.clientService.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: { projectId: "p1", provisionedAt: null, code: { in: ["SEO"] } },
+      where: { clientAccountId: "ca1", provisionedAt: null, code: { in: ["SEO"] } },
     }),
   );
 });

@@ -20,23 +20,23 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  linkMagnetClientToProject,
-  type ProjectOption,
-} from "@/actions/analytics-clients";
+  setClientAccountProject,
+  type HubProjectOption,
+} from "@/actions/clients";
 import { LINK_CONFLICT_MARKER } from "@/lib/magnet/clients-admin-schema";
 import { cn } from "@/lib/utils";
 
 export function ProjectInlinePicker({
-  magnetClientId,
+  clientAccountId,
   linkedProjectId,
   linkedProjectName,
   projectOptions,
   onChanged,
 }: {
-  magnetClientId: number;
+  clientAccountId: string;
   linkedProjectId: string | null;
   linkedProjectName: string | null;
-  projectOptions: ProjectOption[];
+  projectOptions: HubProjectOption[];
   onChanged?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -46,7 +46,7 @@ export function ProjectInlinePicker({
   const [conflict, setConflict] = useState<{
     projectId: string;
     projectName: string;
-    existingClientId: number;
+    existingClientName: string;
   } | null>(null);
 
   const filtered = useMemo(() => {
@@ -58,7 +58,7 @@ export function ProjectInlinePicker({
   const doLink = (projectId: string | null, reassign = false) => {
     startTransition(async () => {
       try {
-        await linkMagnetClientToProject(magnetClientId, projectId, { reassign });
+        await setClientAccountProject(clientAccountId, projectId, { reassign });
         setOpen(false);
         setConflict(null);
         onChanged?.();
@@ -66,11 +66,11 @@ export function ProjectInlinePicker({
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes(LINK_CONFLICT_MARKER)) {
           const target = projectOptions.find((p) => p.id === projectId);
-          if (target && target.magnetClientId != null) {
+          if (target && target.clientAccountId != null) {
             setConflict({
               projectId: target.id,
               projectName: target.name,
-              existingClientId: target.magnetClientId,
+              existingClientName: target.clientBusinessName ?? "another client",
             });
             return;
           }
@@ -129,7 +129,8 @@ export function ProjectInlinePicker({
             {filtered.map((o) => {
               const selected = o.id === linkedProjectId;
               const linkedElsewhere =
-                o.magnetClientId != null && o.magnetClientId !== magnetClientId;
+                o.clientAccountId != null &&
+                o.clientAccountId !== clientAccountId;
               return (
                 <button
                   key={o.id}
@@ -151,7 +152,7 @@ export function ProjectInlinePicker({
                     <p className="font-medium truncate">{o.name}</p>
                     {linkedElsewhere && (
                       <p className="text-[11px] text-amber-500 truncate">
-                        Currently linked to client #{o.magnetClientId}
+                        Currently linked to {o.clientBusinessName ?? "another client"}
                       </p>
                     )}
                   </div>
@@ -184,8 +185,8 @@ export function ProjectInlinePicker({
             <AlertDialogTitle>Reassign project link?</AlertDialogTitle>
             <AlertDialogDescription>
               <span className="font-medium">{conflict?.projectName}</span> is
-              currently linked to magnet client #{conflict?.existingClientId}.
-              Reassigning it to this client will clear that previous link.
+              currently linked to {conflict?.existingClientName}. Reassigning it
+              to this client will clear that previous link.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
