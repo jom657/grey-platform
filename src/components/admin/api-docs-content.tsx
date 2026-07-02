@@ -259,6 +259,12 @@ export function ApiDocsContent() {
                 required: false,
                 description: "Purchased services — drives the onboarding wizard. Each entry is a bare code (\"SEO\") or { code, package }. Codes: SEO, WEB, ADS. Packages — SEO: foundation | maps-domination | omni-presence; WEB: web-design | brand-story | brand-foundation; ADS: local-service-ads | pay-per-click. Unknown code/package → 400.",
               },
+              {
+                name: "kind",
+                type: '"CLIENT" | "INTERNAL"',
+                required: false,
+                description: "Project type. CLIENT (default when clientEmail is present) links a ClientAccount and owns services/billing on the client; INTERNAL is a team/personal project with no client or services. Defaults to INTERNAL when no clientEmail is given.",
+              },
               { name: "description", type: "string", required: false, description: "Project description" },
               { name: "memberIds", type: "string[]", required: false, description: "Array of user IDs to add as members" },
               {

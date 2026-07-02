@@ -25,16 +25,19 @@ export async function provisionProject(
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, googleDriveFolderId: true },
+    select: { id: true, googleDriveFolderId: true, clientAccountId: true },
   });
   if (!project) {
     summary.errors.push("project not found");
     return summary;
   }
+  // Services are client-owned; INTERNAL projects (no client) have nothing to
+  // provision.
+  if (!project.clientAccountId) return summary;
 
-  const services = await prisma.projectService.findMany({
+  const services = await prisma.clientService.findMany({
     where: {
-      projectId,
+      clientAccountId: project.clientAccountId,
       provisionedAt: null,
       ...(opts?.codes && opts.codes.length > 0 ? { code: { in: opts.codes } } : {}),
     },
@@ -111,7 +114,7 @@ export async function provisionProject(
   // Stamp provisionedAt on every service we processed.
   const now = new Date();
   for (const svc of services) {
-    await prisma.projectService.update({ where: { id: svc.id }, data: { provisionedAt: now } });
+    await prisma.clientService.update({ where: { id: svc.id }, data: { provisionedAt: now } });
   }
   return summary;
 }

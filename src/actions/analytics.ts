@@ -820,6 +820,20 @@ export async function linkProjectToMagnetClient(
 ): Promise<void> {
   await requireAdminOrManager();
   await setProjectMagnetClient(projectId, magnetClientId);
+  // Keep the canonical ClientAccount link in sync with the legacy pointer so
+  // the two never drift. When a hub record exists for this magnet client, link
+  // it; otherwise clear the hub link.
+  const account =
+    magnetClientId != null
+      ? await prisma.clientAccount.findUnique({
+          where: { magnetClientId },
+          select: { id: true },
+        })
+      : null;
+  await prisma.project.update({
+    where: { id: projectId },
+    data: { clientAccountId: account?.id ?? null },
+  });
   revalidatePath(`/projects/${projectId}`);
   revalidatePath(`/analytics`);
 }

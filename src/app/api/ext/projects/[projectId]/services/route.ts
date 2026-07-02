@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
-import { parseServiceSelections, addProjectServices } from "@/lib/onboarding/services";
+import {
+  parseServiceSelections,
+  addProjectServices,
+  listProjectServiceRows,
+} from "@/lib/onboarding/services";
 
 interface RouteContext {
   params: Promise<{ projectId: string }>;
@@ -23,11 +27,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     return NextResponse.json({ success: false, error: "Project not found" }, { status: 404 });
   }
 
-  const rows = await prisma.projectService.findMany({
-    where: { projectId },
-    select: { code: true },
-    orderBy: { code: "asc" },
-  });
+  const rows = await listProjectServiceRows(projectId);
 
   return NextResponse.json({ success: true, data: { services: rows.map((r) => r.code) } });
 }
@@ -67,11 +67,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
 
   const added = await addProjectServices(projectId, valid);
 
-  const rows = await prisma.projectService.findMany({
-    where: { projectId },
-    select: { code: true, packageKey: true },
-    orderBy: { code: "asc" },
-  });
+  const rows = await listProjectServiceRows(projectId);
 
   return NextResponse.json({
     success: true,

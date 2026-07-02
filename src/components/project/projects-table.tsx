@@ -77,7 +77,7 @@ import {
   removeProjectMember,
   getAssignableUsers,
 } from "@/actions/projects";
-import type { ServiceCode, BillingStatus } from "@prisma/client";
+import type { ServiceCode, BillingStatus, ProjectKind } from "@prisma/client";
 import {
   SERVICE_META,
   SERVICE_ORDER,
@@ -105,6 +105,7 @@ export type ProjectRow = {
   name: string;
   description: string | null;
   status: ProjectStatusValue;
+  kind: ProjectKind;
   endedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -1067,6 +1068,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
   // Filter state
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [kindFilter, setKindFilter] = useState<string[]>([]);
   const [deptFilter, setDeptFilter] = useState<string[]>([]);
   const [memberFilter, setMemberFilter] = useState<string[]>([]);
 
@@ -1122,6 +1124,9 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
         const { status: effectiveStatus } = getEffectiveStatus(project);
         if (!statusFilter.includes(effectiveStatus)) return false;
       }
+      if (kindFilter.length > 0 && !kindFilter.includes(project.kind)) {
+        return false;
+      }
 
       if (deptFilter.length > 0) {
         const projectDeptNames = project.departments.map((d) => d.name);
@@ -1137,17 +1142,19 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
     });
 
     return sortProjects(filtered, sortBy, sortDir);
-  }, [projects, search, statusFilter, deptFilter, memberFilter, sortBy, sortDir]);
+  }, [projects, search, statusFilter, kindFilter, deptFilter, memberFilter, sortBy, sortDir]);
 
   const hasActiveFilters =
     search.trim() !== "" ||
     statusFilter.length > 0 ||
+    kindFilter.length > 0 ||
     deptFilter.length > 0 ||
     memberFilter.length > 0;
 
   const clearAll = () => {
     setSearch("");
     setStatusFilter([]);
+    setKindFilter([]);
     setDeptFilter([]);
     setMemberFilter([]);
   };
@@ -1211,6 +1218,17 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
               {opt.label}
             </span>
           )}
+        />
+
+        {/* Type filter (client vs internal) */}
+        <FilterDropdown
+          label="Type"
+          options={[
+            { value: "CLIENT", label: "Client" },
+            { value: "INTERNAL", label: "Internal" },
+          ]}
+          selected={kindFilter}
+          onChange={setKindFilter}
         />
 
         {/* Department filter */}
@@ -1395,6 +1413,11 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                             <span className="text-[13.5px] font-semibold text-foreground truncate leading-tight group-hover:text-primary transition-colors">
                               {project.name}
                             </span>
+                            {project.kind === "INTERNAL" && (
+                              <span className="relative z-[2] shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide bg-muted/60 text-muted-foreground ring-1 ring-inset ring-border/60">
+                                Internal
+                              </span>
+                            )}
                             {/* Chips: relative + z-index so tooltip hover lifts off the row-link overlay */}
                             <span className="relative z-[2] shrink-0">
                               <ProjectLinkChips

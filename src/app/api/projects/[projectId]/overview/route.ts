@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getProjectAccess, ensureOverview } from "@/lib/project-api";
+import { upsertClientAccountForProject } from "@/lib/clients/upsert";
 
 interface RouteContext {
   params: Promise<{ projectId: string }>;
@@ -95,6 +96,16 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
     create: { projectId, sectionData: JSON.stringify(merged) },
     update: { sectionData: JSON.stringify(merged) },
   });
+
+  // Mirror identity/contact into the central ClientAccount (no-op for internal
+  // projects). Never blocks the response.
+  if (Object.keys(frontPageFields).length > 0) {
+    try {
+      await upsertClientAccountForProject(projectId);
+    } catch (err) {
+      console.error("[clients] ClientAccount sync failed:", (err as Error).message);
+    }
+  }
 
   return NextResponse.json({
     success: true,

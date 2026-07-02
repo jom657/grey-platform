@@ -35,9 +35,17 @@ export default async function ProjectsPage() {
       createdAt: true,
       updatedAt: true,
       magnetClientId: true,
+      kind: true,
       owner: { select: { name: true } },
       departments: { select: { name: true } },
-      services: { select: { code: true, packageKey: true, billingStatus: true } },
+      // Services are client-owned now — read them through the linked client.
+      clientAccount: {
+        select: {
+          clientServices: {
+            select: { code: true, packageKey: true, billingStatus: true },
+          },
+        },
+      },
       members: { select: { id: true, name: true, image: true } },
       clientUsers: { select: { id: true, name: true, image: true } },
       columns: {
@@ -67,8 +75,9 @@ export default async function ProjectsPage() {
     );
   }
 
-  const projectsForTable = projects.map((p) => ({
+  const projectsForTable = projects.map(({ clientAccount, ...p }) => ({
     ...p,
+    services: clientAccount?.clientServices ?? [],
     magnetBusinessName: p.magnetClientId
       ? magnetNameById.get(p.magnetClientId) ?? null
       : null,

@@ -78,42 +78,52 @@ model User {
 }
 
 model Project {
-  id                  String        @id @default(cuid())
-  name                String
-  description         String?
-  ownerId             String
-  googleDriveFolderId String? // Google Drive folder ID for attachments
+  id                    String        @id @default(cuid())
+  name                  String
+  description           String?
+  ownerId               String
+  googleDriveFolderId   String? // Google Drive folder ID for attachments
   // Distinct folder root for AI-generated images. Auto-created on first
   // image generation for this project; lives under the SystemSettings
   // `aiImagesDriveParentFolderId` (or the env var fallback). Intentionally
   // separate from `googleDriveFolderId` so visual-asset libraries don't
   // commingle with task attachments.
   aiImagesDriveFolderId String?
-  status              ProjectStatus @default(ONBOARDING)
-  endedAt             DateTime? // Set when status transitions to COMPLETED
+  status                ProjectStatus @default(ONBOARDING)
+  // CLIENT projects belong to a ClientAccount (services + billing live on the
+  // client). INTERNAL projects are team/personal work with no client. Only
+  // CLIENT projects carry a clientAccountId.
+  kind                  ProjectKind   @default(CLIENT)
+  endedAt               DateTime? // Set when status transitions to COMPLETED
   // Points at clients.id in the separate `magnet` analytics DB. Auto-filled
   // on first analytics read by case-insensitive name match against
   // clients.business_name; admins can override in Project Settings. No FK
   // — the target row lives in a different database.
-  magnetClientId      Int?
+  magnetClientId        Int?
+  // The canonical client hub record this project belongs to (one business =
+  // one project = one ClientAccount). Nullable during rollout — the
+  // reconciliation backfill sets it for existing projects, onboarding sets it
+  // for new ones. `magnetClientId` above is kept in sync from
+  // clientAccount.magnetClientId for back-compat with resolveMagnetClient.
+  clientAccountId       String?       @unique
   // The paying client's email, normalized to lowercase + trimmed. NON-unique:
   // one client can own several projects (one per distinct business). Stored as
   // a denormalized "who's the client" tag; the authoritative client linkage is
   // the `clientUsers` relation. The dedup happens on `clientDedupKey` below.
-  clientEmail         String?
+  clientEmail           String?
   // Compound dedup key for n8n provisioning: `<normEmail>::<normName>` (lower
   // + whitespace-collapsed business name). UNIQUE so a repeat purchase for the
   // SAME business finds this project and merges the new services in, while the
   // same client buying for a DIFFERENT business name creates a separate
   // project. Nullable — only n8n-provisioned projects carry it; in-app projects
   // leave it null (Postgres treats NULLs as distinct under a unique index).
-  clientDedupKey      String?       @unique
+  clientDedupKey        String?       @unique
   // HighLevel sub-account this project surfaces (messages, calendar,
   // contacts). Nullable — most projects have no CRM linkage. Set from the
   // admin integrations page after the OAuth install completes.
-  ghlLocationId       String?
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @updatedAt
+  ghlLocationId         String?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
 
   owner              User                       @relation("ProjectOwner", fields: [ownerId], references: [id])
   members            User[]                     @relation("ProjectMembers")
@@ -129,43 +139,106 @@ model Project {
   messageReadCursors ProjectMessageReadCursor[]
   whatsappGroup      WhatsappGroup?
   clientLinks        ClientProjectLink[]
+  clientAccount      ClientAccount?             @relation(fields: [clientAccountId], references: [id], onDelete: SetNull)
   clientUpdates      ClientUpdate[]
   agentConversations AgentConversation[]        @relation("ProjectConversations")
   globalAgentAccess  GlobalAgentProject[]
   ghlLocation        GhlLocation?               @relation("GhlLocationProjects", fields: [ghlLocationId], references: [locationId], onDelete: SetNull)
   approvalBoards     ApprovalBoard[]
-  // Marketing services this project covers — populated by the n8n
-  // provisioning automation at checkout. Drives which steps the in-app
-  // onboarding wizard shows.
-  services           ProjectService[]
   onboarding         ProjectOnboarding?
+
+  @@index([magnetClientId])
+  @@index([clientAccountId])
+  @@index([ghlLocationId])
+}
+
+// Canonical business-level client record — the single source of truth for
+// client identity, contact, and marketing-platform account IDs. One business =
+// one project = one ClientAccount. Imports the external magnet `clients` row on
+// backfill and becomes the editable master going forward; `magnetClientId` is
+// the join key back into the magnet analytics warehouse (KPI tables). Named
+// `ClientAccount` to avoid colliding with the AI-Agents `Client` model, which
+// is linked in a later phase.
+model ClientAccount {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Identity
+  businessName String
+  website      String?
+  status       ClientStatus @default(ACTIVE)
+
+  // Contact / owner (a person may own several businesses → several accounts)
+  contactName      String?
+  contactEmail     String?
+  ccEmails         String[] @default([])
+  phone            String?
+  address          String?
+  serviceArea      String?
+  preferredChannel String   @default("EMAIL")
+
+  // Join key into the magnet analytics warehouse (clients.id). Unique — one
+  // hub record per magnet row. Nullable until a magnet row exists.
+  magnetClientId Int? @unique
+
+  // Marketing-platform account IDs — imported from magnet, now edited here.
+  gaId          String?
+  fbAccountId   String?
+  googleAdsId   String?
+  lsaCustomerId String?
+
+  // HighLevel sub-account (CRM).
+  ghlLocationId String?
+
+  // Imported magnet extras so the magnet row is no longer the editing surface.
+  services           String?
+  clientDrive        String?
+  clientSheet        String?
+  swydoDashboardLink String?
+  geogrids           String?
+  geogridLinks       String?
+  reviewLink         String?
+  adviceLocalLink    String?
+
+  // Free-form internal notes (mirrors the Notes column in the old client
+  // sheet). Hub-only — not synced to the magnet warehouse.
+  notes String? @db.Text
+
+  // Compound dedup key: `<normContactEmail>::<normBusinessName>` (built via
+  // buildClientDedupKey). UNIQUE — one client per (contact, business). Lets one
+  // person own several distinct businesses while blocking accidental dupes.
+  dedupKey String? @unique
+
+  project        Project?
+  clientServices ClientService[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
 }
 
 model Subproject {
-  id           String   @id @default(cuid())
-  name         String
-  description  String?
-  position     Int      @default(0)
-  projectId    String
-  departmentId String?
+  id               String   @id @default(cuid())
+  name             String
+  description      String?
+  position         Int      @default(0)
+  projectId        String
+  departmentId     String?
   // Flags ONE subproject per project as the destination for client-submitted
   // tickets. Lazy-created on first submission. The Board tab hides this
   // subproject from CLIENT users — they access tickets via the Requests tab.
-  isClientRequests Boolean @default(false)
+  isClientRequests Boolean  @default(false)
   // Same lazy-creation pattern as Client Requests — set on the per-project
   // subproject that receives auto-imported tasks from the Cowork inbox
   // routine (scans info@magnetmarketingseo.com every 3h).
-  isEmailTasks     Boolean @default(false)
+  isEmailTasks     Boolean  @default(false)
   // Per-source subproject for tasks created from the Meeting Notes
   // Cowork routine (Fathom / Fireflies / Otter / Google Meet "Notes by
   // Gemini" emails → one task per meeting + checkable subtasks for
   // action items).
-  isMeetingNotes   Boolean @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  isMeetingNotes   Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   department      Department?     @relation("SubprojectDept", fields: [departmentId], references: [id])
@@ -195,47 +268,47 @@ model Column {
 }
 
 model Task {
-  id           String    @id @default(cuid())
-  title        String
-  description  String?
-  position     Int
-  priority     Priority  @default(MEDIUM)
-  dueDate      DateTime?
+  id                     String    @id @default(cuid())
+  title                  String
+  description            String?
+  position               Int
+  priority               Priority  @default(MEDIUM)
+  dueDate                DateTime?
   // For tasks created via the Client Requests flow only. One of
   // FEATURE / BUG / CONTENT / SEO_CONCERN / OTHER. Null for regular tasks.
-  requestCategory String?
+  requestCategory        String?
   // Provenance fields populated only for tasks created via the Cowork
   // inbox routine (POST /api/inbox/tasks). Null for every other task type.
   // sourceThreadId is the Gmail thread id used as the dedup key.
-  sourceThreadId   String? @unique
-  sourceMessageId  String?
-  sourceFromEmail  String?
-  sourceUrl        String?
-  columnId     String
-  projectId    String
-  subprojectId String
-  creatorId    String
+  sourceThreadId         String?   @unique
+  sourceMessageId        String?
+  sourceFromEmail        String?
+  sourceUrl              String?
+  columnId               String
+  projectId              String
+  subprojectId           String
+  creatorId              String
   defaultEmailTemplateId String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
-  column                Column             @relation(fields: [columnId], references: [id], onDelete: Cascade)
-  project               Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  subproject            Subproject         @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
-  assignees             User[]             @relation("TaskAssignees")
-  creator               User               @relation("TaskCreator", fields: [creatorId], references: [id])
-  defaultEmailTemplate  EmailTemplate?     @relation("TaskDefaultEmailTemplate", fields: [defaultEmailTemplateId], references: [id], onDelete: SetNull)
-  departments       Department[]       @relation("TaskDepartments")
-  links             TaskLink[]
-  subtasks          Subtask[]
-  comments          Comment[]
-  notifications     Notification[]
-  reminders         Reminder[]
-  attachments       Attachment[]
-  emailQueue        EmailQueue[]
-  activityLogs      ActivityLog[]
-  whatsappMessages  WhatsappMessage[]
-  clientUpdateLinks ClientUpdateTask[]
+  column               Column             @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  project              Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subproject           Subproject         @relation(fields: [subprojectId], references: [id], onDelete: Cascade)
+  assignees            User[]             @relation("TaskAssignees")
+  creator              User               @relation("TaskCreator", fields: [creatorId], references: [id])
+  defaultEmailTemplate EmailTemplate?     @relation("TaskDefaultEmailTemplate", fields: [defaultEmailTemplateId], references: [id], onDelete: SetNull)
+  departments          Department[]       @relation("TaskDepartments")
+  links                TaskLink[]
+  subtasks             Subtask[]
+  comments             Comment[]
+  notifications        Notification[]
+  reminders            Reminder[]
+  attachments          Attachment[]
+  emailQueue           EmailQueue[]
+  activityLogs         ActivityLog[]
+  whatsappMessages     WhatsappMessage[]
+  clientUpdateLinks    ClientUpdateTask[]
 
   @@index([subprojectId])
 }
@@ -329,6 +402,19 @@ enum ProjectStatus {
   CANCELED
 }
 
+// Lifecycle of a ClientAccount. Maps the magnet `clients.client_status`
+// boolean (true → ACTIVE, false → ARCHIVED).
+enum ClientStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+// Whether a project belongs to a client or is internal team/personal work.
+enum ProjectKind {
+  CLIENT
+  INTERNAL
+}
+
 // Client Onboarding Models
 
 // Marketing services the agency sells. The n8n provisioning automation
@@ -358,9 +444,12 @@ enum BillingStatus {
   CANCELED // stopped
 }
 
-model ProjectService {
+// Marketing services a client has purchased — owned by the ClientAccount (the
+// root aggregate), not the project. The linked project reads these by lookup.
+// Moved from the former per-project `ProjectService`.
+model ClientService {
   id                String        @id @default(cuid())
-  projectId         String
+  clientAccountId   String
   code              ServiceCode
   // Priced tier within the service (e.g. "omni-presence"). Null for services
   // with no packages or legacy rows. Validated against SERVICE_PACKAGES in
@@ -373,16 +462,16 @@ model ProjectService {
   billingStatus     BillingStatus @default(ACTIVE)
   lastPaidAt        DateTime?
   requestedByClient Boolean       @default(false)
-  // Set once this service's package boards + Drive template are provisioned.
-  // Null = pending. Idempotency key: re-completion provisions only null rows,
-  // so a service added later provisions independently.
+  // Set once this service's package boards + Drive template are provisioned
+  // onto the client's linked project. Null = pending. Idempotency key:
+  // re-completion provisions only null rows.
   provisionedAt     DateTime?
   createdAt         DateTime      @default(now())
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  clientAccount ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
 
-  @@unique([projectId, code])
-  @@index([projectId])
+  @@unique([clientAccountId, code])
+  @@index([clientAccountId])
 }
 
 // Per-package provisioning mapping — team-editable at /templates → Service Setup.
@@ -656,22 +745,22 @@ model TemplateColumn {
 }
 
 model TemplateTask {
-  id          String   @id @default(cuid())
-  title       String
-  description String?
-  position    Int
-  priority    Priority @default(MEDIUM)
-  dueDays     Int?
-  columnId    String
-  templateId  String
+  id                     String   @id @default(cuid())
+  title                  String
+  description            String?
+  position               Int
+  priority               Priority @default(MEDIUM)
+  dueDays                Int?
+  columnId               String
+  templateId             String
   defaultEmailTemplateId String?
 
-  template    ProjectTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
-  column      TemplateColumn    @relation(fields: [columnId], references: [id], onDelete: Cascade)
-  assignees   User[]            @relation("TemplateTaskAssignees")
-  departments Department[]      @relation("TemplateTaskDepartments")
-  subtasks    TemplateSubtask[]
-  defaultEmailTemplate EmailTemplate? @relation("TemplateTaskDefaultEmail", fields: [defaultEmailTemplateId], references: [id], onDelete: SetNull)
+  template             ProjectTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  column               TemplateColumn    @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  assignees            User[]            @relation("TemplateTaskAssignees")
+  departments          Department[]      @relation("TemplateTaskDepartments")
+  subtasks             TemplateSubtask[]
+  defaultEmailTemplate EmailTemplate?    @relation("TemplateTaskDefaultEmail", fields: [defaultEmailTemplateId], references: [id], onDelete: SetNull)
 }
 
 model TemplateSubtask {
@@ -699,18 +788,18 @@ model TemplateSubtaskLink {
 
 // System-level settings singleton
 model SystemSettings {
-  id                   String     @id @default("singleton")
-  generalDriveFolderId String?
+  id                          String     @id @default("singleton")
+  generalDriveFolderId        String?
   // System-wide default LLM used as the deepest fallback when a skill has no
   // providerOverride/modelOverride and no SkillRun-attached agent. Admin-
   // editable at /agents/settings/models.
-  defaultLlmProvider   AiProvider @default(ANTHROPIC)
-  defaultLlmModel      String     @default("claude-haiku-4-5-20251001")
+  defaultLlmProvider          AiProvider @default(ANTHROPIC)
+  defaultLlmModel             String     @default("claude-haiku-4-5-20251001")
   // System-wide default IMAGE model used by the generate_image agent tool
   // when an agent has enableImageGen=true but no per-agent override.
   // Admin-editable at /agents/settings (image-generation section).
-  defaultImageProvider AiProvider @default(GOOGLE)
-  defaultImageModel    String     @default("gemini-2.5-flash-image")
+  defaultImageProvider        AiProvider @default(GOOGLE)
+  defaultImageModel           String     @default("gemini-2.5-flash-image")
   // Drive parent folder where AI-generated images are organized into
   // auto-created per-project subfolders. Intentionally distinct from the
   // attachments root so visual-asset libraries stay separate from task
@@ -867,13 +956,13 @@ enum WhatsappProviderType {
 }
 
 model WhatsappConnection {
-  id              String                @id // always "default" — singleton row
-  status          WhatsappStatus        @default(DISCONNECTED)
-  phoneNumber     String?
-  providerType    WhatsappProviderType  @default(BAILEYS)
-  whapiChannelId  String?
-  whapiTokenEnc   String?               @db.Text
-  updatedAt       DateTime              @updatedAt
+  id             String               @id // always "default" — singleton row
+  status         WhatsappStatus       @default(DISCONNECTED)
+  phoneNumber    String?
+  providerType   WhatsappProviderType @default(BAILEYS)
+  whapiChannelId String?
+  whapiTokenEnc  String?              @db.Text
+  updatedAt      DateTime             @updatedAt
 }
 
 model WhatsappGroup {
@@ -899,10 +988,10 @@ model WhatsappMessage {
   content       String
   isTaskCreated Boolean  @default(false)
   isOutbound    Boolean  @default(false)
-  mediaType     String?  // "image" | "document" | null (text)
-  mediaUrl      String?  // Whapi-hosted URL for the file
-  mediaMimeType String?  // e.g. "image/jpeg", "application/pdf"
-  mediaFilename String?  // original filename for documents
+  mediaType     String? // "image" | "document" | null (text)
+  mediaUrl      String? // Whapi-hosted URL for the file
+  mediaMimeType String? // e.g. "image/jpeg", "application/pdf"
+  mediaFilename String? // original filename for documents
   taskId        String?
   timestamp     DateTime
   createdAt     DateTime @default(now())
@@ -972,32 +1061,32 @@ model Client {
   memories        AgentMemory[]
   projectLink     ClientProjectLink?
   clientUpdates   ClientUpdate[]
-  ghlLocation     GhlLocation? @relation("GhlLocationClients", fields: [ghlLocationId], references: [locationId], onDelete: SetNull)
+  ghlLocation     GhlLocation?        @relation("GhlLocationClients", fields: [ghlLocationId], references: [locationId], onDelete: SetNull)
 
   @@index([slug])
   @@index([ghlLocationId])
 }
 
 model Agent {
-  id                 String      @id @default(cuid())
-  clientId           String?
-  client             Client?     @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  name               String
-  role               String
-  description        String?
-  systemPrompt       String      @db.Text
-  avatarEmoji        String?     @default("🤖")
-  provider           AiProvider  @default(ANTHROPIC)
-  model              String
-  fallbackProvider   AiProvider?
-  fallbackModel      String?
-  temperature        Float       @default(1.0)
-  maxTokens          Int         @default(4096)
-  utilityModel       String      @default("claude-haiku-4-5-20251001")
-  utilityProvider    AiProvider  @default(ANTHROPIC)
-  enableMemory       Boolean     @default(true)
-  enableRag          Boolean     @default(true)
-  enableToolUse      Boolean     @default(true)
+  id                    String      @id @default(cuid())
+  clientId              String?
+  client                Client?     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name                  String
+  role                  String
+  description           String?
+  systemPrompt          String      @db.Text
+  avatarEmoji           String?     @default("🤖")
+  provider              AiProvider  @default(ANTHROPIC)
+  model                 String
+  fallbackProvider      AiProvider?
+  fallbackModel         String?
+  temperature           Float       @default(1.0)
+  maxTokens             Int         @default(4096)
+  utilityModel          String      @default("claude-haiku-4-5-20251001")
+  utilityProvider       AiProvider  @default(ANTHROPIC)
+  enableMemory          Boolean     @default(true)
+  enableRag             Boolean     @default(true)
+  enableToolUse         Boolean     @default(true)
   // Image-generation tool gate. Off by default — opt in per agent so the
   // cost isn't accidental. When ON (and enableToolUse is also ON), the
   // generate_image tool is registered for this agent. Provider/model
@@ -1005,13 +1094,13 @@ model Agent {
   enableImageGen        Boolean     @default(false)
   imageProviderOverride AiProvider?
   imageModelOverride    String?
-  maxIterations      Int         @default(10)
-  maxTokensPerRun    Int         @default(50000)
-  maxCostPerRunCents Int         @default(500)
-  enabled            Boolean     @default(true)
-  isBuiltIn          Boolean     @default(false)
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
+  maxIterations         Int         @default(10)
+  maxTokensPerRun       Int         @default(50000)
+  maxCostPerRunCents    Int         @default(500)
+  enabled               Boolean     @default(true)
+  isBuiltIn             Boolean     @default(false)
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
 
   skills        AgentSkill[]
   conversations AgentConversation[]
@@ -1131,27 +1220,27 @@ model KnowledgeChunk {
 }
 
 model AgentConversation {
-  id                   String       @id @default(cuid())
+  id                   String      @id @default(cuid())
   clientId             String
-  client               Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client               Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
   agentId              String
-  agent                Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agent                Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
   // Origin separates admin training conversations (AGENTS_TAB) from
   // member-driven project chats (PROJECT_TAB). Old rows default to
   // AGENTS_TAB so the existing admin Conversations page stays unchanged.
-  origin               UsageOrigin  @default(AGENTS_TAB)
+  origin               UsageOrigin @default(AGENTS_TAB)
   // Set when the conversation is started from a specific project (PM tab
   // or floating chat). Null for admin training conversations and any
   // global-agent free-form chats not tied to a project.
   projectId            String?
-  project              Project?     @relation("ProjectConversations", fields: [projectId], references: [id], onDelete: SetNull)
+  project              Project?    @relation("ProjectConversations", fields: [projectId], references: [id], onDelete: SetNull)
   title                String?
-  summary              String?      @db.Text
+  summary              String?     @db.Text
   summaryUpToMessageId String?
   startedById          String
-  startedBy            User         @relation("ConversationStarter", fields: [startedById], references: [id])
-  createdAt            DateTime     @default(now())
-  updatedAt            DateTime     @updatedAt
+  startedBy            User        @relation("ConversationStarter", fields: [startedById], references: [id])
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
 
   messages  AgentMessage[]
   skillRuns SkillRun[]
@@ -1258,9 +1347,9 @@ model Skill {
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
 
-  agentSkills      AgentSkill[]
-  runs             SkillRun[]
-  scheduledRuns    ScheduledSkill[]
+  agentSkills   AgentSkill[]
+  runs          SkillRun[]
+  scheduledRuns ScheduledSkill[]
 }
 
 // One scheduled, recurring run of a skill. The in-process scheduler ticks
@@ -1386,26 +1475,26 @@ model EmailTemplate {
 }
 
 model ClientUpdate {
-  id             String             @id @default(cuid())
-  clientId       String
-  projectId      String
-  triggeredById  String
+  id              String             @id @default(cuid())
+  clientId        String
+  projectId       String
+  triggeredById   String
   kind            ClientUpdateKind   @default(BULK_PROGRESS)
   emailTemplateId String?
-  channel        String             @default("EMAIL")
-  recipientEmail String
-  ccEmails       String[]           @default([])
-  subject        String
-  bodyMarkdown   String             @db.Text
-  bodyHtml       String             @db.Text
-  links          Json               @default("[]")
-  attachmentRefs Json               @default("[]")
-  skillsUsed     String[]           @default([])
-  scopeSince     DateTime?
-  status         ClientUpdateStatus
-  errorMessage   String?
-  sentAt         DateTime?
-  createdAt      DateTime           @default(now())
+  channel         String             @default("EMAIL")
+  recipientEmail  String
+  ccEmails        String[]           @default([])
+  subject         String
+  bodyMarkdown    String             @db.Text
+  bodyHtml        String             @db.Text
+  links           Json               @default("[]")
+  attachmentRefs  Json               @default("[]")
+  skillsUsed      String[]           @default([])
+  scopeSince      DateTime?
+  status          ClientUpdateStatus
+  errorMessage    String?
+  sentAt          DateTime?
+  createdAt       DateTime           @default(now())
 
   client        Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
   project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -1462,10 +1551,10 @@ model EmailVerificationCode {
 // what GHL puts in webhook payloads + API responses). Keying off the
 // natural id keeps every join one indirection shorter.
 model GhlLocation {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   // GHL's locationId (sub-account id). Stable. Doubles as the relation key
   // for projects/clients so we never have to round-trip through this row.
-  locationId     String   @unique
+  locationId     String    @unique
   // When the app is installed agency-wide, every location row carries the
   // same companyId. Lets us batch-refresh tokens per agency later.
   companyId      String?
@@ -1473,21 +1562,21 @@ model GhlLocation {
   // Used in the admin connection picker.
   name           String?
   // Encrypted access + refresh tokens (iv:tag:ciphertext). Never logged.
-  accessToken    String   @db.Text
-  refreshToken   String   @db.Text
+  accessToken    String    @db.Text
+  refreshToken   String    @db.Text
   tokenExpiresAt DateTime
   // Space-separated scope string GHL granted us. Stored verbatim so we
   // can detect when an installer is missing a scope we now need and
   // prompt for re-consent.
-  scopes         String   @db.Text
+  scopes         String    @db.Text
   // Sub-Account vs Company token. Sub-Account tokens scope to one
   // location; Company tokens can mint location tokens via /oauth/locationToken.
-  userType       String   @default("Location")
-  installedAt    DateTime @default(now())
+  userType       String    @default("Location")
+  installedAt    DateTime  @default(now())
   // Last successful API call. Drives the "stale install" warning in the
   // admin UI.
   lastSyncAt     DateTime?
-  updatedAt      DateTime @updatedAt
+  updatedAt      DateTime  @updatedAt
 
   projects Project[] @relation("GhlLocationProjects")
   clients  Client[]  @relation("GhlLocationClients")
