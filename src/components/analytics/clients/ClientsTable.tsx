@@ -3,23 +3,37 @@
 import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BarChart3,
   ChevronRight,
+  CircleDollarSign,
   Compass,
   ExternalLink,
+  FileText,
   FolderOpen,
   FolderPlus,
   Globe,
   LayoutDashboard,
+  Link2,
+  Mail,
+  Package,
   Pencil,
   Plug,
   Sheet as SheetIcon,
   Star,
+  User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ConnectionDots } from "./ConnectionDots";
 import { ProjectInlinePicker } from "./ProjectInlinePicker";
+import { StripeCustomerPicker } from "./StripeCustomerPicker";
+import {
+  BillingPill,
+  BILLING_STYLE,
+  fmtCents,
+  fmtUnix,
+} from "@/components/analytics/billing/billing-ui";
 import type {
   ClientAccountWithProject,
   HubProjectOption,
@@ -28,13 +42,6 @@ import type {
 
 const COL_SPAN = 6;
 
-// Billing status → label + chip classes.
-const BILLING_STYLE: Record<string, { label: string; cls: string }> = {
-  ACTIVE: { label: "Paying", cls: "bg-emerald-500/15 text-emerald-400 ring-emerald-500/25" },
-  PAID: { label: "Paid", cls: "bg-sky-500/15 text-sky-400 ring-sky-500/25" },
-  PENDING: { label: "Pending", cls: "bg-amber-500/15 text-amber-400 ring-amber-500/25" },
-  CANCELED: { label: "Canceled", cls: "bg-rose-500/12 text-rose-400 ring-rose-500/20" },
-};
 
 // Deterministic monogram palette (chip pattern — theme-safe).
 const MONO = [
@@ -94,12 +101,14 @@ export function ClientsTable({
   onEdit,
   onRefresh,
   onCreateProject,
+  isAdmin,
 }: {
   clients: ClientAccountWithProject[];
   projectOptions: HubProjectOption[];
   onEdit: (client: ClientAccountWithProject) => void;
   onRefresh: () => void;
   onCreateProject: (client: ClientAccountWithProject) => void;
+  isAdmin: boolean;
 }) {
   if (clients.length === 0) {
     return (
@@ -134,6 +143,7 @@ export function ClientsTable({
                 onEdit={onEdit}
                 onRefresh={onRefresh}
                 onCreateProject={onCreateProject}
+                isAdmin={isAdmin}
               />
             ))}
           </tbody>
@@ -149,15 +159,18 @@ function ClientRow({
   onEdit,
   onRefresh,
   onCreateProject,
+  isAdmin,
 }: {
   client: ClientAccountWithProject;
   projectOptions: HubProjectOption[];
   onEdit: (client: ClientAccountWithProject) => void;
   onRefresh: () => void;
   onCreateProject: (client: ClientAccountWithProject) => void;
+  isAdmin: boolean;
 }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
+  const detailId = `client-detail-${c.id}`;
 
   const website = normUrl(c.website);
   const drive = driveUrl(c.clientDrive);
@@ -179,6 +192,8 @@ function ClientRow({
 
   return (
     <Fragment>
+      {/* Row-wide click is a mouse convenience; the real, keyboard-focusable
+          toggle is the chevron button in the Actions cell (aria-expanded). */}
       <tr
         onClick={() => setExpanded((v) => !v)}
         className={cn(
@@ -208,9 +223,26 @@ function ClientRow({
                   </span>
                 )}
               </div>
-              <div className="mt-0.5 text-[12px] text-muted-foreground truncate">
-                {secondary || <span className="text-muted-foreground/40">No contact set</span>}
-              </div>
+              {secondary ? (
+                <div className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                  {secondary}
+                </div>
+              ) : !c.contactEmail ? (
+                <div className="mt-0.5 truncate text-[12px] text-muted-foreground/40">
+                  No contact set
+                </div>
+              ) : null}
+              {c.contactEmail && (
+                <a
+                  href={`mailto:${c.contactEmail}`}
+                  onClick={stop}
+                  title={c.contactEmail}
+                  className="mt-0.5 flex items-center gap-1 text-[11.5px] text-muted-foreground/70 transition-colors hover:text-primary"
+                >
+                  <Mail className="h-3 w-3 shrink-0 opacity-70" />
+                  <span className="truncate">{c.contactEmail}</span>
+                </a>
+              )}
             </div>
           </div>
         </td>
@@ -228,10 +260,21 @@ function ClientRow({
           )}
         </td>
 
-        {/* Billing */}
+        {/* Billing — coarse pill for everyone; admins deep-link to full billing. */}
         <td className="px-3 py-2.5 align-middle hidden md:table-cell">
-          {c.billing ? (
-            <BillingPill status={c.billing} />
+          {c.billingStatusCoarse ? (
+            isAdmin ? (
+              <a
+                href={`/analytics/billing?client=${c.id}`}
+                onClick={stop}
+                title="Open full billing"
+                className="inline-flex hover:opacity-80 transition-opacity"
+              >
+                <BillingPill status={c.billingStatusCoarse} />
+              </a>
+            ) : (
+              <BillingPill status={c.billingStatusCoarse} />
+            )
           ) : (
             <span className="text-[12px] text-muted-foreground/40">—</span>
           )}
@@ -292,139 +335,241 @@ function ClientRow({
             <IconBtn title="Edit client" onClick={() => onEdit(c)}>
               <Pencil className="h-3.5 w-3.5" />
             </IconBtn>
-            <ChevronRight
-              className={cn(
-                "h-4 w-4 ml-0.5 text-muted-foreground/50 transition-transform",
-                expanded && "rotate-90 text-primary"
-              )}
-            />
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              aria-expanded={expanded}
+              aria-controls={detailId}
+              title={expanded ? "Collapse details" : "Expand details"}
+              className="ml-0.5 flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground/50 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
+            >
+              <ChevronRight
+                className={cn(
+                  "h-4 w-4 transition-transform",
+                  expanded && "rotate-90 text-primary"
+                )}
+              />
+            </button>
           </div>
         </td>
       </tr>
 
       {expanded && (
-        <tr className="bg-background/30">
-          <td colSpan={COL_SPAN} className="px-5 py-5 border-b border-border/40">
-            {/* Packed multi-column flow — sections tile tightly across the full
-                width so sparse clients don't leave large empty bands. */}
-            <div className="gap-x-8 sm:columns-2 lg:columns-3 [&>*]:mb-5 [&>*]:break-inside-avoid">
-              {/* Contact */}
-              <DetailGroup
-                title="Contact"
-                items={[
-                  { label: "Name", value: c.contactName },
-                  {
-                    label: "Email",
-                    value: c.contactEmail,
-                    href: c.contactEmail ? `mailto:${c.contactEmail}` : null,
-                  },
-                  {
-                    label: "Phone",
-                    value: c.phone,
-                    href: c.phone ? `tel:${c.phone.replace(/\s+/g, "")}` : null,
-                  },
-                ]}
-              />
+        <tr id={detailId} className="bg-background/30">
+          <td colSpan={COL_SPAN} className="border-b border-border/40 px-5 py-5">
+            {/* Controlled column-stacks grouped by meaning (Commercial ·
+                Relationship · Resources). Each column packs top-down so short
+                sections never leave dead bands the way an auto-row grid does.
+                Sections are flat + iconized; billing leads via a big MRR
+                figure, not a floating box. */}
+            <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-3">
+              {/* ── Identity ────────────────────────────── contact + project */}
+              <div className="flex flex-col gap-5">
+                <DetailGroup
+                  title="Contact"
+                  icon={User}
+                  items={[
+                    { label: "Name", value: c.contactName },
+                    {
+                      label: "Email",
+                      value: c.contactEmail,
+                      href: c.contactEmail ? `mailto:${c.contactEmail}` : null,
+                    },
+                    {
+                      label: "Phone",
+                      value: c.phone,
+                      href: c.phone ? `tel:${c.phone.replace(/\s+/g, "")}` : null,
+                    },
+                  ]}
+                />
 
-              {/* Services & billing */}
-              {(c.servicePlans.length > 0 || (c.services && c.services.trim())) && (
-                <div>
-                  <SectionLabel>Services &amp; billing</SectionLabel>
-                  {c.servicePlans.length > 0 ? (
-                    <div className="flex flex-col gap-1.5">
-                      {c.servicePlans.map((p) => (
-                        <div
-                          key={p.code}
-                          className="inline-flex items-center gap-2 rounded-lg border border-border/60 bg-card/50 px-2.5 py-1 text-[12px]"
-                        >
-                          <span className="font-medium">{p.label}</span>
-                          {p.packageLabel && (
-                            <span className="text-muted-foreground truncate">· {p.packageLabel}</span>
-                          )}
-                          <span className="ml-auto shrink-0">
-                            <BillingPill status={p.billingStatus} />
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-[12px] italic text-muted-foreground">{c.services}</p>
-                  )}
-                </div>
-              )}
-
-              {/* Project */}
-              <div>
-                <SectionLabel>Project</SectionLabel>
-                {c.linkedProject ? (
-                  <a
-                    href={`/projects/${c.linkedProject.id}`}
-                    className="inline-flex items-center gap-1 text-[12.5px] text-primary hover:underline"
-                  >
-                    {c.linkedProject.name}
-                    <ExternalLink className="h-3 w-3 opacity-60" />
-                  </a>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7 gap-1.5 text-[12px]"
-                      onClick={() => onCreateProject(c)}
+                <section>
+                  <SectionLabel icon={FolderOpen}>Project</SectionLabel>
+                  {c.linkedProject ? (
+                    <a
+                      href={`/projects/${c.linkedProject.id}`}
+                      className="inline-flex items-center gap-1 text-[12.5px] text-primary hover:underline"
                     >
-                      <FolderPlus className="h-3.5 w-3.5" /> Create project
-                    </Button>
-                    <ProjectInlinePicker
-                      clientAccountId={c.id}
-                      linkedProjectId={null}
-                      linkedProjectName={null}
-                      projectOptions={projectOptions}
-                      onChanged={onRefresh}
-                    />
-                  </div>
+                      {c.linkedProject.name}
+                      <ExternalLink className="h-3 w-3 opacity-60" />
+                    </a>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 gap-1.5 text-[12px]"
+                        onClick={() => onCreateProject(c)}
+                      >
+                        <FolderPlus className="h-3.5 w-3.5" /> Create project
+                      </Button>
+                      <ProjectInlinePicker
+                        clientAccountId={c.id}
+                        linkedProjectId={null}
+                        linkedProjectName={null}
+                        projectOptions={projectOptions}
+                        onChanged={onRefresh}
+                      />
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              {/* ── Commercial ─────────────────────────────── billing + plans */}
+              <div className="flex flex-col gap-5">
+                {isAdmin && (
+                  <section>
+                    <SectionLabel icon={CircleDollarSign}>Billing</SectionLabel>
+                    {c.liveBilling ? (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-baseline gap-1">
+                            <span className="text-[21px] font-semibold leading-none tracking-tight tabular-nums">
+                              {c.liveBilling.mrrCents != null
+                                ? fmtCents(c.liveBilling.mrrCents)
+                                : "—"}
+                            </span>
+                            {c.liveBilling.mrrCents != null && (
+                              <span className="text-[11px] text-muted-foreground">/mo</span>
+                            )}
+                          </div>
+                          <BillingPill status={c.liveBilling.status} />
+                        </div>
+
+                        {c.liveBilling.pastDueCents > 0 && (
+                          <div className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-rose-500/12 px-2.5 py-1.5 text-[12px] font-medium text-rose-400 ring-1 ring-inset ring-rose-500/25">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            {fmtCents(c.liveBilling.pastDueCents)} past due
+                          </div>
+                        )}
+
+                        {(c.liveBilling.lastPaymentAt || c.liveBilling.nextInvoiceAt) && (
+                          <dl className="mt-2.5 space-y-1">
+                            {c.liveBilling.lastPaymentAt && (
+                              <MiniRow
+                                label="Last payment"
+                                value={`${fmtCents(c.liveBilling.lastPaymentCents)} · ${fmtUnix(c.liveBilling.lastPaymentAt)}`}
+                              />
+                            )}
+                            {c.liveBilling.nextInvoiceAt && (
+                              <MiniRow
+                                label="Next invoice"
+                                value={fmtUnix(c.liveBilling.nextInvoiceAt)}
+                              />
+                            )}
+                          </dl>
+                        )}
+
+                        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                          <StripeCustomerPicker
+                            clientAccountId={c.id}
+                            currentCustomerId={c.stripeCustomerId}
+                            currentCustomerName={null}
+                          />
+                          {c.stripeCustomerId && (
+                            <a
+                              href={`https://dashboard.stripe.com/customers/${c.stripeCustomerId}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground hover:text-primary"
+                            >
+                              Stripe <ExternalLink className="h-3 w-3 opacity-60" />
+                            </a>
+                          )}
+                          <a
+                            href={`/analytics/billing?client=${c.id}`}
+                            className="text-[11.5px] text-primary hover:underline"
+                          >
+                            Full billing →
+                          </a>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                        <StripeCustomerPicker
+                          clientAccountId={c.id}
+                          currentCustomerId={c.stripeCustomerId}
+                          currentCustomerName={null}
+                        />
+                        <span className="text-[11.5px] text-muted-foreground/60">
+                          Not linked to Stripe
+                        </span>
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* Services — full breakdown w/ per-plan billing state */}
+                {(c.servicePlans.length > 0 || (c.services && c.services.trim())) && (
+                  <section>
+                    <SectionLabel icon={Package}>Services</SectionLabel>
+                    {c.servicePlans.length > 0 ? (
+                      <div className="flex flex-col gap-1.5">
+                        {c.servicePlans.map((p) => (
+                          <div
+                            key={p.code}
+                            className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/50 px-2.5 py-1 text-[12px]"
+                          >
+                            <span className="font-medium">{p.label}</span>
+                            {p.packageLabel && (
+                              <span className="truncate text-muted-foreground">
+                                · {p.packageLabel}
+                              </span>
+                            )}
+                            <span className="ml-auto shrink-0">
+                              <BillingPill status={p.billingStatus} />
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[12px] italic text-muted-foreground">{c.services}</p>
+                    )}
+                  </section>
                 )}
               </div>
 
-              {/* Links & dashboards */}
-              {(website || drive || sheet || normUrl(c.swydoDashboardLink) || gmb || normUrl(c.adviceLocalLink)) && (
-                <div>
-                  <SectionLabel>Links &amp; dashboards</SectionLabel>
-                  <div className="flex flex-wrap gap-1.5">
-                    <LinkChip href={website} icon={Globe} label="Website" />
-                    <LinkChip href={drive} icon={FolderOpen} label="Drive" />
-                    <LinkChip href={sheet} icon={SheetIcon} label="Sheet" />
-                    <LinkChip href={normUrl(c.swydoDashboardLink)} icon={LayoutDashboard} label="Swydo" />
-                    <LinkChip href={gmb} icon={Star} label="Review / GMB" />
-                    <LinkChip href={normUrl(c.adviceLocalLink)} icon={Compass} label="AdviceLocal" />
-                  </div>
-                </div>
-              )}
+              {/* ── Resources ──────────────────────────── links + integrations */}
+              <div className="flex flex-col gap-5">
+                {(website || drive || sheet || normUrl(c.swydoDashboardLink) || gmb || normUrl(c.adviceLocalLink)) && (
+                  <section>
+                    <SectionLabel icon={Link2}>Links &amp; dashboards</SectionLabel>
+                    <div className="flex flex-wrap gap-1.5">
+                      <LinkChip href={website} icon={Globe} label="Website" />
+                      <LinkChip href={drive} icon={FolderOpen} label="Drive" />
+                      <LinkChip href={sheet} icon={SheetIcon} label="Sheet" />
+                      <LinkChip href={normUrl(c.swydoDashboardLink)} icon={LayoutDashboard} label="Swydo" />
+                      <LinkChip href={gmb} icon={Star} label="Review / GMB" />
+                      <LinkChip href={normUrl(c.adviceLocalLink)} icon={Compass} label="AdviceLocal" />
+                    </div>
+                  </section>
+                )}
 
-              {/* Integrations */}
-              {integrationCount > 0 && (
-                <div>
-                  <SectionLabel>Integrations</SectionLabel>
-                  <ConnectionDots
-                    ga={c.gaId}
-                    gads={c.googleAdsId}
-                    fb={c.fbAccountId}
-                    lsa={c.lsaCustomerId}
-                    ghl={c.ghlLocationId}
-                    geogrids={c.geogrids}
-                    geogridLinks={c.geogridLinks}
-                    adviceLocal={c.adviceLocalLink}
-                  />
-                </div>
-              )}
+                {integrationCount > 0 && (
+                  <section>
+                    <SectionLabel icon={Plug}>Integrations</SectionLabel>
+                    <ConnectionDots
+                      ga={c.gaId}
+                      gads={c.googleAdsId}
+                      fb={c.fbAccountId}
+                      lsa={c.lsaCustomerId}
+                      ghl={c.ghlLocationId}
+                      geogrids={c.geogrids}
+                      geogridLinks={c.geogridLinks}
+                      adviceLocal={c.adviceLocalLink}
+                    />
+                  </section>
+                )}
+              </div>
 
-              {/* Notes */}
+              {/* Notes — spans the row; prose capped for readability */}
               {c.notes && (
-                <div>
-                  <SectionLabel>Notes</SectionLabel>
-                  <p className="text-[12px] text-foreground/90 whitespace-pre-wrap leading-relaxed">
+                <section className="lg:col-span-3">
+                  <SectionLabel icon={FileText}>Notes</SectionLabel>
+                  <p className="max-w-[70ch] whitespace-pre-wrap text-[12px] leading-relaxed text-foreground/90">
                     {c.notes}
                   </p>
-                </div>
+                </section>
               )}
             </div>
           </td>
@@ -449,7 +594,9 @@ function IconBtn({
       size="icon"
       onClick={onClick}
       title={title}
-      className="h-8 w-8 rounded-full text-muted-foreground/70 hover:text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+      // Always visible on touch (no hover); reveal-on-hover only where a
+      // pointer can hover, so mobile/tablet users can still reach actions.
+      className="h-8 w-8 rounded-full text-muted-foreground/70 opacity-100 transition-opacity hover:text-foreground focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
     >
       {children}
     </Button>
@@ -480,11 +627,28 @@ function LinkChip({
   );
 }
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
+function SectionLabel({
+  icon: Icon,
+  children,
+}: {
+  icon?: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+}) {
   return (
-    <p className="text-[10px] uppercase tracking-wide text-muted-foreground/70 mb-1.5">
+    <p className="mb-1.5 flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-muted-foreground/70">
+      {Icon && <Icon className="h-3 w-3 opacity-70" />}
       {children}
     </p>
+  );
+}
+
+/** Compact label/value row for the billing card. */
+function MiniRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline gap-2 text-[12px]">
+      <dt className="w-[84px] shrink-0 text-muted-foreground/70">{label}</dt>
+      <dd className="min-w-0 flex-1 break-words">{value}</dd>
+    </div>
   );
 }
 
@@ -495,11 +659,19 @@ type DetailItem = {
   mono?: boolean;
 };
 
-function DetailGroup({ title, items }: { title: string; items: DetailItem[] }) {
+function DetailGroup({
+  title,
+  icon,
+  items,
+}: {
+  title: string;
+  icon?: React.ComponentType<{ className?: string }>;
+  items: DetailItem[];
+}) {
   const present = items.filter((i) => (i.value && i.value.trim()) || i.href);
   return (
-    <div>
-      <SectionLabel>{title}</SectionLabel>
+    <section>
+      <SectionLabel icon={icon}>{title}</SectionLabel>
       {present.length === 0 ? (
         <p className="text-[12px] text-muted-foreground/40">—</p>
       ) : (
@@ -537,24 +709,10 @@ function DetailGroup({ title, items }: { title: string; items: DetailItem[] }) {
           ))}
         </dl>
       )}
-    </div>
+    </section>
   );
 }
 
-function BillingPill({ status }: { status: string }) {
-  const style = BILLING_STYLE[status];
-  if (!style) return null;
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide shrink-0 ring-1 ring-inset",
-        style.cls
-      )}
-    >
-      {style.label}
-    </span>
-  );
-}
 
 function ServiceChip({ plan }: { plan: ServiceSummary }) {
   const style = BILLING_STYLE[plan.billingStatus] ?? BILLING_STYLE.CANCELED;

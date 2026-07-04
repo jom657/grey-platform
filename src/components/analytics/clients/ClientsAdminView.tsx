@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { isPayingCoarse } from "@/lib/clients/coarse-billing";
 import { ClientsTable } from "./ClientsTable";
 import { ClientEditSheet } from "./ClientEditSheet";
 import { CreateProjectModal } from "@/components/project/create-project-modal";
@@ -41,9 +42,11 @@ function hasIntegrations(c: ClientAccountWithProject): boolean {
 export function ClientsAdminView({
   clients: initialClients,
   projectOptions,
+  isAdmin,
 }: {
   clients: ClientAccountWithProject[];
   projectOptions: HubProjectOption[];
+  isAdmin: boolean;
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -63,7 +66,7 @@ export function ClientsAdminView({
     for (const c of clients) {
       if (c.status === "ACTIVE") active++;
       if (c.linkedProject) linked++;
-      if (c.billing === "ACTIVE" || c.billing === "PAID") paying++;
+      if (isPayingCoarse(c.billingStatusCoarse)) paying++;
       if (hasIntegrations(c)) connected++;
     }
     return { total: clients.length, active, linked, paying, connected };
@@ -101,8 +104,7 @@ export function ClientsAdminView({
       if (link === "linked" && !c.linkedProject) return false;
       if (link === "unlinked" && c.linkedProject) return false;
       if (connected === "has" && !hasIntegrations(c)) return false;
-      if (paying === "yes" && c.billing !== "ACTIVE" && c.billing !== "PAID")
-        return false;
+      if (paying === "yes" && !isPayingCoarse(c.billingStatusCoarse)) return false;
       if (!q) return true;
       return (
         c.businessName.toLowerCase().includes(q) ||
@@ -281,6 +283,7 @@ export function ClientsAdminView({
           onCreateProject={(c) =>
             setCreateProjectFor({ id: c.id, businessName: c.businessName })
           }
+          isAdmin={isAdmin}
         />
       </div>
 

@@ -191,6 +191,11 @@ model ClientAccount {
   // HighLevel sub-account (CRM).
   ghlLocationId String?
 
+  // Stripe customer for live billing status on the Clients Page. Nullable —
+  // set via the hybrid picker (auto-suggest + admin confirm). Derived status
+  // is computed on read; nothing else is stored.
+  stripeCustomerId String?
+
   // Imported magnet extras so the magnet row is no longer the editing surface.
   services           String?
   clientDrive        String?
@@ -215,6 +220,7 @@ model ClientAccount {
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
+  @@index([stripeCustomerId])
 }
 
 model Subproject {
