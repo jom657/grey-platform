@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ConnectionDots } from "./ConnectionDots";
 import { ProjectInlinePicker } from "./ProjectInlinePicker";
+import { StripeCustomerPicker } from "./StripeCustomerPicker";
 import type {
   ClientAccountWithProject,
   HubProjectOption,
@@ -34,7 +35,27 @@ const BILLING_STYLE: Record<string, { label: string; cls: string }> = {
   PAID: { label: "Paid", cls: "bg-sky-500/15 text-sky-400 ring-sky-500/25" },
   PENDING: { label: "Pending", cls: "bg-amber-500/15 text-amber-400 ring-amber-500/25" },
   CANCELED: { label: "Canceled", cls: "bg-rose-500/12 text-rose-400 ring-rose-500/20" },
+  // Live Stripe-derived variants:
+  PAYING: { label: "Paying", cls: "bg-emerald-500/15 text-emerald-400 ring-emerald-500/25" },
+  PAST_DUE: { label: "Past due", cls: "bg-rose-500/15 text-rose-400 ring-rose-500/25" },
+  LAPSED: { label: "Lapsed", cls: "bg-amber-500/15 text-amber-400 ring-amber-500/25" },
 };
+
+function fmtCents(cents: number | null | undefined): string {
+  if (cents == null) return "—";
+  return `$${(cents / 100).toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  })}`;
+}
+function fmtUnix(secs: number | null | undefined): string {
+  if (secs == null) return "—";
+  return new Date(secs * 1000).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
 
 // Deterministic monogram palette (chip pattern — theme-safe).
 const MONO = [
@@ -228,9 +249,11 @@ function ClientRow({
           )}
         </td>
 
-        {/* Billing */}
+        {/* Billing — live Stripe status wins when the client is linked. */}
         <td className="px-3 py-2.5 align-middle hidden md:table-cell">
-          {c.billing ? (
+          {c.liveBilling ? (
+            <BillingPill status={c.liveBilling.status} />
+          ) : c.billing ? (
             <BillingPill status={c.billing} />
           ) : (
             <span className="text-[12px] text-muted-foreground/40">—</span>
@@ -352,6 +375,81 @@ function ClientRow({
                   )}
                 </div>
               )}
+
+              {/* Billing (Stripe) */}
+              <div>
+                <SectionLabel>Billing (Stripe)</SectionLabel>
+                {c.liveBilling ? (
+                  <div className="flex flex-col gap-2 text-[12.5px]">
+                    <div className="flex items-center gap-2">
+                      <BillingPill status={c.liveBilling.status} />
+                      {c.stripeCustomerId && (
+                        <a
+                          href={`https://dashboard.stripe.com/customers/${c.stripeCustomerId}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-primary hover:underline"
+                        >
+                          View in Stripe <ExternalLink className="h-3 w-3 opacity-60" />
+                        </a>
+                      )}
+                    </div>
+                    <dl className="space-y-1">
+                      {[
+                        {
+                          label: "MRR",
+                          value:
+                            c.liveBilling.mrrCents != null
+                              ? `${fmtCents(c.liveBilling.mrrCents)}/mo`
+                              : null,
+                        },
+                        {
+                          label: "Last payment",
+                          value: c.liveBilling.lastPaymentAt
+                            ? `${fmtCents(c.liveBilling.lastPaymentCents)} · ${fmtUnix(c.liveBilling.lastPaymentAt)}`
+                            : null,
+                        },
+                        {
+                          label: "Next invoice",
+                          value: c.liveBilling.nextInvoiceAt
+                            ? fmtUnix(c.liveBilling.nextInvoiceAt)
+                            : null,
+                        },
+                        {
+                          label: "Past due",
+                          value:
+                            c.liveBilling.pastDueCents > 0
+                              ? fmtCents(c.liveBilling.pastDueCents)
+                              : null,
+                        },
+                      ]
+                        .filter((i) => i.value != null)
+                        .map((i) => (
+                          <div key={i.label} className="flex items-baseline gap-2 text-[12px]">
+                            <dt className="w-[84px] shrink-0 text-muted-foreground/70">
+                              {i.label}
+                            </dt>
+                            <dd className="min-w-0 flex-1 break-words">{i.value}</dd>
+                          </div>
+                        ))}
+                    </dl>
+                    <StripeCustomerPicker
+                      clientAccountId={c.id}
+                      currentCustomerId={c.stripeCustomerId}
+                      currentCustomerName={null}
+                    />
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    <p className="text-[12px] text-muted-foreground/70">Not linked to Stripe.</p>
+                    <StripeCustomerPicker
+                      clientAccountId={c.id}
+                      currentCustomerId={c.stripeCustomerId}
+                      currentCustomerName={null}
+                    />
+                  </div>
+                )}
+              </div>
 
               {/* Project */}
               <div>

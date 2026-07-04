@@ -15,6 +15,9 @@ import {
 } from "@/lib/clients/schema";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { syncClientAccountToProjectOverview } from "@/lib/clients/upsert";
+import { getAccountSnapshot } from "@/lib/stripe/snapshot";
+import { deriveBillingStatus } from "@/lib/stripe/derive";
+import type { LiveBillingDetail } from "@/lib/stripe/types";
 import { LINK_CONFLICT_MARKER } from "@/lib/magnet/clients-admin-schema";
 import {
   SERVICE_META,
@@ -42,6 +45,7 @@ export type ClientAccountWithProject = ClientAccount & {
   linkedProject: LinkedProject;
   servicePlans: ServiceSummary[];
   billing: BillingRollup;
+  liveBilling: LiveBillingDetail | null;
 };
 
 type ProjectServiceRow = {
@@ -84,7 +88,10 @@ type AccountRow = ClientAccount & {
   clientServices: ProjectServiceRow[];
 };
 
-function withProject(account: AccountRow): ClientAccountWithProject {
+function withProject(
+  account: AccountRow,
+  liveBilling: LiveBillingDetail | null = null
+): ClientAccountWithProject {
   const { project, clientServices, ...rest } = account;
   const servicePlans = summarizeServices(clientServices);
   return {
@@ -92,6 +99,7 @@ function withProject(account: AccountRow): ClientAccountWithProject {
     linkedProject: project ? { id: project.id, name: project.name } : null,
     servicePlans,
     billing: rollupBilling(servicePlans),
+    liveBilling,
   };
 }
 
@@ -114,7 +122,13 @@ export async function listClientAccounts(): Promise<ClientAccountWithProject[]> 
     include: ACCOUNT_INCLUDE,
     orderBy: { businessName: "asc" },
   });
-  return rows.map(withProject);
+  const snapshot = await getAccountSnapshot();
+  const now = Date.now();
+  return rows.map((row) => {
+    const snap = row.stripeCustomerId ? snapshot.get(row.stripeCustomerId) : undefined;
+    const live = snap ? deriveBillingStatus(snap, now) : null;
+    return withProject(row, live);
+  });
 }
 
 export async function getClientAccount(
@@ -125,7 +139,10 @@ export async function getClientAccount(
     where: { id },
     include: ACCOUNT_INCLUDE,
   });
-  return row ? withProject(row) : null;
+  if (!row) return null;
+  const snapshot = await getAccountSnapshot();
+  const snap = row.stripeCustomerId ? snapshot.get(row.stripeCustomerId) : undefined;
+  return withProject(row, snap ? deriveBillingStatus(snap, Date.now()) : null);
 }
 
 async function returnWithProject(id: string): Promise<ClientAccountWithProject> {

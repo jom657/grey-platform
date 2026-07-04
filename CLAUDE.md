@@ -544,6 +544,14 @@ DISCORD_WEBHOOK_MEETING_NOTES="https://discord.com/api/webhooks/..."
 # these channels but the call sites aren't built yet.
 # DISCORD_WEBHOOK_CLIENT_REQUESTS="..."
 # DISCORD_WEBHOOK_WHATSAPP_TASKS="..."
+
+# Stripe — live billing status on the Clients Page (/analytics/clients).
+# When unset, the Clients Page falls back to manually-entered billing pills
+# (silent no-op). Read-only usage: subscriptions + invoices + customer
+# delinquency, batched and cached ~10 min.
+STRIPE_SECRET_KEY="sk_live_..."
+# Reserved for the future webhook phase (real-time push) — unused today.
+# STRIPE_WEBHOOK_SECRET="whsec_..."
 ```
 
 **Deployment:** App runs on **Railway** (Docker). `vercel.json` crons do **not** run — email digests are scheduled via `node-cron` inside `instrumentation.ts`.
