@@ -240,6 +240,9 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     ? [
         { title: "Dashboard", href: "/analytics", icon: BarChart3 },
         { title: "Clients", href: "/analytics/clients", icon: Building2 },
+        ...(isAdmin
+          ? [{ title: "Billing", href: "/analytics/billing", icon: CreditCard }]
+          : []),
       ]
     : isClient && clientProjects.length > 0
       ? [

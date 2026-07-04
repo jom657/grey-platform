@@ -20,7 +20,7 @@ const MONTHS_PER: Record<StripeInterval, number> = {
   year: 12,
 };
 
-function monthlyEquivalentCents(sub: StripeSub): number {
+export function monthlyEquivalentCents(sub: StripeSub): number {
   const perCycleMonths = MONTHS_PER[sub.interval] * sub.intervalCount;
   if (perCycleMonths <= 0) return sub.intervalCents;
   return Math.round(sub.intervalCents / perCycleMonths);

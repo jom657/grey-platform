@@ -18,6 +18,10 @@ import { syncClientAccountToProjectOverview } from "@/lib/clients/upsert";
 import { getAccountSnapshot } from "@/lib/stripe/snapshot";
 import { deriveBillingStatus } from "@/lib/stripe/derive";
 import type { LiveBillingDetail } from "@/lib/stripe/types";
+import {
+  coarseBillingStatus,
+  type CoarseBillingStatus,
+} from "@/lib/clients/coarse-billing";
 import { LINK_CONFLICT_MARKER } from "@/lib/magnet/clients-admin-schema";
 import {
   SERVICE_META,
@@ -46,6 +50,7 @@ export type ClientAccountWithProject = ClientAccount & {
   servicePlans: ServiceSummary[];
   billing: BillingRollup;
   liveBilling: LiveBillingDetail | null;
+  billingStatusCoarse: CoarseBillingStatus | null;
 };
 
 type ProjectServiceRow = {
@@ -90,16 +95,21 @@ type AccountRow = ClientAccount & {
 
 function withProject(
   account: AccountRow,
-  liveBilling: LiveBillingDetail | null = null
+  liveBilling: LiveBillingDetail | null = null,
+  includeFigures = true
 ): ClientAccountWithProject {
   const { project, clientServices, ...rest } = account;
   const servicePlans = summarizeServices(clientServices);
+  const billing = rollupBilling(servicePlans);
   return {
     ...rest,
     linkedProject: project ? { id: project.id, name: project.name } : null,
     servicePlans,
-    billing: rollupBilling(servicePlans),
-    liveBilling,
+    billing,
+    // Figures (MRR, invoice amounts, past-due $) only for admins.
+    liveBilling: includeFigures ? liveBilling : null,
+    // Coarse status string is safe for everyone.
+    billingStatusCoarse: coarseBillingStatus(liveBilling?.status ?? null, billing),
   };
 }
 
@@ -117,7 +127,8 @@ const ACCOUNT_INCLUDE = {
 } as const;
 
 export async function listClientAccounts(): Promise<ClientAccountWithProject[]> {
-  await requireAdminOrManager();
+  const { role } = await requireAdminOrManager();
+  const includeFigures = role === "ADMIN";
   const rows = await prisma.clientAccount.findMany({
     include: ACCOUNT_INCLUDE,
     orderBy: { businessName: "asc" },
@@ -127,14 +138,15 @@ export async function listClientAccounts(): Promise<ClientAccountWithProject[]> 
   return rows.map((row) => {
     const snap = row.stripeCustomerId ? snapshot.get(row.stripeCustomerId) : undefined;
     const live = snap ? deriveBillingStatus(snap, now) : null;
-    return withProject(row, live);
+    return withProject(row, live, includeFigures);
   });
 }
 
 export async function getClientAccount(
   id: string
 ): Promise<ClientAccountWithProject | null> {
-  await requireAdminOrManager();
+  const { role } = await requireAdminOrManager();
+  const includeFigures = role === "ADMIN";
   const row = await prisma.clientAccount.findUnique({
     where: { id },
     include: ACCOUNT_INCLUDE,
@@ -142,7 +154,11 @@ export async function getClientAccount(
   if (!row) return null;
   const snapshot = await getAccountSnapshot();
   const snap = row.stripeCustomerId ? snapshot.get(row.stripeCustomerId) : undefined;
-  return withProject(row, snap ? deriveBillingStatus(snap, Date.now()) : null);
+  return withProject(
+    row,
+    snap ? deriveBillingStatus(snap, Date.now()) : null,
+    includeFigures
+  );
 }
 
 async function returnWithProject(id: string): Promise<ClientAccountWithProject> {

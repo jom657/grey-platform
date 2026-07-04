@@ -26,5 +26,11 @@ export default async function AnalyticsClientsPage() {
     listProjectsForClientPicker(),
   ]);
 
-  return <ClientsAdminView clients={clients} projectOptions={projectOptions} />;
+  return (
+    <ClientsAdminView
+      clients={clients}
+      projectOptions={projectOptions}
+      isAdmin={user?.role === "ADMIN"}
+    />
+  );
 }

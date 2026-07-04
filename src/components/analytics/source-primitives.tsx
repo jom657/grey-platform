@@ -104,6 +104,7 @@ export function SourceKpiCard({
   current,
   prior,
   invertDelta = false,
+  valueColor,
 }: {
   label: string;
   value: string;
@@ -114,6 +115,8 @@ export function SourceKpiCard({
   prior?: number | null;
   /** When true, downward movement is good (CPC, CPL, bounce rate). */
   invertDelta?: boolean;
+  /** Override the value color (e.g. a risk figure like past-due). */
+  valueColor?: string;
 }) {
   return (
     <AnalyticsCard variant="elevated" className="!p-0">
@@ -130,7 +133,7 @@ export function SourceKpiCard({
         <div
           className="text-[28px] font-semibold tabular-nums leading-[1.1]"
           style={{
-            color: "var(--text-0, currentColor)",
+            color: valueColor ?? "var(--text-0, currentColor)",
             letterSpacing: "-0.02em",
           }}
         >
