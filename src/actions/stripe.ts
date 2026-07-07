@@ -112,6 +112,18 @@ export async function linkStripeCustomerToClient(
   revalidatePath("/analytics/clients");
 }
 
+/** Detach a Stripe customer from whatever client it's linked to (billing page).
+ *  ADMIN only. */
+export async function unlinkStripeCustomer(stripeCustomerId: string): Promise<void> {
+  await requireAdmin();
+  await prisma.clientAccount.updateMany({
+    where: { stripeCustomerId },
+    data: { stripeCustomerId: null },
+  });
+  revalidatePath("/analytics/billing");
+  revalidatePath("/analytics/clients");
+}
+
 /** Portfolio billing KPIs across all Stripe-linked clients. ADMIN only. */
 export async function getBillingPortfolio(): Promise<BillingPortfolio> {
   await requireAdmin();

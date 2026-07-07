@@ -59,6 +59,37 @@ test("single paid invoice => one_time", () => {
   expect(c.cadenceDays).toBeNull();
 });
 
+test("two unequal invoices => one_time (not recurring)", () => {
+  const c = classifyBilling(
+    snap({ invoices: [inv(0, 99700), inv(30 * DAY, 50000)] })
+  );
+  expect(c.type).toBe("one_time");
+});
+
+test("two equal invoices 6 months apart => one_time (cadence too long)", () => {
+  const c = classifyBilling(
+    snap({ invoices: [inv(0, 40000), inv(180 * DAY, 40000)] })
+  );
+  expect(c.type).toBe("one_time");
+});
+
+test("equal amounts but wildly irregular spacing => one_time", () => {
+  const c = classifyBilling(
+    snap({
+      invoices: [inv(0, 40000), inv(5 * DAY, 40000), inv(95 * DAY, 40000)],
+    })
+  );
+  expect(c.type).toBe("one_time");
+});
+
+test("two equal invoices ~monthly => recurring_invoice", () => {
+  const c = classifyBilling(
+    snap({ invoices: [inv(0, 40000), inv(30 * DAY, 40000)] })
+  );
+  expect(c.type).toBe("recurring_invoice");
+  expect(c.cadenceDays).toBe(30);
+});
+
 test("canceled sub + no paid invoices => none", () => {
   const c = classifyBilling(
     snap({ subscriptions: [sub("canceled")], invoices: [inv(0, 5000, false)] })

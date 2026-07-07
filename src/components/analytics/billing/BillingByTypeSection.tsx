@@ -7,7 +7,7 @@
 
 import { useMemo } from "react";
 import Link from "next/link";
-import { Repeat, CalendarClock, Receipt } from "lucide-react";
+import { Repeat, CalendarClock, Receipt, Download } from "lucide-react";
 import { DataTable, Th, Td } from "@/components/analytics/source-primitives";
 import { fmtCents, fmtUnix } from "./billing-ui";
 import type { StripeAccountRow } from "@/actions/stripe";
@@ -40,6 +40,27 @@ function amountLabel(a: StripeAccountRow): string {
     return cad ? `${amt} · ${cad}` : amt;
   }
   return amt; // one_time
+}
+
+const TYPE_CSV_LABEL: Record<GroupId, string> = {
+  subscription: "Subscription",
+  recurring_invoice: "Recurring invoice",
+  one_time: "One-time",
+};
+
+/** unix seconds -> YYYY-MM-DD (locale-independent, comma-free for CSV). */
+function isoDate(secs: number): string {
+  return new Date(secs * 1000).toISOString().slice(0, 10);
+}
+
+/** RFC-4180 field escaping: quote when the value has a comma/quote/newline. */
+function csvCell(v: string | number | null | undefined): string {
+  const s = v == null ? "" : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function amountUsd(cents: number | null | undefined): string {
+  return cents == null ? "" : (cents / 100).toFixed(2);
 }
 
 export function BillingByTypeSection({
@@ -79,8 +100,78 @@ export function BillingByTypeSection({
       0
     );
 
+  const totalCount =
+    grouped.subscription.length +
+    grouped.recurring_invoice.length +
+    grouped.one_time.length;
+
+  function exportCsv() {
+    const header = [
+      "Type",
+      "Business Name",
+      "Contact Name",
+      "Email",
+      "Service",
+      "Amount (USD)",
+      "Cadence",
+      "Payments",
+      "Payment Dates",
+      "Status",
+      "Stripe Customer ID",
+    ];
+    const lines = [header.map(csvCell).join(",")];
+
+    for (const { id } of GROUPS) {
+      for (const a of grouped[id]) {
+        const client = clientByCustomer.get(a.customerId);
+        const amountCents = id === "subscription" ? a.mrrCents : a.typicalAmountCents;
+        const status = !client ? "Unlinked" : client.status === "ACTIVE" ? "Active" : "Archived";
+        lines.push(
+          [
+            TYPE_CSV_LABEL[id],
+            client?.businessName ?? a.name ?? "",
+            client?.contactName ?? "",
+            client?.contactEmail ?? a.email ?? "",
+            client ? [...new Set(client.servicePlans.map((p) => p.code))].join(" ") : "",
+            amountUsd(amountCents),
+            id === "recurring_invoice" ? cadenceLabel(a.cadenceDays) : "",
+            String(a.paymentCount),
+            a.paymentDates.map(isoDate).join("; "),
+            status,
+            a.customerId,
+          ]
+            .map(csvCell)
+            .join(",")
+        );
+      }
+    }
+
+    const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `billing-by-type-${stamp}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[12px]" style={{ color: "var(--text-3, hsl(220 10% 40%))" }}>
+          {totalCount} paying {totalCount === 1 ? "account" : "accounts"} across 3 billing types
+        </p>
+        <button
+          type="button"
+          onClick={exportCsv}
+          disabled={totalCount === 0}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/60 bg-card/50 px-3 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
+        >
+          <Download className="h-3.5 w-3.5" /> Export CSV
+        </button>
+      </div>
+
       {GROUPS.map(({ id, label, icon: Icon, blurb }) => {
         const rows = grouped[id];
         if (rows.length === 0) return null;
