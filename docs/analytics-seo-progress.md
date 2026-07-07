@@ -35,6 +35,9 @@ All `npx tsc --noEmit` clean. **Not yet browser-verified** (see Verification).
 - **GHL Revenue / ROI** (#9) — won revenue, open pipeline, win rate, ROAS, recent deals. Live via `crmFetch`, single-client. `src/lib/crm/opportunities.ts`, GHL view 3rd section.
 - **Site Health** (#12) — new tab. Core Web Vitals (CrUX) + Lighthouse score via PageSpeed, mobile/desktop toggle. `src/lib/pagespeed/*`, `SiteHealthView.tsx`. Needs `PAGESPEED_API_KEY`.
 - **Call quality** (#15) — qualified-call rate, duration mix, new/returning callers. In the GHL Calls view, off `ghl_calls_all_subaccounts`.
+- **AI Visibility** (#14) — new single-client tab. Auto-generates consumer prompts, queries cheap LLMs (Claude Haiku / GPT-4.1 mini / Gemini via existing agent keys), substring-checks brand mentions → prompt×model matrix. `src/lib/agents/llm-visibility/`, `LlmVisibilityView.tsx`. Measures training-knowledge visibility (not live ChatGPT/AI Overviews); prompts are category-level (no location field).
+
+**This was the last self-contained item.** Every remaining task needs an external account/approval before it can be built (see below).
 
 Plus: project header **Analytics deep-link button** (replaced the inline Analytics sub-tab).
 
@@ -63,10 +66,12 @@ Plus: project header **Analytics deep-link button** (replaced the inline Analyti
 - **#10 Reviews & reputation** — depends on GBP (or a reviews API).
 - **#11 Keyword rank tracking + SERP features** — needs a rank-tracking provider/API.
 - **#13 Backlinks / domain authority** — needs a paid Ahrefs/Moz/Semrush API key.
-- **#14 AI Overview / LLM visibility** — track citations in ChatGPT/Perplexity/AI
-  Overviews; needs a prompt-checking harness (can reuse the agents module LLM keys).
 - **#16 Rework health score** — fold GBP, reviews, off-page, technical signals into
   `lib/magnet/health-score.ts`. Do AFTER the above land.
+
+(#14 AI Visibility shipped — see above. A future upgrade would query the *real*
+consumer products via Perplexity API / SERP scraping for live AI-Overview
+citations, rather than model training knowledge.)
 
 ## Key patterns (for resuming)
 

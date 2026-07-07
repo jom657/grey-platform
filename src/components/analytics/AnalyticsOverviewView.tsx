@@ -22,6 +22,7 @@ import { GoogleAdsView } from "./source-views/GoogleAdsView";
 import { LsaView } from "./source-views/LsaView";
 import { GhlView } from "./source-views/GhlView";
 import { SiteHealthView } from "./source-views/SiteHealthView";
+import { LlmVisibilityView } from "./source-views/LlmVisibilityView";
 import { GscView } from "./source-views/GscView";
 import { BingView } from "./source-views/BingView";
 import { GaView } from "./source-views/GaView";
@@ -359,8 +360,12 @@ export function AnalyticsOverviewView({
              we know the data exists. */
           hiddenIds={(() => {
             const hidden = new Set<SourceId>();
-            // Site Health (PageSpeed) runs against one site — single-client only.
-            if (!filteringByClient) hidden.add("siteHealth");
+            // Site Health (PageSpeed) + AI Visibility (LLM queries) are
+            // single-client only.
+            if (!filteringByClient) {
+              hidden.add("siteHealth");
+              hidden.add("llmVisibility");
+            }
             // Local Presence: single-client AND the magnet row actually has data.
             const localOk =
               filteringByClient &&
@@ -614,6 +619,14 @@ function SourceSectionRenderer({
     case "siteHealth":
       return (
         <SiteHealthView
+          magnetClientId={magnetClientId}
+          meta={meta}
+          scopeLabel={scopeLabel}
+        />
+      );
+    case "llmVisibility":
+      return (
+        <LlmVisibilityView
           magnetClientId={magnetClientId}
           meta={meta}
           scopeLabel={scopeLabel}

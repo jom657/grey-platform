@@ -26,7 +26,8 @@ export type SourceId =
   | "llm"
   | "ghl"
   | "local"
-  | "siteHealth";
+  | "siteHealth"
+  | "llmVisibility";
 
 export type SourceMeta = {
   id: SourceId;
@@ -149,6 +150,15 @@ export const SOURCES: readonly SourceMeta[] = [
     Icon: Gauge,
     color: "var(--c-llm, #f59e0b)",
     // No detailedKey — single-client-only, fetched on demand (like `local`).
+  },
+  {
+    id: "llmVisibility",
+    label: "AI Visibility",
+    short: "AI",
+    subtitle: "Brand visibility across LLMs",
+    Icon: Sparkles,
+    color: "var(--c-llm, #f59e0b)",
+    // No detailedKey — single-client-only, on-demand LLM queries.
   },
 ] as const;
 

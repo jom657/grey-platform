@@ -82,6 +82,7 @@ import {
 import { magnetQuery } from "@/lib/magnet/db";
 import { isPageSpeedConfigured, fetchSiteHealth } from "@/lib/pagespeed/api";
 import type { PsiStrategy, SiteHealthResult } from "@/lib/pagespeed/types";
+import { buildVisibility, type LlmVisibilityResult } from "@/lib/agents/llm-visibility";
 import {
   computeOverallAnalysis,
   computeClientHeadline,
@@ -763,6 +764,54 @@ export async function getSiteHealth(
 
   const data = await fetchSiteHealth(website, strategy);
   return { configured: true, ...data };
+}
+
+/** AI Visibility for a single client — asks LLMs consumer discovery questions
+ *  and checks whether the brand appears. Reuses the agents-module LLM keys.
+ *  Single-client only; driven by the on-demand LlmVisibilityView panel. */
+export async function getLlmVisibility(
+  magnetClientId: number,
+  opts?: { bypassCache?: boolean }
+): Promise<LlmVisibilityResult> {
+  const access = await requireAnalyticsAccess();
+  if (
+    access.kind === "client" &&
+    !access.magnetClientIds.includes(magnetClientId)
+  ) {
+    throw new Error("Forbidden: client not in your scope.");
+  }
+  if (!isMagnetConfigured()) {
+    return { configured: false, reason: "magnet-missing" };
+  }
+
+  const rows = await magnetQuery<{
+    business_name: string | null;
+    website: string | null;
+    services: string | null;
+  }>(
+    `SELECT business_name, website, services FROM clients WHERE id = $1 LIMIT 1`,
+    [magnetClientId]
+  );
+  const row = rows[0];
+  if (!row || (!row.business_name && !row.website)) {
+    return { configured: false, reason: "no-website" };
+  }
+
+  try {
+    const data = await buildVisibility(
+      {
+        id: magnetClientId,
+        businessName: row.business_name,
+        website: row.website,
+        services: row.services,
+      },
+      { bypassCache: opts?.bypassCache, nowIso: new Date().toISOString() }
+    );
+    return { configured: true, ...data };
+  } catch {
+    // Thrown when no LLM provider key is configured anywhere.
+    return { configured: false, reason: "no-llm" };
+  }
 }
 
 function parseGeogridLinks(raw: string | null): GeogridLink[] {
