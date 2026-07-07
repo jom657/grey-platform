@@ -207,12 +207,19 @@ export function StripeAccountsTable({
               </Td>
               <Td>
                 {a.linkedClient ? (
-                  <Link
-                    href={`/analytics/billing?client=${a.linkedClient.id}`}
-                    className="text-primary hover:underline"
-                  >
-                    {a.linkedClient.businessName}
-                  </Link>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Link
+                      href={`/analytics/billing?client=${a.linkedClient.id}`}
+                      className="text-primary hover:underline"
+                    >
+                      {a.linkedClient.businessName}
+                    </Link>
+                    <LinkClientPicker
+                      stripeCustomerId={a.customerId}
+                      clients={clientOptions}
+                      currentClientId={a.linkedClient.id}
+                    />
+                  </span>
                 ) : (
                   <LinkClientPicker
                     stripeCustomerId={a.customerId}
