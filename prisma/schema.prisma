@@ -1702,3 +1702,23 @@ model ApprovalItem {
   @@unique([boardId, driveFileId])
   @@index([boardId])
 }
+
+// Persisted snapshot of an on-demand, single-client analytics result (Site
+// Health, AI Visibility, Rank Tracker, Backlinks). Lets those tabs load the
+// last-fetched result instantly + show "Updated X ago", so the live/paid API
+// only runs on an explicit Refresh (or the very first auto-run per client/tab).
+model AnalyticsSnapshot {
+  id             String   @id @default(cuid())
+  // FK-by-value into the external magnet DB's clients.id.
+  magnetClientId Int
+  // "site-health" | "llm-visibility" | "rank-tracker" | "backlinks".
+  feature        String
+  // Sub-key within a feature (e.g. Site Health strategy "mobile"/"desktop").
+  variant        String   @default("")
+  // The feature's result data (the `configured: true` payload sans wrapper).
+  payload        Json
+  fetchedAt      DateTime @default(now())
+
+  @@unique([magnetClientId, feature, variant])
+  @@index([magnetClientId])
+}

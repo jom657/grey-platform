@@ -746,3 +746,87 @@ export function ShareDonut({
     </div>
   );
 }
+
+// ── Radial score gauge (PageSpeed-style) ──────────────────────────────────────
+// A circular progress ring: faint track + a colored arc proportional to
+// value/max, with the value + label centered. Arc animates in on mount and
+// snaps instantly under prefers-reduced-motion.
+export function ScoreGauge({
+  value,
+  max = 100,
+  label,
+  display,
+  color = "var(--accent, #18cfe3)",
+  size = 148,
+  stroke = 9,
+}: {
+  value: number;
+  max?: number;
+  label?: string;
+  /** Overrides the centered text (e.g. "514" for a 0–1000 rank). */
+  display?: string;
+  color?: string;
+  size?: number;
+  stroke?: number;
+}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  const frac = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+  const R = 50 - stroke / 2;
+  const C = 2 * Math.PI * R;
+  const offset = mounted ? C * (1 - frac) : C;
+
+  return (
+    <div
+      className="relative shrink-0"
+      style={{ width: size, height: size }}
+      role="img"
+      aria-label={`${label ?? "score"}: ${display ?? value} of ${max}`}
+    >
+      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+        <circle
+          cx="50"
+          cy="50"
+          r={R}
+          fill="none"
+          stroke="var(--border, rgba(220,226,222,0.14))"
+          strokeOpacity={0.5}
+          strokeWidth={stroke}
+        />
+        <circle
+          cx="50"
+          cy="50"
+          r={R}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={C}
+          strokeDashoffset={offset}
+          className="motion-reduce:!transition-none"
+          style={{
+            transition: "stroke-dashoffset 950ms cubic-bezier(0.22, 1, 0.36, 1)",
+            filter: `drop-shadow(0 0 4px ${color}55)`,
+          }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span
+          className="text-[30px] font-semibold leading-none tabular-nums"
+          style={{ color }}
+        >
+          {display ?? value}
+        </span>
+        {label && (
+          <span className="mt-1 text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+            {label}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

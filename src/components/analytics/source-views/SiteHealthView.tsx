@@ -4,12 +4,14 @@
 // on-demand fetch (PageSpeed is slow). Shows the CrUX pass/fail assessment, the
 // Lighthouse performance score, and LCP/INP/CLS tiles.
 
-import { useEffect, useState, useTransition } from "react";
-import { Loader2, ExternalLink, Smartphone, Monitor } from "lucide-react";
+import { useState } from "react";
+import { Loader2, ExternalLink, Smartphone, Monitor, Zap, AlertTriangle } from "lucide-react";
 import { getSiteHealth } from "@/actions/analytics";
 import { cn } from "@/lib/utils";
 import { SourceHeader } from "../SourceHeader";
-import { TableCard } from "../source-primitives";
+import { SnapshotControls } from "../SnapshotControls";
+import { useOnDemandData } from "../use-ondemand-data";
+import { ScoreGauge } from "../charts";
 import type { SourceMeta } from "../source-registry";
 import type {
   CwvCategory,
@@ -31,31 +33,97 @@ function scoreCategory(score: number | null): CwvCategory {
   return "poor";
 }
 
-function Tile({
+const BADGE_LABEL: Record<CwvCategory, string> = {
+  good: "GOOD",
+  ni: "NEEDS WORK",
+  poor: "POOR",
+  none: "—",
+};
+
+function StatusBadge({ category }: { category: CwvCategory }) {
+  const color = CAT_TONE[category].color;
+  return (
+    <span
+      className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide"
+      style={{
+        color: category === "poor" ? "#fff" : "#0a0e14",
+        background: color,
+      }}
+    >
+      {BADGE_LABEL[category]}
+    </span>
+  );
+}
+
+function fmtBytes(b: number | null): string {
+  if (b == null) return "—";
+  if (b >= 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB`;
+  if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+  return `${b} B`;
+}
+function fmtLoad(ms: number | null): string {
+  if (ms == null) return "—";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+}
+
+// Health category for a "lower is better" lab stat.
+function statCategory(
+  value: number | null,
+  goodMax: number,
+  niMax: number
+): CwvCategory {
+  if (value == null) return "none";
+  return value <= goodMax ? "good" : value <= niMax ? "ni" : "poor";
+}
+
+function StatKpi({
   label,
   value,
-  sub,
-  color,
+  category,
 }: {
   label: string;
   value: string;
-  sub?: string;
-  color?: string;
+  category: CwvCategory;
 }) {
   return (
     <div className="analytics-subcard rounded-xl p-4">
-      <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
-        {label}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          {label}
+        </span>
+        <StatusBadge category={category} />
       </div>
       <div
-        className="mt-1 text-[26px] font-semibold tabular-nums leading-none"
-        style={{ color: color ?? "var(--text-0, currentColor)" }}
+        className="mt-2.5 text-[26px] font-semibold leading-none tabular-nums"
+        style={{ color: CAT_TONE[category].color }}
       >
         {value}
       </div>
-      {sub && (
-        <div className="mt-1 text-[11px] text-muted-foreground">{sub}</div>
-      )}
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  category,
+}: {
+  label: string;
+  value: string;
+  category: CwvCategory;
+}) {
+  return (
+    <div className="analytics-subcard rounded-xl p-4 transition-colors hover:border-border">
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-[13px] font-medium text-foreground/75">{label}</span>
+        <StatusBadge category={category} />
+      </div>
+      <div
+        className="mt-2.5 text-[26px] font-semibold leading-none tabular-nums"
+        style={{ color: CAT_TONE[category].color }}
+      >
+        {value}
+      </div>
     </div>
   );
 }
@@ -70,22 +138,12 @@ export function SiteHealthView({
   scopeLabel?: string;
 }) {
   const [strategy, setStrategy] = useState<PsiStrategy>("mobile");
-  const [data, setData] = useState<SiteHealthResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  useEffect(() => {
-    if (magnetClientId == null) return;
-    setError(null);
-    setData(null);
-    startTransition(async () => {
-      try {
-        setData(await getSiteHealth(magnetClientId, strategy));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Failed to load Site Health.");
-      }
-    });
-  }, [magnetClientId, strategy]);
+  const cacheKey =
+    magnetClientId != null ? `site-health:${magnetClientId}:${strategy}` : null;
+  const { data, error, pending, refresh } = useOnDemandData<SiteHealthResult>(
+    cacheKey,
+    (refresh) => getSiteHealth(magnetClientId as number, strategy, { refresh })
+  );
 
   const notConfiguredNote = (reason: string) => {
     const msg =
@@ -131,6 +189,13 @@ export function SiteHealthView({
         })}
       </div>
 
+      <SnapshotControls
+        fetchedAt={data?.configured ? data.fetchedAt : null}
+        pending={pending}
+        onRefresh={refresh}
+        caveat={`${strategy === "mobile" ? "Mobile" : "Desktop"} · Core Web Vitals via PageSpeed`}
+      />
+
       {pending && (
         <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -148,62 +213,145 @@ export function SiteHealthView({
 
       {!pending && data && data.configured && (
         <>
-          <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-4">
-            <Tile
-              label="Core Web Vitals"
-              value={CAT_TONE[data.overallCwv].label}
-              sub={data.hasFieldData ? "Real-user assessment" : "Lab estimate"}
-              color={CAT_TONE[data.overallCwv].color}
-            />
-            <Tile
-              label="Performance"
-              value={data.performanceScore == null ? "—" : String(data.performanceScore)}
-              sub="Lighthouse score / 100"
-              color={CAT_TONE[scoreCategory(data.performanceScore)].color}
-            />
-            {data.metrics.slice(0, 2).map((m) => (
-              <Tile
-                key={m.key}
-                label={m.key}
-                value={m.display}
-                sub={`${m.label} · ${m.source === "field" ? "real-user" : "lab"}`}
-                color={CAT_TONE[m.category].color}
+          {/* Performance overview — big ring + verdict + report link. */}
+          <div className="analytics-subcard rounded-2xl p-6">
+            <div className="mb-5 text-[12px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+              Performance overview
+            </div>
+            <div className="flex flex-col items-center gap-6 sm:flex-row sm:gap-9">
+              <ScoreGauge
+                value={data.performanceScore ?? 0}
+                max={100}
+                label="Performance"
+                display={data.performanceScore == null ? "—" : String(data.performanceScore)}
+                color={CAT_TONE[scoreCategory(data.performanceScore)].color}
+                size={176}
+                stroke={11}
               />
-            ))}
+              <div className="flex-1 space-y-3 text-center sm:text-left">
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                  <span className="text-[16px] font-semibold text-foreground">
+                    Core Web Vitals
+                  </span>
+                  <StatusBadge category={data.overallCwv} />
+                  {!data.hasFieldData && (
+                    <span className="text-[11px] text-muted-foreground">lab estimate</span>
+                  )}
+                </div>
+                <p className="mx-auto max-w-[54ch] text-[12.5px] leading-relaxed text-muted-foreground sm:mx-0">
+                  {data.hasFieldData
+                    ? "Averaged from real-user (CrUX) field data for this domain."
+                    : "Lab estimate — the site lacks enough real-user data for field metrics."}{" "}
+                  Core Web Vitals are a confirmed Google ranking factor: LCP measures
+                  loading, INP responsiveness, CLS visual stability.
+                </p>
+                <a
+                  href={`https://pagespeed.web.dev/analysis?url=${encodeURIComponent(data.url)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[12.5px] font-medium text-primary hover:underline"
+                >
+                  View full PageSpeed report
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </div>
           </div>
 
-          {data.metrics.length > 2 && (
-            <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-4">
-              {data.metrics.slice(2).map((m) => (
-                <Tile
+          {/* Core Web Vitals + page-weight metrics — one group under one header. */}
+          <div>
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-[15px] font-semibold text-foreground">
+                Core Web Vitals
+              </h3>
+              <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+                {(["good", "ni", "poor"] as const).map((c) => (
+                  <span key={c} className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full" style={{ background: CAT_TONE[c].color }} />
+                    {CAT_TONE[c].label}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {data.metrics.map((m) => (
+                <MetricCard
                   key={m.key}
-                  label={m.key}
+                  label={m.label}
                   value={m.display}
-                  sub={`${m.label} · ${m.source === "field" ? "real-user" : "lab"}`}
-                  color={CAT_TONE[m.category].color}
+                  category={m.category}
                 />
               ))}
+              <StatKpi
+                label="Load time"
+                value={fmtLoad(data.loadTimeMs)}
+                category={statCategory(data.loadTimeMs, 3800, 7300)}
+              />
+              <StatKpi
+                label="Page size"
+                value={fmtBytes(data.pageSizeBytes)}
+                category={statCategory(data.pageSizeBytes, 1_500_000, 4_000_000)}
+              />
+              <StatKpi
+                label="Requests"
+                value={data.requestCount == null ? "—" : String(data.requestCount)}
+                category={statCategory(data.requestCount, 50, 100)}
+              />
+            </div>
+          </div>
+
+          {/* Opportunities — actionable fixes with estimated savings. */}
+          {data.opportunities.length > 0 && (
+            <div>
+              <div className="mb-3 flex items-center gap-2">
+                <Zap className="h-4 w-4 text-amber-400" />
+                <h3 className="text-[15px] font-semibold text-foreground">Opportunities</h3>
+                <span className="text-[12px] text-muted-foreground">
+                  {data.opportunities.length} to improve speed
+                </span>
+              </div>
+              <div className="analytics-subcard divide-y divide-border/40 rounded-2xl">
+                {data.opportunities.map((o) => (
+                  <div key={o.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <span className="min-w-0 truncate text-[13px] text-foreground/85">
+                      {o.title}
+                    </span>
+                    <span
+                      className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums"
+                      style={{
+                        color: "var(--warn, #fbbf24)",
+                        background: "color-mix(in oklab, var(--warn, #fbbf24) 14%, transparent)",
+                      }}
+                    >
+                      {o.display}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
-          <TableCard
-            title="About this check"
-            subtitle={`${data.strategy === "mobile" ? "Mobile" : "Desktop"} · ${data.hasFieldData ? "real-user (CrUX) field data" : "lab data — site lacks enough real-user data for field metrics"}`}
-          >
-            <div className="px-5 py-4 text-[12.5px] text-muted-foreground">
-              Core Web Vitals are a confirmed Google ranking factor. LCP measures
-              loading, INP responsiveness, CLS visual stability.{" "}
-              <a
-                href={`https://pagespeed.web.dev/analysis?url=${encodeURIComponent(data.url)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-primary hover:underline"
-              >
-                View full PageSpeed report
-                <ExternalLink className="h-3 w-3" />
-              </a>
+          {/* Diagnostics — failing checks worth a look. */}
+          {data.diagnostics.length > 0 && (
+            <div>
+              <div className="mb-3 flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-rose-400" />
+                <h3 className="text-[15px] font-semibold text-foreground">Diagnostics</h3>
+              </div>
+              <div className="analytics-subcard divide-y divide-border/40 rounded-2xl">
+                {data.diagnostics.map((d) => (
+                  <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <span className="min-w-0 truncate text-[13px] text-foreground/85">
+                      {d.title}
+                    </span>
+                    <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground">
+                      {d.display}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
-          </TableCard>
+          )}
         </>
       )}
     </div>

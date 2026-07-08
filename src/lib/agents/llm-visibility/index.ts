@@ -23,7 +23,7 @@ export type LlmVisibilityData = {
 
 export type LlmVisibilityResult =
   | { configured: false; reason: "no-llm" | "no-website" | "magnet-missing" }
-  | ({ configured: true } & LlmVisibilityData);
+  | ({ configured: true; fetchedAt: string } & LlmVisibilityData);
 
 type Provider = "ANTHROPIC" | "OPENAI" | "OPENROUTER";
 type Candidate = { provider: Provider; model: string; label: string };

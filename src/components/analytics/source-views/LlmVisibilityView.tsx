@@ -4,10 +4,12 @@
 // client's brand appears, as a prompt × model matrix. Single-client, client-side
 // on-demand (slow: several LLM calls), cached 24h with a Refresh button.
 
-import { useEffect, useState, useTransition } from "react";
-import { Loader2, RefreshCw, Check, X } from "lucide-react";
+import { Loader2, Check, X } from "lucide-react";
 import { getLlmVisibility } from "@/actions/analytics";
 import { SourceHeader } from "../SourceHeader";
+import { SnapshotControls } from "../SnapshotControls";
+import { useOnDemandData } from "../use-ondemand-data";
+import { ScoreGauge } from "../charts";
 import {
   TableCard,
   DataTable,
@@ -60,35 +62,11 @@ export function LlmVisibilityView({
   meta: SourceMeta;
   scopeLabel?: string;
 }) {
-  const [data, setData] = useState<LlmVisibilityResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  const run = (bypassCache: boolean) => {
-    if (magnetClientId == null) return;
-    setError(null);
-    if (bypassCache) setData(null);
-    startTransition(async () => {
-      try {
-        setData(await getLlmVisibility(magnetClientId, { bypassCache }));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Failed to load AI Visibility.");
-      }
-    });
-  };
-
-  useEffect(() => {
-    if (magnetClientId == null) return;
-    setError(null);
-    setData(null);
-    startTransition(async () => {
-      try {
-        setData(await getLlmVisibility(magnetClientId, {}));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Failed to load AI Visibility.");
-      }
-    });
-  }, [magnetClientId]);
+  const cacheKey = magnetClientId != null ? `llm-visibility:${magnetClientId}` : null;
+  const { data, error, pending, refresh } = useOnDemandData<LlmVisibilityResult>(
+    cacheKey,
+    (refresh) => getLlmVisibility(magnetClientId as number, { refresh })
+  );
 
   const notConfigured = (reason: string) => {
     const msg =
@@ -125,21 +103,12 @@ export function LlmVisibilityView({
     <div className="space-y-5">
       <SourceHeader meta={meta} scopeLabel={scopeLabel} />
 
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[12px] leading-relaxed text-muted-foreground">
-          Reflects each model&rsquo;s training-knowledge answers — not live ChatGPT
-          or Google AI Overviews.
-        </p>
-        <button
-          type="button"
-          onClick={() => run(true)}
-          disabled={pending || magnetClientId == null}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-60"
-        >
-          <RefreshCw className={pending ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
-          Refresh
-        </button>
-      </div>
+      <SnapshotControls
+        fetchedAt={data?.configured ? data.fetchedAt : null}
+        pending={pending}
+        onRefresh={refresh}
+        caveat="Training-knowledge answers · not live ChatGPT/AI Overviews"
+      />
 
       {pending && (
         <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
@@ -158,13 +127,42 @@ export function LlmVisibilityView({
 
       {!pending && data && data.configured && (
         <>
-          <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-4">
-            <Tile
+          {/* AI visibility — hero. */}
+          <div className="analytics-subcard flex flex-col items-center gap-6 rounded-2xl p-6 sm:flex-row sm:gap-9">
+            <ScoreGauge
+              value={data.visibilityRate * 100}
+              max={100}
               label="AI visibility"
-              value={fmtPct(data.visibilityRate, 0)}
-              sub="Answers mentioning the brand"
+              display={fmtPct(data.visibilityRate, 0)}
               color={rateColor(data.visibilityRate)}
+              size={168}
+              stroke={11}
             />
+            <div className="flex-1 space-y-2 text-center sm:text-left">
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                <span className="text-[16px] font-semibold text-foreground">
+                  Share of AI answers
+                </span>
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide"
+                  style={{
+                    color: rateColor(data.visibilityRate),
+                    background: `color-mix(in oklab, ${rateColor(data.visibilityRate)} 15%, transparent)`,
+                  }}
+                >
+                  {data.visibilityRate >= 0.5 ? "STRONG" : data.visibilityRate > 0 ? "EMERGING" : "INVISIBLE"}
+                </span>
+              </div>
+              <p className="mx-auto max-w-[52ch] text-[12.5px] leading-relaxed text-muted-foreground sm:mx-0">
+                How often the brand appears when {data.models.length} model
+                {data.models.length === 1 ? "" : "s"} answer {data.prompts.length}{" "}
+                discovery prompts — the emerging &ldquo;are we recommended by AI?&rdquo; signal.
+              </p>
+            </div>
+          </div>
+
+          {/* Per-model KPI row. */}
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
             {perModelRate(data).map((m) => (
               <Tile
                 key={m.model}
@@ -174,6 +172,42 @@ export function LlmVisibilityView({
                 color={rateColor(m.rate)}
               />
             ))}
+          </div>
+
+          {/* Turn a wall of ✗ into a read: what 0% (or low) visibility means. */}
+          <div
+            className="flex items-start gap-3 rounded-2xl border px-4 py-3.5 text-[12.5px] leading-relaxed"
+            style={{
+              borderColor:
+                data.visibilityRate === 0
+                  ? "var(--neg-soft, rgba(248,113,113,0.28))"
+                  : data.visibilityRate >= 0.5
+                    ? "var(--pos-soft, rgba(54,211,153,0.28))"
+                    : "var(--warn-soft, rgba(251,191,36,0.28))",
+              background:
+                data.visibilityRate === 0
+                  ? "rgba(248,113,113,0.06)"
+                  : data.visibilityRate >= 0.5
+                    ? "rgba(54,211,153,0.06)"
+                    : "rgba(251,191,36,0.06)",
+            }}
+          >
+            <span
+              className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
+              style={{
+                color: rateColor(data.visibilityRate),
+                background: `color-mix(in oklab, ${rateColor(data.visibilityRate)} 16%, transparent)`,
+              }}
+            >
+              {data.visibilityRate === 0 ? "!" : data.visibilityRate >= 0.5 ? "✓" : "~"}
+            </span>
+            <span className="text-foreground/80">
+              {data.visibilityRate === 0
+                ? `None of the ${data.models.length} model${data.models.length === 1 ? "" : "s"} named this brand across ${data.prompts.length} discovery prompts. That's an opportunity: strengthen authority signals (reviews, citations, mentions on high-authority sites) so models learn to recommend it.`
+                : data.visibilityRate >= 0.5
+                  ? `Strong — the brand surfaces in ${fmtPct(data.visibilityRate, 0)} of model answers. Keep reinforcing the sources these models draw on.`
+                  : `Emerging — the brand appears in ${fmtPct(data.visibilityRate, 0)} of answers. Build more authority signals to lift it into the models' default recommendations.`}
+            </span>
           </div>
 
           <TableCard
