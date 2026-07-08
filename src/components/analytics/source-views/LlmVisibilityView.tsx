@@ -33,7 +33,7 @@ function Tile({
 }) {
   return (
     <div className="analytics-subcard rounded-xl p-4">
-      <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
+      <div className="break-words text-[11px] uppercase tracking-wide text-muted-foreground">
         {label}
       </div>
       <div
@@ -138,7 +138,7 @@ export function LlmVisibilityView({
               size={168}
               stroke={11}
             />
-            <div className="flex-1 space-y-2 text-center sm:text-left">
+            <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
               <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                 <span className="text-[16px] font-semibold text-foreground">
                   Share of AI answers

@@ -121,7 +121,7 @@ export function BacklinksView({
               size={168}
               stroke={11}
             />
-            <div className="flex-1 space-y-2 text-center sm:text-left">
+            <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
               <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                 <span className="text-[16px] font-semibold text-foreground">
                   Domain authority
@@ -137,7 +137,7 @@ export function BacklinksView({
                 </span>
               </div>
               <p
-                className="text-[12px] text-muted-foreground"
+                className="break-all text-[12px] text-muted-foreground"
                 style={{ fontFamily: "var(--font-geist-mono, monospace)" }}
               >
                 {data.target}
