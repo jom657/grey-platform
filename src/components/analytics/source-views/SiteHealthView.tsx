@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { SourceHeader } from "../SourceHeader";
 import { SnapshotControls } from "../SnapshotControls";
 import { useOnDemandData } from "../use-ondemand-data";
+import { InsightBanner } from "../InsightBanner";
 import { ScoreGauge } from "../charts";
 import type { SourceMeta } from "../source-registry";
 import type {
@@ -257,6 +258,33 @@ export function SiteHealthView({
               </div>
             </div>
           </div>
+
+          {(() => {
+            const perf = data.performanceScore;
+            const tone =
+              perf == null ? "info" : perf >= 90 ? "good" : perf >= 50 ? "warn" : "bad";
+            const title =
+              perf == null
+                ? "Site health"
+                : perf >= 90
+                  ? "Fast site"
+                  : perf >= 50
+                    ? "Needs improvement"
+                    : "Slow — losing ranking headroom";
+            const topOpp = data.opportunities[0];
+            return (
+              <InsightBanner tone={tone} title={title}>
+                Performance {perf ?? "—"}/100 on {strategy}.{" "}
+                {topOpp
+                  ? `Biggest win: "${topOpp.title}" (${topOpp.display}). `
+                  : ""}
+                Core Web Vitals are a confirmed Google ranking factor —{" "}
+                {perf != null && perf < 90
+                  ? "the opportunities below are where to start."
+                  : "keep it fast to hold the advantage."}
+              </InsightBanner>
+            );
+          })()}
 
           {/* Core Web Vitals + page-weight metrics — one group under one header. */}
           <div>

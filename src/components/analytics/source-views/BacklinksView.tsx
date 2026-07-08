@@ -8,6 +8,7 @@ import { getBacklinks } from "@/actions/analytics";
 import { SourceHeader } from "../SourceHeader";
 import { SnapshotControls } from "../SnapshotControls";
 import { useOnDemandData } from "../use-ondemand-data";
+import { InsightBanner } from "../InsightBanner";
 import { ScoreGauge } from "../charts";
 import { TableCard, DataTable, Th, Td, ProgressBar, fmtNum } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
@@ -147,6 +148,43 @@ export function BacklinksView({
               </p>
             </div>
           </div>
+
+          {/* Insight — turn the numbers into a read + a next step. */}
+          {(() => {
+            const dofollowPct =
+              data.referringDomains > 0
+                ? Math.round((data.dofollowDomains / data.referringDomains) * 100)
+                : 0;
+            const spamHigh = data.spamScore >= 30;
+            const tone = spamHigh
+              ? "warn"
+              : data.rank >= 400
+                ? "good"
+                : data.rank >= 150
+                  ? "info"
+                  : "warn";
+            const title =
+              data.rank >= 400
+                ? "Strong off-page authority"
+                : data.rank >= 150
+                  ? "Moderate authority"
+                  : "Authority still building";
+            return (
+              <InsightBanner tone={tone} title={title}>
+                {fmtNum(data.referringDomains)} referring domains ({dofollowPct}%
+                dofollow)
+                {spamHigh
+                  ? `, but a spam score of ${data.spamScore} is elevated — audit and disavow toxic links. `
+                  : ` with a healthy spam score of ${data.spamScore}. `}
+                {data.brokenBacklinks > 0
+                  ? `${fmtNum(data.brokenBacklinks)} broken backlinks are worth reclaiming. `
+                  : ""}
+                {data.rank < 400
+                  ? "Earn links from more high-authority, relevant sites to lift the rank."
+                  : "Keep earning quality links to defend this position."}
+              </InsightBanner>
+            );
+          })()}
 
           {/* KPI row. */}
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">

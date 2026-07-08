@@ -8,6 +8,7 @@ import { getRankTracker } from "@/actions/analytics";
 import { SourceHeader } from "../SourceHeader";
 import { SnapshotControls } from "../SnapshotControls";
 import { useOnDemandData } from "../use-ondemand-data";
+import { InsightBanner } from "../InsightBanner";
 import { ShareDonut } from "../charts";
 import { TableCard, DataTable, Th, Td, Chip, fmtNum } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
@@ -35,8 +36,8 @@ function StatBlock({
   badge?: { text: string; color: string };
 }) {
   return (
-    <div>
-      <div className="flex items-center gap-2">
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {label}
         </span>
@@ -142,8 +143,8 @@ export function RankTrackerView({
                 <div className="mb-5 text-[12px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
                   Ranking overview
                 </div>
-                <div className="flex flex-col gap-8 lg:flex-row lg:items-center lg:gap-10">
-                  <div className="w-full max-w-md lg:w-[360px] lg:shrink-0">
+                <div className="flex flex-col gap-8 xl:flex-row xl:items-center xl:gap-10">
+                  <div className="w-full max-w-md xl:w-[340px] xl:shrink-0">
                     <ShareDonut
                       data={[
                         { label: "Top 3", value: data.rows.filter((r) => r.position != null && r.position <= 3).length },
@@ -154,8 +155,8 @@ export function RankTrackerView({
                       unit="keywords"
                     />
                   </div>
-                  <div className="hidden self-stretch border-l border-border/40 lg:block" />
-                  <div className="grid flex-1 grid-cols-1 gap-6 sm:grid-cols-3">
+                  <div className="hidden self-stretch border-l border-border/40 xl:block" />
+                  <div className="grid flex-1 grid-cols-1 gap-6 sm:grid-cols-3 sm:gap-4">
                     <StatBlock
                       label="Avg position"
                       value={avg == null ? "—" : avg.toFixed(1)}
@@ -176,6 +177,35 @@ export function RankTrackerView({
                   </div>
                 </div>
               </div>
+            );
+          })()}
+
+          {(() => {
+            const notRanking = data.rows.filter((r) => r.position == null).length;
+            const total = data.rows.length;
+            const top3 = data.topRankingCount;
+            const tone =
+              total > 0 && top3 / total >= 0.5
+                ? "good"
+                : notRanking > total / 2
+                  ? "warn"
+                  : "info";
+            const title =
+              data.avgPosition != null && data.avgPosition <= 3
+                ? "Ranking strongly"
+                : notRanking > total / 2
+                  ? "Room to grow"
+                  : "Mixed rankings";
+            return (
+              <InsightBanner tone={tone} title={title}>
+                Ranking in the top 3 for {top3} of {total} tracked keywords.
+                {notRanking > 0
+                  ? ` ${notRanking} aren't ranking in the top 20 — prioritise these with dedicated pages, internal links, and content depth.`
+                  : " Every tracked keyword is on page one — defend these positions."}
+                {data.rows.some((r) => r.inLocalPack)
+                  ? " You appear in the local pack for some queries — keep the Google Business Profile strong to hold it."
+                  : ""}
+              </InsightBanner>
             );
           })()}
 
