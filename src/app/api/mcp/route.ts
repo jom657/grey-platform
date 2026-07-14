@@ -29,6 +29,7 @@ import {
   addProjectServices,
   listProjectServiceRows,
 } from "@/lib/onboarding/services";
+import { getProjectFormsData } from "@/lib/onboarding/forms";
 import {
   listMagnetClients,
   computeKpis,
@@ -943,7 +944,19 @@ function buildServer() {
     }
   );
 
-  // ── 26. search_analytics_clients ─────────────────────────────────────────
+  // ── 26. get_project_forms ────────────────────────────────────────────────
+  server.tool(
+    "get_project_forms",
+    "Get all of a project's onboarding form answers — every step's fields with the submitted answer (value) + per-step status (COMPLETED | SKIPPED | IN_PROGRESS | PENDING), plus a completion summary. Grouped by origin: the shared 'General' basics (business / goals / brand) first (code 'GENERAL'), then one group per purchased service (SEO / WEB / ADS). Superset of the in-app Forms tab, which shows the service groups only.",
+    { projectId: z.string().describe("Project ID") },
+    async ({ projectId }) => {
+      const data = await getProjectFormsData(projectId);
+      if (!data) return err("Project not found");
+      return ok(data);
+    }
+  );
+
+  // ── 27. search_analytics_clients ─────────────────────────────────────────
   server.tool(
     "search_analytics_clients",
     "Search the analytics (reporting dashboard) clients by business name. Returns matching clients with their magnetClientId — the ID required by get_client_kpis and get_client_platform_report. Use this first to resolve a client name into an ID.",
@@ -972,7 +985,7 @@ function buildServer() {
     }
   );
 
-  // ── 27. get_client_kpis ──────────────────────────────────────────────────
+  // ── 28. get_client_kpis ──────────────────────────────────────────────────
   server.tool(
     "get_client_kpis",
     "Get headline reporting KPIs for a single analytics client — paid spend (FB + Google), leads (GHL forms + LSA), calls, GA sessions, GSC clicks + impressions. Each metric carries current, prior (equal-length prior period), and deltaPct. Also returns leadsByDay for the window. Resolve magnetClientId via search_analytics_clients first.",
@@ -999,7 +1012,7 @@ function buildServer() {
     }
   );
 
-  // ── 28. get_client_platform_report ───────────────────────────────────────
+  // ── 29. get_client_platform_report ───────────────────────────────────────
   server.tool(
     "get_client_platform_report",
     "Get the per-platform reporting breakdown for a single analytics client: FB Ads, Google Ads, LSA, GHL Forms, GHL Calls, GSC, Bing, GA, LLM. Pass a `platform` to return just one block (recommended — the full report is large). Resolve magnetClientId via search_analytics_clients first.",

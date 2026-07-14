@@ -214,6 +214,7 @@ export function ApiDocsContent() {
                 { step: "9", action: "Task attachments", endpoint: "GET /api/ext/projects/{projectId}/subprojects/{subprojectId}/tasks/{taskId}/attachments" },
                 { step: "10", action: "Chat files", endpoint: "GET /api/ext/projects/{projectId}/chat-files" },
                 { step: "11", action: "Drive folder files & search", endpoint: "GET /api/ext/projects/{projectId}/drive-files" },
+                { step: "12", action: "Read onboarding form answers (General + all services)", endpoint: "GET /api/ext/projects/{projectId}/forms" },
                 { step: "Library", action: "Manage project templates", endpoint: "POST /api/ext/templates" },
                 { step: "Library", action: "Manage email templates", endpoint: "POST /api/ext/email-templates" },
               ].map((row) => (
@@ -878,9 +879,79 @@ export function ApiDocsContent() {
         </Section>
       </Endpoint>
 
-      {/* ── Step 6: Drive Folder ── */}
+      {/* ── Forms tab ── */}
       <GroupHeader
         step={6}
+        title="Forms (onboarding answers)"
+        description="Read every onboarding answer the client submitted — each step's fields with its submitted value + per-step status. Grouped by origin: the shared General basics (business / goals / brand) first, then one group per purchased service (SEO / WEB / ADS)."
+      />
+
+      <Endpoint
+        method="GET"
+        path="/api/ext/projects/{projectId}/forms"
+        description="Get all onboarding form answers for a project. Leads with the General basics group (code GENERAL), then one group per service (SEO / WEB / ADS). Includes a completion summary and per-step status. Superset of the in-app Forms tab, which hides the General group."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/forms" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "projectId": "cm5abc123xyz",
+    "projectName": "Acme Corp",
+    "services": [
+      { "code": "SEO", "label": "SEO Services", "packageKey": "omni-presence", "packageLabel": "Omni Presence" }
+    ],
+    "completion": { "completedSections": 6, "totalSections": 8, "pct": 75 },
+    "groups": [
+      {
+        "code": "GENERAL",
+        "label": "General",
+        "packageKey": null,
+        "packageLabel": null,
+        "steps": [
+          {
+            "key": "business-basics",
+            "title": "Business basics",
+            "description": "The essentials so we can set up your account correctly.",
+            "status": "COMPLETED",
+            "fields": [
+              { "key": "companyName", "label": "Business name", "type": "text", "value": "Acme Corp" },
+              { "key": "website", "label": "Website", "type": "url", "value": "https://acme.com" }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "SEO",
+        "label": "SEO Services",
+        "packageKey": "omni-presence",
+        "packageLabel": "Omni Presence",
+        "steps": [
+          {
+            "key": "seo-profile",
+            "title": "Business profile",
+            "description": "Helps us size the opportunity and prioritize.",
+            "status": "COMPLETED",
+            "fields": [
+              { "key": "seoAnnualRevenue", "label": "Annual revenue", "type": "select", "value": "$1M–$5M" },
+              { "key": "seoCurrentCrm", "label": "Current CRM", "type": "text", "value": "HighLevel" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      {/* ── Step 7: Drive Folder ── */}
+      <GroupHeader
+        step={7}
         title="Google Drive Folder"
         description="Link a Google Drive folder to the project so file uploads go to Drive instead of local storage."
       />
@@ -977,7 +1048,7 @@ export function ApiDocsContent() {
 
       {/* ── Step 7: Tasks ── */}
       <GroupHeader
-        step={7}
+        step={8}
         title="Tasks"
         description="Create, read, update, and delete tasks within a subproject. Supports all task fields including assignees, departments, priority, due date, and column placement."
       />
@@ -1123,7 +1194,7 @@ export function ApiDocsContent() {
 
       {/* ── Step 8: Subtasks ── */}
       <GroupHeader
-        step={8}
+        step={9}
         title="Subtasks"
         description="Create, read, update, and delete subtasks within a task. Supports title, description, completion status, and a single assignee."
       />
@@ -1228,7 +1299,7 @@ export function ApiDocsContent() {
 
       {/* ── Step 9: Progress ── */}
       <GroupHeader
-        step={9}
+        step={10}
         title="Project & Board Progress"
         description="Get completion stats for a project or individual board. Tasks in columns whose name contains 'done' or 'complete' are counted as completed."
       />
@@ -1291,7 +1362,7 @@ export function ApiDocsContent() {
 
       {/* ── Step 10: Task Attachments ── */}
       <GroupHeader
-        step={10}
+        step={11}
         title="Task Attachments"
         description="List files attached to a specific task (uploaded via the task modal)."
       />
@@ -1327,7 +1398,7 @@ export function ApiDocsContent() {
 
       {/* ── Step 11: Chat Files ── */}
       <GroupHeader
-        step={11}
+        step={12}
         title="Chat Files"
         description="List files shared in the project's chat messages."
       />
@@ -1366,7 +1437,7 @@ export function ApiDocsContent() {
 
       {/* ── Step 12: Drive Files ── */}
       <GroupHeader
-        step={12}
+        step={13}
         title="Google Drive Folder Files"
         description="List and search files directly in the project's linked Google Drive folder. Requires Google Drive to be configured on the server."
       />
@@ -1412,7 +1483,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
 
       {/* ── Templates Library ── */}
       <GroupHeader
-        step={13}
+        step={14}
         title="Templates Library"
         description="Reusable column + task scaffolds applied to subprojects via Step 3. Create, list, and read templates without going through the UI."
       />
@@ -1606,7 +1677,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
 
       {/* ── Email Templates Library ── */}
       <GroupHeader
-        step={14}
+        step={15}
         title="Email Templates Library"
         description="Reusable per-task email templates. Body is markdown with {{variables}} substituted per task at send-time. Templates can be pre-attached to a task via defaultEmailTemplateId so the 'Email client' button flips to 'Send completion email'."
       />
@@ -1758,9 +1829,9 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (27)</p>
+          <p className="text-sm font-medium mb-2">Available tools (28)</p>
           <div className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
-            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","create_template","create_email_template","create_subproject","apply_template","assign_project_client","set_project_services","list_project_services","search_analytics_clients","get_client_kpis","get_client_platform_report"].map((t) => (
+            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","get_project_forms","create_template","create_email_template","create_subproject","apply_template","assign_project_client","set_project_services","list_project_services","search_analytics_clients","get_client_kpis","get_client_platform_report"].map((t) => (
               <code key={t} className="bg-muted rounded px-1.5 py-0.5">{t}</code>
             ))}
           </div>

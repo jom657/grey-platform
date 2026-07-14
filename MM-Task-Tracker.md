@@ -835,6 +835,69 @@ Removes the Drive folder link (files will fall back to local storage).
 
 ---
 
+### Forms — onboarding answers
+
+**`GET /api/ext/projects/:projectId/forms`**
+
+Returns **all** of the project's onboarding answers — every step's fields with the submitted answer (`value`, `null` when unanswered) and a per-step `status` (`COMPLETED` / `SKIPPED` / `IN_PROGRESS` / `PENDING`), plus a `completion` summary. Grouped by origin: the shared **General** basics (business / goals / brand, `code: "GENERAL"`) first, then one group per purchased service (SEO / WEB / ADS). This is a superset of the in-app **Forms tab**, which shows the service groups only (the General basics render in the Client Details tab). Read-only.
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "data": {
+    "projectId": "clxyz001",
+    "projectName": "Acme Corp",
+    "services": [
+      { "code": "SEO", "label": "SEO Services", "packageKey": "omni-presence", "packageLabel": "Omni Presence" }
+    ],
+    "completion": { "completedSections": 6, "totalSections": 8, "pct": 75 },
+    "groups": [
+      {
+        "code": "GENERAL",
+        "label": "General",
+        "packageKey": null,
+        "packageLabel": null,
+        "steps": [
+          {
+            "key": "business-basics",
+            "title": "Business basics",
+            "description": "The essentials so we can set up your account correctly.",
+            "status": "COMPLETED",
+            "fields": [
+              { "key": "companyName", "label": "Business name", "type": "text", "value": "Acme Corp" },
+              { "key": "website", "label": "Website", "type": "url", "value": "https://acme.com" }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "SEO",
+        "label": "SEO Services",
+        "packageKey": "omni-presence",
+        "packageLabel": "Omni Presence",
+        "steps": [
+          {
+            "key": "seo-profile",
+            "title": "Business profile",
+            "description": "Helps us size the opportunity and prioritize.",
+            "status": "COMPLETED",
+            "fields": [
+              { "key": "seoAnnualRevenue", "label": "Annual revenue", "type": "select", "value": "$1M–$5M" },
+              { "key": "seoCurrentCrm", "label": "Current CRM", "type": "text", "value": "HighLevel" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Returns `404` when the project doesn't exist. A project with no linked client account (INTERNAL) still returns the General group but empty `services`; when no services are purchased, only the General group is present.
+
+---
+
 ## Client Details Tab API (Session Auth)
 
 The Client Details tab endpoints use **session-based authentication** (NextAuth cookie). They are intended for use by the web app frontend, not external automation. All routes require the user to be authenticated and a member/owner/admin of the project.
