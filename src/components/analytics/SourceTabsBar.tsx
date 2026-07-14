@@ -12,8 +12,8 @@
 // stranded on an offscreen pill. The "JUMP TO" eyebrow + divider drop
 // out below 640px to give labels every available pixel.
 
-import { useEffect, useMemo, useRef, type CSSProperties } from "react";
-import { Zap } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Zap, ChevronLeft, ChevronRight } from "lucide-react";
 import { SOURCES, type SourceId } from "./source-registry";
 import type { PlatformLinks } from "@/actions/analytics";
 
@@ -61,6 +61,8 @@ export function SourceTabsBar({
 
   const navRef = useRef<HTMLElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
 
   useEffect(() => {
     const nav = navRef.current;
@@ -75,12 +77,54 @@ export function SourceTabsBar({
     }
   }, [active]);
 
+  // Track overflow so the scroll chevrons only show when tabs are actually
+  // hidden off an edge.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const update = () => {
+      setCanLeft(nav.scrollLeft > 4);
+      setCanRight(nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4);
+    };
+    update();
+    nav.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      nav.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [sources]);
+
+  const scrollByStep = (dir: 1 | -1) =>
+    navRef.current?.scrollBy({ left: dir * 240, behavior: "smooth" });
+
   return (
-    <nav
-      ref={navRef}
-      className="src-nav"
-      aria-label="Analytics source navigation"
-    >
+    <div className="relative">
+      {canLeft && (
+        <button
+          type="button"
+          aria-label="Scroll tabs left"
+          onClick={() => scrollByStep(-1)}
+          className="absolute left-0 top-1/2 z-10 hidden -translate-y-1/2 items-center justify-center rounded-full border border-border/60 bg-card/90 p-1 text-muted-foreground shadow-sm backdrop-blur hover:text-foreground sm:flex"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+      )}
+      {canRight && (
+        <button
+          type="button"
+          aria-label="Scroll tabs right"
+          onClick={() => scrollByStep(1)}
+          className="absolute right-0 top-1/2 z-10 hidden -translate-y-1/2 items-center justify-center rounded-full border border-border/60 bg-card/90 p-1 text-muted-foreground shadow-sm backdrop-blur hover:text-foreground sm:flex"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      )}
+      <nav
+        ref={navRef}
+        className="src-nav"
+        aria-label="Analytics source navigation"
+      >
       <span className="src-nav-eyebrow">
         <Zap className="h-3 w-3" strokeWidth={2.4} />
         Jump to
@@ -146,7 +190,8 @@ export function SourceTabsBar({
             </button>
           );
         })}
-      </div>
-    </nav>
+        </div>
+      </nav>
+    </div>
   );
 }

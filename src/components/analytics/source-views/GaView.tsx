@@ -65,7 +65,7 @@ export function GaView({
         subtitle="vs equal-length prior period"
       />
 
-      <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
         <SourceKpiCard
           label="Active users"
           value={fmtNum(s.activeUsers)}

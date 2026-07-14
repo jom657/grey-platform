@@ -95,8 +95,46 @@ export async function canModifyClientTicket(
 
 export { requireApprovalAccess, type ApprovalAccess } from "@/lib/approvals/access";
 
-// Onboarding shares the client-tickets access rule exactly (a CLIENT must be
-// linked to the project; any team member is allowed). Aliased for call-site
-// clarity in the onboarding actions.
-export const requireOnboardingAccess = requireClientTicketAccess;
 export type OnboardingAccess = ClientTicketAccess;
+
+// Access gate for the onboarding / Forms surface. Mirrors the project page +
+// Client Details tab (ensureProjectAccess): ANY team role (ADMIN/MANAGER/MEMBER)
+// may access onboarding for ANY project; a CLIENT must be linked to the project.
+//
+// Deliberately looser than requireClientTicketAccess, which member-scopes
+// MANAGER/MEMBER. The Forms tab is shown to every team role, so a manager who
+// isn't an explicit project member would otherwise see an empty Forms tab while
+// an admin sees the real data — the data guard must match the tab's visibility.
+export async function requireOnboardingAccess(
+  projectId: string,
+): Promise<OnboardingAccess> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Unauthorized");
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  if (!user) throw new Error("Unauthorized");
+
+  if (user.role === "CLIENT") {
+    const linked = await prisma.project.findFirst({
+      where: { id: projectId, clientUsers: { some: { id: session.user.id } } },
+      select: { id: true },
+    });
+    if (!linked) throw new Error("Forbidden");
+    return { kind: "client", userId: session.user.id };
+  }
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { id: true },
+  });
+  if (!project) throw new Error("Not found");
+
+  return {
+    kind: "team",
+    userId: session.user.id,
+    role: user.role as "ADMIN" | "MANAGER" | "MEMBER",
+  };
+}

@@ -62,24 +62,24 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
           {invitationError}
         </div>
 
-        <div className="space-y-4">
-          <Link href="/register" className="block">
-            <Button variant="outline" className="w-full h-11 rounded-xl">
-              Register without invitation
-            </Button>
+        <p className="text-center text-sm text-muted-foreground">
+          Already have an account?{" "}
+          <Link
+            href="/login"
+            className="font-semibold text-foreground hover:text-primary underline-offset-4 hover:underline transition-colors"
+          >
+            Sign in
           </Link>
-          <p className="text-center text-sm text-muted-foreground">
-            Already have an account?{" "}
-            <Link
-              href="/login"
-              className="font-semibold text-foreground hover:text-primary underline-offset-4 hover:underline transition-colors"
-            >
-              Sign in
-            </Link>
-          </p>
-        </div>
+        </p>
       </div>
     );
+  }
+
+  // Public self-registration is disabled — the register page redirects here
+  // only with a valid invitation. If somehow rendered without one, there's
+  // nothing to accept.
+  if (!invitation) {
+    return null;
   }
 
   return (
@@ -87,56 +87,31 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
       {/* Header */}
       <div className="space-y-2.5">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          {invitation ? "You're invited" : "Get started"}
+          You&apos;re invited
         </p>
         <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
-          {invitation ? (
-            <>
-              Accept your{" "}
-              <span
-                className="text-brand-gradient"
-                style={{
-                  fontFamily: "var(--font-serif)",
-                  fontStyle: "italic",
-                  fontWeight: 400,
-                  letterSpacing: "-0.02em",
-                }}
-              >
-                invitation
-              </span>
-            </>
-          ) : (
-            <>
-              Create your{" "}
-              <span
-                className="text-brand-gradient"
-                style={{
-                  fontFamily: "var(--font-serif)",
-                  fontStyle: "italic",
-                  fontWeight: 400,
-                  letterSpacing: "-0.02em",
-                }}
-              >
-                account
-              </span>
-            </>
-          )}
+          Accept your{" "}
+          <span
+            className="text-brand-gradient"
+            style={{
+              fontFamily: "var(--font-serif)",
+              fontStyle: "italic",
+              fontWeight: 400,
+              letterSpacing: "-0.02em",
+            }}
+          >
+            invitation
+          </span>
         </h1>
-        {invitation ? (
-          <div className="flex items-center gap-2 flex-wrap text-sm text-muted-foreground">
-            <span>{invitation.inviterName || "An administrator"} invited you as</span>
-            <Badge
-              variant="secondary"
-              className="font-semibold bg-primary/12 text-primary ring-1 ring-inset ring-primary/25 rounded-md"
-            >
-              {roleDisplay}
-            </Badge>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Enter your details to get started.
-          </p>
-        )}
+        <div className="flex items-center gap-2 flex-wrap text-sm text-muted-foreground">
+          <span>{invitation.inviterName || "An administrator"} invited you as</span>
+          <Badge
+            variant="secondary"
+            className="font-semibold bg-primary/12 text-primary ring-1 ring-inset ring-primary/25 rounded-md"
+          >
+            {roleDisplay}
+          </Badge>
+        </div>
       </div>
 
       {/* Error */}
@@ -149,12 +124,8 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
 
       {/* Form */}
       <form action={formAction} className="space-y-4">
-        {invitation && (
-          <>
-            <input type="hidden" name="invitationToken" value={invitation.token} />
-            <input type="hidden" name="email" value={invitation.email} />
-          </>
-        )}
+        <input type="hidden" name="invitationToken" value={invitation.token} />
+        <input type="hidden" name="email" value={invitation.email} />
 
         {/* Name */}
         <div className="space-y-1.5">
@@ -168,7 +139,7 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
               name="name"
               type="text"
               placeholder="John Doe"
-              defaultValue={invitation?.name || ""}
+              defaultValue={invitation.name || ""}
               required
               disabled={isPending}
               className="h-11 pl-10 rounded-xl bg-card/60 border-border/70 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
@@ -186,24 +157,18 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
             <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="email"
-              name={invitation ? undefined : "email"}
               type="email"
               placeholder="name@company.com"
-              defaultValue={invitation?.email || ""}
-              required={!invitation}
+              defaultValue={invitation.email}
               disabled={isPending}
-              readOnly={!!invitation}
-              className={`h-11 pl-10 rounded-xl border-border/70 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all ${
-                invitation ? "bg-muted/60 cursor-not-allowed" : "bg-card/60"
-              }`}
+              readOnly
+              className="h-11 pl-10 rounded-xl border-border/70 bg-muted/60 cursor-not-allowed focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
               autoComplete="email"
             />
           </div>
-          {invitation && (
-            <p className="text-[11px] text-muted-foreground pl-1">
-              Email is locked to your invitation
-            </p>
-          )}
+          <p className="text-[11px] text-muted-foreground pl-1">
+            Email is locked to your invitation
+          </p>
         </div>
 
         {/* Password */}
@@ -246,7 +211,7 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <>
-              {invitation ? "Complete registration" : "Create account"}
+              Complete registration
               <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </>
           )}

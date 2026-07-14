@@ -134,24 +134,10 @@ export function LoginForm() {
       <div className="relative flex items-center gap-3 py-1">
         <div className="divider-soft flex-1" />
         <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          New here
+          Client access
         </span>
         <div className="divider-soft flex-1" />
       </div>
-
-      {/* Sign up */}
-      <Link
-        href="/register"
-        className="group flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-      >
-        <span>
-          Don&apos;t have an account?{" "}
-          <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
-            Create one
-          </span>
-        </span>
-        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
-      </Link>
 
       {/* Client deep-link */}
       <Link

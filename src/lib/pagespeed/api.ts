@@ -1,4 +1,11 @@
-import type { CwvCategory, CwvMetric, PsiStrategy, SiteHealthData } from "./types";
+import type {
+  CwvCategory,
+  CwvMetric,
+  PsiStrategy,
+  SiteHealthData,
+  SiteHealthDiagnostic,
+  SiteHealthOpportunity,
+} from "./types";
 
 // Google PageSpeed Insights (Core Web Vitals + Lighthouse) client. Slow API
 // (5–20s), so results are cached 12h per (url, strategy). Mobile only for v1.
@@ -143,17 +150,60 @@ function parseLab(audits: AnyObj | undefined): CwvMetric[] {
   return metrics;
 }
 
+/** Extract savings opportunities + failing diagnostics from the Lighthouse
+ *  performance category (uses auditRefs groups for accurate classification). */
+function parseAudits(lighthouse: AnyObj | undefined): {
+  opportunities: SiteHealthOpportunity[];
+  diagnostics: SiteHealthDiagnostic[];
+} {
+  const opportunities: SiteHealthOpportunity[] = [];
+  const diagnostics: SiteHealthDiagnostic[] = [];
+  const audits = obj(lighthouse?.audits);
+  const refs = obj(obj(lighthouse?.categories)?.performance)?.auditRefs;
+  if (!audits || !Array.isArray(refs)) return { opportunities, diagnostics };
+
+  for (const ref of refs as AnyObj[]) {
+    const id = typeof ref.id === "string" ? ref.id : null;
+    if (!id) continue;
+    const audit = obj(audits[id]);
+    if (!audit) continue;
+    const title = typeof audit.title === "string" ? audit.title : id;
+    const display = typeof audit.displayValue === "string" ? audit.displayValue : "";
+    const score = numOf(audit.score);
+
+    if (ref.group === "load-opportunities") {
+      const savingsMs = numOf(obj(audit.details)?.overallSavingsMs) ?? 0;
+      if (savingsMs > 100) {
+        opportunities.push({
+          id,
+          title,
+          savingsMs,
+          display: display || `~${(savingsMs / 1000).toFixed(1)} s`,
+        });
+      }
+    } else if (ref.group === "diagnostics" && score != null && score < 0.9 && display) {
+      diagnostics.push({ id, title, display });
+    }
+  }
+
+  opportunities.sort((a, b) => b.savingsMs - a.savingsMs);
+  return { opportunities: opportunities.slice(0, 6), diagnostics: diagnostics.slice(0, 6) };
+}
+
 /** Fetch + parse PageSpeed Insights for a URL + strategy (mobile/desktop).
  *  Throws on network/HTTP error so the caller can surface a failure state.
  *  Cached 12h per (url, strategy). */
 export async function fetchSiteHealth(
   rawUrl: string,
-  strategy: PsiStrategy = "mobile"
+  strategy: PsiStrategy = "mobile",
+  opts?: { bypassCache?: boolean }
 ): Promise<SiteHealthData> {
   const url = ensureHttp(rawUrl);
   const cacheKey = `${url}|${strategy}`;
-  const hit = cache.get(cacheKey);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  if (!opts?.bypassCache) {
+    const hit = cache.get(cacheKey);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  }
 
   const key = process.env.PAGESPEED_API_KEY ?? "";
   const endpoint = new URL(
@@ -177,9 +227,11 @@ export async function fetchSiteHealth(
   const performanceScore = scoreRaw == null ? null : Math.round(scoreRaw * 100);
 
   const field = parseField(obj(json.loadingExperience));
-  const metrics = field.hasFieldData
-    ? field.metrics
-    : parseLab(obj(lighthouse?.audits));
+  const audits = obj(lighthouse?.audits);
+  const metrics = field.hasFieldData ? field.metrics : parseLab(audits);
+  const { opportunities, diagnostics } = parseAudits(lighthouse);
+
+  const netReqItems = obj(obj(audits?.["network-requests"])?.details)?.items;
 
   const data: SiteHealthData = {
     url,
@@ -188,6 +240,11 @@ export async function fetchSiteHealth(
     overallCwv: field.overall,
     hasFieldData: field.hasFieldData,
     metrics,
+    pageSizeBytes: numOf(obj(audits?.["total-byte-weight"])?.numericValue),
+    requestCount: Array.isArray(netReqItems) ? netReqItems.length : null,
+    loadTimeMs: numOf(obj(audits?.["interactive"])?.numericValue),
+    opportunities,
+    diagnostics,
   };
 
   cache.set(cacheKey, { at: Date.now(), data });

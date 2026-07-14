@@ -32,6 +32,13 @@ export async function registerUser(
     return { error: "Password must be at least 6 characters" };
   }
 
+  // Public self-registration is disabled — accounts are provisioned only via
+  // an invitation. This is the authoritative gate: even without the UI, the
+  // action refuses to create a user unless a valid invitation token is given.
+  if (!invitationToken) {
+    return { error: "Registration is by invitation only" };
+  }
+
   try {
     const existingUser = await prisma.user.findUnique({
       where: { email },
@@ -41,34 +48,28 @@ export async function registerUser(
       return { error: "User already exists" };
     }
 
-    let role: Role = "MEMBER";
-    let invitationId: string | null = null;
+    const invitation = await prisma.invitation.findUnique({
+      where: { token: invitationToken },
+    });
 
-    // If invitation token provided, verify and get role
-    if (invitationToken) {
-      const invitation = await prisma.invitation.findUnique({
-        where: { token: invitationToken },
-      });
-
-      if (!invitation) {
-        return { error: "Invalid invitation" };
-      }
-
-      if (invitation.usedAt) {
-        return { error: "This invitation has already been used" };
-      }
-
-      if (invitation.expiresAt < new Date()) {
-        return { error: "This invitation has expired" };
-      }
-
-      if (invitation.email !== email) {
-        return { error: "This invitation was sent to a different email address" };
-      }
-
-      role = invitation.role;
-      invitationId = invitation.id;
+    if (!invitation) {
+      return { error: "Invalid invitation" };
     }
+
+    if (invitation.usedAt) {
+      return { error: "This invitation has already been used" };
+    }
+
+    if (invitation.expiresAt < new Date()) {
+      return { error: "This invitation has expired" };
+    }
+
+    if (invitation.email !== email) {
+      return { error: "This invitation was sent to a different email address" };
+    }
+
+    const role: Role = invitation.role;
+    const invitationId: string = invitation.id;
 
     const hashedPassword = await hash(password, 12);
 

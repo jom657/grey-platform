@@ -155,7 +155,11 @@ function buildTiles(): GridTile[] {
     ga: "ga",
   };
   for (const s of SOURCES) {
-    if (s.id === "overview" || s.id === "local" || s.id === "ghl") continue;
+    // Only sources with a portfolio headline metric belong in the grid. This
+    // skips overview, ghl (split into two virtual tiles below), and the
+    // single-client on-demand tabs (local, siteHealth, llmVisibility,
+    // rankTracker, backlinks) — all of which have no `detailedKey`.
+    if (!s.detailedKey) continue;
     tiles.push({
       key: s.id,
       jumpToId: s.id,
@@ -193,6 +197,7 @@ function buildTiles(): GridTile[] {
 export function BySourceGrid({
   detailed,
   links,
+  loading = false,
   onJumpTo,
 }: {
   detailed: DetailedAnalytics | null;
@@ -200,6 +205,9 @@ export function BySourceGrid({
    *  client; null on the cross-client overview (where the question
    *  "is this connected?" has no answer at the portfolio level). */
   links?: PlatformLinks | null;
+  /** True while the detailed payload is still fetching — tiles show a
+   *  skeleton pulse instead of a bare "—" so the state reads as loading. */
+  loading?: boolean;
   onJumpTo: (id: SourceId) => void;
 }) {
   const tiles = buildTiles();
@@ -267,7 +275,15 @@ export function BySourceGrid({
                 </span>
               )}
             </div>
-            {isUnlinked ? (
+            {loading ? (
+              <div className="flex items-end justify-between gap-3 min-h-[44px]">
+                <div className="min-w-0 space-y-2">
+                  <span className="block h-2.5 w-16 rounded-full bg-foreground/[0.08] animate-pulse" />
+                  <span className="block h-5 w-20 rounded-md bg-foreground/[0.10] animate-pulse" />
+                </div>
+                <span className="h-7 w-[70px] rounded-md bg-foreground/[0.06] animate-pulse" />
+              </div>
+            ) : isUnlinked ? (
               <div className="flex items-end justify-between gap-3 min-h-[44px]">
                 <div className="min-w-0">
                   <p

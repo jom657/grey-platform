@@ -42,12 +42,15 @@ const skillSchema = z.object({
     .regex(/^[a-z0-9_]+$/, 'Lowercase letters, numbers, underscores only'),
   displayName: z.string().min(1).max(120),
   description: z.string().min(1).max(2000),
-  skillType: z.enum(['PROMPT_ONLY', 'HTTP', 'CHAIN']),
+  skillType: z.enum(['PROMPT_ONLY', 'HTTP', 'CHAIN', 'CLAUDE_CODE']),
   promptTemplate: z.string().optional(),
   httpMethod: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
   httpUrlTemplate: z.string().url().optional().or(z.string().includes('{{').optional()),
   httpHeaders: z.record(z.string(), z.string()).optional(),
   httpBodyTemplate: z.string().optional(),
+  // For CLAUDE_CODE skills: the target skill on the sidecar (folder under the
+  // sidecar's .claude/skills/). Required when skillType === 'CLAUDE_CODE'.
+  claudeCodeSkillName: z.string().trim().optional(),
   inputSchema: z.unknown(), // stored as JSON (array of SkillVariable)
   // Saved sample input for the Test Run panel — `{ field: value, ... }`
   // matching the inputSchema. Optional and only updated explicitly.
@@ -88,6 +91,10 @@ export async function getSkill(id: string) {
 export async function createSkill(data: z.infer<typeof skillSchema>) {
   const { userId } = await requireAdminOrManager()
   const parsed = skillSchema.parse(data)
+
+  if (parsed.skillType === 'CLAUDE_CODE' && !parsed.claudeCodeSkillName) {
+    return { error: 'Claude Code skill name is required for CLAUDE_CODE skills' }
+  }
 
   const existing = await prisma.skill.findUnique({ where: { name: parsed.name } })
   if (existing) return { error: `A skill named "${parsed.name}" already exists` }
@@ -153,7 +160,7 @@ export async function deleteSkill(id: string) {
 export async function polishSkillDescription(input: {
   description: string
   displayName: string
-  skillType: 'PROMPT_ONLY' | 'HTTP' | 'CHAIN'
+  skillType: 'PROMPT_ONLY' | 'HTTP' | 'CHAIN' | 'CLAUDE_CODE'
   implementationContext: string
 }): Promise<{ polished: string } | { error: string }> {
   await requireAdminOrManager()
@@ -288,7 +295,7 @@ export async function polishSkillDescription(input: {
 export async function polishSkillVariables(input: {
   variables: SkillVariable[]
   displayName: string
-  skillType: 'PROMPT_ONLY' | 'HTTP' | 'CHAIN'
+  skillType: 'PROMPT_ONLY' | 'HTTP' | 'CHAIN' | 'CLAUDE_CODE'
   implementationContext: string
 }): Promise<
   | { variables: SkillVariable[]; notes: string[] }

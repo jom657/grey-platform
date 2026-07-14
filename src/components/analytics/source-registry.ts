@@ -13,7 +13,7 @@
 
 import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
 import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
-import { Bot, Sparkles, Gauge, type LucideIcon } from "lucide-react";
+import { Bot, Sparkles, Gauge, Search, Link2, type LucideIcon } from "lucide-react";
 
 export type SourceId =
   | "overview"
@@ -26,7 +26,10 @@ export type SourceId =
   | "llm"
   | "ghl"
   | "local"
-  | "siteHealth";
+  | "siteHealth"
+  | "llmVisibility"
+  | "rankTracker"
+  | "backlinks";
 
 export type SourceMeta = {
   id: SourceId;
@@ -149,6 +152,33 @@ export const SOURCES: readonly SourceMeta[] = [
     Icon: Gauge,
     color: "var(--c-llm, #f59e0b)",
     // No detailedKey — single-client-only, fetched on demand (like `local`).
+  },
+  {
+    id: "llmVisibility",
+    label: "AI Visibility",
+    short: "AI",
+    subtitle: "Brand visibility across LLMs",
+    Icon: Sparkles,
+    color: "var(--c-llm, #f59e0b)",
+    // No detailedKey — single-client-only, on-demand LLM queries.
+  },
+  {
+    id: "rankTracker",
+    label: "Rank Tracker",
+    short: "Ranks",
+    subtitle: "Live SERP positions & features",
+    Icon: Search,
+    color: "var(--accent, #18cfe3)",
+    // No detailedKey — single-client-only, on-demand live SERP.
+  },
+  {
+    id: "backlinks",
+    label: "Backlinks",
+    short: "Links",
+    subtitle: "Off-page authority & referring domains",
+    Icon: Link2,
+    color: "#5b8def",
+    // No detailedKey — single-client-only, on-demand DataForSEO Backlinks.
   },
 ] as const;
 

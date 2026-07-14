@@ -1,0 +1,70 @@
+const broadcasts: Array<{ runId: string; event: unknown }> = []
+jest.mock('../run-broadcaster', () => ({
+  broadcastRunEvent: (runId: string, event: unknown) => broadcasts.push({ runId, event }),
+}))
+jest.mock('@/lib/agents/security/sandbox', () => ({
+  fillTemplate: (tpl: string, vars: Record<string, unknown>) =>
+    tpl.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(vars[k] ?? '')),
+}))
+
+import { parseSseFrames, executeClaudeCodeSkill } from '../sidecar'
+
+function sseResponse(frames: object[]): Response {
+  const body = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join('')
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new TextEncoder().encode(body))
+      c.close()
+    },
+  })
+  return new Response(stream, { status: 200 })
+}
+
+const run = {
+  id: 'run1',
+  skill: { claudeCodeSkillName: 'gbp-post-writer', promptTemplate: 'Write for {{businessName}}' },
+} as never
+
+describe('parseSseFrames', () => {
+  it('extracts complete frames and keeps the remainder', () => {
+    const { frames, rest } = parseSseFrames('data: {"a":1}\n\ndata: {"b":2')
+    expect(frames).toEqual([{ a: 1 }])
+    expect(rest).toBe('data: {"b":2')
+  })
+})
+
+describe('executeClaudeCodeSkill', () => {
+  beforeEach(() => {
+    broadcasts.length = 0
+    process.env.CLAUDE_SIDECAR_URL = 'https://api.magnetos.io'
+    process.env.CLAUDE_SIDECAR_TOKEN = 'tok'
+  })
+
+  it('returns the done result and broadcasts frames', async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      sseResponse([
+        { type: 'started', runId: 'run1' },
+        { type: 'result', subtype: 'success', result: 'POST' },
+        { type: 'done', runId: 'run1', result: 'POST' },
+      ]),
+    ) as never
+    const out = await executeClaudeCodeSkill(run, { businessName: 'Acme' })
+    expect(out).toBe('POST')
+    expect(broadcasts.length).toBe(3)
+    const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)
+    expect(body.prompt).toBe('Write for Acme')
+    expect(body.skillName).toBe('gbp-post-writer')
+  })
+
+  it('throws on an error frame', async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      sseResponse([{ type: 'error', runId: 'run1', message: 'credit exhausted' }]),
+    ) as never
+    await expect(executeClaudeCodeSkill(run, {})).rejects.toThrow(/credit exhausted/)
+  })
+
+  it('throws when the sidecar is not configured', async () => {
+    delete process.env.CLAUDE_SIDECAR_URL
+    await expect(executeClaudeCodeSkill(run, {})).rejects.toThrow(/not configured/)
+  })
+})

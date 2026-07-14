@@ -22,6 +22,9 @@ import { GoogleAdsView } from "./source-views/GoogleAdsView";
 import { LsaView } from "./source-views/LsaView";
 import { GhlView } from "./source-views/GhlView";
 import { SiteHealthView } from "./source-views/SiteHealthView";
+import { LlmVisibilityView } from "./source-views/LlmVisibilityView";
+import { RankTrackerView } from "./source-views/RankTrackerView";
+import { BacklinksView } from "./source-views/BacklinksView";
 import { GscView } from "./source-views/GscView";
 import { BingView } from "./source-views/BingView";
 import { GaView } from "./source-views/GaView";
@@ -359,8 +362,14 @@ export function AnalyticsOverviewView({
              we know the data exists. */
           hiddenIds={(() => {
             const hidden = new Set<SourceId>();
-            // Site Health (PageSpeed) runs against one site — single-client only.
-            if (!filteringByClient) hidden.add("siteHealth");
+            // Site Health (PageSpeed) + AI Visibility (LLM queries) are
+            // single-client only.
+            if (!filteringByClient) {
+              hidden.add("siteHealth");
+              hidden.add("llmVisibility");
+              hidden.add("rankTracker");
+              hidden.add("backlinks");
+            }
             // Local Presence: single-client AND the magnet row actually has data.
             const localOk =
               filteringByClient &&
@@ -413,12 +422,20 @@ export function AnalyticsOverviewView({
               </p>
               <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
               <span className="text-[11px] text-muted-foreground">
-                Jump to a channel for deep metrics
+                {detailedLoading ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Loading channels…
+                  </span>
+                ) : (
+                  "Jump to a channel for deep metrics"
+                )}
               </span>
             </div>
             <BySourceGrid
               detailed={detailedPayload}
               links={filteringByClient ? localPresenceForView?.links ?? null : null}
+              loading={detailedLoading}
               onJumpTo={handleSourceChange}
             />
           </section>
@@ -614,6 +631,30 @@ function SourceSectionRenderer({
     case "siteHealth":
       return (
         <SiteHealthView
+          magnetClientId={magnetClientId}
+          meta={meta}
+          scopeLabel={scopeLabel}
+        />
+      );
+    case "llmVisibility":
+      return (
+        <LlmVisibilityView
+          magnetClientId={magnetClientId}
+          meta={meta}
+          scopeLabel={scopeLabel}
+        />
+      );
+    case "rankTracker":
+      return (
+        <RankTrackerView
+          magnetClientId={magnetClientId}
+          meta={meta}
+          scopeLabel={scopeLabel}
+        />
+      );
+    case "backlinks":
+      return (
+        <BacklinksView
           magnetClientId={magnetClientId}
           meta={meta}
           scopeLabel={scopeLabel}

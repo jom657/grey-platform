@@ -132,17 +132,12 @@ export default async function Home() {
             </nav>
 
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <Link href="/login" className="hidden sm:inline-block">
-                <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground hover:bg-card/60 rounded-lg">
-                  Sign in
-                </Button>
-              </Link>
-              <Link href="/register">
+              <Link href="/login">
                 <Button
                   size="sm"
                   className="rounded-lg bg-brand-gradient text-white shadow-[0_4px_16px_-4px_oklch(from_var(--primary)_l_c_h_/_0.5)] hover:opacity-90 hover:shadow-[0_6px_20px_-4px_oklch(from_var(--primary)_l_c_h_/_0.65)] transition-all gap-1.5"
                 >
-                  Get Started
+                  Sign In
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               </Link>
@@ -211,12 +206,12 @@ export default async function Home() {
               {/* CTAs */}
               <Reveal delay={340}>
                 <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                  <Link href="/register" className="w-full sm:w-auto">
+                  <Link href="/login" className="w-full sm:w-auto">
                     <Button
                       size="lg"
                       className="group h-12 w-full sm:w-auto px-7 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_12px_36px_-8px_oklch(from_var(--primary)_l_c_h_/_0.6)] hover:opacity-95 hover:shadow-[0_18px_44px_-8px_oklch(from_var(--primary)_l_c_h_/_0.75)] hover:-translate-y-0.5 transition-all"
                     >
-                      Start for Free
+                      Sign In
                       <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                     </Button>
                   </Link>
@@ -510,22 +505,13 @@ export default async function Home() {
                 </Reveal>
                 <Reveal delay={300}>
                   <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                    <Link href="/register" className="w-full sm:w-auto">
+                    <Link href="/login" className="w-full sm:w-auto">
                       <Button
                         size="lg"
                         className="group h-12 w-full sm:w-auto px-8 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_12px_36px_-8px_oklch(from_var(--primary)_l_c_h_/_0.6)] hover:opacity-95 hover:shadow-[0_18px_44px_-8px_oklch(from_var(--primary)_l_c_h_/_0.75)] hover:-translate-y-0.5 transition-all"
                       >
-                        Get Started Free
-                        <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                      </Button>
-                    </Link>
-                    <Link href="/login" className="w-full sm:w-auto">
-                      <Button
-                        size="lg"
-                        variant="outline"
-                        className="h-12 w-full sm:w-auto px-8 rounded-xl text-sm bg-card/30 border-border/60 text-foreground/80 hover:bg-card/60 hover:text-foreground hover:border-border transition-all backdrop-blur-sm"
-                      >
                         Sign In
+                        <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                       </Button>
                     </Link>
                   </div>

@@ -63,3 +63,4 @@ next-env.d.ts
 # One-off DB introspection scripts (kept locally for re-running
 # when debugging schemas; not production code)
 /scripts/
+/.claude/skills/

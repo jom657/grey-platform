@@ -81,7 +81,7 @@ export function GoogleAdsView({
         subtitle="vs equal-length prior period"
       />
 
-      <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
         <SourceKpiCard
           label="Cost"
           value={fmtMoney(s.cost)}

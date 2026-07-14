@@ -82,6 +82,15 @@ import {
 import { magnetQuery } from "@/lib/magnet/db";
 import { isPageSpeedConfigured, fetchSiteHealth } from "@/lib/pagespeed/api";
 import type { PsiStrategy, SiteHealthResult } from "@/lib/pagespeed/types";
+import { buildVisibility, type LlmVisibilityResult } from "@/lib/agents/llm-visibility";
+import { isDataForSeoConfigured } from "@/lib/dataforseo/client";
+import { buildRankTracker, type RankTrackerResult } from "@/lib/dataforseo/rank-tracker";
+import { buildBacklinks, type BacklinksResult } from "@/lib/dataforseo/backlinks";
+import { readSnapshot, writeSnapshot } from "@/lib/analytics-snapshots";
+import type { SiteHealthData } from "@/lib/pagespeed/types";
+import type { RankTrackerData } from "@/lib/dataforseo/rank-tracker";
+import type { BacklinksData } from "@/lib/dataforseo/backlinks";
+import type { LlmVisibilityData } from "@/lib/agents/llm-visibility";
 import {
   computeOverallAnalysis,
   computeClientHeadline,
@@ -736,7 +745,8 @@ export async function getClientLocalPresence(
  *  cached). Single-client only — driven by the on-demand SiteHealthView panel. */
 export async function getSiteHealth(
   magnetClientId: number,
-  strategy: PsiStrategy = "mobile"
+  strategy: PsiStrategy = "mobile",
+  opts?: { refresh?: boolean }
 ): Promise<SiteHealthResult> {
   const access = await requireAnalyticsAccess();
   if (
@@ -752,6 +762,15 @@ export async function getSiteHealth(
     return { configured: false, reason: "env-missing" };
   }
 
+  // Serve the saved snapshot unless a refresh was requested — the paid/slow API
+  // only runs on refresh or the first-ever open (auto-run) per client+strategy.
+  if (!opts?.refresh) {
+    const snap = await readSnapshot<SiteHealthData>(magnetClientId, "site-health", strategy);
+    if (snap) {
+      return { configured: true, ...snap.payload, fetchedAt: snap.fetchedAt.toISOString() };
+    }
+  }
+
   const rows = await magnetQuery<{ website: string | null }>(
     `SELECT website FROM clients WHERE id = $1 LIMIT 1`,
     [magnetClientId]
@@ -761,8 +780,155 @@ export async function getSiteHealth(
     return { configured: false, reason: "no-website" };
   }
 
-  const data = await fetchSiteHealth(website, strategy);
-  return { configured: true, ...data };
+  const data = await fetchSiteHealth(website, strategy, { bypassCache: true });
+  const fetchedAt = await writeSnapshot(magnetClientId, "site-health", strategy, data);
+  return { configured: true, ...data, fetchedAt: fetchedAt.toISOString() };
+}
+
+/** AI Visibility for a single client — asks LLMs consumer discovery questions
+ *  and checks whether the brand appears. Reuses the agents-module LLM keys.
+ *  Single-client only; driven by the on-demand LlmVisibilityView panel. */
+export async function getLlmVisibility(
+  magnetClientId: number,
+  opts?: { refresh?: boolean }
+): Promise<LlmVisibilityResult> {
+  const access = await requireAnalyticsAccess();
+  if (
+    access.kind === "client" &&
+    !access.magnetClientIds.includes(magnetClientId)
+  ) {
+    throw new Error("Forbidden: client not in your scope.");
+  }
+  if (!isMagnetConfigured()) {
+    return { configured: false, reason: "magnet-missing" };
+  }
+
+  if (!opts?.refresh) {
+    const snap = await readSnapshot<LlmVisibilityData>(magnetClientId, "llm-visibility");
+    if (snap) {
+      return { configured: true, ...snap.payload, fetchedAt: snap.fetchedAt.toISOString() };
+    }
+  }
+
+  const rows = await magnetQuery<{
+    business_name: string | null;
+    website: string | null;
+    services: string | null;
+  }>(
+    `SELECT business_name, website, services FROM clients WHERE id = $1 LIMIT 1`,
+    [magnetClientId]
+  );
+  const row = rows[0];
+  if (!row || (!row.business_name && !row.website)) {
+    return { configured: false, reason: "no-website" };
+  }
+
+  try {
+    const data = await buildVisibility(
+      {
+        id: magnetClientId,
+        businessName: row.business_name,
+        website: row.website,
+        services: row.services,
+      },
+      { bypassCache: true, nowIso: new Date().toISOString() }
+    );
+    const fetchedAt = await writeSnapshot(magnetClientId, "llm-visibility", "", data);
+    return { configured: true, ...data, fetchedAt: fetchedAt.toISOString() };
+  } catch {
+    // Thrown when no LLM provider key is configured anywhere.
+    return { configured: false, reason: "no-llm" };
+  }
+}
+
+/** Rank Tracker for a single client — live SERP positions for the client's top
+ *  GSC queries via DataForSEO. Single-client only; on-demand panel. */
+export async function getRankTracker(
+  magnetClientId: number,
+  opts?: { refresh?: boolean }
+): Promise<RankTrackerResult> {
+  const access = await requireAnalyticsAccess();
+  if (
+    access.kind === "client" &&
+    !access.magnetClientIds.includes(magnetClientId)
+  ) {
+    throw new Error("Forbidden: client not in your scope.");
+  }
+  if (!isMagnetConfigured()) return { configured: false, reason: "magnet-missing" };
+  if (!isDataForSeoConfigured()) return { configured: false, reason: "no-key" };
+
+  if (!opts?.refresh) {
+    const snap = await readSnapshot<RankTrackerData>(magnetClientId, "rank-tracker");
+    if (snap) {
+      return { configured: true, ...snap.payload, fetchedAt: snap.fetchedAt.toISOString() };
+    }
+  }
+
+  const clientRows = await magnetQuery<{ website: string | null }>(
+    `SELECT website FROM clients WHERE id = $1 LIMIT 1`,
+    [magnetClientId]
+  );
+  const website = clientRows[0]?.website?.trim();
+  if (!website) return { configured: false, reason: "no-website" };
+
+  const kwRows = await magnetQuery<{ query: string }>(
+    `SELECT query, SUM(impressions) AS imp
+       FROM google_search_console
+      WHERE id_client = $1
+        AND date >= (CURRENT_DATE - INTERVAL '30 days')
+        AND query IS NOT NULL AND query <> ''
+      GROUP BY query
+      ORDER BY imp DESC
+      LIMIT 15`,
+    [magnetClientId]
+  );
+  const keywords = kwRows.map((r) => r.query);
+  if (keywords.length === 0) return { configured: false, reason: "no-keywords" };
+
+  const data = await buildRankTracker(website, keywords, {
+    bypassCache: true,
+    cacheKey: magnetClientId,
+  });
+  const fetchedAt = await writeSnapshot(magnetClientId, "rank-tracker", "", data);
+  return { configured: true, ...data, fetchedAt: fetchedAt.toISOString() };
+}
+
+/** Backlink profile / domain authority for a single client via DataForSEO.
+ *  Single-client only; on-demand panel. */
+export async function getBacklinks(
+  magnetClientId: number,
+  opts?: { refresh?: boolean }
+): Promise<BacklinksResult> {
+  const access = await requireAnalyticsAccess();
+  if (
+    access.kind === "client" &&
+    !access.magnetClientIds.includes(magnetClientId)
+  ) {
+    throw new Error("Forbidden: client not in your scope.");
+  }
+  if (!isMagnetConfigured()) return { configured: false, reason: "magnet-missing" };
+  if (!isDataForSeoConfigured()) return { configured: false, reason: "no-key" };
+
+  if (!opts?.refresh) {
+    const snap = await readSnapshot<BacklinksData>(magnetClientId, "backlinks");
+    if (snap) {
+      return { configured: true, ...snap.payload, fetchedAt: snap.fetchedAt.toISOString() };
+    }
+  }
+
+  const rows = await magnetQuery<{ website: string | null }>(
+    `SELECT website FROM clients WHERE id = $1 LIMIT 1`,
+    [magnetClientId]
+  );
+  const website = rows[0]?.website?.trim();
+  if (!website) return { configured: false, reason: "no-website" };
+
+  const data = await buildBacklinks(website, {
+    bypassCache: true,
+    cacheKey: magnetClientId,
+  });
+  const fetchedAt = await writeSnapshot(magnetClientId, "backlinks", "", data);
+  return { configured: true, ...data, fetchedAt: fetchedAt.toISOString() };
 }
 
 function parseGeogridLinks(raw: string | null): GeogridLink[] {

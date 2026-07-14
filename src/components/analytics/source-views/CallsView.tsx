@@ -6,7 +6,7 @@
 //   3. Recent calls table
 
 import { format } from "date-fns";
-import { AreaSparkline } from "../charts";
+import { AreaSparkline, ShareDonut } from "../charts";
 import { SourceHeader } from "../SourceHeader";
 import {
   ChartCard,
@@ -18,7 +18,6 @@ import {
   Td,
   HourHeat,
   Chip,
-  ProgressBar,
   fmtNum,
   fmtDuration,
   fmtPct,
@@ -139,7 +138,7 @@ export function CallsView({
         />
       )}
 
-      <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
         <SourceKpiCard
           label="Total calls"
           value={fmtNum(s.total)}
@@ -277,56 +276,24 @@ export function CallsView({
         />
       </div>
 
-      <TableCard title="Call duration mix">
-        {(() => {
-          const buckets = data.quality.durationBuckets;
-          const max = Math.max(1, ...buckets.map((b) => b.count));
-          const total = buckets.reduce((sum, b) => sum + b.count, 0);
-          if (total === 0) {
-            return (
-              <div className="px-1 py-8 text-center text-sm text-muted-foreground">
-                No calls in this window.
-              </div>
-            );
-          }
-          return (
-            <DataTable>
-              <thead>
-                <tr>
-                  <Th>Length</Th>
-                  <Th align="right">Calls</Th>
-                  <Th width="45%">Share</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {buckets.map((b, i) => (
-                  <tr key={i}>
-                    <Td>
-                      <span style={{ color: "var(--text-0, currentColor)" }}>
-                        {b.label}
-                      </span>
-                    </Td>
-                    <Td align="right" mono>
-                      {fmtNum(b.count)}
-                    </Td>
-                    <Td>
-                      <div className="flex items-center gap-2.5">
-                        <ProgressBar value={b.count} max={max} color={accent} />
-                        <span
-                          className="text-[11px] tabular-nums shrink-0 w-9 text-right"
-                          style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
-                        >
-                          {Math.round((b.count / total) * 100)}%
-                        </span>
-                      </div>
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </DataTable>
-          );
-        })()}
-      </TableCard>
+      <div className="analytics-subcard rounded-2xl p-5">
+        <div
+          className="mb-4 text-[13px] font-semibold uppercase tracking-[0.06em]"
+          style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
+        >
+          Call duration mix
+        </div>
+        <div className="max-w-md">
+          <ShareDonut
+            data={data.quality.durationBuckets.map((b) => ({
+              label: b.label,
+              value: b.count,
+            }))}
+            unit="calls"
+            accent="emerald"
+          />
+        </div>
+      </div>
 
       <TableCard
         title="Recent calls"
