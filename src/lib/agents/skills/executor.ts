@@ -69,6 +69,9 @@ export async function executeSkill(
       result = await executeHttpSkill(run, input)
     } else if (run.skill?.skillType === 'CHAIN') {
       result = await executeChainSkill(run, input, options)
+    } else if (run.skill?.skillType === 'CLAUDE_CODE') {
+      const { executeClaudeCodeSkill } = await import('./sidecar')
+      result = await executeClaudeCodeSkill(run, input)
     } else {
       throw new Error(`Unsupported skill type: ${run.skill?.skillType}`)
     }

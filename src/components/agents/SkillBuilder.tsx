@@ -41,8 +41,8 @@ interface Props {
 export function SkillBuilder({ skill, onSuccess, availableSkills = [] }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
-  const [skillType, setSkillType] = useState<'PROMPT_ONLY' | 'HTTP' | 'CHAIN'>(
-    (skill?.skillType as 'PROMPT_ONLY' | 'HTTP' | 'CHAIN') ?? 'PROMPT_ONLY'
+  const [skillType, setSkillType] = useState<'PROMPT_ONLY' | 'HTTP' | 'CHAIN' | 'CLAUDE_CODE'>(
+    (skill?.skillType as 'PROMPT_ONLY' | 'HTTP' | 'CHAIN' | 'CLAUDE_CODE') ?? 'PROMPT_ONLY'
   )
 
   // Form fields
@@ -55,6 +55,7 @@ export function SkillBuilder({ skill, onSuccess, availableSkills = [] }: Props) 
   )
   const [httpUrl, setHttpUrl] = useState(skill?.httpUrlTemplate ?? '')
   const [httpBody, setHttpBody] = useState(skill?.httpBodyTemplate ?? '')
+  const [claudeCodeSkillName, setClaudeCodeSkillName] = useState(skill?.claudeCodeSkillName ?? '')
 
   const initialVars: SkillVariable[] = Array.isArray(skill?.inputSchema)
     ? (skill.inputSchema as unknown as SkillVariable[])
@@ -255,12 +256,14 @@ export function SkillBuilder({ skill, onSuccess, availableSkills = [] }: Props) 
         displayName,
         description,
         skillType,
-        promptTemplate: skillType === 'PROMPT_ONLY' ? promptTemplate : undefined,
+        promptTemplate:
+          skillType === 'PROMPT_ONLY' || skillType === 'CLAUDE_CODE' ? promptTemplate : undefined,
         httpMethod: skillType === 'HTTP' ? httpMethod : undefined,
         httpUrlTemplate: skillType === 'HTTP' ? httpUrl : undefined,
         httpBodyTemplate: skillType === 'HTTP' && httpBody ? httpBody : undefined,
         inputSchema: variables,
         chainSteps: skillType === 'CHAIN' ? chainSteps : undefined,
+        claudeCodeSkillName: skillType === 'CLAUDE_CODE' ? claudeCodeSkillName : undefined,
         maxExecutionMs: 30_000,
       }
 
@@ -285,7 +288,7 @@ export function SkillBuilder({ skill, onSuccess, availableSkills = [] }: Props) 
     <form onSubmit={handleSubmit} className="space-y-5">
       {/* Type */}
       <div className="flex gap-3">
-        {(['PROMPT_ONLY', 'HTTP', 'CHAIN'] as const).map((t) => (
+        {(['PROMPT_ONLY', 'HTTP', 'CHAIN', 'CLAUDE_CODE'] as const).map((t) => (
           <button
             key={t}
             type="button"
@@ -296,7 +299,13 @@ export function SkillBuilder({ skill, onSuccess, availableSkills = [] }: Props) 
                 : 'border-border hover:bg-muted'
             }`}
           >
-            {t === 'PROMPT_ONLY' ? 'Prompt skill' : t === 'HTTP' ? 'HTTP skill' : 'Chain'}
+            {t === 'PROMPT_ONLY'
+              ? 'Prompt skill'
+              : t === 'HTTP'
+                ? 'HTTP skill'
+                : t === 'CHAIN'
+                  ? 'Chain'
+                  : 'Claude Code'}
           </button>
         ))}
       </div>
@@ -418,6 +427,43 @@ export function SkillBuilder({ skill, onSuccess, availableSkills = [] }: Props) 
           <p className="text-xs text-muted-foreground">
             Use <code className="bg-muted px-1 rounded">{'{{variableName}}'}</code> for input variables
           </p>
+        </div>
+      )}
+
+      {/* Claude Code (sidecar) config */}
+      {skillType === 'CLAUDE_CODE' && (
+        <div className="space-y-4">
+          <div className="space-y-1">
+            <Label>Claude Code skill name *</Label>
+            <Input
+              value={claudeCodeSkillName}
+              onChange={(e) => setClaudeCodeSkillName(e.target.value)}
+              placeholder="gbp-post-writer"
+              required
+            />
+            <p className="text-xs text-muted-foreground">
+              Name of the skill in the sidecar&apos;s{' '}
+              <code className="bg-muted px-1 rounded">.claude/skills/</code>. Runs headlessly via the
+              Claude Code sidecar (Max subscription — internal use only).
+            </p>
+          </div>
+          <div className="space-y-1">
+            <Label>Prompt template *</Label>
+            <Textarea
+              value={promptTemplate}
+              onChange={(e) => setPromptTemplate(e.target.value)}
+              rows={6}
+              placeholder={
+                'Use the gbp-post-writer skill to write a {{postType}} post for {{businessName}}. Topic: {{topic}}.'
+              }
+              className="font-mono text-sm"
+              required
+            />
+            <p className="text-xs text-muted-foreground">
+              Sent to the sidecar as the instruction. Use{' '}
+              <code className="bg-muted px-1 rounded">{'{{variableName}}'}</code> for input variables.
+            </p>
+          </div>
         </div>
       )}
 

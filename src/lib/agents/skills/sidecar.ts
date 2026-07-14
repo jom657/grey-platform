@@ -1,0 +1,79 @@
+import { fillTemplate } from '@/lib/agents/security/sandbox'
+import { broadcastRunEvent } from './run-broadcaster'
+import type { Prisma } from '@prisma/client'
+
+type SkillRunWithRelations = Prisma.SkillRunGetPayload<{ include: { skill: true; agent: true } }>
+type SkillInput = Record<string, unknown>
+
+export function parseSseFrames(buffer: string): { frames: object[]; rest: string } {
+  const frames: object[] = []
+  let rest = buffer
+  let idx: number
+  while ((idx = rest.indexOf('\n\n')) >= 0) {
+    const block = rest.slice(0, idx)
+    rest = rest.slice(idx + 2)
+    const line = block.split('\n').find((l) => l.startsWith('data:'))
+    if (!line) continue
+    const json = line.slice(line.indexOf('data:') + 5).trim()
+    if (!json) continue
+    try {
+      frames.push(JSON.parse(json))
+    } catch {
+      /* skip */
+    }
+  }
+  return { frames, rest }
+}
+
+export async function executeClaudeCodeSkill(
+  run: SkillRunWithRelations,
+  input: SkillInput,
+): Promise<string> {
+  const skill = run.skill
+  if (!skill) throw new Error('CLAUDE_CODE run has no skill')
+  if (!skill.claudeCodeSkillName) throw new Error('CLAUDE_CODE skill has no claudeCodeSkillName')
+  if (!skill.promptTemplate) throw new Error('CLAUDE_CODE skill has no promptTemplate')
+
+  const url = process.env.CLAUDE_SIDECAR_URL
+  const token = process.env.CLAUDE_SIDECAR_TOKEN
+  if (!url || !token) {
+    throw new Error('Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)')
+  }
+
+  const prompt = fillTemplate(skill.promptTemplate, input)
+
+  const res = await fetch(`${url.replace(/\/$/, '')}/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ runId: run.id, skillName: skill.claudeCodeSkillName, prompt }),
+  })
+  if (!res.ok || !res.body) {
+    throw new Error(`Sidecar responded ${res.status} ${res.statusText}`)
+  }
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let result: string | null = null
+  let errorMessage: string | null = null
+
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const parsed = parseSseFrames(buffer)
+    buffer = parsed.rest
+    for (const frame of parsed.frames) {
+      broadcastRunEvent(run.id, frame)
+      const rec = frame as { type?: string; result?: unknown; message?: unknown }
+      if (rec.type === 'done' && typeof rec.result === 'string') result = rec.result
+      if (rec.type === 'error') {
+        errorMessage = typeof rec.message === 'string' ? rec.message : 'sidecar error'
+      }
+    }
+  }
+
+  if (errorMessage) throw new Error(errorMessage)
+  if (result === null) throw new Error('Sidecar stream ended without a result')
+  return result
+}

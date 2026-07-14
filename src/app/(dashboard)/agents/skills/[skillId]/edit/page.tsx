@@ -4,6 +4,7 @@ import { getClients } from '@/actions/agents/clients'
 import prisma from '@/lib/prisma'
 import { SkillBuilder } from '@/components/agents/SkillBuilder'
 import { SkillTestRunPanel } from '@/components/agents/SkillTestRunPanel'
+import { SkillLiveRunPanel } from '@/components/agents/SkillLiveRunPanel'
 import { SkillSchedulesPanel } from '@/components/agents/SkillSchedulesPanel'
 import { SkillRunsPanel } from '@/components/agents/SkillRunsPanel'
 import { SkillEditTabs } from '@/components/agents/SkillEditTabs'
@@ -75,11 +76,15 @@ export default async function EditSkillPage({
         schedulesCount={schedules.length}
         configure={<SkillBuilder skill={skill} availableSkills={availableSkills} />}
         testRun={
-          <SkillTestRunPanel
-            skillId={skill.id}
-            schema={inputSchemaArr}
-            initialValues={sampleInput}
-          />
+          skill.skillType === 'CLAUDE_CODE' ? (
+            <SkillLiveRunPanel skillId={skill.id} inputSchema={inputSchemaArr} />
+          ) : (
+            <SkillTestRunPanel
+              skillId={skill.id}
+              schema={inputSchemaArr}
+              initialValues={sampleInput}
+            />
+          )
         }
         schedule={
           <SkillSchedulesPanel
