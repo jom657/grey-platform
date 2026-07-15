@@ -135,8 +135,17 @@ export function WhatsappChatPanel({ projectId }: Props) {
           return;
         }
         setMessages((prev) => {
-          // If we've already got a row with this DB id, ignore
-          if (prev.some((m) => m.id === msg.id)) return prev;
+          // If we've already got a row with this DB id, merge the incoming
+          // fields onto it — the drive-archive worker re-broadcasts with a
+          // patched mediaUrl (Whapi URL → permanent Drive URL) after
+          // uploading, and we want the bubble to swap in place. Preserves
+          // any client-only fields (pendingStatus, pendingMediaBlobUrl).
+          const existingIdx = prev.findIndex((m) => m.id === msg.id);
+          if (existingIdx >= 0) {
+            const next = prev.slice();
+            next[existingIdx] = { ...next[existingIdx], ...msg };
+            return next;
+          }
 
           // If an optimistic pending bubble matches this echo (same content,
           // outbound, still pending or just-sent), swap it in place rather

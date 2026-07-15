@@ -246,6 +246,26 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
       mediaFilename: saved.mediaFilename,
     });
 
+    // ── Archive inbound media to Google Drive (fire-and-forget) ─────────
+    // Whapi's media URLs can expire on some tiers. Re-upload the file to
+    // the project's linked Drive folder so we have a permanent copy, then
+    // patch mediaUrl on the message row and re-broadcast so open chat
+    // panels swap in the Drive URL. Skips silently when the project has
+    // no Drive folder configured.
+    if (mediaType && mediaUrl && !isOutbound) {
+      void import("./drive-archive").then(({ archiveWhatsappMediaToDrive }) =>
+        archiveWhatsappMediaToDrive({
+          messageId: saved.id,
+          whapiUrl: mediaUrl,
+          mimeType: mediaMimeType ?? "application/octet-stream",
+          filename:
+            mediaFilename ??
+            `${mediaType}-${Date.now()}.${(mediaMimeType ?? "").split("/")[1] ?? "bin"}`,
+          projectId: group.projectId,
+        })
+      );
+    }
+
     // ── /task reply → create task ────────────────────────────────────────
     if (body.toLowerCase() === "/task") {
       const quoted = m.context?.quoted_content?.body;
