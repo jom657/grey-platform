@@ -6,6 +6,7 @@ import {
   normalizeBingSiteUrl,
   type BingDailyStat,
 } from "../bing/api";
+import { buildRankCompareRows } from "./rank-compare";
 import type { MagnetClient, WindowRange } from "./types";
 import type {
   BingSection,
@@ -27,6 +28,7 @@ import type {
   LlmTrafficSummary,
   LsaSection,
   LsaSummary,
+  RankCompareFlatRow,
 } from "./detailed-types";
 
 // ── helpers ────────────────────────────────────────────────────────────────────
@@ -1165,7 +1167,10 @@ async function gscSection(
   // Cannibalization — single-client only.
   const cannibalEligible = clientIds.length === 1;
 
-  const [currentSummaryRows, priorSummaryRows, dailyRows, topQueriesRows, topPagesRows, byDeviceRows, byCountryRows, strikingRows, brandedRows, movementRows, ctrRows, cannibalRows] =
+  // Rank compare — single-client only (same gate as striking distance).
+  const rankCompareEligible = clientIds.length === 1;
+
+  const [currentSummaryRows, priorSummaryRows, dailyRows, topQueriesRows, topPagesRows, byDeviceRows, byCountryRows, strikingRows, brandedRows, movementRows, ctrRows, cannibalRows, rankCompareRows] =
     await Promise.all([
       gscSummaryQuery(clientIds, win.currentStart, win.currentEnd),
       gscSummaryQuery(clientIds, win.priorStart, win.priorEnd),
@@ -1587,6 +1592,58 @@ async function gscSection(
             ]
           )
         : Promise.resolve<AnyRow[]>([]),
+      // Rank compare — per (query, device) current + prior impression-weighted
+      // position. FULL OUTER JOIN so keywords present in only one period
+      // (gained / lost) survive. The impressions floor, device filtering and
+      // top-N slicing happen in TS via buildRankCompareRows; the SQL LIMIT is
+      // just a guard against very large accounts.
+      rankCompareEligible
+        ? magnetQuery<AnyRow>(
+            `WITH cur AS (
+               SELECT query,
+                      COALESCE(device, '(unknown)') AS device,
+                      SUM(impressions) AS impressions,
+                      CASE WHEN SUM(impressions) > 0
+                           THEN SUM(position * impressions)::float / SUM(impressions)
+                           ELSE NULL END AS position
+                 FROM google_search_console
+                WHERE id_client = ANY($1::int[])
+                  AND date >= $2::date AND date < $3::date
+                  AND query IS NOT NULL AND query <> ''
+                GROUP BY query, COALESCE(device, '(unknown)')
+             ),
+             pri AS (
+               SELECT query,
+                      COALESCE(device, '(unknown)') AS device,
+                      SUM(impressions) AS impressions,
+                      CASE WHEN SUM(impressions) > 0
+                           THEN SUM(position * impressions)::float / SUM(impressions)
+                           ELSE NULL END AS position
+                 FROM google_search_console
+                WHERE id_client = ANY($1::int[])
+                  AND date >= $4::date AND date < $5::date
+                  AND query IS NOT NULL AND query <> ''
+                GROUP BY query, COALESCE(device, '(unknown)')
+             )
+             SELECT query,
+                    device,
+                    COALESCE(cur.impressions, 0)::bigint AS impressions,
+                    COALESCE(pri.impressions, 0)::bigint AS impressions_prior,
+                    cur.position AS position,
+                    pri.position AS position_prior
+               FROM cur
+               FULL OUTER JOIN pri USING (query, device)
+              ORDER BY COALESCE(cur.impressions, 0) DESC
+              LIMIT 2000`,
+            [
+              clientIds,
+              win.currentStart,
+              win.currentEnd,
+              win.priorStart,
+              win.priorEnd,
+            ]
+          )
+        : Promise.resolve<AnyRow[]>([]),
     ]);
 
   // Bucket keyword movement in TS off the single per-query result set. Floor +
@@ -1708,7 +1765,20 @@ async function gscSection(
   return {
     summary: buildGscSummary(currentSummaryRows[0]),
     priorSummary: buildGscSummary(priorSummaryRows[0]),
-    rankCompare: null,
+    rankCompare: rankCompareEligible
+      ? buildRankCompareRows(
+          rankCompareRows.map(
+            (r): RankCompareFlatRow => ({
+              query: str(r.query),
+              device: str(r.device),
+              impressions: num(r.impressions),
+              impressionsPrior: num(r.impressions_prior),
+              position: r.position == null ? null : num(r.position),
+              positionPrior: r.position_prior == null ? null : num(r.position_prior),
+            })
+          )
+        )
+      : null,
     daily: dailyRows.map((r) => ({
       date: String(r.date),
       clicks: num(r.clicks),
