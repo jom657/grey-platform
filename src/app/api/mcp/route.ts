@@ -3,7 +3,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { validateApiKey } from "@/lib/api-auth";
+import { validateApiKey, validateApiKeyDetails } from "@/lib/api-auth";
+import {
+  sendViaAgentKey,
+  listClientsWithWhatsapp,
+} from "@/lib/whatsapp/agent-send";
 import { listFilesInFolder } from "@/lib/google-drive";
 import { Priority } from "@prisma/client";
 import {
@@ -29,6 +33,7 @@ import {
   addProjectServices,
   listProjectServiceRows,
 } from "@/lib/onboarding/services";
+import { getProjectFormsData } from "@/lib/onboarding/forms";
 import {
   listMagnetClients,
   computeKpis,
@@ -117,7 +122,12 @@ function resolveAnalyticsWindow(
 
 // ─── MCP Server factory ─────────────────────────────────────────────────────
 
-function buildServer() {
+type ApiKeyDetails = {
+  id: string;
+  createdBy: { id: string; name: string | null; email: string };
+};
+
+function buildServer(apiKey?: ApiKeyDetails) {
   const server = new McpServer({ name: "mm-tracker", version: "1.0.0" });
 
   // ── 1. search_projects ──────────────────────────────────────────────────
@@ -943,7 +953,19 @@ function buildServer() {
     }
   );
 
-  // ── 26. search_analytics_clients ─────────────────────────────────────────
+  // ── 26. get_project_forms ────────────────────────────────────────────────
+  server.tool(
+    "get_project_forms",
+    "Get all of a project's onboarding form answers — every step's fields with the submitted answer (value) + per-step status (COMPLETED | SKIPPED | IN_PROGRESS | PENDING), plus a completion summary. Grouped by origin: the shared 'General' basics (business / goals / brand) first (code 'GENERAL'), then one group per purchased service (SEO / WEB / ADS). Superset of the in-app Forms tab, which shows the service groups only.",
+    { projectId: z.string().describe("Project ID") },
+    async ({ projectId }) => {
+      const data = await getProjectFormsData(projectId);
+      if (!data) return err("Project not found");
+      return ok(data);
+    }
+  );
+
+  // ── 27. search_analytics_clients ─────────────────────────────────────────
   server.tool(
     "search_analytics_clients",
     "Search the analytics (reporting dashboard) clients by business name. Returns matching clients with their magnetClientId — the ID required by get_client_kpis and get_client_platform_report. Use this first to resolve a client name into an ID.",
@@ -972,7 +994,7 @@ function buildServer() {
     }
   );
 
-  // ── 27. get_client_kpis ──────────────────────────────────────────────────
+  // ── 28. get_client_kpis ──────────────────────────────────────────────────
   server.tool(
     "get_client_kpis",
     "Get headline reporting KPIs for a single analytics client — paid spend (FB + Google), leads (GHL forms + LSA), calls, GA sessions, GSC clicks + impressions. Each metric carries current, prior (equal-length prior period), and deltaPct. Also returns leadsByDay for the window. Resolve magnetClientId via search_analytics_clients first.",
@@ -999,7 +1021,7 @@ function buildServer() {
     }
   );
 
-  // ── 28. get_client_platform_report ───────────────────────────────────────
+  // ── 29. get_client_platform_report ───────────────────────────────────────
   server.tool(
     "get_client_platform_report",
     "Get the per-platform reporting breakdown for a single analytics client: FB Ads, Google Ads, LSA, GHL Forms, GHL Calls, GSC, Bing, GA, LLM. Pass a `platform` to return just one block (recommended — the full report is large). Resolve magnetClientId via search_analytics_clients first.",
@@ -1031,6 +1053,59 @@ function buildServer() {
     }
   );
 
+  // ── send_whatsapp_message ────────────────────────────────────────────────
+  server.tool(
+    "send_whatsapp_message",
+    "Send a text message to a client's linked WhatsApp group. Provide either clientId (from the Agents module) OR projectId; both accepted, but must resolve to the same group. Body supports @<phone> mentions. Rate-limited to 3 sends/min and 20 sends/hour per client. Returns the message row id on success.",
+    {
+      clientId: z
+        .string()
+        .optional()
+        .describe(
+          "Client ID from the Agents module (either this or projectId required)"
+        ),
+      projectId: z
+        .string()
+        .optional()
+        .describe("Project ID (either this or clientId required)"),
+      body: z
+        .string()
+        .min(1)
+        .max(4000)
+        .describe(
+          "Message body (1..4000 chars). Supports @<phone> mentions."
+        ),
+      mentions: z
+        .array(z.string())
+        .optional()
+        .describe("Optional explicit list of phone numbers to mention"),
+    },
+    async (input) => {
+      if (!apiKey) return err("Unauthorized");
+      const result = await sendViaAgentKey({
+        apiKey,
+        clientId: input.clientId,
+        projectId: input.projectId,
+        body: input.body,
+        mentions: input.mentions,
+      });
+      if (result.ok) return ok(result);
+      return err(result.error);
+    }
+  );
+
+  // ── list_clients_with_whatsapp ───────────────────────────────────────────
+  server.tool(
+    "list_clients_with_whatsapp",
+    "List all clients whose linked project has a WhatsApp group configured. Use this to translate a client name into the ID needed for send_whatsapp_message.",
+    {},
+    async () => {
+      if (!apiKey) return err("Unauthorized");
+      const clients = await listClientsWithWhatsapp();
+      return ok(clients);
+    }
+  );
+
   return server;
 }
 
@@ -1057,12 +1132,32 @@ async function validateMcpAuth(request: Request): Promise<boolean> {
   return validateApiKey(fakeRequest);
 }
 
+/**
+ * Same accepts-either-header-or-query pattern as validateMcpAuth, but
+ * returns the resolved API key details (id + creator) so tools that
+ * need attribution or rate limiting can read them.
+ */
+async function resolveMcpAuth(request: Request): Promise<ApiKeyDetails | null> {
+  const direct = await validateApiKeyDetails(request);
+  if (direct) return direct;
+
+  const url = new URL(request.url);
+  const queryKey = url.searchParams.get("api_key");
+  if (!queryKey) return null;
+
+  const fakeRequest = new Request(request.url, {
+    headers: { authorization: `Bearer ${queryKey}` },
+  });
+  return validateApiKeyDetails(fakeRequest);
+}
+
 export async function POST(request: Request) {
-  if (!(await validateMcpAuth(request))) {
+  const apiKey = await resolveMcpAuth(request);
+  if (!apiKey) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const server = buildServer();
+  const server = buildServer(apiKey);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined, // stateless
     enableJsonResponse: true,
@@ -1084,11 +1179,12 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
-  if (!(await validateMcpAuth(request))) {
+  const apiKey = await resolveMcpAuth(request);
+  if (!apiKey) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const server = buildServer();
+  const server = buildServer(apiKey);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

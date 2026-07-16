@@ -388,6 +388,9 @@ export type GscSection = {
   /** Queries with multiple competing pages (cannibalization). Single-client
    *  scope only: `null` = portfolio view; otherwise the cannibalized queries. */
   cannibalization: CannibalQuery[] | null;
+  /** Per-keyword rank + change vs the prior window, split desktop/mobile.
+   *  Single-client scope only: `null` = portfolio view; otherwise the rows. */
+  rankCompare: RankCompareRow[] | null;
   byDevice: {
     device: string;
     clicks: number;
@@ -599,4 +602,35 @@ export type DetailedAnalytics = {
   bing: BingSection;
   ga: GaSection;
   llm: LlmTrafficSection;
+};
+
+/** One (query, device) aggregate row straight out of SQL, before pivoting. */
+export type RankCompareFlatRow = {
+  query: string;
+  /** Raw GSC device value, e.g. "DESKTOP" | "MOBILE" | "TABLET". */
+  device: string;
+  /** Current-window impressions (0 when the query had none this period). */
+  impressions: number;
+  /** Prior-window impressions (0 when the query had none last period). */
+  impressionsPrior: number;
+  /** Impression-weighted average position, current window. */
+  position: number | null;
+  /** Impression-weighted average position, prior window. */
+  positionPrior: number | null;
+};
+
+/** One device's rank picture for a keyword. `delta` is positionPrior - position,
+ *  so a POSITIVE delta means the keyword moved UP (lower position is better). */
+export type RankCompareCell = {
+  position: number | null;
+  positionPrior: number | null;
+  delta: number | null;
+};
+
+/** One keyword row: desktop + mobile cells plus current-window impressions. */
+export type RankCompareRow = {
+  keyword: string;
+  impressions: number;
+  desktop: RankCompareCell;
+  mobile: RankCompareCell;
 };

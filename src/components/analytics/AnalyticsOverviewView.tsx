@@ -6,6 +6,7 @@ import { Loader2, Sparkles } from "lucide-react";
 import { AnalyticsWindowToggle } from "./AnalyticsWindowToggle";
 import { AnalyticsKpiGrid, LeadsDailyCard } from "./AnalyticsKpiGrid";
 import { ConversionFunnel, deriveFunnel } from "./ConversionFunnel";
+import { RankCompareCard } from "./RankCompareCard";
 import { BySourceGrid } from "./BySourceGrid";
 import { AiInsightBanner } from "./AiInsightBanner";
 import { PerformanceScoresCard } from "./PerformanceScoresCard";
@@ -412,6 +413,15 @@ export function AnalyticsOverviewView({
               windowLabel={data.windowLabel}
             />
           </div>
+
+          {/* Keyword rankings — single-client only; portfolio has no shared
+              keyword set. rankCompare is null in portfolio view. */}
+          {filteringByClient && detailedPayload?.gsc.rankCompare && (
+            <RankCompareCard
+              rows={detailedPayload.gsc.rankCompare}
+              windowLabel={data.windowLabel}
+            />
+          )}
 
           {/* By Source — 3×3 tile grid */}
           <section className="space-y-4">
