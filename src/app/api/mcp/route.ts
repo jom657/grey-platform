@@ -3,7 +3,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { validateApiKey } from "@/lib/api-auth";
+import { validateApiKey, validateApiKeyDetails } from "@/lib/api-auth";
+import {
+  sendViaAgentKey,
+  listClientsWithWhatsapp,
+} from "@/lib/whatsapp/agent-send";
 import { listFilesInFolder } from "@/lib/google-drive";
 import { Priority } from "@prisma/client";
 import {
@@ -118,7 +122,12 @@ function resolveAnalyticsWindow(
 
 // ─── MCP Server factory ─────────────────────────────────────────────────────
 
-function buildServer() {
+type ApiKeyDetails = {
+  id: string;
+  createdBy: { id: string; name: string | null; email: string };
+};
+
+function buildServer(apiKey?: ApiKeyDetails) {
   const server = new McpServer({ name: "mm-tracker", version: "1.0.0" });
 
   // ── 1. search_projects ──────────────────────────────────────────────────
@@ -1044,6 +1053,59 @@ function buildServer() {
     }
   );
 
+  // ── send_whatsapp_message ────────────────────────────────────────────────
+  server.tool(
+    "send_whatsapp_message",
+    "Send a text message to a client's linked WhatsApp group. Provide either clientId (from the Agents module) OR projectId; both accepted, but must resolve to the same group. Body supports @<phone> mentions. Rate-limited to 3 sends/min and 20 sends/hour per client. Returns the message row id on success.",
+    {
+      clientId: z
+        .string()
+        .optional()
+        .describe(
+          "Client ID from the Agents module (either this or projectId required)"
+        ),
+      projectId: z
+        .string()
+        .optional()
+        .describe("Project ID (either this or clientId required)"),
+      body: z
+        .string()
+        .min(1)
+        .max(4000)
+        .describe(
+          "Message body (1..4000 chars). Supports @<phone> mentions."
+        ),
+      mentions: z
+        .array(z.string())
+        .optional()
+        .describe("Optional explicit list of phone numbers to mention"),
+    },
+    async (input) => {
+      if (!apiKey) return err("Unauthorized");
+      const result = await sendViaAgentKey({
+        apiKey,
+        clientId: input.clientId,
+        projectId: input.projectId,
+        body: input.body,
+        mentions: input.mentions,
+      });
+      if (result.ok) return ok(result);
+      return err(result.error);
+    }
+  );
+
+  // ── list_clients_with_whatsapp ───────────────────────────────────────────
+  server.tool(
+    "list_clients_with_whatsapp",
+    "List all clients whose linked project has a WhatsApp group configured. Use this to translate a client name into the ID needed for send_whatsapp_message.",
+    {},
+    async () => {
+      if (!apiKey) return err("Unauthorized");
+      const clients = await listClientsWithWhatsapp();
+      return ok(clients);
+    }
+  );
+
   return server;
 }
 
@@ -1070,12 +1132,32 @@ async function validateMcpAuth(request: Request): Promise<boolean> {
   return validateApiKey(fakeRequest);
 }
 
+/**
+ * Same accepts-either-header-or-query pattern as validateMcpAuth, but
+ * returns the resolved API key details (id + creator) so tools that
+ * need attribution or rate limiting can read them.
+ */
+async function resolveMcpAuth(request: Request): Promise<ApiKeyDetails | null> {
+  const direct = await validateApiKeyDetails(request);
+  if (direct) return direct;
+
+  const url = new URL(request.url);
+  const queryKey = url.searchParams.get("api_key");
+  if (!queryKey) return null;
+
+  const fakeRequest = new Request(request.url, {
+    headers: { authorization: `Bearer ${queryKey}` },
+  });
+  return validateApiKeyDetails(fakeRequest);
+}
+
 export async function POST(request: Request) {
-  if (!(await validateMcpAuth(request))) {
+  const apiKey = await resolveMcpAuth(request);
+  if (!apiKey) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const server = buildServer();
+  const server = buildServer(apiKey);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined, // stateless
     enableJsonResponse: true,
@@ -1097,11 +1179,12 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
-  if (!(await validateMcpAuth(request))) {
+  const apiKey = await resolveMcpAuth(request);
+  if (!apiKey) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const server = buildServer();
+  const server = buildServer(apiKey);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
