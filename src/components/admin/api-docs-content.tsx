@@ -217,6 +217,8 @@ export function ApiDocsContent() {
                 { step: "12", action: "Read onboarding form answers (General + all services)", endpoint: "GET /api/ext/projects/{projectId}/forms" },
                 { step: "Library", action: "Manage project templates", endpoint: "POST /api/ext/templates" },
                 { step: "Library", action: "Manage email templates", endpoint: "POST /api/ext/email-templates" },
+                { step: "WhatsApp", action: "List clients with a linked WA group (discovery)", endpoint: "GET /api/ext/whatsapp/clients" },
+                { step: "WhatsApp", action: "Send a text message to a client's WA group", endpoint: "POST /api/ext/whatsapp/send-message" },
               ].map((row) => (
                 <tr key={row.step} className="border-b last:border-0">
                   <td className="px-3 py-2 font-medium">{row.step}</td>
@@ -1796,6 +1798,84 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
         </Section>
       </Endpoint>
 
+      <Endpoint
+        method="GET"
+        path="/api/ext/whatsapp/clients"
+        description="List all clients whose linked project has a WhatsApp group configured. Use this to translate a client name into the clientId needed for the send endpoint. Ordered alphabetically by client name."
+      >
+        <Section title="Example Request">
+          <CodeBlock>{`curl "https://your-domain.com/api/ext/whatsapp/clients" \\
+  -H "Authorization: Bearer mm_your_api_key_here"`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "ok": true,
+  "clients": [
+    {
+      "clientId": "cln_abc",
+      "clientName": "Acme Corp",
+      "projectId": "prj_xyz",
+      "projectName": "Acme SEO",
+      "groupName": "Acme Support",
+      "groupJid": "12345@g.us",
+      "provider": "whapi"
+    }
+  ]
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
+      <Endpoint
+        method="POST"
+        path="/api/ext/whatsapp/send-message"
+        description="Send a text message to a client's linked WhatsApp group. Provide either clientId (from the Agents module) OR projectId; both accepted, but must resolve to the same group. Rate-limited to 3 sends/min and 20 sends/hour per client. Attribution is fixed to the API key creator ('{keyCreator.name} (via Claude Code)')."
+      >
+        <Section title="Request Body (JSON)">
+          <ParamTable
+            params={[
+              { name: "clientId", type: "string", required: false, description: "Client ID from the Agents module. Either this or projectId is required." },
+              { name: "projectId", type: "string", required: false, description: "Project ID. Either this or clientId is required. When both are provided they must resolve to the same WhatsApp group." },
+              { name: "body", type: "string", required: true, description: "Message body (1–4000 chars). Supports @<phone> mentions (auto-extracted)." },
+              { name: "mentions", type: "string[]", required: false, description: "Optional explicit list of phone numbers (no @ prefix) to mention" },
+            ]}
+          />
+        </Section>
+
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X POST https://your-domain.com/api/ext/whatsapp/send-message \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "clientId": "cln_abc",
+    "body": "Weekly summary: shipped feature X, in progress on Y."
+  }'`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "ok": true,
+  "messageId": "wa_row_...",
+  "groupName": "Acme Support"
+}`}</CodeBlock>
+        </Section>
+
+        <Section title="Error Responses">
+          <CodeBlock>{`// 400 — validation / target errors
+{ "ok": false, "error": "Provide either clientId or projectId", "code": "MISSING_TARGET" }
+{ "ok": false, "error": "Client not found", "code": "NOT_FOUND" }
+{ "ok": false, "error": "Project has no WhatsApp group linked", "code": "NO_GROUP" }
+{ "ok": false, "error": "clientId and projectId resolve to different groups", "code": "AMBIGUOUS" }
+{ "ok": false, "error": "Message body is empty", "code": "BAD_BODY" }
+
+// 429 — rate limit exceeded (retryAfterSec included)
+{ "ok": false, "error": "Rate limit: 3/min exceeded. Retry after 42s.", "code": "RATE_LIMIT", "retryAfterSec": 42 }
+
+// 502 — Whapi upstream failure
+{ "ok": false, "error": "Whapi 500 …", "code": "SEND_FAILED" }`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
       {/* ── MCP Server ── */}
       <div className="rounded-lg border p-5 space-y-4 bg-primary/5 border-primary/20">
         <h3 className="text-lg font-semibold">MCP Server (Claude AI Integration)</h3>
@@ -1829,9 +1909,9 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (28)</p>
+          <p className="text-sm font-medium mb-2">Available tools (30)</p>
           <div className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
-            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","get_project_forms","create_template","create_email_template","create_subproject","apply_template","assign_project_client","set_project_services","list_project_services","search_analytics_clients","get_client_kpis","get_client_platform_report"].map((t) => (
+            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","get_project_forms","create_template","create_email_template","create_subproject","apply_template","assign_project_client","set_project_services","list_project_services","search_analytics_clients","get_client_kpis","get_client_platform_report","send_whatsapp_message","list_clients_with_whatsapp"].map((t) => (
               <code key={t} className="bg-muted rounded px-1.5 py-0.5">{t}</code>
             ))}
           </div>
