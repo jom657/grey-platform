@@ -161,6 +161,7 @@ function emptyGsc(): GscSection {
     keywordMovement: null,
     ctrOutliers: null,
     cannibalization: null,
+    rankCompare: null,
     byDevice: [],
     byCountry: [],
   };
@@ -1707,6 +1708,7 @@ async function gscSection(
   return {
     summary: buildGscSummary(currentSummaryRows[0]),
     priorSummary: buildGscSummary(priorSummaryRows[0]),
+    rankCompare: null,
     daily: dailyRows.map((r) => ({
       date: String(r.date),
       clicks: num(r.clicks),
