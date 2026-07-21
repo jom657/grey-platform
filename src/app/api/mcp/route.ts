@@ -41,6 +41,7 @@ import {
 } from "@/lib/magnet/queries";
 import { computeDetailedAnalytics } from "@/lib/magnet/detailed-queries";
 import { isMagnetConfigured } from "@/lib/magnet/db";
+import { registerGhlTools } from "@/lib/crm/mcp-tools";
 import type {
   AnalyticsWindow,
   CustomRange,
@@ -159,6 +160,7 @@ function buildServer(apiKey?: ApiKeyDetails) {
         where: { id: projectId },
         select: {
           id: true, name: true, description: true, createdAt: true,
+          ghlLocationId: true,
           owner: { select: { id: true, name: true, email: true } },
           members: { select: { id: true, name: true, email: true } },
           departments: { select: { id: true, name: true } },
@@ -1105,6 +1107,11 @@ function buildServer(apiKey?: ApiKeyDetails) {
       return ok(clients);
     }
   );
+
+  // ── GHL (HighLevel) sub-account tools ─────────────────────────────────────
+  // Read-only surface, each takes an explicit locationId → per-location OAuth
+  // token via crmFetch. See src/lib/crm/mcp-tools.ts.
+  registerGhlTools(server);
 
   return server;
 }

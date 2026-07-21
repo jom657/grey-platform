@@ -61,6 +61,70 @@ function toNum(v: number | string | null | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+// ─── Lean agent-facing search (separate from the cached revenue path) ────
+
+/** One opportunity row projected for agent consumption. */
+export type OpportunityRow = {
+  id: string;
+  name: string;
+  monetaryValue: number;
+  status: string | null;
+  pipelineId: string | null;
+  pipelineStageId: string | null;
+  contactId: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+type RawOpportunityRow = RawOpportunity & {
+  pipelineId?: string | null;
+  pipelineStageId?: string | null;
+  contactId?: string | null;
+  contact?: { id?: string } | null;
+  updatedAt?: string | null;
+};
+
+/** Searches opportunities for a location with optional pipeline/status/query
+ *  filters. Single page (up to `limit`, capped at 100) — this is a read tool
+ *  for agents, not the bulk revenue aggregator. Uses `location_id`
+ *  (underscore), which is what the search endpoint expects. */
+export async function searchOpportunities(args: {
+  locationId: string;
+  pipelineId?: string;
+  status?: string;
+  query?: string;
+  limit?: number;
+}): Promise<OpportunityRow[]> {
+  const limit = Math.min(Math.max(args.limit ?? 25, 1), 100);
+
+  const url = new URL(
+    "/opportunities/search",
+    "https://services.leadconnectorhq.com"
+  );
+  url.searchParams.set("location_id", args.locationId);
+  url.searchParams.set("limit", String(limit));
+  if (args.pipelineId) url.searchParams.set("pipeline_id", args.pipelineId);
+  if (args.status) url.searchParams.set("status", args.status);
+  if (args.query?.trim()) url.searchParams.set("query", args.query.trim());
+
+  const json = await crmFetchJson<{ opportunities?: RawOpportunityRow[] }>(
+    args.locationId,
+    `${url.pathname}${url.search}`
+  );
+
+  return (json.opportunities ?? []).map((o) => ({
+    id: o.id ?? "",
+    name: o.name || "(unnamed deal)",
+    monetaryValue: toNum(o.monetaryValue),
+    status: o.status ?? null,
+    pipelineId: o.pipelineId ?? null,
+    pipelineStageId: o.pipelineStageId ?? null,
+    contactId: o.contactId ?? o.contact?.id ?? null,
+    createdAt: o.createdAt ?? null,
+    updatedAt: o.updatedAt ?? null,
+  }));
+}
+
 function emptySection(connected: boolean, paidSpend: number): GhlOpportunitiesSection {
   return {
     connected,
