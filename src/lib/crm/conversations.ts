@@ -103,6 +103,8 @@ export async function listConversations(args: {
   locationId: string;
   cursor?: string;
   limit?: number;
+  /** Optional substring match on contact name / message body. */
+  query?: string;
 }): Promise<{ items: ConversationListItem[]; nextCursor: string | null }> {
   const limit = args.limit ?? 25;
   const page = args.cursor ? Math.max(1, parseInt(args.cursor, 10) || 1) : 1;
@@ -116,6 +118,7 @@ export async function listConversations(args: {
   url.searchParams.set("page", String(page));
   url.searchParams.set("sortBy", "last_message_date");
   url.searchParams.set("sort", "desc");
+  if (args.query?.trim()) url.searchParams.set("query", args.query.trim());
 
   const json = await crmFetchJson<ConversationsSearchResponse>(
     args.locationId,
