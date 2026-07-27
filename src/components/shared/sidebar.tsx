@@ -238,7 +238,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
   // chip, so they only ever see their own data.
   const analyticsItems: NavItemDef[] = isAdminOrManager
     ? [
-        { title: "Dashboard", href: "/analytics", icon: BarChart3 },
+        { title: "Analytics", href: "/analytics", icon: BarChart3 },
         { title: "Clients", href: "/analytics/clients", icon: Building2 },
         ...(isAdmin
           ? [{ title: "Billing", href: "/analytics/billing", icon: CreditCard }]
@@ -247,7 +247,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     : isClient && clientProjects.length > 0
       ? [
           {
-            title: "Dashboard",
+            title: "Analytics",
             href: "/analytics",
             icon: BarChart3,
             dataTour: "nav-analytics",
@@ -352,7 +352,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
         {/* Analytics */}
         {analyticsItems.length > 0 && (
           <>
-            <SectionLabel>Analytics</SectionLabel>
+            <SectionLabel>Client Management</SectionLabel>
             <div className="space-y-[1px]">
               {analyticsItems.map((item) => (
                 <NavItem

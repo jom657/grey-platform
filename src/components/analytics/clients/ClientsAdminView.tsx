@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { isPayingCoarse } from "@/lib/clients/coarse-billing";
 import { ClientsTable } from "./ClientsTable";
 import { ClientEditSheet } from "./ClientEditSheet";
+import { AiContextModal } from "./AiContextModal";
 import { CreateProjectModal } from "@/components/project/create-project-modal";
 import type {
   ClientAccountWithProject,
@@ -79,6 +80,8 @@ export function ClientsAdminView({
     id: string;
     businessName: string;
   } | null>(null);
+  const [aiCtxOpen, setAiCtxOpen] = useState(false);
+  const [aiCtxClient, setAiCtxClient] = useState<ClientAccountWithProject | null>(null);
 
   const refresh = () => startTransition(() => router.refresh());
 
@@ -127,6 +130,11 @@ export function ClientsAdminView({
     setSheetMode("edit");
     setSelected(c);
     setSheetOpen(true);
+  };
+
+  const onEditAiContext = (c: ClientAccountWithProject) => {
+    setAiCtxClient(c);
+    setAiCtxOpen(true);
   };
 
   const onCreate = () => {
@@ -279,6 +287,7 @@ export function ClientsAdminView({
           clients={filtered}
           projectOptions={projectOptions}
           onEdit={onEdit}
+          onEditAiContext={onEditAiContext}
           onRefresh={refresh}
           onCreateProject={(c) =>
             setCreateProjectFor({ id: c.id, businessName: c.businessName })
@@ -298,6 +307,13 @@ export function ClientsAdminView({
           setSelected(null);
           refresh();
         }}
+      />
+
+      <AiContextModal
+        open={aiCtxOpen}
+        clientId={aiCtxClient?.id ?? null}
+        businessName={aiCtxClient?.businessName ?? ""}
+        onOpenChange={setAiCtxOpen}
       />
 
       <CreateProjectModal
