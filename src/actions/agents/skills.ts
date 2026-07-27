@@ -496,17 +496,22 @@ export async function detachSkill(agentId: string, skillId: string) {
 // Run a skill manually (returns skillRunId for polling)
 export async function runSkill(params: {
   skillId: string
-  clientId: string
+  clientId?: string
+  clientAccountId?: string
   agentId?: string
   conversationId?: string
   input: Record<string, unknown>
 }) {
   await requireAdminOrManager()
+  if (!params.clientId && !params.clientAccountId) {
+    throw new Error('runSkill requires clientId or clientAccountId')
+  }
   const skill = await prisma.skill.findUniqueOrThrow({ where: { id: params.skillId } })
 
   const run = await prisma.skillRun.create({
     data: {
-      clientId: params.clientId,
+      clientId: params.clientId ?? null,
+      clientAccountId: params.clientAccountId ?? null,
       agentId: params.agentId ?? null,
       conversationId: params.conversationId ?? null,
       skillId: params.skillId,

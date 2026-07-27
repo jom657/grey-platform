@@ -68,3 +68,43 @@ describe('executeClaudeCodeSkill', () => {
     await expect(executeClaudeCodeSkill(run, {})).rejects.toThrow(/not configured/)
   })
 })
+
+const runWithCtx = {
+  id: 'run1',
+  clientAccount: { aiContext: 'Voice: warm and local.' },
+  skill: { claudeCodeSkillName: 'gbp-post-writer', promptTemplate: 'Write for {{businessName}}' },
+} as never
+
+const runNoCtx = {
+  id: 'run1',
+  clientAccount: null,
+  skill: { claudeCodeSkillName: 'gbp-post-writer', promptTemplate: 'Write for {{businessName}}' },
+} as never
+
+describe('executeClaudeCodeSkill client context', () => {
+  beforeEach(() => {
+    broadcasts.length = 0
+    process.env.CLAUDE_SIDECAR_URL = 'https://api.magnetos.io'
+    process.env.CLAUDE_SIDECAR_TOKEN = 'tok'
+  })
+
+  it('prepends aiContext when present', async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      sseResponse([{ type: 'done', runId: 'run1', result: 'ok' }]),
+    ) as never
+    await executeClaudeCodeSkill(runWithCtx, { businessName: 'Acme' })
+    const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)
+    expect(body.prompt).toContain('# Client context')
+    expect(body.prompt).toContain('Voice: warm and local.')
+    expect(body.prompt).toContain('Write for Acme')
+  })
+
+  it('omits the context block when aiContext is null', async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      sseResponse([{ type: 'done', runId: 'run1', result: 'ok' }]),
+    ) as never
+    await executeClaudeCodeSkill(runNoCtx, { businessName: 'Acme' })
+    const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)
+    expect(body.prompt).toBe('Write for Acme')
+  })
+})
