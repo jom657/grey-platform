@@ -42,6 +42,8 @@ export const clientAccountPatchSchema = z.object({
   adviceLocalLink: optStr(2048),
   // Free-form internal notes.
   notes: optStr(8192),
+  // Per-client AI context markdown (hub-only), injected into Claude Code runs.
+  aiContext: optStr(32768),
 });
 
 export type ClientAccountPatch = z.infer<typeof clientAccountPatchSchema>;

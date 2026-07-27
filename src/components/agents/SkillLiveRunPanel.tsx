@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { getClients } from '@/actions/agents/clients'
+import { listClientAccounts } from '@/actions/clients'
 import { runSkill } from '@/actions/agents/skills'
 import type { SkillVariable } from '@/actions/agents/skills'
 
@@ -22,8 +22,8 @@ export function SkillLiveRunPanel({
   const [running, setRunning] = useState(false)
 
   useEffect(() => {
-    getClients()
-      .then((rows) => setClients(rows.map((r) => ({ id: r.id, name: r.name }))))
+    listClientAccounts()
+      .then((rows) => setClients(rows.map((r) => ({ id: r.id, name: r.businessName }))))
       .catch(() => setClients([]))
   }, [])
 
@@ -34,7 +34,7 @@ export function SkillLiveRunPanel({
     setResult('')
     const input: Record<string, unknown> = {}
     for (const f of inputSchema) input[f.name] = values[f.name] ?? ''
-    const res = await runSkill({ skillId, clientId, input })
+    const res = await runSkill({ skillId, clientAccountId: clientId, input })
     const runId = (res as { skillRunId: string }).skillRunId
     const es = new EventSource(`/api/agents/skills/runs/${runId}/events`)
     es.onmessage = (e) => {

@@ -2,7 +2,9 @@ import { fillTemplate } from '@/lib/agents/security/sandbox'
 import { broadcastRunEvent } from './run-broadcaster'
 import type { Prisma } from '@prisma/client'
 
-type SkillRunWithRelations = Prisma.SkillRunGetPayload<{ include: { skill: true; agent: true } }>
+type SkillRunWithRelations = Prisma.SkillRunGetPayload<{
+  include: { skill: true; agent: true; clientAccount: true }
+}>
 type SkillInput = Record<string, unknown>
 
 export function parseSseFrames(buffer: string): { frames: object[]; rest: string } {
@@ -40,7 +42,9 @@ export async function executeClaudeCodeSkill(
     throw new Error('Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)')
   }
 
-  const prompt = fillTemplate(skill.promptTemplate, input)
+  const filled = fillTemplate(skill.promptTemplate, input)
+  const ctx = run.clientAccount?.aiContext?.trim()
+  const prompt = ctx ? `# Client context\n\n${ctx}\n\n---\n\n${filled}` : filled
 
   const res = await fetch(`${url.replace(/\/$/, '')}/run`, {
     method: 'POST',
