@@ -70,3 +70,59 @@ function bestContactName(c: RawContact): string {
   if (composed) return composed;
   return c.email ?? c.phone ?? "Unknown contact";
 }
+
+/** Fuller single-contact view. `GET /contacts/{id}` returns more than the
+ *  search projection (tags, custom fields, source), so agents can read a
+ *  contact's full record without a second lookup. */
+export type ContactDetails = {
+  id: string;
+  name: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  tags: string[];
+  source: string | null;
+  dateAdded: string | null;
+  customFields: { id: string; value: unknown }[];
+};
+
+type RawContactDetails = RawContact & {
+  tags?: string[];
+  source?: string;
+  dateAdded?: string;
+  customFields?: { id?: string; value?: unknown }[];
+};
+
+type ContactResponse = {
+  contact?: RawContactDetails;
+};
+
+/** Fetches one contact by id. HighLevel nests the payload under `contact`;
+ *  falls back to a top-level object if the shape differs. */
+export async function getContact(args: {
+  locationId: string;
+  contactId: string;
+}): Promise<ContactDetails> {
+  const json = await crmFetchJson<ContactResponse & RawContactDetails>(
+    args.locationId,
+    `/contacts/${args.contactId}`
+  );
+  const c = json.contact ?? json;
+
+  return {
+    id: c.id ?? args.contactId,
+    name: bestContactName(c),
+    firstName: c.firstName ?? null,
+    lastName: c.lastName ?? null,
+    email: c.email ?? null,
+    phone: c.phone ?? null,
+    tags: c.tags ?? [],
+    source: c.source ?? null,
+    dateAdded: c.dateAdded ?? null,
+    customFields: (c.customFields ?? []).map((f) => ({
+      id: f.id ?? "",
+      value: f.value ?? null,
+    })),
+  };
+}

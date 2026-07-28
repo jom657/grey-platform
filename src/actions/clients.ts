@@ -325,3 +325,29 @@ export async function setClientAccountProject(
   revalidatePath("/analytics");
   revalidatePath(`/projects/${projectId}`);
 }
+
+// --- Per-client AI Context (hub-only, injected into Claude Code skill runs) ---
+
+export async function getClientAiContext(
+  id: string
+): Promise<{ aiContext: string | null }> {
+  await requireAdminOrManager();
+  const row = await prisma.clientAccount.findUnique({
+    where: { id },
+    select: { aiContext: true },
+  });
+  return { aiContext: row?.aiContext ?? null };
+}
+
+export async function updateClientAiContext(
+  id: string,
+  aiContext: string
+): Promise<{ ok: true } | { error: string }> {
+  await requireAdminOrManager();
+  if (aiContext.length > 32768) {
+    return { error: "AI context is too long (max 32768 characters)." };
+  }
+  await prisma.clientAccount.update({ where: { id }, data: { aiContext } });
+  revalidatePath("/analytics/clients");
+  return { ok: true };
+}

@@ -20,6 +20,7 @@ import {
   Pencil,
   Plug,
   Sheet as SheetIcon,
+  Sparkles,
   Star,
   User,
 } from "lucide-react";
@@ -99,6 +100,7 @@ export function ClientsTable({
   clients,
   projectOptions,
   onEdit,
+  onEditAiContext,
   onRefresh,
   onCreateProject,
   isAdmin,
@@ -106,6 +108,7 @@ export function ClientsTable({
   clients: ClientAccountWithProject[];
   projectOptions: HubProjectOption[];
   onEdit: (client: ClientAccountWithProject) => void;
+  onEditAiContext: (client: ClientAccountWithProject) => void;
   onRefresh: () => void;
   onCreateProject: (client: ClientAccountWithProject) => void;
   isAdmin: boolean;
@@ -141,6 +144,7 @@ export function ClientsTable({
                 client={c}
                 projectOptions={projectOptions}
                 onEdit={onEdit}
+                onEditAiContext={onEditAiContext}
                 onRefresh={onRefresh}
                 onCreateProject={onCreateProject}
                 isAdmin={isAdmin}
@@ -157,6 +161,7 @@ function ClientRow({
   client: c,
   projectOptions,
   onEdit,
+  onEditAiContext,
   onRefresh,
   onCreateProject,
   isAdmin,
@@ -164,6 +169,7 @@ function ClientRow({
   client: ClientAccountWithProject;
   projectOptions: HubProjectOption[];
   onEdit: (client: ClientAccountWithProject) => void;
+  onEditAiContext: (client: ClientAccountWithProject) => void;
   onRefresh: () => void;
   onCreateProject: (client: ClientAccountWithProject) => void;
   isAdmin: boolean;
@@ -332,6 +338,9 @@ function ClientRow({
                 <BarChart3 className="h-3.5 w-3.5" />
               </IconBtn>
             )}
+            <IconBtn title="AI Context" onClick={() => onEditAiContext(c)}>
+              <Sparkles className="h-3.5 w-3.5" />
+            </IconBtn>
             <IconBtn title="Edit client" onClick={() => onEdit(c)}>
               <Pencil className="h-3.5 w-3.5" />
             </IconBtn>
