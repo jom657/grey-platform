@@ -13,6 +13,7 @@ import {
   SERVICE_ORDER,
   getPackages,
   formatServicePrice,
+  isInternalService,
 } from "@/lib/onboarding/catalog";
 import { addClientService } from "@/actions/onboarding";
 import type { ServicePlanItem } from "@/actions/onboarding";
@@ -43,12 +44,13 @@ export function AddServiceDialog({ projectId, existing }: AddServiceDialogProps)
   const [isPending, startTransition] = useTransition();
 
   // A non-canceled row means the client already has it. Canceled services can
-  // be re-added (the action flips them back to PENDING).
+  // be re-added (the action flips them back to PENDING). Internal-only services
+  // (team-assigned) never appear in the client self-serve picker.
   const available = useMemo(() => {
     const taken = new Set(
       existing.filter((s) => s.billingStatus !== "CANCELED").map((s) => s.code),
     );
-    return SERVICE_ORDER.filter((c) => !taken.has(c));
+    return SERVICE_ORDER.filter((c) => !taken.has(c) && !isInternalService(c));
   }, [existing]);
 
   const needsPackage = selected ? getPackages(selected).length > 0 : false;

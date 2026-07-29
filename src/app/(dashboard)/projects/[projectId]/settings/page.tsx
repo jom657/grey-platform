@@ -16,7 +16,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, ArrowLeft, Loader2, Save, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Loader2,
+  Save,
+  Settings2,
+  Trash2,
+} from "lucide-react";
 import NextLink from "next/link";
 import { ProjectMembersSettings } from "@/components/project/project-members-settings";
 import { ProjectIntegrationsPanel } from "@/components/project/project-integrations-panel";
@@ -98,66 +106,90 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
   }
 
   return (
-    <div className="p-6">
-      <div className="mb-6">
-        <NextLink
-          href={`/projects/${projectId}`}
-          className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Back to project
-        </NextLink>
-      </div>
+    <div className="p-4 sm:p-6 lg:p-8">
+      <div className="mx-auto max-w-3xl space-y-6">
+        {/* Page header */}
+        <div className="space-y-4">
+          <NextLink
+            href={`/projects/${projectId}`}
+            className="inline-flex items-center text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="mr-1.5 h-4 w-4" />
+            Back to project
+          </NextLink>
+          <div className="flex items-start gap-3.5">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+              <Settings2 className="h-[22px] w-[22px]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary/80">
+                Manage
+              </p>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-[28px]">
+                Project settings
+              </h1>
+              <p className="mt-0.5 truncate text-sm text-muted-foreground">
+                {project.name}
+              </p>
+            </div>
+          </div>
+        </div>
 
-      <div className="mx-auto max-w-2xl space-y-6">
         {/* Project details */}
         <Card>
           <CardHeader>
-            <CardTitle>Project Settings</CardTitle>
-            <CardDescription>Update your project details and preferences</CardDescription>
+            <CardTitle className="text-[17px]">Project details</CardTitle>
+            <CardDescription>Update your project name and description.</CardDescription>
           </CardHeader>
           <form onSubmit={handleSave}>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-5">
               {error && (
-                <div className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-                  <AlertCircle className="h-4 w-4" />
+                <div className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
                   {error}
                 </div>
               )}
               {success && (
-                <div className="rounded-md bg-green-100 p-3 text-sm text-green-700">
-                  Project updated successfully!
+                <div className="flex items-center gap-2 rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-600 ring-1 ring-inset ring-emerald-500/25 dark:text-emerald-400">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  Project updated successfully.
                 </div>
               )}
               <div className="space-y-2">
-                <Label htmlFor="name">Project Name</Label>
+                <Label htmlFor="name" className="text-[13px] font-medium">
+                  Project name
+                </Label>
                 <Input
                   id="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
                   disabled={isPending}
+                  className="h-11 text-[15px]"
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="description">Description</Label>
+                <Label htmlFor="description" className="text-[13px] font-medium">
+                  Description
+                </Label>
                 <Textarea
                   id="description"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   disabled={isPending}
-                  rows={4}
+                  rows={5}
+                  className="resize-none"
                 />
               </div>
             </CardContent>
             <CardFooter>
-              <Button type="submit" disabled={isPending}>
+              <Button type="submit" disabled={isPending} className="min-w-[150px]">
                 {isPending ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
                   <Save className="mr-2 h-4 w-4" />
                 )}
-                Save Changes
+                Save changes
               </Button>
             </CardFooter>
           </form>
@@ -175,10 +207,17 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
         <Separator />
 
         {/* Danger Zone */}
-        <Card className="border-destructive">
+        <Card className="border-destructive/40">
           <CardHeader>
-            <CardTitle className="text-destructive">Danger Zone</CardTitle>
-            <CardDescription>Irreversible and destructive actions</CardDescription>
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-destructive/12 text-destructive ring-1 ring-inset ring-destructive/25">
+                <Trash2 className="h-4 w-4" />
+              </span>
+              <div>
+                <CardTitle className="text-destructive">Danger zone</CardTitle>
+                <CardDescription>Irreversible and destructive actions</CardDescription>
+              </div>
+            </div>
           </CardHeader>
           <CardContent>
             <p className="text-sm text-muted-foreground">
@@ -193,7 +232,7 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
               ) : (
                 <Trash2 className="mr-2 h-4 w-4" />
               )}
-              Delete Project
+              Delete project
             </Button>
           </CardFooter>
         </Card>
