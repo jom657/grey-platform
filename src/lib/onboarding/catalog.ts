@@ -39,16 +39,38 @@ export type BillingCadence = "MONTHLY" | "ONE_TIME";
 // code must have an entry.
 export const SERVICE_META: Record<
   ServiceCode,
-  { label: string; blurb: string; cadence: BillingCadence }
+  {
+    label: string;
+    blurb: string;
+    cadence: BillingCadence;
+    /** Internal-only service — hidden from every client-facing surface (the
+     *  self-serve "Add a service" picker + the client add server action). The
+     *  team can still assign it on Project Settings. Clients never self-select
+     *  it, but if the team assigns it the client still fills its onboarding
+     *  form (identical to Web Design). */
+    internalOnly?: boolean;
+  }
 > = {
   SEO: { label: "SEO Services", blurb: "Organic search growth + local rankings.", cadence: "MONTHLY" },
   WEB: { label: "Brand Services", blurb: "Website design + brand identity.", cadence: "ONE_TIME" },
   ADS: { label: "Paid Ads", blurb: "Google Ads + Local Services Ads.", cadence: "MONTHLY" },
+  WEB_OWEN: {
+    label: "Web Service - Whitelabel",
+    blurb: "Website design + brand identity.",
+    cadence: "ONE_TIME",
+    internalOnly: true,
+  },
 };
 
 // Cadence for a service code. Fixed per service — see BillingCadence above.
 export function serviceCadence(code: ServiceCode): BillingCadence {
   return SERVICE_META[code].cadence;
+}
+
+// True for services that must never be offered to clients directly (self-serve
+// picker + client add action). Team-only assignment surfaces ignore this.
+export function isInternalService(code: ServiceCode): boolean {
+  return SERVICE_META[code].internalOnly === true;
 }
 
 export type FieldType =
@@ -483,6 +505,9 @@ export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
   SEO: SEO_STEPS,
   WEB: WEB_STEPS,
   ADS: [],
+  // Web Service - Whitelabel collects the exact same answers as Web Design. Reusing
+  // WEB_STEPS means shared step keys dedup cleanly if a client ever has both.
+  WEB_OWEN: WEB_STEPS,
 };
 
 // ---------------------------------------------------------------------------
@@ -528,6 +553,11 @@ export const SERVICE_PACKAGES: Record<ServiceCode, PackageDef[]> = {
       steps: ADS_PPC_STEPS,
     },
   ],
+  WEB_OWEN: [
+    { key: "basic", label: "Basic", priceCents: 20000 },
+    { key: "standard", label: "Standard", priceCents: 60000 },
+    { key: "delux", label: "Delux", priceCents: 120000 },
+  ],
 };
 
 // A purchased service + its chosen tier. packageKey is null for services with
@@ -570,6 +600,7 @@ export function formatServicePrice(code: ServiceCode, key: string | null): strin
 export const SERVICE_ORDER: ServiceCode[] = [
   ServiceCode.SEO,
   ServiceCode.WEB,
+  ServiceCode.WEB_OWEN,
   ServiceCode.ADS,
 ];
 
