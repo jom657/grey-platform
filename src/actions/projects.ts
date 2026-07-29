@@ -8,6 +8,13 @@ import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { sendEmail, getAppUrl } from "@/lib/email";
 import { ClientInviteEmail } from "@/lib/email-templates";
+import {
+  ensureClientAccount,
+  addClientServices,
+  parseServiceSelections,
+} from "@/lib/onboarding/services";
+import type { ServiceSelection } from "@/lib/onboarding/catalog";
+import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 
 export interface ProjectState {
   error?: string;
@@ -99,13 +106,21 @@ export async function createProject(
   const memberIds = formData.getAll("memberIds") as string[];
   const departmentIds = formData.getAll("departmentIds") as string[];
   const templateId = formData.get("templateId") as string | null;
-  const clientAccountId =
+  let clientAccountId =
     (formData.get("clientAccountId") as string | null)?.trim() || null;
-  // CLIENT when a client is attached (or explicitly requested); else INTERNAL
-  // team/personal project.
+  // Inline "create a new client" fields (used when no existing client is picked).
+  const newClientName =
+    (formData.get("newClientName") as string | null)?.trim() || "";
+  const newClientEmail =
+    (formData.get("newClientEmail") as string | null)?.trim() || "";
+  // Services to attach to the client at creation (JSON array of {code, package}).
+  const serviceSelectionsRaw =
+    (formData.get("serviceSelections") as string | null) || "";
+  // CLIENT when a client is attached, a new one is being created, or explicitly
+  // requested; else INTERNAL team/personal project.
   const kindRaw = (formData.get("kind") as string | null)?.trim().toUpperCase();
   const kind: ProjectKind =
-    kindRaw === "CLIENT" || clientAccountId
+    kindRaw === "CLIENT" || clientAccountId || newClientName
       ? ProjectKind.CLIENT
       : ProjectKind.INTERNAL;
 
@@ -113,9 +128,37 @@ export async function createProject(
     return { error: "Project name is required" };
   }
 
-  if (kind === ProjectKind.CLIENT && !clientAccountId) {
-    return { error: "Select a client for a client project" };
+  // Inline-create the client account when the team chose "new client" instead of
+  // picking an existing one. Dedups on (email + business name) via ensureClientAccount.
+  if (kind === ProjectKind.CLIENT && !clientAccountId && newClientName) {
+    const ensured = await ensureClientAccount({
+      businessName: newClientName,
+      contactEmail: newClientEmail || null,
+    });
+    clientAccountId = ensured.id;
+    if (ensured.created) {
+      const acct = await prisma.clientAccount.findUnique({
+        where: { id: ensured.id },
+      });
+      // Best-effort push to the magnet warehouse so analytics can resolve it.
+      if (acct) await syncClientAccountToMagnet(acct).catch(() => {});
+    }
   }
+
+  if (kind === ProjectKind.CLIENT && !clientAccountId) {
+    return { error: "Select or create a client for a client project" };
+  }
+
+  // Validate + normalize the services the team wants attached to the client.
+  let serviceSelections: ServiceSelection[] = [];
+  if (serviceSelectionsRaw) {
+    try {
+      serviceSelections = parseServiceSelections(JSON.parse(serviceSelectionsRaw)).valid;
+    } catch {
+      serviceSelections = [];
+    }
+  }
+
   if (clientAccountId) {
     const client = await prisma.clientAccount.findUnique({
       where: { id: clientAccountId },
@@ -212,6 +255,12 @@ export async function createProject(
         }),
       },
     });
+
+    // Attach the chosen services to the client (services are client-owned).
+    // Idempotent — skips any that already exist on the client.
+    if (clientAccountId && serviceSelections.length > 0) {
+      await addClientServices(clientAccountId, serviceSelections);
+    }
 
     // Step 2: Create the default "General" subproject
     const subproject = await prisma.subproject.create({
@@ -361,6 +410,7 @@ export async function createProject(
     revalidatePath("/projects");
     revalidatePath("/dashboard");
     revalidatePath("/portal");
+    revalidatePath("/analytics/clients");
     return { success: true };
   } catch {
     return { error: "Failed to create project" };

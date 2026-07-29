@@ -15,6 +15,7 @@ import {
   getPackages,
   resolvePackageLabel,
   formatServicePrice,
+  isInternalService,
 } from "@/lib/onboarding/catalog";
 import { parseServiceCodes } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
@@ -900,6 +901,12 @@ export async function addClientService(
     return { ok: false, error: "Unknown service" };
   }
   const svc = valid[0];
+
+  // Internal-only services are team-assigned — never self-serve addable by a
+  // client. Guard here so a crafted request can't bypass the hidden picker.
+  if (isInternalService(svc)) {
+    return { ok: false, error: "Unknown service" };
+  }
 
   // A package is required whenever the service offers them; validate against
   // the catalog so a stale/invalid key can't be persisted.

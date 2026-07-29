@@ -35,7 +35,26 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Check, ClipboardList, Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import {
+  Check,
+  ClipboardList,
+  Globe,
+  Loader2,
+  Megaphone,
+  Package,
+  Sparkles,
+  TrendingUp,
+} from "lucide-react";
+
+// Per-service accent icon — mirrors the create-project service picker so the
+// two surfaces read as one system.
+const SERVICE_ICON: Record<string, typeof Package> = {
+  SEO: TrendingUp,
+  WEB: Globe,
+  ADS: Megaphone,
+  WEB_OWEN: Sparkles,
+};
 
 interface ProjectServicesPanelProps {
   projectId: string;
@@ -193,15 +212,19 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <ClipboardList className="h-5 w-5" />
-          Onboarding Services
-        </CardTitle>
-        <CardDescription>
-          Pick the services this client purchased and keep their billing status
-          up to date. The selection drives which steps appear in their guided
-          onboarding wizard.
-        </CardDescription>
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+            <ClipboardList className="h-[18px] w-[18px]" />
+          </span>
+          <div className="min-w-0">
+            <CardTitle className="text-[17px]">Onboarding services</CardTitle>
+            <CardDescription>
+              Pick the services this client purchased and keep their billing status
+              up to date. The selection drives which steps appear in their guided
+              onboarding wizard.
+            </CardDescription>
+          </div>
+        </div>
       </CardHeader>
       <CardContent className="space-y-6">
         {error && (
@@ -220,9 +243,10 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Services on this project
           </p>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             {SERVICE_ORDER.map((code) => {
               const meta = SERVICE_META[code];
+              const Icon = SERVICE_ICON[code] ?? Package;
               const isOn = selected.has(code);
               return (
                 <button
@@ -231,27 +255,49 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
                   onClick={() => toggle(code)}
                   disabled={isPending}
                   aria-pressed={isOn}
-                  className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
-                    isOn ? "border-primary/40 bg-primary/5" : "border-border hover:bg-muted/50"
-                  } ${isPending ? "opacity-60" : ""}`}
+                  className={cn(
+                    "group flex items-center gap-3 rounded-xl border p-3 text-left transition-all",
+                    isOn
+                      ? "border-primary/40 bg-primary/[0.05] ring-1 ring-inset ring-primary/15"
+                      : "border-border/70 hover:border-border hover:bg-muted/40",
+                    isPending && "opacity-60"
+                  )}
                 >
                   <span
-                    className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
+                    className={cn(
+                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset transition-colors",
+                      isOn
+                        ? "bg-primary/15 text-primary ring-primary/25"
+                        : "bg-muted text-muted-foreground ring-border/60"
+                    )}
+                  >
+                    <Icon className="h-[18px] w-[18px]" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                      {meta.label}
+                      <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide text-muted-foreground">
+                        {meta.cadence === "MONTHLY" ? "Monthly" : "One-time"}
+                      </span>
+                      {meta.internalOnly && (
+                        <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide text-amber-600 ring-1 ring-inset ring-amber-500/25 dark:text-amber-400">
+                          Internal
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">
+                      {meta.blurb}
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
                       isOn
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-background"
-                    }`}
+                    )}
                   >
                     {isOn && <Check className="h-3.5 w-3.5" />}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-2 text-sm font-medium">
-                      {meta.label}
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        {meta.cadence === "MONTHLY" ? "Monthly" : "One-time"}
-                      </span>
-                    </span>
-                    <span className="block text-xs text-muted-foreground">{meta.blurb}</span>
                   </span>
                 </button>
               );
