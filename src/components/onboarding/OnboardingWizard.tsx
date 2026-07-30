@@ -10,6 +10,7 @@ import { resolveStepGroups } from "@/lib/onboarding/catalog";
 import { useCatalog } from "@/components/onboarding/catalog-context";
 import { cn } from "@/lib/utils";
 import { StepFields } from "./StepFields";
+import { PreviouslyAnsweredSection } from "@/components/onboarding/ReadOnlyAnswer";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 
@@ -449,6 +450,12 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
           </div>
         </div>
       </div>
+
+      {state.retiredAnswered.length > 0 && (
+        <div className="mt-4">
+          <PreviouslyAnsweredSection steps={state.retiredAnswered} />
+        </div>
+      )}
     </div>
   );
 }

@@ -1357,3 +1357,66 @@ export function resolveStepGroups(catalog: Catalog, selections: ServiceSelection
   }
   return groups;
 }
+
+// A retired form/question a client already answered — surfaced read-only so a
+// deleted-with-data field never silently drops the client's answer. Grouped by
+// its (possibly retired) section.
+export interface RetiredAnsweredStep {
+  /** section key (the stored stepKey) */
+  key: string;
+  /** section title from the retired-inclusive catalog, else the raw key */
+  title: string;
+  fields: { field: FieldDef; value: unknown }[];
+}
+
+// True when a stored answer holds a real value (mirrors the delete-impact rule):
+// explicit boolean/number count; empty string / empty array / null-ish do not.
+function isAnsweredValue(v: unknown): boolean {
+  if (v === null || v === undefined) return false;
+  if (typeof v === "string") return v.trim().length > 0;
+  if (typeof v === "boolean" || typeof v === "number") return true;
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return Object.keys(v as object).length > 0;
+  return true;
+}
+
+/**
+ * Diff a client's stored answers against the ACTIVE resolved steps and return
+ * the answered fields that no longer appear there (their form or question was
+ * retired). Their definitions are resolved from `fullCatalog` (retired
+ * included) so they can render read-only with a real label + type. A field
+ * whose definition was hard-purged falls back to a text field labeled by key.
+ *
+ * Pure — no DB. `storedAnswersByStep` is `stepKey → { fieldKey → value }`.
+ */
+export function resolveRetiredAnsweredSteps(
+  activeSteps: StepDef[],
+  fullCatalog: Catalog,
+  storedAnswersByStep: Record<string, Record<string, unknown>>,
+): RetiredAnsweredStep[] {
+  const activePairs = new Set<string>();
+  for (const s of activeSteps) for (const f of s.fields) activePairs.add(`${s.key}::${f.key}`);
+
+  const out: RetiredAnsweredStep[] = [];
+  const indexByKey = new Map<string, number>();
+
+  for (const [stepKey, answers] of Object.entries(storedAnswersByStep)) {
+    if (!answers || typeof answers !== "object") continue;
+    for (const [fieldKey, value] of Object.entries(answers)) {
+      if (!isAnsweredValue(value)) continue;
+      if (activePairs.has(`${stepKey}::${fieldKey}`)) continue; // still asked live
+
+      const section = fullCatalog.sectionsByKey[stepKey];
+      const field = section?.fields.find((f) => f.key === fieldKey) ?? { key: fieldKey, label: fieldKey, type: "text" as FieldType };
+
+      let idx = indexByKey.get(stepKey);
+      if (idx === undefined) {
+        idx = out.length;
+        indexByKey.set(stepKey, idx);
+        out.push({ key: stepKey, title: section?.title ?? stepKey, fields: [] });
+      }
+      out[idx].fields.push({ field, value });
+    }
+  }
+  return out.filter((s) => s.fields.length > 0);
+}

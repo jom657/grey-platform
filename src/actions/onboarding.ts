@@ -7,6 +7,8 @@ import { auth } from "@/lib/auth";
 import { requireOnboardingAccess } from "@/lib/role-guards";
 import {
   resolveSteps,
+  resolveRetiredAnsweredSteps,
+  type RetiredAnsweredStep,
   type StepDef,
   SERVICE_META,
   SERVICE_ORDER,
@@ -18,7 +20,7 @@ import {
   offeringCadence,
   isInternalService,
 } from "@/lib/onboarding/catalog";
-import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { loadCatalog, loadFullCatalog } from "@/lib/onboarding/load-catalog";
 import { parseServiceCodes, parseServiceSelections } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { enqueueProvisioning } from "@/lib/provisioning/queue";
@@ -60,6 +62,8 @@ export interface OnboardingState {
   projectName: string;
   services: ServiceSelection[];
   steps: OnboardingStepView[];
+  /** Answered fields whose form/question was later retired — shown read-only. */
+  retiredAnswered: RetiredAnsweredStep[];
   progressPct: number;
   completedAt: string | null;
 }
@@ -382,11 +386,19 @@ export async function getOnboardingState(projectId: string): Promise<OnboardingS
     };
   });
 
+  // Surface any answered field whose form/question was later retired, read-only.
+  // Uses the raw stored answers (not the front-page seeds) diffed against the
+  // active resolved steps; retired defs resolve from the retired-inclusive catalog.
+  const storedAnswersByStep: Record<string, Record<string, unknown>> = {};
+  for (const s of states) storedAnswersByStep[s.stepKey] = parseAnswers(s.answers);
+  const retiredAnswered = resolveRetiredAnsweredSteps(steps, await loadFullCatalog(), storedAnswersByStep);
+
   return {
     projectId,
     projectName: project.name,
     services,
     steps: stepViews,
+    retiredAnswered,
     progressPct: onboarding?.progressPct ?? 0,
     completedAt: onboarding?.completedAt?.toISOString() ?? null,
   };

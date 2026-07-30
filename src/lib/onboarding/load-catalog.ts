@@ -4,15 +4,20 @@ import prisma from "@/lib/prisma";
 import type { BillingCadence, Catalog } from "@/lib/onboarding/catalog";
 import { assembleCatalog, type RawCatalog } from "@/lib/onboarding/assemble-catalog";
 
-async function readCatalog(): Promise<Catalog> {
+async function readCatalog(includeRetired = false): Promise<Catalog> {
+  // When includeRetired is true we load every row (retired too) so a retired
+  // form/question still resolves by key — used only to render a client's
+  // already-answered-but-now-retired fields read-only. The active path stays
+  // strictly `retiredAt: null`.
+  const activeOnly = includeRetired ? {} : { retiredAt: null };
   const [groups, sections, offerings] = await Promise.all([
-    prisma.serviceGroup.findMany({ where: { retiredAt: null } }),
+    prisma.serviceGroup.findMany({ where: activeOnly }),
     prisma.formSection.findMany({
-      where: { retiredAt: null },
-      include: { questions: { where: { retiredAt: null } } },
+      where: activeOnly,
+      include: { questions: { where: activeOnly } },
     }),
     prisma.offering.findMany({
-      where: { retiredAt: null },
+      where: activeOnly,
       include: { sections: { include: { section: true } } },
     }),
   ]);
@@ -60,7 +65,7 @@ async function readCatalog(): Promise<Catalog> {
       position: o.position,
       sectionKeys: [...o.sections]
         .sort((a, b) => a.position - b.position)
-        .filter((os) => os.section.retiredAt == null)
+        .filter((os) => includeRetired || os.section.retiredAt == null)
         .map((os) => os.section.key),
     })),
     commonSectionKeys: sections
@@ -77,19 +82,21 @@ async function readCatalog(): Promise<Catalog> {
 // render empty, but the rest of the dashboard stays up.
 const EMPTY_CATALOG: Catalog = { groups: [], offeringsByGroup: {}, sectionsByKey: {}, commonSectionKeys: [] };
 
-async function readCatalogSafe(): Promise<Catalog> {
+async function readCatalogSafe(includeRetired: boolean): Promise<Catalog> {
   try {
-    return await readCatalog();
+    return await readCatalog(includeRetired);
   } catch (err) {
     console.error("[onboarding] loadCatalog failed; serving empty catalog:", (err as Error).message);
     return EMPTY_CATALOG;
   }
 }
 
-// Per-request memoized read — dedupes multiple loadCatalog() calls within one
-// request, always fresh across requests so admin/builder edits reflect
-// immediately. Plan 2 can layer cross-request caching + tag invalidation on top.
-export const loadCatalog = cache(readCatalogSafe);
+// Per-request memoized reads — dedupe multiple calls within one request, always
+// fresh across requests so admin/builder edits reflect immediately.
+// loadCatalog = active rows only (every resolution path). loadFullCatalog =
+// retired rows included, used solely to render retired-but-answered fields.
+export const loadCatalog = cache(() => readCatalogSafe(false));
+export const loadFullCatalog = cache(() => readCatalogSafe(true));
 
 // Placeholder for Plan 2 (builder mutations) to invalidate a cross-request
 // cache. No-op today since loadCatalog is per-request.

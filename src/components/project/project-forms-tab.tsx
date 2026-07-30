@@ -9,7 +9,8 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { getOnboardingState, saveProjectForms, type OnboardingState } from "@/actions/onboarding";
-import { resolveStepGroups, type FieldDef } from "@/lib/onboarding/catalog";
+import { resolveStepGroups } from "@/lib/onboarding/catalog";
+import { ReadOnlyAnswer, PreviouslyAnsweredSection } from "@/components/onboarding/ReadOnlyAnswer";
 import { useCatalog } from "@/components/onboarding/catalog-context";
 import type { OnboardingStepView } from "@/actions/onboarding";
 import { StepFields } from "@/components/onboarding/StepFields";
@@ -20,77 +21,10 @@ import {
   Loader2,
   Pencil,
   X,
-  ExternalLink,
   ClipboardList,
 } from "lucide-react";
 
 type StepStatus = "PENDING" | "IN_PROGRESS" | "SKIPPED" | "COMPLETED";
-
-function isEmpty(v: unknown): boolean {
-  return (
-    v === undefined ||
-    v === null ||
-    v === "" ||
-    (Array.isArray(v) && v.length === 0)
-  );
-}
-
-function looksLikeUrl(s: string): boolean {
-  return /^https?:\/\//i.test(s.trim());
-}
-
-// Read-mode rendering of a single answer value, by field type.
-function ReadValue({ field, value }: { field: FieldDef; value: unknown }) {
-  if (field.type === "grant-access" || field.type === "boolean") {
-    const yes = value === true;
-    return yes ? (
-      <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
-        <CheckCircle2 className="h-3.5 w-3.5" />
-        {field.type === "grant-access" ? "Access granted" : "Yes"}
-      </span>
-    ) : (
-      <span className="text-muted-foreground/50">
-        {field.type === "grant-access" ? "Not granted yet" : "No"}
-      </span>
-    );
-  }
-
-  if (isEmpty(value)) {
-    return <span className="text-muted-foreground/40">Not provided</span>;
-  }
-
-  if (field.type === "multiselect" && Array.isArray(value)) {
-    return (
-      <span className="flex flex-wrap gap-1.5">
-        {(value as string[]).map((v) => (
-          <span
-            key={v}
-            className="rounded-md bg-muted px-1.5 py-0.5 text-[12px] text-foreground/80"
-          >
-            {v}
-          </span>
-        ))}
-      </span>
-    );
-  }
-
-  const str = String(value);
-  if ((field.type === "url" || field.type === "file") && looksLikeUrl(str)) {
-    return (
-      <a
-        href={str}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 break-all font-medium text-primary underline-offset-2 hover:underline"
-      >
-        {str}
-        <ExternalLink className="h-3 w-3 shrink-0" />
-      </a>
-    );
-  }
-
-  return <span className="whitespace-pre-wrap break-words text-foreground/90">{str}</span>;
-}
 
 function StatusPill({ status }: { status: StepStatus }) {
   if (status === "COMPLETED") {
@@ -389,7 +323,7 @@ export function ProjectFormsTab({ projectId }: { projectId: string }) {
                             {field.label}
                           </dt>
                           <dd className="mt-1 text-[13.5px] leading-relaxed">
-                            <ReadValue field={field} value={answers[field.key]} />
+                            <ReadOnlyAnswer field={field} value={answers[field.key]} />
                           </dd>
                         </div>
                       ))}
@@ -399,6 +333,12 @@ export function ProjectFormsTab({ projectId }: { projectId: string }) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {state.retiredAnswered.length > 0 && (
+        <div className="mt-4">
+          <PreviouslyAnsweredSection steps={state.retiredAnswered} />
         </div>
       )}
     </div>
