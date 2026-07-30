@@ -172,11 +172,11 @@ export function ProjectPageTabs({
               <h1 className="text-xl font-bold leading-tight md:text-2xl truncate">{projectName}</h1>
               {services.map((s) => (
                 <span
-                  key={s.code}
+                  key={`${s.code}::${s.packageKey ?? ""}`}
                   title={[
+                    s.groupLabel,
                     SERVICE_STATUS_LABEL[s.billingStatus] ?? s.billingStatus,
                     s.cadence === "MONTHLY" ? "Monthly" : "One-time",
-                    s.packageLabel,
                     s.priceDisplay,
                   ]
                     .filter(Boolean)
@@ -187,9 +187,6 @@ export function ProjectPageTabs({
                   )}
                 >
                   {s.label}
-                  {s.packageLabel && (
-                    <span className="ml-1 font-normal opacity-75">· {s.packageLabel}</span>
-                  )}
                 </span>
               ))}
             </div>

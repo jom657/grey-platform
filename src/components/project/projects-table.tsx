@@ -79,11 +79,11 @@ import {
 } from "@/actions/projects";
 import type { ServiceCode, BillingStatus, ProjectKind } from "@prisma/client";
 import {
-  SERVICE_META,
-  SERVICE_ORDER,
   resolvePackageLabel,
   formatServicePrice,
+  type Catalog,
 } from "@/lib/onboarding/catalog";
+import { useCatalog } from "@/components/onboarding/catalog-context";
 import { cn } from "@/lib/utils";
 import { ProjectLinkChips } from "./project-link-chips";
 import { ManageClientsDialog } from "./manage-clients-dialog";
@@ -455,11 +455,11 @@ const SVC_STATUS_TEXT: Record<string, string> = {
   CANCELED: "Canceled",
 };
 
-function serviceDetail(s: ProjectRow["services"][number]): string {
+function serviceDetail(catalog: Catalog, s: ProjectRow["services"][number]): string {
   return [
-    SERVICE_META[s.code].label,
-    resolvePackageLabel(s.code, s.packageKey),
-    formatServicePrice(s.code, s.packageKey),
+    catalog.groups.find((g) => g.key === (s.code as string))?.label ?? s.code,
+    resolvePackageLabel(catalog, s.code, s.packageKey),
+    formatServicePrice(catalog, s.code, s.packageKey),
     SVC_STATUS_TEXT[s.billingStatus] ?? s.billingStatus,
   ]
     .filter(Boolean)
@@ -467,11 +467,14 @@ function serviceDetail(s: ProjectRow["services"][number]): string {
 }
 
 function ServicesCell({ services }: { services: ProjectRow["services"] }) {
+  const catalog = useCatalog();
   const MAX = 2;
   // Stable catalog order; hide canceled.
-  const visible = SERVICE_ORDER.map((code) => services.find((s) => s.code === code)).filter(
-    (s): s is ProjectRow["services"][number] => !!s && s.billingStatus !== "CANCELED",
-  );
+  const visible = catalog.groups
+    .map((g) => services.find((s) => (s.code as string) === g.key))
+    .filter(
+      (s): s is ProjectRow["services"][number] => !!s && s.billingStatus !== "CANCELED",
+    );
 
   if (visible.length === 0) {
     return <span className="text-[11px] text-muted-foreground">—</span>;
@@ -483,12 +486,12 @@ function ServicesCell({ services }: { services: ProjectRow["services"] }) {
   return (
     <div className="flex items-center gap-1 min-w-0">
       {shown.map((s) => {
-        const label = SERVICE_META[s.code].label;
-        const pkg = resolvePackageLabel(s.code, s.packageKey);
+        const label = catalog.groups.find((g) => g.key === (s.code as string))?.label ?? s.code;
+        const pkg = resolvePackageLabel(catalog, s.code, s.packageKey);
         return (
           <span
             key={s.code}
-            title={serviceDetail(s)}
+            title={serviceDetail(catalog, s)}
             className={cn(
               "inline-flex max-w-[150px] cursor-default items-center truncate rounded-full px-2 py-0.5 text-[10.5px] font-medium leading-[1.4] ring-1 ring-inset",
               SERVICE_BILLING_PILL[s.billingStatus] ?? SERVICE_BILLING_PILL.ACTIVE,
@@ -501,7 +504,7 @@ function ServicesCell({ services }: { services: ProjectRow["services"] }) {
       })}
       {overflow.length > 0 && (
         <span
-          title={overflow.map(serviceDetail).join("\n")}
+          title={overflow.map((s) => serviceDetail(catalog, s)).join("\n")}
           className="inline-flex cursor-help items-center rounded-full bg-muted/80 px-1.5 py-0.5 text-[10.5px] font-medium text-foreground/70 ring-1 ring-inset ring-border/70"
         >
           +{overflow.length}

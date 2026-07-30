@@ -22,16 +22,17 @@ import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { getTemplatesForSelect } from "@/actions/templates";
-import { ServiceCode } from "@prisma/client";
 import {
-  SERVICE_META,
-  SERVICE_ORDER,
   getPackages,
   formatServicePrice,
+  offeringCadence,
+  resolvePackageLabel,
 } from "@/lib/onboarding/catalog";
+import { useCatalog } from "@/components/onboarding/catalog-context";
 import { cn } from "@/lib/utils";
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   Building2,
   Check,
@@ -72,39 +73,30 @@ interface ClientOption {
   contactEmail: string | null;
 }
 
-// Per-service accent icon for the service picker. Keeps the surface legible at a
-// glance without inventing new brand colors (all ride the primary accent).
+// Loose email shape check — the client's contact email is required so the
+// account is provisioned with a reachable address on creation.
+const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
+
+// Per-service accent icon for the service picker.
 const SERVICE_ICON: Record<string, typeof Package> = {
+  PACKAGES: Package,
   SEO: TrendingUp,
-  WEB: Globe,
   ADS: Megaphone,
+  WEB: Globe,
+  AUTOMATION: Sparkles,
   WEB_OWEN: Sparkles,
 };
 
-// Small reusable section header: icon chip + label + optional trailing slot.
-function SectionHeader({
-  icon: Icon,
-  label,
-  hint,
-  trailing,
-}: {
-  icon: typeof Package;
+type StepId = "type" | "basics" | "client" | "services" | "team";
+
+interface StepMeta {
+  id: StepId;
+  /** Short label for the stepper rail. */
   label: string;
-  hint?: string;
-  trailing?: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
-        <Icon className="h-4 w-4" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-semibold leading-tight tracking-tight">{label}</p>
-        {hint && <p className="text-[11.5px] text-muted-foreground">{hint}</p>}
-      </div>
-      {trailing}
-    </div>
-  );
+  /** Big question that opens the step. */
+  title: string;
+  /** Plain-language explanation of what this step does + why it matters. */
+  blurb: string;
 }
 
 export function CreateProjectModal({
@@ -124,7 +116,6 @@ export function CreateProjectModal({
   const setOpen = onOpenChange ?? setOpenState;
   const [state, formAction, isPending] = useActionState(createProject, initialState);
 
-  // Controlled so the summary rail can preview it live.
   const [name, setName] = useState("");
 
   const [users, setUsers] = useState<AssignableUser[]>([]);
@@ -149,9 +140,13 @@ export function CreateProjectModal({
   const [newClientName, setNewClientName] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
 
-  // Services attached to the client at creation. Presence in the map = selected;
-  // the value is the chosen package key (or null when none picked yet).
-  const [services, setServices] = useState<Partial<Record<ServiceCode, string | null>>>({});
+  // Offerings attached to the client at creation — a SET of "code::packageKey"
+  // ids (à-la-carte: any mix of packages + individual services).
+  const catalog = useCatalog();
+  const [offerings, setOfferings] = useState<Set<string>>(new Set());
+
+  // Wizard position.
+  const [stepIdx, setStepIdx] = useState(0);
 
   // Load users and departments when dialog opens
   useEffect(() => {
@@ -192,7 +187,8 @@ export function CreateProjectModal({
       setSelectedClientId(presetClient?.id ?? "");
       setNewClientName("");
       setNewClientEmail("");
-      setServices({});
+      setOfferings(new Set());
+      setStepIdx(0);
     }
   }, [open, presetClient]);
 
@@ -210,23 +206,104 @@ export function CreateProjectModal({
   );
   const clients = users.filter((u) => u.role === "CLIENT");
 
-  const selectedServiceCodes = useMemo(
-    () => SERVICE_ORDER.filter((c) => c in services),
-    [services]
-  );
+  const isClient = projectType === "client";
 
-  // Live summary values for the left rail.
+  // Selected offerings as {code, packageKey}, in catalog order.
+  const selectedOfferings = useMemo(() => {
+    const out: { code: string; packageKey: string }[] = [];
+    for (const g of catalog.groups) {
+      for (const pkg of getPackages(catalog, g.key)) {
+        if (offerings.has(`${g.key}::${pkg.key}`)) out.push({ code: g.key, packageKey: pkg.key });
+      }
+    }
+    return out;
+  }, [offerings, catalog]);
+
   const deptMemberCount = selectedDepartments.reduce(
     (sum, id) => sum + (departments.find((d) => d.id === id)?.users.length ?? 0),
     0
   );
-  const totalPeople = new Set([...selectedMembers]).size + deptMemberCount;
   const clientLabel =
     projectType === "client"
       ? clientMode === "new"
         ? newClientName.trim() || "New client"
         : clientAccounts.find((c) => c.id === selectedClientId)?.businessName ?? null
       : null;
+
+  // ── Wizard steps (derived from project type; type step hidden when preset) ──
+  const steps = useMemo<StepMeta[]>(() => {
+    const s: StepMeta[] = [];
+    if (!presetClient) {
+      s.push({
+        id: "type",
+        label: "Project type",
+        title: "What kind of project is this?",
+        blurb:
+          "This decides what the project comes with. Pick the one that matches the work — you set it once here.",
+      });
+    }
+    s.push({
+      id: "basics",
+      label: "Basics",
+      title: "Name your project",
+      blurb:
+        "A clear name helps your team find it later. A description and starter template are optional.",
+    });
+    if (isClient) {
+      s.push({
+        id: "client",
+        label: "Client",
+        title: "Who is this project for?",
+        blurb:
+          "Pick the business this work belongs to — their onboarding, services, and analytics connect here. Not in the list yet? Search their name and create them on the spot.",
+      });
+      s.push({
+        id: "services",
+        label: "Services",
+        title: "What has the client signed up for?",
+        blurb:
+          "Pick the services and package tiers they're paying for. This sets up their billing and the exact onboarding questions they'll answer. You can change it anytime.",
+      });
+    }
+    s.push({
+      id: "team",
+      label: "Team",
+      title: "Add your team",
+      blurb:
+        "Choose who should have access. You're added as the owner automatically, so this step is optional.",
+    });
+    return s;
+  }, [isClient, presetClient]);
+
+  const safeIdx = Math.min(stepIdx, steps.length - 1);
+  const current = steps[safeIdx];
+  const isFirst = safeIdx === 0;
+  const isLast = safeIdx === steps.length - 1;
+
+  // Can the user leave the current step? Keeps them from advancing past a
+  // required choice — the guard, not just the copy, stops random clicking.
+  const canAdvance = (id: StepId): boolean => {
+    switch (id) {
+      case "basics":
+        return name.trim().length > 0;
+      case "client":
+        return clientMode === "existing"
+          ? !!selectedClientId
+          : newClientName.trim().length > 0 && isValidEmail(newClientEmail);
+      default:
+        return true;
+    }
+  };
+  const advanceOk = canAdvance(current.id);
+
+  const goNext = () => {
+    if (!advanceOk || isLast) return;
+    setStepIdx(safeIdx + 1);
+  };
+  const goBack = () => {
+    if (isFirst) return;
+    setStepIdx(safeIdx - 1);
+  };
 
   const getRoleBadge = (role: string) => {
     switch (role) {
@@ -243,23 +320,30 @@ export function CreateProjectModal({
     }
   };
 
-  const toggleService = (code: ServiceCode) => {
-    setServices((prev) => {
-      const next = { ...prev };
-      if (code in next) delete next[code];
-      else next[code] = null;
+  const toggleOffering = (id: string) => {
+    setOfferings((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
 
   const serviceSelectionsJson = JSON.stringify(
-    selectedServiceCodes.map((code) => ({
-      code,
-      package: services[code] ?? undefined,
-    }))
+    selectedOfferings.map((o) => ({ code: o.code, package: o.packageKey })),
   );
 
-  const isClient = projectType === "client";
+  // Enter advances instead of submitting early (except inside a textarea, and on
+  // the final step where Enter should genuinely create).
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.key !== "Enter") return;
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === "TEXTAREA") return;
+    if (!isLast) {
+      e.preventDefault();
+      goNext();
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -273,81 +357,108 @@ export function CreateProjectModal({
       )}
       <DialogContent
         showCloseButton
-        className="gap-0 overflow-hidden p-0 sm:max-w-[500px] md:max-w-[840px] lg:max-w-[900px]"
+        className="gap-0 overflow-hidden p-0 sm:max-w-[560px] md:max-w-[820px]"
       >
         <div className="flex max-h-[92vh] flex-col md:flex-row">
-          {/* ── Left rail (decorative + live summary) ─────────────────── */}
-          <aside className="relative hidden w-[264px] shrink-0 flex-col overflow-hidden border-r border-border/60 bg-gradient-to-b from-primary/[0.08] via-card to-card p-6 md:flex">
+          {/* ── Left rail: step navigator ─────────────────────────────── */}
+          <aside className="relative hidden w-[260px] shrink-0 flex-col overflow-hidden border-r border-border/60 bg-gradient-to-b from-primary/[0.08] via-card to-card p-6 md:flex">
             <div
               aria-hidden
               className="pointer-events-none absolute -top-16 -left-16 h-48 w-48 rounded-full bg-primary/20 blur-3xl"
             />
-            <div className="relative flex-1">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/15 text-primary ring-1 ring-inset ring-primary/25 shadow-[0_0_24px_-6px_var(--primary)]">
-                <FolderPlus className="h-6 w-6" />
+            <div className="relative">
+              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/15 text-primary ring-1 ring-inset ring-primary/25 shadow-[0_0_24px_-6px_var(--primary)]">
+                <FolderPlus className="h-5 w-5" />
               </span>
-              <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary/80">
+              <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary/80">
                 <Sparkles className="mr-1 inline h-3 w-3" />
                 MagnetOS
               </p>
-              <h2 className="mt-1 text-xl font-bold tracking-tight">New project</h2>
-              <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
-                Spin up a workspace, wire it to a client, and pick the services
-                you&apos;re running — all in one step.
+              <h2 className="mt-1 text-lg font-bold tracking-tight">New project</h2>
+              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+                A few quick steps — each one is explained as you go.
               </p>
-
-              {/* Live summary */}
-              <div className="mt-7 space-y-3.5">
-                <SummaryRow label="Name" value={name.trim() || "Untitled project"} muted={!name.trim()} />
-                <SummaryRow
-                  label="Type"
-                  value={isClient ? "Client project" : "Internal / team"}
-                />
-                {isClient && (
-                  <SummaryRow label="Client" value={clientLabel || "—"} muted={!clientLabel} />
-                )}
-                {isClient && (
-                  <SummaryRow
-                    label="Services"
-                    value={
-                      selectedServiceCodes.length
-                        ? `${selectedServiceCodes.length} selected`
-                        : "None yet"
-                    }
-                    muted={!selectedServiceCodes.length}
-                  />
-                )}
-                <SummaryRow
-                  label="People"
-                  value={totalPeople ? `${totalPeople} assigned` : "Just you"}
-                  muted={!totalPeople}
-                />
-              </div>
             </div>
+
+            {/* Step tracker */}
+            <ol className="relative mt-7 space-y-1">
+              {steps.map((s, i) => {
+                const done = i < safeIdx;
+                const active = i === safeIdx;
+                const clickable = done;
+                return (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      disabled={!clickable || isPending}
+                      onClick={() => clickable && setStepIdx(i)}
+                      className={cn(
+                        "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors",
+                        active && "bg-primary/[0.07]",
+                        clickable && "cursor-pointer hover:bg-muted/50",
+                        !clickable && !active && "cursor-default"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ring-1 ring-inset transition-colors",
+                          active
+                            ? "bg-primary text-primary-foreground ring-primary"
+                            : done
+                              ? "bg-primary/15 text-primary ring-primary/30"
+                              : "bg-muted text-muted-foreground ring-border/60"
+                        )}
+                      >
+                        {done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                      </span>
+                      <span
+                        className={cn(
+                          "text-[13px] font-medium",
+                          active
+                            ? "text-foreground"
+                            : done
+                              ? "text-foreground/80"
+                              : "text-muted-foreground"
+                        )}
+                      >
+                        {s.label}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
           </aside>
 
           {/* ── Right panel (form) ────────────────────────────────────── */}
-          <form action={formAction} className="flex min-w-0 flex-1 flex-col">
+          <form
+            action={formAction}
+            onKeyDown={handleKeyDown}
+            className="flex min-w-0 flex-1 flex-col"
+          >
+            {/* Header: current step title + explanation */}
             <div className="border-b border-border/60 px-6 py-5 pr-12">
-              <DialogTitle className="text-lg font-bold tracking-tight">
-                Create project
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground md:hidden">
+                Step {safeIdx + 1} of {steps.length}
+              </p>
+              <DialogTitle className="mt-0.5 text-lg font-bold tracking-tight md:mt-0">
+                {current.title}
               </DialogTitle>
-              <DialogDescription className="mt-1 text-[13px]">
-                Set up the workspace, assign your team, and — for client work —
-                attach the client and their services.
+              <DialogDescription className="mt-1 text-[13px] leading-relaxed">
+                {current.blurb}
               </DialogDescription>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-7 overflow-y-auto px-6 py-6">
-              {/* Errors / duplicate */}
+            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+              {/* Errors / duplicate — surface on any step (submit only fires on last) */}
               {state.error && !state.duplicate && (
-                <div className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+                <div className="mb-5 flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
                   <AlertCircle className="h-4 w-4 shrink-0" />
                   {state.error}
                 </div>
               )}
               {state.duplicate && (
-                <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3.5">
+                <div className="mb-5 space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3.5">
                   <div className="flex items-start gap-2.5">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
                     <div className="space-y-1 text-sm">
@@ -370,38 +481,7 @@ export function CreateProjectModal({
                 </div>
               )}
 
-              {/* ── Basics ──────────────────────────────────────────── */}
-              <section className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="name" className="text-[13px] font-medium">
-                    Project name
-                  </Label>
-                  <Input
-                    id="name"
-                    name="name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Bloom Roofing — SEO & Web"
-                    required
-                    disabled={isPending}
-                    className="h-11 text-[15px]"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="description" className="text-[13px] font-medium">
-                    Description <span className="text-muted-foreground">(optional)</span>
-                  </Label>
-                  <Textarea
-                    id="description"
-                    name="description"
-                    placeholder="What is this project about?"
-                    disabled={isPending}
-                    className="min-h-[72px] resize-none"
-                  />
-                </div>
-              </section>
-
-              {/* Hidden inputs */}
+              {/* Hidden inputs — always mounted so the final submit carries them */}
               <input type="hidden" name="kind" value={isClient ? "CLIENT" : "INTERNAL"} />
               {isClient && clientMode === "existing" && selectedClientId && (
                 <input type="hidden" name="clientAccountId" value={selectedClientId} />
@@ -412,7 +492,7 @@ export function CreateProjectModal({
                   <input type="hidden" name="newClientEmail" value={newClientEmail} />
                 </>
               )}
-              {isClient && selectedServiceCodes.length > 0 && (
+              {isClient && selectedOfferings.length > 0 && (
                 <input type="hidden" name="serviceSelections" value={serviceSelectionsJson} />
               )}
               {selectedMembers.map((id) => (
@@ -425,445 +505,484 @@ export function CreateProjectModal({
                 <input type="hidden" name="templateId" value={selectedTemplate} />
               )}
 
-              {/* ── Project type ────────────────────────────────────── */}
-              <section className="space-y-3">
-                <SectionHeader
-                  icon={Briefcase}
-                  label="Project type"
-                  hint="Client projects unlock services, billing & onboarding."
-                />
-                <div className="grid grid-cols-2 gap-3">
-                  <TypeCard
-                    active={isClient}
-                    disabled={isPending || !!presetClient}
-                    onClick={() => setProjectType("client")}
-                    icon={Briefcase}
-                    title="Client project"
-                    subtitle="Services, billing & onboarding"
-                  />
-                  <TypeCard
-                    active={!isClient}
-                    disabled={isPending || !!presetClient}
-                    onClick={() => setProjectType("internal")}
-                    icon={Users}
-                    title="Internal / team"
-                    subtitle="No client attached"
-                  />
-                </div>
-              </section>
-
-              {/* ── Client ──────────────────────────────────────────── */}
-              {isClient && (
-                <section className="space-y-3 rounded-xl border border-border/60 bg-muted/25 p-4">
-                  <SectionHeader
-                    icon={Briefcase}
-                    label="Client"
-                    hint="Link an existing client or create one on the fly."
-                    trailing={
-                      !presetClient ? (
-                        <div className="flex rounded-lg border border-border/70 bg-background p-0.5 text-[12px] font-medium">
-                          <button
-                            type="button"
-                            disabled={isPending}
-                            onClick={() => setClientMode("existing")}
-                            className={cn(
-                              "rounded-md px-2.5 py-1 transition-colors",
-                              clientMode === "existing"
-                                ? "bg-primary text-primary-foreground"
-                                : "text-muted-foreground hover:text-foreground"
-                            )}
-                          >
-                            Existing
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isPending}
-                            onClick={() => setClientMode("new")}
-                            className={cn(
-                              "flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors",
-                              clientMode === "new"
-                                ? "bg-primary text-primary-foreground"
-                                : "text-muted-foreground hover:text-foreground"
-                            )}
-                          >
-                            <UserPlus className="h-3 w-3" /> New
-                          </button>
-                        </div>
-                      ) : undefined
-                    }
-                  />
-
-                  {presetClient ? (
-                    <div className="rounded-lg border bg-background px-3 py-2.5 text-sm font-medium">
-                      {presetClient.businessName}
-                    </div>
-                  ) : clientMode === "existing" ? (
-                    <SearchableSelect
-                      value={selectedClientId || null}
-                      onChange={setSelectedClientId}
-                      disabled={isPending}
-                      placeholder="Select a client…"
-                      searchPlaceholder="Search clients…"
-                      className="h-11 bg-background"
-                      emptyText={
-                        clientAccounts.length === 0
-                          ? "No unlinked clients — switch to “New” to create one."
-                          : "No matches"
-                      }
-                      options={clientAccounts.map((c) => ({
-                        value: c.id,
-                        label: c.businessName,
-                        sublabel: c.contactEmail ?? undefined,
-                      }))}
+              {/* Step bodies — all mounted, only the active one shown, so no
+                  form field ever drops out of the submission. */}
+              <div
+                key={current.id}
+                className="animate-in fade-in-0 slide-in-from-right-1 duration-200 motion-reduce:animate-none"
+              >
+                {/* ── Step: type ─────────────────────────────────────── */}
+                <div className={cn(current.id !== "type" && "hidden")}>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <TypeCard
+                      active={isClient}
+                      disabled={isPending || !!presetClient}
+                      onClick={() => setProjectType("client")}
+                      icon={Briefcase}
+                      title="Client project"
+                      subtitle="Work you deliver to a paying client. Adds their services, billing, and a guided onboarding form."
                     />
-                  ) : (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="newClientName" className="text-[12px] font-medium">
-                          Business name
-                        </Label>
-                        <Input
-                          id="newClientName"
-                          value={newClientName}
-                          onChange={(e) => setNewClientName(e.target.value)}
-                          placeholder="Bloom Roofing"
-                          disabled={isPending}
-                          className="h-10 bg-background"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="newClientEmail" className="text-[12px] font-medium">
-                          Contact email <span className="text-muted-foreground">(optional)</span>
-                        </Label>
-                        <Input
-                          id="newClientEmail"
-                          type="email"
-                          value={newClientEmail}
-                          onChange={(e) => setNewClientEmail(e.target.value)}
-                          placeholder="owner@bloomroofing.com"
-                          disabled={isPending}
-                          className="h-10 bg-background"
-                        />
-                      </div>
-                      <p className="text-[11.5px] text-muted-foreground sm:col-span-2">
-                        We&apos;ll create the client account and link it to this project automatically.
+                    <TypeCard
+                      active={!isClient}
+                      disabled={isPending || !!presetClient}
+                      onClick={() => setProjectType("internal")}
+                      icon={Users}
+                      title="Internal / team"
+                      subtitle="Your own team's work. No client, services, or billing attached."
+                    />
+                  </div>
+                </div>
+
+                {/* ── Step: basics ───────────────────────────────────── */}
+                <div className={cn("space-y-5", current.id !== "basics" && "hidden")}>
+                  <div className="space-y-2">
+                    <Label htmlFor="name" className="text-[13px] font-medium">
+                      Project name <span className="text-rose-500">*</span>
+                    </Label>
+                    <Input
+                      id="name"
+                      name="name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. Bloom Roofing — SEO & Web"
+                      required
+                      disabled={isPending}
+                      className="h-11 text-[15px]"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="description" className="text-[13px] font-medium">
+                      Description <span className="text-muted-foreground">(optional)</span>
+                    </Label>
+                    <Textarea
+                      id="description"
+                      name="description"
+                      placeholder="What is this project about?"
+                      disabled={isPending}
+                      className="min-h-[72px] resize-none"
+                    />
+                  </div>
+                  {templates.length > 0 && (
+                    <div className="space-y-2">
+                      <Label className="flex items-center gap-1.5 text-[13px] font-medium">
+                        <LayoutTemplate className="h-3.5 w-3.5 text-muted-foreground" />
+                        Start from a template{" "}
+                        <span className="text-muted-foreground">(optional)</span>
+                      </Label>
+                      <SearchableSelect
+                        value={selectedTemplate || "none"}
+                        onChange={(val) => setSelectedTemplate(val === "none" ? "" : val)}
+                        disabled={isPending}
+                        placeholder="No template — start blank"
+                        searchPlaceholder="Search templates…"
+                        className="h-11"
+                        options={[
+                          { value: "none", label: "No template — start blank" },
+                          ...templates.map((t) => ({
+                            value: t.id,
+                            label: `${t.name} (${t._count.tasks} tasks)`,
+                          })),
+                        ]}
+                      />
+                      <p className="text-[11.5px] text-muted-foreground">
+                        Templates prefill the board with ready-made columns and tasks.
                       </p>
                     </div>
                   )}
-                </section>
-              )}
+                </div>
 
-              {/* ── Services ────────────────────────────────────────── */}
-              {isClient && (
-                <section className="space-y-3">
-                  <SectionHeader
-                    icon={Package}
-                    label="Services"
-                    hint="What this client is signing up for. You can adjust later."
-                    trailing={
-                      selectedServiceCodes.length ? (
-                        <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary ring-1 ring-inset ring-primary/25">
-                          {selectedServiceCodes.length} selected
+                {/* ── Step: client (required) ────────────────────────── */}
+                <div className={cn("space-y-4", current.id !== "client" && "hidden")}>
+                  {presetClient ? (
+                    <div className="flex items-center gap-2.5 rounded-lg border border-primary/30 bg-primary/[0.05] px-3.5 py-3 text-sm">
+                      <Briefcase className="h-4 w-4 text-primary" />
+                      <span className="font-medium">{presetClient.businessName}</span>
+                      <span className="ml-auto text-[12px] text-muted-foreground">Locked to this client</span>
+                    </div>
+                  ) : clientMode === "new" ? (
+                    // Creating a new client — reached by searching a name that
+                    // doesn't exist, so people don't duplicate an existing one.
+                    <div className="space-y-3 rounded-xl border border-primary/30 bg-primary/[0.04] p-4">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-inset ring-primary/25">
+                          <UserPlus className="h-4 w-4" />
                         </span>
-                      ) : undefined
-                    }
-                  />
-                  <div className="grid gap-2.5">
-                    {SERVICE_ORDER.map((code) => {
-                      const meta = SERVICE_META[code];
-                      const Icon = SERVICE_ICON[code] ?? Package;
-                      const on = code in services;
-                      const pkgs = getPackages(code);
-                      return (
-                        <div
-                          key={code}
-                          className={cn(
-                            "rounded-xl border transition-colors",
-                            on ? "border-primary/40 bg-primary/[0.04]" : "border-border/70"
-                          )}
+                        <p className="text-sm font-semibold">New client</p>
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => {
+                            setClientMode("existing");
+                            setNewClientName("");
+                            setNewClientEmail("");
+                          }}
+                          className="ml-auto text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                         >
-                          <button
-                            type="button"
-                            onClick={() => toggleService(code)}
+                          Pick an existing client instead
+                        </button>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="newClientName" className="text-[12.5px] font-medium">
+                            Business name <span className="text-rose-500">*</span>
+                          </Label>
+                          <Input
+                            id="newClientName"
+                            value={newClientName}
+                            onChange={(e) => setNewClientName(e.target.value)}
+                            placeholder="Bloom Roofing"
                             disabled={isPending}
-                            aria-pressed={on}
-                            className="flex w-full items-center gap-3 p-3 text-left"
-                          >
-                            <span
-                              className={cn(
-                                "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset transition-colors",
-                                on
-                                  ? "bg-primary/15 text-primary ring-primary/25"
-                                  : "bg-muted text-muted-foreground ring-border/60"
-                              )}
-                            >
-                              <Icon className="h-[18px] w-[18px]" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="flex items-center gap-2 text-sm font-medium">
-                                {meta.label}
-                                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide text-muted-foreground">
-                                  {meta.cadence === "MONTHLY" ? "Monthly" : "One-time"}
-                                </span>
-                                {meta.internalOnly && (
-                                  <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide text-amber-600 ring-1 ring-inset ring-amber-500/25 dark:text-amber-400">
-                                    Internal
-                                  </span>
-                                )}
-                              </span>
-                              <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">
-                                {meta.blurb}
-                              </span>
-                            </span>
-                            <span
-                              className={cn(
-                                "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-                                on
-                                  ? "border-primary bg-primary text-primary-foreground"
-                                  : "border-border bg-background"
-                              )}
-                            >
-                              {on && <Check className="h-3.5 w-3.5" />}
-                            </span>
-                          </button>
-
-                          {on && pkgs.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 border-t border-border/50 px-3 py-2.5">
-                              {pkgs.map((pkg) => {
-                                const pkgOn = services[code] === pkg.key;
-                                const price = formatServicePrice(code, pkg.key);
-                                return (
-                                  <button
-                                    key={pkg.key}
-                                    type="button"
-                                    disabled={isPending}
-                                    onClick={() =>
-                                      setServices((prev) => ({
-                                        ...prev,
-                                        [code]: prev[code] === pkg.key ? null : pkg.key,
-                                      }))
-                                    }
-                                    className={cn(
-                                      "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] transition-colors",
-                                      pkgOn
-                                        ? "border-primary/50 bg-primary/10 text-foreground"
-                                        : "border-border/70 text-muted-foreground hover:bg-muted/50"
-                                    )}
-                                  >
-                                    <span className="font-medium">{pkg.label}</span>
-                                    {price && (
-                                      <span className="tabular-nums text-muted-foreground">
-                                        · {price}
-                                      </span>
-                                    )}
-                                    {pkgOn && <Check className="h-3 w-3 text-primary" />}
-                                  </button>
-                                );
-                              })}
-                            </div>
+                            autoFocus
+                            className="h-10 bg-background"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="newClientEmail" className="text-[12.5px] font-medium">
+                            Contact email <span className="text-rose-500">*</span>
+                          </Label>
+                          <Input
+                            id="newClientEmail"
+                            type="email"
+                            value={newClientEmail}
+                            onChange={(e) => setNewClientEmail(e.target.value)}
+                            placeholder="owner@bloomroofing.com"
+                            disabled={isPending}
+                            aria-invalid={newClientEmail.length > 0 && !isValidEmail(newClientEmail)}
+                            className="h-10 bg-background"
+                          />
+                          {newClientEmail.length > 0 && !isValidEmail(newClientEmail) && (
+                            <p className="text-[11px] text-rose-500">Enter a valid email address.</p>
                           )}
                         </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
-              {/* ── Template ────────────────────────────────────────── */}
-              {templates.length > 0 && (
-                <section className="space-y-3">
-                  <SectionHeader
-                    icon={LayoutTemplate}
-                    label="Template"
-                    hint="Clone columns & tasks into the new project."
-                  />
-                  <SearchableSelect
-                    value={selectedTemplate || "none"}
-                    onChange={(val) => setSelectedTemplate(val === "none" ? "" : val)}
-                    disabled={isPending}
-                    placeholder="No template — start blank"
-                    searchPlaceholder="Search templates…"
-                    className="h-11"
-                    options={[
-                      { value: "none", label: "No template — start blank" },
-                      ...templates.map((t) => ({
-                        value: t.id,
-                        label: `${t.name} (${t._count.tasks} tasks)`,
-                      })),
-                    ]}
-                  />
-                </section>
-              )}
-
-              {/* ── Assignment ──────────────────────────────────────── */}
-              <section className="space-y-4">
-                <SectionHeader
-                  icon={Users}
-                  label="Assign people"
-                  hint="You're added automatically as the owner."
-                  trailing={
-                    totalPeople ? (
-                      <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary ring-1 ring-inset ring-primary/25">
-                        {totalPeople}
-                      </span>
-                    ) : undefined
-                  }
-                />
-
-                {loadingUsers ? (
-                  <div className="flex items-center justify-center py-6">
-                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                  </div>
-                ) : (
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {teamMembers.length > 0 && (
-                      <div className="space-y-2">
-                        <Label className="flex items-center gap-2 text-[12px] font-medium text-muted-foreground">
-                          <Users className="h-3.5 w-3.5" />
-                          Team members
-                        </Label>
-                        <SearchableCheckboxList
-                          items={teamMembers}
-                          getKey={(user) => user.id}
-                          filter={(user, q) =>
-                            (user.name ?? "").toLowerCase().includes(q) ||
-                            user.email.toLowerCase().includes(q)
-                          }
-                          placeholder="Search team members…"
-                          listClassName="border rounded-lg max-h-36 space-y-0"
-                          renderItem={(user) => (
-                            <label className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer">
-                              <Checkbox
-                                checked={selectedMembers.includes(user.id)}
-                                onCheckedChange={(checked) => {
-                                  if (checked)
-                                    setSelectedMembers((prev) => [...prev, user.id]);
-                                  else
-                                    setSelectedMembers((prev) =>
-                                      prev.filter((id) => id !== user.id)
-                                    );
-                                }}
-                              />
-                              <UserAvatar name={user.name} image={user.image} className="h-6 w-6" />
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-medium">
-                                  {user.name || user.email}
-                                </p>
-                              </div>
-                              {getRoleBadge(user.role)}
-                            </label>
-                          )}
-                        />
                       </div>
-                    )}
+                      <p className="text-[11.5px] text-muted-foreground">
+                        We&apos;ll create the client account with this email and link it to the
+                        project — it&apos;s the address their client access is set up against.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <Label className="text-[12.5px] font-medium text-muted-foreground">
+                        Choose the client <span className="text-rose-500">*</span>
+                      </Label>
+                      <SearchableSelect
+                        value={selectedClientId || null}
+                        onChange={setSelectedClientId}
+                        disabled={isPending}
+                        placeholder="Search or select a client…"
+                        searchPlaceholder="Search clients…"
+                        className="h-11"
+                        emptyText="No clients found"
+                        onCreate={(q) => {
+                          setSelectedClientId("");
+                          setNewClientName(q);
+                          setClientMode("new");
+                        }}
+                        createHint="Create new client"
+                        options={clientAccounts.map((c) => ({
+                          value: c.id,
+                          label: c.businessName,
+                          sublabel: c.contactEmail ?? undefined,
+                        }))}
+                      />
+                      <p className="rounded-lg bg-muted/40 px-3 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
+                        Client doesn&apos;t exist yet? Type their name in the search — if
+                        there&apos;s no match, choose{" "}
+                        <span className="font-medium text-foreground">Create new client</span>.
+                      </p>
+                    </div>
+                  )}
+                </div>
 
-                    {clients.length > 0 && (
-                      <div className="space-y-2">
-                        <Label className="flex items-center gap-2 text-[12px] font-medium text-muted-foreground">
-                          <Briefcase className="h-3.5 w-3.5" />
-                          Client users
-                        </Label>
-                        <SearchableCheckboxList
-                          items={clients}
-                          getKey={(user) => user.id}
-                          filter={(user, q) =>
-                            (user.name ?? "").toLowerCase().includes(q) ||
-                            user.email.toLowerCase().includes(q)
-                          }
-                          placeholder="Search clients…"
-                          listClassName="border rounded-lg max-h-36 space-y-0"
-                          renderItem={(user) => (
-                            <label className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer">
-                              <Checkbox
-                                checked={selectedMembers.includes(user.id)}
-                                onCheckedChange={(checked) => {
-                                  if (checked)
-                                    setSelectedMembers((prev) => [...prev, user.id]);
-                                  else
-                                    setSelectedMembers((prev) =>
-                                      prev.filter((id) => id !== user.id)
-                                    );
-                                }}
-                              />
-                              <UserAvatar name={user.name} image={user.image} className="h-6 w-6" />
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-medium">
-                                  {user.name || user.email}
-                                </p>
-                              </div>
-                              {getRoleBadge(user.role)}
-                            </label>
-                          )}
-                        />
-                      </div>
-                    )}
-
-                    {departments.length > 0 && (
-                      <div className="space-y-2 md:col-span-2">
-                        <Label className="flex items-center gap-2 text-[12px] font-medium text-muted-foreground">
-                          <Building2 className="h-3.5 w-3.5" />
-                          Assign by department
-                          {deptMemberCount > 0 && (
-                            <span className="font-normal text-muted-foreground">
-                              · +{deptMemberCount} user{deptMemberCount !== 1 ? "s" : ""}
+                {/* ── Step: services (grouped à-la-carte offerings) ──── */}
+                <div className={cn("space-y-4", current.id !== "services" && "hidden")}>
+                  {catalog.groups.map((g) => {
+                    const code = g.key;
+                    const Icon = SERVICE_ICON[code] ?? Package;
+                    const pkgs = getPackages(catalog, code);
+                    if (pkgs.length === 0) return null;
+                    return (
+                      <div key={code} className="space-y-2">
+                        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          <Icon className="h-3.5 w-3.5" />
+                          {g.label}
+                          {g.internalOnly && (
+                            <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[9px] font-medium normal-case tracking-normal text-amber-600 ring-1 ring-inset ring-amber-500/25 dark:text-amber-400">
+                              Internal
                             </span>
                           )}
-                        </Label>
-                        <SearchableCheckboxList
-                          items={departments}
-                          getKey={(dept) => dept.id}
-                          filter={(dept, q) => dept.name.toLowerCase().includes(q)}
-                          placeholder="Search departments…"
-                          listClassName="border rounded-lg max-h-32 space-y-0"
-                          renderItem={(dept) => (
-                            <label className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer">
-                              <Checkbox
-                                checked={selectedDepartments.includes(dept.id)}
-                                onCheckedChange={(checked) => {
-                                  if (checked)
-                                    setSelectedDepartments((prev) => [...prev, dept.id]);
-                                  else
-                                    setSelectedDepartments((prev) =>
-                                      prev.filter((id) => id !== dept.id)
-                                    );
-                                }}
-                              />
-                              <div className="min-w-0 flex-1">
-                                <p className="text-sm font-medium">{dept.name}</p>
-                              </div>
-                              <Badge variant="secondary" className="text-xs">
-                                {dept.users.length} member{dept.users.length !== 1 ? "s" : ""}
-                              </Badge>
-                            </label>
-                          )}
-                        />
+                        </p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {pkgs.map((pkg) => {
+                            const id = `${code}::${pkg.key}`;
+                            const on = offerings.has(id);
+                            const price = formatServicePrice(catalog, code, pkg.key);
+                            const cadence = offeringCadence(catalog, code, pkg.key);
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                onClick={() => toggleOffering(id)}
+                                disabled={isPending}
+                                aria-pressed={on}
+                                className={cn(
+                                  "flex items-center gap-3 rounded-xl border p-3 text-left transition-colors",
+                                  on ? "border-primary/40 bg-primary/[0.05]" : "border-border/70 hover:bg-muted/40",
+                                )}
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex items-center gap-1.5 text-[13px] font-medium">
+                                    {pkg.label}
+                                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+                                      {cadence === "MONTHLY" ? "Monthly" : "One-time"}
+                                    </span>
+                                  </span>
+                                  {(pkg.blurb || price) && (
+                                    <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
+                                      {price && <span className="tabular-nums text-foreground/70">{price}</span>}
+                                      {price && pkg.blurb && " · "}
+                                      {pkg.blurb}
+                                    </span>
+                                  )}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+                                    on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background",
+                                  )}
+                                >
+                                  {on && <Check className="h-3.5 w-3.5" />}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    )}
+                    );
+                  })}
+                  {selectedOfferings.length === 0 && (
+                    <p className="pt-1 text-[12px] text-muted-foreground">
+                      No services yet — that&apos;s fine. You can add them later from the
+                      client&apos;s plan.
+                    </p>
+                  )}
+                </div>
 
-                    {teamMembers.length === 0 && clients.length === 0 && (
-                      <p className="py-2 text-center text-sm text-muted-foreground md:col-span-2">
-                        No users available to assign
-                      </p>
-                    )}
+                {/* ── Step: team ─────────────────────────────────────── */}
+                <div className={cn("space-y-5", current.id !== "team" && "hidden")}>
+                  {/* Review — reassures the user what they're about to create */}
+                  <div className="rounded-xl border border-border/60 bg-muted/25 p-3.5">
+                    <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      You&apos;re about to create
+                    </p>
+                    <div className="space-y-1.5 text-[13px]">
+                      <ReviewRow label="Name" value={name.trim() || "Untitled project"} muted={!name.trim()} />
+                      <ReviewRow label="Type" value={isClient ? "Client project" : "Internal / team"} />
+                      {isClient && (
+                        <ReviewRow label="Client" value={clientLabel || "—"} muted={!clientLabel} />
+                      )}
+                      {isClient && (
+                        <ReviewRow
+                          label="Services"
+                          value={
+                            selectedOfferings.length
+                              ? selectedOfferings
+                                  .map(
+                                    (o) =>
+                                      resolvePackageLabel(catalog, o.code, o.packageKey) ??
+                                      catalog.groups.find((g) => g.key === o.code)?.label ??
+                                      o.code,
+                                  )
+                                  .join(", ")
+                              : "None yet"
+                          }
+                          muted={!selectedOfferings.length}
+                        />
+                      )}
+                    </div>
                   </div>
-                )}
-              </section>
+
+                  {loadingUsers ? (
+                    <div className="flex items-center justify-center py-6">
+                      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                    </div>
+                  ) : (
+                    <div className="grid gap-4 md:grid-cols-2">
+                      {teamMembers.length > 0 && (
+                        <div className="space-y-2">
+                          <Label className="flex items-center gap-2 text-[12px] font-medium text-muted-foreground">
+                            <Users className="h-3.5 w-3.5" />
+                            Team members
+                          </Label>
+                          <SearchableCheckboxList
+                            items={teamMembers}
+                            getKey={(user) => user.id}
+                            filter={(user, q) =>
+                              (user.name ?? "").toLowerCase().includes(q) ||
+                              user.email.toLowerCase().includes(q)
+                            }
+                            placeholder="Search team members…"
+                            listClassName="border rounded-lg max-h-36 space-y-0"
+                            renderItem={(user) => (
+                              <label className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer">
+                                <Checkbox
+                                  checked={selectedMembers.includes(user.id)}
+                                  onCheckedChange={(checked) => {
+                                    if (checked)
+                                      setSelectedMembers((prev) => [...prev, user.id]);
+                                    else
+                                      setSelectedMembers((prev) =>
+                                        prev.filter((id) => id !== user.id)
+                                      );
+                                  }}
+                                />
+                                <UserAvatar name={user.name} image={user.image} className="h-6 w-6" />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-sm font-medium">
+                                    {user.name || user.email}
+                                  </p>
+                                </div>
+                                {getRoleBadge(user.role)}
+                              </label>
+                            )}
+                          />
+                        </div>
+                      )}
+
+                      {clients.length > 0 && (
+                        <div className="space-y-2">
+                          <Label className="flex items-center gap-2 text-[12px] font-medium text-muted-foreground">
+                            <Briefcase className="h-3.5 w-3.5" />
+                            Client users
+                          </Label>
+                          <SearchableCheckboxList
+                            items={clients}
+                            getKey={(user) => user.id}
+                            filter={(user, q) =>
+                              (user.name ?? "").toLowerCase().includes(q) ||
+                              user.email.toLowerCase().includes(q)
+                            }
+                            placeholder="Search clients…"
+                            listClassName="border rounded-lg max-h-36 space-y-0"
+                            renderItem={(user) => (
+                              <label className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer">
+                                <Checkbox
+                                  checked={selectedMembers.includes(user.id)}
+                                  onCheckedChange={(checked) => {
+                                    if (checked)
+                                      setSelectedMembers((prev) => [...prev, user.id]);
+                                    else
+                                      setSelectedMembers((prev) =>
+                                        prev.filter((id) => id !== user.id)
+                                      );
+                                  }}
+                                />
+                                <UserAvatar name={user.name} image={user.image} className="h-6 w-6" />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-sm font-medium">
+                                    {user.name || user.email}
+                                  </p>
+                                </div>
+                                {getRoleBadge(user.role)}
+                              </label>
+                            )}
+                          />
+                        </div>
+                      )}
+
+                      {departments.length > 0 && (
+                        <div className="space-y-2 md:col-span-2">
+                          <Label className="flex items-center gap-2 text-[12px] font-medium text-muted-foreground">
+                            <Building2 className="h-3.5 w-3.5" />
+                            Assign by department
+                            {deptMemberCount > 0 && (
+                              <span className="font-normal text-muted-foreground">
+                                · +{deptMemberCount} user{deptMemberCount !== 1 ? "s" : ""}
+                              </span>
+                            )}
+                          </Label>
+                          <SearchableCheckboxList
+                            items={departments}
+                            getKey={(dept) => dept.id}
+                            filter={(dept, q) => dept.name.toLowerCase().includes(q)}
+                            placeholder="Search departments…"
+                            listClassName="border rounded-lg max-h-32 space-y-0"
+                            renderItem={(dept) => (
+                              <label className="flex items-center gap-3 p-2 hover:bg-muted cursor-pointer">
+                                <Checkbox
+                                  checked={selectedDepartments.includes(dept.id)}
+                                  onCheckedChange={(checked) => {
+                                    if (checked)
+                                      setSelectedDepartments((prev) => [...prev, dept.id]);
+                                    else
+                                      setSelectedDepartments((prev) =>
+                                        prev.filter((id) => id !== dept.id)
+                                      );
+                                  }}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-sm font-medium">{dept.name}</p>
+                                </div>
+                                <Badge variant="secondary" className="text-xs">
+                                  {dept.users.length} member{dept.users.length !== 1 ? "s" : ""}
+                                </Badge>
+                              </label>
+                            )}
+                          />
+                        </div>
+                      )}
+
+                      {teamMembers.length === 0 && clients.length === 0 && (
+                        <p className="py-2 text-center text-sm text-muted-foreground md:col-span-2">
+                          No users available to assign
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
-            {/* ── Sticky footer ─────────────────────────────────────── */}
-            <div className="flex items-center justify-end gap-2.5 border-t border-border/60 bg-background/80 px-6 py-4 backdrop-blur">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOpen(false)}
-                disabled={isPending}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isPending} className="min-w-[140px]">
-                {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Create project
-              </Button>
+            {/* ── Sticky footer: Back · progress · Continue/Create ──────── */}
+            <div className="flex items-center gap-2.5 border-t border-border/60 bg-background/80 px-6 py-4 backdrop-blur">
+              {isFirst ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setOpen(false)}
+                  disabled={isPending}
+                >
+                  Cancel
+                </Button>
+              ) : (
+                <Button type="button" variant="ghost" onClick={goBack} disabled={isPending} className="gap-1.5">
+                  <ArrowLeft className="h-4 w-4" />
+                  Back
+                </Button>
+              )}
+
+              <span className="ml-1 hidden text-[12px] text-muted-foreground sm:inline">
+                Step {safeIdx + 1} of {steps.length}
+              </span>
+
+              <div className="ml-auto flex items-center gap-2.5">
+                {isLast ? (
+                  <Button type="submit" disabled={isPending || !name.trim()} className="min-w-[150px] gap-1.5">
+                    {isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+                    Create project
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    onClick={goNext}
+                    disabled={isPending || !advanceOk}
+                    className="min-w-[120px] gap-1.5"
+                  >
+                    Continue
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
             </div>
           </form>
         </div>
@@ -872,8 +991,8 @@ export function CreateProjectModal({
   );
 }
 
-// One line in the left-rail live summary.
-function SummaryRow({
+// One line in the final-step review card.
+function ReviewRow({
   label,
   value,
   muted,
@@ -883,13 +1002,13 @@ function SummaryRow({
   muted?: boolean;
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-border/40 pb-3 last:border-0">
-      <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+    <div className="flex items-baseline justify-between gap-3">
+      <span className="shrink-0 text-[11.5px] font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </span>
       <span
         className={cn(
-          "min-w-0 truncate text-right text-[12.5px] font-medium",
+          "min-w-0 truncate text-right font-medium",
           muted ? "text-muted-foreground/70" : "text-foreground"
         )}
       >
@@ -899,7 +1018,7 @@ function SummaryRow({
   );
 }
 
-// A selectable project-type card (segmented control).
+// A selectable project-type card (used on the type step).
 function TypeCard({
   active,
   disabled,
@@ -922,7 +1041,7 @@ function TypeCard({
       disabled={disabled}
       aria-pressed={active}
       className={cn(
-        "group relative flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-all",
+        "group relative flex flex-col items-start gap-2.5 rounded-xl border p-4 text-left transition-all",
         active
           ? "border-primary/50 bg-primary/[0.06] ring-1 ring-inset ring-primary/20"
           : "border-border/70 hover:border-border hover:bg-muted/40",
@@ -931,16 +1050,16 @@ function TypeCard({
     >
       <span
         className={cn(
-          "flex h-9 w-9 items-center justify-center rounded-lg ring-1 ring-inset transition-colors",
+          "flex h-10 w-10 items-center justify-center rounded-lg ring-1 ring-inset transition-colors",
           active
             ? "bg-primary/15 text-primary ring-primary/25"
             : "bg-muted text-muted-foreground ring-border/60"
         )}
       >
-        <Icon className="h-[18px] w-[18px]" />
+        <Icon className="h-5 w-5" />
       </span>
       <span className="text-sm font-semibold tracking-tight">{title}</span>
-      <span className="text-[11.5px] leading-snug text-muted-foreground">{subtitle}</span>
+      <span className="text-[12px] leading-relaxed text-muted-foreground">{subtitle}</span>
       <span
         className={cn(
           "absolute right-3 top-3 flex h-4 w-4 items-center justify-center rounded-full border transition-colors",

@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { extractFolderIdFromUrl } from "@/lib/google-drive";
 import { getPackages } from "@/lib/onboarding/catalog";
+import { loadCatalog } from "@/lib/onboarding/load-catalog";
 
 const ALL_CODES = new Set<string>(Object.values(ServiceCode));
 
@@ -44,7 +45,8 @@ export async function upsertServicePackageConfig(input: {
   const code = input.code.trim().toUpperCase();
   if (!ALL_CODES.has(code)) return { ok: false, error: "Unknown service code" };
   const sc = code as ServiceCode;
-  if (!getPackages(sc).some((p) => p.key === input.packageKey)) {
+  const catalog = await loadCatalog();
+  if (!getPackages(catalog, sc).some((p) => p.key === input.packageKey)) {
     return { ok: false, error: "Unknown package" };
   }
 

@@ -7,14 +7,13 @@
 // effect the way getOnboardingState's ensureOnboarding does.
 
 import prisma from "@/lib/prisma";
-import { OnboardingStepStatus, ServiceCode } from "@prisma/client";
+import { OnboardingStepStatus } from "@prisma/client";
 import {
   resolveStepGroups,
   resolvePackageLabel,
-  SERVICE_ORDER,
-  SERVICE_META,
   type ServiceSelection,
 } from "@/lib/onboarding/catalog";
+import { loadCatalog } from "@/lib/onboarding/load-catalog";
 
 export interface FormFieldView {
   key: string;
@@ -46,7 +45,7 @@ export interface ProjectFormsView {
   projectId: string;
   projectName: string;
   services: {
-    code: ServiceCode;
+    code: string;
     label: string;
     packageKey: string | null;
     packageLabel: string | null;
@@ -86,6 +85,8 @@ export async function getProjectFormsData(
   });
   if (!project) return null;
 
+  const catalog = await loadCatalog();
+
   // Services owned by the linked client account (null for INTERNAL projects).
   const services: ServiceSelection[] = [];
   if (project.clientAccountId) {
@@ -93,15 +94,15 @@ export async function getProjectFormsData(
       where: { clientAccountId: project.clientAccountId },
       select: { code: true, packageKey: true },
     });
-    for (const code of SERVICE_ORDER) {
-      const row = rows.find((r) => r.code === code);
-      if (row) services.push({ code, packageKey: row.packageKey });
+    for (const g of catalog.groups) {
+      const row = rows.find((r) => (r.code as string) === g.key);
+      if (row) services.push({ code: g.key, packageKey: row.packageKey });
     }
   }
 
   // Every group — the shared "General" basics first, then one per purchased
   // service. (The in-app Forms tab hides "common"; this endpoint returns it.)
-  const groups = resolveStepGroups(services);
+  const groups = resolveStepGroups(catalog, services);
 
   // Persisted answers + status, keyed by step. No onboarding row → all pending.
   const onboarding = await prisma.projectOnboarding.findUnique({
@@ -137,7 +138,7 @@ export async function getProjectFormsData(
 
   const groupViews: FormGroup[] = groups.map((group) => {
     const isCommon = group.key === "common";
-    const code = isCommon ? "GENERAL" : (group.key as ServiceCode);
+    const code = isCommon ? "GENERAL" : group.key;
     const sel = isCommon ? undefined : services.find((s) => s.code === code);
     const steps: FormStepView[] = group.steps.map((step) => {
       const st = byKey.get(step.key);
@@ -167,7 +168,7 @@ export async function getProjectFormsData(
       code,
       label: group.label,
       packageKey: sel?.packageKey ?? null,
-      packageLabel: sel ? resolvePackageLabel(sel.code, sel.packageKey) : null,
+      packageLabel: sel ? resolvePackageLabel(catalog, sel.code, sel.packageKey) : null,
       steps,
     };
   });
@@ -181,9 +182,9 @@ export async function getProjectFormsData(
     projectName: project.name,
     services: services.map((s) => ({
       code: s.code,
-      label: SERVICE_META[s.code].label,
+      label: catalog.groups.find((g) => g.key === s.code)?.label ?? s.code,
       packageKey: s.packageKey,
-      packageLabel: resolvePackageLabel(s.code, s.packageKey),
+      packageLabel: resolvePackageLabel(catalog, s.code, s.packageKey),
     })),
     completion: { completedSections, totalSections, pct },
     groups: groupViews,
