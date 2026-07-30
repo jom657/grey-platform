@@ -13,6 +13,8 @@ import {
   addClientServices,
   parseServiceSelections,
 } from "@/lib/onboarding/services";
+import { assignClientToProject } from "@/lib/onboarding/assign-client";
+import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 import type { ServiceSelection } from "@/lib/onboarding/catalog";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 
@@ -128,12 +130,25 @@ export async function createProject(
     return { error: "Project name is required" };
   }
 
+  // The client contact we'll provision portal access for (create a passwordless
+  // CLIENT user, link it to the project, and email the magic-link invite). Set
+  // from either the new-client fields or the picked existing account below.
+  let clientEmailForInvite: string | null = null;
+  let clientNameForInvite: string | null = null;
+
   // Inline-create the client account when the team chose "new client" instead of
   // picking an existing one. Dedups on (email + business name) via ensureClientAccount.
   if (kind === ProjectKind.CLIENT && !clientAccountId && newClientName) {
+    // Contact email is required for a new client — it's the address their
+    // client access is provisioned against.
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newClientEmail)) {
+      return { error: "Enter a valid contact email for the new client" };
+    }
+    clientEmailForInvite = newClientEmail;
+    clientNameForInvite = newClientName;
     const ensured = await ensureClientAccount({
       businessName: newClientName,
-      contactEmail: newClientEmail || null,
+      contactEmail: newClientEmail,
     });
     clientAccountId = ensured.id;
     if (ensured.created) {
@@ -162,12 +177,20 @@ export async function createProject(
   if (clientAccountId) {
     const client = await prisma.clientAccount.findUnique({
       where: { id: clientAccountId },
-      select: { id: true, project: { select: { id: true } } },
+      select: {
+        id: true,
+        contactEmail: true,
+        contactName: true,
+        project: { select: { id: true } },
+      },
     });
     if (!client) return { error: "Selected client not found" };
     if (client.project) {
       return { error: "That client already has a project linked" };
     }
+    // Provision portal access for an existing client too, when it has an email.
+    clientEmailForInvite = client.contactEmail;
+    clientNameForInvite = client.contactName;
   }
 
   // Case-insensitive duplicate guard. Prisma's `mode: "insensitive"` is the
@@ -260,6 +283,33 @@ export async function createProject(
     // Idempotent — skips any that already exist on the client.
     if (clientAccountId && serviceSelections.length > 0) {
       await addClientServices(clientAccountId, serviceSelections);
+    }
+
+    // Provision the client's portal access: find-or-create their passwordless
+    // CLIENT user, link it to this project's clientUsers, and email the magic-link
+    // welcome. Best-effort — a failure here never fails project creation.
+    if (kind === ProjectKind.CLIENT && clientEmailForInvite) {
+      try {
+        const assigned = await assignClientToProject({
+          projectId: project.id,
+          clientEmail: clientEmailForInvite,
+          name: clientNameForInvite,
+        });
+        // Only welcome them the first time they're linked to any project, so
+        // provisioning an already-onboarded client never re-spams their inbox.
+        const linkCount = await prisma.project.count({
+          where: { clientUsers: { some: { id: assigned.clientUserId } } },
+        });
+        if (linkCount === 1) {
+          await sendClientWelcomeEmail({
+            email: clientEmailForInvite,
+            name: clientNameForInvite,
+            projectNames: [project.name],
+          });
+        }
+      } catch (err) {
+        console.error("[createProject] client access provisioning failed:", err);
+      }
     }
 
     // Step 2: Create the default "General" subproject
