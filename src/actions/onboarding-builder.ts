@@ -78,3 +78,89 @@ export async function reorderGroups(orderedIds: string[]): Promise<Result> {
   );
   return done();
 }
+
+// ── Offerings ───────────────────────────────────────────────────────────────
+
+export async function createOffering(input: {
+  groupId: string;
+  label: string;
+  blurb?: string;
+  priceCents?: number | null;
+  priceLabel?: string | null;
+  cadence?: Cadence | null;
+}): Promise<Result> {
+  await requireAdminOrManager();
+  const label = input.label.trim();
+  if (!label) return { ok: false, error: "Label is required" };
+  const rows = await prisma.offering.findMany({
+    where: { groupId: input.groupId },
+    select: { key: true, position: true },
+  });
+  const taken = new Set(rows.map((r) => r.key));
+  const maxPos = rows.reduce((m, r) => Math.max(m, r.position), -1);
+  await prisma.offering.create({
+    data: {
+      groupId: input.groupId,
+      key: slugKey(label, taken),
+      label,
+      blurb: input.blurb ?? null,
+      priceCents: input.priceCents ?? null,
+      priceLabel: input.priceLabel ?? null,
+      cadence: (input.cadence ?? null) as never,
+      position: maxPos + 1,
+    },
+  });
+  return done();
+}
+
+export async function updateOffering(
+  id: string,
+  input: {
+    label?: string;
+    blurb?: string | null;
+    priceCents?: number | null;
+    priceLabel?: string | null;
+    cadence?: Cadence | null;
+  },
+): Promise<Result> {
+  await requireAdminOrManager();
+  if (input.label !== undefined && !input.label.trim()) return { ok: false, error: "Label is required" };
+  await prisma.offering.update({
+    where: { id },
+    data: {
+      ...(input.label !== undefined ? { label: input.label.trim() } : {}),
+      ...(input.blurb !== undefined ? { blurb: input.blurb } : {}),
+      ...(input.priceCents !== undefined ? { priceCents: input.priceCents } : {}),
+      ...(input.priceLabel !== undefined ? { priceLabel: input.priceLabel } : {}),
+      ...(input.cadence !== undefined ? { cadence: input.cadence as never } : {}),
+    },
+  });
+  return done();
+}
+
+export async function retireOffering(id: string): Promise<Result> {
+  await requireAdminOrManager();
+  await prisma.offering.update({ where: { id }, data: { retiredAt: new Date() } });
+  return done();
+}
+
+export async function reorderOfferings(groupId: string, orderedIds: string[]): Promise<Result> {
+  await requireAdminOrManager();
+  void groupId; // reorder is by explicit id list; groupId documents the scope
+  await prisma.$transaction(
+    orderedIds.map((id, i) => prisma.offering.update({ where: { id }, data: { position: i } })),
+  );
+  return done();
+}
+
+// Replace an offering's attached forms with the given ordered set.
+export async function setOfferingForms(offeringId: string, sectionIds: string[]): Promise<Result> {
+  await requireAdminOrManager();
+  await prisma.$transaction([
+    prisma.offeringSection.deleteMany({ where: { offeringId } }),
+    prisma.offeringSection.createMany({
+      data: sectionIds.map((sectionId, i) => ({ offeringId, sectionId, position: i })),
+    }),
+  ]);
+  return done();
+}

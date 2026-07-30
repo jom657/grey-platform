@@ -13,10 +13,17 @@ jest.mock("@/lib/agents/auth", () => ({ requireAdminOrManager: jest.fn() }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 
 import prisma from "@/lib/prisma";
-import { createGroup, reorderGroups } from "@/actions/onboarding-builder";
+import {
+  createGroup,
+  reorderGroups,
+  createOffering,
+  setOfferingForms,
+} from "@/actions/onboarding-builder";
 
 const m = prisma as unknown as {
   serviceGroup: { findMany: jest.Mock; create: jest.Mock; update: jest.Mock };
+  offering: { findMany: jest.Mock; create: jest.Mock; update: jest.Mock };
+  offeringSection: { deleteMany: jest.Mock; createMany: jest.Mock };
   $transaction: jest.Mock;
 };
 
@@ -45,4 +52,28 @@ it("reorderGroups writes position by index", async () => {
   await reorderGroups(["a", "b", "c"]);
   expect(m.$transaction).toHaveBeenCalled();
   expect(m.serviceGroup.update).toHaveBeenCalledTimes(3);
+});
+
+it("createOffering scopes key uniqueness to the group", async () => {
+  m.offering.findMany.mockResolvedValue([{ key: "local-seo", position: 0 }]);
+  m.offering.create.mockResolvedValue({ id: "o1" });
+  const res = await createOffering({ groupId: "g1", label: "Local SEO" });
+  expect(res.ok).toBe(true);
+  expect(m.offering.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { groupId: "g1" } }),
+  );
+  expect(m.offering.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ key: "local-seo-2", groupId: "g1", position: 1 }) }),
+  );
+});
+
+it("setOfferingForms replaces links with positioned rows", async () => {
+  await setOfferingForms("o1", ["s2", "s1"]);
+  expect(m.offeringSection.deleteMany).toHaveBeenCalledWith({ where: { offeringId: "o1" } });
+  expect(m.offeringSection.createMany).toHaveBeenCalledWith({
+    data: [
+      { offeringId: "o1", sectionId: "s2", position: 0 },
+      { offeringId: "o1", sectionId: "s1", position: 1 },
+    ],
+  });
 });
