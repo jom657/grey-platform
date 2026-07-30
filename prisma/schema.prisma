@@ -437,6 +437,10 @@ enum ServiceCode {
   WEB
   ADS
   WEB_OWEN
+  // Site-taxonomy groups (added 2026-07): PACKAGES = Marketing Packages bundles
+  // (Foundation/Maps/Omni + Branding); AUTOMATION = Automation & CRM services.
+  PACKAGES
+  AUTOMATION
 }
 
 enum OnboardingStepStatus {
@@ -482,7 +486,9 @@ model ClientService {
 
   clientAccount ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
 
-  @@unique([clientAccountId, code])
+  // À-la-carte: a client holds a SET of offerings (code + packageKey), not one
+  // package per category — so the unique key includes packageKey.
+  @@unique([clientAccountId, code, packageKey])
   @@index([clientAccountId])
 }
 
@@ -534,6 +540,129 @@ model OnboardingStepState {
 
   @@unique([onboardingId, stepKey])
   @@index([onboardingId])
+}
+
+// ---------------------------------------------------------------------------
+// Dynamic onboarding catalog (admin-managed). Groups → offerings → forms →
+// questions. Mirrors the legacy TS constants in src/lib/onboarding/catalog.ts
+// one-to-one; stable `key` columns match the old StepDef/FieldDef/package keys
+// so OnboardingStepState / ClientService / ServicePackageConfig (all
+// key-referencing) need no data migration. `retiredAt` soft-retires a row: it
+// leaves active resolution but still renders read-only where a client answered
+// it. See docs/superpowers/specs/2026-07-30-dynamic-onboarding-builder-design.md
+// ---------------------------------------------------------------------------
+
+enum QuestionType {
+  text
+  textarea
+  url
+  select
+  multiselect
+  boolean
+  date
+  file
+  grantAccess // maps to the "grant-access" FieldType string
+}
+
+// Billing cadence for a group/offering. The legacy catalog used a TS union
+// ("MONTHLY" | "ONE_TIME"); this enum is its DB counterpart.
+enum BillingCadence {
+  MONTHLY
+  ONE_TIME
+}
+
+// A top-level service bucket (nav category). e.g. "SEO", "PACKAGES".
+model ServiceGroup {
+  id             String         @id @default(cuid())
+  key            String         @unique // immutable
+  label          String
+  blurb          String         @default("")
+  defaultCadence BillingCadence @default(MONTHLY)
+  internalOnly   Boolean        @default(false)
+  position       Int            @default(0)
+  retiredAt      DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  offerings Offering[]
+}
+
+// A purchasable offering within a group (bundle or à-la-carte service).
+model Offering {
+  id         String          @id @default(cuid())
+  groupId    String
+  key        String // immutable; unique within group
+  label      String
+  blurb      String?
+  priceCents Int?
+  priceLabel String?
+  cadence    BillingCadence? // null → group default
+  position   Int             @default(0)
+  retiredAt  DateTime?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  group    ServiceGroup      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  sections OfferingSection[]
+
+  @@unique([groupId, key])
+}
+
+// A reusable block of questions (a "form"/step). alwaysInclude marks the
+// General/common block shown to every client.
+model FormSection {
+  id            String    @id @default(cuid())
+  key           String    @unique // immutable; matches legacy StepDef.key
+  title         String
+  description   String?
+  alwaysInclude Boolean   @default(false)
+  position      Int       @default(0)
+  retiredAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  questions Question[]
+  offerings OfferingSection[]
+}
+
+// A single field. link + frontPageKey preserve the legacy shared-field sync +
+// ProjectOverview projection behaviors as data.
+model Question {
+  id           String       @id @default(cuid())
+  sectionId    String
+  key          String // immutable; matches legacy FieldDef.key
+  label        String
+  type         QuestionType
+  help         String?
+  placeholder  String?
+  required     Boolean      @default(false)
+  options      String[]     @default([])
+  link         String?
+  frontPageKey String?
+  instructions String[]     @default([]) // grant-access only
+  grantTo      String? // grant-access only
+  position     Int          @default(0)
+  retiredAt    DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  section FormSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@unique([sectionId, key])
+}
+
+// Which forms an offering asks (ordered). Bundles attach several; à-la-carte
+// attach their own. Overlaps dedup by section key at resolve time.
+model OfferingSection {
+  id         String @id @default(cuid())
+  offeringId String
+  sectionId  String
+  position   Int    @default(0)
+
+  offering Offering    @relation(fields: [offeringId], references: [id], onDelete: Cascade)
+  section  FormSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@unique([offeringId, sectionId])
 }
 
 // Notification System Models
