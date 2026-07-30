@@ -166,6 +166,36 @@ export async function setOfferingForms(offeringId: string, sectionIds: string[])
   return done();
 }
 
+// The inverse of setOfferingForms — pin a single form onto exactly the given
+// set of offerings. Drives the "Attach to services" flow from the Forms tab so
+// the form↔service link is editable from both sides. Appends the form to the
+// end of each newly-linked offering's form list; removes it from de-selected
+// ones. Untouched links keep their position.
+export async function setFormOfferings(formId: string, offeringIds: string[]): Promise<Result> {
+  await requireAdminOrManager();
+  const existing = await prisma.offeringSection.findMany({
+    where: { sectionId: formId },
+    select: { offeringId: true },
+  });
+  const have = new Set(existing.map((e) => e.offeringId));
+  const want = new Set(offeringIds);
+  const toRemove = [...have].filter((id) => !want.has(id));
+  const toAdd = [...want].filter((id) => !have.has(id));
+
+  if (!toRemove.length && !toAdd.length) return done();
+
+  await prisma.$transaction([
+    ...(toRemove.length
+      ? [prisma.offeringSection.deleteMany({ where: { sectionId: formId, offeringId: { in: toRemove } } })]
+      : []),
+    // Append after each offering's current forms so ordering stays sensible.
+    ...toAdd.map((offeringId) =>
+      prisma.offeringSection.create({ data: { offeringId, sectionId: formId, position: 1000 } }),
+    ),
+  ]);
+  return done();
+}
+
 // ── Forms (sections) ──────────────────────────────────────────────────────
 
 export async function createForm(input: {
