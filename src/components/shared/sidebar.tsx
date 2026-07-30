@@ -28,6 +28,7 @@ import {
   BarChart3,
   Plug,
   CreditCard,
+  ClipboardList,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -270,6 +271,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
   const settingsItems: NavItemDef[] = [
     { title: "Users", href: "/admin/users", icon: Users },
     { title: "Departments", href: "/admin/departments", icon: Building2 },
+    { title: "Onboarding", href: "/admin/onboarding", icon: ClipboardList },
     { title: "System", href: "/admin/settings", icon: Settings },
     { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquareMore },
     { title: "GHL Integration", href: "/admin/integrations/crm", icon: Plug },

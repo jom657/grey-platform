@@ -85,7 +85,7 @@ export async function reorderGroups(orderedIds: string[]): Promise<Result> {
 export async function createOffering(input: {
   groupId: string;
   label: string;
-  blurb?: string;
+  blurb?: string | null;
   priceCents?: number | null;
   priceLabel?: string | null;
   cadence?: Cadence | null;
@@ -170,7 +170,7 @@ export async function setOfferingForms(offeringId: string, sectionIds: string[])
 
 export async function createForm(input: {
   title: string;
-  description?: string;
+  description?: string | null;
   alwaysInclude?: boolean;
 }): Promise<Result> {
   await requireAdminOrManager();
