@@ -24,11 +24,11 @@ import {
 } from "@/lib/clients/coarse-billing";
 import { LINK_CONFLICT_MARKER } from "@/lib/magnet/clients-admin-schema";
 import {
-  SERVICE_META,
-  SERVICE_ORDER,
   resolvePackageLabel,
   formatServicePrice,
+  type Catalog,
 } from "@/lib/onboarding/catalog";
+import { loadCatalog } from "@/lib/onboarding/load-catalog";
 
 export type LinkedProject = { id: string; name: string } | null;
 
@@ -60,14 +60,15 @@ type ProjectServiceRow = {
   lastPaidAt: Date | null;
 };
 
-function summarizeServices(rows: ProjectServiceRow[]): ServiceSummary[] {
+function summarizeServices(catalog: Catalog, rows: ProjectServiceRow[]): ServiceSummary[] {
+  const order = catalog.groups.map((g) => g.key);
   return [...rows]
-    .sort((a, b) => SERVICE_ORDER.indexOf(a.code) - SERVICE_ORDER.indexOf(b.code))
+    .sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code))
     .map((r) => ({
       code: r.code,
-      label: SERVICE_META[r.code]?.label ?? r.code,
-      packageLabel: resolvePackageLabel(r.code, r.packageKey),
-      price: formatServicePrice(r.code, r.packageKey),
+      label: catalog.groups.find((g) => g.key === (r.code as string))?.label ?? r.code,
+      packageLabel: resolvePackageLabel(catalog, r.code, r.packageKey),
+      price: formatServicePrice(catalog, r.code, r.packageKey),
       billingStatus: r.billingStatus,
       lastPaidAt: r.lastPaidAt ? r.lastPaidAt.toISOString() : null,
     }));
@@ -94,12 +95,13 @@ type AccountRow = ClientAccount & {
 };
 
 function withProject(
+  catalog: Catalog,
   account: AccountRow,
   liveBilling: LiveBillingDetail | null = null,
   includeFigures = true
 ): ClientAccountWithProject {
   const { project, clientServices, ...rest } = account;
-  const servicePlans = summarizeServices(clientServices);
+  const servicePlans = summarizeServices(catalog, clientServices);
   const billing = rollupBilling(servicePlans);
   return {
     ...rest,
@@ -134,11 +136,12 @@ export async function listClientAccounts(): Promise<ClientAccountWithProject[]> 
     orderBy: { businessName: "asc" },
   });
   const snapshot = await getAccountSnapshot();
+  const catalog = await loadCatalog();
   const now = Date.now();
   return rows.map((row) => {
     const snap = row.stripeCustomerId ? snapshot.get(row.stripeCustomerId) : undefined;
     const live = snap ? deriveBillingStatus(snap, now) : null;
-    return withProject(row, live, includeFigures);
+    return withProject(catalog, row, live, includeFigures);
   });
 }
 
@@ -153,8 +156,10 @@ export async function getClientAccount(
   });
   if (!row) return null;
   const snapshot = await getAccountSnapshot();
+  const catalog = await loadCatalog();
   const snap = row.stripeCustomerId ? snapshot.get(row.stripeCustomerId) : undefined;
   return withProject(
+    catalog,
     row,
     snap ? deriveBillingStatus(snap, Date.now()) : null,
     includeFigures
@@ -167,7 +172,8 @@ async function returnWithProject(id: string): Promise<ClientAccountWithProject> 
     include: ACCOUNT_INCLUDE,
   });
   if (!row) throw new Error(`ClientAccount ${id} not found`);
-  return withProject(row);
+  const catalog = await loadCatalog();
+  return withProject(catalog, row);
 }
 
 export async function createClientAccount(

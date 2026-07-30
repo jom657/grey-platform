@@ -13,6 +13,7 @@ import {
   addClientServices,
   parseServiceSelections,
 } from "@/lib/onboarding/services";
+import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { assignClientToProject } from "@/lib/onboarding/assign-client";
 import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 import type { ServiceSelection } from "@/lib/onboarding/catalog";
@@ -168,7 +169,7 @@ export async function createProject(
   let serviceSelections: ServiceSelection[] = [];
   if (serviceSelectionsRaw) {
     try {
-      serviceSelections = parseServiceSelections(JSON.parse(serviceSelectionsRaw)).valid;
+      serviceSelections = parseServiceSelections(await loadCatalog(), JSON.parse(serviceSelectionsRaw)).valid;
     } catch {
       serviceSelections = [];
     }

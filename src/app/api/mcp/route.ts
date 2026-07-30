@@ -33,6 +33,7 @@ import {
   addProjectServices,
   listProjectServiceRows,
 } from "@/lib/onboarding/services";
+import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { getProjectFormsData } from "@/lib/onboarding/forms";
 import {
   listMagnetClients,
@@ -926,7 +927,7 @@ function buildServer(apiKey?: ApiKeyDetails) {
         });
         if (!project) return err("Project not found");
 
-        const { valid, invalid } = parseServiceSelections(services);
+        const { valid, invalid } = parseServiceSelections(await loadCatalog(), services);
         if (invalid.length > 0) return err(`Unknown service/package: ${invalid.join(", ")}`);
 
         const added = await addProjectServices(projectId, valid);

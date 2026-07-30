@@ -4,6 +4,10 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/agents/auth", () => ({ requireAdminOrManager: jest.fn() }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/lib/onboarding/load-catalog", () => {
+  const { buildCatalogFromConstants } = jest.requireActual("@/lib/onboarding/catalog");
+  return { loadCatalog: jest.fn(async () => buildCatalogFromConstants()) };
+});
 
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
@@ -20,10 +24,10 @@ beforeEach(() => {
 
 it("keys configs by CODE:packageKey", async () => {
   mAny.servicePackageConfig.findMany.mockResolvedValue([
-    { code: "SEO", packageKey: "omni-presence", templateIds: ["t1", "t2"], driveTemplateFolderId: "d1" },
+    { code: "PACKAGES", packageKey: "omni-presence", templateIds: ["t1", "t2"], driveTemplateFolderId: "d1" },
   ]);
   const res = await listServicePackageConfigs();
-  expect(res["SEO:omni-presence"]).toEqual({ templateIds: ["t1", "t2"], driveTemplateFolderId: "d1" });
+  expect(res["PACKAGES:omni-presence"]).toEqual({ templateIds: ["t1", "t2"], driveTemplateFolderId: "d1" });
 });
 
 it("rejects an unknown package", async () => {
@@ -35,7 +39,7 @@ it("rejects an unknown package", async () => {
 it("parses the drive url to a folder id on upsert", async () => {
   mAny.servicePackageConfig.upsert.mockResolvedValue({});
   const res = await upsertServicePackageConfig({
-    code: "SEO",
+    code: "PACKAGES",
     packageKey: "foundation",
     templateIds: ["t1"],
     driveTemplateUrl: "https://drive.google.com/drive/folders/1AbcABCdefDEFghiGHIjklJKLmnoMNO12",
@@ -43,5 +47,5 @@ it("parses the drive url to a folder id on upsert", async () => {
   expect(res.ok).toBe(true);
   const arg = mAny.servicePackageConfig.upsert.mock.calls[0][0];
   expect(arg.create.driveTemplateFolderId).toBe("1AbcABCdefDEFghiGHIjklJKLmnoMNO12");
-  expect(arg.where).toEqual({ code_packageKey: { code: "SEO", packageKey: "foundation" } });
+  expect(arg.where).toEqual({ code_packageKey: { code: "PACKAGES", packageKey: "foundation" } });
 });

@@ -22,13 +22,13 @@ import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { getTemplatesForSelect } from "@/actions/templates";
-import { ServiceCode } from "@prisma/client";
 import {
-  SERVICE_META,
-  SERVICE_ORDER,
   getPackages,
   formatServicePrice,
+  offeringCadence,
+  resolvePackageLabel,
 } from "@/lib/onboarding/catalog";
+import { useCatalog } from "@/components/onboarding/catalog-context";
 import { cn } from "@/lib/utils";
 import {
   AlertCircle,
@@ -79,9 +79,11 @@ const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 
 // Per-service accent icon for the service picker.
 const SERVICE_ICON: Record<string, typeof Package> = {
+  PACKAGES: Package,
   SEO: TrendingUp,
-  WEB: Globe,
   ADS: Megaphone,
+  WEB: Globe,
+  AUTOMATION: Sparkles,
   WEB_OWEN: Sparkles,
 };
 
@@ -138,8 +140,10 @@ export function CreateProjectModal({
   const [newClientName, setNewClientName] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
 
-  // Services attached to the client at creation.
-  const [services, setServices] = useState<Partial<Record<ServiceCode, string | null>>>({});
+  // Offerings attached to the client at creation — a SET of "code::packageKey"
+  // ids (à-la-carte: any mix of packages + individual services).
+  const catalog = useCatalog();
+  const [offerings, setOfferings] = useState<Set<string>>(new Set());
 
   // Wizard position.
   const [stepIdx, setStepIdx] = useState(0);
@@ -183,7 +187,7 @@ export function CreateProjectModal({
       setSelectedClientId(presetClient?.id ?? "");
       setNewClientName("");
       setNewClientEmail("");
-      setServices({});
+      setOfferings(new Set());
       setStepIdx(0);
     }
   }, [open, presetClient]);
@@ -204,10 +208,16 @@ export function CreateProjectModal({
 
   const isClient = projectType === "client";
 
-  const selectedServiceCodes = useMemo(
-    () => SERVICE_ORDER.filter((c) => c in services),
-    [services]
-  );
+  // Selected offerings as {code, packageKey}, in catalog order.
+  const selectedOfferings = useMemo(() => {
+    const out: { code: string; packageKey: string }[] = [];
+    for (const g of catalog.groups) {
+      for (const pkg of getPackages(catalog, g.key)) {
+        if (offerings.has(`${g.key}::${pkg.key}`)) out.push({ code: g.key, packageKey: pkg.key });
+      }
+    }
+    return out;
+  }, [offerings, catalog]);
 
   const deptMemberCount = selectedDepartments.reduce(
     (sum, id) => sum + (departments.find((d) => d.id === id)?.users.length ?? 0),
@@ -310,20 +320,17 @@ export function CreateProjectModal({
     }
   };
 
-  const toggleService = (code: ServiceCode) => {
-    setServices((prev) => {
-      const next = { ...prev };
-      if (code in next) delete next[code];
-      else next[code] = null;
+  const toggleOffering = (id: string) => {
+    setOfferings((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
 
   const serviceSelectionsJson = JSON.stringify(
-    selectedServiceCodes.map((code) => ({
-      code,
-      package: services[code] ?? undefined,
-    }))
+    selectedOfferings.map((o) => ({ code: o.code, package: o.packageKey })),
   );
 
   // Enter advances instead of submitting early (except inside a textarea, and on
@@ -485,7 +492,7 @@ export function CreateProjectModal({
                   <input type="hidden" name="newClientEmail" value={newClientEmail} />
                 </>
               )}
-              {isClient && selectedServiceCodes.length > 0 && (
+              {isClient && selectedOfferings.length > 0 && (
                 <input type="hidden" name="serviceSelections" value={serviceSelectionsJson} />
               )}
               {selectedMembers.map((id) => (
@@ -687,110 +694,73 @@ export function CreateProjectModal({
                   )}
                 </div>
 
-                {/* ── Step: services ─────────────────────────────────── */}
-                <div className={cn("space-y-2.5", current.id !== "services" && "hidden")}>
-                  {SERVICE_ORDER.map((code) => {
-                    const meta = SERVICE_META[code];
+                {/* ── Step: services (grouped à-la-carte offerings) ──── */}
+                <div className={cn("space-y-4", current.id !== "services" && "hidden")}>
+                  {catalog.groups.map((g) => {
+                    const code = g.key;
                     const Icon = SERVICE_ICON[code] ?? Package;
-                    const on = code in services;
-                    const pkgs = getPackages(code);
+                    const pkgs = getPackages(catalog, code);
+                    if (pkgs.length === 0) return null;
                     return (
-                      <div
-                        key={code}
-                        className={cn(
-                          "rounded-xl border transition-colors",
-                          on ? "border-primary/40 bg-primary/[0.04]" : "border-border/70"
-                        )}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => toggleService(code)}
-                          disabled={isPending}
-                          aria-pressed={on}
-                          className="flex w-full items-center gap-3 p-3 text-left"
-                        >
-                          <span
-                            className={cn(
-                              "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset transition-colors",
-                              on
-                                ? "bg-primary/15 text-primary ring-primary/25"
-                                : "bg-muted text-muted-foreground ring-border/60"
-                            )}
-                          >
-                            <Icon className="h-[18px] w-[18px]" />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-2 text-sm font-medium">
-                              {meta.label}
-                              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide text-muted-foreground">
-                                {meta.cadence === "MONTHLY" ? "Monthly" : "One-time"}
-                              </span>
-                              {meta.internalOnly && (
-                                <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide text-amber-600 ring-1 ring-inset ring-amber-500/25 dark:text-amber-400">
-                                  Internal
+                      <div key={code} className="space-y-2">
+                        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          <Icon className="h-3.5 w-3.5" />
+                          {g.label}
+                          {g.internalOnly && (
+                            <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[9px] font-medium normal-case tracking-normal text-amber-600 ring-1 ring-inset ring-amber-500/25 dark:text-amber-400">
+                              Internal
+                            </span>
+                          )}
+                        </p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {pkgs.map((pkg) => {
+                            const id = `${code}::${pkg.key}`;
+                            const on = offerings.has(id);
+                            const price = formatServicePrice(catalog, code, pkg.key);
+                            const cadence = offeringCadence(catalog, code, pkg.key);
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                onClick={() => toggleOffering(id)}
+                                disabled={isPending}
+                                aria-pressed={on}
+                                className={cn(
+                                  "flex items-center gap-3 rounded-xl border p-3 text-left transition-colors",
+                                  on ? "border-primary/40 bg-primary/[0.05]" : "border-border/70 hover:bg-muted/40",
+                                )}
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex items-center gap-1.5 text-[13px] font-medium">
+                                    {pkg.label}
+                                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+                                      {cadence === "MONTHLY" ? "Monthly" : "One-time"}
+                                    </span>
+                                  </span>
+                                  {(pkg.blurb || price) && (
+                                    <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
+                                      {price && <span className="tabular-nums text-foreground/70">{price}</span>}
+                                      {price && pkg.blurb && " · "}
+                                      {pkg.blurb}
+                                    </span>
+                                  )}
                                 </span>
-                              )}
-                            </span>
-                            <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">
-                              {meta.blurb}
-                            </span>
-                          </span>
-                          <span
-                            className={cn(
-                              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-                              on
-                                ? "border-primary bg-primary text-primary-foreground"
-                                : "border-border bg-background"
-                            )}
-                          >
-                            {on && <Check className="h-3.5 w-3.5" />}
-                          </span>
-                        </button>
-
-                        {on && pkgs.length > 0 && (
-                          <div className="border-t border-border/50 px-3 py-2.5">
-                            <p className="mb-2 text-[11px] font-medium text-muted-foreground">
-                              Pick the package they&apos;re on:
-                            </p>
-                            <div className="flex flex-wrap gap-1.5">
-                              {pkgs.map((pkg) => {
-                                const pkgOn = services[code] === pkg.key;
-                                const price = formatServicePrice(code, pkg.key);
-                                return (
-                                  <button
-                                    key={pkg.key}
-                                    type="button"
-                                    disabled={isPending}
-                                    onClick={() =>
-                                      setServices((prev) => ({
-                                        ...prev,
-                                        [code]: prev[code] === pkg.key ? null : pkg.key,
-                                      }))
-                                    }
-                                    className={cn(
-                                      "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] transition-colors",
-                                      pkgOn
-                                        ? "border-primary/50 bg-primary/10 text-foreground"
-                                        : "border-border/70 text-muted-foreground hover:bg-muted/50"
-                                    )}
-                                  >
-                                    <span className="font-medium">{pkg.label}</span>
-                                    {price && (
-                                      <span className="tabular-nums text-muted-foreground">
-                                        · {price}
-                                      </span>
-                                    )}
-                                    {pkgOn && <Check className="h-3 w-3 text-primary" />}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
+                                <span
+                                  className={cn(
+                                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+                                    on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background",
+                                  )}
+                                >
+                                  {on && <Check className="h-3.5 w-3.5" />}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     );
                   })}
-                  {selectedServiceCodes.length === 0 && (
+                  {selectedOfferings.length === 0 && (
                     <p className="pt-1 text-[12px] text-muted-foreground">
                       No services yet — that&apos;s fine. You can add them later from the
                       client&apos;s plan.
@@ -815,11 +785,18 @@ export function CreateProjectModal({
                         <ReviewRow
                           label="Services"
                           value={
-                            selectedServiceCodes.length
-                              ? selectedServiceCodes.map((c) => SERVICE_META[c].label).join(", ")
+                            selectedOfferings.length
+                              ? selectedOfferings
+                                  .map(
+                                    (o) =>
+                                      resolvePackageLabel(catalog, o.code, o.packageKey) ??
+                                      catalog.groups.find((g) => g.key === o.code)?.label ??
+                                      o.code,
+                                  )
+                                  .join(", ")
                               : "None yet"
                           }
-                          muted={!selectedServiceCodes.length}
+                          muted={!selectedOfferings.length}
                         />
                       )}
                     </div>

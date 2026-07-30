@@ -7,8 +7,10 @@ import { ArrowLeft, ArrowRight, Check, ChevronRight, Sparkles, SkipForward, Part
 import type { OnboardingState } from "@/actions/onboarding";
 import { autosaveStep, completeStep, skipStep, completeOnboarding } from "@/actions/onboarding";
 import { resolveStepGroups } from "@/lib/onboarding/catalog";
+import { useCatalog } from "@/components/onboarding/catalog-context";
 import { cn } from "@/lib/utils";
 import { StepFields } from "./StepFields";
+import { PreviouslyAnsweredSection } from "@/components/onboarding/ReadOnlyAnswer";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 
@@ -49,6 +51,7 @@ function syncLinkedAnswers(
 
 export function OnboardingWizard({ state }: { state: OnboardingState }) {
   const router = useRouter();
+  const catalog = useCatalog();
   const steps = state.steps;
 
   // Map each shared-concept `link` token to every field carrying it. Drives the
@@ -94,11 +97,11 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
   // service — resolveStepGroups uses the same order/dedup as the flat steps.
   const groupByKey = useMemo(() => {
     const m: Record<string, { key: string; label: string }> = {};
-    for (const g of resolveStepGroups(state.services)) {
+    for (const g of resolveStepGroups(catalog, state.services)) {
       for (const st of g.steps) m[st.key] = { key: g.key, label: g.label };
     }
     return m;
-  }, [state.services]);
+  }, [state.services, catalog]);
   const currentGroup = groupByKey[current.step.key];
   const currentGroupKey = currentGroup?.key;
 
@@ -109,7 +112,7 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
     steps.forEach((s, i) => {
       indexByKey[s.step.key] = i;
     });
-    return resolveStepGroups(state.services)
+    return resolveStepGroups(catalog, state.services)
       .map((g) => ({
         key: g.key,
         label: g.label,
@@ -447,6 +450,12 @@ export function OnboardingWizard({ state }: { state: OnboardingState }) {
           </div>
         </div>
       </div>
+
+      {state.retiredAnswered.length > 0 && (
+        <div className="mt-4">
+          <PreviouslyAnsweredSection steps={state.retiredAnswered} />
+        </div>
+      )}
     </div>
   );
 }

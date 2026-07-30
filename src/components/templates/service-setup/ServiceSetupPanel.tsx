@@ -9,13 +9,8 @@
 // This keeps the surface calm instead of dumping every package + a checkbox wall.
 
 import { useMemo, useState, useTransition } from "react";
-import type { ServiceCode } from "@prisma/client";
-import {
-  SERVICE_ORDER,
-  getPackages,
-  SERVICE_META,
-  formatServicePrice,
-} from "@/lib/onboarding/catalog";
+import { getPackages, formatServicePrice } from "@/lib/onboarding/catalog";
+import { useCatalog } from "@/components/onboarding/catalog-context";
 import {
   upsertServicePackageConfig,
   deleteServicePackageConfig,
@@ -52,7 +47,7 @@ interface PackageConfig {
   driveTemplateFolderId: string | null;
 }
 interface PackageMeta {
-  code: ServiceCode;
+  code: string;
   packageKey: string;
   label: string;
   serviceLabel: string;
@@ -68,6 +63,7 @@ export function ServiceSetupPanel({
   templateOptions: TemplateOption[];
   initialConfigs: Record<string, PackageConfig>;
 }) {
+  const catalog = useCatalog();
   const [configs, setConfigs] = useState<Record<string, PackageConfig>>(initialConfigs);
   // `null` = closed; { …, isNew } = dialog target.
   const [dialog, setDialog] = useState<(PackageMeta & { isNew: boolean }) | null>(null);
@@ -75,16 +71,16 @@ export function ServiceSetupPanel({
   // Flat catalog of every package, in stable service+tier order.
   const allPackages = useMemo<PackageMeta[]>(
     () =>
-      SERVICE_ORDER.flatMap((code) =>
-        getPackages(code).map((p) => ({
-          code,
+      catalog.groups.flatMap((g) =>
+        getPackages(catalog, g.key).map((p) => ({
+          code: g.key,
           packageKey: p.key,
           label: p.label,
-          serviceLabel: SERVICE_META[code].label,
-          price: formatServicePrice(code, p.key),
+          serviceLabel: g.label,
+          price: formatServicePrice(catalog, g.key, p.key),
         })),
       ),
-    [],
+    [catalog],
   );
 
   const configured = allPackages.filter((p) => configs[keyOf(p.code, p.packageKey)]);
@@ -300,7 +296,7 @@ function ConfigDialog({
   // Add mode: distinct services with at least one still-unconfigured package.
   const services = useMemo(() => {
     const seen = new Set<string>();
-    const out: { code: ServiceCode; label: string }[] = [];
+    const out: { code: string; label: string }[] = [];
     for (const p of availableToAdd) {
       if (!seen.has(p.code)) {
         seen.add(p.code);
@@ -329,7 +325,7 @@ function ConfigDialog({
   const toggle = (id: string) =>
     setTemplateIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
-  const pickService = (code: ServiceCode) => {
+  const pickService = (code: string) => {
     const first = availableToAdd.find((p) => p.code === code);
     if (first) setSel(first);
   };

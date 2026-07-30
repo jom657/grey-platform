@@ -6,6 +6,7 @@ import {
   addProjectServices,
   listProjectServiceRows,
 } from "@/lib/onboarding/services";
+import { loadCatalog } from "@/lib/onboarding/load-catalog";
 
 interface RouteContext {
   params: Promise<{ projectId: string }>;
@@ -57,7 +58,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
     return NextResponse.json({ success: false, error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { valid, invalid } = parseServiceSelections(body.services);
+  const { valid, invalid } = parseServiceSelections(await loadCatalog(), body.services);
   if (invalid.length > 0) {
     return NextResponse.json(
       { success: false, error: `Unknown service/package: ${invalid.join(", ")}` },

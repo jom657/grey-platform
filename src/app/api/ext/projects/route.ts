@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ProjectKind } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
+import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import {
   parseServiceSelections,
   addProjectServices,
@@ -99,7 +100,7 @@ export async function POST(request: Request) {
   // Entries are either "SEO" or { code, package }; packages are validated
   // against SERVICE_PACKAGES.
   const { valid: serviceCodes, invalid: invalidServices } =
-    "services" in body ? parseServiceSelections(body.services) : { valid: [], invalid: [] };
+    "services" in body ? parseServiceSelections(await loadCatalog(), body.services) : { valid: [], invalid: [] };
   if (invalidServices.length > 0) {
     return NextResponse.json(
       { success: false, error: `Unknown service/package: ${invalidServices.join(", ")}` },

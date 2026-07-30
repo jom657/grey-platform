@@ -1,6 +1,6 @@
 import { ServiceCode } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { getPackages, type ServiceSelection } from "@/lib/onboarding/catalog";
+import { getPackages, type Catalog, type ServiceSelection } from "@/lib/onboarding/catalog";
 
 const ALL_CODES = new Set<string>(Object.values(ServiceCode));
 
@@ -80,7 +80,7 @@ export function parseServiceCodes(input: unknown): {
  * entries are returned in `invalid` (code as-is, or "CODE:package" for a bad
  * package) so routes can 400. Duplicate codes collapse to the first occurrence.
  */
-export function parseServiceSelections(input: unknown): {
+export function parseServiceSelections(catalog: Catalog, input: unknown): {
   valid: ServiceSelection[];
   invalid: string[];
 } {
@@ -112,14 +112,18 @@ export function parseServiceSelections(input: unknown): {
     let packageKey: string | null = null;
     if (typeof pkgRaw === "string" && pkgRaw.trim()) {
       const key = pkgRaw.trim();
-      if (!getPackages(sc).some((p) => p.key === key)) {
+      if (!getPackages(catalog, sc).some((p) => p.key === key)) {
         invalid.push(`${code}:${key}`);
         continue;
       }
       packageKey = key;
     }
 
-    if (!valid.some((v) => v.code === sc)) valid.push({ code: sc, packageKey });
+    // À-la-carte: dedup by the full offering (code + packageKey), not by code,
+    // so a client can hold several offerings in the same group.
+    if (!valid.some((v) => v.code === sc && v.packageKey === packageKey)) {
+      valid.push({ code: sc, packageKey });
+    }
   }
   return { valid, invalid };
 }
@@ -166,9 +170,11 @@ export async function addClientServices(
 ): Promise<number> {
   if (selections.length === 0) return 0;
   const res = await prisma.clientService.createMany({
+    // `code` is a string group-key; the column is still the ServiceCode enum
+    // (enum→string is a coordinated prod migration, deferred). Cast bridges it.
     data: selections.map((s) => ({
       clientAccountId,
-      code: s.code,
+      code: s.code as ServiceCode,
       packageKey: s.packageKey,
     })),
     skipDuplicates: true,
