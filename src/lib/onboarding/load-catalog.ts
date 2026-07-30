@@ -72,10 +72,24 @@ async function readCatalog(): Promise<Catalog> {
   return assembleCatalog(raw);
 }
 
+// loadCatalog runs in the root dashboard layout, so a failed read must not take
+// down every page. On error, serve an empty catalog: service pickers/wizard
+// render empty, but the rest of the dashboard stays up.
+const EMPTY_CATALOG: Catalog = { groups: [], offeringsByGroup: {}, sectionsByKey: {}, commonSectionKeys: [] };
+
+async function readCatalogSafe(): Promise<Catalog> {
+  try {
+    return await readCatalog();
+  } catch (err) {
+    console.error("[onboarding] loadCatalog failed; serving empty catalog:", (err as Error).message);
+    return EMPTY_CATALOG;
+  }
+}
+
 // Per-request memoized read — dedupes multiple loadCatalog() calls within one
 // request, always fresh across requests so admin/builder edits reflect
 // immediately. Plan 2 can layer cross-request caching + tag invalidation on top.
-export const loadCatalog = cache(readCatalog);
+export const loadCatalog = cache(readCatalogSafe);
 
 // Placeholder for Plan 2 (builder mutations) to invalidate a cross-request
 // cache. No-op today since loadCatalog is per-request.
