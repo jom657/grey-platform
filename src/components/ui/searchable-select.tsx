@@ -7,7 +7,7 @@
 // generic over {value,label,sublabel} options.
 
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -33,6 +33,11 @@ interface SearchableSelectProps {
   disabled?: boolean;
   /** Extra classes for the trigger button. */
   className?: string;
+  /** When set, an empty search offers a "create" action seeded with the typed
+   *  query — so users make a new entry only after confirming it doesn't exist. */
+  onCreate?: (query: string) => void;
+  /** Label shown on the create row (e.g. "Create new client"). */
+  createHint?: string;
 }
 
 export function SearchableSelect({
@@ -44,6 +49,8 @@ export function SearchableSelect({
   emptyText = "No matches",
   disabled,
   className,
+  onCreate,
+  createHint = "Create new",
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -97,9 +104,31 @@ export function SearchableSelect({
         </div>
         <div className="max-h-[260px] overflow-y-auto py-1">
           {filtered.length === 0 ? (
-            <p className="px-3 py-4 text-center text-sm text-muted-foreground">
-              {emptyText}
-            </p>
+            onCreate && query.trim() ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onCreate(query.trim());
+                  setOpen(false);
+                  setQuery("");
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/12 text-primary ring-1 ring-inset ring-primary/25">
+                  <Plus className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{createHint}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    &ldquo;{query.trim()}&rdquo;
+                  </span>
+                </span>
+              </button>
+            ) : (
+              <p className="px-3 py-4 text-center text-sm text-muted-foreground">
+                {emptyText}
+              </p>
+            )
           ) : (
             filtered.map((o) => {
               const isSel = o.value === value;

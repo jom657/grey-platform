@@ -221,9 +221,27 @@ const LOCAL_PRESENCE_STEP: StepDef = {
   key: "local-presence",
   title: "Local presence",
   fields: [
-    { key: "localServiceAreas", label: "Service areas / neighborhoods", type: "textarea", link: "serviceArea" },
+    {
+      key: "localMoneyServices",
+      label: "Which 3–5 services do you most want to rank for?",
+      type: "textarea",
+      help: "Your money services — the jobs you want the phone ringing for.",
+    },
+    {
+      key: "localServiceAreas",
+      label: "Which cities/areas do you want to rank in — in priority order?",
+      type: "textarea",
+      link: "serviceArea",
+    },
     { key: "localCategories", label: "Business categories", type: "text", placeholder: "Primary + secondary categories" },
     { key: "gmbUrl", label: "Google Business Profile URL", type: "url", link: "gbpUrl" },
+    {
+      key: "localGbpVerified",
+      label: "Do you already have a Google Business Profile? Is it verified?",
+      type: "select",
+      options: ["Yes, verified", "Yes, not verified yet", "No profile yet", "Not sure"],
+      help: "We'll request manager access separately — never send passwords.",
+    },
   ],
 };
 
@@ -261,6 +279,12 @@ const SEO_STEPS: StepDef[] = [
       { key: "seoAiReviewReplies", label: "Want us to use AI to respond to your reviews?", type: "boolean" },
       { key: "seoRepostReviews", label: "Want us to post your 5-star reviews on your social media?", type: "boolean" },
       { key: "seoRepostGbpPosts", label: "Want us to re-post your Google Business Profile posts?", type: "boolean" },
+      {
+        key: "seoPastWork",
+        label: "Any past SEO work or agencies we should know about?",
+        type: "textarea",
+        help: "Old backlinks, penalties, prior optimization — good or bad.",
+      },
     ],
   },
   {
@@ -304,35 +328,46 @@ const ADS_PPC_STEPS: StepDef[] = [
     key: "ppc-account",
     title: "Google Ads account",
     fields: [
-      { key: "ppcHasAccount", label: "Do you have a Google Ads account?", type: "boolean" },
+      {
+        key: "ppcHasAccount",
+        label: "Do you already have a Google Ads account?",
+        type: "boolean",
+        help: "If so, share the 10-digit Customer ID below — we'll request access, not the password. If not, we'll create one.",
+      },
       {
         key: "ppcAccountId",
         label: "Google Ads Account ID (if you have one)",
         type: "text",
-        help: "Top-right corner under your email once you log in to the Ads dashboard.",
+        help: "The 10-digit Customer ID, top-right under your email once you log in to the Ads dashboard.",
       },
-      { key: "ppcLandingPage", label: "Landing page (if you have one)", type: "url" },
+      {
+        key: "ppcCallTracking",
+        label: "We use call tracking numbers on ads — any objection?",
+        type: "select",
+        options: ["Fine", "Let's discuss"],
+      },
+      { key: "ppcLandingPage", label: "Do you have a landing page for ads, or should we build one?", type: "text" },
     ],
   },
   {
     key: "ppc-campaign",
     title: "Campaign details",
     fields: [
-      { key: "ppcMonthlyBudget", label: "Monthly budget for Google Ads", type: "text", placeholder: "$1,500" },
+      { key: "ppcMonthlyBudget", label: "Monthly ad budget (spend, separate from management)", type: "text", placeholder: "$1,500" },
       {
         key: "ppcLeadPreference",
-        label: "Do you prefer phone calls or form submissions?",
+        label: "How do you want leads to reach you?",
         type: "select",
         options: ["Phone calls", "Form submissions", "Both"],
       },
-      { key: "ppcTargetAreas", label: "Target areas you want to run ads for", type: "textarea" },
-      { key: "ppcQualifyQuestions", label: "What should we ask to qualify leads?", type: "textarea" },
-      { key: "ppcLeadPhone", label: "Phone number we can send calls to", type: "text", link: "leadPhone" },
-      { key: "ppcLeadEmails", label: "Email(s) to forward lead form submissions to", type: "text" },
-      { key: "ppcAdSchedule", label: "What days/times (and timezone) should we run ads?", type: "textarea" },
-      { key: "ppcPromote", label: "Services/products to promote with your ads", type: "textarea" },
-      { key: "ppcOffers", label: "Offers we can put on the ads", type: "textarea" },
-      { key: "ppcAvoid", label: "Services/products (or keywords) to avoid", type: "textarea" },
+      { key: "ppcTargetAreas", label: "What geographic areas should ads target?", type: "textarea", help: "May be tighter than your full service area — where do you most want jobs?" },
+      { key: "ppcQualifyQuestions", label: "What should we ask to qualify a lead?", type: "textarea", help: "The questions on your form — e.g. type of service, property type, timeframe, ZIP." },
+      { key: "ppcLeadPhone", label: "Phone number we should route tracked calls to", type: "text", link: "leadPhone" },
+      { key: "ppcLeadEmails", label: "Email(s) — and/or CRM — where form leads should go", type: "text" },
+      { key: "ppcAdSchedule", label: "When should ads run? (Days, times, and your timezone — or “all the time”.)", type: "textarea" },
+      { key: "ppcPromote", label: "What services/products do you most want to promote?", type: "textarea" },
+      { key: "ppcOffers", label: "What offer or hook should we feature?", type: "textarea", help: "Free inspection, seasonal special, financing, $X off — your best-converting angle." },
+      { key: "ppcAvoid", label: "What services/products — or keywords — should we AVOID?", type: "textarea", help: "Jobs you don't want, or searches that waste spend." },
       { key: "ppcCrm", label: "What CRM are you using?", type: "text", link: "crm" },
       { key: "ppcCrmIntegration", label: "CRM integration notes (if needed)", type: "textarea" },
     ],
@@ -368,16 +403,28 @@ const ADS_LSA_STEPS: StepDef[] = [
     key: "lsa",
     title: "Local Services Ads",
     fields: [
-      { key: "lsaOwnerName", label: "Business owner name", type: "text", required: true, link: "contactName" },
-      { key: "lsaGmbLink", label: "Google Business Profile link", type: "url", required: true, link: "gbpUrl" },
+      { key: "lsaOwnerName", label: "Business owner's legal name (for the background check)", type: "text", required: true, link: "contactName" },
+      { key: "lsaGmbLink", label: "Google Business Profile link (LSA connects to it)", type: "url", required: true, link: "gbpUrl" },
       { key: "lsaYearStarted", label: "What year did your company start?", type: "text" },
       { key: "lsaFieldWorkers", label: "How many field workers do you have?", type: "text" },
-      { key: "lsaServices", label: "What services do you want leads for?", type: "text", required: true },
+      { key: "lsaServices", label: "Which job types/categories do you want LSA leads for?", type: "text", required: true },
+      { key: "lsaBudget", label: "Weekly or monthly budget", type: "text", placeholder: "e.g. $1,000/mo" },
       { key: "lsaDriveRadius", label: "How far are you willing to drive for leads?", type: "text" },
       { key: "lsaLeadPhone", label: "What phone number should we send leads to?", type: "text", required: true, link: "leadPhone" },
+      {
+        key: "lsaResponseHours",
+        label: "What hours can you respond to new leads?",
+        type: "text",
+        help: "Fast response directly affects your LSA ranking.",
+      },
       { key: "lsaLicenseNumber", label: "License number", type: "text", required: true },
       { key: "lsaLicenseExpiration", label: "License expiration date", type: "date" },
-      { key: "lsaInsurance", label: "Proof of insurance", type: "file", help: "Paste a shareable link to a copy of your insurance." },
+      {
+        key: "lsaInsurance",
+        label: "Proof of insurance",
+        type: "file",
+        help: "Google requires this to award the Google Guaranteed badge. Paste a shareable link (PDF, JPG, PNG). Google also runs a background check on the business/owner — their requirement, not ours.",
+      },
     ],
   },
   {
@@ -400,113 +447,400 @@ const ADS_LSA_STEPS: StepDef[] = [
 ];
 
 // ── Brand Services (website + brand identity) onboarding ──
+// Individual steps are named consts so WEB packages can compose their own
+// subsets (Web Design = full build; Brand Story / Brand Foundation / Logo =
+// lean). WEB_STEPS below is the full set — used by the internal WEB_OWEN
+// whitelabel service, which always collects everything.
+const WEB_STORY_STEP: StepDef = {
+  key: "web-story",
+  title: "Your brand story",
+  description: "The origin and heart of the business — great fuel for copy, About pages, and video.",
+  fields: [
+    { key: "webBrandStory", label: "How and why did you start this business?", type: "textarea", help: "The origin — the moment or reason." },
+    { key: "webMission", label: "What's your mission or core purpose?", type: "textarea", link: "mission" },
+    { key: "webMilestones", label: "Key milestones or turning points along the way", type: "textarea" },
+    { key: "webProudest", label: "The moment you're most proud of", type: "textarea" },
+    { key: "webVillain", label: "What frustration or problem are you fighting against for your customers?", type: "textarea", help: "The “villain” in your story." },
+    { key: "webCustomersFeel", label: "What do you want customers to FEEL about you?", type: "textarea" },
+    { key: "webStoryComfort", label: "How much of your personal/owner story are you comfortable sharing publicly?", type: "textarea" },
+    { key: "webStoryHome", label: "Where will this story live?", type: "text", placeholder: "About page, video, social, sales conversations…" },
+    { key: "webTagline", label: "Tagline, slogan, or motto (if any)", type: "text" },
+    { key: "webBrandWords", label: "3–5 words you'd use to describe your brand", type: "text" },
+  ],
+};
+
+const WEB_SERVICES_STEP: StepDef = {
+  key: "web-services",
+  title: "Services & audience",
+  fields: [
+    { key: "webServices", label: "What services do you offer?", type: "textarea", link: "offering" },
+    { key: "webIdealCustomer", label: "Who is your ideal customer?", type: "text", link: "idealCustomer" },
+    { key: "webCustomerProblem", label: "The #1 problem your customer faces that you solve", type: "text" },
+    { key: "webServiceAreas", label: "What areas do you serve?", type: "text", link: "serviceArea" },
+    {
+      key: "webPrimaryCta",
+      label: "The #1 action you want visitors to take",
+      type: "select",
+      options: ["Call", "Fill out a form", "Book / schedule online", "Buy online", "Other"],
+      help: "This drives the whole design — we build everything around it.",
+    },
+    { key: "webGuarantees", label: "Guarantees, warranties, or unique policies", type: "textarea", link: "guarantees" },
+    { key: "webPromos", label: "Special offers, discounts, or seasonal promos", type: "textarea" },
+  ],
+};
+
+// New — the concrete "build" decisions for a website project (doc: Web Design).
+const WEB_DESIGN_STEP: StepDef = {
+  key: "web-design-build",
+  title: "Website build",
+  fields: [
+    { key: "webSiteFeedback", label: "Current website (if any) — what do you like and dislike about it?", type: "textarea" },
+    {
+      key: "webMustHavePages",
+      label: "Which pages are must-haves?",
+      type: "multiselect",
+      options: ["Home", "About", "Services", "Service Area", "Reviews", "Financing", "Contact", "Blog", "Individual service pages"],
+    },
+    {
+      key: "webFunctionality",
+      label: "What functionality do you need?",
+      type: "multiselect",
+      options: ["Online booking", "Quote / lead forms", "Live chat", "Financing application", "Photo gallery", "Blog", "Other"],
+    },
+    {
+      key: "webCopyStatus",
+      label: "Do you have copy written, or should we write it?",
+      type: "select",
+      options: ["I have copy ready", "Please write it for me", "A mix — some ready, some to write"],
+    },
+    { key: "webPageCount", label: "How many service pages or locations should we build?", type: "text" },
+  ],
+};
+
+const WEB_CONTENT_STEP: StepDef = {
+  key: "web-content",
+  title: "Content & credibility",
+  fields: [
+    { key: "webFounded", label: "When was it founded?", type: "date" },
+    { key: "webProducts", label: "Specific products/brands you use", type: "textarea" },
+    { key: "webPartnerships", label: "Official partnerships with manufacturers/suppliers", type: "textarea" },
+    { key: "webTrustBadges", label: "Trust badges we can include (link)", type: "text" },
+    { key: "webWhyChoose", label: "Why should someone choose you over competitors?", type: "textarea", link: "whyDifferent" },
+    { key: "webProjectPhotos", label: "Photos of completed projects (link)", type: "file", help: "Paste a shareable link." },
+    { key: "webOwnerPhotos", label: "Owner/partner photos for the About Us section (link)", type: "file", help: "People trust faces — optional but recommended. Paste a shareable link." },
+    { key: "webMethods", label: "Specialized methods or techniques you use", type: "textarea" },
+    { key: "webTools", label: "Advanced tools or technology you use", type: "textarea" },
+    { key: "webQuality", label: "How do you ensure high quality on each project?", type: "textarea" },
+    { key: "webEcoFriendly", label: "Eco-friendly or sustainable practices", type: "textarea" },
+    { key: "webAssociations", label: "Professional industry associations", type: "textarea" },
+    { key: "webApprovedVendor", label: "Approved contractor or vendor?", type: "textarea" },
+  ],
+};
+
+const WEB_LOOK_STEP: StepDef = {
+  key: "web-look",
+  title: "Look & feel",
+  fields: [
+    { key: "webLikes", label: "Show us 2–3 websites you like the look of (any industry) — and what draws you to them", type: "textarea" },
+    { key: "webFeel", label: "How would you like your website to feel?", type: "text" },
+  ],
+};
+
+const WEB_SOCIAL_STEP: StepDef = {
+  key: "web-social-seo",
+  title: "Social & SEO",
+  fields: [
+    { key: "webFacebookUrl", label: "Facebook URL", type: "url" },
+    { key: "webInstagramUrl", label: "Instagram URL", type: "url" },
+    { key: "webTwitterUrl", label: "Twitter / X URL", type: "url" },
+    { key: "webYoutubeUrl", label: "YouTube URL", type: "url" },
+    { key: "webLinkedinUrl", label: "LinkedIn URL", type: "url" },
+    { key: "webKeywords", label: "Specific keywords you'd like to rank for", type: "textarea" },
+  ],
+};
+
+const WEB_TRUST_STEP: StepDef = {
+  key: "web-trust",
+  title: "Trust & notes",
+  fields: [
+    { key: "webLicensedInsured", label: "Are you licensed, bonded, and insured?", type: "boolean" },
+    { key: "webAwards", label: "Awards, recognitions, or community honors", type: "textarea", link: "awards" },
+    { key: "webNotes", label: "Notes and comments", type: "textarea" },
+    {
+      key: "webSiteAccess",
+      label: "Website / hosting access",
+      type: "grant-access",
+      grantTo: AGENCY_ACCESS_EMAIL,
+      instructions: [
+        "Add us as an admin user on your CMS and/or hosting once it exists.",
+        `Use ${AGENCY_ACCESS_EMAIL} where an email is required.`,
+        "Toggle below once shared (or describe access in notes).",
+      ],
+    },
+  ],
+};
+
+const BRAND_LOGO_STEP: StepDef = {
+  key: "brand-logo",
+  title: "Logo design",
+  fields: [
+    { key: "logoRequirements", label: "What do you need designed?", type: "textarea", placeholder: "New logo, refresh, brand kit…" },
+    {
+      key: "logoStyle",
+      label: "Which style are you drawn to?",
+      type: "select",
+      options: ["Modern / minimal", "Bold / rugged", "Classic / traditional", "Playful", "Premium / high-end", "Other"],
+    },
+    { key: "logoColors", label: "Colors you love / colors to avoid", type: "text" },
+    { key: "styleReferences", label: "Show us 2–3 logos you like (any brand) — and what you like about each", type: "textarea" },
+    { key: "logoUsage", label: "Where will the logo be used?", type: "textarea", help: "Truck wraps, yard signs, shirts, website, invoices — this affects the formats we deliver." },
+    { key: "logoSymbols", label: "Any symbols or imagery you want — or definitely don't want?", type: "textarea", help: "House, roof, tools, mascot, initials, etc." },
+    { key: "existingAssets", label: "Existing assets (link)", type: "file", help: "Redesigning an existing logo? Paste a shareable link to the files." },
+  ],
+};
+
+// New — the doc's "Brand Foundation" module (mission/vision/values/personality).
+const BRAND_FOUNDATION_STEP: StepDef = {
+  key: "brand-foundation",
+  title: "Brand foundation",
+  description: "The strategy under the visuals — who you are and who you're for.",
+  fields: [
+    { key: "bfMission", label: "Mission — why does your business exist beyond making money?", type: "textarea", link: "mission" },
+    { key: "bfVision", label: "Vision — where do you want it to be in 5 years?", type: "textarea" },
+    { key: "bfValues", label: "Core values (3–5 words or short phrases)", type: "text" },
+    { key: "bfPersonality", label: "If your brand were a person, how would you describe their personality?", type: "textarea" },
+    { key: "bfAdmire", label: "Brands you admire (any industry) — and why", type: "textarea" },
+    { key: "bfNotFor", label: "Who is your brand NOT for?", type: "textarea" },
+    { key: "bfWords", label: "Words you want people to associate with you / words or vibes to avoid", type: "textarea" },
+    { key: "bfAssets", label: "Any existing brand assets? (Logo, colors, fonts)", type: "textarea" },
+  ],
+};
+
+// Doc: Hosting & Maintenance — folded into the website build.
+const HOSTING_STEP: StepDef = {
+  key: "web-hosting",
+  title: "Hosting & maintenance",
+  fields: [
+    { key: "hostProvider", label: "Who currently hosts your website?", type: "text", placeholder: "Or “not sure.”" },
+    { key: "hostRegistrar", label: "Where is your domain registered?", type: "text", placeholder: "GoDaddy, Namecheap, etc. — or “not sure.”" },
+    { key: "hostPlatform", label: "What platform is the site?", type: "text", placeholder: "WordPress, etc." },
+    {
+      key: "hostKeepOrMove",
+      label: "Do you want to keep your current host or move to us?",
+      type: "select",
+      options: ["Keep current host", "Move to you", "Not sure — advise me"],
+    },
+    { key: "hostTechContact", label: "Who's the technical/emergency contact on your side?", type: "text" },
+    { key: "hostMustKeep", label: "Any forms, plugins, or integrations that must keep working?", type: "textarea" },
+  ],
+};
+
+// Full Brand Services set — used by the internal WEB_OWEN whitelabel service.
 const WEB_STEPS: StepDef[] = [
-  {
-    key: "web-story",
-    title: "Your brand story",
-    fields: [
-      { key: "webBrandStory", label: "How and why did you start this business?", type: "textarea" },
-      { key: "webMission", label: "What's your mission or core purpose?", type: "textarea", link: "mission" },
-      { key: "webTagline", label: "Tagline, slogan, or motto (if any)", type: "text" },
-      { key: "webBrandWords", label: "3–5 words you'd use to describe your brand", type: "text" },
-    ],
-  },
-  {
-    key: "web-services",
-    title: "Services & audience",
-    fields: [
-      { key: "webServices", label: "What services do you offer?", type: "textarea", link: "offering" },
-      { key: "webIdealCustomer", label: "Who is your ideal customer?", type: "text", link: "idealCustomer" },
-      { key: "webCustomerProblem", label: "The #1 problem your customer faces that you solve", type: "text" },
-      { key: "webServiceAreas", label: "What areas do you serve?", type: "text", link: "serviceArea" },
-      {
-        key: "webPrimaryCta",
-        label: "The #1 action you want visitors to take",
-        type: "select",
-        options: ["Call", "Fill out a form", "Book / schedule online", "Buy online", "Other"],
-      },
-      { key: "webGuarantees", label: "Guarantees, warranties, or unique policies", type: "textarea", link: "guarantees" },
-      { key: "webPromos", label: "Special offers, discounts, or seasonal promos", type: "textarea" },
-    ],
-  },
-  {
-    key: "web-content",
-    title: "Content & credibility",
-    fields: [
-      { key: "webFounded", label: "When was it founded?", type: "date" },
-      { key: "webProducts", label: "Specific products/brands you use", type: "textarea" },
-      { key: "webPartnerships", label: "Official partnerships with manufacturers/suppliers", type: "textarea" },
-      { key: "webTrustBadges", label: "Trust badges we can include (link)", type: "text" },
-      { key: "webWhyChoose", label: "Why should someone choose you over competitors?", type: "textarea", link: "whyDifferent" },
-      { key: "webProjectPhotos", label: "Photos of completed projects (link)", type: "file", help: "Paste a shareable link." },
-      { key: "webOwnerPhotos", label: "Owner/partner photos for the About Us section (link)", type: "file", help: "Paste a shareable link." },
-      { key: "webMethods", label: "Specialized methods or techniques you use", type: "textarea" },
-      { key: "webTools", label: "Advanced tools or technology you use", type: "textarea" },
-      { key: "webQuality", label: "How do you ensure high quality on each project?", type: "textarea" },
-      { key: "webEcoFriendly", label: "Eco-friendly or sustainable practices", type: "textarea" },
-      { key: "webAssociations", label: "Professional industry associations", type: "textarea" },
-      { key: "webApprovedVendor", label: "Approved contractor or vendor?", type: "textarea" },
-    ],
-  },
-  {
-    key: "web-look",
-    title: "Look & feel",
-    fields: [
-      { key: "webLikes", label: "Websites or designs you like", type: "textarea" },
-      { key: "webFeel", label: "How would you like your website to feel?", type: "text" },
-    ],
-  },
-  {
-    key: "web-social-seo",
-    title: "Social & SEO",
-    fields: [
-      { key: "webFacebookUrl", label: "Facebook URL", type: "url" },
-      { key: "webInstagramUrl", label: "Instagram URL", type: "url" },
-      { key: "webTwitterUrl", label: "Twitter / X URL", type: "url" },
-      { key: "webYoutubeUrl", label: "YouTube URL", type: "url" },
-      { key: "webLinkedinUrl", label: "LinkedIn URL", type: "url" },
-      { key: "webKeywords", label: "Specific keywords you'd like to rank for", type: "textarea" },
-    ],
-  },
-  {
-    key: "web-trust",
-    title: "Trust & notes",
-    fields: [
-      { key: "webLicensedInsured", label: "Are you licensed, bonded, and insured?", type: "boolean" },
-      { key: "webAwards", label: "Awards, recognitions, or community honors", type: "textarea", link: "awards" },
-      { key: "webNotes", label: "Notes and comments", type: "textarea" },
-      {
-        key: "webSiteAccess",
-        label: "Website / hosting access",
-        type: "grant-access",
-        grantTo: AGENCY_ACCESS_EMAIL,
-        instructions: [
-          "Add us as an admin user on your CMS and/or hosting once it exists.",
-          `Use ${AGENCY_ACCESS_EMAIL} where an email is required.`,
-          "Toggle below once shared (or describe access in notes).",
-        ],
-      },
-    ],
-  },
-  {
-    key: "brand-logo",
-    title: "Brand & logo design",
-    fields: [
-      { key: "logoRequirements", label: "What do you need designed?", type: "textarea", placeholder: "New logo, refresh, brand kit…" },
-      { key: "existingAssets", label: "Existing assets (link)", type: "file", help: "Paste a shareable link." },
-      { key: "styleReferences", label: "Styles / brands you like", type: "textarea" },
-    ],
-  },
+  WEB_STORY_STEP,
+  WEB_SERVICES_STEP,
+  WEB_DESIGN_STEP,
+  WEB_CONTENT_STEP,
+  WEB_LOOK_STEP,
+  WEB_SOCIAL_STEP,
+  WEB_TRUST_STEP,
+  HOSTING_STEP,
+  BRAND_LOGO_STEP,
 ];
 
+// ── SEO package modules (gated by tier, per the service catalog doc) ──
+// These attach to specific SEO packages via SERVICE_PACKAGES so a Foundation
+// client isn't asked Omni-Presence questions. Business name / phone / website /
+// address already live in COMMON — these steps only ask what's unique.
+
+// Doc: GBP Verification. Foundation + Maps Domination.
+const GBP_VERIFICATION_STEP: StepDef = {
+  key: "gbp-verification",
+  title: "Google Business Profile verification",
+  description: "Quick setup facts Google needs to verify and publish your profile.",
+  fields: [
+    { key: "gbpvExactName", label: "Exact business name (spelled/capitalized exactly as it should appear)", type: "text" },
+    {
+      key: "gbpvLocationType",
+      label: "Do you have a physical address customers visit, or do you go to them?",
+      type: "select",
+      options: ["Storefront/office customers visit", "We travel to customers (service-area business)"],
+    },
+    { key: "gbpvPrimaryCategory", label: "Primary business category", type: "text", placeholder: "e.g. Roofing contractor" },
+    { key: "gbpvSecondaryCategories", label: "Any secondary categories?", type: "text" },
+    {
+      key: "gbpvProfileState",
+      label: "Is this a brand-new profile, or an existing unverified one?",
+      type: "select",
+      options: ["Brand-new profile", "Existing, unverified", "Not sure"],
+    },
+    {
+      key: "gbpvVideoVerify",
+      label: "If Google requires video verification, can someone be on-site to record?",
+      type: "select",
+      options: ["Yes", "Need help"],
+      help: "A walkthrough showing signage, tools, vehicles, and paperwork.",
+    },
+    {
+      key: "gbpvProof",
+      label: "What proof do you have available?",
+      type: "textarea",
+      help: "Business license, insurance, utility bill, branded vehicle/signage photos, lease.",
+    },
+  ],
+};
+
+// Doc: Reputation Management. Maps Domination.
+const REPUTATION_MANAGEMENT_STEP: StepDef = {
+  key: "reputation-management",
+  title: "Reputation management",
+  fields: [
+    { key: "repPlatforms", label: "Where do you most want reviews?", type: "text", placeholder: "Google first, then Facebook, BBB, Yelp, industry sites?" },
+    { key: "repPastCustomers", label: "Can you share a list of past happy customers to request reviews from?", type: "textarea", help: "Name + phone or email — a simple export is perfect." },
+    { key: "repCollectMethod", label: "How do you collect customer contact info today?", type: "textarea", help: "So we can automate future requests." },
+    {
+      key: "repResponder",
+      label: "Who responds to reviews — us or you?",
+      type: "select",
+      options: ["You handle it", "We draft for your approval", "We respond for you"],
+    },
+    {
+      key: "repAiDrafts",
+      label: "Want us to use AI to draft review responses?",
+      type: "select",
+      options: ["Yes, drafts for my approval", "Yes, post automatically", "No, keep it manual"],
+    },
+    { key: "repFeatureReviews", label: "Feature your 5-star reviews on your social profiles?", type: "boolean" },
+    { key: "repNegativeTone", label: "Preferred tone when responding to an unhappy review?", type: "text" },
+  ],
+};
+
+// Doc: Website SEO. Omni Presence.
+const WEBSITE_SEO_STEP: StepDef = {
+  key: "website-seo",
+  title: "Website SEO",
+  fields: [
+    {
+      key: "wseoPlatform",
+      label: "What platform is your site built on?",
+      type: "select",
+      options: ["WordPress", "GoHighLevel", "Wix", "Squarespace", "Other", "Not sure"],
+    },
+    { key: "wseoPriorityPages", label: "Which pages or keywords matter most to you?", type: "textarea" },
+    { key: "wseoFrustrations", label: "What's frustrating you about the site right now?", type: "textarea", help: "Slow, not mobile-friendly, not showing up, not converting, outdated." },
+    { key: "wseoNoTouch", label: "Any pages we should NOT touch or change?", type: "textarea" },
+  ],
+};
+
+// Doc: AI SEO / AEO. Omni Presence.
+const AI_SEO_STEP: StepDef = {
+  key: "ai-seo",
+  title: "AI SEO / AEO",
+  description: "Helps you get recommended by AI tools like ChatGPT and Google AI.",
+  fields: [
+    { key: "aiseoCommonQuestions", label: "What questions do customers ask you most often?", type: "textarea", help: "The real ones — great fuel for AI answers and FAQs." },
+    { key: "aiseoFacts", label: "What facts about your business should AI always get right?", type: "textarea", help: "Founded year, service area, specialties, what makes you different." },
+    { key: "aiseoComparisons", label: "Any “X vs Y” or “is X worth it” questions in your trade you want to own?", type: "textarea", help: "e.g. “repair vs replace,” “is a tune-up worth it.”" },
+    { key: "aiseoPricing", label: "What ballpark pricing are you willing to publish?", type: "textarea", help: "AI engines favor businesses that show pricing." },
+    { key: "aiseoCitations", label: "Any sources, associations, or credentials you'd want AI to cite you alongside?", type: "textarea" },
+  ],
+};
+
+// Doc: Social Media Management. Omni Presence.
+const SOCIAL_MEDIA_STEP: StepDef = {
+  key: "social-media",
+  title: "Social media management",
+  fields: [
+    {
+      key: "smPlatforms",
+      label: "Which platforms should we manage?",
+      type: "multiselect",
+      options: ["Facebook", "Instagram", "Google", "LinkedIn", "TikTok", "YouTube", "Pinterest"],
+    },
+    { key: "smFrequency", label: "How often do you want to post?", type: "text" },
+    { key: "smContent", label: "What content do you want to see?", type: "textarea", help: "Job photos, quick tips, promos, team/culture, reviews, behind-the-scenes." },
+    { key: "smPhotoSupply", label: "Can you or your crew send job-site photos/videos regularly? How would you send them?", type: "textarea", help: "This is the #1 thing that makes social work. Text, shared album, app?" },
+    { key: "smAvoid", label: "Topics or things to avoid?", type: "textarea", help: "Competitors, politics, exact pricing, certain jobs." },
+    {
+      key: "smApproval",
+      label: "Do you want to approve posts first, or can we post freely within brand guidelines?",
+      type: "select",
+      options: ["Approve first", "Post freely within brand guidelines"],
+    },
+    { key: "smRepostGbp", label: "Auto-repost your Google Business Profile posts to your other platforms?", type: "boolean" },
+  ],
+};
+
+// ── Paid Ads: extra platform packages (Bing, Facebook) ──
+// A client picks one ADS package, so this shared-setup step naturally appears
+// once. LSA + PPC keep their own existing fields; these platforms are new so
+// they carry the shared setup themselves.
+const ADS_SHARED_STEP: StepDef = {
+  key: "ads-shared-setup",
+  title: "Ad campaign setup",
+  description: "The basics that apply to any paid campaign.",
+  fields: [
+    {
+      key: "adsLeadPreference",
+      label: "How do you want leads to reach you?",
+      type: "select",
+      options: ["Phone calls", "Form submissions", "Both"],
+    },
+    { key: "adsLeadPhone", label: "Phone number we should route tracked calls to", type: "text", link: "leadPhone" },
+    { key: "adsLeadDestination", label: "Email(s) — and/or CRM — where form leads should go", type: "text" },
+    { key: "adsQualify", label: "What should we ask to qualify a lead?", type: "textarea", help: "The questions on your form — e.g. type of service, property type, timeframe, ZIP." },
+    { key: "adsTargetAreas", label: "What geographic areas should ads target?", type: "textarea", help: "May be tighter than your full service area — where do you most want jobs?" },
+    { key: "adsSchedule", label: "When should ads run? (Days, times, and your timezone — or “all the time”.)", type: "textarea" },
+    { key: "adsOffer", label: "What offer or hook should we feature?", type: "textarea", help: "Free inspection, seasonal special, financing, $X off — your best-converting angle." },
+    { key: "adsPromote", label: "What services/products do you most want to promote?", type: "textarea" },
+    { key: "adsAvoid", label: "What services/products — or keywords — should we AVOID?", type: "textarea" },
+    { key: "adsLandingPage", label: "Do you have a landing page for ads, or should we build one?", type: "text" },
+  ],
+};
+
+const BING_ADS_STEP: StepDef = {
+  key: "bing-ads",
+  title: "Bing Ads (Microsoft Advertising)",
+  fields: [
+    {
+      key: "bingMirror",
+      label: "Mirror your Google Ads campaigns, or build fresh?",
+      type: "select",
+      options: ["Mirror them", "Build fresh"],
+    },
+    { key: "bingBudget", label: "Monthly ad budget for Bing (spend, separate from management)", type: "text" },
+    { key: "bingHasAccount", label: "Do you already have a Microsoft Advertising account? (Share the account ID — not the password. If not, we'll create one.)", type: "text" },
+    { key: "bingAudienceNote", label: "Bing's audience skews older, more desktop, and often higher-income — any adjustment to messaging or targeting for that crowd?", type: "textarea" },
+  ],
+};
+
+const FACEBOOK_ADS_STEP: StepDef = {
+  key: "facebook-ads",
+  title: "Facebook Ads",
+  fields: [
+    { key: "fbBudget", label: "Monthly ad budget (spend, separate from management)", type: "text" },
+    { key: "fbAudience", label: "Who's the target audience?", type: "textarea", help: "Beyond location — age range, homeowners, income, interests. Facebook targets people, not searches." },
+    {
+      key: "fbCreative",
+      label: "Do you have real job photos/videos, team shots, or before/afters we can use?",
+      type: "select",
+      options: ["Yes, I'll share", "Need help"],
+      help: "Creative is everything on Facebook.",
+    },
+    { key: "fbAccess", label: "Do you have a Facebook Page, Instagram, Meta Business Manager, and Pixel set up?", type: "textarea", help: "We'll request partner access — no passwords." },
+    { key: "fbAvoid", label: "Anything we should NOT show or claim?", type: "textarea" },
+  ],
+};
+
 // Code-level steps. ADS is empty — its onboarding is package-specific (PPC vs
-// LSA ask different things), carried on the packages in SERVICE_PACKAGES.
+// LSA vs Bing vs Facebook ask different things), carried on the packages in
+// SERVICE_PACKAGES. WEB is also empty now — its steps are gated by package
+// (Web Design gets the full build; Brand Foundation / Brand Story / Logo get
+// lean sets). WEB_OWEN (internal whitelabel) keeps the full WEB_STEPS.
 export const SERVICE_STEPS: Record<ServiceCode, StepDef[]> = {
   SEO: SEO_STEPS,
-  WEB: WEB_STEPS,
+  WEB: [],
   ADS: [],
-  // Web Service - Whitelabel collects the exact same answers as Web Design. Reusing
-  // WEB_STEPS means shared step keys dedup cleanly if a client ever has both.
   WEB_OWEN: WEB_STEPS,
 };
 
@@ -528,14 +862,29 @@ export interface PackageDef {
 
 export const SERVICE_PACKAGES: Record<ServiceCode, PackageDef[]> = {
   SEO: [
-    { key: "foundation", label: "Foundation Package", priceCents: 39700 },
-    { key: "maps-domination", label: "Maps Domination", priceCents: 109700 },
-    { key: "omni-presence", label: "Omni Presence", priceCents: 199700 },
+    // Doc package→module map: Foundation = Local SEO + GBP Verification;
+    // Maps Domination = + Reputation Management; Omni Presence = + Website SEO
+    // + AI SEO/AEO + Social Media. (Local SEO lives in the code-level SEO_STEPS.)
+    { key: "foundation", label: "Foundation Package", priceCents: 39700, steps: [GBP_VERIFICATION_STEP] },
+    {
+      key: "maps-domination",
+      label: "Maps Domination",
+      priceCents: 109700,
+      steps: [GBP_VERIFICATION_STEP, REPUTATION_MANAGEMENT_STEP],
+    },
+    {
+      key: "omni-presence",
+      label: "Omni Presence",
+      priceCents: 199700,
+      steps: [WEBSITE_SEO_STEP, AI_SEO_STEP, SOCIAL_MEDIA_STEP],
+    },
   ],
   WEB: [
-    { key: "web-design", label: "Web Design", priceCents: 249700 },
-    { key: "brand-story", label: "Brand Story Session", priceCents: 49700 },
-    { key: "brand-foundation", label: "Brand Foundation", priceCents: 79700 },
+    // Steps are gated by package: Web Design gets the full build; the lighter
+    // brand packages ask only what they need.
+    { key: "web-design", label: "Web Design", priceCents: 249700, steps: WEB_STEPS },
+    { key: "brand-story", label: "Brand Story Session", priceCents: 49700, steps: [WEB_STORY_STEP] },
+    { key: "brand-foundation", label: "Brand Foundation", priceCents: 79700, steps: [BRAND_FOUNDATION_STEP] },
   ],
   ADS: [
     {
@@ -551,6 +900,20 @@ export const SERVICE_PACKAGES: Record<ServiceCode, PackageDef[]> = {
       priceCents: null,
       priceLabel: "Flat monthly fee · existing SEO clients",
       steps: ADS_PPC_STEPS,
+    },
+    {
+      key: "bing-ads",
+      label: "Bing Ads (Microsoft Advertising)",
+      priceCents: null,
+      priceLabel: "Flat monthly fee",
+      steps: [ADS_SHARED_STEP, BING_ADS_STEP],
+    },
+    {
+      key: "facebook-ads",
+      label: "Facebook Ads",
+      priceCents: null,
+      priceLabel: "Flat monthly fee",
+      steps: [ADS_SHARED_STEP, FACEBOOK_ADS_STEP],
     },
   ],
   WEB_OWEN: [

@@ -128,7 +128,7 @@ Supabase PostgreSQL Database
 ### Server Actions
 All mutations go through `src/actions/`:
 - `auth.ts` - Sign up, login
-- `projects.ts` - Project CRUD, addProjectMembers with invitation emails
+- `projects.ts` - Project CRUD, addProjectMembers with invitation emails. **`createProject` auto-provisions client portal access**: for a CLIENT project with a client contact email (new-client email is required in the create modal; existing picked clients use their `contactEmail`), it calls `assignClientToProject` to find-or-create the passwordless CLIENT user + link it to `clientUsers`, then `sendClientWelcomeEmail` (magic-link `/client-login` invite). Best-effort (never fails creation); the welcome only sends on the client's first project link (no re-spam). Clients are passwordless — they sign in via a 6-digit emailed code, so there is no set-password step.
 - `tasks.ts` - Task CRUD, moveTask with position handling, assignment emails
 - `subtasks.ts` - Subtask CRUD
 - `comments.ts` - Comment CRUD with @mention detection and email notifications
