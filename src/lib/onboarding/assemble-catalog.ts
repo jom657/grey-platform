@@ -1,4 +1,5 @@
 import type { BillingCadence, Catalog, CatalogSection, FieldType } from "@/lib/onboarding/catalog";
+import type { BuilderData } from "@/actions/onboarding-builder-data";
 
 // Pure catalog assembly — no DB, no server-only, no next/cache imports, so it
 // is unit-testable and reusable. load-catalog.ts wraps this with the DB read +
@@ -109,4 +110,31 @@ export function assembleCatalog(raw: RawCatalog): Catalog {
     sectionsByKey,
     commonSectionKeys: raw.commonSectionKeys,
   };
+}
+
+// Build a live Catalog from the admin builder's in-memory data (for preview,
+// client-side). Maps offering→form links (by id) to section keys.
+export function builderDataToCatalog(data: BuilderData): Catalog {
+  const keyById = new Map(data.forms.map((f) => [f.id, f.key]));
+  const raw: RawCatalog = {
+    groups: data.groups.map((g) => ({
+      key: g.key, label: g.label, blurb: g.blurb, defaultCadence: g.defaultCadence as BillingCadence, internalOnly: g.internalOnly, position: g.position,
+    })),
+    sections: data.forms.map((f) => ({
+      key: f.key, title: f.title, description: f.description, alwaysInclude: f.alwaysInclude, position: f.position,
+      questions: f.questions.map((q) => ({
+        key: q.key, label: q.label, type: q.type, help: q.help, placeholder: q.placeholder, required: q.required,
+        options: q.options, link: q.link, frontPageKey: q.frontPageKey, instructions: q.instructions, grantTo: q.grantTo, position: q.position,
+      })),
+    })),
+    offerings: data.groups.flatMap((g) =>
+      g.offerings.map((o) => ({
+        code: g.key, key: o.key, label: o.label, blurb: o.blurb, priceCents: o.priceCents, priceLabel: o.priceLabel,
+        cadence: o.cadence as BillingCadence | null, position: o.position,
+        sectionKeys: o.sectionIds.map((id) => keyById.get(id)).filter((k): k is string => !!k),
+      })),
+    ),
+    commonSectionKeys: data.forms.filter((f) => f.alwaysInclude).sort((a, b) => a.position - b.position).map((f) => f.key),
+  };
+  return assembleCatalog(raw);
 }

@@ -2,8 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronUp, ChevronDown, Pencil, Trash2, Plus, ListChecks } from "lucide-react";
+import { ChevronUp, ChevronDown, Pencil, Trash2, Plus, ListChecks, Eye } from "lucide-react";
 import type { BuilderData, BuilderGroup, BuilderOffering } from "@/actions/onboarding-builder-data";
+import { PreviewDialog } from "./PreviewDialog";
 import {
   createGroup,
   updateGroup,
@@ -47,6 +48,7 @@ export function ServicesTab({ data }: { data: BuilderData }) {
     { groupId: string; mode: "new" } | { groupId: string; mode: "edit"; offering: BuilderOffering } | null
   >(null);
   const [attach, setAttach] = useState<BuilderOffering | null>(null);
+  const [preview, setPreview] = useState<{ code: string; packageKey: string; label: string } | null>(null);
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>) =>
     startTransition(async () => {
@@ -124,6 +126,9 @@ export function ServicesTab({ data }: { data: BuilderData }) {
                     <IconBtn title="Move down" disabled={isPending} onClick={() => { const ord = moved(offIds, o.id, 1); if (ord) run(() => reorderOfferings(g.id, ord)); }}>
                       <ChevronDown className="h-4 w-4" />
                     </IconBtn>
+                    <IconBtn title="Preview" disabled={isPending} onClick={() => setPreview({ code: g.key, packageKey: o.key, label: o.label })}>
+                      <Eye className="h-4 w-4" />
+                    </IconBtn>
                     <IconBtn title="Attach forms" disabled={isPending} onClick={() => setAttach(o)}>
                       <ListChecks className="h-4 w-4" />
                     </IconBtn>
@@ -176,6 +181,7 @@ export function ServicesTab({ data }: { data: BuilderData }) {
           onSubmit={(ids) => run(() => setOfferingForms(attach.id, ids))}
         />
       )}
+      {preview && <PreviewDialog data={data} offering={preview} onClose={() => setPreview(null)} />}
     </div>
   );
 }
