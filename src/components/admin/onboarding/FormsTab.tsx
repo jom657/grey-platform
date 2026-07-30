@@ -3,15 +3,18 @@
 import { useState } from "react";
 import { ChevronUp, ChevronDown, Pencil, Trash2, Plus, FileText, Link2, AlertTriangle } from "lucide-react";
 import type { BuilderData, BuilderForm, BuilderQuestion, BuilderGroup } from "@/actions/onboarding-builder-data";
+import { DeleteImpactDialog } from "./DeleteImpactDialog";
 import { IconButton, Pill, Field, StringList, fieldCls, moved, useBuilderRun } from "./_shared";
 import {
   createForm,
   updateForm,
-  retireForm,
+  getFormImpact,
+  deleteForm,
   reorderForms,
   createQuestion,
   updateQuestion,
-  retireQuestion,
+  getQuestionImpact,
+  deleteQuestion,
   reorderQuestions,
   setFormOfferings,
   type QuestionInput,
@@ -48,6 +51,7 @@ export function FormsTab({ data }: { data: BuilderData }) {
     { sectionId: string; mode: "new" } | { sectionId: string; mode: "edit"; question: BuilderQuestion } | null
   >(null);
   const [attach, setAttach] = useState<BuilderForm | null>(null);
+  const [del, setDel] = useState<{ kind: "form" | "question"; id: string } | null>(null);
 
   // Reverse map: which services reference each form. Powers the "Used by" line
   // so a form is never a dead end you can't trace back to a service.
@@ -115,7 +119,7 @@ export function FormsTab({ data }: { data: BuilderData }) {
                   <IconButton label="Edit form" disabled={isPending} onClick={() => setFormDialog({ mode: "edit", form: f })}>
                     <Pencil className="h-4 w-4" />
                   </IconButton>
-                  <IconButton label="Retire form" tone="danger" disabled={isPending} onClick={() => { if (confirm(`Retire form "${f.title}"? Answered fields stay visible to clients who filled them.`)) run(() => retireForm(f.id)); }}>
+                  <IconButton label="Delete form" tone="danger" disabled={isPending} onClick={() => setDel({ kind: "form", id: f.id })}>
                     <Trash2 className="h-4 w-4" />
                   </IconButton>
                 </div>
@@ -143,7 +147,7 @@ export function FormsTab({ data }: { data: BuilderData }) {
                       <IconButton label="Edit question" disabled={isPending} onClick={() => setQDialog({ sectionId: f.id, mode: "edit", question: q })}>
                         <Pencil className="h-4 w-4" />
                       </IconButton>
-                      <IconButton label="Retire question" tone="danger" disabled={isPending} onClick={() => { if (confirm(`Retire question "${q.label}"?`)) run(() => retireQuestion(q.id)); }}>
+                      <IconButton label="Delete question" tone="danger" disabled={isPending} onClick={() => setDel({ kind: "question", id: q.id })}>
                         <Trash2 className="h-4 w-4" />
                       </IconButton>
                     </div>
@@ -184,6 +188,15 @@ export function FormsTab({ data }: { data: BuilderData }) {
           initialOfferingIds={(usedBy.get(attach.id) ?? []).map((u) => u.offeringId)}
           onClose={() => setAttach(null)}
           onSubmit={(offeringIds) => run(() => setFormOfferings(attach.id, offeringIds))}
+        />
+      )}
+      {del && (
+        <DeleteImpactDialog
+          kind={del.kind}
+          entityId={del.id}
+          loadImpact={() => (del.kind === "form" ? getFormImpact(del.id) : getQuestionImpact(del.id))}
+          onConfirm={() => run(() => (del.kind === "form" ? deleteForm(del.id) : deleteQuestion(del.id)))}
+          onClose={() => setDel(null)}
         />
       )}
     </div>

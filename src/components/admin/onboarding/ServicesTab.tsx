@@ -4,15 +4,18 @@ import { useState } from "react";
 import { ChevronUp, ChevronDown, Pencil, Trash2, Plus, ListChecks, Eye, Layers, DollarSign } from "lucide-react";
 import type { BuilderData, BuilderGroup, BuilderOffering } from "@/actions/onboarding-builder-data";
 import { PreviewDialog } from "./PreviewDialog";
+import { DeleteImpactDialog } from "./DeleteImpactDialog";
 import { IconButton, Pill, PillButton, Field, fieldCls, moved, useBuilderRun } from "./_shared";
 import {
   createGroup,
   updateGroup,
-  retireGroup,
+  getGroupImpact,
+  deleteGroup,
   reorderGroups,
   createOffering,
   updateOffering,
-  retireOffering,
+  getOfferingImpact,
+  deleteOffering,
   reorderOfferings,
   setOfferingForms,
 } from "@/actions/onboarding-builder";
@@ -35,6 +38,7 @@ export function ServicesTab({ data }: { data: BuilderData }) {
   >(null);
   const [attach, setAttach] = useState<BuilderOffering | null>(null);
   const [preview, setPreview] = useState<{ code: string; packageKey: string; label: string } | null>(null);
+  const [del, setDel] = useState<{ kind: "group" | "service"; id: string } | null>(null);
 
   const formTitleById = new Map(data.forms.map((f) => [f.id, f.title]));
   const groupIds = data.groups.map((g) => g.id);
@@ -89,7 +93,7 @@ export function ServicesTab({ data }: { data: BuilderData }) {
                   <IconButton label="Edit group" disabled={isPending} onClick={() => setGroupDialog({ mode: "edit", group: g })}>
                     <Pencil className="h-4 w-4" />
                   </IconButton>
-                  <IconButton label="Retire group" tone="danger" disabled={isPending} onClick={() => { if (confirm(`Retire "${g.label}" and all its services? Clients keep any answers they gave.`)) run(() => retireGroup(g.id)); }}>
+                  <IconButton label="Delete group" tone="danger" disabled={isPending} onClick={() => setDel({ kind: "group", id: g.id })}>
                     <Trash2 className="h-4 w-4" />
                   </IconButton>
                 </div>
@@ -140,7 +144,7 @@ export function ServicesTab({ data }: { data: BuilderData }) {
                           <IconButton label="Edit service" disabled={isPending} onClick={() => setOfferingDialog({ groupId: g.id, mode: "edit", offering: o })}>
                             <Pencil className="h-4 w-4" />
                           </IconButton>
-                          <IconButton label="Retire service" tone="danger" disabled={isPending} onClick={() => { if (confirm(`Retire "${o.label}"?`)) run(() => retireOffering(o.id)); }}>
+                          <IconButton label="Delete service" tone="danger" disabled={isPending} onClick={() => setDel({ kind: "service", id: o.id })}>
                             <Trash2 className="h-4 w-4" />
                           </IconButton>
                         </div>
@@ -193,6 +197,15 @@ export function ServicesTab({ data }: { data: BuilderData }) {
         />
       )}
       {preview && <PreviewDialog data={data} offering={preview} onClose={() => setPreview(null)} />}
+      {del && (
+        <DeleteImpactDialog
+          kind={del.kind}
+          entityId={del.id}
+          loadImpact={() => (del.kind === "group" ? getGroupImpact(del.id) : getOfferingImpact(del.id))}
+          onConfirm={() => run(() => (del.kind === "group" ? deleteGroup(del.id) : deleteOffering(del.id)))}
+          onClose={() => setDel(null)}
+        />
+      )}
     </div>
   );
 }

@@ -8,10 +8,11 @@
 // revalidatePath refreshes the builder page.
 
 import { revalidatePath } from "next/cache";
-import type { QuestionType } from "@prisma/client";
+import { ServiceCode, type QuestionType } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { slugKey } from "@/lib/onboarding/keygen";
+import { deleteMode, countAnswered, type DeleteMode } from "@/lib/onboarding/builder-delete";
 
 type Cadence = "MONTHLY" | "ONE_TIME";
 type Result = { ok: boolean; error?: string };
@@ -20,6 +21,28 @@ const done = (): Result => {
   revalidatePath("/admin/onboarding");
   return { ok: true };
 };
+
+// ClientService.code / ServicePackageConfig.code are still the ServiceCode enum
+// (the enum→string migration is deferred). Custom groups created in the builder
+// carry non-enum keys and therefore can never have holds or provisioning config,
+// so we skip those queries rather than let Prisma reject an unknown enum value.
+const ENUM_CODES = new Set<string>(Object.values(ServiceCode));
+const asEnumCode = (key: string): ServiceCode | null => (ENUM_CODES.has(key) ? (key as ServiceCode) : null);
+
+// What a delete will do + the counts behind that decision, for the confirm UI.
+// `mode` = "purge" (hard delete — nothing references it) or "retire" (soft —
+// keep the definition so answered clients still see their data read-only).
+export type DeleteImpact = {
+  mode: DeleteMode;
+  label: string;
+  /** saved answers affected (question / form) */
+  answers: number;
+  /** client holds affected (offering / group) */
+  holds: number;
+  /** child offerings under a group */
+  offerings: number;
+};
+const emptyImpact = (label: string): DeleteImpact => ({ mode: "purge", label, answers: 0, holds: 0, offerings: 0 });
 
 // ── Groups ────────────────────────────────────────────────────────────────
 
@@ -66,9 +89,32 @@ export async function updateGroup(
   return done();
 }
 
-export async function retireGroup(id: string): Promise<Result> {
+export async function getGroupImpact(id: string): Promise<DeleteImpact> {
   await requireAdminOrManager();
-  await prisma.serviceGroup.update({ where: { id }, data: { retiredAt: new Date() } });
+  const g = await prisma.serviceGroup.findUnique({
+    where: { id },
+    include: { offerings: { where: { retiredAt: null }, select: { id: true } } },
+  });
+  if (!g) return emptyImpact("group");
+  const code = asEnumCode(g.key);
+  const holds = code ? await prisma.clientService.count({ where: { code } }) : 0;
+  return { ...emptyImpact(g.label), mode: deleteMode(holds), holds, offerings: g.offerings.length };
+}
+
+export async function deleteGroup(id: string): Promise<Result> {
+  await requireAdminOrManager();
+  const g = await prisma.serviceGroup.findUnique({ where: { id } });
+  if (!g) return done();
+  const code = asEnumCode(g.key);
+  const holds = code ? await prisma.clientService.count({ where: { code } }) : 0;
+  if (deleteMode(holds) === "purge") {
+    await prisma.$transaction([
+      ...(code ? [prisma.servicePackageConfig.deleteMany({ where: { code } })] : []),
+      prisma.serviceGroup.delete({ where: { id } }), // cascades offerings + their section links
+    ]);
+  } else {
+    await prisma.serviceGroup.update({ where: { id }, data: { retiredAt: new Date() } });
+  }
   return done();
 }
 
@@ -139,9 +185,29 @@ export async function updateOffering(
   return done();
 }
 
-export async function retireOffering(id: string): Promise<Result> {
+export async function getOfferingImpact(id: string): Promise<DeleteImpact> {
   await requireAdminOrManager();
-  await prisma.offering.update({ where: { id }, data: { retiredAt: new Date() } });
+  const o = await prisma.offering.findUnique({ where: { id }, include: { group: { select: { key: true } } } });
+  if (!o) return emptyImpact("service");
+  const code = asEnumCode(o.group.key);
+  const holds = code ? await prisma.clientService.count({ where: { code, packageKey: o.key } }) : 0;
+  return { ...emptyImpact(o.label), mode: deleteMode(holds), holds };
+}
+
+export async function deleteOffering(id: string): Promise<Result> {
+  await requireAdminOrManager();
+  const o = await prisma.offering.findUnique({ where: { id }, include: { group: { select: { key: true } } } });
+  if (!o) return done();
+  const code = asEnumCode(o.group.key);
+  const holds = code ? await prisma.clientService.count({ where: { code, packageKey: o.key } }) : 0;
+  if (deleteMode(holds) === "purge") {
+    await prisma.$transaction([
+      ...(code ? [prisma.servicePackageConfig.deleteMany({ where: { code, packageKey: o.key } })] : []),
+      prisma.offering.delete({ where: { id } }), // cascades its section links
+    ]);
+  } else {
+    await prisma.offering.update({ where: { id }, data: { retiredAt: new Date() } });
+  }
   return done();
 }
 
@@ -238,9 +304,31 @@ export async function updateForm(
   return done();
 }
 
-export async function retireForm(id: string): Promise<Result> {
+export async function getFormImpact(id: string): Promise<DeleteImpact> {
   await requireAdminOrManager();
-  await prisma.formSection.update({ where: { id }, data: { retiredAt: new Date() } });
+  const f = await prisma.formSection.findUnique({ where: { id } });
+  if (!f) return emptyImpact("form");
+  const rows = await prisma.onboardingStepState.findMany({
+    where: { stepKey: f.key, answers: { not: null } },
+    select: { answers: true },
+  });
+  const answers = countAnswered(rows);
+  return { ...emptyImpact(f.title), mode: deleteMode(answers), answers };
+}
+
+export async function deleteForm(id: string): Promise<Result> {
+  await requireAdminOrManager();
+  const f = await prisma.formSection.findUnique({ where: { id } });
+  if (!f) return done();
+  const rows = await prisma.onboardingStepState.findMany({
+    where: { stepKey: f.key, answers: { not: null } },
+    select: { answers: true },
+  });
+  if (deleteMode(countAnswered(rows)) === "purge") {
+    await prisma.formSection.delete({ where: { id } }); // cascades questions + section links
+  } else {
+    await prisma.formSection.update({ where: { id }, data: { retiredAt: new Date() } });
+  }
   return done();
 }
 
@@ -315,9 +403,31 @@ export async function updateQuestion(id: string, input: Partial<QuestionInput>):
   return done();
 }
 
-export async function retireQuestion(id: string): Promise<Result> {
+export async function getQuestionImpact(id: string): Promise<DeleteImpact> {
   await requireAdminOrManager();
-  await prisma.question.update({ where: { id }, data: { retiredAt: new Date() } });
+  const q = await prisma.question.findUnique({ where: { id }, include: { section: { select: { key: true } } } });
+  if (!q) return emptyImpact("question");
+  const rows = await prisma.onboardingStepState.findMany({
+    where: { stepKey: q.section.key, answers: { not: null } },
+    select: { answers: true },
+  });
+  const answers = countAnswered(rows, q.key);
+  return { ...emptyImpact(q.label), mode: deleteMode(answers), answers };
+}
+
+export async function deleteQuestion(id: string): Promise<Result> {
+  await requireAdminOrManager();
+  const q = await prisma.question.findUnique({ where: { id }, include: { section: { select: { key: true } } } });
+  if (!q) return done();
+  const rows = await prisma.onboardingStepState.findMany({
+    where: { stepKey: q.section.key, answers: { not: null } },
+    select: { answers: true },
+  });
+  if (deleteMode(countAnswered(rows, q.key)) === "purge") {
+    await prisma.question.delete({ where: { id } });
+  } else {
+    await prisma.question.update({ where: { id }, data: { retiredAt: new Date() } });
+  }
   return done();
 }
 
