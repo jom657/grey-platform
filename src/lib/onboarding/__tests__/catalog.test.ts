@@ -8,8 +8,8 @@ import {
 } from "@/lib/onboarding/catalog";
 
 describe("service catalog (packages)", () => {
-  it("has exactly SEO, WEB, ADS in order", () => {
-    expect(SERVICE_ORDER).toEqual(["SEO", "WEB", "ADS"]);
+  it("orders SEO, WEB, WEB_OWEN, ADS", () => {
+    expect(SERVICE_ORDER).toEqual(["SEO", "WEB", "WEB_OWEN", "ADS"]);
   });
 
   it("exposes packages per code", () => {
@@ -21,6 +21,8 @@ describe("service catalog (packages)", () => {
     expect(getPackages("ADS").map((p) => p.key)).toEqual([
       "local-service-ads",
       "pay-per-click",
+      "bing-ads",
+      "facebook-ads",
     ]);
   });
 
@@ -49,10 +51,39 @@ describe("service catalog (packages)", () => {
     expect(lsa).not.toContain("ppc-campaign");
   });
 
-  it("SEO packages all share one form (no package-specific steps)", () => {
-    const a = resolveSteps([{ code: "SEO", packageKey: "foundation" }]).map((s) => s.key);
-    const b = resolveSteps([{ code: "SEO", packageKey: "omni-presence" }]).map((s) => s.key);
-    expect(a).toEqual(b);
+  it("SEO packages gate modules by tier", () => {
+    const foundation = resolveSteps([{ code: "SEO", packageKey: "foundation" }]).map((s) => s.key);
+    const omni = resolveSteps([{ code: "SEO", packageKey: "omni-presence" }]).map((s) => s.key);
+    // Foundation gets GBP Verification but not the Omni-only modules.
+    expect(foundation).toContain("gbp-verification");
+    expect(foundation).not.toContain("website-seo");
+    expect(foundation).not.toContain("ai-seo");
+    // Omni Presence gets Website SEO + AI SEO + Social, not GBP Verification.
+    expect(omni).toContain("website-seo");
+    expect(omni).toContain("ai-seo");
+    expect(omni).toContain("social-media");
+    expect(omni).not.toContain("gbp-verification");
+  });
+
+  it("WEB steps are gated by package (Web Design full; Brand Story lean)", () => {
+    const design = resolveSteps([{ code: "WEB", packageKey: "web-design" }]).map((s) => s.key);
+    const story = resolveSteps([{ code: "WEB", packageKey: "brand-story" }]).map((s) => s.key);
+    expect(design).toContain("web-design-build");
+    expect(design).toContain("web-content");
+    // Brand Story asks only the story step — not the full site build.
+    expect(story).toContain("web-story");
+    expect(story).not.toContain("web-design-build");
+    expect(story).not.toContain("web-content");
+  });
+
+  it("ADS Bing/Facebook packages pull their platform steps + shared setup", () => {
+    const bing = resolveSteps([{ code: "ADS", packageKey: "bing-ads" }]).map((s) => s.key);
+    expect(bing).toContain("ads-shared-setup");
+    expect(bing).toContain("bing-ads");
+    expect(bing).not.toContain("facebook-ads");
+    const fb = resolveSteps([{ code: "ADS", packageKey: "facebook-ads" }]).map((s) => s.key);
+    expect(fb).toContain("facebook-ads");
+    expect(fb).not.toContain("bing-ads");
   });
 
   it("groups attribute package steps to the service group", () => {
