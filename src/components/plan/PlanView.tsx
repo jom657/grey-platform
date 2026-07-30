@@ -124,15 +124,15 @@ export function PlanView({ projects }: { projects: PlanProject[] }) {
                       const status = STATUS_META[s.billingStatus] ?? STATUS_META.ACTIVE;
                       return (
                         <li
-                          key={s.code}
+                          key={`${s.code}::${s.packageKey ?? ""}`}
                           className="flex items-center justify-between gap-3 px-5 py-3.5"
                         >
                           <div className="min-w-0">
                             <p className="truncate text-[14px] font-medium">
                               {s.label}
-                              {s.packageLabel && (
+                              {s.groupLabel !== s.label && (
                                 <span className="ml-1.5 font-normal text-muted-foreground">
-                                  · {s.packageLabel}
+                                  · {s.groupLabel}
                                 </span>
                               )}
                             </p>

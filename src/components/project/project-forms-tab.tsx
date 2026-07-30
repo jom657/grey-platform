@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { getOnboardingState, saveProjectForms, type OnboardingState } from "@/actions/onboarding";
 import { resolveStepGroups, type FieldDef } from "@/lib/onboarding/catalog";
+import { useCatalog } from "@/components/onboarding/catalog-context";
 import type { OnboardingStepView } from "@/actions/onboarding";
 import { StepFields } from "@/components/onboarding/StepFields";
 import { Button } from "@/components/ui/button";
@@ -114,6 +115,7 @@ function StatusPill({ status }: { status: StepStatus }) {
 }
 
 export function ProjectFormsTab({ projectId }: { projectId: string }) {
+  const catalog = useCatalog();
   const [state, setState] = useState<OnboardingState | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -149,8 +151,8 @@ export function ProjectFormsTab({ projectId }: { projectId: string }) {
   // Service groups only — the shared "General" basics/goals/brand live in the
   // Client Details tab now, so showing them here too would be redundant.
   const groups = useMemo(
-    () => (state ? resolveStepGroups(state.services).filter((g) => g.key !== "common") : []),
-    [state],
+    () => (state ? resolveStepGroups(catalog, state.services).filter((g) => g.key !== "common") : []),
+    [state, catalog],
   );
   // Flat list of the steps actually shown here (drives the meter + edit draft).
   const visibleSteps = useMemo(

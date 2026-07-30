@@ -1,20 +1,18 @@
 "use client";
 
-// Client-facing "Add a service" picker. Lists services the client doesn't have
-// yet; selecting one reveals its priced packages. Recording the choice marks it
-// PENDING (awaiting payment) and routes the client into the onboarding wizard,
-// where the new service's steps now appear.
+// Client-facing "Add a service" picker. À-la-carte: lists individual offerings
+// (bundles + services) the client doesn't have yet, grouped by category.
+// Selecting one marks it PENDING (awaiting payment) and routes the client into
+// the onboarding wizard, where the new offering's steps now appear.
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ServiceCode } from "@prisma/client";
 import {
-  SERVICE_META,
-  SERVICE_ORDER,
   getPackages,
   formatServicePrice,
-  isInternalService,
+  offeringCadence,
 } from "@/lib/onboarding/catalog";
+import { useCatalog } from "@/components/onboarding/catalog-context";
 import { addClientService } from "@/actions/onboarding";
 import type { ServicePlanItem } from "@/actions/onboarding";
 import { Button } from "@/components/ui/button";
@@ -31,42 +29,61 @@ import { Check, Loader2, Plus } from "lucide-react";
 
 interface AddServiceDialogProps {
   projectId: string;
-  /** Current plan (incl. canceled) — used to hide services already on the plan. */
+  /** Current plan (incl. canceled) — used to hide offerings already on the plan. */
   existing: ServicePlanItem[];
+}
+
+interface Offering {
+  code: string;
+  key: string;
+  label: string;
+  blurb?: string;
+  groupLabel: string;
 }
 
 export function AddServiceDialog({ projectId, existing }: AddServiceDialogProps) {
   const router = useRouter();
+  const catalog = useCatalog();
   const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<ServiceCode | null>(null);
-  const [selectedPackage, setSelectedPackage] = useState<string | null>(null);
+  const [selected, setSelected] = useState<{ code: string; key: string } | null>(null);
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
-  // A non-canceled row means the client already has it. Canceled services can
-  // be re-added (the action flips them back to PENDING). Internal-only services
-  // (team-assigned) never appear in the client self-serve picker.
-  const available = useMemo(() => {
+  // Offering ids the client already has (non-canceled). Canceled offerings can
+  // be re-added. Internal-only groups never appear in the client picker.
+  const available = useMemo<Offering[]>(() => {
     const taken = new Set(
-      existing.filter((s) => s.billingStatus !== "CANCELED").map((s) => s.code),
+      existing
+        .filter((s) => s.billingStatus !== "CANCELED")
+        .map((s) => `${s.code}::${s.packageKey ?? ""}`),
     );
-    return SERVICE_ORDER.filter((c) => !taken.has(c) && !isInternalService(c));
-  }, [existing]);
+    const out: Offering[] = [];
+    for (const g of catalog.groups) {
+      if (g.internalOnly) continue;
+      for (const pkg of getPackages(catalog, g.key)) {
+        if (taken.has(`${g.key}::${pkg.key}`)) continue;
+        out.push({ code: g.key, key: pkg.key, label: pkg.label, blurb: pkg.blurb, groupLabel: g.label });
+      }
+    }
+    return out;
+  }, [existing, catalog]);
 
-  const needsPackage = selected ? getPackages(selected).length > 0 : false;
-  const canConfirm = !!selected && (!needsPackage || !!selectedPackage);
-
-  const pickService = (code: ServiceCode) => {
-    setSelected(code);
-    setSelectedPackage(null);
-    setError("");
-  };
+  // Group the available offerings by category for display.
+  const grouped = useMemo(() => {
+    const map = new Map<string, Offering[]>();
+    for (const o of available) {
+      const list = map.get(o.code) ?? [];
+      list.push(o);
+      map.set(o.code, list);
+    }
+    return [...map.entries()];
+  }, [available]);
 
   const handleConfirm = () => {
-    if (!canConfirm || !selected) return;
+    if (!selected) return;
     setError("");
     startTransition(async () => {
-      const res = await addClientService(projectId, selected, selectedPackage);
+      const res = await addClientService(projectId, selected.code, selected.key);
       if (res.ok && res.redirectTo) {
         setOpen(false);
         router.push(res.redirectTo);
@@ -84,7 +101,6 @@ export function AddServiceDialog({ projectId, existing }: AddServiceDialogProps)
         setOpen(o);
         if (!o) {
           setSelected(null);
-          setSelectedPackage(null);
           setError("");
         }
       }}
@@ -98,8 +114,8 @@ export function AddServiceDialog({ projectId, existing }: AddServiceDialogProps)
         <DialogHeader>
           <DialogTitle>Add a service</DialogTitle>
           <DialogDescription>
-            Pick a service and a package. We&apos;ll set up the next steps and get
-            payment sorted with you — nothing is charged automatically.
+            Pick a package or service to add. We&apos;ll set up the next steps and
+            get payment sorted with you — nothing is charged automatically.
           </DialogDescription>
         </DialogHeader>
 
@@ -108,95 +124,69 @@ export function AddServiceDialog({ projectId, existing }: AddServiceDialogProps)
             You&apos;re already signed up for everything we offer. 🎉
           </p>
         ) : (
-          <div className="grid max-h-[55vh] gap-2 overflow-y-auto py-1">
-            {available.map((code) => {
-              const meta = SERVICE_META[code];
-              const isOn = selected === code;
-              const packages = getPackages(code);
-              return (
-                <div key={code}>
-                  <button
-                    type="button"
-                    onClick={() => pickService(code)}
-                    disabled={isPending}
-                    aria-pressed={isOn}
-                    className={`flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
-                      isOn
-                        ? "border-primary/50 bg-primary/5"
-                        : "border-border hover:bg-muted/50"
-                    } ${isPending ? "opacity-60" : ""}`}
-                  >
-                    <span
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
-                        isOn
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-background"
-                      }`}
-                    >
-                      {isOn && <Check className="h-3.5 w-3.5" />}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-2 text-sm font-medium">
-                        {meta.label}
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide text-muted-foreground">
-                          {meta.cadence === "MONTHLY" ? "Monthly" : "One-time"}
+          <div className="grid max-h-[55vh] gap-4 overflow-y-auto py-1">
+            {grouped.map(([code, offerings]) => (
+              <div key={code} className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  {offerings[0]?.groupLabel}
+                </p>
+                <div className="grid gap-2">
+                  {offerings.map((o) => {
+                    const isOn = selected?.code === o.code && selected?.key === o.key;
+                    const price = formatServicePrice(catalog, o.code, o.key);
+                    const cadence = offeringCadence(catalog, o.code, o.key);
+                    return (
+                      <button
+                        key={o.key}
+                        type="button"
+                        onClick={() => {
+                          setSelected({ code: o.code, key: o.key });
+                          setError("");
+                        }}
+                        disabled={isPending}
+                        aria-pressed={isOn}
+                        className={`flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
+                          isOn ? "border-primary/50 bg-primary/5" : "border-border hover:bg-muted/50"
+                        } ${isPending ? "opacity-60" : ""}`}
+                      >
+                        <span
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                            isOn
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-background"
+                          }`}
+                        >
+                          {isOn && <Check className="h-3.5 w-3.5" />}
                         </span>
-                      </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {meta.blurb}
-                      </span>
-                    </span>
-                  </button>
-
-                  {/* Package sub-picker — only for the selected service. */}
-                  {isOn && packages.length > 0 && (
-                    <div className="mt-1.5 ml-4 flex flex-col gap-1.5 border-l border-border/60 pl-3">
-                      {packages.map((pkg) => {
-                        const pkgOn = selectedPackage === pkg.key;
-                        const price = formatServicePrice(code, pkg.key);
-                        return (
-                          <button
-                            key={pkg.key}
-                            type="button"
-                            onClick={() => setSelectedPackage(pkg.key)}
-                            disabled={isPending}
-                            aria-pressed={pkgOn}
-                            className={`flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors ${
-                              pkgOn
-                                ? "border-primary/50 bg-primary/5"
-                                : "border-border/70 hover:bg-muted/50"
-                            }`}
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <span
-                                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                                  pkgOn
-                                    ? "border-primary bg-primary text-primary-foreground"
-                                    : "border-border bg-background"
-                                }`}
-                              >
-                                {pkgOn && <Check className="h-3 w-3" />}
-                              </span>
-                              <span className="truncate text-[13px] font-medium">{pkg.label}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-2 text-sm font-medium">
+                            {o.label}
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide text-muted-foreground">
+                              {cadence === "MONTHLY" ? "Monthly" : "One-time"}
                             </span>
-                            <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">
-                              {price}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                          </span>
+                          {o.blurb && (
+                            <span className="block text-xs text-muted-foreground">{o.blurb}</span>
+                          )}
+                        </span>
+                        {price && (
+                          <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">
+                            {price}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         )}
 
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         <DialogFooter>
-          <Button onClick={handleConfirm} disabled={!canConfirm || isPending}>
+          <Button onClick={handleConfirm} disabled={!selected || isPending}>
             {isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             Add &amp; continue setup
           </Button>

@@ -6,6 +6,8 @@ import { MobileNavTrigger } from "@/components/shared/mobile-nav-trigger";
 import { NotificationInitializer } from "@/components/notifications/notification-initializer";
 import { TaskSelectionBar } from "@/components/board/task-selection-bar";
 import { ClientTourProvider } from "@/components/tour/ClientTourProvider";
+import { CatalogProvider } from "@/components/onboarding/catalog-context";
+import { loadCatalog } from "@/lib/onboarding/load-catalog";
 
 export default async function DashboardLayout({
   children,
@@ -34,6 +36,10 @@ export default async function DashboardLayout({
         })
       : [];
 
+  // Loaded once (per-request cached) so every client component under the
+  // dashboard can read the DB onboarding catalog via useCatalog().
+  const catalog = await loadCatalog();
+
   return (
     <>
       {/* Scoped scroll lockdown — only applies while a dashboard route is
@@ -60,7 +66,9 @@ export default async function DashboardLayout({
               every Tailwind utility (bg-card, border-border, etc.) inherits
               the lifted-glass palette. Light mode is unaffected. See
               docs/ui-patterns.md "App canvas theme" for the full reference. */}
-          <main className="app-canvas flex-1 overflow-auto">{children}</main>
+          <main className="app-canvas flex-1 overflow-auto">
+            <CatalogProvider catalog={catalog}>{children}</CatalogProvider>
+          </main>
         </div>
         {/* Bulk task action bar — appears bottom-center when 1+ tasks
             are selected on any board. Gated to admin/manager because

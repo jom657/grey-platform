@@ -15,9 +15,11 @@ import {
   getPackages,
   resolvePackageLabel,
   formatServicePrice,
+  offeringCadence,
   isInternalService,
 } from "@/lib/onboarding/catalog";
-import { parseServiceCodes } from "@/lib/onboarding/services";
+import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { parseServiceCodes, parseServiceSelections } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { enqueueProvisioning } from "@/lib/provisioning/queue";
 import { sectionServiceToProvision } from "@/lib/provisioning/section-complete";
@@ -86,14 +88,21 @@ async function resolveClientAccountId(projectId: string): Promise<string | null>
 async function loadServices(projectId: string): Promise<ServiceSelection[]> {
   const clientAccountId = await resolveClientAccountId(projectId);
   if (!clientAccountId) return [];
+  const catalog = await loadCatalog();
   const rows = await prisma.clientService.findMany({
     where: { clientAccountId },
     select: { code: true, packageKey: true },
   });
-  return SERVICE_ORDER.filter((c) => rows.some((r) => r.code === c)).map((c) => ({
-    code: c,
-    packageKey: rows.find((r) => r.code === c)!.packageKey,
-  }));
+  // À-la-carte: a client holds many offerings per group. Return them all,
+  // ordered by group (SERVICE_ORDER) then catalog offering order.
+  return rows
+    .map((r) => ({ code: r.code, packageKey: r.packageKey }))
+    .sort((a, b) => {
+      const g = SERVICE_ORDER.indexOf(a.code) - SERVICE_ORDER.indexOf(b.code);
+      if (g !== 0) return g;
+      const order = getPackages(catalog, a.code).map((p) => p.key);
+      return order.indexOf(a.packageKey ?? "") - order.indexOf(b.packageKey ?? "");
+    });
 }
 
 // Upsert the per-project onboarding row, stamping startedAt on first touch.
@@ -147,7 +156,7 @@ export interface OnboardingCounts {
 
 async function computeOnboardingCounts(projectId: string): Promise<OnboardingCounts> {
   const services = await loadServices(projectId);
-  const steps = resolveSteps(services);
+  const steps = resolveSteps(await loadCatalog(), services);
   const total = steps.length;
 
   const onboarding = await prisma.projectOnboarding.findUnique({
@@ -250,7 +259,7 @@ export async function saveProjectForms(
   }
 
   const services = await loadServices(projectId);
-  const steps = resolveSteps(services);
+  const steps = resolveSteps(await loadCatalog(), services);
   const stepByKey = new Map(steps.map((s) => [s.key, s]));
   const onboardingId = await ensureOnboarding(projectId);
 
@@ -294,7 +303,7 @@ export async function saveProjectForms(
   const skippedTitles = allStates
     .filter((s) => s.status === OnboardingStepStatus.SKIPPED && stepByKey.has(s.stepKey))
     .map((s) => stepByKey.get(s.stepKey)!.title);
-  await projectAnswersToOverview(projectId, flat, services.map((s) => s.code), skippedTitles);
+  await projectAnswersToOverview(projectId, flat, services.map((s) => s.code as ServiceCode), skippedTitles);
 
   // Mirror the client identity/contact fields into the central ClientAccount.
   try {
@@ -323,7 +332,7 @@ export async function getOnboardingState(projectId: string): Promise<OnboardingS
   if (!project) return null;
 
   const services = await loadServices(projectId);
-  const steps = resolveSteps(services);
+  const steps = resolveSteps(await loadCatalog(), services);
 
   const onboardingId = await ensureOnboarding(projectId);
   const states = await prisma.onboardingStepState.findMany({
@@ -429,7 +438,7 @@ async function setStepStatus(
   }
 
   const services = await loadServices(projectId);
-  const totalSteps = resolveSteps(services).length;
+  const totalSteps = resolveSteps(await loadCatalog(), services).length;
   const onboardingId = await ensureOnboarding(projectId);
 
   await prisma.onboardingStepState.upsert({
@@ -466,8 +475,8 @@ async function setStepStatus(
           )
           .map((s) => s.stepKey),
       );
-      const code = sectionServiceToProvision(stepKey, services, (k) => terminal.has(k));
-      if (code) void enqueueProvisioning(projectId, [code]);
+      const code = sectionServiceToProvision(await loadCatalog(), stepKey, services, (k) => terminal.has(k));
+      if (code) void enqueueProvisioning(projectId, [code as ServiceCode]);
     } catch (err) {
       console.error("[provisioning] section-complete check failed:", (err as Error).message);
     }
@@ -563,7 +572,7 @@ export async function completeOnboarding(
   }
 
   const services = await loadServices(projectId);
-  const steps = resolveSteps(services);
+  const steps = resolveSteps(await loadCatalog(), services);
   const totalSteps = steps.length;
   const onboardingId = await ensureOnboarding(projectId);
 
@@ -596,7 +605,7 @@ export async function completeOnboarding(
   const completedCount = steps.length - toSkip.length;
   const skippedTitles = toSkip.map((s) => s.title);
 
-  await projectAnswersToOverview(projectId, flat, services.map((s) => s.code), skippedTitles);
+  await projectAnswersToOverview(projectId, flat, services.map((s) => s.code as ServiceCode), skippedTitles);
 
   // Centralize the client into the canonical ClientAccount hub (shared by
   // Projects + Analytics) and push it down to the magnet warehouse so
@@ -724,24 +733,29 @@ export async function getProjectServices(
 ): Promise<ServiceCode[] | null> {
   const access = await requireServiceManageAccess(projectId);
   if (!access.ok) return null;
-  return (await loadServices(projectId)).map((s) => s.code);
+  return (await loadServices(projectId)).map((s) => s.code as ServiceCode);
 }
 
-// Set the full list of a project's services (add missing, remove deselected).
-// Idempotent. Recomputes onboarding progress when an onboarding row exists,
-// since changing services changes the resolved step count. Never deletes
-// already-answered OnboardingStepState rows — orphaned answers are simply not
-// surfaced unless the service is re-added.
+// Offering identity for diffing — a client holds a SET of (code, packageKey).
+function offeringId(code: string, packageKey: string | null): string {
+  return `${code}::${packageKey ?? ""}`;
+}
+
+// Set the full list of a project's OFFERINGS (add missing, remove deselected).
+// À-la-carte: each selection is a (code, packageKey) pair. Idempotent.
+// Recomputes onboarding progress when underway. Never deletes already-answered
+// OnboardingStepState rows — orphaned answers resurface if the offering is
+// re-added (answers are keyed by stepKey, not by service).
 export async function setProjectServices(
   projectId: string,
-  codes: string[],
-): Promise<{ ok: boolean; services?: ServiceCode[]; error?: string }> {
+  selections: { code: string; packageKey: string | null }[],
+): Promise<{ ok: boolean; services?: ServiceSelection[]; error?: string }> {
   const access = await requireServiceManageAccess(projectId);
   if (!access.ok) return { ok: false, error: access.error };
 
-  const { valid, invalid } = parseServiceCodes(codes);
+  const { valid, invalid } = parseServiceSelections(await loadCatalog(), selections);
   if (invalid.length > 0) {
-    return { ok: false, error: `Unknown service code(s): ${invalid.join(", ")}` };
+    return { ok: false, error: `Unknown service/package: ${invalid.join(", ")}` };
   }
 
   const clientAccountId = await resolveClientAccountId(projectId);
@@ -752,20 +766,21 @@ export async function setProjectServices(
     };
   }
 
-  const existing = (await loadServices(projectId)).map((s) => s.code);
-  const target = new Set(valid);
-  const toAdd = valid.filter((c) => !existing.includes(c));
-  const toRemove = existing.filter((c) => !target.has(c));
+  const existing = await loadServices(projectId);
+  const targetIds = new Set(valid.map((s) => offeringId(s.code, s.packageKey)));
+  const existingIds = new Set(existing.map((s) => offeringId(s.code, s.packageKey)));
+  const toAdd = valid.filter((s) => !existingIds.has(offeringId(s.code, s.packageKey)));
+  const toRemove = existing.filter((s) => !targetIds.has(offeringId(s.code, s.packageKey)));
 
   await prisma.$transaction(async (tx) => {
-    if (toRemove.length > 0) {
+    for (const s of toRemove) {
       await tx.clientService.deleteMany({
-        where: { clientAccountId, code: { in: toRemove } },
+        where: { clientAccountId, code: s.code as ServiceCode, packageKey: s.packageKey },
       });
     }
     if (toAdd.length > 0) {
       await tx.clientService.createMany({
-        data: toAdd.map((code) => ({ clientAccountId, code })),
+        data: toAdd.map((s) => ({ clientAccountId, code: s.code as ServiceCode, packageKey: s.packageKey })),
         skipDuplicates: true,
       });
     }
@@ -777,7 +792,7 @@ export async function setProjectServices(
     select: { id: true, completedAt: true },
   });
   if (onboarding && !onboarding.completedAt) {
-    const totalSteps = resolveSteps(valid.map((code) => ({ code, packageKey: null }))).length;
+    const totalSteps = resolveSteps(await loadCatalog(), valid).length;
     await recomputeProgress(onboarding.id, totalSteps);
   }
 
@@ -796,21 +811,25 @@ export async function setProjectServices(
 // ---------------------------------------------------------------------------
 export interface ServicePlanItem {
   code: ServiceCode;
+  packageKey: string | null;
+  /** The group label (e.g. "SEO", "Paid Ads"). */
+  groupLabel: string;
+  /** The offering label (e.g. "Local SEO", "Facebook Ads"). Falls back to the
+   *  group label for legacy keyless rows. */
   label: string;
   cadence: BillingCadence;
   billingStatus: BillingStatus;
   lastPaidAt: string | null;
   requestedByClient: boolean;
-  packageKey: string | null;
-  packageLabel: string | null;
-  priceDisplay: string; // "" when the service has no package
+  priceDisplay: string; // "" when the offering has no price
 }
 
-// Load a project's services with billing details, in stable catalog order.
-// Includes CANCELED rows (callers decide whether to surface them).
+// Load a project's OFFERINGS with billing details, one item per offering, in
+// stable group + offering order. Includes CANCELED rows (callers filter).
 async function loadServiceDetails(projectId: string): Promise<ServicePlanItem[]> {
   const clientAccountId = await resolveClientAccountId(projectId);
   if (!clientAccountId) return [];
+  const catalog = await loadCatalog();
   const rows = await prisma.clientService.findMany({
     where: { clientAccountId },
     select: {
@@ -821,21 +840,23 @@ async function loadServiceDetails(projectId: string): Promise<ServicePlanItem[]>
       packageKey: true,
     },
   });
-  const byCode = new Map(rows.map((r) => [r.code, r]));
-  return SERVICE_ORDER.filter((c) => byCode.has(c)).map((c) => {
-    const r = byCode.get(c)!;
-    return {
-      code: c,
-      label: SERVICE_META[c].label,
-      cadence: SERVICE_META[c].cadence,
-      billingStatus: r.billingStatus,
-      lastPaidAt: r.lastPaidAt?.toISOString() ?? null,
-      requestedByClient: r.requestedByClient,
-      packageKey: r.packageKey,
-      packageLabel: resolvePackageLabel(c, r.packageKey),
-      priceDisplay: formatServicePrice(c, r.packageKey),
-    };
+  const ordered = rows.sort((a, b) => {
+    const g = SERVICE_ORDER.indexOf(a.code) - SERVICE_ORDER.indexOf(b.code);
+    if (g !== 0) return g;
+    const order = getPackages(catalog, a.code).map((p) => p.key);
+    return order.indexOf(a.packageKey ?? "") - order.indexOf(b.packageKey ?? "");
   });
+  return ordered.map((r) => ({
+    code: r.code,
+    packageKey: r.packageKey,
+    groupLabel: SERVICE_META[r.code].label,
+    label: resolvePackageLabel(catalog, r.code, r.packageKey) ?? SERVICE_META[r.code].label,
+    cadence: offeringCadence(catalog, r.code, r.packageKey),
+    billingStatus: r.billingStatus,
+    lastPaidAt: r.lastPaidAt?.toISOString() ?? null,
+    requestedByClient: r.requestedByClient,
+    priceDisplay: formatServicePrice(catalog, r.code, r.packageKey),
+  }));
 }
 
 // Notify a project's team (owner + members, minus one user) in-app.
@@ -908,16 +929,12 @@ export async function addClientService(
     return { ok: false, error: "Unknown service" };
   }
 
-  // A package is required whenever the service offers them; validate against
-  // the catalog so a stale/invalid key can't be persisted.
-  const pkgs = getPackages(svc);
-  let pkgKey: string | null = null;
-  if (pkgs.length > 0) {
-    if (!packageKey || !pkgs.some((p) => p.key === packageKey)) {
-      return { ok: false, error: "Please choose a package for this service." };
-    }
-    pkgKey = packageKey;
+  // Every offering is identified by its packageKey — require + validate it.
+  const pkgs = getPackages(await loadCatalog(), svc);
+  if (!packageKey || !pkgs.some((p) => p.key === packageKey)) {
+    return { ok: false, error: "Please choose a service to add." };
   }
+  const pkgKey: string = packageKey;
 
   const clientAccountId = await resolveClientAccountId(projectId);
   if (!clientAccountId) {
@@ -925,15 +942,15 @@ export async function addClientService(
   }
 
   const existing = await prisma.clientService.findUnique({
-    where: { clientAccountId_code: { clientAccountId, code: svc } },
+    where: { clientAccountId_code_packageKey: { clientAccountId, code: svc, packageKey: pkgKey } },
     select: { id: true, billingStatus: true },
   });
   if (existing) {
     if (existing.billingStatus === BillingStatus.CANCELED) {
-      // Re-activating a previously canceled service — flip back to PENDING.
+      // Re-activating a previously canceled offering — flip back to PENDING.
       await prisma.clientService.update({
         where: { id: existing.id },
-        data: { billingStatus: BillingStatus.PENDING, requestedByClient: true, packageKey: pkgKey },
+        data: { billingStatus: BillingStatus.PENDING, requestedByClient: true },
       });
     } else {
       return { ok: false, error: "That service is already on your plan." };
@@ -953,7 +970,7 @@ export async function addClientService(
   // The new service adds onboarding steps. Reopen a completed onboarding so the
   // "Resume setup" banner returns and the client is guided to fill them.
   const onboardingId = await ensureOnboarding(projectId);
-  const totalSteps = resolveSteps(await loadServices(projectId)).length;
+  const totalSteps = resolveSteps(await loadCatalog(), await loadServices(projectId)).length;
   await prisma.projectOnboarding.update({
     where: { id: onboardingId },
     data: { completedAt: null },
@@ -984,11 +1001,12 @@ export async function addClientService(
   return { ok: true, redirectTo: `/projects/${projectId}/onboarding` };
 }
 
-// Team-facing: update a single service's billing status + last-paid date.
-// Cadence is fixed per service and not editable. Team-only.
+// Team-facing: update a single offering's billing status + last-paid date.
+// Targets the offering by (code, packageKey). Cadence is fixed. Team-only.
 export async function updateServiceBilling(
   projectId: string,
   code: string,
+  packageKey: string | null,
   input: { billingStatus: string; lastPaidAt: string | null },
 ): Promise<{ ok: boolean; error?: string }> {
   const access = await requireServiceManageAccess(projectId);
@@ -1014,8 +1032,8 @@ export async function updateServiceBilling(
   const clientAccountId = await resolveClientAccountId(projectId);
   if (!clientAccountId) return { ok: false, error: "This project has no linked client." };
 
-  const existing = await prisma.clientService.findUnique({
-    where: { clientAccountId_code: { clientAccountId, code: svc } },
+  const existing = await prisma.clientService.findFirst({
+    where: { clientAccountId, code: svc, packageKey },
     select: { id: true },
   });
   if (!existing) return { ok: false, error: "Service not on this client" };
@@ -1026,47 +1044,6 @@ export async function updateServiceBilling(
   });
 
   revalidatePath(`/projects/${projectId}/settings`);
-  revalidatePath("/dashboard");
-  return { ok: true };
-}
-
-// Set (or clear) a service's package tier from the team's Project Settings
-// panel. Validated against the catalog. For ADS this also changes which
-// onboarding steps apply (PPC vs LSA); progress recomputes on next completion.
-export async function setServicePackage(
-  projectId: string,
-  code: string,
-  packageKey: string | null,
-): Promise<{ ok: boolean; error?: string }> {
-  const access = await requireServiceManageAccess(projectId);
-  if (!access.ok) return { ok: false, error: access.error };
-
-  const { valid, invalid } = parseServiceCodes([code]);
-  if (invalid.length > 0 || valid.length !== 1) {
-    return { ok: false, error: "Unknown service" };
-  }
-  const svc = valid[0];
-
-  if (packageKey != null && !getPackages(svc).some((p) => p.key === packageKey)) {
-    return { ok: false, error: "Unknown package" };
-  }
-
-  const clientAccountId = await resolveClientAccountId(projectId);
-  if (!clientAccountId) return { ok: false, error: "This project has no linked client." };
-
-  const existing = await prisma.clientService.findUnique({
-    where: { clientAccountId_code: { clientAccountId, code: svc } },
-    select: { id: true },
-  });
-  if (!existing) return { ok: false, error: "Service not on this client" };
-
-  await prisma.clientService.update({
-    where: { id: existing.id },
-    data: { packageKey },
-  });
-
-  revalidatePath(`/projects/${projectId}/settings`);
-  revalidatePath(`/projects/${projectId}`);
   revalidatePath("/dashboard");
   return { ok: true };
 }
