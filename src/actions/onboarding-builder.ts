@@ -8,6 +8,7 @@
 // revalidatePath refreshes the builder page.
 
 import { revalidatePath } from "next/cache";
+import type { QuestionType } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { slugKey } from "@/lib/onboarding/keygen";
@@ -162,5 +163,139 @@ export async function setOfferingForms(offeringId: string, sectionIds: string[])
       data: sectionIds.map((sectionId, i) => ({ offeringId, sectionId, position: i })),
     }),
   ]);
+  return done();
+}
+
+// ── Forms (sections) ──────────────────────────────────────────────────────
+
+export async function createForm(input: {
+  title: string;
+  description?: string;
+  alwaysInclude?: boolean;
+}): Promise<Result> {
+  await requireAdminOrManager();
+  const title = input.title.trim();
+  if (!title) return { ok: false, error: "Title is required" };
+  const rows = await prisma.formSection.findMany({ select: { key: true, position: true } });
+  const taken = new Set(rows.map((r) => r.key));
+  const maxPos = rows.reduce((m, r) => Math.max(m, r.position), -1);
+  await prisma.formSection.create({
+    data: {
+      key: slugKey(title, taken),
+      title,
+      description: input.description ?? null,
+      alwaysInclude: input.alwaysInclude ?? false,
+      position: maxPos + 1,
+    },
+  });
+  return done();
+}
+
+export async function updateForm(
+  id: string,
+  input: { title?: string; description?: string | null; alwaysInclude?: boolean },
+): Promise<Result> {
+  await requireAdminOrManager();
+  if (input.title !== undefined && !input.title.trim()) return { ok: false, error: "Title is required" };
+  await prisma.formSection.update({
+    where: { id },
+    data: {
+      ...(input.title !== undefined ? { title: input.title.trim() } : {}),
+      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.alwaysInclude !== undefined ? { alwaysInclude: input.alwaysInclude } : {}),
+    },
+  });
+  return done();
+}
+
+export async function retireForm(id: string): Promise<Result> {
+  await requireAdminOrManager();
+  await prisma.formSection.update({ where: { id }, data: { retiredAt: new Date() } });
+  return done();
+}
+
+export async function reorderForms(orderedIds: string[]): Promise<Result> {
+  await requireAdminOrManager();
+  await prisma.$transaction(
+    orderedIds.map((id, i) => prisma.formSection.update({ where: { id }, data: { position: i } })),
+  );
+  return done();
+}
+
+// ── Questions ─────────────────────────────────────────────────────────────
+
+export type QuestionInput = {
+  label: string;
+  type: QuestionType;
+  help?: string | null;
+  placeholder?: string | null;
+  required?: boolean;
+  options?: string[];
+  link?: string | null;
+  frontPageKey?: string | null;
+  instructions?: string[];
+  grantTo?: string | null;
+};
+
+export async function createQuestion(sectionId: string, input: QuestionInput): Promise<Result> {
+  await requireAdminOrManager();
+  const label = input.label.trim();
+  if (!label) return { ok: false, error: "Label is required" };
+  const rows = await prisma.question.findMany({ where: { sectionId }, select: { key: true, position: true } });
+  const taken = new Set(rows.map((r) => r.key));
+  const maxPos = rows.reduce((m, r) => Math.max(m, r.position), -1);
+  await prisma.question.create({
+    data: {
+      sectionId,
+      key: slugKey(label, taken),
+      label,
+      type: input.type,
+      help: input.help ?? null,
+      placeholder: input.placeholder ?? null,
+      required: input.required ?? false,
+      options: input.options ?? [],
+      link: input.link ?? null,
+      frontPageKey: input.frontPageKey ?? null,
+      instructions: input.instructions ?? [],
+      grantTo: input.grantTo ?? null,
+      position: maxPos + 1,
+    },
+  });
+  return done();
+}
+
+export async function updateQuestion(id: string, input: Partial<QuestionInput>): Promise<Result> {
+  await requireAdminOrManager();
+  if (input.label !== undefined && !input.label.trim()) return { ok: false, error: "Label is required" };
+  await prisma.question.update({
+    where: { id },
+    data: {
+      ...(input.label !== undefined ? { label: input.label.trim() } : {}),
+      ...(input.type !== undefined ? { type: input.type } : {}),
+      ...(input.help !== undefined ? { help: input.help } : {}),
+      ...(input.placeholder !== undefined ? { placeholder: input.placeholder } : {}),
+      ...(input.required !== undefined ? { required: input.required } : {}),
+      ...(input.options !== undefined ? { options: input.options } : {}),
+      ...(input.link !== undefined ? { link: input.link } : {}),
+      ...(input.frontPageKey !== undefined ? { frontPageKey: input.frontPageKey } : {}),
+      ...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
+      ...(input.grantTo !== undefined ? { grantTo: input.grantTo } : {}),
+    },
+  });
+  return done();
+}
+
+export async function retireQuestion(id: string): Promise<Result> {
+  await requireAdminOrManager();
+  await prisma.question.update({ where: { id }, data: { retiredAt: new Date() } });
+  return done();
+}
+
+export async function reorderQuestions(sectionId: string, orderedIds: string[]): Promise<Result> {
+  await requireAdminOrManager();
+  void sectionId; // reorder is by explicit id list; sectionId documents the scope
+  await prisma.$transaction(
+    orderedIds.map((id, i) => prisma.question.update({ where: { id }, data: { position: i } })),
+  );
   return done();
 }

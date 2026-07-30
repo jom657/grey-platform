@@ -18,12 +18,16 @@ import {
   reorderGroups,
   createOffering,
   setOfferingForms,
+  createForm,
+  createQuestion,
 } from "@/actions/onboarding-builder";
 
 const m = prisma as unknown as {
   serviceGroup: { findMany: jest.Mock; create: jest.Mock; update: jest.Mock };
   offering: { findMany: jest.Mock; create: jest.Mock; update: jest.Mock };
   offeringSection: { deleteMany: jest.Mock; createMany: jest.Mock };
+  formSection: { findMany: jest.Mock; create: jest.Mock; update: jest.Mock };
+  question: { findMany: jest.Mock; create: jest.Mock; update: jest.Mock };
   $transaction: jest.Mock;
 };
 
@@ -76,4 +80,40 @@ it("setOfferingForms replaces links with positioned rows", async () => {
       { offeringId: "o1", sectionId: "s1", position: 1 },
     ],
   });
+});
+
+it("createForm slugs the title into a unique FormSection key", async () => {
+  m.formSection.findMany.mockResolvedValue([{ key: "seo-access", position: 3 }]);
+  m.formSection.create.mockResolvedValue({ id: "f1" });
+  const res = await createForm({ title: "SEO Access", alwaysInclude: true });
+  expect(res.ok).toBe(true);
+  expect(m.formSection.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ key: "seo-access-2", title: "SEO Access", alwaysInclude: true, position: 4 }) }),
+  );
+});
+
+it("createQuestion keys within its section and persists select options", async () => {
+  m.question.findMany.mockResolvedValue([{ key: "annual-revenue", position: 0 }]);
+  m.question.create.mockResolvedValue({ id: "q1" });
+  const res = await createQuestion("f1", { label: "Company size", type: "select", options: ["1-5", "6-20"] });
+  expect(res.ok).toBe(true);
+  expect(m.question.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { sectionId: "f1" } }));
+  expect(m.question.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ sectionId: "f1", key: "company-size", type: "select", options: ["1-5", "6-20"], position: 1 }) }),
+  );
+});
+
+it("createQuestion persists grant-access instructions + grantTo", async () => {
+  m.question.findMany.mockResolvedValue([]);
+  m.question.create.mockResolvedValue({ id: "q2" });
+  await createQuestion("f1", { label: "Grant GBP access", type: "grantAccess", grantTo: "access@x.com", instructions: ["step 1", "step 2"] });
+  expect(m.question.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ grantTo: "access@x.com", instructions: ["step 1", "step 2"] }) }),
+  );
+});
+
+it("createQuestion rejects a blank label", async () => {
+  const res = await createQuestion("f1", { label: "   ", type: "text" });
+  expect(res.ok).toBe(false);
+  expect(m.question.create).not.toHaveBeenCalled();
 });
