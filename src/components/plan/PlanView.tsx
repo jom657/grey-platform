@@ -128,14 +128,21 @@ export function PlanView({ projects }: { projects: PlanProject[] }) {
                           className="flex items-center justify-between gap-3 px-5 py-3.5"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-[14px] font-medium">
-                              {s.label}
-                              {s.groupLabel !== s.label && (
-                                <span className="ml-1.5 font-normal text-muted-foreground">
-                                  · {s.groupLabel}
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate text-[14px] font-medium">
+                                {s.label}
+                                {s.groupLabel !== s.label && (
+                                  <span className="ml-1.5 font-normal text-muted-foreground">
+                                    · {s.groupLabel}
+                                  </span>
+                                )}
+                              </p>
+                              {s.retired && (
+                                <span className="shrink-0 rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 ring-1 ring-inset ring-amber-500/25 dark:text-amber-400">
+                                  Retired
                                 </span>
                               )}
-                            </p>
+                            </div>
                             <p className="mt-0.5 text-[12px] text-muted-foreground">
                               {s.priceDisplay && (
                                 <span className="font-medium tabular-nums text-foreground/80">

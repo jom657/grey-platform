@@ -15,6 +15,7 @@ import {
   type BillingCadence,
   type ServiceSelection,
   getPackages,
+  findPackage,
   resolvePackageLabel,
   formatServicePrice,
   offeringCadence,
@@ -224,6 +225,12 @@ export async function getClientOnboardingBanners(): Promise<OnboardingBanner[]> 
   const banners: OnboardingBanner[] = [];
   for (const p of projects) {
     const counts = await computeOnboardingCounts(p.id);
+    // Grandfathering: a client who already finished is never re-nudged, even if
+    // forms/questions were added to their services afterward — those apply only
+    // to clients who onboard after the change. (Admins can re-open a specific
+    // client manually.) Without this, a newly-added step would push pending > 0
+    // and resurrect the banner for a completed client.
+    if (counts.completedAt) continue;
     if (counts.pending <= 0) continue; // every step addressed → no nag
     banners.push({
       projectId: p.id,
@@ -834,14 +841,20 @@ export interface ServicePlanItem {
   lastPaidAt: string | null;
   requestedByClient: boolean;
   priceDisplay: string; // "" when the offering has no price
+  /** The offering was retired from the catalog but the client still holds it —
+   *  kept as billing history and flagged so the UI can mark it "Retired". */
+  retired: boolean;
 }
 
 // Load a project's OFFERINGS with billing details, one item per offering, in
 // stable group + offering order. Includes CANCELED rows (callers filter).
+// Display resolves off the retired-inclusive catalog so a retired-but-held
+// offering still shows its real name/price; `retired` is set when the offering
+// no longer exists in the ACTIVE catalog.
 async function loadServiceDetails(projectId: string): Promise<ServicePlanItem[]> {
   const clientAccountId = await resolveClientAccountId(projectId);
   if (!clientAccountId) return [];
-  const catalog = await loadCatalog();
+  const [activeCatalog, catalog] = await Promise.all([loadCatalog(), loadFullCatalog()]);
   const rows = await prisma.clientService.findMany({
     where: { clientAccountId },
     select: {
@@ -868,6 +881,7 @@ async function loadServiceDetails(projectId: string): Promise<ServicePlanItem[]>
     lastPaidAt: r.lastPaidAt?.toISOString() ?? null,
     requestedByClient: r.requestedByClient,
     priceDisplay: formatServicePrice(catalog, r.code, r.packageKey),
+    retired: r.packageKey != null && !findPackage(activeCatalog, r.code, r.packageKey),
   }));
 }
 

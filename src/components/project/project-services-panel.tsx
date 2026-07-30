@@ -315,6 +315,11 @@ export function ProjectServicesPanel({ projectId }: ProjectServicesPanelProps) {
                                   client added
                                 </span>
                               )}
+                              {s.retired && (
+                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground ring-1 ring-inset ring-border/60">
+                                  retired
+                                </span>
+                              )}
                             </span>
                             <span className="text-[11px] text-muted-foreground">{s.groupLabel}</span>
                           </span>
