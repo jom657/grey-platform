@@ -9,7 +9,13 @@ type Automation = {
   id: string
   cronExpr: string
   digestChannel: string | null
-  skill: { displayName: string | null; name: string } | null
+  input: unknown
+  skill: {
+    displayName: string | null
+    name: string
+    promptTemplate: string | null
+    claudeCodeSkillName: string | null
+  } | null
 }
 
 const TABS = ['Results', 'Clients', 'Settings'] as const

@@ -35,10 +35,29 @@ export async function getAutomation(key: string) {
   return prisma.automation.findUnique({
     where: { key },
     include: {
-      skill: { select: { id: true, name: true, displayName: true } },
+      skill: {
+        select: { id: true, name: true, displayName: true, promptTemplate: true, claudeCodeSkillName: true },
+      },
       _count: { select: { clients: true } },
     },
   })
+}
+
+// Edit the instructions the agent follows. For automations on the generic
+// sidecar runner, the linked skill's promptTemplate IS the whole logic — so
+// this is the single place to control what the automation does.
+export async function updateAutomationInstructions(automationId: string, promptTemplate: string) {
+  await requireAdminOrManager()
+  const automation = await prisma.automation.findUniqueOrThrow({
+    where: { id: automationId },
+    select: { skillId: true },
+  })
+  await prisma.skill.update({
+    where: { id: automation.skillId },
+    data: { promptTemplate },
+  })
+  revalidatePath('/automations')
+  return { ok: true }
 }
 
 export async function toggleAutomation(id: string, enabled: boolean) {
