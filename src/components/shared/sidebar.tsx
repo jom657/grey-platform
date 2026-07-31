@@ -20,6 +20,7 @@ import {
   Key,
   BookOpen,
   Zap,
+  Workflow,
   ListTodo,
   KeyRound,
   HelpCircle,
@@ -259,6 +260,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
   const agentChildren: NavItemDef[] = [
     { title: "Clients", href: "/agents", icon: Bot },
     { title: "Global Agents", href: "/agents/global", icon: Globe },
+    { title: "Automations", href: "/automations", icon: Workflow },
     { title: "Skills", href: "/agents/skills", icon: Zap },
     { title: "Tasks", href: "/agents/tasks", icon: ListTodo },
     // AI Settings holds provider API keys — admin-only.
