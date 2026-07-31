@@ -1909,9 +1909,9 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (39)</p>
+          <p className="text-sm font-medium mb-2">Available tools (42)</p>
           <div className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
-            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","get_project_forms","create_template","create_email_template","create_subproject","apply_template","assign_project_client","set_project_services","list_project_services","search_analytics_clients","get_client_kpis","get_client_platform_report","send_whatsapp_message","list_clients_with_whatsapp","ghl_list_locations","ghl_get_location","ghl_search_contacts","ghl_get_contact","ghl_get_pipelines","ghl_search_opportunities","ghl_list_conversations","ghl_get_conversation_messages","ghl_list_calendar_events"].map((t) => (
+            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","get_project_forms","create_template","create_email_template","create_subproject","apply_template","assign_project_client","set_project_services","list_project_services","search_analytics_clients","get_client_kpis","get_client_platform_report","send_whatsapp_message","list_clients_with_whatsapp","serp_search","list_forum_mentions","log_forum_mention","ghl_list_locations","ghl_get_location","ghl_search_contacts","ghl_get_contact","ghl_get_pipelines","ghl_search_opportunities","ghl_list_conversations","ghl_get_conversation_messages","ghl_list_calendar_events"].map((t) => (
               <code key={t} className="bg-muted rounded px-1.5 py-0.5">{t}</code>
             ))}
           </div>

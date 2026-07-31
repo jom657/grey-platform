@@ -43,6 +43,8 @@ import {
 import { computeDetailedAnalytics } from "@/lib/magnet/detailed-queries";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { registerGhlTools } from "@/lib/crm/mcp-tools";
+import { serpSearch } from "@/lib/serp";
+import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import type {
   AnalyticsWindow,
   CustomRange,
@@ -1106,6 +1108,61 @@ function buildServer(apiKey?: ApiKeyDetails) {
       if (!apiKey) return err("Unauthorized");
       const clients = await listClientsWithWhatsapp();
       return ok(clients);
+    }
+  );
+
+  // ── serp_search ────────────────────────────────────────────────────────────
+  server.tool(
+    "serp_search",
+    "Run a Google SERP query via the configured provider (default MCP Scraper). Returns organic results (position, title, url, domain, snippet). Use for site:reddit.com / site:facebook.com/groups recommendation-ask scans.",
+    {
+      query: z.string().describe("Full SERP query string"),
+      provider: z.string().optional().describe("Override provider key (default = admin setting)"),
+      gl: z.string().optional().describe("Geo country code, default 'us'"),
+    },
+    async ({ query, provider, gl }) => {
+      try {
+        const results = await serpSearch(query, { provider, gl });
+        return ok(results);
+      } catch (e) {
+        return err(e instanceof Error ? e.message : String(e));
+      }
+    }
+  );
+
+  // ── list_forum_mentions ─────────────────────────────────────────────────────
+  server.tool(
+    "list_forum_mentions",
+    "Return already-seen forum thread URLs for a client (for dedup) plus a services/city hint. Call this BEFORE logging anything.",
+    { clientAccountId: z.string().describe("ClientAccount id") },
+    async ({ clientAccountId }) => {
+      try {
+        return ok(await listForumMentions(clientAccountId));
+      } catch (e) {
+        return err(e instanceof Error ? e.message : String(e));
+      }
+    }
+  );
+
+  // ── log_forum_mention ───────────────────────────────────────────────────────
+  server.tool(
+    "log_forum_mention",
+    "Persist ONE new forum recommendation-ask thread for a client (dedup by unique constraint; returns isNew) and mirror it to the client's Forum Mentions sheet. Never log a URL already returned by list_forum_mentions.",
+    {
+      clientAccountId: z.string(),
+      platform: z.enum(["REDDIT", "FACEBOOK_GROUP"]),
+      threadUrl: z.string(),
+      snippet: z.string(),
+      service: z.string().optional(),
+      city: z.string().optional(),
+      query: z.string().optional(),
+    },
+    async (args) => {
+      try {
+        return ok(await logForumMention(args));
+      } catch (e) {
+        return err(e instanceof Error ? e.message : String(e));
+      }
     }
   );
 
