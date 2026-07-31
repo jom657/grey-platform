@@ -66,6 +66,7 @@ model User {
   startedConversations   AgentConversation[]         @relation("ConversationStarter")
   createdSkills          Skill[]                     @relation("SkillCreator")
   createdScheduledSkills ScheduledSkill[]            @relation("ScheduledSkillCreator")
+  automationsCreated     Automation[]                @relation("AutomationCreator")
   subprojectMemberships  Subproject[]                @relation("SubprojectMembers")
   activityLogs           ActivityLog[]
   chatMessages           ProjectMessage[]            @relation("ChatMessageAuthor")
@@ -219,10 +220,11 @@ model ClientAccount {
   // person own several distinct businesses while blocking accidental dupes.
   dedupKey String? @unique
 
-  project        Project?
-  clientServices ClientService[]
-  skillRuns      SkillRun[]
-  forumMentions  ForumMention[]
+  project           Project?
+  clientServices    ClientService[]
+  skillRuns         SkillRun[]
+  forumMentions     ForumMention[]
+  automationClients AutomationClient[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -970,10 +972,54 @@ model ForumMention {
   foundAt         DateTime      @default(now())
   respondedAt     DateTime?
   taskId          String?
+  status          MentionStatus @default(NEW)
   clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
 
   @@unique([clientAccountId, threadUrl])
   @@index([clientAccountId, foundAt])
+}
+
+enum MentionStatus {
+  NEW
+  ENGAGED
+  DISMISSED
+}
+
+model Automation {
+  id            String             @id @default(cuid())
+  key           String             @unique
+  name          String
+  description   String?
+  skillId       String
+  cronExpr      String
+  enabled       Boolean            @default(false)
+  digestChannel String?
+  input         Json?
+  nextRunAt     DateTime?
+  lastRunAt     DateTime?
+  lastRunOk     Boolean?
+  lastRunError  String?
+  createdById   String
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  skill         Skill              @relation(fields: [skillId], references: [id])
+  createdBy     User               @relation("AutomationCreator", fields: [createdById], references: [id])
+  clients       AutomationClient[]
+
+  @@index([enabled, nextRunAt])
+}
+
+model AutomationClient {
+  id              String        @id @default(cuid())
+  automationId    String
+  clientAccountId String
+  enabled         Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  automation      Automation    @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([automationId, clientAccountId])
+  @@index([automationId, enabled])
 }
 
 // Project Overview Models
@@ -1523,6 +1569,7 @@ model Skill {
   agentSkills   AgentSkill[]
   runs          SkillRun[]
   scheduledRuns ScheduledSkill[]
+  automations   Automation[]
 }
 
 // One scheduled, recurring run of a skill. The in-process scheduler ticks
