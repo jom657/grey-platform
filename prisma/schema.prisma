@@ -222,6 +222,7 @@ model ClientAccount {
   project        Project?
   clientServices ClientService[]
   skillRuns      SkillRun[]
+  forumMentions  ForumMention[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -947,6 +948,32 @@ model SystemSettings {
   // files. Falls back to the GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID env
   // var when unset, then "root" if neither is set.
   aiImagesDriveParentFolderId String?
+  // System-wide default SERP provider used by the serp_search MCP tool when a
+  // caller doesn't override it. Admin-editable at /agents/settings.
+  defaultSerpProvider         String     @default("MCP_SCRAPER")
+}
+
+enum ScheduledScope {
+  SINGLE_CLIENT
+  ALL_ACTIVE_CLIENTS
+}
+
+model ForumMention {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  platform        String // "REDDIT" | "FACEBOOK_GROUP"
+  threadUrl       String
+  snippet         String        @db.Text
+  service         String?
+  city            String?
+  query           String?       @db.Text
+  foundAt         DateTime      @default(now())
+  respondedAt     DateTime?
+  taskId          String?
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([clientAccountId, threadUrl])
+  @@index([clientAccountId, foundAt])
 }
 
 // Project Overview Models
@@ -1458,40 +1485,40 @@ enum RunStatus {
 }
 
 model Skill {
-  id                 String      @id @default(cuid())
-  name               String      @unique
-  displayName        String
-  description        String      @db.Text
-  skillType          SkillType
-  isBuiltIn          Boolean     @default(false)
-  promptTemplate     String?     @db.Text
-  outputSchema       Json?
-  httpMethod         String?
-  httpUrlTemplate    String?
-  httpHeaders        Json?
-  httpBodyTemplate   String?     @db.Text
-  httpAuthType       String?
+  id                  String      @id @default(cuid())
+  name                String      @unique
+  displayName         String
+  description         String      @db.Text
+  skillType           SkillType
+  isBuiltIn           Boolean     @default(false)
+  promptTemplate      String?     @db.Text
+  outputSchema        Json?
+  httpMethod          String?
+  httpUrlTemplate     String?
+  httpHeaders         Json?
+  httpBodyTemplate    String?     @db.Text
+  httpAuthType        String?
   // For skillType=CLAUDE_CODE: the target Claude Code skill on the sidecar
   // (matches a folder under the sidecar's .claude/skills/). The promptTemplate
   // is sent to it via the sidecar's POST /run.
   claudeCodeSkillName String?
-  inputSchema        Json
+  inputSchema         Json
   // Saved sample input for the in-builder Test Run panel — shape matches
   // the inputSchema, with values pre-filled by the admin so a single
   // click reproduces a known-good run.
-  sampleInput        Json?
+  sampleInput         Json?
   // For skillType=CHAIN: ordered list of steps, each
   // { skillId, skillName, inputBindings: { fieldName: '$inputs.x' | '$prev' | literal } }.
-  chainSteps         Json?
-  estimatedCostCents Int?
-  maxExecutionMs     Int         @default(60000)
-  providerOverride   AiProvider?
-  modelOverride      String?
-  enabled            Boolean     @default(true)
-  createdById        String?
-  createdBy          User?       @relation("SkillCreator", fields: [createdById], references: [id])
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
+  chainSteps          Json?
+  estimatedCostCents  Int?
+  maxExecutionMs      Int         @default(60000)
+  providerOverride    AiProvider?
+  modelOverride       String?
+  enabled             Boolean     @default(true)
+  createdById         String?
+  createdBy           User?       @relation("SkillCreator", fields: [createdById], references: [id])
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
 
   agentSkills   AgentSkill[]
   runs          SkillRun[]
@@ -1503,25 +1530,32 @@ model Skill {
 // recomputes nextRunAt from cronExpr. clientId is required because
 // SkillRun rows need a client for cost attribution.
 model ScheduledSkill {
-  id           String    @id @default(cuid())
-  name         String
-  skillId      String
-  skill        Skill     @relation(fields: [skillId], references: [id], onDelete: Cascade)
-  clientId     String
-  client       Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  cronExpr     String
+  id            String         @id @default(cuid())
+  name          String
+  skillId       String
+  skill         Skill          @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  clientId      String?
+  client        Client?        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  cronExpr      String
+  // Fan-out mode. SINGLE_CLIENT (default) runs once against `clientId`.
+  // ALL_ACTIVE_CLIENTS expands each tick into one run per active ClientAccount
+  // (with non-empty aiContext), injecting per-client context.
+  targetScope   ScheduledScope @default(SINGLE_CLIENT)
+  // When true, a fan-out batch posts one Discord digest of the run summaries.
+  postDigest    Boolean        @default(false)
+  digestChannel String?
   // Pre-filled inputs that will be passed to the skill on every tick.
   // Shape matches the skill's inputSchema; same coercion as Test Run.
-  input        Json?
-  enabled      Boolean   @default(true)
-  lastRunAt    DateTime?
-  lastRunOk    Boolean?
-  lastRunError String?
-  nextRunAt    DateTime
-  createdById  String
-  createdBy    User      @relation("ScheduledSkillCreator", fields: [createdById], references: [id])
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  input         Json?
+  enabled       Boolean        @default(true)
+  lastRunAt     DateTime?
+  lastRunOk     Boolean?
+  lastRunError  String?
+  nextRunAt     DateTime
+  createdById   String
+  createdBy     User           @relation("ScheduledSkillCreator", fields: [createdById], references: [id])
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@index([enabled, nextRunAt])
   @@index([clientId])
@@ -1541,30 +1575,30 @@ model AgentSkill {
 }
 
 model SkillRun {
-  id             String             @id @default(cuid())
-  clientId       String?
-  client         Client?            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  id              String             @id @default(cuid())
+  clientId        String?
+  client          Client?            @relation(fields: [clientId], references: [id], onDelete: Cascade)
   clientAccountId String?
-  clientAccount   ClientAccount?    @relation(fields: [clientAccountId], references: [id], onDelete: SetNull)
-  agentId        String?
-  agent          Agent?             @relation(fields: [agentId], references: [id])
-  conversationId String?
-  conversation   AgentConversation? @relation(fields: [conversationId], references: [id])
-  skillId        String?
-  skill          Skill?             @relation(fields: [skillId], references: [id])
-  skillName      String
-  input          Json
-  output         Json?
-  status         RunStatus          @default(QUEUED)
-  error          String?            @db.Text
-  queuedAt       DateTime           @default(now())
-  startedAt      DateTime?
-  completedAt    DateTime?
-  durationMs     Int?
-  tokensUsed     Int?
-  costCents      Int?
-  queueJobId     String?
-  origin         UsageOrigin        @default(AGENTS_TAB)
+  clientAccount   ClientAccount?     @relation(fields: [clientAccountId], references: [id], onDelete: SetNull)
+  agentId         String?
+  agent           Agent?             @relation(fields: [agentId], references: [id])
+  conversationId  String?
+  conversation    AgentConversation? @relation(fields: [conversationId], references: [id])
+  skillId         String?
+  skill           Skill?             @relation(fields: [skillId], references: [id])
+  skillName       String
+  input           Json
+  output          Json?
+  status          RunStatus          @default(QUEUED)
+  error           String?            @db.Text
+  queuedAt        DateTime           @default(now())
+  startedAt       DateTime?
+  completedAt     DateTime?
+  durationMs      Int?
+  tokensUsed      Int?
+  costCents       Int?
+  queueJobId      String?
+  origin          UsageOrigin        @default(AGENTS_TAB)
 
   @@index([clientId, status])
   @@index([status, queuedAt])
