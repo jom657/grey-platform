@@ -9,10 +9,7 @@ import { computeNextRun, isValidCronExpr } from '@/lib/agents/skills/scheduler'
 const createSchema = z.object({
   name: z.string().min(1).max(120),
   skillId: z.string().min(1),
-  clientId: z.string().min(1).optional(),
-  targetScope: z.enum(['SINGLE_CLIENT', 'ALL_ACTIVE_CLIENTS']).default('SINGLE_CLIENT'),
-  postDigest: z.boolean().default(false),
-  digestChannel: z.string().optional(),
+  clientId: z.string().min(1),
   cronExpr: z.string().min(1).max(120),
   input: z.record(z.string(), z.unknown()).optional(),
 })
@@ -29,16 +26,12 @@ export async function listScheduledSkills(skillId?: string) {
   })
 }
 
-export async function createScheduledSkill(data: z.input<typeof createSchema>) {
+export async function createScheduledSkill(data: z.infer<typeof createSchema>) {
   const { userId } = await requireAdminOrManager()
   const parsed = createSchema.parse(data)
 
   if (!isValidCronExpr(parsed.cronExpr)) {
     return { error: `Invalid cron expression: "${parsed.cronExpr}"` }
-  }
-
-  if (parsed.targetScope === 'SINGLE_CLIENT' && !parsed.clientId) {
-    return { error: 'A client is required for single-client schedules.' }
   }
 
   const nextRunAt = computeNextRun(parsed.cronExpr)
@@ -47,10 +40,7 @@ export async function createScheduledSkill(data: z.input<typeof createSchema>) {
     data: {
       name: parsed.name,
       skillId: parsed.skillId,
-      clientId: parsed.targetScope === 'ALL_ACTIVE_CLIENTS' ? null : parsed.clientId!,
-      targetScope: parsed.targetScope,
-      postDigest: parsed.postDigest,
-      digestChannel: parsed.digestChannel ?? null,
+      clientId: parsed.clientId,
       cronExpr: parsed.cronExpr,
       input: parsed.input as import('@prisma/client').Prisma.InputJsonValue | undefined,
       nextRunAt,

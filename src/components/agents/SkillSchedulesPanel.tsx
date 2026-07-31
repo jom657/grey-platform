@@ -63,19 +63,13 @@ export function SkillSchedulesPanel({
   const [showAdd, setShowAdd] = useState(false)
   const [name, setName] = useState('')
   const [clientId, setClientId] = useState(clients[0]?.id ?? '')
-  const [targetScope, setTargetScope] = useState<'SINGLE_CLIENT' | 'ALL_ACTIVE_CLIENTS'>(
-    'SINGLE_CLIENT',
-  )
-  const [postDigest, setPostDigest] = useState(false)
   const [cronExpr, setCronExpr] = useState('0 9 * * 1')
   const [submitting, setSubmitting] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const handleAdd = async () => {
     if (!name.trim()) return toast.error('Name required')
-    if (targetScope === 'SINGLE_CLIENT' && !clientId) {
-      return toast.error('Client required (cost attribution)')
-    }
+    if (!clientId) return toast.error('Client required (cost attribution)')
     if (!cronExpr.trim()) return toast.error('Cron expression required')
 
     setSubmitting(true)
@@ -83,10 +77,7 @@ export function SkillSchedulesPanel({
       const res = await createScheduledSkill({
         name: name.trim(),
         skillId,
-        clientId: targetScope === 'SINGLE_CLIENT' ? clientId : undefined,
-        targetScope,
-        postDigest,
-        digestChannel: postDigest ? 'forum-mentions' : undefined,
+        clientId,
         cronExpr: cronExpr.trim(),
         input: savedSampleInput,
       })
@@ -174,23 +165,6 @@ export function SkillSchedulesPanel({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="sched-scope" className="text-xs">Target</Label>
-                <select
-                  id="sched-scope"
-                  value={targetScope}
-                  onChange={(e) =>
-                    setTargetScope(e.target.value as 'SINGLE_CLIENT' | 'ALL_ACTIVE_CLIENTS')
-                  }
-                  className="flex h-8 w-full rounded-md border border-input bg-transparent px-2 text-xs shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                >
-                  <option value="SINGLE_CLIENT">Single client</option>
-                  <option value="ALL_ACTIVE_CLIENTS">All active clients (fan-out)</option>
-                </select>
-              </div>
-            </div>
-
-            {targetScope === 'SINGLE_CLIENT' ? (
-              <div className="space-y-1.5">
                 <Label htmlFor="sched-client" className="text-xs">Client (cost attribution)</Label>
                 <select
                   id="sched-client"
@@ -204,17 +178,7 @@ export function SkillSchedulesPanel({
                   ))}
                 </select>
               </div>
-            ) : (
-              <div className="flex items-center justify-between rounded-md border border-border/60 bg-muted/20 px-3 py-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-medium">Post daily Discord digest</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    One summary of all client runs to the forum-mentions channel.
-                  </p>
-                </div>
-                <Switch checked={postDigest} onCheckedChange={setPostDigest} />
-              </div>
-            )}
+            </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="sched-cron" className="text-xs">
