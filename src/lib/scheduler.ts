@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import { sendDailyDigests, sendWeeklyDigests } from "@/actions/email";
 import { tickScheduledSkills } from "@/lib/agents/skills/scheduler";
+import { tickAutomations } from "@/lib/automations/scheduler";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 
@@ -20,6 +21,19 @@ export function startScheduler() {
       }
     } catch (err) {
       console.error("[Scheduler] tickScheduledSkills failed:", err);
+    }
+  });
+
+  // Automations scheduler — every minute, fire any enabled Automation whose
+  // nextRunAt has passed (fans out over its enrolled clients).
+  cron.schedule("* * * * *", async () => {
+    try {
+      const result = await tickAutomations();
+      if (result.ran > 0 || result.failed > 0) {
+        console.log(`[Scheduler] Automations tick: ran=${result.ran}, failed=${result.failed}`);
+      }
+    } catch (err) {
+      console.error("[Scheduler] tickAutomations failed:", err);
     }
   });
 

@@ -1,0 +1,125 @@
+import prisma from '@/lib/prisma'
+import type { Prisma } from '@prisma/client'
+import { executeSkill } from '@/lib/agents/skills/executor'
+import { computeNextRun } from '@/lib/agents/skills/scheduler'
+import { notifyDiscord, type DiscordChannelKey } from '@/lib/notifications/discord'
+
+const FANOUT_CONCURRENCY = 3
+
+export type DueAutomation = Prisma.AutomationGetPayload<{
+  include: { skill: { select: { id: true; name: true } } }
+}>
+
+// Run one automation: fan out over its ENROLLED + eligible clients (Active,
+// non-empty aiContext), one SkillRun each, then one digest from the run
+// summaries. Claims the row (advances nextRunAt) BEFORE the batch so a long
+// batch can't be double-fired by the next per-minute tick.
+export async function runAutomation(
+  automation: DueAutomation,
+  now: Date,
+): Promise<{ ran: number; failed: number }> {
+  await prisma.automation.update({
+    where: { id: automation.id },
+    data: { nextRunAt: computeNextRun(automation.cronExpr, now), lastRunAt: now },
+  })
+
+  const enrollments = await prisma.automationClient.findMany({
+    where: {
+      automationId: automation.id,
+      enabled: true,
+      clientAccount: { status: 'ACTIVE', aiContext: { not: null }, NOT: { aiContext: '' } },
+    },
+    select: { clientAccount: { select: { id: true, businessName: true } } },
+  })
+  const clients = enrollments.map((e) => e.clientAccount)
+
+  const baseInput = (automation.input ?? {}) as Record<string, unknown>
+  const summaries: string[] = []
+  let ran = 0
+  let failed = 0
+
+  for (let i = 0; i < clients.length; i += FANOUT_CONCURRENCY) {
+    const batch = clients.slice(i, i + FANOUT_CONCURRENCY)
+    const results = await Promise.all(
+      batch.map(async (c) => {
+        try {
+          const run = await prisma.skillRun.create({
+            data: {
+              clientAccountId: c.id,
+              skillId: automation.skillId,
+              skillName: automation.skill.name,
+              input: {
+                ...baseInput,
+                clientAccountId: c.id,
+                clientName: c.businessName,
+              } as Prisma.InputJsonValue,
+              status: 'QUEUED',
+            },
+          })
+          const out = await executeSkill(run.id, { forceSystemDefault: true })
+          const summary =
+            typeof out.result === 'string' ? out.result : out.success ? 'done' : (out.error ?? 'failed')
+          return { name: c.businessName, ok: out.success, summary }
+        } catch (e) {
+          return { name: c.businessName, ok: false, summary: e instanceof Error ? e.message : String(e) }
+        }
+      }),
+    )
+    for (const r of results) {
+      if (r.ok) ran += 1
+      else failed += 1
+      summaries.push(`**${r.name}** — ${r.summary}`)
+    }
+  }
+
+  await prisma.automation.update({
+    where: { id: automation.id },
+    data: {
+      lastRunOk: failed === 0,
+      lastRunError: failed === 0 ? null : `${failed} client run(s) failed`,
+    },
+  })
+
+  if (automation.digestChannel) {
+    const body =
+      summaries.length === 0
+        ? `Scan ran — no enrolled clients with context today.`
+        : `Daily scan — ${ran} client run(s), ${failed} failed.\n\n${summaries.join('\n')}`
+    await notifyDiscord(automation.digestChannel as DiscordChannelKey, { content: body.slice(0, 1900) })
+  }
+
+  return { ran, failed }
+}
+
+// Per-minute pass: run every enabled automation whose nextRunAt has passed.
+export async function tickAutomations(): Promise<{ ran: number; failed: number }> {
+  const now = new Date()
+  const due = await prisma.automation.findMany({
+    where: { enabled: true, nextRunAt: { lte: now } },
+    take: 20,
+    include: { skill: { select: { id: true, name: true } } },
+  })
+
+  let ran = 0
+  let failed = 0
+  for (const automation of due) {
+    try {
+      const out = await runAutomation(automation, now)
+      ran += out.ran
+      failed += out.failed
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error(`[automations] tick failed for ${automation.id}:`, msg)
+      try {
+        await prisma.automation.update({
+          where: { id: automation.id },
+          data: { nextRunAt: computeNextRun(automation.cronExpr, new Date()), lastRunOk: false, lastRunError: msg },
+        })
+      } catch {
+        /* ignore */
+      }
+      failed += 1
+    }
+  }
+  return { ran, failed }
+}

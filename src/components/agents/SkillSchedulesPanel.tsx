@@ -27,7 +27,7 @@ interface ScheduleRow {
   lastRunOk: boolean | null
   lastRunError: string | null
   nextRunAt: Date | string
-  client: { id: string; name: string }
+  client: { id: string; name: string } | null
 }
 
 interface ClientOption {
@@ -249,7 +249,7 @@ export function SkillSchedulesPanel({
                       {s.cronExpr}
                     </Badge>
                     <Badge variant="secondary" className="text-[10px]">
-                      {s.client.name}
+                      {s.client ? s.client.name : 'All active clients'}
                     </Badge>
                     {s.lastRunOk === false && (
                       <Badge

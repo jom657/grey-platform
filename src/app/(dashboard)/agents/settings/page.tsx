@@ -17,8 +17,10 @@ import {
   getSystemDefaultLLMForAdmin,
   getSystemImageDefaultsForAdmin,
 } from '@/actions/agents/system-defaults'
+import { getSerpProviderSetting } from '@/actions/agents/serp-settings'
 import { SystemDefaultLLMForm } from './models/system-default-llm-form'
 import { SystemDefaultImageForm } from './models/system-default-image-form'
+import { SerpProviderForm } from './models/serp-provider-form'
 
 export const dynamic = 'force-dynamic'
 
@@ -102,9 +104,10 @@ export default async function AiSettingsPage() {
   })
   if (user?.role !== 'ADMIN') redirect('/agents')
 
-  const [systemDefault, systemImageDefault, keys] = await Promise.all([
+  const [systemDefault, systemImageDefault, serpProvider, keys] = await Promise.all([
     getSystemDefaultLLMForAdmin(),
     getSystemImageDefaultsForAdmin(),
+    getSerpProviderSetting(),
     getApiKeys(),
   ])
   // The system-default image enum allows GOOGLE | OPENAI only in the UI
@@ -148,6 +151,12 @@ export default async function AiSettingsPage() {
           className="px-3 py-1.5 rounded-md ring-1 ring-inset ring-border/60 hover:bg-muted/40 hover:text-foreground text-muted-foreground transition-colors"
         >
           Image generation
+        </a>
+        <a
+          href="#serp-provider"
+          className="px-3 py-1.5 rounded-md ring-1 ring-inset ring-border/60 hover:bg-muted/40 hover:text-foreground text-muted-foreground transition-colors"
+        >
+          SERP provider
         </a>
         <a
           href="#api-keys"
@@ -199,6 +208,18 @@ export default async function AiSettingsPage() {
           defaultModel={systemImageDefault.model}
           driveParentFolderId={systemImageDefault.driveParentFolderId}
         />
+      </section>
+
+      {/* Section 1.7: SERP Provider */}
+      <section id="serp-provider" className="space-y-3 scroll-mt-6">
+        <div className="flex items-center gap-3">
+          <Cpu className="h-4 w-4 text-muted-foreground" />
+          <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            SERP Provider
+          </h2>
+          <div className="flex-1 h-px bg-border/60" />
+        </div>
+        <SerpProviderForm defaultProvider={serpProvider} />
       </section>
 
       {/* Section 2: API Keys */}
