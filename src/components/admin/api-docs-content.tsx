@@ -951,6 +951,53 @@ export function ApiDocsContent() {
         </Section>
       </Endpoint>
 
+      <Endpoint
+        method="PATCH"
+        path="/api/ext/projects/{projectId}/forms"
+        description="Import / write onboarding answers from a flat map of field keys to values (under 'answers'). Use GET first to discover the field keys, then map your source data onto them. Each field is routed to its step and MERGED into that step's existing answers (a partial write never clobbers untouched fields); touched steps are marked COMPLETED and the team's Overview + client record re-sync. Unknown field keys reject the whole batch."
+      >
+        <Section title="Request Body (JSON)">
+          <CodeBlock>{`{
+  "answers": {
+    "companyName": "Acme Corp",
+    "website": "https://acme.com",
+    "seoCurrentCrm": "HighLevel",
+    "seoCollectsContacts": true
+  }
+}`}</CodeBlock>
+        </Section>
+
+        <Section title="Example Request">
+          <CodeBlock>{`curl -X PATCH https://your-domain.com/api/ext/projects/cm5abc123xyz/forms \\
+  -H "Authorization: Bearer mm_your_api_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "answers": { "companyName": "Acme Corp", "seoCurrentCrm": "HighLevel" } }'`}</CodeBlock>
+        </Section>
+
+        <Section title="Success Response (200)">
+          <CodeBlock>{`{
+  "success": true,
+  "data": {
+    "projectId": "cm5abc123xyz",
+    "fieldsWritten": 2,
+    "updatedSteps": [
+      { "key": "business-basics", "title": "Business basics", "status": "COMPLETED" },
+      { "key": "seo-profile", "title": "Business profile", "status": "COMPLETED" }
+    ],
+    "completion": { "completedSections": 7, "totalSections": 8, "pct": 88 }
+  }
+}`}</CodeBlock>
+        </Section>
+
+        <Section title="Unknown field keys (400)">
+          <CodeBlock>{`{
+  "success": false,
+  "error": "Unknown field key(s): foo, bar. Call get_project_forms to see the valid field keys for this project.",
+  "unknownFields": ["foo", "bar"]
+}`}</CodeBlock>
+        </Section>
+      </Endpoint>
+
       {/* ── Step 7: Drive Folder ── */}
       <GroupHeader
         step={7}
@@ -1909,9 +1956,9 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (42)</p>
+          <p className="text-sm font-medium mb-2">Available tools (43)</p>
           <div className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
-            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","get_project_forms","create_template","create_email_template","create_subproject","apply_template","assign_project_client","set_project_services","list_project_services","search_analytics_clients","get_client_kpis","get_client_platform_report","send_whatsapp_message","list_clients_with_whatsapp","serp_search","list_forum_mentions","log_forum_mention","ghl_list_locations","ghl_get_location","ghl_search_contacts","ghl_get_contact","ghl_get_pipelines","ghl_search_opportunities","ghl_list_conversations","ghl_get_conversation_messages","ghl_list_calendar_events"].map((t) => (
+            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","get_project_forms","set_project_form_answers","create_template","create_email_template","create_subproject","apply_template","assign_project_client","set_project_services","list_project_services","search_analytics_clients","get_client_kpis","get_client_platform_report","send_whatsapp_message","list_clients_with_whatsapp","serp_search","list_forum_mentions","log_forum_mention","ghl_list_locations","ghl_get_location","ghl_search_contacts","ghl_get_contact","ghl_get_pipelines","ghl_search_opportunities","ghl_list_conversations","ghl_get_conversation_messages","ghl_list_calendar_events"].map((t) => (
               <code key={t} className="bg-muted rounded px-1.5 py-0.5">{t}</code>
             ))}
           </div>
