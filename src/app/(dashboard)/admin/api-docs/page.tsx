@@ -24,7 +24,7 @@ export default async function AdminApiDocsPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold">API Documentation</h1>
         <p className="text-muted-foreground">
-          Reference for the external automation API
+          Reference for the external automation API and MCP tools
         </p>
       </div>
 

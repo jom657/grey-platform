@@ -898,6 +898,53 @@ Returns `404` when the project doesn't exist. A project with no linked client ac
 
 ---
 
+**`PATCH /api/ext/projects/:projectId/forms`**
+
+Import / write onboarding answers from a flat `{ fieldKey: value }` map (under `answers`). Built for bulk-importing clients onboarded before the in-app forms existed: read the field keys via `GET` (or the `get_project_forms` MCP tool), map your source file onto them, then `PATCH`. Each field is routed to its step via the catalog and **merged** into that step's existing answers (a partial write never clobbers untouched fields); a touched step is marked `COMPLETED`, and the team's Overview tab + central client record re-sync exactly as an in-app save does. Pass proper JSON types — `true`/`false` for yes/no fields, arrays for multi-selects.
+
+Unknown field keys **reject the whole batch** (`400`) with the offending keys listed, so a mapping typo surfaces instead of silently vanishing.
+
+**Request body:**
+```json
+{
+  "answers": {
+    "companyName": "Acme Corp",
+    "website": "https://acme.com",
+    "seoCurrentCrm": "HighLevel",
+    "seoCollectsContacts": true
+  }
+}
+```
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "data": {
+    "projectId": "clxyz001",
+    "fieldsWritten": 4,
+    "updatedSteps": [
+      { "key": "business-basics", "title": "Business basics", "status": "COMPLETED" },
+      { "key": "seo-profile", "title": "Business profile", "status": "COMPLETED" }
+    ],
+    "completion": { "completedSections": 7, "totalSections": 8, "pct": 88 }
+  }
+}
+```
+
+**Unknown field keys `400`:**
+```json
+{
+  "success": false,
+  "error": "Unknown field key(s): foo. Call get_project_forms to see the valid field keys for this project.",
+  "unknownFields": ["foo"]
+}
+```
+
+Also exposed as the `set_project_form_answers` MCP tool (same behavior). Returns `404` when the project doesn't exist, `400` on an empty/missing `answers` object.
+
+---
+
 ## Client Details Tab API (Session Auth)
 
 The Client Details tab endpoints use **session-based authentication** (NextAuth cookie). They are intended for use by the web app frontend, not external automation. All routes require the user to be authenticated and a member/owner/admin of the project.

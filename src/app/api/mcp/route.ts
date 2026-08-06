@@ -34,7 +34,11 @@ import {
   listProjectServiceRows,
 } from "@/lib/onboarding/services";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
-import { getProjectFormsData } from "@/lib/onboarding/forms";
+import {
+  getProjectFormsData,
+  setProjectFormAnswers,
+  FormWriteError,
+} from "@/lib/onboarding/forms";
 import {
   listMagnetClients,
   computeKpis,
@@ -970,7 +974,31 @@ function buildServer(apiKey?: ApiKeyDetails) {
     }
   );
 
-  // ── 27. search_analytics_clients ─────────────────────────────────────────
+  // ── 27. set_project_form_answers ─────────────────────────────────────────
+  server.tool(
+    "set_project_form_answers",
+    "Import/write onboarding form answers for a project from a flat map of fieldKey -> value. Use get_project_forms FIRST to discover the exact field keys, then map your source data onto them. Each field is routed to its step and MERGED into existing answers (a partial write never clobbers untouched fields); touched steps are marked COMPLETED and the team's Overview + client record re-sync. Unknown field keys reject the whole batch with the offending keys listed. Pass proper JSON types: true/false for yes/no fields, arrays for multi-selects.",
+    {
+      projectId: z.string().describe("Project ID"),
+      answers: z
+        .record(z.string(), z.any())
+        .describe(
+          'Map of fieldKey -> value, e.g. { "companyName": "Acme", "seoCurrentCrm": "HighLevel", "seoCollectsContacts": true }',
+        ),
+    },
+    async ({ projectId, answers }) => {
+      try {
+        const result = await setProjectFormAnswers(projectId, answers);
+        return ok(result);
+      } catch (e) {
+        if (e instanceof FormWriteError) return err(e.message);
+        console.error("[MCP] set_project_form_answers error:", e);
+        return err("Failed to write form answers");
+      }
+    }
+  );
+
+  // ── 28. search_analytics_clients ─────────────────────────────────────────
   server.tool(
     "search_analytics_clients",
     "Search the analytics (reporting dashboard) clients by business name. Returns matching clients with their magnetClientId — the ID required by get_client_kpis and get_client_platform_report. Use this first to resolve a client name into an ID.",
@@ -999,7 +1027,7 @@ function buildServer(apiKey?: ApiKeyDetails) {
     }
   );
 
-  // ── 28. get_client_kpis ──────────────────────────────────────────────────
+  // ── 29. get_client_kpis ──────────────────────────────────────────────────
   server.tool(
     "get_client_kpis",
     "Get headline reporting KPIs for a single analytics client — paid spend (FB + Google), leads (GHL forms + LSA), calls, GA sessions, GSC clicks + impressions. Each metric carries current, prior (equal-length prior period), and deltaPct. Also returns leadsByDay for the window. Resolve magnetClientId via search_analytics_clients first.",
@@ -1026,7 +1054,7 @@ function buildServer(apiKey?: ApiKeyDetails) {
     }
   );
 
-  // ── 29. get_client_platform_report ───────────────────────────────────────
+  // ── 30. get_client_platform_report ───────────────────────────────────────
   server.tool(
     "get_client_platform_report",
     "Get the per-platform reporting breakdown for a single analytics client: FB Ads, Google Ads, LSA, GHL Forms, GHL Calls, GSC, Bing, GA, LLM. Pass a `platform` to return just one block (recommended — the full report is large). Resolve magnetClientId via search_analytics_clients first.",
