@@ -157,8 +157,29 @@ function GroupHeader({ step, title, description }: { step: number; title: string
 }
 
 export function ApiDocsContent() {
+  const [tab, setTab] = useState<"api" | "mcp">("api");
   return (
     <div className="max-w-4xl space-y-8">
+      {/* Doc section tabs */}
+      <div className="flex items-center gap-1 border-b border-border/60">
+        {([["api", "REST API"], ["mcp", "MCP Tools"]] as const).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={
+              "relative -mb-px border-b-2 px-4 py-2 text-sm font-medium transition " +
+              (tab === key
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground")
+            }
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "api" && (
+      <div className="space-y-8">
       {/* Authentication */}
       <div className="rounded-lg border p-5 space-y-3">
         <h3 className="text-lg font-semibold">Authentication</h3>
@@ -1923,6 +1944,11 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
         </Section>
       </Endpoint>
 
+      </div>
+      )}
+
+      {tab === "mcp" && (
+      <div className="space-y-8">
       {/* ── MCP Server ── */}
       <div className="rounded-lg border p-5 space-y-4 bg-primary/5 border-primary/20">
         <h3 className="text-lg font-semibold">MCP Server (Claude AI Integration)</h3>
@@ -1957,14 +1983,106 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
 }`}</CodeBlock>
         <div>
           <p className="text-sm font-medium mb-2">Available tools (43)</p>
-          <div className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
-            {["search_projects","get_project","list_subprojects","list_tasks","get_task","create_task","update_task","create_subtask","update_subtask","get_project_progress","get_subproject_progress","list_completed_tasks","list_task_attachments","list_chat_files","list_drive_files","search_drive_files","get_project_overview","get_project_forms","set_project_form_answers","create_template","create_email_template","create_subproject","apply_template","assign_project_client","set_project_services","list_project_services","search_analytics_clients","get_client_kpis","get_client_platform_report","send_whatsapp_message","list_clients_with_whatsapp","serp_search","list_forum_mentions","log_forum_mention","ghl_list_locations","ghl_get_location","ghl_search_contacts","ghl_get_contact","ghl_get_pipelines","ghl_search_opportunities","ghl_list_conversations","ghl_get_conversation_messages","ghl_list_calendar_events"].map((t) => (
-              <code key={t} className="bg-muted rounded px-1.5 py-0.5">{t}</code>
+          <p className="text-xs text-muted-foreground mb-3">
+            <span className="inline-flex items-center gap-1"><span className="text-[10px] font-semibold rounded px-1 py-0.5 bg-muted text-muted-foreground ring-1 ring-inset ring-border/50">R</span> read-only</span>
+            {" · "}
+            <span className="inline-flex items-center gap-1"><span className="text-[10px] font-semibold rounded px-1 py-0.5 bg-amber-500/15 text-amber-600 dark:text-amber-400 ring-1 ring-inset ring-amber-500/25">W</span> writes data</span>
+          </p>
+          <div className="space-y-4">
+            {[
+              { category: "Projects & boards", tools: [
+                ["search_projects", "R", "Search projects by name → id, name, owner"],
+                ["get_project", "R", "Full project details incl. members, departments, GHL location"],
+                ["list_subprojects", "R", "List boards (subprojects) in a project"],
+                ["create_subproject", "W", "Create a board — default columns or from a template"],
+                ["apply_template", "W", "Apply a template's columns/tasks to an existing board"],
+                ["get_project_progress", "R", "Project-wide completion stats (client reports)"],
+                ["get_subproject_progress", "R", "Per-board completion + completed-task list"],
+              ]},
+              { category: "Tasks & subtasks", tools: [
+                ["list_tasks", "R", "List tasks in a board (optional column filter)"],
+                ["get_task", "R", "Full task incl. subtasks, assignees, attachments"],
+                ["create_task", "W", "Create a task in a board"],
+                ["update_task", "W", "Update any task field (title, priority, due, column, assignees)"],
+                ["create_subtask", "W", "Add a subtask to a task"],
+                ["update_subtask", "W", "Complete / rename / reassign a subtask"],
+                ["list_completed_tasks", "R", "All completed tasks across a project"],
+              ]},
+              { category: "Files", tools: [
+                ["list_task_attachments", "R", "Files attached to a task"],
+                ["list_chat_files", "R", "Files shared in project chat"],
+                ["list_drive_files", "R", "Files in the linked Google Drive folder"],
+                ["search_drive_files", "R", "Search Drive files by name"],
+              ]},
+              { category: "Client details & onboarding", tools: [
+                ["get_project_overview", "R", "Client Details — website, contacts, keywords, credentials"],
+                ["assign_project_client", "W", "Assign a client by email (find-or-create + link)"],
+                ["set_project_services", "W", "Add purchased services (drives the onboarding wizard)"],
+                ["list_project_services", "R", "List a project's purchased service codes"],
+                ["get_project_forms", "R", "All onboarding answers — fields + values + status, per service"],
+                ["set_project_form_answers", "W", "Import/write onboarding answers from a fieldKey → value map"],
+              ]},
+              { category: "Templates", tools: [
+                ["create_template", "W", "Create a reusable project template (columns + tasks)"],
+                ["create_email_template", "W", "Create a per-task email template (markdown + {{vars}})"],
+              ]},
+              { category: "Analytics (reporting dashboard)", tools: [
+                ["search_analytics_clients", "R", "Find analytics clients by name → magnetClientId"],
+                ["get_client_kpis", "R", "Headline KPIs — spend, leads, calls, sessions, clicks (+ deltas)"],
+                ["get_client_platform_report", "R", "Per-platform breakdown — FB, Google Ads, LSA, GHL, GSC, Bing, GA, LLM"],
+              ]},
+              { category: "WhatsApp", tools: [
+                ["send_whatsapp_message", "W", "Send a text to a client's WhatsApp group (rate-limited)"],
+                ["list_clients_with_whatsapp", "R", "List clients whose project has a WhatsApp group"],
+              ]},
+              { category: "SEO — SERP & forum mentions", tools: [
+                ["serp_search", "R", "Run a Google SERP query → organic results"],
+                ["list_forum_mentions", "R", "Already-seen forum threads for a client (dedup)"],
+                ["log_forum_mention", "W", "Persist one new forum recommendation-ask thread"],
+              ]},
+              { category: "HighLevel CRM (ghl_*) — read-only, take a locationId", tools: [
+                ["ghl_list_locations", "R", "Connected sub-accounts + their linked project/client"],
+                ["ghl_get_location", "R", "One sub-account's details"],
+                ["ghl_search_contacts", "R", "Search contacts by name/email/phone"],
+                ["ghl_get_contact", "R", "One contact's full record"],
+                ["ghl_get_pipelines", "R", "Opportunity pipelines + stages"],
+                ["ghl_search_opportunities", "R", "Search deals (pipeline / status / text)"],
+                ["ghl_list_conversations", "R", "Message threads, newest first"],
+                ["ghl_get_conversation_messages", "R", "Messages in one thread"],
+                ["ghl_list_calendar_events", "R", "Calendar appointments in a date window"],
+              ]},
+            ].map((group) => (
+              <div key={group.category}>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">{group.category}</p>
+                <div className="rounded-md border divide-y divide-border/60">
+                  {group.tools.map(([name, rw, desc]) => (
+                    <div key={name} className="flex items-start gap-2.5 px-3 py-2">
+                      <code className="shrink-0 bg-muted rounded px-1.5 py-0.5 text-xs">{name}</code>
+                      <span
+                        className={
+                          "shrink-0 text-[10px] font-semibold rounded px-1 py-0.5 ring-1 ring-inset " +
+                          (rw === "W"
+                            ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 ring-amber-500/25"
+                            : "bg-muted text-muted-foreground ring-border/50")
+                        }
+                      >
+                        {rw}
+                      </span>
+                      <span className="text-xs text-muted-foreground pt-0.5">{desc}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         </div>
       </div>
 
+      </div>
+      )}
+
+      {tab === "api" && (
+      <div className="space-y-8">
       {/* Error Codes */}
       <div className="rounded-lg border p-5 space-y-3">
         <h3 className="text-lg font-semibold">Error Codes</h3>
@@ -2017,6 +2135,8 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
           </table>
         </div>
       </div>
+      </div>
+      )}
     </div>
   );
 }

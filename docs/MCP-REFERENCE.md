@@ -1,0 +1,151 @@
+# MagnetOS — MCP Tools Reference
+
+The **MCP server** exposes MagnetOS to AI clients (Claude.ai, Claude Desktop,
+Claude Code) as callable tools. It's the same data as the REST API, but shaped
+for an LLM to use directly in a conversation — the agent decides which tool to
+call and with what arguments.
+
+> Looking for plain HTTP endpoints instead? See [API-REFERENCE.md](./API-REFERENCE.md).
+
+**Endpoint:** a single URL — `https://<your-app>/api/mcp` — serves all tools.
+**43 tools** are available.
+
+---
+
+## Connecting
+
+Auth is the same API key as the REST API (`AgentAccessKey`), sent as a bearer token.
+Claude.ai's connector UI can't send custom headers, so a `?api_key=` query fallback is also accepted.
+
+| Client | How to connect |
+|--------|----------------|
+| **Claude.ai** | Settings → Integrations → Add MCP Server → paste `https://<your-app>/api/mcp?api_key=mm_...` |
+| **Claude Desktop** | Add to `claude_desktop_config.json` with an `Authorization: Bearer mm_...` header |
+| **Claude Code** | `/mcp add --name mm-tracker --url https://<your-app>/api/mcp` (add the bearer header) |
+
+```json
+// claude_desktop_config.json
+{
+  "mcpServers": {
+    "mm-tracker": {
+      "url": "https://<your-app>/api/mcp",
+      "headers": { "Authorization": "Bearer mm_your_api_key_here" }
+    }
+  }
+}
+```
+
+**R** = read-only · **W** = writes/creates data.
+
+---
+
+## Projects & boards
+
+| Tool | R/W | Description |
+|------|-----|-------------|
+| `search_projects` | R | Search projects by name → id, name, description, owner |
+| `get_project` | R | Full project details incl. members, departments, and `ghlLocationId` |
+| `list_subprojects` | R | List boards (subprojects) in a project |
+| `create_subproject` | W | Create a board — default columns, or from a template |
+| `apply_template` | W | Apply a template's columns/tasks to an existing board |
+| `get_project_progress` | R | Project-wide completion stats (good for client reports) |
+| `get_subproject_progress` | R | Per-board completion + completed-task list |
+
+## Tasks & subtasks
+
+| Tool | R/W | Description |
+|------|-----|-------------|
+| `list_tasks` | R | List tasks in a board (optional column filter) |
+| `get_task` | R | Full task incl. subtasks, assignees, departments, attachments |
+| `create_task` | W | Create a task in a board |
+| `update_task` | W | Update any task field (title, priority, due date, column, assignees…) |
+| `create_subtask` | W | Add a subtask to a task |
+| `update_subtask` | W | Complete / rename / reassign a subtask |
+| `list_completed_tasks` | R | All completed tasks (in "Done" columns) across a project |
+
+## Files
+
+| Tool | R/W | Description |
+|------|-----|-------------|
+| `list_task_attachments` | R | Files attached to a task |
+| `list_chat_files` | R | Files shared in project chat |
+| `list_drive_files` | R | Files in the linked Google Drive folder |
+| `search_drive_files` | R | Search Drive files by name |
+
+## Client details & onboarding
+
+| Tool | R/W | Description |
+|------|-----|-------------|
+| `get_project_overview` | R | Client Details tab — website, contacts, keywords, competitors, credentials checklist |
+| `assign_project_client` | W | Assign a client to a project by email (find-or-create CLIENT account + link) |
+| `set_project_services` | W | Add purchased services (drives the onboarding wizard's steps) |
+| `list_project_services` | R | List a project's purchased service codes |
+| `get_project_forms` | R | **All onboarding form answers** — fields + values + per-step status, grouped by service |
+| `set_project_form_answers` | W | **Import/write onboarding answers** from a flat `{ fieldKey: value }` map (read `get_project_forms` first to get the keys) |
+
+## Templates
+
+| Tool | R/W | Description |
+|------|-----|-------------|
+| `create_template` | W | Create a reusable project template (columns + tasks + subtasks) |
+| `create_email_template` | W | Create a per-task email template (markdown + `{{variables}}`) |
+
+## Analytics (reporting dashboard)
+
+| Tool | R/W | Description |
+|------|-----|-------------|
+| `search_analytics_clients` | R | Find analytics clients by name → `magnetClientId` (needed by the two below) |
+| `get_client_kpis` | R | Headline KPIs — paid spend, leads, calls, GA sessions, GSC clicks/impressions (+ deltas) |
+| `get_client_platform_report` | R | Per-platform breakdown — FB Ads, Google Ads, LSA, GHL Forms/Calls, GSC, Bing, GA, LLM |
+
+## WhatsApp
+
+| Tool | R/W | Description |
+|------|-----|-------------|
+| `send_whatsapp_message` | W | Send a text to a client's linked WhatsApp group (by `clientId` or `projectId`) — rate-limited 3/min, 20/hr |
+| `list_clients_with_whatsapp` | R | List clients whose project has a WhatsApp group (resolves name → id) |
+
+## SEO — SERP & forum mentions
+
+| Tool | R/W | Description |
+|------|-----|-------------|
+| `serp_search` | R | Run a Google SERP query → organic results (position, title, url, domain, snippet) |
+| `list_forum_mentions` | R | Already-seen forum thread URLs for a client (dedup) + services/city hint |
+| `log_forum_mention` | W | Persist one new forum recommendation-ask thread for a client |
+
+## HighLevel CRM (`ghl_*`)
+
+All take an explicit `locationId` (a connected sub-account) and are **read-only**.
+Start with `ghl_list_locations` to discover valid location IDs.
+
+| Tool | R/W | Description |
+|------|-----|-------------|
+| `ghl_list_locations` | R | Connected sub-accounts + the MagnetOS project/client each links to |
+| `ghl_get_location` | R | One sub-account's details (name, address, timezone, contacts) |
+| `ghl_search_contacts` | R | Search a sub-account's contacts by name/email/phone |
+| `ghl_get_contact` | R | One contact's full record (tags, source, custom fields) |
+| `ghl_get_pipelines` | R | Opportunity pipelines + their stages |
+| `ghl_search_opportunities` | R | Search deals (filter by pipeline / status / text) |
+| `ghl_list_conversations` | R | Message threads, newest first |
+| `ghl_get_conversation_messages` | R | Messages in one thread (oldest → newest) |
+| `ghl_list_calendar_events` | R | Calendar appointments within a date window |
+
+---
+
+## Example: import a pre-onboarded client's answers
+
+The workflow you'd use for clients onboarded before the in-app forms existed:
+
+1. `get_project` / `search_projects` → resolve the `projectId`
+2. `get_project_forms` → see the exact **field keys** for that project's services
+3. Map your source file's values onto those keys
+4. `set_project_form_answers` → write them (merges into existing answers, marks steps complete,
+   re-syncs the Overview tab). Unknown keys reject the whole batch so a typo can't slip through.
+
+---
+
+## Keeping this in sync
+
+When you add or remove an MCP tool, update **three** places so they never drift:
+`src/app/api/mcp/route.ts` (or `src/lib/crm/mcp-tools.ts` for `ghl_*`), the count + grid in
+`src/components/admin/api-docs-content.tsx`, and this file.
