@@ -18,11 +18,13 @@ export function AiContextModal({
   clientId,
   businessName,
   onOpenChange,
+  onSaved,
 }: {
   open: boolean
   clientId: string | null
   businessName: string
   onOpenChange: (open: boolean) => void
+  onSaved?: () => void
 }) {
   const [value, setValue] = useState('')
   const [loading, setLoading] = useState(false)
@@ -58,6 +60,7 @@ export function AiContextModal({
       return
     }
     toast.success('AI context saved')
+    onSaved?.()
     onOpenChange(false)
   }
 
