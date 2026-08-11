@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 import { computeNextRun, isValidCronExpr } from '@/lib/agents/skills/scheduler'
+import { ensureClientRequestsSubproject } from '@/lib/client-tickets/ensure-subproject'
 import type { MentionStatus, Prisma } from '@prisma/client'
 
 const startOfToday = () => {
@@ -127,21 +128,172 @@ export async function listAutomationClients(automationId: string) {
 }
 
 export async function listMentions(
-  automationId: string,
+  _automationId: string,
   filters: { status?: MentionStatus; clientAccountId?: string; platform?: string } = {},
 ) {
   await requireAdminOrManager()
+  // The Results inbox surfaces every forum mention this automation has found —
+  // including from clients run manually via "Run now" (which ignores
+  // enrollment). ForumMention rows are produced only by this automation and
+  // carry no per-automation FK, so we scope by the mention filters alone
+  // rather than by enrollment (which would hide non-enrolled, manually-run
+  // clients — the exact case that produced "Nothing here" despite saved rows).
   return prisma.forumMention.findMany({
     where: {
       status: filters.status,
       platform: filters.platform,
       clientAccountId: filters.clientAccountId,
-      clientAccount: { automationClients: { some: { automationId, enabled: true } } },
     },
     orderBy: { foundAt: 'desc' },
     take: 200,
     include: { clientAccount: { select: { id: true, businessName: true } } },
   })
+}
+
+// Aggregate stats for the automation hero + top-tab badges. Mention counts are
+// global (ForumMention rows are produced only by this automation); enrollment
+// is scoped to it.
+export async function getAutomationStats(_automationId: string) {
+  await requireAdminOrManager()
+  const [newMentions, engagedMentions, enrolledClients, totalClients] = await Promise.all([
+    prisma.forumMention.count({ where: { status: 'NEW' } }),
+    prisma.forumMention.count({ where: { status: 'ENGAGED' } }),
+    prisma.automationClient.count({ where: { automationId: _automationId, enabled: true } }),
+    prisma.clientAccount.count({ where: { status: 'ACTIVE' } }),
+  ])
+  return { newMentions, engagedMentions, enrolledClients, totalClients }
+}
+
+// Per-status counts for the Results segmented control, respecting the active
+// client/platform filter so the badge numbers match what the list shows.
+export async function getMentionCounts(
+  _automationId: string,
+  filters: { clientAccountId?: string; platform?: string } = {},
+) {
+  await requireAdminOrManager()
+  const base = { clientAccountId: filters.clientAccountId, platform: filters.platform }
+  const [NEW, ENGAGED, DISMISSED] = await Promise.all([
+    prisma.forumMention.count({ where: { ...base, status: 'NEW' } }),
+    prisma.forumMention.count({ where: { ...base, status: 'ENGAGED' } }),
+    prisma.forumMention.count({ where: { ...base, status: 'DISMISSED' } }),
+  ])
+  return { NEW, ENGAGED, DISMISSED }
+}
+
+// Distinct clients that have at least one mention, with counts — powers the
+// Results client filter dropdown. Scales cleanly as mention volume grows.
+export async function listMentionClients(_automationId: string) {
+  await requireAdminOrManager()
+  const grouped = await prisma.forumMention.groupBy({
+    by: ['clientAccountId'],
+    _count: { _all: true },
+  })
+  if (grouped.length === 0) return [] as { id: string; businessName: string; count: number }[]
+  const names = await prisma.clientAccount.findMany({
+    where: { id: { in: grouped.map((g) => g.clientAccountId) } },
+    select: { id: true, businessName: true },
+  })
+  const nameMap = new Map(names.map((n) => [n.id, n.businessName]))
+  return grouped
+    .map((g) => ({
+      id: g.clientAccountId,
+      businessName: nameMap.get(g.clientAccountId) ?? 'Unknown',
+      count: g._count._all,
+    }))
+    .sort((a, b) => b.count - a.count)
+}
+
+// Per-client rollup for the Results "By client" view: status counts +
+// last-found time for every client that has any mention (optionally scoped to
+// a platform). Built on groupBy so it scales to very large mention volumes.
+export async function listMentionClientBreakdown(
+  _automationId: string,
+  filters: { platform?: string } = {},
+) {
+  await requireAdminOrManager()
+  const where = { platform: filters.platform || undefined }
+  const [byStatus, byClient] = await Promise.all([
+    prisma.forumMention.groupBy({ by: ['clientAccountId', 'status'], where, _count: { _all: true } }),
+    prisma.forumMention.groupBy({
+      by: ['clientAccountId'],
+      where,
+      _count: { _all: true },
+      _max: { foundAt: true },
+    }),
+  ])
+  const ids = byClient.map((g) => g.clientAccountId)
+  const nameRows = ids.length
+    ? await prisma.clientAccount.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, businessName: true },
+      })
+    : []
+  const nameMap = new Map(nameRows.map((n) => [n.id, n.businessName]))
+  const statusMap = new Map<string, { NEW: number; ENGAGED: number; DISMISSED: number }>()
+  for (const g of byStatus) {
+    const cur = statusMap.get(g.clientAccountId) ?? { NEW: 0, ENGAGED: 0, DISMISSED: 0 }
+    cur[g.status as 'NEW' | 'ENGAGED' | 'DISMISSED'] = g._count._all
+    statusMap.set(g.clientAccountId, cur)
+  }
+  return byClient
+    .map((g) => {
+      const s = statusMap.get(g.clientAccountId) ?? { NEW: 0, ENGAGED: 0, DISMISSED: 0 }
+      return {
+        id: g.clientAccountId,
+        businessName: nameMap.get(g.clientAccountId) ?? 'Unknown',
+        NEW: s.NEW,
+        ENGAGED: s.ENGAGED,
+        DISMISSED: s.DISMISSED,
+        total: g._count._all,
+        lastFoundAt: g._max.foundAt,
+      }
+    })
+    .sort((a, b) => b.NEW - a.NEW || b.total - a.total)
+}
+
+// Server-paginated mention list with optional server-side search — the flat
+// "All threads" / drilled-client view. Returns the page rows + the total for
+// that filter so the UI can page through 100k+ rows without loading them all.
+export async function listMentionsPage(
+  _automationId: string,
+  filters: {
+    status: MentionStatus
+    platform?: string
+    clientAccountId?: string
+    search?: string
+    skip?: number
+    take?: number
+  },
+) {
+  await requireAdminOrManager()
+  const search = filters.search?.trim()
+  const where: Prisma.ForumMentionWhereInput = {
+    status: filters.status,
+    platform: filters.platform || undefined,
+    clientAccountId: filters.clientAccountId || undefined,
+    ...(search
+      ? {
+          OR: [
+            { snippet: { contains: search, mode: 'insensitive' } },
+            { service: { contains: search, mode: 'insensitive' } },
+            { city: { contains: search, mode: 'insensitive' } },
+            { clientAccount: { businessName: { contains: search, mode: 'insensitive' } } },
+          ],
+        }
+      : {}),
+  }
+  const take = Math.min(filters.take ?? 20, 50)
+  const [rows, total] = await Promise.all([
+    prisma.forumMention.findMany({
+      where,
+      orderBy: { foundAt: 'desc' },
+      skip: filters.skip ?? 0,
+      take,
+      include: { clientAccount: { select: { id: true, businessName: true } } },
+    }),
+    prisma.forumMention.count({ where }),
+  ])
+  return { rows, total }
 }
 
 // Recent runs for one client under this automation's skill — powers the
@@ -206,19 +358,17 @@ export async function createTaskFromMention(mentionId: string) {
   })
   const projectId = m.clientAccount.project?.id
   if (!projectId) return { ok: false, error: 'This client has no linked project.' }
-  const subproject = await prisma.subproject.findFirst({
-    where: { projectId },
-    orderBy: { position: 'asc' },
-    select: { id: true, columns: { orderBy: { position: 'asc' }, take: 1, select: { id: true } } },
-  })
-  if (!subproject?.columns[0]) return { ok: false, error: 'No board/column to place the task.' }
+  // Forum-thread tasks land in the project's "Client Requests" board (New
+  // column), lazy-created on first use — a predictable bucket rather than
+  // whichever subproject happens to sit at position 0.
+  const { subprojectId, newColumnId } = await ensureClientRequestsSubproject(projectId)
   const task = await prisma.task.create({
     data: {
       title: `${m.clientAccount.businessName} — forum thread to review`,
       description: `${m.platform} · ${m.threadUrl}\n\n> ${m.snippet}`,
       projectId,
-      subprojectId: subproject.id,
-      columnId: subproject.columns[0].id,
+      subprojectId,
+      columnId: newColumnId,
       priority: 'MEDIUM',
       position: 0,
       creatorId: userId,

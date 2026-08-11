@@ -2,11 +2,21 @@
 
 import { useTransition } from 'react'
 import { toast } from 'sonner'
-import { ExternalLink, Check, X, Sparkles } from 'lucide-react'
+import { ExternalLink, Check, X, MapPin, ListPlus, MessageSquare, Facebook } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { setMentionStatus, createTaskFromMention } from '@/actions/automations'
 import { formatDistanceToNow } from 'date-fns'
+
+// Platform identity colors (brand hexes, used only as scannability accents —
+// a thin left bar + a chip — so they read in both light and dark).
+export const PLATFORM_META: Record<
+  string,
+  { label: string; color: string; Icon: typeof MessageSquare }
+> = {
+  REDDIT: { label: 'Reddit', color: '#ff4500', Icon: MessageSquare },
+  FACEBOOK_GROUP: { label: 'Facebook', color: '#1877f2', Icon: Facebook },
+}
 
 type Mention = {
   id: string
@@ -22,7 +32,8 @@ type Mention = {
 
 export function MentionCard({ mention, onChange }: { mention: Mention; onChange: () => void }) {
   const [pending, start] = useTransition()
-  const isReddit = mention.platform === 'REDDIT'
+  const meta = PLATFORM_META[mention.platform] ?? PLATFORM_META.REDDIT
+  const Icon = meta.Icon
 
   const act = (fn: () => Promise<{ ok: boolean; error?: string }>) =>
     start(async () => {
@@ -35,69 +46,98 @@ export function MentionCard({ mention, onChange }: { mention: Mention; onChange:
     })
 
   return (
-    <Card className="!py-0 overflow-hidden">
-      <div className="p-4">
-        <div className="flex items-center gap-2 flex-wrap mb-2">
-          <span className="text-[13px] font-medium">{mention.clientAccount.businessName}</span>
-          <span className="text-[12px] text-muted-foreground">
-            {isReddit ? 'Reddit' : 'Facebook group'} ·{' '}
-            {formatDistanceToNow(new Date(mention.foundAt), { addSuffix: true })}
+    <Card className="group relative !py-0 overflow-hidden transition-all duration-200 hover:-translate-y-px hover:ring-1 hover:ring-primary/25">
+      <span
+        aria-hidden
+        className="absolute inset-y-0 left-0 w-[3px]"
+        style={{ background: meta.color }}
+      />
+      <div className="p-4 pl-5">
+        <div className="mb-2 flex items-center gap-2">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium"
+            style={{
+              color: meta.color,
+              background: `${meta.color}14`,
+              boxShadow: `inset 0 0 0 1px ${meta.color}33`,
+            }}
+          >
+            <Icon className="h-3 w-3" /> {meta.label}
+          </span>
+          <span className="truncate text-[13px] font-semibold">
+            {mention.clientAccount.businessName}
+          </span>
+          <span className="whitespace-nowrap text-[12px] text-muted-foreground">
+            · {formatDistanceToNow(new Date(mention.foundAt), { addSuffix: true })}
           </span>
           {mention.service && (
-            <span className="ml-auto text-[11px] font-medium bg-primary/12 text-primary ring-1 ring-inset ring-primary/25 px-2 py-0.5 rounded-full">
+            <span className="ml-auto shrink-0 rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary ring-1 ring-inset ring-primary/25">
               {mention.service}
             </span>
           )}
         </div>
-        <p className="text-[14px] leading-relaxed mb-2">{mention.snippet}</p>
+
+        <p className="line-clamp-3 text-[13.5px] leading-relaxed text-foreground/90">
+          {mention.snippet}
+        </p>
+
         {mention.city && (
-          <p className="text-[12px] text-muted-foreground flex items-center gap-1.5 mb-3">
-            <Sparkles className="h-3.5 w-3.5" /> matched in {mention.city}
+          <p className="mt-2 inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
+            <MapPin className="h-3.5 w-3.5" /> {mention.city}
           </p>
         )}
-        <div className="flex gap-2 flex-wrap">
-          <Button asChild size="sm" variant="outline" className="h-8 text-xs">
+
+        <div className="mt-3 flex items-center gap-1 border-t border-border/40 pt-3">
+          <Button
+            asChild
+            size="sm"
+            variant="ghost"
+            className="h-8 gap-1.5 text-xs text-foreground/80"
+          >
             <a href={mention.threadUrl} target="_blank" rel="noopener noreferrer">
-              Open thread <ExternalLink className="h-3.5 w-3.5 ml-1" />
+              <ExternalLink className="h-3.5 w-3.5" /> Open thread
             </a>
           </Button>
-          {mention.status !== 'ENGAGED' && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={pending}
-              className="h-8 text-xs text-emerald-600 border-emerald-500/40"
-              onClick={() => act(() => setMentionStatus(mention.id, 'ENGAGED'))}
-            >
-              Mark engaged <Check className="h-3.5 w-3.5 ml-1" />
-            </Button>
-          )}
-          {mention.status !== 'DISMISSED' && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={pending}
-              className="h-8 text-xs text-muted-foreground"
-              onClick={() => act(() => setMentionStatus(mention.id, 'DISMISSED'))}
-            >
-              Dismiss <X className="h-3.5 w-3.5 ml-1" />
-            </Button>
-          )}
           <Button
             size="sm"
             variant="ghost"
             disabled={pending}
-            className="h-8 text-xs"
+            className="h-8 gap-1.5 text-xs text-primary hover:bg-primary/10"
             onClick={() =>
               act(async () => {
                 const r = await createTaskFromMention(mention.id)
-                if (r.ok) toast.success('Task created')
+                if (r.ok) toast.success('Task created in Client Requests')
                 return r
               })
             }
           >
-            Create task
+            <ListPlus className="h-3.5 w-3.5" /> Create task
           </Button>
+
+          <div className="ml-auto flex items-center gap-1">
+            {mention.status !== 'ENGAGED' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={pending}
+                className="h-8 gap-1.5 text-xs text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-500"
+                onClick={() => act(() => setMentionStatus(mention.id, 'ENGAGED'))}
+              >
+                <Check className="h-3.5 w-3.5" /> Engaged
+              </Button>
+            )}
+            {mention.status !== 'DISMISSED' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={pending}
+                className="h-8 gap-1.5 text-xs text-muted-foreground"
+                onClick={() => act(() => setMentionStatus(mention.id, 'DISMISSED'))}
+              >
+                <X className="h-3.5 w-3.5" /> Dismiss
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </Card>
