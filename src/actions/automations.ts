@@ -144,6 +144,50 @@ export async function listMentions(
   })
 }
 
+// Recent runs for one client under this automation's skill — powers the
+// per-client logs panel on the Clients tab.
+export async function listClientRuns(automationId: string, clientAccountId: string) {
+  await requireAdminOrManager()
+  const automation = await prisma.automation.findUniqueOrThrow({
+    where: { id: automationId },
+    select: { skillId: true },
+  })
+  return prisma.skillRun.findMany({
+    where: { clientAccountId, skillId: automation.skillId },
+    orderBy: { queuedAt: 'desc' },
+    take: 5,
+    select: { id: true, status: true, error: true, output: true, queuedAt: true, durationMs: true },
+  })
+}
+
+// Manually run the automation's skill for ONE client, right now — ignores
+// enrollment + enabled + schedule. Used by the "Run" button on the Clients tab.
+export async function runAutomationClientNow(automationId: string, clientAccountId: string) {
+  await requireAdminOrManager()
+  const automation = await prisma.automation.findUniqueOrThrow({
+    where: { id: automationId },
+    select: { skillId: true, input: true, skill: { select: { name: true } } },
+  })
+  const client = await prisma.clientAccount.findUniqueOrThrow({
+    where: { id: clientAccountId },
+    select: { businessName: true, aiContext: true },
+  })
+  if (!client.aiContext || !client.aiContext.trim()) {
+    return { ok: false, message: 'This client has no AI Context to run against.' }
+  }
+  // Dynamic import keeps the heavy executor chain out of this module's load path.
+  const { runClientOnce } = await import('@/lib/automations/scheduler')
+  const r = await runClientOnce({
+    skillId: automation.skillId,
+    skillName: automation.skill.name,
+    baseInput: (automation.input ?? {}) as Record<string, unknown>,
+    clientAccountId,
+    clientName: client.businessName,
+  })
+  revalidatePath('/automations')
+  return { ok: r.ok, message: r.summary }
+}
+
 export async function setMentionStatus(mentionId: string, status: MentionStatus) {
   await requireAdminOrManager()
   await prisma.forumMention.update({

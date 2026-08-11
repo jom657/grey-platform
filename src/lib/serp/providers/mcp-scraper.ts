@@ -8,10 +8,13 @@ function domainFromUrl(url: string): string {
   }
 }
 
-// Parse MCP Scraper's /harvest/sync response into normalized rows.
-// Rows without a usable url are dropped; missing fields default safely.
+// mcpscraper /harvest/sync wraps everything under `result`, e.g.
+// { job_id, status, result: { organicResults: [...], diagnostics: {...} } }.
+// Reach into `result.organicResults`, falling back to a top-level field for
+// forward-compat. Rows without a usable url are dropped; missing fields default.
 export function parseMcpScraperResponse(json: unknown): SerpResult[] {
-  const rows = (json as { organicResults?: unknown })?.organicResults
+  const root = json as { result?: { organicResults?: unknown }; organicResults?: unknown }
+  const rows = root?.result?.organicResults ?? root?.organicResults
   if (!Array.isArray(rows)) return []
   const out: SerpResult[] = []
   for (const r of rows) {
@@ -28,17 +31,45 @@ export function parseMcpScraperResponse(json: unknown): SerpResult[] {
   return out
 }
 
-// Live call. MCP Scraper auto-retries captchas internally; a `status:captcha`
-// body just yields no organicResults, which we treat as "no hits", not an error.
+// mcpscraper flags a captcha/empty-SERP run as degraded and asks us to retry.
+// A fresh /harvest/sync call typically clears the transient Google bot-wall.
+export function isDegradedResponse(json: unknown): boolean {
+  const d = (json as { result?: { diagnostics?: { retryRecommended?: unknown; degradedResult?: unknown } } })
+    ?.result?.diagnostics
+  return d?.retryRecommended === true || d?.degradedResult === true
+}
+
+// Live call. Retries when mcpscraper returns a degraded (captcha'd) empty SERP —
+// its own bot-wall is transient and a fresh call usually succeeds.
 export async function mcpScraperSearch(query: string, gl = 'us'): Promise<SerpResult[]> {
   const key = process.env.MCP_SCRAPER_KEY
   if (!key) throw new Error('MCP_SCRAPER_KEY is not set')
-  const res = await fetch('https://mcpscraper.dev/harvest/sync', {
-    method: 'POST',
-    headers: { 'x-api-key': key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, gl }),
-    signal: AbortSignal.timeout(120_000),
-  })
-  if (!res.ok) throw new Error(`MCP Scraper HTTP ${res.status}`)
-  return parseMcpScraperResponse(await res.json())
+
+  const MAX_ATTEMPTS = 3
+  let lastErr: Error | null = null
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    let json: unknown
+    try {
+      const res = await fetch('https://mcpscraper.dev/harvest/sync', {
+        method: 'POST',
+        headers: { 'x-api-key': key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, gl }),
+        signal: AbortSignal.timeout(120_000),
+      })
+      if (!res.ok) throw new Error(`MCP Scraper HTTP ${res.status}`)
+      json = await res.json()
+    } catch (e) {
+      lastErr = e instanceof Error ? e : new Error(String(e))
+      if (attempt === MAX_ATTEMPTS) throw lastErr
+      continue
+    }
+
+    const results = parseMcpScraperResponse(json)
+    if (results.length > 0) return results
+    // Empty. Retry only when mcpscraper says the run was degraded (captcha);
+    // a genuinely empty SERP (no degradation) returns [] immediately.
+    if (!isDegradedResponse(json) || attempt === MAX_ATTEMPTS) return results
+  }
+  return []
 }
