@@ -10,6 +10,40 @@ export type DueAutomation = Prisma.AutomationGetPayload<{
   include: { skill: { select: { id: true; name: true } } }
 }>
 
+// Run one automation's skill against a single client: create the SkillRun
+// (with the client's aiContext injected downstream via clientAccountId), run
+// it, and return a one-line summary. Shared by the scheduled fan-out and the
+// manual per-client "Run now" trigger. Never throws — errors become the summary.
+export async function runClientOnce(params: {
+  skillId: string
+  skillName: string
+  baseInput: Record<string, unknown>
+  clientAccountId: string
+  clientName: string
+}): Promise<{ ok: boolean; summary: string }> {
+  try {
+    const run = await prisma.skillRun.create({
+      data: {
+        clientAccountId: params.clientAccountId,
+        skillId: params.skillId,
+        skillName: params.skillName,
+        input: {
+          ...params.baseInput,
+          clientAccountId: params.clientAccountId,
+          clientName: params.clientName,
+        } as Prisma.InputJsonValue,
+        status: 'QUEUED',
+      },
+    })
+    const out = await executeSkill(run.id, { forceSystemDefault: true })
+    const summary =
+      typeof out.result === 'string' ? out.result : out.success ? 'done' : (out.error ?? 'failed')
+    return { ok: out.success, summary }
+  } catch (e) {
+    return { ok: false, summary: e instanceof Error ? e.message : String(e) }
+  }
+}
+
 // Run one automation: fan out over its ENROLLED + eligible clients (Active,
 // non-empty aiContext), one SkillRun each, then one digest from the run
 // summaries. Claims the row (advances nextRunAt) BEFORE the batch so a long
@@ -42,27 +76,14 @@ export async function runAutomation(
     const batch = clients.slice(i, i + FANOUT_CONCURRENCY)
     const results = await Promise.all(
       batch.map(async (c) => {
-        try {
-          const run = await prisma.skillRun.create({
-            data: {
-              clientAccountId: c.id,
-              skillId: automation.skillId,
-              skillName: automation.skill.name,
-              input: {
-                ...baseInput,
-                clientAccountId: c.id,
-                clientName: c.businessName,
-              } as Prisma.InputJsonValue,
-              status: 'QUEUED',
-            },
-          })
-          const out = await executeSkill(run.id, { forceSystemDefault: true })
-          const summary =
-            typeof out.result === 'string' ? out.result : out.success ? 'done' : (out.error ?? 'failed')
-          return { name: c.businessName, ok: out.success, summary }
-        } catch (e) {
-          return { name: c.businessName, ok: false, summary: e instanceof Error ? e.message : String(e) }
-        }
+        const r = await runClientOnce({
+          skillId: automation.skillId,
+          skillName: automation.skill.name,
+          baseInput,
+          clientAccountId: c.id,
+          clientName: c.businessName,
+        })
+        return { name: c.businessName, ok: r.ok, summary: r.summary }
       }),
     )
     for (const r of results) {
