@@ -173,14 +173,39 @@ export async function sendViaAgentKey(
     new Set([...(mentions ?? []), ...extracted])
   );
 
+  return deliverToGroup({ group, body: text, senderName, senderPhone, mentions: allMentions });
+}
+
+export type GroupRow = {
+  id: string;
+  waGroupId: string;
+  name: string;
+  projectId: string;
+};
+
+/**
+ * Low-level send: post to a resolved WhatsApp group, persist the outbound
+ * WhatsappMessage row, and broadcast it over SSE. Shared by the API-key send
+ * path (sendViaAgentKey) and the engine/system send path
+ * (sendSystemMessageToProject). Callers own their own gating (provider,
+ * attribution, rate limit) before calling this.
+ */
+export async function deliverToGroup(params: {
+  group: GroupRow;
+  body: string;
+  senderName: string;
+  senderPhone: string;
+  mentions?: string[];
+}): Promise<AgentSendResult> {
+  const { group, body, senderName, senderPhone, mentions } = params;
   try {
     const { getProvider } = await import("@/lib/whatsapp/provider");
     const { broadcastMessage } = await import("@/lib/whatsapp/broadcaster");
     const prov = await getProvider();
     const { messageId } = await prov.sendTextToGroup({
       groupJid: group.waGroupId,
-      body: text,
-      mentions: allMentions.length > 0 ? allMentions : undefined,
+      body,
+      mentions: mentions && mentions.length > 0 ? mentions : undefined,
     });
 
     const row = await prisma.whatsappMessage.create({
@@ -189,7 +214,7 @@ export async function sendViaAgentKey(
         groupId: group.id,
         senderName,
         senderPhone,
-        content: text,
+        content: body,
         timestamp: new Date(),
         isTaskCreated: false,
         isOutbound: true,
@@ -214,6 +239,56 @@ export async function sendViaAgentKey(
       code: "SEND_FAILED",
     };
   }
+}
+
+/**
+ * System/engine send: post a message to a project's WhatsApp group with no API
+ * key — attributed to the agency, no per-key rate limit (callers keep volume
+ * naturally low, e.g. one digest per client per run). Provider-gated to whapi,
+ * so it's a silent no-op in local/baileys dev.
+ */
+export async function sendSystemMessageToProject(params: {
+  projectId: string;
+  body: string;
+  senderName?: string;
+}): Promise<AgentSendResult> {
+  const provider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
+  if (provider !== "whapi") {
+    return {
+      ok: false,
+      error: "Outbound is only available when WHATSAPP_PROVIDER=whapi",
+      code: "WRONG_PROVIDER",
+    };
+  }
+  const text = params.body.trim();
+  if (text.length === 0) {
+    return { ok: false, error: "Message body is empty", code: "BAD_BODY" };
+  }
+  const body = text.length > MAX_BODY ? text.slice(0, MAX_BODY) : text;
+
+  const group = await prisma.whatsappGroup.findUnique({
+    where: { projectId: params.projectId },
+  });
+  if (!group) {
+    return {
+      ok: false,
+      error: "Project has no WhatsApp group linked",
+      code: "NO_GROUP",
+    };
+  }
+
+  const conn = await prisma.whatsappConnection.findUnique({
+    where: { id: "default" },
+  });
+  const senderName =
+    params.senderName ?? process.env.AGENCY_NAME ?? "Magnet Marketing";
+
+  return deliverToGroup({
+    group,
+    body,
+    senderName,
+    senderPhone: conn?.phoneNumber ?? "",
+  });
 }
 
 export type WaTarget = {

@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { executeSkill } from '@/lib/agents/skills/executor'
 import { computeNextRun } from '@/lib/agents/skills/scheduler'
 import { notifyDiscord, type DiscordChannelKey } from '@/lib/notifications/discord'
+import { maybeSendLeadDigest } from './lead-digest'
 
 const FANOUT_CONCURRENCY = 3
 
@@ -20,8 +21,14 @@ export async function runClientOnce(params: {
   baseInput: Record<string, unknown>
   clientAccountId: string
   clientName: string
+  // When set, a successful run sends the new-thread WhatsApp digest to this
+  // client (if opted in). Passed by both the scheduled and manual callers.
+  automationId?: string
 }): Promise<{ ok: boolean; summary: string }> {
   try {
+    // Capture the boundary BEFORE the run so the digest picks up only the
+    // ForumMention rows this run logged (foundAt > since).
+    const since = new Date()
     const run = await prisma.skillRun.create({
       data: {
         clientAccountId: params.clientAccountId,
@@ -38,6 +45,15 @@ export async function runClientOnce(params: {
     const out = await executeSkill(run.id, { forceSystemDefault: true })
     const summary =
       typeof out.result === 'string' ? out.result : out.success ? 'done' : (out.error ?? 'failed')
+
+    if (out.success && params.automationId) {
+      await maybeSendLeadDigest({
+        automationId: params.automationId,
+        clientAccountId: params.clientAccountId,
+        clientName: params.clientName,
+        since,
+      })
+    }
     return { ok: out.success, summary }
   } catch (e) {
     return { ok: false, summary: e instanceof Error ? e.message : String(e) }
@@ -82,6 +98,7 @@ export async function runAutomation(
           baseInput,
           clientAccountId: c.id,
           clientName: c.businessName,
+          automationId: automation.id,
         })
         return { name: c.businessName, ok: r.ok, summary: r.summary }
       }),

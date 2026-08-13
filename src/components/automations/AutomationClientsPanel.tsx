@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition, useCallback } from 'react'
 import { toast } from 'sonner'
-import { Play, Loader2, FileText, Search, Plus, Terminal } from 'lucide-react'
+import { Play, Loader2, FileText, Search, Plus, Terminal, MessageCircle } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
@@ -17,11 +17,19 @@ import { AiContextModal } from '@/components/analytics/clients/AiContextModal'
 import {
   listAutomationClients,
   setAutomationClientEnrollment,
+  setClientWhatsappDigest,
   runAutomationClientNow,
   listClientRuns,
 } from '@/actions/automations'
 
-type Row = { id: string; businessName: string; hasContext: boolean; enrolled: boolean }
+type Row = {
+  id: string
+  businessName: string
+  hasContext: boolean
+  enrolled: boolean
+  whatsappDigest: boolean
+  hasWhatsapp: boolean
+}
 type Filter = 'all' | 'enrolled' | 'context' | 'no-context'
 type RunLog = Awaited<ReturnType<typeof listClientRuns>>[number]
 
@@ -119,6 +127,18 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
         return
       }
       setRows((rs) => rs.map((r) => (r.id === clientAccountId ? { ...r, enrolled: enabled } : r)))
+    })
+
+  const toggleWhatsapp = (clientAccountId: string, enabled: boolean) =>
+    start(async () => {
+      const res = await setClientWhatsappDigest(automationId, clientAccountId, enabled)
+      if (!res.ok) {
+        toast.error('Failed')
+        return
+      }
+      setRows((rs) =>
+        rs.map((r) => (r.id === clientAccountId ? { ...r, whatsappDigest: enabled } : r)),
+      )
     })
 
   const runNow = async (clientAccountId: string, businessName: string) => {
@@ -268,6 +288,27 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
                     </TooltipTrigger>
                     <TooltipContent>
                       {r.hasContext ? 'Run now for this client' : 'Add AI context first'}
+                    </TooltipContent>
+                  </Tooltip>
+
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className={`h-8 w-8 ${r.whatsappDigest ? 'text-emerald-500' : 'text-muted-foreground'}`}
+                        disabled={!r.hasWhatsapp}
+                        onClick={() => toggleWhatsapp(r.id, !r.whatsappDigest)}
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {!r.hasWhatsapp
+                        ? 'No WhatsApp group linked to this client'
+                        : r.whatsappDigest
+                          ? 'WhatsApp lead digest ON — new threads sent to the client'
+                          : 'Send new-thread digest to the client on WhatsApp'}
                     </TooltipContent>
                   </Tooltip>
 

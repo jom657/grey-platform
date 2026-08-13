@@ -113,18 +113,48 @@ export async function listAutomationClients(automationId: string) {
   const [clients, enrollments] = await Promise.all([
     prisma.clientAccount.findMany({
       where: { status: 'ACTIVE' },
-      select: { id: true, businessName: true, aiContext: true },
+      select: {
+        id: true,
+        businessName: true,
+        aiContext: true,
+        project: { select: { whatsappGroup: { select: { id: true } } } },
+      },
       orderBy: { businessName: 'asc' },
     }),
-    prisma.automationClient.findMany({ where: { automationId }, select: { clientAccountId: true, enabled: true } }),
+    prisma.automationClient.findMany({
+      where: { automationId },
+      select: { clientAccountId: true, enabled: true, whatsappDigest: true },
+    }),
   ])
-  const enrolledMap = new Map(enrollments.map((e) => [e.clientAccountId, e.enabled]))
-  return clients.map((c) => ({
-    id: c.id,
-    businessName: c.businessName,
-    hasContext: !!c.aiContext && c.aiContext.trim().length > 0,
-    enrolled: enrolledMap.get(c.id) ?? false,
-  }))
+  const enrollMap = new Map(enrollments.map((e) => [e.clientAccountId, e]))
+  return clients.map((c) => {
+    const en = enrollMap.get(c.id)
+    return {
+      id: c.id,
+      businessName: c.businessName,
+      hasContext: !!c.aiContext && c.aiContext.trim().length > 0,
+      enrolled: en?.enabled ?? false,
+      whatsappDigest: en?.whatsappDigest ?? false,
+      hasWhatsapp: !!c.project?.whatsappGroup,
+    }
+  })
+}
+
+// Toggle the per-client WhatsApp lead-digest opt-in. Independent of enrollment
+// (creates the join row with enabled=false if it doesn't exist yet).
+export async function setClientWhatsappDigest(
+  automationId: string,
+  clientAccountId: string,
+  enabled: boolean,
+) {
+  await requireAdminOrManager()
+  await prisma.automationClient.upsert({
+    where: { automationId_clientAccountId: { automationId, clientAccountId } },
+    create: { automationId, clientAccountId, whatsappDigest: enabled, enabled: false },
+    update: { whatsappDigest: enabled },
+  })
+  revalidatePath('/automations')
+  return { ok: true }
 }
 
 export async function listMentions(
@@ -335,6 +365,7 @@ export async function runAutomationClientNow(automationId: string, clientAccount
     baseInput: (automation.input ?? {}) as Record<string, unknown>,
     clientAccountId,
     clientName: client.businessName,
+    automationId,
   })
   revalidatePath('/automations')
   return { ok: r.ok, message: r.summary }

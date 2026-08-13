@@ -1014,6 +1014,9 @@ model AutomationClient {
   automationId    String
   clientAccountId String
   enabled         Boolean       @default(true)
+  // Opt-in: send the run's new-thread digest to this client's linked WhatsApp
+  // group. Independent of `enabled`. No-op when the client has no WA group.
+  whatsappDigest  Boolean       @default(false)
   createdAt       DateTime      @default(now())
   automation      Automation    @relation(fields: [automationId], references: [id], onDelete: Cascade)
   clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)

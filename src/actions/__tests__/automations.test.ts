@@ -13,7 +13,7 @@ jest.mock('@/lib/prisma', () => ({
   },
 }))
 
-import { setMentionStatus, setAutomationClientEnrollment } from '../automations'
+import { setMentionStatus, setAutomationClientEnrollment, setClientWhatsappDigest } from '../automations'
 
 beforeEach(() => jest.clearAllMocks())
 
@@ -39,4 +39,14 @@ it('setAutomationClientEnrollment upserts the join row', async () => {
   expect(arg.where).toEqual({ automationId_clientAccountId: { automationId: 'a1', clientAccountId: 'c1' } })
   expect(arg.create).toMatchObject({ automationId: 'a1', clientAccountId: 'c1', enabled: true })
   expect(arg.update).toEqual({ enabled: true })
+})
+
+it('setClientWhatsappDigest upserts whatsappDigest without enrolling', async () => {
+  upsertEnrollment.mockResolvedValue({ id: 'e1' })
+  await setClientWhatsappDigest('a1', 'c1', true)
+  const arg = upsertEnrollment.mock.calls[0][0]
+  expect(arg.where).toEqual({ automationId_clientAccountId: { automationId: 'a1', clientAccountId: 'c1' } })
+  // Turning WA on must not silently enroll the client in the scan.
+  expect(arg.create).toMatchObject({ whatsappDigest: true, enabled: false })
+  expect(arg.update).toEqual({ whatsappDigest: true })
 })
