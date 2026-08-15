@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Sparkles, FileText, Lock } from 'lucide-react'
+import { Sparkles, FileText, Lock, Wand2, Loader2 } from 'lucide-react'
 import {
   Sheet,
   SheetContent,
@@ -12,13 +12,15 @@ import {
   SheetFooter,
 } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
-import { getClientBrain, updateClientBrain } from '@/actions/clients'
+import { getClientBrain, updateClientBrain, organizeBrainFromText } from '@/actions/clients'
 import {
   BRAIN_SECTIONS,
   computeCompleteness,
   emptyBrain,
   type ClientBrain,
 } from '@/lib/clients/brain'
+
+type Mode = 'autofill' | 'sections'
 
 export function ClientBrainSheet({
   open,
@@ -35,9 +37,11 @@ export function ClientBrainSheet({
 }) {
   const [brain, setBrain] = useState<ClientBrain>(emptyBrain())
   const [advanced, setAdvanced] = useState({ ragDocs: 0, profile: 'Core (default)' })
-  const [paste, setPaste] = useState('')
+  const [autofillText, setAutofillText] = useState('')
+  const [mode, setMode] = useState<Mode>('autofill')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [distributing, setDistributing] = useState(false)
 
   useEffect(() => {
     if (!open || !clientId) return
@@ -45,10 +49,13 @@ export function ClientBrainSheet({
     setLoading(true)
     getClientBrain(clientId)
       .then((r) => {
-        if (active) {
-          setBrain(r.brain)
-          setAdvanced(r.advancedSummary)
-        }
+        if (!active) return
+        setBrain(r.brain)
+        setAdvanced(r.advancedSummary)
+        setAutofillText(r.brain.legacy ?? '')
+        // Land on Sections when there's already structured content; otherwise
+        // start naive users on the paste-and-distribute flow.
+        setMode(computeCompleteness(r.brain).filled > 0 ? 'sections' : 'autofill')
       })
       .catch(() => {
         if (active) setBrain(emptyBrain())
@@ -65,6 +72,36 @@ export function ClientBrainSheet({
 
   const setSection = (group: 'core' | 'extended', key: string, value: string) =>
     setBrain((b) => ({ ...b, [group]: { ...b[group], [key]: value } }))
+
+  const distribute = async () => {
+    const text = autofillText.trim()
+    if (!text) {
+      toast.error('Paste some context first.')
+      return
+    }
+    setDistributing(true)
+    const res = await organizeBrainFromText(text)
+    setDistributing(false)
+    if ('error' in res) {
+      toast.error(res.error)
+      return
+    }
+    setBrain((cur) => {
+      const merged: ClientBrain = { ...cur, core: { ...cur.core }, extended: { ...cur.extended } }
+      for (const s of BRAIN_SECTIONS) {
+        const v = (res.brain[s.group] as Record<string, string | undefined>)[s.key]
+        if (v && v.trim()) (merged[s.group] as Record<string, string>)[s.key] = v
+      }
+      merged.legacy = res.unsorted
+      return merged
+    })
+    setMode('sections')
+    toast.success(
+      res.unsorted
+        ? 'Sorted — check leftover in “Imported context”, then save'
+        : 'Sorted into sections — review and save'
+    )
+  }
 
   const save = async () => {
     if (!clientId) return
@@ -106,13 +143,64 @@ export function ClientBrainSheet({
               />
             </div>
           </div>
+
+          {/* Mode toggle */}
+          <div className="mt-3 inline-flex rounded-lg bg-muted/50 p-1 ring-1 ring-inset ring-border/50">
+            {(
+              [
+                ['autofill', 'Auto-fill from text'],
+                ['sections', 'Sections'],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                onClick={() => setMode(m)}
+                className={`rounded-md px-3 py-1 text-[11px] font-medium transition-all ${
+                  mode === m
+                    ? 'bg-card text-foreground shadow-sm ring-1 ring-inset ring-border/60'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </SheetHeader>
 
-        <div className="flex-1 space-y-6 overflow-auto p-5">
+        <div className="flex-1 overflow-auto p-5">
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : mode === 'autofill' ? (
+            <div className="space-y-3">
+              <div className="rounded-lg border border-primary/25 bg-primary/5 p-3">
+                <p className="text-[12px] font-medium text-foreground">
+                  Paste everything you know about this client
+                </p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Notes, an old brief, their website copy — anything. Then let AI sort it into the
+                  right sections. You just review and save.
+                </p>
+              </div>
+              <textarea
+                value={autofillText}
+                onChange={(e) => setAutofillText(e.target.value)}
+                placeholder="Paste the client's context here…"
+                className="min-h-[280px] w-full resize-y rounded-md border border-border/60 bg-background p-3 text-[13px] leading-relaxed"
+              />
+              <Button onClick={distribute} disabled={distributing || !autofillText.trim()} className="w-full">
+                {distributing ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Distributing…
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="h-4 w-4" /> Distribute with AI
+                  </>
+                )}
+              </Button>
+            </div>
           ) : (
-            <>
+            <div className="space-y-6">
               {(['core', 'extended'] as const).map((group) => (
                 <section key={group} className="space-y-4">
                   <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -147,42 +235,14 @@ export function ClientBrainSheet({
                     </Button>
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    Move this into the sections above, then clear it.
+                    Left over from auto-fill. Move anything useful into the sections above, then
+                    clear it.
                   </p>
                   <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-background/60 p-2 text-[12px]">
                     {legacy}
                   </pre>
                 </section>
               )}
-
-              <section className="space-y-1.5">
-                <label className="text-[13px] font-medium text-foreground">
-                  Paste existing context
-                </label>
-                <p className="text-[11px] text-muted-foreground">
-                  Paste anything you already have; it&apos;s imported below for you to sort into
-                  sections.
-                </p>
-                <textarea
-                  value={paste}
-                  onChange={(e) => setPaste(e.target.value)}
-                  className="min-h-[60px] w-full resize-y rounded-md border border-border/60 bg-background p-2.5 text-[13px]"
-                />
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={!paste.trim()}
-                  onClick={() => {
-                    setBrain((b) => ({
-                      ...b,
-                      legacy: [(b.legacy ?? '').trim(), paste.trim()].filter(Boolean).join('\n\n'),
-                    }))
-                    setPaste('')
-                  }}
-                >
-                  Import
-                </Button>
-              </section>
 
               <section className="rounded-lg border border-border/60 bg-muted/30 p-3">
                 <div className="flex items-center gap-2 text-[12px] font-medium">
@@ -201,7 +261,7 @@ export function ClientBrainSheet({
                   <Lock className="h-3 w-3" /> Set up advanced data →
                 </span>
               </section>
-            </>
+            </div>
           )}
         </div>
 
