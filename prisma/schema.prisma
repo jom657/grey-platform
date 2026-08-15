@@ -215,6 +215,9 @@ model ClientAccount {
   // Claude Code skill runs. Hub-only — NOT synced to the magnet warehouse.
   aiContext String? @db.Text
 
+  // Bridged AI-Agents workspace (1:1). See Client.clientAccountId.
+  agentClient Client? @relation("ClientAccountBridge")
+
   // Compound dedup key: `<normContactEmail>::<normBusinessName>` (built via
   // buildClientDedupKey). UNIQUE — one client per (contact, business). Lets one
   // person own several distinct businesses while blocking accidental dupes.
@@ -1265,6 +1268,9 @@ model Client {
   // Nullable — clients without a CRM linkage still work for everything
   // else.
   ghlLocationId    String?
+  // 1:1 bridge to the canonical hub record. Nullable — backfilled by
+  // reconcileClientBridges; kept in sync forward by linkOrCreateAgentClientForAccount.
+  clientAccountId  String?  @unique
   createdById      String
   createdBy        User     @relation("ClientCreator", fields: [createdById], references: [id])
   createdAt        DateTime @default(now())
@@ -1279,6 +1285,7 @@ model Client {
   projectLink     ClientProjectLink?
   clientUpdates   ClientUpdate[]
   ghlLocation     GhlLocation?        @relation("GhlLocationClients", fields: [ghlLocationId], references: [locationId], onDelete: SetNull)
+  clientAccount   ClientAccount?      @relation("ClientAccountBridge", fields: [clientAccountId], references: [id], onDelete: SetNull)
 
   @@index([slug])
   @@index([ghlLocationId])
