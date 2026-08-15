@@ -215,6 +215,11 @@ model ClientAccount {
   // Claude Code skill runs. Hub-only — NOT synced to the magnet warehouse.
   aiContext String? @db.Text
 
+  // Structured Client Brain (Core + Extended sections). Replaces the freeform
+  // aiContext blob; aiContext is kept as a rendered backcompat mirror until the
+  // Phase 0.3 injection rework. Shape validated by clientBrainSchema.
+  brain Json?
+
   // Bridged AI-Agents workspace (1:1). See Client.clientAccountId.
   agentClient Client? @relation("ClientAccountBridge")
 
