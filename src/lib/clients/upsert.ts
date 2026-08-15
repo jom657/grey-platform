@@ -5,6 +5,7 @@ import { getMagnetClient } from "@/lib/magnet/clients-admin";
 import { findMagnetClientByBusinessName } from "@/lib/magnet/queries";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { syncClientAccountToMagnet } from "./sync-magnet";
+import { linkOrCreateAgentClientForAccount } from "./bridge";
 
 export type FrontPage = Record<string, unknown>;
 
@@ -179,6 +180,14 @@ export async function upsertClientAccountForProject(
           : {}),
       },
     });
+
+    // Forward bridge: keep the new hub record 1:1 with an agent Client.
+    // Best-effort — never block account creation on this.
+    try {
+      await linkOrCreateAgentClientForAccount(clientAccountId);
+    } catch (e) {
+      console.error("[bridge] linkOrCreateAgentClientForAccount failed", e);
+    }
   }
 
   if (writeThrough) {
