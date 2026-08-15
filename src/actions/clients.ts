@@ -373,27 +373,6 @@ export async function updateClientAiContext(
 // the System Default LLM. Returns an unsaved draft (sections + unsorted residual)
 // for the user to review; nothing is persisted here. ---
 
-// Distribution needs real judgment, so prefer a strong Claude model when an
-// Anthropic key is configured (DB or env). Fall back to the admin's System
-// Default LLM only when Anthropic isn't available.
-async function resolveBrainDistributeModel(): Promise<{
-  provider: "ANTHROPIC" | "OPENAI" | "OPENROUTER";
-  model: string;
-}> {
-  let hasAnthropic = false;
-  try {
-    const { getDecryptedApiKey } = await import("@/actions/agents/api-keys");
-    const key = (await getDecryptedApiKey("ANTHROPIC")) ?? process.env.ANTHROPIC_API_KEY;
-    hasAnthropic = !!key;
-  } catch {
-    hasAnthropic = !!process.env.ANTHROPIC_API_KEY;
-  }
-  if (hasAnthropic) return { provider: "ANTHROPIC", model: "claude-sonnet-4-6" };
-
-  const { getSystemDefaultLLM } = await import("@/lib/agents/system-defaults");
-  return getSystemDefaultLLM();
-}
-
 export async function organizeBrainFromText(
   rawText: string
 ): Promise<{ brain: ClientBrain; unsorted: string } | { error: string }> {
@@ -401,8 +380,9 @@ export async function organizeBrainFromText(
   const text = rawText.trim();
   if (!text) return { error: "Paste some context first." };
 
+  const { getSystemDefaultLLM } = await import("@/lib/agents/system-defaults");
   const { getProvider } = await import("@/lib/agents/providers");
-  const { provider, model } = await resolveBrainDistributeModel();
+  const { provider, model } = await getSystemDefaultLLM();
   const { system, user } = buildOrganizePrompt(text);
 
   try {
