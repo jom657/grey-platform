@@ -117,7 +117,7 @@ export async function listAutomationClients(automationId: string) {
         id: true,
         businessName: true,
         aiContext: true,
-        project: { select: { whatsappGroup: { select: { id: true } } } },
+        project: { select: { whatsappGroup: { select: { name: true } } } },
       },
       orderBy: { businessName: 'asc' },
     }),
@@ -129,13 +129,15 @@ export async function listAutomationClients(automationId: string) {
   const enrollMap = new Map(enrollments.map((e) => [e.clientAccountId, e]))
   return clients.map((c) => {
     const en = enrollMap.get(c.id)
+    const waGroup = c.project?.whatsappGroup
     return {
       id: c.id,
       businessName: c.businessName,
       hasContext: !!c.aiContext && c.aiContext.trim().length > 0,
       enrolled: en?.enabled ?? false,
       whatsappDigest: en?.whatsappDigest ?? false,
-      hasWhatsapp: !!c.project?.whatsappGroup,
+      hasWhatsapp: !!waGroup,
+      whatsappGroupName: waGroup?.name ?? null,
     }
   })
 }

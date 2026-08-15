@@ -2,7 +2,16 @@
 
 import { useEffect, useMemo, useState, useTransition, useCallback } from 'react'
 import { toast } from 'sonner'
-import { Play, Loader2, FileText, Search, Plus, Terminal, MessageCircle } from 'lucide-react'
+import {
+  Play,
+  Loader2,
+  FileText,
+  Search,
+  Plus,
+  Terminal,
+  MessageCircle,
+  MessageCircleOff,
+} from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
@@ -29,6 +38,7 @@ type Row = {
   enrolled: boolean
   whatsappDigest: boolean
   hasWhatsapp: boolean
+  whatsappGroupName: string | null
 }
 type Filter = 'all' | 'enrolled' | 'context' | 'no-context'
 type RunLog = Awaited<ReturnType<typeof listClientRuns>>[number]
@@ -243,7 +253,9 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
                       <Button
                         size="icon"
                         variant="ghost"
-                        className={`h-8 w-8 ${open ? 'text-primary' : 'text-muted-foreground'}`}
+                        className={`h-8 w-8 transition-colors hover:bg-muted/60 ${
+                          open ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'
+                        }`}
                         onClick={() => toggleLogs(r.id)}
                       >
                         <Terminal className="h-4 w-4" />
@@ -257,7 +269,11 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
                       <Button
                         size="icon"
                         variant="ghost"
-                        className={`h-8 w-8 ${r.hasContext ? 'text-muted-foreground' : 'text-amber-500'}`}
+                        className={`h-8 w-8 transition-colors hover:bg-muted/60 ${
+                          r.hasContext
+                            ? 'text-muted-foreground hover:text-foreground'
+                            : 'text-amber-500 hover:text-amber-400'
+                        }`}
                         onClick={() => setCtxClient({ id: r.id, businessName: r.businessName })}
                       >
                         {r.hasContext ? (
@@ -275,7 +291,7 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
                       <Button
                         size="icon"
                         variant="ghost"
-                        className="h-8 w-8 text-muted-foreground"
+                        className="h-8 w-8 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-30"
                         disabled={!r.hasContext || runningId !== null}
                         onClick={() => runNow(r.id, r.businessName)}
                       >
@@ -287,7 +303,11 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {r.hasContext ? 'Run now for this client' : 'Add AI context first'}
+                      {runningId === r.id
+                        ? 'Running…'
+                        : r.hasContext
+                          ? 'Run scan now for this client'
+                          : 'Add AI context first to run'}
                     </TooltipContent>
                   </Tooltip>
 
@@ -296,19 +316,35 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
                       <Button
                         size="icon"
                         variant="ghost"
-                        className={`h-8 w-8 ${r.whatsappDigest ? 'text-emerald-500' : 'text-muted-foreground'}`}
+                        className={`h-8 w-8 transition-colors disabled:opacity-40 ${
+                          !r.hasWhatsapp
+                            ? 'text-muted-foreground'
+                            : r.whatsappDigest
+                              ? 'bg-emerald-500/20 text-emerald-500 hover:bg-emerald-500/30'
+                              : 'text-emerald-500/70 hover:bg-emerald-500/10 hover:text-emerald-500'
+                        }`}
                         disabled={!r.hasWhatsapp}
                         onClick={() => toggleWhatsapp(r.id, !r.whatsappDigest)}
                       >
-                        <MessageCircle className="h-4 w-4" />
+                        {!r.hasWhatsapp ? (
+                          <MessageCircleOff className="h-4 w-4" />
+                        ) : (
+                          <MessageCircle className="h-4 w-4" />
+                        )}
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>
-                      {!r.hasWhatsapp
-                        ? 'No WhatsApp group linked to this client'
-                        : r.whatsappDigest
-                          ? 'WhatsApp lead digest ON — new threads sent to the client'
-                          : 'Send new-thread digest to the client on WhatsApp'}
+                    <TooltipContent className="max-w-[260px]">
+                      {!r.hasWhatsapp ? (
+                        "No WhatsApp group linked to this client’s project"
+                      ) : r.whatsappDigest ? (
+                        <>
+                          Sending new leads to <b>{r.whatsappGroupName}</b> — click to turn off
+                        </>
+                      ) : (
+                        <>
+                          Click to send new leads to WhatsApp: <b>{r.whatsappGroupName}</b>
+                        </>
+                      )}
                     </TooltipContent>
                   </Tooltip>
 
