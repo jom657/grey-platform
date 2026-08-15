@@ -15,6 +15,12 @@ import {
 } from "@/lib/clients/schema";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { syncClientAccountToProjectOverview } from "@/lib/clients/upsert";
+import {
+  clientBrainSchema,
+  renderBrainToMarkdown,
+  migrateAiContextToBrain,
+  type ClientBrain,
+} from "@/lib/clients/brain";
 import { getAccountSnapshot } from "@/lib/stripe/snapshot";
 import { deriveBillingStatus } from "@/lib/stripe/derive";
 import type { LiveBillingDetail } from "@/lib/stripe/types";
@@ -354,6 +360,46 @@ export async function updateClientAiContext(
     return { error: "AI context is too long (max 32768 characters)." };
   }
   await prisma.clientAccount.update({ where: { id }, data: { aiContext } });
+  revalidatePath("/analytics/clients");
+  return { ok: true };
+}
+
+// --- Structured Client Brain (Tier 1). Supersedes the aiContext blob; keeps
+// aiContext populated as a backcompat mirror for the sidecar until Phase 0.3. ---
+
+export async function getClientBrain(
+  id: string
+): Promise<{ brain: ClientBrain; advancedSummary: { ragDocs: number; profile: string } }> {
+  await requireAdminOrManager();
+  const row = await prisma.clientAccount.findUnique({
+    where: { id },
+    select: { brain: true, aiContext: true },
+  });
+  const advancedSummary = { ragDocs: 0, profile: "Core (default)" };
+  if (row?.brain) {
+    const parsed = clientBrainSchema.safeParse(row.brain);
+    if (parsed.success) return { brain: parsed.data, advancedSummary };
+  }
+  return { brain: migrateAiContextToBrain(row?.aiContext ?? null), advancedSummary };
+}
+
+export async function updateClientBrain(
+  id: string,
+  brain: ClientBrain
+): Promise<{ ok: true } | { error: string }> {
+  await requireAdminOrManager();
+  const parsed = clientBrainSchema.safeParse(brain);
+  if (!parsed.success) {
+    return { error: "Invalid Brain data." };
+  }
+  const stamped: ClientBrain = { ...parsed.data, updatedAt: new Date().toISOString() };
+  await prisma.clientAccount.update({
+    where: { id },
+    data: {
+      brain: stamped as unknown as Prisma.InputJsonValue,
+      aiContext: renderBrainToMarkdown(stamped),
+    },
+  });
   revalidatePath("/analytics/clients");
   return { ok: true };
 }
