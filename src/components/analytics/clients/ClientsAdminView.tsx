@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { isPayingCoarse } from "@/lib/clients/coarse-billing";
 import { ClientsTable } from "./ClientsTable";
 import { ClientEditSheet } from "./ClientEditSheet";
-import { AiContextModal } from "./AiContextModal";
+import { ClientBrainSheet } from "./ClientBrainSheet";
 import { CreateProjectModal } from "@/components/project/create-project-modal";
 import type {
   ClientAccountWithProject,
@@ -309,11 +309,12 @@ export function ClientsAdminView({
         }}
       />
 
-      <AiContextModal
+      <ClientBrainSheet
         open={aiCtxOpen}
         clientId={aiCtxClient?.id ?? null}
         businessName={aiCtxClient?.businessName ?? ""}
         onOpenChange={setAiCtxOpen}
+        onSaved={refresh}
       />
 
       <CreateProjectModal

@@ -338,7 +338,7 @@ function ClientRow({
                 <BarChart3 className="h-3.5 w-3.5" />
               </IconBtn>
             )}
-            <IconBtn title="AI Context" onClick={() => onEditAiContext(c)}>
+            <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
               <Sparkles className="h-3.5 w-3.5" />
             </IconBtn>
             <IconBtn title="Edit client" onClick={() => onEdit(c)}>

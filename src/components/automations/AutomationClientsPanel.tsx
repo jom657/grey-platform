@@ -22,7 +22,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { AiContextModal } from '@/components/analytics/clients/AiContextModal'
+import { ClientBrainSheet } from '@/components/analytics/clients/ClientBrainSheet'
 import {
   listAutomationClients,
   setAutomationClientEnrollment,
@@ -424,7 +424,7 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
         )}
       </div>
 
-      <AiContextModal
+      <ClientBrainSheet
         open={ctxClient !== null}
         clientId={ctxClient?.id ?? null}
         businessName={ctxClient?.businessName ?? ''}
