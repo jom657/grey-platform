@@ -19,8 +19,13 @@ import {
   clientBrainSchema,
   renderBrainToMarkdown,
   migrateAiContextToBrain,
+  emptyBrain,
   type ClientBrain,
 } from "@/lib/clients/brain";
+import {
+  buildOrganizePrompt,
+  parseOrganizedBrain,
+} from "@/lib/clients/brain-organize";
 import { getAccountSnapshot } from "@/lib/stripe/snapshot";
 import { deriveBillingStatus } from "@/lib/stripe/derive";
 import type { LiveBillingDetail } from "@/lib/stripe/types";
@@ -362,6 +367,42 @@ export async function updateClientAiContext(
   await prisma.clientAccount.update({ where: { id }, data: { aiContext } });
   revalidatePath("/analytics/clients");
   return { ok: true };
+}
+
+// --- AI distribution: take a freeform blob and sort it into Brain sections via
+// the System Default LLM. Returns an unsaved draft (sections + unsorted residual)
+// for the user to review; nothing is persisted here. ---
+
+export async function organizeBrainFromText(
+  rawText: string
+): Promise<{ brain: ClientBrain; unsorted: string } | { error: string }> {
+  await requireAdminOrManager();
+  const text = rawText.trim();
+  if (!text) return { error: "Paste some context first." };
+
+  const { getSystemDefaultLLM } = await import("@/lib/agents/system-defaults");
+  const { getProvider } = await import("@/lib/agents/providers");
+  const { provider, model } = await getSystemDefaultLLM();
+  const { system, user } = buildOrganizePrompt(text);
+
+  try {
+    const llm = await getProvider(provider);
+    const result = await llm.chat({
+      model,
+      system,
+      messages: [{ role: "user", content: user }],
+      // Reasoning models spend most of their budget thinking; leave ample room.
+      maxTokens: 8000,
+      temperature: 0.2,
+      enablePromptCaching: false,
+    });
+    return parseOrganizedBrain(result.content ?? "", emptyBrain());
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Could not organize the text.";
+    console.error("[organizeBrainFromText] error:", message);
+    return { error: message };
+  }
 }
 
 // --- Structured Client Brain (Tier 1). Supersedes the aiContext blob; keeps
