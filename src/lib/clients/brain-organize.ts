@@ -14,14 +14,16 @@ export function buildOrganizePrompt(rawText: string): { system: string; user: st
     sectionLines,
     '',
     'RULES:',
-    '- Read the client context and sort EVERY fact into the single most appropriate section.',
-    '- Preserve the wording; lightly tidy but never invent, embellish, or drop facts.',
-    '- Anything that does not clearly belong in a section goes into "unsorted", verbatim.',
-    '- Every sentence of the source must appear in exactly one place — a section or unsorted.',
+    '- Sort every concrete fact into the single most appropriate section. Be thorough — fill as many sections as the text reasonably supports, not just the obvious ones.',
+    '- You MAY infer a section from clues: derive Voice & tone from taglines, slogans, and the wording/style of the text; derive Audience from the services plus the service area. Do this even when it is not stated verbatim.',
+    '- But never fabricate specific facts (names, numbers, guarantees, URLs, awards) that the source does not support.',
+    '- Preserve meaningful wording; lightly tidy. Never drop information.',
+    '- Operational or technical leftovers that fit no section (tracking IDs, internal watch-items, sheet links, raw notes) go into "unsorted", verbatim.',
+    '- Every part of the source must appear exactly once — in a section or in unsorted.',
     '',
     'OUTPUT: Return ONLY a JSON object (no markdown fences, no commentary) with this shape:',
     '{"core":{"businessSnapshot":"","voiceTone":"","services":"","audience":"","dosDonts":""},"extended":{"differentiators":"","competitors":"","reportingPrefs":"","keyLinks":""},"unsorted":""}',
-    'Use "" for a section that has no content.',
+    'Use "" for a section that genuinely has no content or basis for inference.',
   ].join('\n')
 
   const user = `Client context to organize:\n\n${rawText}`

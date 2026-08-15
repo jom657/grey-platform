@@ -373,6 +373,27 @@ export async function updateClientAiContext(
 // the System Default LLM. Returns an unsaved draft (sections + unsorted residual)
 // for the user to review; nothing is persisted here. ---
 
+// Distribution needs real judgment, so prefer a strong Claude model when an
+// Anthropic key is configured (DB or env). Fall back to the admin's System
+// Default LLM only when Anthropic isn't available.
+async function resolveBrainDistributeModel(): Promise<{
+  provider: "ANTHROPIC" | "OPENAI" | "OPENROUTER";
+  model: string;
+}> {
+  let hasAnthropic = false;
+  try {
+    const { getDecryptedApiKey } = await import("@/actions/agents/api-keys");
+    const key = (await getDecryptedApiKey("ANTHROPIC")) ?? process.env.ANTHROPIC_API_KEY;
+    hasAnthropic = !!key;
+  } catch {
+    hasAnthropic = !!process.env.ANTHROPIC_API_KEY;
+  }
+  if (hasAnthropic) return { provider: "ANTHROPIC", model: "claude-sonnet-4-6" };
+
+  const { getSystemDefaultLLM } = await import("@/lib/agents/system-defaults");
+  return getSystemDefaultLLM();
+}
+
 export async function organizeBrainFromText(
   rawText: string
 ): Promise<{ brain: ClientBrain; unsorted: string } | { error: string }> {
@@ -380,9 +401,8 @@ export async function organizeBrainFromText(
   const text = rawText.trim();
   if (!text) return { error: "Paste some context first." };
 
-  const { getSystemDefaultLLM } = await import("@/lib/agents/system-defaults");
   const { getProvider } = await import("@/lib/agents/providers");
-  const { provider, model } = await getSystemDefaultLLM();
+  const { provider, model } = await resolveBrainDistributeModel();
   const { system, user } = buildOrganizePrompt(text);
 
   try {
@@ -391,12 +411,33 @@ export async function organizeBrainFromText(
       model,
       system,
       messages: [{ role: "user", content: user }],
-      // Reasoning models spend most of their budget thinking; leave ample room.
-      maxTokens: 8000,
+      // Reasoning models spend most of their budget thinking before emitting the
+      // final answer, and a full-blob redistribution can be long — give lots of room.
+      maxTokens: 16000,
       temperature: 0.2,
       enablePromptCaching: false,
     });
-    return parseOrganizedBrain(result.content ?? "", emptyBrain());
+    const content = result.content ?? "";
+    console.log("[organizeBrainFromText] response:", {
+      provider,
+      model,
+      stopReason: result.stopReason,
+      contentLength: content.length,
+      head: content.slice(0, 300),
+    });
+    if (!content.trim()) {
+      return {
+        error:
+          "The AI returned an empty response (the model may have run out of token budget). Try again, or switch the System Default LLM in AI Settings.",
+      };
+    }
+    try {
+      return parseOrganizedBrain(content, emptyBrain());
+    } catch {
+      return {
+        error: `The AI didn't return usable sections. It replied: "${content.slice(0, 140)}…"`,
+      };
+    }
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Could not organize the text.";
