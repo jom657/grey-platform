@@ -12,6 +12,17 @@ import {
   SheetFooter,
 } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { getClientBrain, updateClientBrain, organizeBrainFromText } from '@/actions/clients'
 import {
   BRAIN_SECTIONS,
@@ -42,6 +53,8 @@ export function ClientBrainSheet({
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [distributing, setDistributing] = useState(false)
+  const [fillEmptyOnly, setFillEmptyOnly] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   useEffect(() => {
     if (!open || !clientId) return
@@ -73,7 +86,7 @@ export function ClientBrainSheet({
   const setSection = (group: 'core' | 'extended', key: string, value: string) =>
     setBrain((b) => ({ ...b, [group]: { ...b[group], [key]: value } }))
 
-  const distribute = async () => {
+  const runDistribute = async (emptyOnly: boolean) => {
     const text = autofillText.trim()
     if (!text) {
       toast.error('Paste some context first.')
@@ -90,9 +103,16 @@ export function ClientBrainSheet({
       const merged: ClientBrain = { ...cur, core: { ...cur.core }, extended: { ...cur.extended } }
       for (const s of BRAIN_SECTIONS) {
         const v = (res.brain[s.group] as Record<string, string | undefined>)[s.key]
-        if (v && v.trim()) (merged[s.group] as Record<string, string>)[s.key] = v
+        if (!v || !v.trim()) continue
+        const current = ((merged[s.group] as Record<string, string | undefined>)[s.key] ?? '').trim()
+        // In "fill empty only" mode, never touch a section that already has content.
+        if (emptyOnly && current) continue
+        ;(merged[s.group] as Record<string, string>)[s.key] = v.trim()
       }
-      merged.legacy = res.unsorted
+      // Leftover: replace on a full overwrite; in empty-only mode only set it
+      // when there's nothing there yet, so we stay non-destructive.
+      if (!emptyOnly) merged.legacy = res.unsorted
+      else if (!(merged.legacy ?? '').trim()) merged.legacy = res.unsorted
       return merged
     })
     setMode('sections')
@@ -101,6 +121,19 @@ export function ClientBrainSheet({
         ? 'Sorted — check leftover in “Imported context”, then save'
         : 'Sorted into sections — review and save'
     )
+  }
+
+  const handleDistributeClick = () => {
+    if (!autofillText.trim()) {
+      toast.error('Paste some context first.')
+      return
+    }
+    // A full (overwriting) re-distribute over existing content needs a confirm.
+    if (!fillEmptyOnly && completeness.filled > 0) {
+      setConfirmOpen(true)
+      return
+    }
+    void runDistribute(fillEmptyOnly)
   }
 
   const save = async () => {
@@ -187,7 +220,18 @@ export function ClientBrainSheet({
                 placeholder="Paste the client's context here…"
                 className="min-h-[280px] w-full resize-y rounded-md border border-border/60 bg-background p-3 text-[13px] leading-relaxed"
               />
-              <Button onClick={distribute} disabled={distributing || !autofillText.trim()} className="w-full">
+              <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <Checkbox
+                  checked={fillEmptyOnly}
+                  onCheckedChange={(c) => setFillEmptyOnly(c === true)}
+                />
+                Only fill empty sections (don&apos;t overwrite what&apos;s already there)
+              </label>
+              <Button
+                onClick={handleDistributeClick}
+                disabled={distributing || !autofillText.trim()}
+                className="w-full"
+              >
                 {distributing ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" /> Distributing…
@@ -274,6 +318,23 @@ export function ClientBrainSheet({
           </Button>
         </SheetFooter>
       </SheetContent>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Overwrite filled sections?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {completeness.filled} of {completeness.total} sections already have content.
+              Distributing will replace them with the AI&apos;s new result. Nothing is saved until
+              you click Save — tick “Only fill empty sections” first to keep what you have.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void runDistribute(false)}>Overwrite</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Sheet>
   )
 }
