@@ -1010,9 +1010,13 @@ model Automation {
   createdById   String
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
+  // Per-automation Brain injection selection: { "sections": string[] }.
+  // Null = default (Core sections only). See buildClientContextFromBrain.
+  contextProfile Json?
   skill         Skill              @relation(fields: [skillId], references: [id])
   createdBy     User               @relation("AutomationCreator", fields: [createdById], references: [id])
   clients       AutomationClient[]
+  skillRuns     SkillRun[]
 
   @@index([enabled, nextRunAt])
 }
@@ -1644,6 +1648,8 @@ model SkillRun {
   clientAccount   ClientAccount?     @relation(fields: [clientAccountId], references: [id], onDelete: SetNull)
   agentId         String?
   agent           Agent?             @relation(fields: [agentId], references: [id])
+  automationId    String?
+  automation      Automation?        @relation(fields: [automationId], references: [id], onDelete: SetNull)
   conversationId  String?
   conversation    AgentConversation? @relation(fields: [conversationId], references: [id])
   skillId         String?
@@ -1664,6 +1670,7 @@ model SkillRun {
 
   @@index([clientId, status])
   @@index([status, queuedAt])
+  @@index([automationId])
 }
 
 model ContentOutput {
