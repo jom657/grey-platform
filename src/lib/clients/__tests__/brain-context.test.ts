@@ -10,7 +10,7 @@ const brain = {
   version: 1,
   core: { businessSnapshot: 'Plumber', voiceTone: 'Warm' },
   extended: { competitors: 'X' },
-  custom: [{ label: 'Credentials', content: 'SSH root@host pw hunter2' }],
+  credentials: 'SSH root@host pw hunter2',
   legacy: 'undistributed raw notes',
 }
 
@@ -43,13 +43,13 @@ describe('buildClientContextFromBrain', () => {
     expect(md).toContain('## Competitors')
     expect(md).toContain('undistributed raw notes') // raw/Imported included
   })
-  it('EXCLUDES the Credentials section from the default', () => {
+  it('EXCLUDES the dedicated Credentials field from the default', () => {
     const md = buildClientContextFromBrain(brain)
     expect(md).not.toContain('## Credentials')
     expect(md).not.toContain('hunter2')
   })
-  it('includes Credentials only when a profile explicitly names it', () => {
-    const md = buildClientContextFromBrain(brain, { sections: ['Credentials'] })
+  it('includes Credentials only when a profile names the reserved credentials key', () => {
+    const md = buildClientContextFromBrain(brain, { sections: ['credentials'] })
     expect(md).toContain('## Credentials')
     expect(md).toContain('hunter2')
   })

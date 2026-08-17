@@ -19,6 +19,10 @@ export interface ClientBrain {
   }
   // User-defined, freely-named sections (per client). Referenced by `label`.
   custom?: { label: string; content: string }[]
+  // Dedicated, SENSITIVE field (SSH, logins, keys). Never injected by default —
+  // only when an automation profile explicitly names the `credentials` key.
+  // Kept out of `custom` on purpose.
+  credentials?: string
   legacy?: string
   updatedAt?: string
   sourceHints?: string[]
@@ -43,6 +47,7 @@ export const clientBrainSchema = z.object({
   custom: z
     .array(z.object({ label: z.string().max(120), content: z.string().max(8000) }))
     .optional(),
+  credentials: z.string().max(32768).optional(),
   legacy: z.string().max(32768).optional(),
   updatedAt: z.string().optional(),
   sourceHints: z.array(z.string()).optional(),
@@ -93,22 +98,17 @@ export function computeCompleteness(brain: ClientBrain): { filled: number; total
   return { filled, total, pct: Math.round((filled / total) * 100) }
 }
 
-/** Sensitive section — kept OUT of the default whole-context injection; only
- * injected when an automation's profile explicitly names it. */
-export const CREDENTIALS_LABEL = 'Credentials'
-export const DEFAULT_EXCLUDED_LABELS = [CREDENTIALS_LABEL]
+/** Reserved profile key for the dedicated, sensitive Credentials field. Not a
+ * normal section: excluded from the default render, only injected when a profile
+ * explicitly names it. */
+export const CREDENTIALS_KEY = 'credentials'
 
-/** Full markdown of the Brain: all sections (fixed + custom) then Imported.
- * `opts.exclude` drops sections by key/label (used to keep Credentials out of
- * the default injection). No exclusions by default — used as-is for storage/mirror. */
-export function renderBrainToMarkdown(
-  brain: ClientBrain,
-  opts?: { exclude?: string[] }
-): string {
-  const skip = new Set(opts?.exclude ?? [])
+/** Full markdown of the Brain: the fixed + custom sections then Imported.
+ * Never includes `credentials` (a separate sensitive field). Used for the
+ * storage mirror and as the whole-context default injection. */
+export function renderBrainToMarkdown(brain: ClientBrain): string {
   const parts: string[] = []
   for (const s of collectSections(brain)) {
-    if (skip.has(s.key)) continue
     if (s.content) parts.push(`## ${s.label}\n\n${s.content}`)
   }
   const legacy = (brain.legacy ?? '').trim()
@@ -129,13 +129,19 @@ export const ALL_SECTION_KEYS = BRAIN_SECTIONS.map((s) => s.key)
 export const CORE_SECTION_KEYS = BRAIN_SECTIONS.filter((s) => s.group === 'core').map((s) => s.key)
 
 /** Render only the named sections (fixed by key, or custom by label), skipping
- * empties. Excludes `legacy`. Used for selective injection into runs. */
+ * empties. Excludes `legacy`. The reserved `credentials` key renders the
+ * dedicated sensitive field — only when explicitly requested. Used for
+ * selective injection into runs. */
 export function renderBrainSections(brain: ClientBrain, sectionKeys: string[]): string {
   const want = new Set(sectionKeys)
   const parts: string[] = []
   for (const s of collectSections(brain)) {
     if (!want.has(s.key)) continue
     if (s.content) parts.push(`## ${s.label}\n\n${s.content}`)
+  }
+  if (want.has(CREDENTIALS_KEY)) {
+    const c = (brain.credentials ?? '').trim()
+    if (c) parts.push(`## Credentials\n\n${c}`)
   }
   return parts.join('\n\n').trim()
 }

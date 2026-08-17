@@ -85,6 +85,7 @@ export function ClientBrainSheet({
     setBrain((b) => ({ ...b, [group]: { ...b[group], [key]: value } }))
 
   const setLegacy = (value: string) => setBrain((b) => ({ ...b, legacy: value }))
+  const setCredentials = (value: string) => setBrain((b) => ({ ...b, credentials: value }))
 
   const addCustom = () =>
     setBrain((b) => ({ ...b, custom: [...(b.custom ?? []), { label: '', content: '' }] }))
@@ -319,6 +320,27 @@ export function ClientBrainSheet({
                     />
                   </div>
                 ))}
+              </section>
+
+              {/* Credentials — dedicated sensitive field, excluded from AI by default */}
+              <section className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-3.5 w-3.5 text-rose-500" />
+                  <h3 className="text-[12px] font-semibold text-rose-600 dark:text-rose-400">
+                    Credentials (sensitive)
+                  </h3>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  SSH, logins, API keys. Stored so the agent can use them — but{' '}
+                  <span className="font-medium text-foreground">excluded from AI runs by default</span>.
+                  Only sent when an automation explicitly opts in (with a risk confirmation).
+                </p>
+                <textarea
+                  value={brain.credentials ?? ''}
+                  onChange={(e) => setCredentials(e.target.value)}
+                  placeholder="e.g. WP admin: user / pass · SSH: root@host · GA4: 12345"
+                  className="min-h-[80px] w-full resize-y rounded-md border border-rose-500/30 bg-background p-2.5 text-[13px] leading-relaxed"
+                />
               </section>
 
               {legacy && (

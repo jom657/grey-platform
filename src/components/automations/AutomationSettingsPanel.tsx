@@ -26,7 +26,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { updateAutomationSettings, updateAutomationInstructions } from '@/actions/automations'
-import { BRAIN_SECTIONS, CREDENTIALS_LABEL } from '@/lib/clients/brain'
+import { BRAIN_SECTIONS, CREDENTIALS_KEY } from '@/lib/clients/brain'
 
 type Automation = {
   id: string
@@ -114,8 +114,8 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
   const addCustomKey = () => {
     const k = customKey.trim()
     if (!k) return
-    // "Credentials" is sensitive — confirm the exposure risk before including it.
-    if (k.toLowerCase() === CREDENTIALS_LABEL.toLowerCase()) {
+    // "Credentials" is the sensitive dedicated field — confirm before including.
+    if (k.toLowerCase() === CREDENTIALS_KEY) {
       setCredConfirm(true)
       return
     }
@@ -123,7 +123,7 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
     setCustomKey('')
   }
   const confirmCredentials = () => {
-    addSectionKey(CREDENTIALS_LABEL)
+    addSectionKey(CREDENTIALS_KEY)
     setCustomKey('')
     setCredConfirm(false)
   }
