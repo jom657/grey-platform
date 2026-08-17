@@ -123,3 +123,32 @@ describe('renderBrainSections', () => {
     expect(renderBrainSections(brain, ['competitors'])).toBe('## Competitors\n\nRoolPlumb')
   })
 })
+
+describe('custom sections', () => {
+  const brain: ClientBrain = {
+    version: 1,
+    core: { voiceTone: 'Warm' },
+    extended: {},
+    custom: [
+      { label: 'Promo links', content: 'https://promo.example' },
+      { label: '  ', content: 'no label — skipped' },
+      { label: 'Empty one', content: '' },
+    ],
+    legacy: 'raw notes',
+  }
+  it('schema accepts custom sections', () => {
+    expect(clientBrainSchema.safeParse(brain).success).toBe(true)
+  })
+  it('renderBrainToMarkdown includes non-empty custom sections after fixed, before Imported', () => {
+    const md = renderBrainToMarkdown(brain)
+    expect(md).toContain('## Promo links\n\nhttps://promo.example')
+    expect(md).not.toContain('no label') // blank label skipped
+    expect(md).not.toContain('## Empty one') // blank content skipped
+    // ordering: fixed (Voice & tone) → custom (Promo links) → Imported
+    expect(md.indexOf('## Voice & tone')).toBeLessThan(md.indexOf('## Promo links'))
+    expect(md.indexOf('## Promo links')).toBeLessThan(md.indexOf('## Imported context'))
+  })
+  it('renderBrainSections can target a custom section by its label', () => {
+    expect(renderBrainSections(brain, ['Promo links'])).toBe('## Promo links\n\nhttps://promo.example')
+  })
+})

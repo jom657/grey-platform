@@ -17,6 +17,8 @@ export interface ClientBrain {
     reportingPrefs?: string
     keyLinks?: string
   }
+  // User-defined, freely-named sections (per client). Referenced by `label`.
+  custom?: { label: string; content: string }[]
   legacy?: string
   updatedAt?: string
   sourceHints?: string[]
@@ -38,6 +40,9 @@ export const clientBrainSchema = z.object({
     reportingPrefs: section,
     keyLinks: section,
   }),
+  custom: z
+    .array(z.object({ label: z.string().max(120), content: z.string().max(8000) }))
+    .optional(),
   legacy: z.string().max(32768).optional(),
   updatedAt: z.string().optional(),
   sourceHints: z.array(z.string()).optional(),
@@ -66,6 +71,22 @@ function sectionValue(brain: ClientBrain, group: 'core' | 'extended', key: strin
   return (bucket?.[key] ?? '').trim()
 }
 
+/** Unified render list: the fixed sections (keyed by their `key`) followed by
+ * the client's custom sections (keyed by their trimmed `label`). Custom entries
+ * with a blank label are dropped. Used by both renderers. */
+function collectSections(brain: ClientBrain): { key: string; label: string; content: string }[] {
+  const out: { key: string; label: string; content: string }[] = []
+  for (const s of BRAIN_SECTIONS) {
+    out.push({ key: s.key, label: s.label, content: sectionValue(brain, s.group, s.key) })
+  }
+  for (const c of brain.custom ?? []) {
+    const label = (c.label ?? '').trim()
+    if (!label) continue
+    out.push({ key: label, label, content: (c.content ?? '').trim() })
+  }
+  return out
+}
+
 export function computeCompleteness(brain: ClientBrain): { filled: number; total: number; pct: number } {
   const total = BRAIN_SECTIONS.length
   const filled = BRAIN_SECTIONS.filter((s) => sectionValue(brain, s.group, s.key).length > 0).length
@@ -74,9 +95,8 @@ export function computeCompleteness(brain: ClientBrain): { filled: number; total
 
 export function renderBrainToMarkdown(brain: ClientBrain): string {
   const parts: string[] = []
-  for (const s of BRAIN_SECTIONS) {
-    const v = sectionValue(brain, s.group, s.key)
-    if (v) parts.push(`## ${s.label}\n\n${v}`)
+  for (const s of collectSections(brain)) {
+    if (s.content) parts.push(`## ${s.label}\n\n${s.content}`)
   }
   const legacy = (brain.legacy ?? '').trim()
   if (legacy) parts.push(`## Imported context\n\n${legacy}`)
@@ -95,15 +115,14 @@ export const ALL_SECTION_KEYS = BRAIN_SECTIONS.map((s) => s.key)
 /** The 5 Core section keys — a narrower preset an automation can opt into. */
 export const CORE_SECTION_KEYS = BRAIN_SECTIONS.filter((s) => s.group === 'core').map((s) => s.key)
 
-/** Render only the named sections (in canonical BRAIN_SECTIONS order), skipping
+/** Render only the named sections (fixed by key, or custom by label), skipping
  * empties. Excludes `legacy`. Used for selective injection into runs. */
 export function renderBrainSections(brain: ClientBrain, sectionKeys: string[]): string {
   const want = new Set(sectionKeys)
   const parts: string[] = []
-  for (const s of BRAIN_SECTIONS) {
+  for (const s of collectSections(brain)) {
     if (!want.has(s.key)) continue
-    const v = sectionValue(brain, s.group, s.key)
-    if (v) parts.push(`## ${s.label}\n\n${v}`)
+    if (s.content) parts.push(`## ${s.label}\n\n${s.content}`)
   }
   return parts.join('\n\n').trim()
 }
