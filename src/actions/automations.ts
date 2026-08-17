@@ -5,7 +5,8 @@ import prisma from '@/lib/prisma'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 import { computeNextRun, isValidCronExpr } from '@/lib/agents/skills/scheduler'
 import { ensureClientRequestsSubproject } from '@/lib/client-tickets/ensure-subproject'
-import type { MentionStatus, Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
+import type { MentionStatus } from '@prisma/client'
 
 const startOfToday = () => {
   const d = new Date()
@@ -75,7 +76,13 @@ export async function toggleAutomation(id: string, enabled: boolean) {
 
 export async function updateAutomationSettings(
   id: string,
-  data: { cronExpr?: string; digestChannel?: string | null; input?: Record<string, unknown> },
+  data: {
+    cronExpr?: string
+    digestChannel?: string | null
+    input?: Record<string, unknown>
+    // null = whole Brain (default). { sections } narrows injected context.
+    contextProfile?: { sections: string[] } | null
+  },
 ) {
   await requireAdminOrManager()
   if (data.cronExpr && !isValidCronExpr(data.cronExpr)) {
@@ -87,6 +94,14 @@ export async function updateAutomationSettings(
       ...(data.cronExpr ? { cronExpr: data.cronExpr, nextRunAt: computeNextRun(data.cronExpr) } : {}),
       ...(data.digestChannel !== undefined ? { digestChannel: data.digestChannel } : {}),
       ...(data.input !== undefined ? { input: data.input as Prisma.InputJsonValue } : {}),
+      ...(data.contextProfile !== undefined
+        ? {
+            contextProfile:
+              data.contextProfile === null
+                ? Prisma.DbNull
+                : (data.contextProfile as Prisma.InputJsonValue),
+          }
+        : {}),
     },
   })
   revalidatePath('/automations')

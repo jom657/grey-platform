@@ -11,6 +11,7 @@ type Automation = {
   cronExpr: string
   digestChannel: string | null
   input: unknown
+  contextProfile: unknown
   skill: {
     displayName: string | null
     name: string

@@ -2,11 +2,12 @@
 
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
-import { FileCode2, CalendarClock, Wand2, Send, Terminal } from 'lucide-react'
+import { FileCode2, CalendarClock, Wand2, Send, Terminal, Brain, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Select,
   SelectContent,
@@ -15,18 +16,28 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { updateAutomationSettings, updateAutomationInstructions } from '@/actions/automations'
+import { BRAIN_SECTIONS } from '@/lib/clients/brain'
 
 type Automation = {
   id: string
   cronExpr: string
   digestChannel: string | null
   input: unknown
+  contextProfile: unknown
   skill: {
     displayName: string | null
     name: string
     promptTemplate: string | null
     claudeCodeSkillName: string | null
   } | null
+}
+
+function parseProfileSections(v: unknown): string[] | null {
+  if (v && typeof v === 'object' && 'sections' in v) {
+    const s = (v as { sections?: unknown }).sections
+    if (Array.isArray(s)) return s.filter((x): x is string => typeof x === 'string')
+  }
+  return null
 }
 
 const PRESETS = [
@@ -78,8 +89,32 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
   const [digest, setDigest] = useState(automation.digestChannel ?? '')
   const [provider, setProvider] = useState(readProvider(automation.input))
   const [instructions, setInstructions] = useState(automation.skill?.promptTemplate ?? '')
+  const initialSections = parseProfileSections(automation.contextProfile)
+  const [ctxMode, setCtxMode] = useState<'whole' | 'specific'>(initialSections ? 'specific' : 'whole')
+  const [ctxSections, setCtxSections] = useState<string[]>(initialSections ?? [])
+  const [customKey, setCustomKey] = useState('')
   const [pendingConfig, startConfig] = useTransition()
   const [pendingInstr, startInstr] = useTransition()
+  const [pendingCtx, startCtx] = useTransition()
+
+  const toggleSection = (key: string) =>
+    setCtxSections((s) => (s.includes(key) ? s.filter((k) => k !== key) : [...s, key]))
+  const addCustomKey = () => {
+    const k = customKey.trim()
+    if (!k) return
+    setCtxSections((s) => (s.includes(k) ? s : [...s, k]))
+    setCustomKey('')
+  }
+  const fixedKeys = new Set<string>(BRAIN_SECTIONS.map((s) => s.key))
+  const customChips = ctxSections.filter((k) => !fixedKeys.has(k))
+
+  const saveContext = () =>
+    startCtx(async () => {
+      const res = await updateAutomationSettings(automation.id, {
+        contextProfile: ctxMode === 'whole' ? null : { sections: ctxSections },
+      })
+      toast[res.ok ? 'success' : 'error'](res.ok ? 'Context saved' : (res.error ?? 'Failed'))
+    })
 
   const saveConfig = () =>
     startConfig(async () => {
@@ -151,6 +186,99 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
           <Button size="sm" onClick={saveInstructions} disabled={pendingInstr} className="gap-1.5">
             <Wand2 className="h-3.5 w-3.5" />
             {pendingInstr ? 'Saving…' : 'Save instructions'}
+          </Button>
+        </div>
+      </SectionCard>
+
+      {/* Client context injection */}
+      <SectionCard
+        icon={Brain}
+        title="Client context"
+        description="How much of each client's Brain is injected into this automation's runs."
+      >
+        <div className="space-y-3">
+          {(
+            [
+              ['whole', 'Whole Brain', 'Inject the client’s full context (all sections + raw notes). Default — safest.'],
+              ['specific', 'Only selected sections', 'Inject just the sections you pick below.'],
+            ] as const
+          ).map(([mode, title, desc]) => (
+            <label
+              key={mode}
+              className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors ${
+                ctxMode === mode ? 'border-primary/40 bg-primary/5' : 'border-border/60 hover:bg-muted/40'
+              }`}
+            >
+              <input
+                type="radio"
+                name="ctxMode"
+                checked={ctxMode === mode}
+                onChange={() => setCtxMode(mode)}
+                className="mt-0.5"
+              />
+              <div>
+                <div className="text-[13px] font-medium">{title}</div>
+                <div className="text-[11px] text-muted-foreground">{desc}</div>
+              </div>
+            </label>
+          ))}
+
+          {ctxMode === 'specific' && (
+            <div className="space-y-3 rounded-lg border border-border/50 bg-muted/25 p-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {BRAIN_SECTIONS.map((s) => (
+                  <label key={s.key} className="flex items-center gap-2 text-[12px]">
+                    <Checkbox
+                      checked={ctxSections.includes(s.key)}
+                      onCheckedChange={() => toggleSection(s.key)}
+                    />
+                    {s.label}
+                  </label>
+                ))}
+              </div>
+
+              <div className="space-y-1.5 border-t border-border/40 pt-2.5">
+                <Label className="text-[11px] text-muted-foreground">
+                  Custom section names (must match a client’s custom section)
+                </Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {customChips.map((k) => (
+                    <span
+                      key={k}
+                      className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] text-primary ring-1 ring-inset ring-primary/20"
+                    >
+                      {k}
+                      <button onClick={() => toggleSection(k)} aria-label={`Remove ${k}`}>
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    value={customKey}
+                    onChange={(e) => setCustomKey(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        addCustomKey()
+                      }
+                    }}
+                    placeholder="e.g. Promo links"
+                    className="h-8 text-xs"
+                  />
+                  <Button size="sm" variant="secondary" onClick={addCustomKey} disabled={!customKey.trim()}>
+                    <Plus className="h-3.5 w-3.5" /> Add
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4 flex justify-end border-t border-border/40 pt-4">
+          <Button size="sm" onClick={saveContext} disabled={pendingCtx}>
+            {pendingCtx ? 'Saving…' : 'Save context'}
           </Button>
         </div>
       </SectionCard>
