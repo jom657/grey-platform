@@ -4,6 +4,8 @@ import {
   renderBrainToMarkdown,
   computeCompleteness,
   migrateAiContextToBrain,
+  renderBrainSections,
+  CORE_SECTION_KEYS,
   BRAIN_SECTIONS,
   type ClientBrain,
 } from '../brain'
@@ -88,5 +90,36 @@ describe('migrateAiContextToBrain', () => {
   it('returns an empty brain for null/blank', () => {
     expect(migrateAiContextToBrain(null).legacy).toBeUndefined()
     expect(migrateAiContextToBrain('   ').legacy).toBeUndefined()
+  })
+})
+
+describe('CORE_SECTION_KEYS', () => {
+  it('is the 5 core keys', () => {
+    expect(CORE_SECTION_KEYS).toEqual([
+      'businessSnapshot',
+      'voiceTone',
+      'services',
+      'audience',
+      'dosDonts',
+    ])
+  })
+})
+
+describe('renderBrainSections', () => {
+  const brain: ClientBrain = {
+    version: 1,
+    core: { voiceTone: 'Warm', audience: 'Homeowners' },
+    extended: { competitors: 'RoolPlumb' },
+    legacy: 'leftover junk',
+  }
+  it('renders only the requested sections, in canonical order, skipping empties', () => {
+    const md = renderBrainSections(brain, ['audience', 'voiceTone', 'services'])
+    expect(md).toBe('## Voice & tone\n\nWarm\n\n## Audience\n\nHomeowners')
+  })
+  it('never includes legacy even if requested keys are empty', () => {
+    expect(renderBrainSections(brain, ['services'])).toBe('')
+  })
+  it('can render an extended section', () => {
+    expect(renderBrainSections(brain, ['competitors'])).toBe('## Competitors\n\nRoolPlumb')
   })
 })

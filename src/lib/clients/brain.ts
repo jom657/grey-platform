@@ -87,3 +87,19 @@ export function migrateAiContextToBrain(aiContext: string | null): ClientBrain {
   const legacy = (aiContext ?? '').trim()
   return legacy ? { ...emptyBrain(), legacy } : emptyBrain()
 }
+
+/** The 5 Core section keys — the default injected set for runs. */
+export const CORE_SECTION_KEYS = BRAIN_SECTIONS.filter((s) => s.group === 'core').map((s) => s.key)
+
+/** Render only the named sections (in canonical BRAIN_SECTIONS order), skipping
+ * empties. Excludes `legacy`. Used for selective injection into runs. */
+export function renderBrainSections(brain: ClientBrain, sectionKeys: string[]): string {
+  const want = new Set(sectionKeys)
+  const parts: string[] = []
+  for (const s of BRAIN_SECTIONS) {
+    if (!want.has(s.key)) continue
+    const v = sectionValue(brain, s.group, s.key)
+    if (v) parts.push(`## ${s.label}\n\n${v}`)
+  }
+  return parts.join('\n\n').trim()
+}
