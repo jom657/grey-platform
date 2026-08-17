@@ -32,6 +32,7 @@ export async function runClientOnce(params: {
     const run = await prisma.skillRun.create({
       data: {
         clientAccountId: params.clientAccountId,
+        automationId: params.automationId ?? null,
         skillId: params.skillId,
         skillName: params.skillName,
         input: {

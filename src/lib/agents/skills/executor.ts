@@ -23,7 +23,7 @@ export interface SkillOutput {
 }
 
 type SkillRunWithRelations = Prisma.SkillRunGetPayload<{
-  include: { skill: true; agent: true; clientAccount: true }
+  include: { skill: true; agent: true; clientAccount: true; automation: true }
 }>
 
 export interface ExecuteSkillOptions {
@@ -43,7 +43,7 @@ export async function executeSkill(
 ): Promise<SkillOutput> {
   const run: SkillRunWithRelations = await prisma.skillRun.findUniqueOrThrow({
     where: { id: skillRunId },
-    include: { skill: true, agent: true, clientAccount: true },
+    include: { skill: true, agent: true, clientAccount: true, automation: true },
   })
 
   await prisma.skillRun.update({

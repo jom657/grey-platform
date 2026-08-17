@@ -1,9 +1,10 @@
 import { fillTemplate } from '@/lib/agents/security/sandbox'
 import { broadcastRunEvent } from './run-broadcaster'
+import { buildClientContextFromBrain, type ContextProfile } from '@/lib/clients/brain-context'
 import type { Prisma } from '@prisma/client'
 
 type SkillRunWithRelations = Prisma.SkillRunGetPayload<{
-  include: { skill: true; agent: true; clientAccount: true }
+  include: { skill: true; agent: true; clientAccount: true; automation: true }
 }>
 type SkillInput = Record<string, unknown>
 
@@ -43,7 +44,10 @@ export async function executeClaudeCodeSkill(
   }
 
   const filled = fillTemplate(skill.promptTemplate, input)
-  const ctx = run.clientAccount?.aiContext?.trim()
+  const profile = (run.automation?.contextProfile ?? null) as ContextProfile | null
+  const brainCtx = buildClientContextFromBrain(run.clientAccount?.brain, profile)
+  // Fall back to the legacy aiContext blob when the structured Brain is empty.
+  const ctx = brainCtx || run.clientAccount?.aiContext?.trim() || ''
   const prompt = ctx ? `# Client context\n\n${ctx}\n\n---\n\n${filled}` : filled
 
   const res = await fetch(`${url.replace(/\/$/, '')}/run`, {

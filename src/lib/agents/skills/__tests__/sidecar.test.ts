@@ -108,3 +108,47 @@ describe('executeClaudeCodeSkill client context', () => {
     expect(body.prompt).toBe('Write for Acme')
   })
 })
+
+const runWithBrain = {
+  id: 'run1',
+  clientAccount: {
+    aiContext: 'FULL BLOB should not be used',
+    brain: { version: 1, core: { voiceTone: 'Warm and local' }, extended: { competitors: 'SECRET' } },
+  },
+  automation: null,
+  skill: { claudeCodeSkillName: 'gbp-post-writer', promptTemplate: 'Write for {{businessName}}' },
+} as never
+
+const runWithProfile = {
+  id: 'run1',
+  clientAccount: { aiContext: null, brain: { version: 1, core: {}, extended: { competitors: 'RoolPlumb' } } },
+  automation: { contextProfile: { sections: ['competitors'] } },
+  skill: { claudeCodeSkillName: 'gbp-post-writer', promptTemplate: 'Write for {{businessName}}' },
+} as never
+
+describe('executeClaudeCodeSkill selective brain injection', () => {
+  beforeEach(() => {
+    broadcasts.length = 0
+    process.env.CLAUDE_SIDECAR_URL = 'https://api.magnetos.io'
+    process.env.CLAUDE_SIDECAR_TOKEN = 'tok'
+    global.fetch = jest.fn().mockResolvedValue(
+      sseResponse([{ type: 'done', runId: 'run1', result: 'ok' }]),
+    ) as never
+  })
+
+  it('injects only Core brain sections by default, not the full blob or extended', async () => {
+    await executeClaudeCodeSkill(runWithBrain, { businessName: 'Acme' })
+    const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)
+    expect(body.prompt).toContain('## Voice & tone')
+    expect(body.prompt).toContain('Warm and local')
+    expect(body.prompt).not.toContain('FULL BLOB')
+    expect(body.prompt).not.toContain('SECRET')
+  })
+
+  it("honours the automation's contextProfile sections", async () => {
+    await executeClaudeCodeSkill(runWithProfile, { businessName: 'Acme' })
+    const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)
+    expect(body.prompt).toContain('## Competitors')
+    expect(body.prompt).toContain('RoolPlumb')
+  })
+})

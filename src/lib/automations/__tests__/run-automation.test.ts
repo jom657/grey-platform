@@ -43,6 +43,7 @@ it('fans out one run per ENROLLED + eligible client only', async () => {
   expect(findEnrollments).toHaveBeenCalledTimes(1)
   expect(createRun).toHaveBeenCalledTimes(2)
   expect(createRun.mock.calls[0][0].data.clientAccountId).toBe('c1')
+  expect(createRun.mock.calls[0][0].data.automationId).toBe('a1')
   expect(out.ran).toBe(2)
 })
 
