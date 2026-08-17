@@ -15,8 +15,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { updateAutomationSettings, updateAutomationInstructions } from '@/actions/automations'
-import { BRAIN_SECTIONS } from '@/lib/clients/brain'
+import { BRAIN_SECTIONS, CREDENTIALS_LABEL } from '@/lib/clients/brain'
 
 type Automation = {
   id: string
@@ -93,17 +103,29 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
   const [ctxMode, setCtxMode] = useState<'whole' | 'specific'>(initialSections ? 'specific' : 'whole')
   const [ctxSections, setCtxSections] = useState<string[]>(initialSections ?? [])
   const [customKey, setCustomKey] = useState('')
+  const [credConfirm, setCredConfirm] = useState(false)
   const [pendingConfig, startConfig] = useTransition()
   const [pendingInstr, startInstr] = useTransition()
   const [pendingCtx, startCtx] = useTransition()
 
   const toggleSection = (key: string) =>
     setCtxSections((s) => (s.includes(key) ? s.filter((k) => k !== key) : [...s, key]))
+  const addSectionKey = (k: string) => setCtxSections((s) => (s.includes(k) ? s : [...s, k]))
   const addCustomKey = () => {
     const k = customKey.trim()
     if (!k) return
-    setCtxSections((s) => (s.includes(k) ? s : [...s, k]))
+    // "Credentials" is sensitive — confirm the exposure risk before including it.
+    if (k.toLowerCase() === CREDENTIALS_LABEL.toLowerCase()) {
+      setCredConfirm(true)
+      return
+    }
+    addSectionKey(k)
     setCustomKey('')
+  }
+  const confirmCredentials = () => {
+    addSectionKey(CREDENTIALS_LABEL)
+    setCustomKey('')
+    setCredConfirm(false)
   }
   const fixedKeys = new Set<string>(BRAIN_SECTIONS.map((s) => s.key))
   const customChips = ctxSections.filter((k) => !fixedKeys.has(k))
@@ -239,7 +261,9 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
 
               <div className="space-y-1.5 border-t border-border/40 pt-2.5">
                 <Label className="text-[11px] text-muted-foreground">
-                  Custom section names (must match a client’s custom section)
+                  Custom section names (must match a client’s custom section). Type
+                  “Credentials” to include secrets — excluded by default, and you’ll be asked to
+                  confirm the risk.
                 </Label>
                 <div className="flex flex-wrap gap-1.5">
                   {customChips.map((k) => (
@@ -363,6 +387,24 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
           </Button>
         </div>
       </SectionCard>
+
+      <AlertDialog open={credConfirm} onOpenChange={setCredConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Include the Credentials section?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Credentials are excluded from AI runs by default. Adding this section means each run
+              will send the client’s secrets (logins, keys, SSH, etc.) to the LLM provider, which
+              may log or retain them. Only include it if this automation genuinely needs to use
+              those credentials.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmCredentials}>Include anyway</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

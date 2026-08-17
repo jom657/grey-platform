@@ -93,9 +93,22 @@ export function computeCompleteness(brain: ClientBrain): { filled: number; total
   return { filled, total, pct: Math.round((filled / total) * 100) }
 }
 
-export function renderBrainToMarkdown(brain: ClientBrain): string {
+/** Sensitive section — kept OUT of the default whole-context injection; only
+ * injected when an automation's profile explicitly names it. */
+export const CREDENTIALS_LABEL = 'Credentials'
+export const DEFAULT_EXCLUDED_LABELS = [CREDENTIALS_LABEL]
+
+/** Full markdown of the Brain: all sections (fixed + custom) then Imported.
+ * `opts.exclude` drops sections by key/label (used to keep Credentials out of
+ * the default injection). No exclusions by default — used as-is for storage/mirror. */
+export function renderBrainToMarkdown(
+  brain: ClientBrain,
+  opts?: { exclude?: string[] }
+): string {
+  const skip = new Set(opts?.exclude ?? [])
   const parts: string[] = []
   for (const s of collectSections(brain)) {
+    if (skip.has(s.key)) continue
     if (s.content) parts.push(`## ${s.label}\n\n${s.content}`)
   }
   const legacy = (brain.legacy ?? '').trim()

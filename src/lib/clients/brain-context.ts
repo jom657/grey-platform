@@ -4,6 +4,7 @@ import {
   renderBrainSections,
   renderBrainToMarkdown,
   ALL_SECTION_KEYS,
+  DEFAULT_EXCLUDED_LABELS,
 } from './brain'
 
 export interface ContextProfile {
@@ -19,9 +20,10 @@ export function resolveSections(profile?: ContextProfile | null): string[] {
 
 /** Pure: render the client's context from a raw Brain JSON value.
  * - No profile (default): the WHOLE context — all sections PLUS the raw/Imported
- *   (undistributed) text — so a client that hasn't been distributed yet still
- *   contributes everything it has.
- * - Profile with sections: only those sections (narrowing; excludes Imported).
+ *   (undistributed) text — EXCEPT sensitive sections (Credentials), which are
+ *   never injected unless explicitly named in a profile.
+ * - Profile with sections: exactly those sections (may include Credentials — the
+ *   explicit opt-in; excludes Imported).
  * Empty string when the value is missing or invalid. */
 export function buildClientContextFromBrain(
   brainJson: unknown,
@@ -31,7 +33,7 @@ export function buildClientContextFromBrain(
   const parsed = clientBrainSchema.safeParse(brainJson)
   if (!parsed.success) return ''
   if (profile?.sections?.length) return renderBrainSections(parsed.data, profile.sections)
-  return renderBrainToMarkdown(parsed.data)
+  return renderBrainToMarkdown(parsed.data, { exclude: DEFAULT_EXCLUDED_LABELS })
 }
 
 /** Fetch a client's context: selected Brain sections, falling back to the legacy
