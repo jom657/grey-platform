@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Sparkles, FileText, Lock, Wand2, Loader2 } from 'lucide-react'
+import { Sparkles, FileText, Lock, Wand2, Loader2, Plus, Trash2 } from 'lucide-react'
 import {
   Sheet,
   SheetContent,
@@ -48,7 +48,6 @@ export function ClientBrainSheet({
 }) {
   const [brain, setBrain] = useState<ClientBrain>(emptyBrain())
   const [advanced, setAdvanced] = useState({ ragDocs: 0, profile: 'Core (default)' })
-  const [autofillText, setAutofillText] = useState('')
   const [mode, setMode] = useState<Mode>('autofill')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -65,7 +64,6 @@ export function ClientBrainSheet({
         if (!active) return
         setBrain(r.brain)
         setAdvanced(r.advancedSummary)
-        setAutofillText(r.brain.legacy ?? '')
         // Land on Sections when there's already structured content; otherwise
         // start naive users on the paste-and-distribute flow.
         setMode(computeCompleteness(r.brain).filled > 0 ? 'sections' : 'autofill')
@@ -86,8 +84,21 @@ export function ClientBrainSheet({
   const setSection = (group: 'core' | 'extended', key: string, value: string) =>
     setBrain((b) => ({ ...b, [group]: { ...b[group], [key]: value } }))
 
+  const setLegacy = (value: string) => setBrain((b) => ({ ...b, legacy: value }))
+
+  const addCustom = () =>
+    setBrain((b) => ({ ...b, custom: [...(b.custom ?? []), { label: '', content: '' }] }))
+  const updateCustom = (i: number, field: 'label' | 'content', value: string) =>
+    setBrain((b) => {
+      const custom = [...(b.custom ?? [])]
+      custom[i] = { ...custom[i], [field]: value }
+      return { ...b, custom }
+    })
+  const removeCustom = (i: number) =>
+    setBrain((b) => ({ ...b, custom: (b.custom ?? []).filter((_, idx) => idx !== i) }))
+
   const runDistribute = async (emptyOnly: boolean) => {
-    const text = autofillText.trim()
+    const text = (brain.legacy ?? '').trim()
     if (!text) {
       toast.error('Paste some context first.')
       return
@@ -124,7 +135,7 @@ export function ClientBrainSheet({
   }
 
   const handleDistributeClick = () => {
-    if (!autofillText.trim()) {
+    if (!(brain.legacy ?? '').trim()) {
       toast.error('Paste some context first.')
       return
     }
@@ -215,11 +226,15 @@ export function ClientBrainSheet({
                 </p>
               </div>
               <textarea
-                value={autofillText}
-                onChange={(e) => setAutofillText(e.target.value)}
+                value={brain.legacy ?? ''}
+                onChange={(e) => setLegacy(e.target.value)}
                 placeholder="Paste the client's context here…"
                 className="min-h-[280px] w-full resize-y rounded-md border border-border/60 bg-background p-3 text-[13px] leading-relaxed"
               />
+              <p className="text-[11px] text-muted-foreground">
+                This raw text is saved and used as-is even if you don&apos;t distribute it — so
+                nothing is ever lost.
+              </p>
               <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
                 <Checkbox
                   checked={fillEmptyOnly}
@@ -229,7 +244,7 @@ export function ClientBrainSheet({
               </label>
               <Button
                 onClick={handleDistributeClick}
-                disabled={distributing || !autofillText.trim()}
+                disabled={distributing || !(brain.legacy ?? '').trim()}
                 className="w-full"
               >
                 {distributing ? (
@@ -263,6 +278,48 @@ export function ClientBrainSheet({
                   ))}
                 </section>
               ))}
+
+              {/* Custom, freely-named sections */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Custom sections
+                  </h3>
+                  <Button size="sm" variant="secondary" onClick={addCustom}>
+                    <Plus className="h-3.5 w-3.5" /> Add section
+                  </Button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Extra context under your own headings (e.g. “Promo links”, “Compliance notes”).
+                  Included in runs by default; automations can target them by name.
+                </p>
+                {(brain.custom ?? []).map((c, i) => (
+                  <div key={i} className="space-y-1.5 rounded-lg border border-border/60 p-2.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={c.label}
+                        onChange={(e) => updateCustom(i, 'label', e.target.value)}
+                        placeholder="Section name"
+                        className="flex-1 rounded-md border border-border/60 bg-background px-2 py-1 text-[13px] font-medium"
+                      />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => removeCustom(i)}
+                        aria-label="Remove section"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                      </Button>
+                    </div>
+                    <textarea
+                      value={c.content}
+                      onChange={(e) => updateCustom(i, 'content', e.target.value)}
+                      placeholder="What should the AI know for this section?"
+                      className="min-h-[64px] w-full resize-y rounded-md border border-border/60 bg-background p-2.5 text-[13px] leading-relaxed"
+                    />
+                  </div>
+                ))}
+              </section>
 
               {legacy && (
                 <section className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
