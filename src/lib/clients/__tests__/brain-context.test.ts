@@ -15,31 +15,35 @@ const brain = {
 beforeEach(() => jest.clearAllMocks())
 
 describe('resolveSections', () => {
-  it('defaults to core keys', () => {
+  it('defaults to all 9 section keys (whole Brain)', () => {
     expect(resolveSections()).toEqual([
       'businessSnapshot',
       'voiceTone',
       'services',
       'audience',
       'dosDonts',
+      'differentiators',
+      'competitors',
+      'reportingPrefs',
+      'keyLinks',
     ])
   })
-  it('uses profile.sections when non-empty', () => {
+  it('uses profile.sections when non-empty (narrowing)', () => {
     expect(resolveSections({ sections: ['competitors'] })).toEqual(['competitors'])
   })
 })
 
 describe('buildClientContextFromBrain', () => {
-  it('renders core sections by default, not extended', () => {
+  it('renders the whole Brain (core + extended) by default', () => {
     const md = buildClientContextFromBrain(brain)
     expect(md).toContain('## Business snapshot')
     expect(md).toContain('## Voice & tone')
-    expect(md).not.toContain('## Competitors')
+    expect(md).toContain('## Competitors')
   })
-  it('honours a profile selecting an extended section', () => {
-    expect(buildClientContextFromBrain(brain, { sections: ['competitors'] })).toContain(
-      '## Competitors'
-    )
+  it('narrows to a profile subset', () => {
+    const md = buildClientContextFromBrain(brain, { sections: ['competitors'] })
+    expect(md).toContain('## Competitors')
+    expect(md).not.toContain('## Business snapshot')
   })
   it('returns empty for null/invalid brain', () => {
     expect(buildClientContextFromBrain(null)).toBe('')

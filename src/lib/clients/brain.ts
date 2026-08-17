@@ -88,7 +88,11 @@ export function migrateAiContextToBrain(aiContext: string | null): ClientBrain {
   return legacy ? { ...emptyBrain(), legacy } : emptyBrain()
 }
 
-/** The 5 Core section keys — the default injected set for runs. */
+/** All 9 section keys, in canonical order — the default injected set for runs
+ * (whole Brain, minus the operational `legacy` leftover). */
+export const ALL_SECTION_KEYS = BRAIN_SECTIONS.map((s) => s.key)
+
+/** The 5 Core section keys — a narrower preset an automation can opt into. */
 export const CORE_SECTION_KEYS = BRAIN_SECTIONS.filter((s) => s.group === 'core').map((s) => s.key)
 
 /** Render only the named sections (in canonical BRAIN_SECTIONS order), skipping

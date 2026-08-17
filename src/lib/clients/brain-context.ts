@@ -1,12 +1,14 @@
 import prisma from '@/lib/prisma'
-import { clientBrainSchema, renderBrainSections, CORE_SECTION_KEYS } from './brain'
+import { clientBrainSchema, renderBrainSections, ALL_SECTION_KEYS } from './brain'
 
 export interface ContextProfile {
   sections?: string[]
 }
 
+/** Which sections a run injects: an explicit profile narrows to its `sections`;
+ * otherwise the default is the whole Brain (all sections). */
 export function resolveSections(profile?: ContextProfile | null): string[] {
-  return profile?.sections?.length ? profile.sections : CORE_SECTION_KEYS
+  return profile?.sections?.length ? profile.sections : ALL_SECTION_KEYS
 }
 
 /** Pure: render the selected Brain sections from a raw JSON value. Empty string

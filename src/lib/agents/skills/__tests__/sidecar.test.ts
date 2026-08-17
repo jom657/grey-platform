@@ -136,16 +136,16 @@ describe('executeClaudeCodeSkill selective brain injection', () => {
     ) as never
   })
 
-  it('injects only Core brain sections by default, not the full blob or extended', async () => {
+  it('injects the whole Brain (all sections) by default, but never the legacy blob', async () => {
     await executeClaudeCodeSkill(runWithBrain, { businessName: 'Acme' })
     const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)
     expect(body.prompt).toContain('## Voice & tone')
     expect(body.prompt).toContain('Warm and local')
-    expect(body.prompt).not.toContain('FULL BLOB')
-    expect(body.prompt).not.toContain('SECRET')
+    expect(body.prompt).toContain('SECRET') // extended section included by default
+    expect(body.prompt).not.toContain('FULL BLOB') // legacy aiContext never injected when brain has content
   })
 
-  it("honours the automation's contextProfile sections", async () => {
+  it("narrows to the automation's contextProfile sections", async () => {
     await executeClaudeCodeSkill(runWithProfile, { businessName: 'Acme' })
     const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)
     expect(body.prompt).toContain('## Competitors')
