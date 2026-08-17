@@ -10,6 +10,7 @@ const brain = {
   version: 1,
   core: { businessSnapshot: 'Plumber', voiceTone: 'Warm' },
   extended: { competitors: 'X' },
+  legacy: 'undistributed raw notes',
 }
 
 beforeEach(() => jest.clearAllMocks())
@@ -34,16 +35,18 @@ describe('resolveSections', () => {
 })
 
 describe('buildClientContextFromBrain', () => {
-  it('renders the whole Brain (core + extended) by default', () => {
+  it('renders the whole context by default — sections AND undistributed Imported text', () => {
     const md = buildClientContextFromBrain(brain)
     expect(md).toContain('## Business snapshot')
     expect(md).toContain('## Voice & tone')
     expect(md).toContain('## Competitors')
+    expect(md).toContain('undistributed raw notes') // raw/Imported included
   })
-  it('narrows to a profile subset', () => {
+  it('narrows to a profile subset (and excludes Imported)', () => {
     const md = buildClientContextFromBrain(brain, { sections: ['competitors'] })
     expect(md).toContain('## Competitors')
     expect(md).not.toContain('## Business snapshot')
+    expect(md).not.toContain('undistributed raw notes')
   })
   it('returns empty for null/invalid brain', () => {
     expect(buildClientContextFromBrain(null)).toBe('')

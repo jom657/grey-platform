@@ -1,18 +1,28 @@
 import prisma from '@/lib/prisma'
-import { clientBrainSchema, renderBrainSections, ALL_SECTION_KEYS } from './brain'
+import {
+  clientBrainSchema,
+  renderBrainSections,
+  renderBrainToMarkdown,
+  ALL_SECTION_KEYS,
+} from './brain'
 
 export interface ContextProfile {
   sections?: string[]
 }
 
-/** Which sections a run injects: an explicit profile narrows to its `sections`;
- * otherwise the default is the whole Brain (all sections). */
+/** Which sections a run injects when a profile narrows: an explicit profile uses
+ * its `sections`; otherwise the whole set. (The default injection path renders
+ * the whole context incl. undistributed Imported text — see buildClientContextFromBrain.) */
 export function resolveSections(profile?: ContextProfile | null): string[] {
   return profile?.sections?.length ? profile.sections : ALL_SECTION_KEYS
 }
 
-/** Pure: render the selected Brain sections from a raw JSON value. Empty string
- * when the value is missing, invalid, or has no content in the selected sections. */
+/** Pure: render the client's context from a raw Brain JSON value.
+ * - No profile (default): the WHOLE context — all sections PLUS the raw/Imported
+ *   (undistributed) text — so a client that hasn't been distributed yet still
+ *   contributes everything it has.
+ * - Profile with sections: only those sections (narrowing; excludes Imported).
+ * Empty string when the value is missing or invalid. */
 export function buildClientContextFromBrain(
   brainJson: unknown,
   profile?: ContextProfile | null
@@ -20,7 +30,8 @@ export function buildClientContextFromBrain(
   if (!brainJson) return ''
   const parsed = clientBrainSchema.safeParse(brainJson)
   if (!parsed.success) return ''
-  return renderBrainSections(parsed.data, resolveSections(profile))
+  if (profile?.sections?.length) return renderBrainSections(parsed.data, profile.sections)
+  return renderBrainToMarkdown(parsed.data)
 }
 
 /** Fetch a client's context: selected Brain sections, falling back to the legacy
