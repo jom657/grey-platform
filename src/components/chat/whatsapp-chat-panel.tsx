@@ -384,7 +384,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
       </div>
 
       {/* Message feed */}
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3 min-h-0">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto px-3 py-3 space-y-3 min-h-0">
         {messages.length === 0 && (
           <p className="text-xs text-muted-foreground text-center pt-4">
             No messages yet. Send a message in the WhatsApp group to see it here.
@@ -499,7 +499,14 @@ export function WhatsappChatPanel({ projectId }: Props) {
 
                 {/* Caption / text body — shown below media or as the bubble body for text-only */}
                 {msg.content && (
-                  <p className={cn(msg.mediaType ? "mt-1.5 px-1.5 pb-1" : "")}>
+                  <p
+                    className={cn(
+                      // Preserve digest newlines + break long URLs so the bubble
+                      // never overflows the panel horizontally.
+                      "whitespace-pre-wrap [overflow-wrap:anywhere]",
+                      msg.mediaType ? "mt-1.5 px-1.5 pb-1" : ""
+                    )}
+                  >
                     {msg.content}
                   </p>
                 )}
