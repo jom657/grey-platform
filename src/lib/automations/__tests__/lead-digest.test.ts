@@ -2,6 +2,7 @@ const sendSystem = jest.fn()
 const findUniqueEnroll = jest.fn()
 const findUniqueClient = jest.fn()
 const findManyMentions = jest.fn()
+const updateManyMentions = jest.fn()
 
 jest.mock('@/lib/whatsapp/agent-send', () => ({
   sendSystemMessageToProject: (...a: unknown[]) => sendSystem(...a),
@@ -11,13 +12,17 @@ jest.mock('@/lib/prisma', () => ({
   default: {
     automationClient: { findUnique: (...a: unknown[]) => findUniqueEnroll(...a) },
     clientAccount: { findUnique: (...a: unknown[]) => findUniqueClient(...a) },
-    forumMention: { findMany: (...a: unknown[]) => findManyMentions(...a) },
+    forumMention: {
+      findMany: (...a: unknown[]) => findManyMentions(...a),
+      updateMany: (...a: unknown[]) => updateManyMentions(...a),
+    },
   },
 }))
 
 import { formatLeadDigest, maybeSendLeadDigest } from '../lead-digest'
 
 const mention = (n: number) => ({
+  id: `m${n}`,
   snippet: `Someone in Sandpoint needs a plumber #${n}`,
   threadUrl: `https://facebook.com/groups/x/posts/${n}`,
   platform: 'FACEBOOK_GROUP',
@@ -102,6 +107,20 @@ describe('maybeSendLeadDigest', () => {
       status: 'NEW',
       foundAt: { gt: base.since },
     })
+    // Sent threads get stamped so they show "Sent" and aren't re-sent.
+    expect(updateManyMentions).toHaveBeenCalledTimes(1)
+    const upd = updateManyMentions.mock.calls[0][0]
+    expect(upd.where.id.in).toEqual(['m1', 'm2'])
+    expect(upd.data.whatsappSentAt).toBeInstanceOf(Date)
+  })
+
+  it('does NOT stamp when the send fails', async () => {
+    findUniqueEnroll.mockResolvedValue({ whatsappDigest: true })
+    findUniqueClient.mockResolvedValue({ project: { id: 'p1' } })
+    findManyMentions.mockResolvedValue([mention(1)])
+    sendSystem.mockResolvedValue({ ok: false, code: 'SEND_FAILED', error: 'boom' })
+    await maybeSendLeadDigest(base)
+    expect(updateManyMentions).not.toHaveBeenCalled()
   })
 
   it('never throws when the send path errors', async () => {

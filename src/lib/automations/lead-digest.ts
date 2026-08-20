@@ -59,14 +59,21 @@ export async function maybeSendLeadDigest(params: {
         foundAt: { gt: params.since },
       },
       orderBy: { foundAt: 'desc' },
-      select: { snippet: true, threadUrl: true, platform: true },
+      select: { id: true, snippet: true, threadUrl: true, platform: true },
     })
     if (mentions.length === 0) return
 
     const body = formatLeadDigest(params.clientName, mentions)
     const res = await sendSystemMessageToProject({ projectId, body })
-    // NO_GROUP / WRONG_PROVIDER are expected no-ops (unlinked client, local dev).
-    if (!res.ok && res.code !== 'NO_GROUP' && res.code !== 'WRONG_PROVIDER') {
+    if (res.ok) {
+      // Mark these threads as delivered so the inbox can show a "Sent" badge
+      // and they're not re-sent by a manual bulk send.
+      await prisma.forumMention.updateMany({
+        where: { id: { in: mentions.map((m) => m.id) } },
+        data: { whatsappSentAt: new Date() },
+      })
+    } else if (res.code !== 'NO_GROUP' && res.code !== 'WRONG_PROVIDER') {
+      // NO_GROUP / WRONG_PROVIDER are expected no-ops (unlinked client, local dev).
       console.warn(
         `[automations] lead digest send failed for ${params.clientName}: ${res.error}`,
       )

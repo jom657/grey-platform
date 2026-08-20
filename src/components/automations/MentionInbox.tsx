@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect, useMemo, useState, useTransition } from 'react'
-import { Search, Inbox, ChevronRight, ChevronLeft, Users2, List } from 'lucide-react'
+import { Search, Inbox, ChevronRight, ChevronLeft, Users2, List, MessageCircle, Loader2 } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
+import { toast } from 'sonner'
 import { MentionCard, PLATFORM_META } from './MentionCard'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -11,6 +12,8 @@ import {
   listMentionsPage,
   getMentionCounts,
   listMentionClientBreakdown,
+  getClientWhatsappSendState,
+  sendClientMentionsToWhatsapp,
 } from '@/actions/automations'
 
 type Mention = Awaited<ReturnType<typeof listMentionsPage>>['rows'][number]
@@ -56,9 +59,42 @@ export function MentionInbox({ automationId }: { automationId: string }) {
   const [loaded, setLoaded] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [pending, start] = useTransition()
+  const [waState, setWaState] = useState<{
+    hasWhatsapp: boolean
+    groupName: string | null
+    unsentCount: number
+  } | null>(null)
+  const [sendingWa, setSendingWa] = useState(false)
 
   const platformArg = platform === 'all' ? undefined : platform
   const reload = () => setReloadKey((k) => k + 1)
+
+  // Load the drilled client's WhatsApp send-state (group + unsent count) to
+  // drive the bulk-send button. Async .then keeps it out of the effect body.
+  useEffect(() => {
+    if (!selectedClient) return
+    let cancelled = false
+    getClientWhatsappSendState(selectedClient.id).then((s) => {
+      if (!cancelled) setWaState(s)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedClient, reloadKey])
+
+  const bulkSendWhatsapp = async () => {
+    if (!selectedClient) return
+    setSendingWa(true)
+    try {
+      const res = await sendClientMentionsToWhatsapp(selectedClient.id)
+      toast[res.ok ? 'success' : 'error'](res.message)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Send failed')
+    } finally {
+      setSendingWa(false)
+      reload()
+    }
+  }
 
   // Debounce the search box → server search in threads view. New search resets
   // to the first page (setState in an async timer callback, not an effect body).
@@ -83,11 +119,13 @@ export function MentionInbox({ automationId }: { automationId: string }) {
   const showClients = () => {
     setView('clients')
     setSelectedClient(null)
+    setWaState(null)
     setPage(0)
   }
   const showAllThreads = () => {
     setView('threads')
     setSelectedClient(null)
+    setWaState(null)
     setPage(0)
   }
 
@@ -242,16 +280,40 @@ export function MentionInbox({ automationId }: { automationId: string }) {
         </div>
       </div>
 
-      {/* Drilled-client breadcrumb */}
+      {/* Drilled-client breadcrumb + bulk WhatsApp send */}
       {view === 'threads' && selectedClient && (
-        <button
-          onClick={showClients}
-          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <ChevronLeft className="h-3.5 w-3.5" /> All clients
-          <span className="text-border">/</span>
-          <span className="font-medium text-foreground">{selectedClient.businessName}</span>
-        </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            onClick={showClients}
+            className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" /> All clients
+            <span className="text-border">/</span>
+            <span className="font-medium text-foreground">{selectedClient.businessName}</span>
+          </button>
+
+          {waState?.hasWhatsapp && waState.unsentCount > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={sendingWa}
+              onClick={bulkSendWhatsapp}
+              title={
+                waState.groupName
+                  ? `Send the ${waState.unsentCount} unsent thread(s) to ${waState.groupName}`
+                  : 'Send unsent threads to WhatsApp'
+              }
+              className="h-8 gap-1.5 text-xs text-emerald-600 ring-emerald-500/30 hover:bg-emerald-500/10 dark:text-emerald-500"
+            >
+              {sendingWa ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <MessageCircle className="h-3.5 w-3.5" />
+              )}
+              Send {waState.unsentCount} to WhatsApp
+            </Button>
+          )}
+        </div>
       )}
 
       {/* ─────────────── CLIENTS (grouped) VIEW ─────────────── */}

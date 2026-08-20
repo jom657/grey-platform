@@ -2,7 +2,16 @@
 
 import { useTransition } from 'react'
 import { toast } from 'sonner'
-import { ExternalLink, Check, X, MapPin, ListPlus, MessageSquare, Facebook } from 'lucide-react'
+import {
+  ExternalLink,
+  Check,
+  X,
+  MapPin,
+  ListPlus,
+  MessageSquare,
+  MessageCircle,
+  Facebook,
+} from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { setMentionStatus, createTaskFromMention } from '@/actions/automations'
@@ -27,6 +36,7 @@ type Mention = {
   city: string | null
   foundAt: Date
   status: string
+  whatsappSentAt: Date | null
   clientAccount: { businessName: string }
 }
 
@@ -81,11 +91,27 @@ export function MentionCard({ mention, onChange }: { mention: Mention; onChange:
           {mention.snippet}
         </p>
 
-        {mention.city && (
-          <p className="mt-2 inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
-            <MapPin className="h-3.5 w-3.5" /> {mention.city}
-          </p>
-        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
+          {mention.city && (
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5" /> {mention.city}
+            </span>
+          )}
+          {mention.whatsappSentAt ? (
+            <span
+              title={`Sent to WhatsApp ${new Date(mention.whatsappSentAt).toLocaleString()}`}
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium text-emerald-600 ring-1 ring-inset ring-emerald-500/25 dark:text-emerald-500"
+            >
+              <MessageCircle className="h-3 w-3" /> Sent to WhatsApp
+            </span>
+          ) : (
+            mention.status === 'NEW' && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground ring-1 ring-inset ring-border/60">
+                <MessageCircle className="h-3 w-3" /> Not sent
+              </span>
+            )
+          )}
+        </div>
 
         <div className="mt-3 flex items-center gap-1 border-t border-border/40 pt-3">
           <Button
