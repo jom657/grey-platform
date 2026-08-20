@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Loader2, WifiOff, Send, Paperclip, FileText, Pin } from "lucide-react";
 import {
   getWhatsappMessages,
@@ -36,6 +36,31 @@ interface WaGroup {
   waGroupId: string;
   name: string;
   projectId: string;
+}
+
+function isSameDay(a: string, b: string): boolean {
+  const da = new Date(a);
+  const db = new Date(b);
+  return (
+    da.getFullYear() === db.getFullYear() &&
+    da.getMonth() === db.getMonth() &&
+    da.getDate() === db.getDate()
+  );
+}
+
+// "Today" / "Yesterday" / "Aug 18, 2026" — the divider label between days.
+function dayLabel(ts: string): string {
+  const d = new Date(ts);
+  const now = new Date();
+  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diffDays = Math.round((startOf(now) - startOf(d)) / 86_400_000);
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  return d.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+    year: d.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
 }
 
 interface Props {
@@ -366,9 +391,19 @@ export function WhatsappChatPanel({ projectId }: Props) {
           </p>
         )}
 
-        {messages.map((msg) => (
+        {messages.map((msg, i) => {
+          const prev = messages[i - 1];
+          const showDay = !prev || !isSameDay(prev.timestamp, msg.timestamp);
+          return (
+          <Fragment key={msg.id}>
+          {showDay && (
+            <div className="flex items-center justify-center py-1">
+              <span className="rounded-full bg-muted/70 px-2.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                {dayLabel(msg.timestamp)}
+              </span>
+            </div>
+          )}
           <div
-            key={msg.id}
             className={cn(
               "group flex gap-2 items-end",
               msg.isOutbound ? "flex-row-reverse" : "flex-row"
@@ -400,7 +435,10 @@ export function WhatsappChatPanel({ projectId }: Props) {
                     {msg.senderName}
                   </span>
                 )}
-                <span className="text-[10px] text-muted-foreground shrink-0">
+                <span
+                  className="text-[10px] text-muted-foreground shrink-0"
+                  title={new Date(msg.timestamp).toLocaleString()}
+                >
                   {new Date(msg.timestamp).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
@@ -521,7 +559,9 @@ export function WhatsappChatPanel({ projectId }: Props) {
               </button>
             )}
           </div>
-        ))}
+          </Fragment>
+          );
+        })}
 
         <div ref={bottomRef} />
       </div>

@@ -5,6 +5,8 @@ import prisma from '@/lib/prisma'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 import { computeNextRun, isValidCronExpr } from '@/lib/agents/skills/scheduler'
 import { ensureClientRequestsSubproject } from '@/lib/client-tickets/ensure-subproject'
+import { sendSystemMessageToProject } from '@/lib/whatsapp/agent-send'
+import { formatLeadDigest } from '@/lib/automations/lead-digest'
 import { Prisma } from '@prisma/client'
 import type { MentionStatus } from '@prisma/client'
 
@@ -357,6 +359,61 @@ export async function listClientRuns(automationId: string, clientAccountId: stri
     take: 5,
     select: { id: true, status: true, error: true, output: true, queuedAt: true, durationMs: true },
   })
+}
+
+// Powers the drilled-client "Send unsent to WhatsApp" button: whether the
+// client has a linked WA group + how many NEW threads haven't been sent yet.
+export async function getClientWhatsappSendState(clientAccountId: string) {
+  await requireAdminOrManager()
+  const [client, unsentCount] = await Promise.all([
+    prisma.clientAccount.findUnique({
+      where: { id: clientAccountId },
+      select: { project: { select: { whatsappGroup: { select: { name: true } } } } },
+    }),
+    prisma.forumMention.count({
+      where: { clientAccountId, status: 'NEW', whatsappSentAt: null },
+    }),
+  ])
+  const group = client?.project?.whatsappGroup
+  return { hasWhatsapp: !!group, groupName: group?.name ?? null, unsentCount }
+}
+
+// Manually send every NEW, not-yet-sent thread for a client to its WhatsApp
+// group as one digest, then stamp them sent. Used by the bulk-send button.
+export async function sendClientMentionsToWhatsapp(clientAccountId: string) {
+  await requireAdminOrManager()
+  const client = await prisma.clientAccount.findUnique({
+    where: { id: clientAccountId },
+    select: {
+      businessName: true,
+      project: { select: { id: true, whatsappGroup: { select: { name: true } } } },
+    },
+  })
+  const projectId = client?.project?.id
+  const group = client?.project?.whatsappGroup
+  if (!projectId || !group) {
+    return { ok: false, message: 'This client has no linked WhatsApp group.' }
+  }
+  const mentions = await prisma.forumMention.findMany({
+    where: { clientAccountId, status: 'NEW', whatsappSentAt: null },
+    orderBy: { foundAt: 'desc' },
+    select: { id: true, snippet: true, threadUrl: true, platform: true },
+  })
+  if (mentions.length === 0) return { ok: true, message: 'No unsent leads to send.' }
+
+  const body = formatLeadDigest(client.businessName, mentions)
+  const res = await sendSystemMessageToProject({ projectId, body })
+  if (!res.ok) return { ok: false, message: res.error }
+
+  await prisma.forumMention.updateMany({
+    where: { id: { in: mentions.map((m) => m.id) } },
+    data: { whatsappSentAt: new Date() },
+  })
+  revalidatePath('/automations')
+  return {
+    ok: true,
+    message: `Sent ${mentions.length} lead${mentions.length === 1 ? '' : 's'} to ${group.name}.`,
+  }
 }
 
 // Manually run the automation's skill for ONE client, right now — ignores

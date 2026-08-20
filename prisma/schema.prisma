@@ -979,6 +979,9 @@ model ForumMention {
   query           String?       @db.Text
   foundAt         DateTime      @default(now())
   respondedAt     DateTime?
+  // When this thread was successfully delivered to the client's WhatsApp group
+  // (via the run digest or a manual bulk send). Null = not yet sent.
+  whatsappSentAt  DateTime?
   taskId          String?
   status          MentionStatus @default(NEW)
   clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
