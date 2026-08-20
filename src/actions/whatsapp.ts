@@ -222,11 +222,16 @@ export async function getWhatsappMessages(projectId: string, limit = 50) {
   const group = await prisma.whatsappGroup.findUnique({ where: { projectId } });
   if (!group) return [];
 
-  return prisma.whatsappMessage.findMany({
+  // Load the NEWEST `limit` messages (desc + take), then flip back to
+  // ascending for chat display. Ordering asc + take returned the OLDEST
+  // `limit` instead, so any group with >limit messages never showed its
+  // recent activity (e.g. the latest lead digest).
+  const rows = await prisma.whatsappMessage.findMany({
     where: { groupId: group.id },
-    orderBy: { timestamp: "asc" },
+    orderBy: { timestamp: "desc" },
     take: limit,
   });
+  return rows.reverse();
 }
 
 // ── Outbound send (Whapi provider) ───────────────────────────────────────
