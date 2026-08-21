@@ -214,24 +214,30 @@ export async function getProjectSubprojects(projectId: string) {
 
 // ── Messages ──────────────────────────────────────────────────────────────
 
-export async function getWhatsappMessages(projectId: string, limit = 50) {
+export async function getWhatsappMessages(
+  projectId: string,
+  limit = 20,
+  beforeId?: string
+) {
   const session = await auth();
-  if (!session?.user) return [];
-  if (!(await rejectIfClient()).ok) return [];
+  if (!session?.user) return { messages: [], hasMore: false };
+  if (!(await rejectIfClient()).ok) return { messages: [], hasMore: false };
 
   const group = await prisma.whatsappGroup.findUnique({ where: { projectId } });
-  if (!group) return [];
+  if (!group) return { messages: [], hasMore: false };
 
-  // Load the NEWEST `limit` messages (desc + take), then flip back to
-  // ascending for chat display. Ordering asc + take returned the OLDEST
-  // `limit` instead, so any group with >limit messages never showed its
-  // recent activity (e.g. the latest lead digest).
+  // Newest-first page for fast open, with a keyset cursor for "load older"
+  // (beforeId = oldest message currently loaded). Fetch one extra to know if
+  // more exist. Returned ascending (oldest→newest) for chat display.
   const rows = await prisma.whatsappMessage.findMany({
     where: { groupId: group.id },
-    orderBy: { timestamp: "desc" },
-    take: limit,
+    orderBy: [{ timestamp: "desc" }, { id: "desc" }],
+    take: limit + 1,
+    ...(beforeId ? { cursor: { id: beforeId }, skip: 1 } : {}),
   });
-  return rows.reverse();
+  const hasMore = rows.length > limit;
+  const page = (hasMore ? rows.slice(0, limit) : rows).reverse();
+  return { messages: page, hasMore };
 }
 
 // ── Outbound send (Whapi provider) ───────────────────────────────────────

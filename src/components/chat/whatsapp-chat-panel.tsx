@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Loader2, WifiOff, Send, Paperclip, FileText, Pin } from "lucide-react";
 import {
   getWhatsappMessages,
@@ -63,6 +63,26 @@ function dayLabel(ts: string): string {
   });
 }
 
+type WaRow = Awaited<ReturnType<typeof getWhatsappMessages>>["messages"][number];
+
+function mapRow(m: WaRow): WaMessage {
+  return {
+    id: m.id,
+    senderName: m.senderName,
+    content: m.content,
+    timestamp: new Date(m.timestamp).toISOString(),
+    isTaskCreated: m.isTaskCreated,
+    isOutbound: m.isOutbound,
+    taskId: m.taskId,
+    mediaType: m.mediaType,
+    mediaUrl: m.mediaUrl,
+    mediaMimeType: m.mediaMimeType,
+    mediaFilename: m.mediaFilename,
+  };
+}
+
+const PAGE_SIZE = 20;
+
 interface Props {
   projectId: string;
 }
@@ -71,13 +91,21 @@ export function WhatsappChatPanel({ projectId }: Props) {
   const [group, setGroup] = useState<WaGroup | null | undefined>(undefined);
   const [messages, setMessages] = useState<WaMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [composerBody, setComposerBody] = useState("");
   const [sending, setSending] = useState(false);
   const [pinningId, setPinningId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const feedRef = useRef<HTMLDivElement>(null);
   const esRef = useRef<EventSource | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Whether the user is pinned near the bottom (drives auto-scroll on new msgs).
+  const stickToBottomRef = useRef(true);
+  // Set right before a "load older" prepend so useLayoutEffect can restore the
+  // scroll position (keeping the user anchored on what they were reading).
+  const prependRef = useRef<{ prevHeight: number; prevTop: number } | null>(null);
 
   // Mention picker state
   const [participants, setParticipants] = useState<
@@ -109,27 +137,15 @@ export function WhatsappChatPanel({ projectId }: Props) {
 
     async function load() {
       setLoading(true);
-      const [g, msgs] = await Promise.all([
+      stickToBottomRef.current = true;
+      const [g, res] = await Promise.all([
         getProjectWhatsappGroup(projectId),
-        getWhatsappMessages(projectId, 60),
+        getWhatsappMessages(projectId, PAGE_SIZE),
       ]);
       if (cancelled) return;
       setGroup(g);
-      setMessages(
-        msgs.map((m) => ({
-          id: m.id,
-          senderName: m.senderName,
-          content: m.content,
-          timestamp: new Date(m.timestamp).toISOString(),
-          isTaskCreated: m.isTaskCreated,
-          isOutbound: m.isOutbound,
-          taskId: m.taskId,
-          mediaType: m.mediaType,
-          mediaUrl: m.mediaUrl,
-          mediaMimeType: m.mediaMimeType,
-          mediaFilename: m.mediaFilename,
-        }))
-      );
+      setMessages(res.messages.map(mapRow));
+      setHasMore(res.hasMore);
       setLoading(false);
     }
 
@@ -204,14 +220,55 @@ export function WhatsappChatPanel({ projectId }: Props) {
     };
   }, [projectId, group]);
 
-  // Auto-scroll to bottom on new messages
+  // Auto-scroll to bottom on new messages — but only when the user is already
+  // near the bottom, so a "load older" prepend (or reading history) doesn't
+  // yank the view down.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (stickToBottomRef.current) {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   }, [messages]);
+
+  // After a "load older" prepend, restore scroll so the user stays anchored on
+  // the message they were reading (prepended content added above shifts it).
+  useLayoutEffect(() => {
+    const p = prependRef.current;
+    const feed = feedRef.current;
+    if (p && feed) {
+      feed.scrollTop = feed.scrollHeight - p.prevHeight + p.prevTop;
+      prependRef.current = null;
+    }
+  });
+
+  const onFeedScroll = () => {
+    const feed = feedRef.current;
+    if (!feed) return;
+    stickToBottomRef.current =
+      feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+  };
+
+  async function loadMore() {
+    const feed = feedRef.current;
+    const oldest = messages[0];
+    if (loadingMore || !hasMore || !oldest || !feed) return;
+    const prevHeight = feed.scrollHeight;
+    const prevTop = feed.scrollTop;
+    setLoadingMore(true);
+    stickToBottomRef.current = false;
+    try {
+      const res = await getWhatsappMessages(projectId, PAGE_SIZE, oldest.id);
+      prependRef.current = { prevHeight, prevTop };
+      setMessages((prev) => [...res.messages.map(mapRow), ...prev]);
+      setHasMore(res.hasMore);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   async function handleSend() {
     const body = composerBody.trim();
     if (!body || sending) return;
+    stickToBottomRef.current = true;
 
     const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const optimistic: WaMessage = {
@@ -274,6 +331,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
 
   async function handleSendMedia(file: File) {
     if (sending) return;
+    stickToBottomRef.current = true;
 
     const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const blobUrl = URL.createObjectURL(file);
@@ -384,11 +442,34 @@ export function WhatsappChatPanel({ projectId }: Props) {
       </div>
 
       {/* Message feed */}
-      <div className="flex-1 overflow-x-hidden overflow-y-auto px-3 py-3 space-y-3 min-h-0">
+      <div
+        ref={feedRef}
+        onScroll={onFeedScroll}
+        className="flex-1 overflow-x-hidden overflow-y-auto px-3 py-3 space-y-3 min-h-0"
+      >
         {messages.length === 0 && (
           <p className="text-xs text-muted-foreground text-center pt-4">
             No messages yet. Send a message in the WhatsApp group to see it here.
           </p>
+        )}
+
+        {/* Load older messages */}
+        {hasMore && (
+          <div className="flex justify-center pb-1">
+            <button
+              onClick={() => void loadMore()}
+              disabled={loadingMore}
+              className="inline-flex h-7 items-center gap-1.5 rounded-full bg-muted/60 px-3 text-[11px] font-medium text-muted-foreground ring-1 ring-inset ring-border/60 transition-colors hover:bg-muted disabled:opacity-60"
+            >
+              {loadingMore ? (
+                <>
+                  <Loader2 className="h-3 w-3 animate-spin" /> Loading…
+                </>
+              ) : (
+                "Load more messages"
+              )}
+            </button>
+          </div>
         )}
 
         {messages.map((msg, i) => {
