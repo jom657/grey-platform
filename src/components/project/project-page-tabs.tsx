@@ -84,6 +84,10 @@ interface ProjectPageTabsProps {
   setup: OnboardingCounts | null;
   /** Purchased services — rendered as colour-coded pills beside the title. */
   services: ServicePlanItem[];
+  /** Cancelled-client lockdown — true when the linked client is ARCHIVED.
+   *  Shows the team a warning banner + a "Cancelled" badge. */
+  clientCancelled?: boolean;
+  clientName?: string | null;
 }
 
 export function ProjectPageTabs({
@@ -105,6 +109,8 @@ export function ProjectPageTabs({
   ghlLocationId,
   ghlLocationName,
   isClientUser,
+  clientCancelled = false,
+  clientName = null,
   setup,
   services,
 }: ProjectPageTabsProps) {
@@ -155,6 +161,19 @@ export function ProjectPageTabs({
 
   return (
     <div className="flex h-full flex-col">
+      {/* Cancelled-client lockdown warning — visible to the whole team. */}
+      {clientCancelled && (
+        <div className="flex items-start gap-2 border-b border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-[13px] leading-snug text-rose-700 md:px-6 dark:text-rose-300">
+          <span aria-hidden className="mt-0.5">⚠️</span>
+          <span>
+            <span className="font-semibold">
+              {clientName ? `${clientName} is cancelled.` : "This client is cancelled."}
+            </span>{" "}
+            Work is paused (automations, agents, emails) and the client&apos;s portal access is
+            disabled. Reactivate the client in Client Management to resume.
+          </span>
+        </div>
+      )}
       {/* ── Header ───────────────────────────────────────────
           Generous top padding now that the navbar is gone — the
           page no longer butts against a 56px chrome bar above, so
@@ -170,6 +189,11 @@ export function ProjectPageTabs({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl font-bold leading-tight md:text-2xl truncate">{projectName}</h1>
+              {clientCancelled && (
+                <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide bg-rose-500/15 text-rose-600 ring-1 ring-inset ring-rose-500/30 dark:text-rose-400">
+                  Cancelled
+                </span>
+              )}
               {services.map((s) => (
                 <span
                   key={`${s.code}::${s.packageKey ?? ""}`}

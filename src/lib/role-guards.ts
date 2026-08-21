@@ -41,9 +41,11 @@ export async function requireClientTicketAccess(
   if (user.role === "CLIENT") {
     const linked = await prisma.project.findFirst({
       where: { id: projectId, clientUsers: { some: { id: session.user.id } } },
-      select: { id: true },
+      select: { id: true, clientAccount: { select: { status: true } } },
     });
     if (!linked) throw new Error("Forbidden");
+    // Cancelled-client lockdown: block portal access when the client is ARCHIVED.
+    if (linked.clientAccount?.status === "ARCHIVED") throw new Error("Account paused");
     return { kind: "client", userId: session.user.id };
   }
 
@@ -120,9 +122,11 @@ export async function requireOnboardingAccess(
   if (user.role === "CLIENT") {
     const linked = await prisma.project.findFirst({
       where: { id: projectId, clientUsers: { some: { id: session.user.id } } },
-      select: { id: true },
+      select: { id: true, clientAccount: { select: { status: true } } },
     });
     if (!linked) throw new Error("Forbidden");
+    // Cancelled-client lockdown: block portal access when the client is ARCHIVED.
+    if (linked.clientAccount?.status === "ARCHIVED") throw new Error("Account paused");
     return { kind: "client", userId: session.user.id };
   }
 

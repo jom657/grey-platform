@@ -60,6 +60,9 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
       // Selecting just the locationId + name keeps the encrypted token
       // fields server-side.
       ghlLocation: { select: { locationId: true, name: true } },
+      // Cancelled-client lockdown: a linked client that's ARCHIVED pauses the
+      // project (client access blocked, team warning banner).
+      clientAccount: { select: { status: true, businessName: true } },
     },
   });
 
@@ -82,6 +85,28 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
   // only open the projects they're explicitly linked to.
   if (isClient && !isLinkedClient) {
     notFound();
+  }
+
+  // Cancelled-client lockdown. A linked client that's ARCHIVED pauses the project.
+  const clientCancelled = project.clientAccount?.status === "ARCHIVED";
+
+  // CLIENT users of a cancelled client lose access — show a paused notice
+  // instead of the project (reversible: re-activate the client to restore).
+  if (isClient && clientCancelled) {
+    return (
+      <div className="flex h-full min-h-[60vh] items-center justify-center p-6">
+        <div className="max-w-md rounded-2xl border border-border/60 bg-card p-8 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-rose-500/12 ring-1 ring-inset ring-rose-500/25">
+            <span className="text-2xl">⏸️</span>
+          </div>
+          <h1 className="text-lg font-semibold tracking-tight">Your account is paused</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Access to this workspace is currently paused. Please reach out to your account
+            manager if you think this is a mistake or to reactivate your account.
+          </p>
+        </div>
+      </div>
+    );
   }
 
   const canManage = isAdmin || isManager || isOwner;
@@ -145,6 +170,8 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
         isClientUser={isLinkedClient}
         setup={setup}
         services={services}
+        clientCancelled={clientCancelled}
+        clientName={project.clientAccount?.businessName ?? null}
       />
       <FloatingChat
         projectId={projectId}
