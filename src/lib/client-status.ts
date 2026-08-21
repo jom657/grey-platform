@@ -46,3 +46,23 @@ export async function isClientAccountCancelled(clientAccountId: string): Promise
   });
   return a?.status === "ARCHIVED";
 }
+
+/** GHL location IDs that belong to a cancelled client — via the client account's
+ * own ghlLocationId or via a project whose client is cancelled. Used to skip
+ * them in the nightly reconcile. */
+export async function getCancelledGhlLocationIds(): Promise<Set<string>> {
+  const [accounts, projects] = await Promise.all([
+    prisma.clientAccount.findMany({
+      where: { status: "ARCHIVED", ghlLocationId: { not: null } },
+      select: { ghlLocationId: true },
+    }),
+    prisma.project.findMany({
+      where: { clientAccount: { status: "ARCHIVED" }, ghlLocationId: { not: null } },
+      select: { ghlLocationId: true },
+    }),
+  ]);
+  const set = new Set<string>();
+  for (const a of accounts) if (a.ghlLocationId) set.add(a.ghlLocationId);
+  for (const p of projects) if (p.ghlLocationId) set.add(p.ghlLocationId);
+  return set;
+}

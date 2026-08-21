@@ -284,6 +284,18 @@ export async function queueEmailWithRoleCheck(
       }
     }
 
+    // Cancelled-client lockdown: never email about tasks in a cancelled
+    // client's project (reversible — resumes when the client is reactivated).
+    if (data.taskId) {
+      const t = await prisma.task.findUnique({
+        where: { id: data.taskId },
+        select: { project: { select: { clientAccount: { select: { status: true } } } } },
+      });
+      if (t?.project?.clientAccount?.status === "ARCHIVED") {
+        return { success: true, skipped: true, reason: "client_cancelled" };
+      }
+    }
+
     // Proceed with normal email queueing
     const result = await queueEmail(userId, type, data);
     return {

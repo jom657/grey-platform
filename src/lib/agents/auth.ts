@@ -45,6 +45,7 @@ async function loadProjectWithLinks(projectId: string) {
     include: {
       members: { select: { id: true } },
       clientLinks: { include: { client: true } },
+      clientAccount: { select: { status: true } },
     },
   })
 }
@@ -80,6 +81,11 @@ export async function requireProjectMembership(
     project.ownerId === userId || project.members.some((m) => m.id === userId)
   if (!isPrivileged && !isMember) {
     throw new Error('Forbidden: not a project member')
+  }
+
+  // Cancelled-client lockdown: pause all AI/agent work for cancelled clients.
+  if (project.clientAccount?.status === 'ARCHIVED') {
+    throw new Error('This client is cancelled — AI is paused')
   }
 
   if (project.clientLinks.length === 0) {

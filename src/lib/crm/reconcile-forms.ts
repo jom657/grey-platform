@@ -128,11 +128,17 @@ export async function reconcileFormsForAllLocations(args: {
   // Lazy import to avoid pulling prisma client into modules that don't
   // need it.
   const { default: prisma } = await import("@/lib/prisma");
-  const rows = await prisma.ghlLocation.findMany({
-    where: { userType: "Location" },
-    select: { locationId: true, name: true },
-    orderBy: { name: "asc" },
-  });
+  const { getCancelledGhlLocationIds } = await import("@/lib/client-status");
+  const [rowsAll, cancelled] = await Promise.all([
+    prisma.ghlLocation.findMany({
+      where: { userType: "Location" },
+      select: { locationId: true, name: true },
+      orderBy: { name: "asc" },
+    }),
+    getCancelledGhlLocationIds(),
+  ]);
+  // Cancelled-client lockdown: skip locations belonging to cancelled clients.
+  const rows = rowsAll.filter((r) => !cancelled.has(r.locationId));
 
   const results: FormReconcileResult[] = [];
   for (const row of rows) {

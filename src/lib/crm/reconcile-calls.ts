@@ -175,11 +175,17 @@ export async function reconcileCallsForAllLocations(args: {
   daysBack?: number;
 } = {}): Promise<CallReconcileResult[]> {
   const { default: prisma } = await import("@/lib/prisma");
-  const rows = await prisma.ghlLocation.findMany({
-    where: { userType: "Location" },
-    select: { locationId: true, name: true },
-    orderBy: { name: "asc" },
-  });
+  const { getCancelledGhlLocationIds } = await import("@/lib/client-status");
+  const [rowsAll, cancelled] = await Promise.all([
+    prisma.ghlLocation.findMany({
+      where: { userType: "Location" },
+      select: { locationId: true, name: true },
+      orderBy: { name: "asc" },
+    }),
+    getCancelledGhlLocationIds(),
+  ]);
+  // Cancelled-client lockdown: skip locations belonging to cancelled clients.
+  const rows = rowsAll.filter((r) => !cancelled.has(r.locationId));
 
   const results: CallReconcileResult[] = [];
   for (const row of rows) {

@@ -28,7 +28,11 @@ export async function tickScheduledSkills(): Promise<{ ran: number; failed: numb
   const due = await prisma.scheduledSkill.findMany({
     where: { enabled: true, nextRunAt: { lte: now } },
     take: 50, // safety cap per tick
-    include: { skill: { select: { id: true, name: true } } },
+    include: {
+      skill: { select: { id: true, name: true } },
+      // Bridge to the canonical client so we can pause cancelled clients.
+      client: { select: { clientAccount: { select: { status: true } } } },
+    },
   })
 
   let ran = 0
@@ -36,6 +40,15 @@ export async function tickScheduledSkills(): Promise<{ ran: number; failed: numb
 
   for (const sched of due) {
     try {
+      // Cancelled-client lockdown: skip the run but keep the schedule marching
+      // (advance nextRunAt) so it resumes automatically once reactivated.
+      if (sched.client?.clientAccount?.status === 'ARCHIVED') {
+        await prisma.scheduledSkill.update({
+          where: { id: sched.id },
+          data: { nextRunAt: computeNextRun(sched.cronExpr, new Date()) },
+        })
+        continue
+      }
       const run = await prisma.skillRun.create({
         data: {
           clientId: sched.clientId,
