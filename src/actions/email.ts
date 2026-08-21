@@ -769,6 +769,8 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
         where: {
           assignees: { some: { id: prefs.userId } },
           dueDate: { lt: now },
+          // Cancelled-client lockdown: exclude tasks in cancelled clients' projects.
+          NOT: { project: { clientAccount: { status: "ARCHIVED" } } },
         },
         select: {
           id: true,
@@ -784,6 +786,8 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
         where: {
           assignees: { some: { id: prefs.userId } },
           dueDate: { gte: now, lte: in48Hours },
+          // Cancelled-client lockdown: exclude tasks in cancelled clients' projects.
+          NOT: { project: { clientAccount: { status: "ARCHIVED" } } },
         },
         select: {
           id: true,
@@ -932,6 +936,8 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
         where: {
           assignees: { some: { id: prefs.userId } },
           dueDate: { gte: new Date(), lte: weekEnd },
+          // Cancelled-client lockdown: exclude tasks in cancelled clients' projects.
+          NOT: { project: { clientAccount: { status: "ARCHIVED" } } },
         },
         select: {
           id: true,
@@ -950,6 +956,8 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
           assignees: { some: { id: prefs.userId } },
           dueDate: { lt: new Date() },
           column: { name: { notIn: ["Done", "Completed", "Closed"] } },
+          // Cancelled-client lockdown: exclude tasks in cancelled clients' projects.
+          NOT: { project: { clientAccount: { status: "ARCHIVED" } } },
         },
         select: {
           id: true,
