@@ -258,16 +258,16 @@ export function ClientEditSheet({
                       "mt-2 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide ring-1 ring-inset",
                       status === "ACTIVE"
                         ? "bg-emerald-500/15 text-emerald-400 ring-emerald-500/25"
-                        : "bg-muted/40 text-muted-foreground/80 ring-border/60"
+                        : "bg-rose-500/15 text-rose-400 ring-rose-500/25"
                     )}
                   >
                     <span
                       className={cn(
                         "h-1.5 w-1.5 rounded-full",
-                        status === "ACTIVE" ? "bg-emerald-400" : "bg-muted-foreground/50"
+                        status === "ACTIVE" ? "bg-emerald-400" : "bg-rose-400"
                       )}
                     />
-                    {status === "ACTIVE" ? "Active" : "Archived"}
+                    {status === "ACTIVE" ? "Active" : "Cancelled"}
                   </span>
                 )}
               </div>

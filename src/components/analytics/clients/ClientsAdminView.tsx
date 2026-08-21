@@ -260,7 +260,7 @@ export function ClientsAdminView({
           options={[
             { value: "all", label: "All" },
             { value: "active", label: "Active" },
-            { value: "archived", label: "Archived" },
+            { value: "archived", label: "Cancelled" },
           ]}
         />
         <SegPills

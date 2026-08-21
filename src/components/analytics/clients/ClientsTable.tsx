@@ -224,8 +224,8 @@ function ClientRow({
                   {c.businessName || "Unnamed client"}
                 </span>
                 {c.status !== "ACTIVE" && (
-                  <span className="shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide bg-muted/50 text-muted-foreground/80 ring-1 ring-inset ring-border/50">
-                    Archived
+                  <span className="shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide bg-rose-500/15 text-rose-600 dark:text-rose-400 ring-1 ring-inset ring-rose-500/30">
+                    Cancelled
                   </span>
                 )}
               </div>
