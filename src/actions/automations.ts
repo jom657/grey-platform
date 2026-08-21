@@ -127,22 +127,24 @@ export async function setAutomationClientEnrollment(
 
 export async function listAutomationClients(automationId: string) {
   await requireAdminOrManager()
-  const [clients, enrollments] = await Promise.all([
-    prisma.clientAccount.findMany({
-      where: { status: 'ACTIVE' },
-      select: {
-        id: true,
-        businessName: true,
-        aiContext: true,
-        project: { select: { whatsappGroup: { select: { name: true } } } },
-      },
-      orderBy: { businessName: 'asc' },
-    }),
-    prisma.automationClient.findMany({
-      where: { automationId },
-      select: { clientAccountId: true, enabled: true, whatsappDigest: true },
-    }),
-  ])
+  // Enrollments first so we can also surface clients that were enrolled and have
+  // since been cancelled (otherwise they'd vanish and look silently "un-enrolled").
+  const enrollments = await prisma.automationClient.findMany({
+    where: { automationId },
+    select: { clientAccountId: true, enabled: true, whatsappDigest: true },
+  })
+  const enrolledIds = enrollments.map((e) => e.clientAccountId)
+  const clients = await prisma.clientAccount.findMany({
+    where: { OR: [{ status: 'ACTIVE' }, { id: { in: enrolledIds } }] },
+    select: {
+      id: true,
+      businessName: true,
+      aiContext: true,
+      status: true,
+      project: { select: { whatsappGroup: { select: { name: true } } } },
+    },
+    orderBy: { businessName: 'asc' },
+  })
   const enrollMap = new Map(enrollments.map((e) => [e.clientAccountId, e]))
   return clients.map((c) => {
     const en = enrollMap.get(c.id)
@@ -155,6 +157,8 @@ export async function listAutomationClients(automationId: string) {
       whatsappDigest: en?.whatsappDigest ?? false,
       hasWhatsapp: !!waGroup,
       whatsappGroupName: waGroup?.name ?? null,
+      // Cancelled clients never run — surfaced in a separate excluded section.
+      cancelled: c.status === 'ARCHIVED',
     }
   })
 }

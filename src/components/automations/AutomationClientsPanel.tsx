@@ -39,6 +39,7 @@ type Row = {
   whatsappDigest: boolean
   hasWhatsapp: boolean
   whatsappGroupName: string | null
+  cancelled: boolean
 }
 type Filter = 'all' | 'enrolled' | 'context' | 'no-context'
 type RunLog = Awaited<ReturnType<typeof listClientRuns>>[number]
@@ -108,26 +109,31 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
     void fetchLogs(clientAccountId)
   }
 
+  // Cancelled clients are excluded from runs — split them out into their own
+  // section so they don't count toward or activate the automation.
+  const activeRows = useMemo(() => rows.filter((r) => !r.cancelled), [rows])
+  const cancelledRows = useMemo(() => rows.filter((r) => r.cancelled), [rows])
+
   const counts = useMemo(
     () => ({
-      all: rows.length,
-      enrolled: rows.filter((r) => r.enrolled).length,
-      context: rows.filter((r) => r.hasContext).length,
-      'no-context': rows.filter((r) => !r.hasContext).length,
+      all: activeRows.length,
+      enrolled: activeRows.filter((r) => r.enrolled).length,
+      context: activeRows.filter((r) => r.hasContext).length,
+      'no-context': activeRows.filter((r) => !r.hasContext).length,
     }),
-    [rows],
+    [activeRows],
   )
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return rows.filter((r) => {
+    return activeRows.filter((r) => {
       if (q && !r.businessName.toLowerCase().includes(q)) return false
       if (filter === 'enrolled') return r.enrolled
       if (filter === 'context') return r.hasContext
       if (filter === 'no-context') return !r.hasContext
       return true
     })
-  }, [rows, query, filter])
+  }, [activeRows, query, filter])
 
   const toggle = (clientAccountId: string, enabled: boolean) =>
     start(async () => {
@@ -423,6 +429,34 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
           </div>
         )}
       </div>
+
+      {/* Cancelled clients — excluded from the automation, shown separately. */}
+      {cancelledRows.length > 0 && (
+        <div className="mt-5">
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-rose-600 dark:text-rose-400">
+            Cancelled — excluded from runs ({cancelledRows.length})
+          </div>
+          <p className="mb-2 text-[11px] text-muted-foreground">
+            Enrolled but now cancelled, so the automation skips them. Reactivate the client in
+            Client Management to include them again.
+          </p>
+          <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-rose-500/25 opacity-75">
+            {cancelledRows.map((r) => (
+              <div key={r.id} className="flex items-center gap-3 px-3 py-2.5 sm:px-4">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/12 text-[11px] font-semibold text-rose-600 ring-1 ring-inset ring-rose-500/25 dark:text-rose-400">
+                  {initials(r.businessName)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <span className="truncate text-[13px] font-medium">{r.businessName}</span>
+                </div>
+                <span className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide bg-rose-500/15 text-rose-600 ring-1 ring-inset ring-rose-500/30 dark:text-rose-400">
+                  Cancelled
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <ClientBrainSheet
         open={ctxClient !== null}
