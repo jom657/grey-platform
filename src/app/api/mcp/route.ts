@@ -49,6 +49,7 @@ import { isMagnetConfigured } from "@/lib/magnet/db";
 import { registerGhlTools } from "@/lib/crm/mcp-tools";
 import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
+import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
 import type {
   AnalyticsWindow,
   CustomRange,
@@ -1188,6 +1189,20 @@ function buildServer(apiKey?: ApiKeyDetails) {
     async (args) => {
       try {
         return ok(await logForumMention(args));
+      } catch (e) {
+        return err(e instanceof Error ? e.message : String(e));
+      }
+    }
+  );
+
+  // ── get_client_account ───────────────────────────────────────────────────────
+  server.tool(
+    "get_client_account",
+    "Resolve a ClientAccount id to its business name, website URL, linked projectId, and Google Drive link. Use at the start of a per-client automation run to get the site URL + project to work on.",
+    { clientAccountId: z.string().describe("ClientAccount id (injected by the automation fan-out)") },
+    async ({ clientAccountId }) => {
+      try {
+        return ok(await getClientAccountForAutomation(clientAccountId));
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
       }
