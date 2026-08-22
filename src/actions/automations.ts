@@ -487,3 +487,32 @@ export async function createTaskFromMention(mentionId: string) {
   revalidatePath('/automations')
   return { ok: true, taskId: task.id }
 }
+
+// Generic run history for an automation's detail page ("Runs" tab). Keyset
+// pagination, newest first, joined to the client name + linked project.
+export async function listAutomationRuns(
+  automationId: string,
+  opts?: { cursor?: string; limit?: number },
+) {
+  await requireAdminOrManager()
+  const limit = opts?.limit ?? 20
+  const rows = await prisma.skillRun.findMany({
+    where: { automationId },
+    orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }],
+    take: limit + 1,
+    ...(opts?.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+    select: {
+      id: true,
+      status: true,
+      error: true,
+      output: true,
+      queuedAt: true,
+      durationMs: true,
+      clientAccount: {
+        select: { id: true, businessName: true, project: { select: { id: true } } },
+      },
+    },
+  })
+  const hasMore = rows.length > limit
+  return { runs: hasMore ? rows.slice(0, limit) : rows, hasMore }
+}
