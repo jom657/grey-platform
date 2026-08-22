@@ -50,6 +50,7 @@ import { registerGhlTools } from "@/lib/crm/mcp-tools";
 import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
+import { runSiteHealthCheck } from "@/lib/pagespeed/api";
 import type {
   AnalyticsWindow,
   CustomRange,
@@ -1203,6 +1204,23 @@ function buildServer(apiKey?: ApiKeyDetails) {
     async ({ clientAccountId }) => {
       try {
         return ok(await getClientAccountForAutomation(clientAccountId));
+      } catch (e) {
+        return err(e instanceof Error ? e.message : String(e));
+      }
+    }
+  );
+
+  // ── get_site_health ──────────────────────────────────────────────────────────
+  server.tool(
+    "get_site_health",
+    "Fetch PageSpeed Insights / Core Web Vitals for a URL (Lighthouse performance score, CrUX field data, top opportunities). strategy = mobile | desktop. Returns { configured: false } when the site URL is blank or PAGESPEED_API_KEY is unset.",
+    {
+      url: z.string().describe("Public site URL to measure"),
+      strategy: z.enum(["mobile", "desktop"]).optional().describe("Default 'mobile'"),
+    },
+    async ({ url, strategy }) => {
+      try {
+        return ok(await runSiteHealthCheck(url, strategy ?? "mobile"));
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
       }

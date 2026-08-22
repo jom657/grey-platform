@@ -5,6 +5,7 @@ import type {
   SiteHealthData,
   SiteHealthDiagnostic,
   SiteHealthOpportunity,
+  SiteHealthResult,
 } from "./types";
 
 // Google PageSpeed Insights (Core Web Vitals + Lighthouse) client. Slow API
@@ -249,4 +250,17 @@ export async function fetchSiteHealth(
 
   cache.set(cacheKey, { at: Date.now(), data });
   return data;
+}
+
+/** MCP-facing wrapper: guards blank-url + unconfigured-key BEFORE any network
+ *  call, then delegates to fetchSiteHealth. Never throws for the guard cases so
+ *  the sidecar gets a clean "not configured" signal instead of an error frame. */
+export async function runSiteHealthCheck(
+  url: string | null | undefined,
+  strategy: PsiStrategy = "mobile",
+): Promise<SiteHealthResult> {
+  if (!url || url.trim().length === 0) return { configured: false, reason: "no-website" };
+  if (!isPageSpeedConfigured()) return { configured: false, reason: "env-missing" };
+  const data = await fetchSiteHealth(url.trim(), strategy);
+  return { configured: true, fetchedAt: new Date().toISOString(), ...data };
 }
