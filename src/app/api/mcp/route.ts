@@ -34,6 +34,7 @@ import {
   listProjectServiceRows,
 } from "@/lib/onboarding/services";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { getPackages } from "@/lib/onboarding/catalog";
 import {
   getProjectFormsData,
   setProjectFormAnswers,
@@ -137,8 +138,19 @@ type ApiKeyDetails = {
   createdBy: { id: string; name: string | null; email: string };
 };
 
-function buildServer(apiKey?: ApiKeyDetails) {
+async function buildServer(apiKey?: ApiKeyDetails) {
   const server = new McpServer({ name: "mm-tracker", version: "1.0.0" });
+
+  // Build the set_project_services menu from the LIVE catalog so it never drifts
+  // from the actual groups/offerings (a stale hardcoded list is what led agents
+  // to send bare, tier-less codes that provisioned nothing).
+  const serviceCatalog = await loadCatalog();
+  const serviceMenu = serviceCatalog.groups
+    .map((g) => {
+      const keys = getPackages(serviceCatalog, g.key).map((p) => p.key);
+      return keys.length ? `${g.key} (${g.label}): ${keys.join("|")}` : `${g.key} (${g.label})`;
+    })
+    .join("; ");
 
   // ── 1. search_projects ──────────────────────────────────────────────────
   server.tool(
@@ -913,7 +925,7 @@ function buildServer(apiKey?: ApiKeyDetails) {
   // ── 24. set_project_services ─────────────────────────────────────────────
   server.tool(
     "set_project_services",
-    "Add a project's purchased marketing services (drives the in-app onboarding wizard's steps). Idempotent — adds any missing codes, never removes or duplicates. Valid codes: SEO, WEB, ADS. Each entry is either a bare code (\"SEO\") or an object { code, package } where package is a tier key (SEO: foundation|maps-domination|omni-presence; WEB: web-design|brand-story|brand-foundation; ADS: local-service-ads|pay-per-click). Unknown codes/packages are rejected. Returns the full service list + how many were newly added.",
+    `Add a project's purchased marketing services (drives the in-app onboarding wizard's steps). Idempotent — adds any missing offerings, never removes or duplicates. Each entry MUST be an object { code, package } where code is a service group and package is one of that group's tier keys. Available groups and packages: ${serviceMenu}. IMPORTANT: always include the package — a bare code with no package is accepted but records a tier-less service that generates NO onboarding forms and NO boards (it can never be provisioned), so only omit the package for a group that has none listed above. Unknown codes/packages are rejected. Returns the full service list + how many were newly added.`,
     {
       projectId: z.string().describe("Project ID to set services on"),
       services: z
@@ -924,7 +936,7 @@ function buildServer(apiKey?: ApiKeyDetails) {
           ]),
         )
         .describe(
-          "Services to add, e.g. [\"SEO\"] or [{\"code\":\"SEO\",\"package\":\"omni-presence\"}]",
+          "Services to add. Prefer { code, package } objects, e.g. [{\"code\":\"PACKAGES\",\"package\":\"foundation\"}]. A bare string code omits the tier and should only be used for groups with no packages.",
         ),
     },
     async ({ projectId, services }) => {
@@ -1283,7 +1295,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const server = buildServer(apiKey);
+  const server = await buildServer(apiKey);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined, // stateless
     enableJsonResponse: true,
@@ -1310,7 +1322,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const server = buildServer(apiKey);
+  const server = await buildServer(apiKey);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

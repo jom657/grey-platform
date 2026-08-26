@@ -25,6 +25,7 @@ import { loadCatalog, loadFullCatalog } from "@/lib/onboarding/load-catalog";
 import { parseServiceCodes, parseServiceSelections } from "@/lib/onboarding/services";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { enqueueProvisioning } from "@/lib/provisioning/queue";
+import { provisionProject } from "@/lib/provisioning/provision";
 import { sectionServiceToProvision } from "@/lib/provisioning/section-complete";
 import { upsertClientAccountForProject } from "@/lib/clients/upsert";
 
@@ -314,7 +315,7 @@ export async function saveProjectForms(
   const skippedTitles = allStates
     .filter((s) => s.status === OnboardingStepStatus.SKIPPED && stepByKey.has(s.stepKey))
     .map((s) => stepByKey.get(s.stepKey)!.title);
-  await projectAnswersToOverview(projectId, flat, services.map((s) => s.code as ServiceCode), skippedTitles);
+  await projectAnswersToOverview(projectId, flat, services, skippedTitles);
 
   // Mirror the client identity/contact fields into the central ClientAccount.
   try {
@@ -530,9 +531,16 @@ function flattenAnswers(states: { answers: string | null }[]): Record<string, un
 async function projectAnswersToOverview(
   projectId: string,
   flat: Record<string, unknown>,
-  services: ServiceCode[],
+  services: ServiceSelection[],
   skippedTitles: string[],
 ) {
+  // Render the specific offering the client bought ("Foundation Package"), not
+  // the bare group code ("PACKAGES"). Falls back to the group label for legacy
+  // keyless rows.
+  const catalog = await loadFullCatalog();
+  const serviceLabels = services.map(
+    (s) => resolvePackageLabel(catalog, s.code, s.packageKey) ?? SERVICE_META[s.code as ServiceCode].label,
+  );
   await prisma.projectOverview.upsert({
     where: { projectId },
     create: { projectId },
@@ -552,14 +560,15 @@ async function projectAnswersToOverview(
   for (const key of FRONT_PAGE_KEYS) {
     if (flat[key] !== undefined && flat[key] !== "") frontPagePatch[key] = flat[key];
   }
-  if (services.length > 0) frontPagePatch.services = services.join(", ");
+  if (serviceLabels.length > 0) frontPagePatch.services = serviceLabels.join(", ");
 
   const merged = {
     ...current,
     frontPage: { ...currentFrontPage, ...frontPagePatch },
     onboarding: {
       answers: flat,
-      services,
+      services: services.map((s) => s.code),
+      serviceLabels,
       skippedSteps: skippedTitles,
       completedAt: new Date().toISOString(),
     },
@@ -624,7 +633,7 @@ export async function completeOnboarding(
   const completedCount = steps.length - toSkip.length;
   const skippedTitles = toSkip.map((s) => s.title);
 
-  await projectAnswersToOverview(projectId, flat, services.map((s) => s.code as ServiceCode), skippedTitles);
+  await projectAnswersToOverview(projectId, flat, services, skippedTitles);
 
   // Centralize the client into the canonical ClientAccount hub (shared by
   // Projects + Analytics) and push it down to the magnet warehouse so
@@ -753,6 +762,54 @@ export async function getProjectServices(
   const access = await requireServiceManageAccess(projectId);
   if (!access.ok) return null;
   return (await loadServices(projectId)).map((s) => s.code as ServiceCode);
+}
+
+// Team-only manual provisioning: create the boards + Drive template mapped to a
+// service (Service Setup) NOW, so the team can start work without waiting for
+// the client to finish onboarding. Deliberately does NOT touch onboarding state
+// — the client still sees setup as unfinished and goes through it normally. Runs
+// synchronously (bypasses the BullMQ queue) so the caller gets an immediate
+// summary of what was created. Idempotent via ClientService.provisionedAt +
+// board-name dedup, so re-clicking after auto-provision is a no-op.
+export async function provisionServiceBoardsNow(
+  projectId: string,
+  code: string,
+): Promise<
+  | { ok: true; boardsCreated: number; drivesCopied: number; skipped: string[]; errors: string[] }
+  | { ok: false; error: string }
+> {
+  const access = await requireServiceManageAccess(projectId);
+  if (!access.ok) return { ok: false, error: access.error };
+
+  const normalized = code.trim().toUpperCase();
+  if (!(Object.values(ServiceCode) as string[]).includes(normalized)) {
+    return { ok: false, error: "Unknown service" };
+  }
+
+  const summary = await provisionProject(projectId, { codes: [normalized as ServiceCode] });
+
+  logActivity({
+    projectId,
+    userId: access.userId,
+    type: ActivityTypes.SERVICE_PROVISIONED,
+    metadata: {
+      code: normalized,
+      boardsCreated: summary.boardsCreated,
+      drivesCopied: summary.drivesCopied,
+      skipped: summary.skipped,
+      errors: summary.errors,
+      manual: true,
+    },
+  });
+
+  revalidatePath(`/projects/${projectId}`);
+  return {
+    ok: true,
+    boardsCreated: summary.boardsCreated,
+    drivesCopied: summary.drivesCopied,
+    skipped: summary.skipped,
+    errors: summary.errors,
+  };
 }
 
 // Offering identity for diffing — a client holds a SET of (code, packageKey).

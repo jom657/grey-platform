@@ -8,13 +8,19 @@
 // card per step, uppercase field labels, elegant empty states, completion meter.
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { getOnboardingState, saveProjectForms, type OnboardingState } from "@/actions/onboarding";
+import {
+  getOnboardingState,
+  saveProjectForms,
+  provisionServiceBoardsNow,
+  type OnboardingState,
+} from "@/actions/onboarding";
 import { resolveStepGroups } from "@/lib/onboarding/catalog";
 import { ReadOnlyAnswer, PreviouslyAnsweredSection } from "@/components/onboarding/ReadOnlyAnswer";
 import { useCatalog } from "@/components/onboarding/catalog-context";
 import type { OnboardingStepView } from "@/actions/onboarding";
 import { StepFields } from "@/components/onboarding/StepFields";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import {
   Check,
   CheckCircle2,
@@ -22,6 +28,7 @@ import {
   Pencil,
   X,
   ClipboardList,
+  LayoutGrid,
 } from "lucide-react";
 
 type StepStatus = "PENDING" | "IN_PROGRESS" | "SKIPPED" | "COMPLETED";
@@ -48,7 +55,14 @@ function StatusPill({ status }: { status: StepStatus }) {
   );
 }
 
-export function ProjectFormsTab({ projectId }: { projectId: string }) {
+export function ProjectFormsTab({
+  projectId,
+  canProvision = false,
+}: {
+  projectId: string;
+  /** Team viewers only — gates the "Set up boards now" manual provisioning. */
+  canProvision?: boolean;
+}) {
   const catalog = useCatalog();
   const [state, setState] = useState<OnboardingState | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -57,6 +71,7 @@ export function ProjectFormsTab({ projectId }: { projectId: string }) {
   const [draft, setDraft] = useState<Record<string, Record<string, unknown>>>({});
   const [error, setError] = useState("");
   const [saving, startSave] = useTransition();
+  const [provisioning, startProvision] = useTransition();
 
   const load = async () => {
     const s = await getOnboardingState(projectId);
@@ -170,6 +185,35 @@ export function ProjectFormsTab({ projectId }: { projectId: string }) {
     });
   };
 
+  // Team-only: create this service's mapped boards + Drive template now, without
+  // waiting for the client to finish onboarding. Does not change onboarding
+  // state — the client still sees setup as unfinished.
+  const provisionNow = (code: string, label: string) => {
+    startProvision(async () => {
+      const res = await provisionServiceBoardsNow(projectId, code);
+      if (!res.ok) {
+        toast.error(res.error || "Couldn't set up boards.");
+        return;
+      }
+      const { boardsCreated, drivesCopied, skipped, errors } = res;
+      if (errors.length > 0) {
+        toast.error(`Setup finished with issues for ${label}: ${errors.join("; ")}`);
+      } else if (boardsCreated === 0 && drivesCopied === 0) {
+        toast.info(
+          skipped.length > 0
+            ? `Nothing to create for ${label} — ${skipped.join("; ")}.`
+            : `${label} is already set up.`,
+        );
+      } else {
+        const parts = [
+          boardsCreated > 0 && `${boardsCreated} board${boardsCreated === 1 ? "" : "s"}`,
+          drivesCopied > 0 && "Drive template",
+        ].filter(Boolean);
+        toast.success(`Set up ${parts.join(" + ")} for ${label}.`);
+      }
+    });
+  };
+
   if (!loaded) {
     return (
       <div className="flex items-center justify-center py-24">
@@ -271,6 +315,32 @@ export function ProjectFormsTab({ projectId }: { projectId: string }) {
       {error && (
         <div className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
           {error}
+        </div>
+      )}
+
+      {activeGroupDef && canProvision && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/30 px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium">Start work without waiting</p>
+            <p className="mt-0.5 text-[12px] text-muted-foreground">
+              Create {activeGroupDef.label}&apos;s boards and Drive template now. The client still
+              completes onboarding as usual.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="shrink-0 gap-1.5"
+            disabled={provisioning}
+            onClick={() => provisionNow(activeGroupDef.key, activeGroupDef.label)}
+          >
+            {provisioning ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <LayoutGrid className="h-4 w-4" />
+            )}
+            Set up boards now
+          </Button>
         </div>
       )}
 

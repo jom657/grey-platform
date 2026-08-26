@@ -281,8 +281,27 @@ export async function POST(request: Request) {
 
     // Attach purchased services to the client (idempotent) so the onboarding
     // wizard branches. Skipped for INTERNAL projects / no client.
+    //
+    // Report the REAL inserted count, not the requested count. On a fresh
+    // project there are no pre-existing services, so anything less than the full
+    // request is a silent drop — surface it as a warning (never a failure, so
+    // the onboarding chain still proceeds) instead of masking it as success.
+    let servicesAdded = 0;
+    let serviceWarning: string | undefined;
     if (serviceCodes.length > 0 && clientAccountId) {
-      await addProjectServices(project.id, serviceCodes);
+      servicesAdded = await addProjectServices(project.id, serviceCodes);
+      if (servicesAdded < serviceCodes.length) {
+        serviceWarning = `Requested ${serviceCodes.length} service(s) but only ${servicesAdded} were written. Verify the client's services before onboarding.`;
+        console.error(
+          "[API] POST /api/ext/projects — service under-write",
+          JSON.stringify({
+            projectId: project.id,
+            clientAccountId,
+            requested: serviceCodes.map((s) => `${s.code}:${s.packageKey ?? "(no-tier)"}`),
+            inserted: servicesAdded,
+          })
+        );
+      }
     }
 
     return NextResponse.json(
@@ -291,8 +310,9 @@ export async function POST(request: Request) {
         data: {
           projectId: project.id,
           created: true,
-          servicesAdded: serviceCodes.length,
+          servicesAdded,
           services: serviceCodes.map((s) => s.code),
+          ...(serviceWarning && { serviceWarning }),
         },
       },
       { status: 201 }
