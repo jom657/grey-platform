@@ -363,3 +363,43 @@ export async function copyDriveFolderTree(
   if (!drive) return null;
   return copyFolderTreeWith(drive, sourceFolderId, destParentId);
 }
+
+/**
+ * Idempotent variant: copy the source tree into `destParentId` only if a folder
+ * with the same top-level name isn't already there. The copy creates a folder
+ * named after the source under the destination, so an existing folder of that
+ * name means a prior run already copied it — we leave it untouched instead of
+ * stacking a duplicate. Returns `alreadyExisted: true` in that case. Returns
+ * null when Drive isn't configured.
+ */
+export async function copyDriveFolderTreeIfAbsent(
+  sourceFolderId: string,
+  destParentId: string
+): Promise<{ folderId: string; filesCopied: number; alreadyExisted: boolean } | null> {
+  const drive = getDriveClient();
+  if (!drive) return null;
+
+  const srcMeta = await drive.files.get({
+    fileId: sourceFolderId,
+    fields: "name",
+    supportsAllDrives: true,
+  });
+  const name = srcMeta.data.name || "";
+  if (name) {
+    const escaped = name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const hits = await drive.files.list({
+      q: `'${destParentId}' in parents and trashed = false and mimeType = 'application/vnd.google-apps.folder' and name = '${escaped}'`,
+      fields: "files(id)",
+      pageSize: 1,
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    });
+    const existing = hits.data.files?.[0];
+    if (existing?.id) {
+      return { folderId: existing.id, filesCopied: 0, alreadyExisted: true };
+    }
+  }
+
+  const r = await copyFolderTreeWith(drive, sourceFolderId, destParentId);
+  return { ...r, alreadyExisted: false };
+}
