@@ -11,6 +11,8 @@ import {
   Terminal,
   MessageCircle,
   MessageCircleOff,
+  Bell,
+  BellOff,
 } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { Switch } from '@/components/ui/switch'
@@ -27,6 +29,7 @@ import {
   listAutomationClients,
   setAutomationClientEnrollment,
   setClientWhatsappDigest,
+  setClientDiscordDigest,
   runAutomationClientNow,
   listClientRuns,
 } from '@/actions/automations'
@@ -37,10 +40,15 @@ type Row = {
   hasContext: boolean
   enrolled: boolean
   whatsappDigest: boolean
+  discordDigest: boolean
   hasWhatsapp: boolean
   whatsappGroupName: string | null
   cancelled: boolean
 }
+
+// Which per-client notify toggle this automation surfaces: WhatsApp (Forum
+// Mentions) or Discord (Website Maintenance et al.). null = no toggle.
+type PerClientChannel = 'whatsapp' | 'discord' | null
 type Filter = 'all' | 'enrolled' | 'context' | 'no-context'
 type RunLog = Awaited<ReturnType<typeof listClientRuns>>[number]
 
@@ -65,7 +73,15 @@ const STATUS_STYLE: Record<string, string> = {
   QUEUED: 'bg-muted text-muted-foreground ring-border/60',
 }
 
-export function AutomationClientsPanel({ automationId }: { automationId: string }) {
+export function AutomationClientsPanel({
+  automationId,
+  perClientChannel = null,
+  digestChannel = null,
+}: {
+  automationId: string
+  perClientChannel?: PerClientChannel
+  digestChannel?: string | null
+}) {
   const [rows, setRows] = useState<Row[]>([])
   const [loaded, setLoaded] = useState(false)
   const [runningId, setRunningId] = useState<string | null>(null)
@@ -154,6 +170,18 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
       }
       setRows((rs) =>
         rs.map((r) => (r.id === clientAccountId ? { ...r, whatsappDigest: enabled } : r)),
+      )
+    })
+
+  const toggleDiscord = (clientAccountId: string, enabled: boolean) =>
+    start(async () => {
+      const res = await setClientDiscordDigest(automationId, clientAccountId, enabled)
+      if (!res.ok) {
+        toast.error('Failed')
+        return
+      }
+      setRows((rs) =>
+        rs.map((r) => (r.id === clientAccountId ? { ...r, discordDigest: enabled } : r)),
       )
     })
 
@@ -317,42 +345,83 @@ export function AutomationClientsPanel({ automationId }: { automationId: string 
                     </TooltipContent>
                   </Tooltip>
 
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className={`h-8 w-8 transition-colors disabled:opacity-40 ${
-                          !r.hasWhatsapp
-                            ? 'text-muted-foreground'
-                            : r.whatsappDigest
-                              ? 'bg-emerald-500/20 text-emerald-500 hover:bg-emerald-500/30'
-                              : 'text-emerald-500/70 hover:bg-emerald-500/10 hover:text-emerald-500'
-                        }`}
-                        disabled={!r.hasWhatsapp}
-                        onClick={() => toggleWhatsapp(r.id, !r.whatsappDigest)}
-                      >
+                  {perClientChannel === 'whatsapp' && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className={`h-8 w-8 transition-colors disabled:opacity-40 ${
+                            !r.hasWhatsapp
+                              ? 'text-muted-foreground'
+                              : r.whatsappDigest
+                                ? 'bg-emerald-500/20 text-emerald-500 hover:bg-emerald-500/30'
+                                : 'text-emerald-500/70 hover:bg-emerald-500/10 hover:text-emerald-500'
+                          }`}
+                          disabled={!r.hasWhatsapp}
+                          onClick={() => toggleWhatsapp(r.id, !r.whatsappDigest)}
+                        >
+                          {!r.hasWhatsapp ? (
+                            <MessageCircleOff className="h-4 w-4" />
+                          ) : (
+                            <MessageCircle className="h-4 w-4" />
+                          )}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-[260px]">
                         {!r.hasWhatsapp ? (
-                          <MessageCircleOff className="h-4 w-4" />
+                          "No WhatsApp group linked to this client’s project"
+                        ) : r.whatsappDigest ? (
+                          <>
+                            Sending new leads to <b>{r.whatsappGroupName}</b> — click to turn off
+                          </>
                         ) : (
-                          <MessageCircle className="h-4 w-4" />
+                          <>
+                            Click to send new leads to WhatsApp: <b>{r.whatsappGroupName}</b>
+                          </>
                         )}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-[260px]">
-                      {!r.hasWhatsapp ? (
-                        "No WhatsApp group linked to this client’s project"
-                      ) : r.whatsappDigest ? (
-                        <>
-                          Sending new leads to <b>{r.whatsappGroupName}</b> — click to turn off
-                        </>
-                      ) : (
-                        <>
-                          Click to send new leads to WhatsApp: <b>{r.whatsappGroupName}</b>
-                        </>
-                      )}
-                    </TooltipContent>
-                  </Tooltip>
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
+
+                  {perClientChannel === 'discord' && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className={`h-8 w-8 transition-colors disabled:opacity-40 ${
+                            !digestChannel
+                              ? 'text-muted-foreground'
+                              : r.discordDigest
+                                ? 'bg-indigo-500/20 text-indigo-500 hover:bg-indigo-500/30'
+                                : 'text-indigo-500/70 hover:bg-indigo-500/10 hover:text-indigo-500'
+                          }`}
+                          disabled={!digestChannel}
+                          onClick={() => toggleDiscord(r.id, !r.discordDigest)}
+                        >
+                          {!digestChannel ? (
+                            <BellOff className="h-4 w-4" />
+                          ) : (
+                            <Bell className="h-4 w-4" />
+                          )}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-[280px]">
+                        {!digestChannel ? (
+                          'No Discord channel configured for this automation'
+                        ) : r.discordDigest ? (
+                          <>
+                            Posting this client’s run summary to Discord <b>#{digestChannel}</b> — click to turn off
+                          </>
+                        ) : (
+                          <>
+                            Click to post this client’s run summary to Discord: <b>#{digestChannel}</b>
+                          </>
+                        )}
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
 
                   <div className="mx-1 h-5 w-px bg-border/60" />
 

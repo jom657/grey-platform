@@ -4,6 +4,7 @@ import { executeSkill } from '@/lib/agents/skills/executor'
 import { computeNextRun } from '@/lib/agents/skills/scheduler'
 import { notifyDiscord, type DiscordChannelKey } from '@/lib/notifications/discord'
 import { maybeSendLeadDigest } from './lead-digest'
+import { maybeSendClientDiscordDigest } from './discord-digest'
 
 const FANOUT_CONCURRENCY = 3
 
@@ -101,6 +102,15 @@ export async function runAutomation(
           clientName: c.businessName,
           automationId: automation.id,
         })
+        // Per-client Discord summary (opt-in per client via the Clients tab
+        // toggle). No-op unless the client has discordDigest on + the automation
+        // has a digestChannel. Fires the moment each client finishes.
+        await maybeSendClientDiscordDigest({
+          automationId: automation.id,
+          clientAccountId: c.id,
+          clientName: c.businessName,
+          summary: r.summary,
+        })
         return { name: c.businessName, ok: r.ok, summary: r.summary }
       }),
     )
@@ -122,8 +132,8 @@ export async function runAutomation(
   if (automation.digestChannel) {
     const body =
       summaries.length === 0
-        ? `Scan ran — no enrolled clients with context today.`
-        : `Daily scan — ${ran} client run(s), ${failed} failed.\n\n${summaries.join('\n')}`
+        ? `${automation.name} ran — no enrolled clients with context.`
+        : `${automation.name} — ${ran} client run(s), ${failed} failed.\n\n${summaries.join('\n')}`
     await notifyDiscord(automation.digestChannel as DiscordChannelKey, { content: body.slice(0, 1900) })
   }
 

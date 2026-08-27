@@ -131,7 +131,7 @@ export async function listAutomationClients(automationId: string) {
   // since been cancelled (otherwise they'd vanish and look silently "un-enrolled").
   const enrollments = await prisma.automationClient.findMany({
     where: { automationId },
-    select: { clientAccountId: true, enabled: true, whatsappDigest: true },
+    select: { clientAccountId: true, enabled: true, whatsappDigest: true, discordDigest: true },
   })
   const enrolledIds = enrollments.map((e) => e.clientAccountId)
   const clients = await prisma.clientAccount.findMany({
@@ -155,6 +155,7 @@ export async function listAutomationClients(automationId: string) {
       hasContext: !!c.aiContext && c.aiContext.trim().length > 0,
       enrolled: en?.enabled ?? false,
       whatsappDigest: en?.whatsappDigest ?? false,
+      discordDigest: en?.discordDigest ?? false,
       hasWhatsapp: !!waGroup,
       whatsappGroupName: waGroup?.name ?? null,
       // Cancelled clients never run — surfaced in a separate excluded section.
@@ -175,6 +176,24 @@ export async function setClientWhatsappDigest(
     where: { automationId_clientAccountId: { automationId, clientAccountId } },
     create: { automationId, clientAccountId, whatsappDigest: enabled, enabled: false },
     update: { whatsappDigest: enabled },
+  })
+  revalidatePath('/automations')
+  return { ok: true }
+}
+
+// Toggle the per-client Discord digest opt-in (the Discord analogue of
+// setClientWhatsappDigest — used by Website Monthly Maintenance). Independent of
+// enrollment; no-op at send time when the automation has no digestChannel.
+export async function setClientDiscordDigest(
+  automationId: string,
+  clientAccountId: string,
+  enabled: boolean,
+) {
+  await requireAdminOrManager()
+  await prisma.automationClient.upsert({
+    where: { automationId_clientAccountId: { automationId, clientAccountId } },
+    create: { automationId, clientAccountId, discordDigest: enabled, enabled: false },
+    update: { discordDigest: enabled },
   })
   revalidatePath('/automations')
   return { ok: true }
@@ -430,8 +449,14 @@ export async function runAutomationClientNow(automationId: string, clientAccount
   })
   const client = await prisma.clientAccount.findUniqueOrThrow({
     where: { id: clientAccountId },
-    select: { businessName: true, aiContext: true },
+    select: { businessName: true, aiContext: true, status: true },
   })
+  // Cancelled (ARCHIVED) clients are excluded from runs everywhere — the
+  // scheduled fan-out filters them out, and this guards the manual "Run now"
+  // path too so a stale/forced call can never run an archived client.
+  if (client.status !== 'ACTIVE') {
+    return { ok: false, message: 'This client is cancelled and is excluded from automation runs.' }
+  }
   if (!client.aiContext || !client.aiContext.trim()) {
     return { ok: false, message: 'This client has no AI Context to run against.' }
   }
@@ -444,6 +469,15 @@ export async function runAutomationClientNow(automationId: string, clientAccount
     clientAccountId,
     clientName: client.businessName,
     automationId,
+  })
+  // Same per-client Discord digest as the scheduled run — opt-in per client via
+  // the Clients tab toggle, so "Run now" and the schedule behave identically.
+  const { maybeSendClientDiscordDigest } = await import('@/lib/automations/discord-digest')
+  await maybeSendClientDiscordDigest({
+    automationId,
+    clientAccountId,
+    clientName: client.businessName,
+    summary: r.summary,
   })
   revalidatePath('/automations')
   return { ok: r.ok, message: r.summary }
