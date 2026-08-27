@@ -155,7 +155,9 @@ export async function listAutomationClients(automationId: string) {
       hasContext: !!c.aiContext && c.aiContext.trim().length > 0,
       enrolled: en?.enabled ?? false,
       whatsappDigest: en?.whatsappDigest ?? false,
-      discordDigest: en?.discordDigest ?? false,
+      // Discord digest is ON by default (opt-out) — a client with no enrollment
+      // row yet still shows the toggle as on.
+      discordDigest: en?.discordDigest ?? true,
       hasWhatsapp: !!waGroup,
       whatsappGroupName: waGroup?.name ?? null,
       // Cancelled clients never run — surfaced in a separate excluded section.
