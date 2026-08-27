@@ -21,8 +21,15 @@ const FAIL_STATUSES = new Set(['FAILED', 'CANCELLED', 'TIMEOUT'])
 
 function oneLine(output: unknown): string {
   if (output == null) return ''
-  const s = typeof output === 'string' ? output : JSON.stringify(output)
-  return s.length > 160 ? `${s.slice(0, 159)}…` : s
+  // SkillRun.output is typically `{ result: "..." }`; fall back to the raw value.
+  const raw =
+    typeof output === 'string'
+      ? output
+      : typeof (output as { result?: unknown }).result === 'string'
+        ? (output as { result: string }).result
+        : JSON.stringify(output)
+  const collapsed = raw.replace(/\s*\n+\s*/g, ' · ').trim()
+  return collapsed.length > 200 ? `${collapsed.slice(0, 199)}…` : collapsed
 }
 
 export function AutomationRunsPanel({ automationId }: { automationId: string }) {

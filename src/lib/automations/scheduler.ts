@@ -117,7 +117,10 @@ export async function runAutomation(
     for (const r of results) {
       if (r.ok) ran += 1
       else failed += 1
-      summaries.push(`**${r.name}** — ${r.summary}`)
+      // Aggregate roll-up stays one line per client: take just the first line of
+      // the (now multi-line) per-client summary — its overall-status headline.
+      const headline = r.summary.split('\n')[0]?.trim() || r.summary
+      summaries.push(`**${r.name}** — ${headline}`)
     }
   }
 
