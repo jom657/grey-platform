@@ -1,15 +1,18 @@
 'use client'
 
 import { useState } from 'react'
-import { Inbox, Users, Settings2, History, type LucideIcon } from 'lucide-react'
+import { Inbox, Users, Settings2, History, BookOpen, type LucideIcon } from 'lucide-react'
 import { MentionInbox } from './MentionInbox'
 import { AutomationClientsPanel } from './AutomationClientsPanel'
 import { AutomationSettingsPanel } from './AutomationSettingsPanel'
 import { AutomationRunsPanel } from './AutomationRunsPanel'
+import { AutomationHowItWorks } from './AutomationHowItWorks'
 
 type Automation = {
   id: string
   key: string
+  name: string
+  enabled: boolean
   cronExpr: string
   digestChannel: string | null
   input: unknown
@@ -24,7 +27,7 @@ type Automation = {
 
 type Stats = { newMentions: number; enrolledClients: number } | null
 
-type TabKey = 'Results' | 'Clients' | 'Settings'
+type TabKey = 'HowItWorks' | 'Results' | 'Clients' | 'Settings'
 
 export function AutomationDetailTabs({
   automation,
@@ -40,6 +43,7 @@ export function AutomationDetailTabs({
   // generic run-history list instead.
   const isMentions = automation.key === 'forum-mentions'
   const tabs: { key: TabKey; label: string; icon: LucideIcon }[] = [
+    { key: 'HowItWorks', label: 'How it works', icon: BookOpen },
     isMentions
       ? { key: 'Results', label: 'Results', icon: Inbox }
       : { key: 'Results', label: 'Runs', icon: History },
@@ -94,13 +98,30 @@ export function AutomationDetailTabs({
         })}
       </div>
 
+      {tab === 'HowItWorks' && (
+        <AutomationHowItWorks
+          automation={{
+            key: automation.key,
+            name: automation.name,
+            cronExpr: automation.cronExpr,
+            digestChannel: automation.digestChannel,
+            enabled: automation.enabled,
+          }}
+        />
+      )}
       {tab === 'Results' &&
         (isMentions ? (
           <MentionInbox automationId={automation.id} />
         ) : (
           <AutomationRunsPanel automationId={automation.id} />
         ))}
-      {tab === 'Clients' && <AutomationClientsPanel automationId={automation.id} />}
+      {tab === 'Clients' && (
+        <AutomationClientsPanel
+          automationId={automation.id}
+          perClientChannel={isMentions ? 'whatsapp' : automation.digestChannel ? 'discord' : null}
+          digestChannel={automation.digestChannel}
+        />
+      )}
       {tab === 'Settings' && <AutomationSettingsPanel automation={automation} />}
     </div>
   )
