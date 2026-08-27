@@ -13,6 +13,7 @@ const CRON_LABELS: Record<string, string> = {
   '0 18 * * *': 'Daily · 2 AM PHT',
   '0 * * * *': 'Every hour',
   '0 18 * * 1': 'Weekly · Monday',
+  '0 18 1 * *': 'Monthly · 1st, 2 AM PHT',
 }
 const cronLabel = (expr: string) => CRON_LABELS[expr] ?? expr
 
@@ -35,9 +36,14 @@ export default async function AutomationDetailPage({
 
   const stats = await getAutomationStats(automation.id)
 
+  const isMentions = automation.key === 'forum-mentions'
   const tiles = [
-    { label: 'New mentions', value: stats.newMentions, Icon: Inbox, accent: 'text-primary' },
-    { label: 'Engaged', value: stats.engagedMentions, Icon: MessageSquareReply, accent: 'text-emerald-500' },
+    ...(isMentions
+      ? [
+          { label: 'New mentions', value: stats.newMentions, Icon: Inbox, accent: 'text-primary' },
+          { label: 'Engaged', value: stats.engagedMentions, Icon: MessageSquareReply, accent: 'text-emerald-500' },
+        ]
+      : []),
     { label: 'Enrolled clients', value: stats.enrolledClients, Icon: Users, accent: 'text-sky-500' },
     { label: 'Active clients', value: stats.totalClients, Icon: Building2, accent: 'text-muted-foreground' },
   ]

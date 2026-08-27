@@ -24,6 +24,7 @@ export const ActivityTypes = {
   APPROVAL_DECIDED:        "APPROVAL_DECIDED",
   ONBOARDING_COMPLETED:    "ONBOARDING_COMPLETED",
   SERVICE_ADDED:           "SERVICE_ADDED",
+  SERVICE_PROVISIONED:     "SERVICE_PROVISIONED",
 } as const;
 
 // ── Fire-and-forget logger ─────────────────────────────────────────────────

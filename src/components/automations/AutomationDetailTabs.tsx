@@ -1,13 +1,15 @@
 'use client'
 
 import { useState } from 'react'
-import { Inbox, Users, Settings2, type LucideIcon } from 'lucide-react'
+import { Inbox, Users, Settings2, History, type LucideIcon } from 'lucide-react'
 import { MentionInbox } from './MentionInbox'
 import { AutomationClientsPanel } from './AutomationClientsPanel'
 import { AutomationSettingsPanel } from './AutomationSettingsPanel'
+import { AutomationRunsPanel } from './AutomationRunsPanel'
 
 type Automation = {
   id: string
+  key: string
   cronExpr: string
   digestChannel: string | null
   input: unknown
@@ -22,11 +24,7 @@ type Automation = {
 
 type Stats = { newMentions: number; enrolledClients: number } | null
 
-const TABS: { key: 'Results' | 'Clients' | 'Settings'; label: string; icon: LucideIcon }[] = [
-  { key: 'Results', label: 'Results', icon: Inbox },
-  { key: 'Clients', label: 'Clients', icon: Users },
-  { key: 'Settings', label: 'Settings', icon: Settings2 },
-]
+type TabKey = 'Results' | 'Clients' | 'Settings'
 
 export function AutomationDetailTabs({
   automation,
@@ -35,15 +33,33 @@ export function AutomationDetailTabs({
   automation: Automation
   stats: Stats
 }) {
-  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('Results')
+  const [tab, setTab] = useState<TabKey>('Results')
+
+  // The first tab is the Forum Mentions lead-inbox only for that automation;
+  // every other automation reports into the client's board, so it shows a
+  // generic run-history list instead.
+  const isMentions = automation.key === 'forum-mentions'
+  const tabs: { key: TabKey; label: string; icon: LucideIcon }[] = [
+    isMentions
+      ? { key: 'Results', label: 'Results', icon: Inbox }
+      : { key: 'Results', label: 'Runs', icon: History },
+    { key: 'Clients', label: 'Clients', icon: Users },
+    { key: 'Settings', label: 'Settings', icon: Settings2 },
+  ]
 
   const badgeFor = (key: string) =>
-    key === 'Results' ? stats?.newMentions : key === 'Clients' ? stats?.enrolledClients : undefined
+    key === 'Results'
+      ? isMentions
+        ? stats?.newMentions
+        : undefined
+      : key === 'Clients'
+        ? stats?.enrolledClients
+        : undefined
 
   return (
     <div className="space-y-5">
       <div className="flex gap-1 border-b border-border/60">
-        {TABS.map((t) => {
+        {tabs.map((t) => {
           const active = tab === t.key
           const Icon = t.icon
           const badge = badgeFor(t.key)
@@ -78,7 +94,12 @@ export function AutomationDetailTabs({
         })}
       </div>
 
-      {tab === 'Results' && <MentionInbox automationId={automation.id} />}
+      {tab === 'Results' &&
+        (isMentions ? (
+          <MentionInbox automationId={automation.id} />
+        ) : (
+          <AutomationRunsPanel automationId={automation.id} />
+        ))}
       {tab === 'Clients' && <AutomationClientsPanel automationId={automation.id} />}
       {tab === 'Settings' && <AutomationSettingsPanel automation={automation} />}
     </div>

@@ -383,7 +383,9 @@ export function ProjectPageTabs({
             canManage={canManage}
           />
         )}
-        {tab === "forms" && <ProjectFormsTab projectId={projectId} />}
+        {tab === "forms" && (
+          <ProjectFormsTab projectId={projectId} canProvision={!isClientUser} />
+        )}
         {tab === "clientDetails" && (
           <ProjectOverview projectId={projectId} initialOverview={overview} group="clientDetails" canManage={canManage} />
         )}

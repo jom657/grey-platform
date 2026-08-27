@@ -179,6 +179,22 @@ export async function addClientServices(
     })),
     skipDuplicates: true,
   });
+  // Observability: a write that lands fewer rows than requested is either a
+  // legitimate idempotent skip (offering already on the client) or a silent
+  // drop. Either way it must not vanish — callers throw the count away and the
+  // API historically reported the *requested* count as success. Emit the full
+  // context so the process log can answer "why didn't this service land?"
+  // instead of leaving only a millisecond-timestamp trail to reconstruct.
+  if (res.count < selections.length) {
+    console.warn(
+      "[services] addClientServices wrote fewer rows than requested",
+      JSON.stringify({
+        clientAccountId,
+        requested: selections.map((s) => `${s.code}:${s.packageKey ?? "(no-tier)"}`),
+        inserted: res.count,
+      })
+    );
+  }
   return res.count;
 }
 

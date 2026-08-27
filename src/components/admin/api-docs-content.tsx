@@ -1982,7 +1982,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (43)</p>
+          <p className="text-sm font-medium mb-2">Available tools (45)</p>
           <p className="text-xs text-muted-foreground mb-3">
             <span className="inline-flex items-center gap-1"><span className="text-[10px] font-semibold rounded px-1 py-0.5 bg-muted text-muted-foreground ring-1 ring-inset ring-border/50">R</span> read-only</span>
             {" · "}
@@ -2039,6 +2039,10 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
                 ["serp_search", "R", "Run a Google SERP query → organic results"],
                 ["list_forum_mentions", "R", "Already-seen forum threads for a client (dedup)"],
                 ["log_forum_mention", "W", "Persist one new forum recommendation-ask thread"],
+              ]},
+              { category: "Client accounts & site health", tools: [
+                ["get_client_account", "R", "Resolve a clientAccountId → business name, website, projectId, Drive"],
+                ["get_site_health", "R", "PageSpeed / Core Web Vitals for a URL (mobile/desktop)"],
               ]},
               { category: "HighLevel CRM (ghl_*) — read-only, take a locationId", tools: [
                 ["ghl_list_locations", "R", "Connected sub-accounts + their linked project/client"],
