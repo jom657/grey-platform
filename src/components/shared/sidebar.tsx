@@ -30,6 +30,7 @@ import {
   Plug,
   CreditCard,
   ClipboardList,
+  Megaphone,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -270,6 +271,11 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     { title: "Documentation", href: "/agents/help", icon: HelpCircle },
   ];
 
+  // Tools — internal automation surfaces, admin/manager only.
+  const toolsItems: NavItemDef[] = isAdminOrManager
+    ? [{ title: "LSA Automation", href: "/tools/lsa", icon: Megaphone }]
+    : [];
+
   const settingsItems: NavItemDef[] = [
     { title: "Users", href: "/admin/users", icon: Users },
     { title: "Departments", href: "/admin/departments", icon: Building2 },
@@ -365,6 +371,26 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
                   icon={item.icon}
                   title={item.title}
                   isActive={isAnalyticsItemActive(item.href)}
+                  onClick={onNavigate}
+                  dataTour={item.dataTour}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* Tools — admin/manager automation surfaces */}
+        {toolsItems.length > 0 && (
+          <>
+            <SectionLabel>Tools</SectionLabel>
+            <div className="space-y-[1px]">
+              {toolsItems.map((item) => (
+                <NavItem
+                  key={item.href}
+                  href={item.href}
+                  icon={item.icon}
+                  title={item.title}
+                  isActive={pathname === item.href}
                   onClick={onNavigate}
                   dataTour={item.dataTour}
                 />
@@ -532,6 +558,17 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
             icon={item.icon}
             title={item.title}
             isActive={isAnalyticsItemActive(item.href)}
+            collapsed
+            dataTour={item.dataTour}
+          />
+        ))}
+        {toolsItems.map((item) => (
+          <NavItem
+            key={item.href}
+            href={item.href}
+            icon={item.icon}
+            title={item.title}
+            isActive={pathname === item.href}
             collapsed
             dataTour={item.dataTour}
           />
