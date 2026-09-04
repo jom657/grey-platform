@@ -10,6 +10,7 @@ import { ProjectOverview } from "./project-overview";
 import { ActivityFeed } from "@/components/activity/activity-feed";
 import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
 import { ProjectCrmTab } from "./project-crm/ProjectCrmTab";
+import { ProjectLsaTab } from "./project-lsa/ProjectLsaTab";
 import { ClientRequestForm } from "./project-requests/ClientRequestForm";
 import { ApprovalsTab } from "./project-approvals/ApprovalsTab";
 import { ProjectFormsTab } from "./project-forms-tab";
@@ -23,10 +24,10 @@ import type {
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
 import type { OnboardingCounts, ServicePlanItem } from "@/actions/onboarding";
-import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2, ListChecks, ClipboardList } from "lucide-react";
+import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2, ListChecks, ClipboardList, Megaphone } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "forms" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals";
+type Tab = "boards" | "forms" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals" | "lsa";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -74,6 +75,9 @@ interface ProjectPageTabsProps {
   /** Display name for the linked sub-account — falls back to the locationId
    *  if HighLevel didn't return a name at install time. */
   ghlLocationName: string | null;
+  /** True when the project's resolved magnet client has a non-empty
+   *  lsa_customer_id. When set, the "LSA" tab becomes visible. */
+  lsaLinked: boolean;
   /** True when the viewer is in Project.clientUsers — drives the "New request"
    *  CTA in the project header. CLIENT users submit tickets directly into the
    *  auto-created "Client Requests" subproject which now lives inside the
@@ -108,6 +112,7 @@ export function ProjectPageTabs({
   currentUserRole,
   ghlLocationId,
   ghlLocationName,
+  lsaLinked,
   isClientUser,
   clientCancelled = false,
   clientName = null,
@@ -129,6 +134,7 @@ export function ProjectPageTabs({
     "ai",
     "crm",
     "approvals",
+    "lsa",
   ];
   const initialTab = ((): Tab => {
     const raw = searchParams.get("tab");
@@ -347,6 +353,9 @@ export function ProjectPageTabs({
               ...(ghlLocationId
                 ? [{ id: "crm" as Tab, label: "GHL", Icon: MessageSquare }]
                 : []),
+              ...(lsaLinked
+                ? [{ id: "lsa" as Tab, label: "LSA", Icon: Megaphone }]
+                : []),
               { id: "activity",     label: "Activity",       Icon: Activity   },
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
           ).map(({ id, label, Icon }) => {
@@ -411,6 +420,7 @@ export function ProjectPageTabs({
             canManage={canManage}
           />
         )}
+        {tab === "lsa" && lsaLinked && <ProjectLsaTab projectId={projectId} />}
         {tab === "approvals" && (
           <ApprovalsTab
             projectId={projectId}

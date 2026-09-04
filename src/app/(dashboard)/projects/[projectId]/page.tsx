@@ -11,6 +11,7 @@ import {
   listProjectConversations,
 } from "@/actions/agents/project-invocation";
 import { getOnboardingSummary, getClientPlan } from "@/actions/onboarding";
+import { resolveMagnetClient } from "@/lib/magnet/mapping";
 import { ProjectPageTabs } from "@/components/project/project-page-tabs";
 import { FloatingChat } from "@/components/chat/floating-chat";
 
@@ -146,6 +147,22 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
   // Purchased services — rendered as colour-coded pills beside the project name.
   const services = (await getClientPlan(projectId)) ?? [];
 
+  // LSA tab visibility — best-effort. The header "Analytics" button only
+  // needs the raw stored magnetClientId, but the LSA tab needs the actual
+  // resolved magnet client row to check lsa_customer_id, so we resolve here.
+  // Never blocks the page (magnet DB down/unconfigured just hides the tab).
+  let lsaLinked = false;
+  try {
+    const magnet = await resolveMagnetClient({
+      id: project.id,
+      name: project.name,
+      magnetClientId: project.magnetClientId,
+    });
+    lsaLinked = !!(magnet.linked && magnet.magnetClient.lsa_customer_id?.trim());
+  } catch {
+    // Magnet DB unconfigured or unreachable — LSA tab stays hidden.
+  }
+
   return (
     <div className="flex h-full flex-col">
       <ProjectPageTabs
@@ -159,6 +176,7 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
         projectMembers={projectMembers}
         canManage={canManage}
         magnetClientId={project.magnetClientId}
+        lsaLinked={lsaLinked}
         overview={overview}
         initialActivity={initialActivity}
         aiTabData={aiTabData}
