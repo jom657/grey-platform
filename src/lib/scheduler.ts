@@ -2,6 +2,7 @@ import cron from "node-cron";
 import { sendDailyDigests, sendWeeklyDigests } from "@/actions/email";
 import { tickScheduledSkills } from "@/lib/agents/skills/scheduler";
 import { tickAutomations } from "@/lib/automations/scheduler";
+import { tickLsaPoller, tickLsaFollowups } from "@/lib/lsa/scheduler";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 
@@ -34,6 +35,29 @@ export function startScheduler() {
       }
     } catch (err) {
       console.error("[Scheduler] tickAutomations failed:", err);
+    }
+  });
+
+  // LSA poller — every 2 minutes. Reads new message leads for enabled
+  // accounts, auto-replies, and detects consumer replies.
+  // Single-Railway-instance caveat: same as the other ticks.
+  cron.schedule("*/2 * * * *", async () => {
+    try {
+      const { ran, failed } = await tickLsaPoller();
+      if (ran > 0 || failed > 0) console.log(`[scheduler] lsa poller: ${ran} handled, ${failed} failed`);
+    } catch (err) {
+      console.error("[scheduler] lsa poller crashed:", err);
+    }
+  });
+
+  // LSA follow-ups — every minute. Sends due follow-ups for leads that
+  // haven't replied.
+  cron.schedule("* * * * *", async () => {
+    try {
+      const { ran, failed } = await tickLsaFollowups();
+      if (ran > 0 || failed > 0) console.log(`[scheduler] lsa follow-ups: ${ran} sent, ${failed} failed`);
+    } catch (err) {
+      console.error("[scheduler] lsa follow-ups crashed:", err);
     }
   });
 
