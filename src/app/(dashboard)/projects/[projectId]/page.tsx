@@ -150,17 +150,23 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
   // LSA tab visibility — best-effort. The header "Analytics" button only
   // needs the raw stored magnetClientId, but the LSA tab needs the actual
   // resolved magnet client row to check lsa_customer_id, so we resolve here.
+  // Only resolve when the project already has an explicit magnetClientId —
+  // resolveMagnetClient() falls through to a fuzzy magnet-DB lookup (and can
+  // silently persist an auto-link) when it's null, which we don't want firing
+  // on every load of every unlinked project.
   // Never blocks the page (magnet DB down/unconfigured just hides the tab).
   let lsaLinked = false;
-  try {
-    const magnet = await resolveMagnetClient({
-      id: project.id,
-      name: project.name,
-      magnetClientId: project.magnetClientId,
-    });
-    lsaLinked = !!(magnet.linked && magnet.magnetClient.lsa_customer_id?.trim());
-  } catch {
-    // Magnet DB unconfigured or unreachable — LSA tab stays hidden.
+  if (project.magnetClientId != null) {
+    try {
+      const magnet = await resolveMagnetClient({
+        id: project.id,
+        name: project.name,
+        magnetClientId: project.magnetClientId,
+      });
+      lsaLinked = !!(magnet.linked && magnet.magnetClient.lsa_customer_id?.trim());
+    } catch {
+      // Magnet DB unconfigured or unreachable — LSA tab stays hidden.
+    }
   }
 
   return (
