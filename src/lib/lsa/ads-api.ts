@@ -165,14 +165,16 @@ export async function provideLeadFeedback(
   rating: LeadRating,
   reasonComment?: string
 ): Promise<void> {
-  // NOTE: exact surveyAnswer / dissatisfied-reason enum values are confirmed
-  // live in Step 6 before this path is trusted in the UI.
+  // surveyAnswer / dissatisfied-reason enum values are docs-verified against
+  // the LocalServicesLeadSurveyAnswerEnum.SurveyAnswer reference (v22): valid
+  // values are VERY_SATISFIED, SATISFIED, NEUTRAL, DISSATISFIED,
+  // VERY_DISSATISFIED. A live smoke test during pilot is still recommended.
   const body =
     rating === "GOOD"
       ? { resourceName: leadResource, surveyAnswer: "SATISFIED" }
       : {
           resourceName: leadResource,
-          surveyAnswer: "NOT_SATISFIED",
+          surveyAnswer: "DISSATISFIED",
           surveyDissatisfied: {
             surveyDissatisfiedReason: "OTHER_DISSATISFIED_REASON",
             otherReasonComment: reasonComment ?? "Not a valid lead",

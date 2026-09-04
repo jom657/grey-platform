@@ -45,6 +45,7 @@ export async function tickLsaPoller(): Promise<{ ran: number; failed: number }> 
       for (const lead of leads) {
         if (lead.leadType !== "MESSAGE") continue;
         const existing = await prisma.lsaLead.findUnique({ where: { googleLeadId: lead.googleLeadId } });
+        if (existing && existing.status !== LsaLeadStatus.NEW) continue;
         const resource = lead.resourceName || leadResourceName(cfg.lsaCustomerId, lead.googleLeadId);
         const convo = await searchLeadConversations(cfg.lsaCustomerId, resource);
         const { hasConsumerReplyAfterAdvertiser, latestConsumerText } =
@@ -177,6 +178,22 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
       }
       const steps = parseFollowups(cfg.followups);
       const step = advanceFollowup(steps, lead.followupIndex, now);
+
+      // Claim BEFORE sending — mirrors the poller's reply-detection branch.
+      // node-cron does not serialize invocations, so two overlapping ticks
+      // could both read the same due lead; the conditional updateMany makes
+      // the DB row the idempotency guard instead of the external send.
+      const claimed = await prisma.lsaLead.updateMany({
+        where: { id: lead.id, followupIndex: lead.followupIndex, sequenceComplete: false, status: LsaLeadStatus.NEW },
+        data: {
+          followupIndex: step.followupIndex,
+          nextFollowupAt: step.nextFollowupAt,
+          sequenceComplete: step.sequenceComplete,
+          lastMessageAt: new Date(),
+        },
+      });
+      if (claimed.count !== 1) continue; // another tick already advanced this lead
+
       if (step.templateToSend) {
         const resource = leadResourceName(lead.lsaCustomerId, lead.googleLeadId);
         const drafter = configToDrafterConfig(cfg);
@@ -192,15 +209,6 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
           data: { leadId: lead.id, direction: LsaMessageDirection.OUTBOUND, source: LsaMessageSource.FOLLOWUP, body: reply },
         });
       }
-      await prisma.lsaLead.update({
-        where: { id: lead.id },
-        data: {
-          followupIndex: step.followupIndex,
-          nextFollowupAt: step.nextFollowupAt,
-          sequenceComplete: step.sequenceComplete,
-          lastMessageAt: new Date(),
-        },
-      });
       ran += 1;
     } catch (err) {
       console.error(`[lsa-followups] failed for lead ${lead.id}:`, err instanceof Error ? err.message : err);

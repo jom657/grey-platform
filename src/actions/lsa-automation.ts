@@ -78,7 +78,14 @@ const configSchema = z.object({
   afterHoursTemplate: z.string().trim().optional().nullable(),
   noPhoneTemplate: z.string().trim().optional().nullable(),
   businessHours: z.object({ start: z.number().int().min(0).max(23), end: z.number().int().min(0).max(23) }).nullable(),
-  timezone: z.string().trim().min(1),
+  timezone: z.string().trim().min(1).refine((v) => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: v });
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Invalid timezone"),
   alertsEnabled: z.boolean(),
 });
 
@@ -174,6 +181,9 @@ async function requireProjectLsaCustomerIds(projectId: string): Promise<string[]
     throw new Error("Forbidden");
   }
 
+  if (project.magnetClientId == null) {
+    throw new Error("This project has no linked LSA account.");
+  }
   const resolved = await resolveMagnetClient(project);
   if (!resolved.linked || !resolved.magnetClient.lsa_customer_id) {
     throw new Error("This project has no linked LSA account.");

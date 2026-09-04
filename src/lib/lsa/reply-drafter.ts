@@ -18,13 +18,20 @@ export function isAfterHours(
   timezone: string
 ): boolean {
   if (!hours) return false;
-  const hourStr = new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    hour12: false,
-    timeZone: timezone,
-  }).format(now);
-  const hour = Number(hourStr) % 24;
-  return hour < hours.start || hour >= hours.end;
+  try {
+    const hourStr = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      hour12: false,
+      timeZone: timezone,
+    }).format(now);
+    const hour = Number(hourStr) % 24;
+    return hour < hours.start || hour >= hours.end;
+  } catch {
+    // An unparseable/invalid IANA timezone (e.g. admin typo) must not fail
+    // the whole tick for the account. Treat it as "not after hours" so
+    // sends still go out rather than the account silently dying.
+    return false;
+  }
 }
 
 export function selectTemplate(

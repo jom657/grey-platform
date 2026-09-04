@@ -33,6 +33,10 @@ describe("template selection", () => {
     expect(isAfterHours(new Date(), null, "America/New_York")).toBe(false);
   });
 
+  it("isAfterHours returns false (no throw) for an invalid IANA timezone", () => {
+    expect(isAfterHours(new Date(), { start: 9, end: 17 }, "Not/AZone")).toBe(false);
+  });
+
   // Discriminating cases: UTC and ET must land on opposite sides of the
   // [9,17) boundary, so a regression that dropped `timeZone: timezone`
   // from Intl.DateTimeFormat (i.e. used the raw UTC hour instead) would
