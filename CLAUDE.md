@@ -394,6 +394,16 @@ The dashboard lives under a `.analytics-stage` wrapper that overrides global car
 - **Charts** (`charts.tsx`): SVG with smooth Catmull-Rom curves + Gaussian-blur glow + dashed gridlines (non-baseline rows use `strokeDasharray="2 4"`). `AreaSparkline` / `DualLineChart` use a `ResizeObserver` to render with `width={containerW}` instead of `viewBox + preserveAspectRatio="none"` so labels don't horizontally stretch on wide containers.
 - **Tokens added inside `.dark` for the stage**: layered text hierarchy (`--text-0..4`), categorical brand (`--c-spend/leads/calls/organic/llm`), semantic deltas (`--pos`/`--neg`/`--warn` + `-soft` variants), accent extensions (`--accent-soft`/`--accent-line`).
 
+### LSA Auto-Reply
+Auto-replies to Google Local Services message leads and follows up until the consumer responds — separate from the read-only LSA reporting above. Writes go through the Google Ads API v22 client (`src/lib/lsa/ads-api.ts`): GAQL reads of `local_services_lead` / `local_services_lead_conversation`, plus `appendLeadConversation` (send) and `provideLeadFeedback` (rate a lead good/bad), all authenticated with `developer-token` + `login-customer-id=<MCC>` headers.
+
+- **Scheduling**: two node-cron ticks registered in `src/lib/scheduler.ts`, implemented in `src/lib/lsa/scheduler.ts` — `tickLsaPoller` (`*/2 * * * *`, every 2 min) polls enabled accounts for new MESSAGE leads, auto-drafts + sends the first reply, and detects consumer replies to stop the sequence; `tickLsaFollowups` (`* * * * *`, every minute) sends due follow-up steps for leads that haven't replied.
+- **Models**: `LsaAutomationConfig` (per-`lsaCustomerId` settings — enabled toggle, templates, follow-up steps, business hours, alerts), `LsaLead` (one row per Google lead, `status`: NEW/RESPONDED/BOOKED/ARCHIVED, follow-up state), `LsaMessage` (inbound/outbound message log per lead).
+- **Reply drafter** (`src/lib/lsa/reply-drafter.ts`): Claude Haiku personalizes the configured template against the lead's message and business info, falling back to the raw template on failure or missing API key.
+- **UI**: admin/manager-only config page at `/tools/lsa` (`src/components/tools/lsa/LsaAutomationView.tsx`) to enable per client and edit templates/follow-ups; a per-project **LSA** tab (`ProjectLsaTab.tsx`, shown when the project's linked magnet client has an LSA customer ID) for viewing the lead inbox, manual replies, and marking BOOKED/ARCHIVED.
+- **Guardrails**: off by default per client; only `MESSAGE`-type leads are auto-replied to; a consumer reply or manual reply stops the follow-up sequence; new-lead claiming uses the DB unique constraint on `googleLeadId` (idempotent — overlapping poller ticks can't double-send).
+- **Honest scope**: `BOOKED`/`ARCHIVED` are MagnetOS-internal statuses only — `lead_status` on the Google side is read-only and never written. The only writes to Google are `appendLeadConversation` (replies) and `provideLeadFeedback` (rating). Phase 1 — call-lead analysis/auto-rating and missed-call SMS are deferred, not built.
+
 ### Project ↔ AI Integration
 Members interact with AI from inside the project (PM tool) without ever leaving the project context.
 
@@ -482,9 +492,11 @@ GOOGLE_ADS_CLIENT_ID="..."
 GOOGLE_ADS_CLIENT_SECRET="..."
 GOOGLE_ADS_REFRESH_TOKEN="..."       # must include adwords scope
 GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
-# Optional — only needed if Google ever requires it for Local Services API.
-# The Local Services API today only requires OAuth2.
-# GOOGLE_ADS_DEVELOPER_TOKEN="..."
+# Required for LSA Auto-Reply (the Google Ads API v22 write path —
+# appendLeadConversation / provideLeadFeedback — used by src/lib/lsa/ads-api.ts).
+# NOT required for the read-only Local Services API report above, which only
+# needs OAuth2. Confirmed working against the live account.
+GOOGLE_ADS_DEVELOPER_TOKEN="..."
 
 # Analytics — Bing Webmaster Tools (Bing Search Console section).
 # When unset, the Bing section renders a "not configured" notice and skips
@@ -548,6 +560,9 @@ DISCORD_WEBHOOK_EMAIL_TASKS="https://discord.com/api/webhooks/..."
 # from that routine include notifyChannel="meeting-notes" so they route
 # here instead of the email-tasks channel. Missing = silent no-op.
 DISCORD_WEBHOOK_MEETING_NOTES="https://discord.com/api/webhooks/..."
+
+# Discord webhook for new/replied LSA leads. Missing = silent no-op.
+DISCORD_WEBHOOK_LSA_LEADS="https://discord.com/api/webhooks/..."
 
 # Reserved for future wiring — not used in v1. The notifier supports
 # these channels but the call sites aren't built yet.
