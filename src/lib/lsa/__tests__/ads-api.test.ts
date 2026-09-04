@@ -23,7 +23,7 @@ describe("ads-api pure helpers", () => {
     const q = buildLeadsQuery(7);
     expect(q).toContain("FROM local_services_lead");
     expect(q).toContain("local_services_lead.lead_type");
-    expect(q).toMatch(/DURING LAST_7_DAYS|creation_date_time/);
+    expect(q).toMatch(/BETWEEN '\d{4}-\d{2}-\d{2}' AND '\d{4}-\d{2}-\d{2}'/);
   });
 
   it("builds a conversations GAQL query scoped to a lead", () => {
@@ -70,10 +70,41 @@ describe("ads-api pure helpers", () => {
     expect(parsed.text).toBe("Are you available?");
   });
 
-  it("reports not configured when the developer token is absent", () => {
-    const prev = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
-    delete process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
-    expect(isAdsReplyConfigured()).toBe(false);
-    if (prev) process.env.GOOGLE_ADS_DEVELOPER_TOKEN = prev;
+  describe("isAdsReplyConfigured", () => {
+    const ENV_KEYS = [
+      "GOOGLE_ADS_CLIENT_ID",
+      "GOOGLE_ADS_CLIENT_SECRET",
+      "GOOGLE_ADS_REFRESH_TOKEN",
+      "GOOGLE_LSA_MANAGER_CUSTOMER_ID",
+      "GOOGLE_ADS_DEVELOPER_TOKEN",
+    ] as const;
+    let saved: Record<string, string | undefined>;
+
+    beforeEach(() => {
+      saved = {};
+      for (const key of ENV_KEYS) saved[key] = process.env[key];
+      // Satisfy isLsaConfigured() so the developer-token clause is actually exercised.
+      process.env.GOOGLE_ADS_CLIENT_ID = "test-client-id";
+      process.env.GOOGLE_ADS_CLIENT_SECRET = "test-client-secret";
+      process.env.GOOGLE_ADS_REFRESH_TOKEN = "test-refresh-token";
+      process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID = "1234567890";
+    });
+
+    afterEach(() => {
+      for (const key of ENV_KEYS) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    });
+
+    it("is false when the developer token is absent even though OAuth is configured", () => {
+      delete process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+      expect(isAdsReplyConfigured()).toBe(false);
+    });
+
+    it("is true when both OAuth and the developer token are configured", () => {
+      process.env.GOOGLE_ADS_DEVELOPER_TOKEN = "test-dev-token";
+      expect(isAdsReplyConfigured()).toBe(true);
+    });
   });
 });

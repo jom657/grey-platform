@@ -1,5 +1,4 @@
-import { getAccessToken } from "./oauth";
-import { isLsaConfigured } from "./oauth";
+import { getAccessToken, isLsaConfigured } from "./oauth";
 import type { LeadRecord, ConversationEntry, LeadRating } from "./ads-types";
 
 export const GADS_API_VERSION = "v22";
@@ -28,6 +27,9 @@ export function leadResourceName(customerId: string, googleLeadId: string): stri
 }
 
 export function buildLeadsQuery(days: number): string {
+  const to = new Date();
+  const from = new Date(to.getTime() - days * 86_400_000);
+  const fmt = (d: Date) => d.toISOString().slice(0, 10); // YYYY-MM-DD
   return [
     "SELECT",
     "  local_services_lead.resource_name,",
@@ -41,7 +43,7 @@ export function buildLeadsQuery(days: number): string {
     "  local_services_lead.contact_details.phone_number,",
     "  local_services_lead.contact_details.email",
     "FROM local_services_lead",
-    `WHERE local_services_lead.creation_date_time DURING LAST_${days}_DAYS`,
+    `WHERE local_services_lead.creation_date_time BETWEEN '${fmt(from)}' AND '${fmt(to)}'`,
     "ORDER BY local_services_lead.creation_date_time DESC",
   ].join("\n");
 }
