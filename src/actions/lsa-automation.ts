@@ -3,7 +3,8 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
-import { requireAdminOrManager, requireProjectMembership } from "@/lib/agents/auth";
+import { auth } from "@/lib/auth";
+import { requireAdminOrManager } from "@/lib/agents/auth";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
 import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@/lib/lsa/ads-api";
@@ -137,14 +138,42 @@ export async function toggleLsaAutomation(
 // ---------------------------------------------------------------------------
 
 // Re-derives the project's LSA customer id(s) server-side (never trust the
-// client). Mirrors requireProjectLocationId in src/actions/crm.ts.
+// client). Membership check mirrors requireProjectLocationId in
+// src/actions/crm.ts — deliberately NOT requireProjectMembership from
+// @/lib/agents/auth, which requires an AI-Agents ClientProjectLink that has
+// nothing to do with LSA linkage (Project.magnetClientId) and would wrongly
+// block LSA-only projects with no AI client configured.
 async function requireProjectLsaCustomerIds(projectId: string): Promise<string[]> {
-  await requireProjectMembership(projectId); // throws for non-members / CLIENT-of-other-project
+  const session = await auth();
+  if (!session?.user) throw new Error("Unauthorized");
+
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, name: true, magnetClientId: true },
+    select: {
+      id: true,
+      name: true,
+      magnetClientId: true,
+      ownerId: true,
+      members: { select: { id: true } },
+      clientUsers: { select: { id: true } },
+    },
   });
   if (!project) throw new Error("Project not found");
+
+  const me = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  const isPrivileged = me?.role === "ADMIN" || me?.role === "MANAGER";
+
+  const isOwner = project.ownerId === session.user.id;
+  const isMember = project.members.some((m) => m.id === session.user.id);
+  const isClient = project.clientUsers.some((c) => c.id === session.user.id);
+
+  if (!isPrivileged && !isOwner && !isMember && !isClient) {
+    throw new Error("Forbidden");
+  }
+
   const resolved = await resolveMagnetClient(project);
   if (!resolved.linked || !resolved.magnetClient.lsa_customer_id) {
     throw new Error("This project has no linked LSA account.");
@@ -237,7 +266,12 @@ export async function sendLsaManualReply(
   await prisma.lsaMessage.create({
     data: { leadId, direction: LsaMessageDirection.OUTBOUND, source: LsaMessageSource.MANUAL, body },
   });
-  await prisma.lsaLead.update({ where: { id: leadId }, data: { lastMessageAt: new Date() } });
+  // A human has taken over this thread — stop the auto follow-up sequence so
+  // tickLsaFollowups doesn't fire a scheduled follow-up on top of this reply.
+  await prisma.lsaLead.update({
+    where: { id: leadId },
+    data: { lastMessageAt: new Date(), nextFollowupAt: null, sequenceComplete: true },
+  });
   revalidatePath(`/projects/${projectId}`);
   return { ok: true };
 }
