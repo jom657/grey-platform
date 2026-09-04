@@ -39,10 +39,17 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
   const configByCust = new Map(configs.map((c) => [c.lsaCustomerId, c]));
   const projectLookup = await buildProjectLookup(clients.map((c) => c.id));
 
+  // One row per UNIQUE LSA customer id: automation config is keyed per LSA
+  // account (LsaAutomationConfig.lsaCustomerId is unique), and the magnet
+  // `clients` table can reference the same customer id from more than one
+  // client row. First client wins for the display name/project link.
   const rows: LsaAccountView[] = [];
+  const seen = new Set<string>();
   for (const c of clients) {
     const proj = projectLookup.get(c.id);
     for (const custId of splitIds(c.lsa_customer_id)) {
+      if (seen.has(custId)) continue;
+      seen.add(custId);
       const cfg = configByCust.get(custId);
       rows.push({
         lsaCustomerId: custId,
