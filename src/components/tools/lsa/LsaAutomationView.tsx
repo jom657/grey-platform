@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -78,7 +78,6 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
 }
 
 function ConfigDialog({ account, onClose, onSaved }: { account: LsaAccountView; onClose: () => void; onSaved: () => void }) {
-  const [loaded, setLoaded] = useState(false);
   const [initialTemplate, setInitialTemplate] = useState("");
   const [afterHoursTemplate, setAfterHours] = useState("");
   const [noPhoneTemplate, setNoPhone] = useState("");
@@ -88,9 +87,8 @@ function ConfigDialog({ account, onClose, onSaved }: { account: LsaAccountView; 
   const [followups, setFollowups] = useState<Followup[]>([]);
   const [pending, startTransition] = useTransition();
 
-  // Lazy-load existing config once.
-  if (!loaded) {
-    setLoaded(true);
+  // Load existing config when the dialog mounts.
+  useEffect(() => {
     startTransition(async () => {
       const cfg = await getLsaConfig(account.lsaCustomerId);
       if (cfg) {
@@ -105,7 +103,8 @@ function ConfigDialog({ account, onClose, onSaved }: { account: LsaAccountView; 
         setInitialTemplate("Hi {name}, thanks for reaching out! When's a good time to talk?");
       }
     });
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account.lsaCustomerId]);
 
   function save() {
     const input: LsaConfigInput = {
