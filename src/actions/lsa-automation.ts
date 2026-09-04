@@ -3,10 +3,11 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
-import { requireAdminOrManager } from "@/lib/agents/auth";
+import { requireAdminOrManager, requireProjectMembership } from "@/lib/agents/auth";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
-import { buildProjectLookup } from "@/lib/magnet/mapping";
-import { Prisma } from "@prisma/client";
+import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
+import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@/lib/lsa/ads-api";
+import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import type { LsaAutomationConfig } from "@prisma/client";
 
 const TOOLS_PATH = "/tools/lsa";
@@ -128,5 +129,157 @@ export async function toggleLsaAutomation(
   if (!existing) return { error: "Configure the account before enabling it." };
   await prisma.lsaAutomationConfig.update({ where: { lsaCustomerId }, data: { enabled } });
   revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Project-scoped inbox + lead-action server actions
+// ---------------------------------------------------------------------------
+
+// Re-derives the project's LSA customer id(s) server-side (never trust the
+// client). Mirrors requireProjectLocationId in src/actions/crm.ts.
+async function requireProjectLsaCustomerIds(projectId: string): Promise<string[]> {
+  await requireProjectMembership(projectId); // throws for non-members / CLIENT-of-other-project
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { id: true, name: true, magnetClientId: true },
+  });
+  if (!project) throw new Error("Project not found");
+  const resolved = await resolveMagnetClient(project);
+  if (!resolved.linked || !resolved.magnetClient.lsa_customer_id) {
+    throw new Error("This project has no linked LSA account.");
+  }
+  return resolved.magnetClient.lsa_customer_id.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+export type LsaLeadListItem = {
+  id: string;
+  googleLeadId: string;
+  contactName: string | null;
+  phone: string | null;
+  status: LsaLeadStatus;
+  lastMessageAt: string | null;
+  feedbackSubmitted: boolean;
+};
+
+export type LsaThreadMessage = {
+  id: string;
+  direction: LsaMessageDirection;
+  source: LsaMessageSource;
+  body: string;
+  sentAt: string;
+};
+
+export async function listProjectLsaLeads(projectId: string): Promise<LsaLeadListItem[]> {
+  const custIds = await requireProjectLsaCustomerIds(projectId);
+  const leads = await prisma.lsaLead.findMany({
+    where: { lsaCustomerId: { in: custIds } },
+    orderBy: { lastMessageAt: "desc" },
+    take: 100,
+  });
+  return leads.map((l) => ({
+    id: l.id,
+    googleLeadId: l.googleLeadId,
+    contactName: l.contactName,
+    phone: l.phone,
+    status: l.status,
+    lastMessageAt: l.lastMessageAt?.toISOString() ?? null,
+    feedbackSubmitted: l.feedbackSubmitted,
+  }));
+}
+
+async function loadOwnedLead(projectId: string, leadId: string) {
+  const custIds = await requireProjectLsaCustomerIds(projectId);
+  const lead = await prisma.lsaLead.findUnique({ where: { id: leadId } });
+  if (!lead || !custIds.includes(lead.lsaCustomerId)) throw new Error("Lead not found for this project");
+  return lead;
+}
+
+export async function getLsaLeadThread(
+  projectId: string,
+  leadId: string
+): Promise<{ lead: LsaLeadListItem; messages: LsaThreadMessage[] }> {
+  const lead = await loadOwnedLead(projectId, leadId);
+  const messages = await prisma.lsaMessage.findMany({ where: { leadId }, orderBy: { sentAt: "asc" } });
+  return {
+    lead: {
+      id: lead.id,
+      googleLeadId: lead.googleLeadId,
+      contactName: lead.contactName,
+      phone: lead.phone,
+      status: lead.status,
+      lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,
+      feedbackSubmitted: lead.feedbackSubmitted,
+    } satisfies LsaLeadListItem,
+    messages: messages.map((m) => ({
+      id: m.id,
+      direction: m.direction,
+      source: m.source,
+      body: m.body,
+      sentAt: m.sentAt.toISOString(),
+    })) satisfies LsaThreadMessage[],
+  };
+}
+
+export async function sendLsaManualReply(
+  projectId: string,
+  leadId: string,
+  text: string
+): Promise<{ ok: true } | { error: string }> {
+  const body = text.trim();
+  if (!body) return { error: "Message is empty" };
+  const lead = await loadOwnedLead(projectId, leadId);
+  try {
+    await appendLeadConversation(lead.lsaCustomerId, leadResourceName(lead.lsaCustomerId, lead.googleLeadId), body);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Send failed" };
+  }
+  await prisma.lsaMessage.create({
+    data: { leadId, direction: LsaMessageDirection.OUTBOUND, source: LsaMessageSource.MANUAL, body },
+  });
+  await prisma.lsaLead.update({ where: { id: leadId }, data: { lastMessageAt: new Date() } });
+  revalidatePath(`/projects/${projectId}`);
+  return { ok: true };
+}
+
+export async function markLsaLead(
+  projectId: string,
+  leadId: string,
+  status: "BOOKED" | "ARCHIVED" | "NEW"
+): Promise<{ ok: true } | { error: string }> {
+  await loadOwnedLead(projectId, leadId);
+  // Internal-only status — NOT written to Google (lead_status is read-only).
+  await prisma.lsaLead.update({
+    where: { id: leadId },
+    data: {
+      status: LsaLeadStatus[status],
+      ...(status === "BOOKED" || status === "ARCHIVED"
+        ? { nextFollowupAt: null, sequenceComplete: true }
+        : {}),
+    },
+  });
+  revalidatePath(`/projects/${projectId}`);
+  return { ok: true };
+}
+
+export async function submitLsaLeadFeedback(
+  projectId: string,
+  leadId: string,
+  rating: "GOOD" | "BAD",
+  reason?: string
+): Promise<{ ok: true } | { error: string }> {
+  const lead = await loadOwnedLead(projectId, leadId);
+  try {
+    await provideLeadFeedback(
+      lead.lsaCustomerId,
+      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
+      rating,
+      reason
+    );
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Feedback failed" };
+  }
+  await prisma.lsaLead.update({ where: { id: leadId }, data: { feedbackSubmitted: true, rating } });
+  revalidatePath(`/projects/${projectId}`);
   return { ok: true };
 }
