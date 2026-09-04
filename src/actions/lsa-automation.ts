@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { buildProjectLookup } from "@/lib/magnet/mapping";
+import { Prisma } from "@prisma/client";
 import type { LsaAutomationConfig } from "@prisma/client";
 
 const TOOLS_PATH = "/tools/lsa";
@@ -97,7 +98,7 @@ export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true
       followups: d.followups,
       afterHoursTemplate: d.afterHoursTemplate ?? null,
       noPhoneTemplate: d.noPhoneTemplate ?? null,
-      businessHours: d.businessHours ?? undefined,
+      businessHours: d.businessHours ?? Prisma.DbNull,
       timezone: d.timezone,
       alertsEnabled: d.alertsEnabled,
     },
@@ -109,7 +110,7 @@ export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true
       followups: d.followups,
       afterHoursTemplate: d.afterHoursTemplate ?? null,
       noPhoneTemplate: d.noPhoneTemplate ?? null,
-      businessHours: d.businessHours ?? undefined,
+      businessHours: d.businessHours ?? Prisma.DbNull,
       timezone: d.timezone,
       alertsEnabled: d.alertsEnabled,
     },
