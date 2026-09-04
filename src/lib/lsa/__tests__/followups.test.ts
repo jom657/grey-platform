@@ -22,6 +22,15 @@ describe("parseFollowups", () => {
     expect(parseFollowups(null)).toEqual([]);
     expect(parseFollowups("nope")).toEqual([]);
   });
+  it("drops NaN, Infinity, and empty-template steps while keeping a valid one", () => {
+    const r = parseFollowups([
+      { delayMinutes: NaN, template: "a" },
+      { delayMinutes: Infinity, template: "b" },
+      { delayMinutes: 5, template: "" },
+      { delayMinutes: 15, template: "valid" },
+    ]);
+    expect(r).toEqual([{ delayMinutes: 15, template: "valid" }]);
+  });
 });
 
 describe("initialFollowupState", () => {
