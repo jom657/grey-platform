@@ -1,0 +1,188 @@
+import { getAccessToken } from "./oauth";
+import { isLsaConfigured } from "./oauth";
+import type { LeadRecord, ConversationEntry, LeadRating } from "./ads-types";
+
+export const GADS_API_VERSION = "v22";
+const BASE = `https://googleads.googleapis.com/${GADS_API_VERSION}`;
+
+export function isAdsReplyConfigured(): boolean {
+  return isLsaConfigured() && !!process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+}
+
+function mccId(): string {
+  return (process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID ?? "").replace(/-/g, "");
+}
+
+async function adsHeaders(): Promise<Record<string, string>> {
+  const token = await getAccessToken();
+  return {
+    Authorization: `Bearer ${token}`,
+    "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "",
+    "login-customer-id": mccId(),
+    "Content-Type": "application/json",
+  };
+}
+
+export function leadResourceName(customerId: string, googleLeadId: string): string {
+  return `customers/${customerId}/localServicesLeads/${googleLeadId}`;
+}
+
+export function buildLeadsQuery(days: number): string {
+  return [
+    "SELECT",
+    "  local_services_lead.resource_name,",
+    "  local_services_lead.id,",
+    "  local_services_lead.lead_type,",
+    "  local_services_lead.lead_status,",
+    "  local_services_lead.category_id,",
+    "  local_services_lead.service_id,",
+    "  local_services_lead.creation_date_time,",
+    "  local_services_lead.contact_details.consumer_name,",
+    "  local_services_lead.contact_details.phone_number,",
+    "  local_services_lead.contact_details.email",
+    "FROM local_services_lead",
+    `WHERE local_services_lead.creation_date_time DURING LAST_${days}_DAYS`,
+    "ORDER BY local_services_lead.creation_date_time DESC",
+  ].join("\n");
+}
+
+export function buildConversationsQuery(leadResource: string): string {
+  return [
+    "SELECT",
+    "  local_services_lead_conversation.id,",
+    "  local_services_lead_conversation.local_services_lead,",
+    "  local_services_lead_conversation.conversation_channel,",
+    "  local_services_lead_conversation.participant_type,",
+    "  local_services_lead_conversation.event_date_time,",
+    "  local_services_lead_conversation.message_details.text",
+    "FROM local_services_lead_conversation",
+    `WHERE local_services_lead_conversation.local_services_lead = '${leadResource}'`,
+    "ORDER BY local_services_lead_conversation.event_date_time ASC",
+  ].join("\n");
+}
+
+type RawLead = {
+  resourceName?: string;
+  id?: string;
+  leadType?: string;
+  leadStatus?: string;
+  categoryId?: string;
+  serviceId?: string;
+  creationDateTime?: string;
+  contactDetails?: { consumerName?: string; phoneNumber?: string; email?: string };
+};
+
+export function parseLeadRow(row: unknown): LeadRecord {
+  const l = ((row as { localServicesLead?: RawLead })?.localServicesLead ?? {}) as RawLead;
+  return {
+    googleLeadId: l.id ?? "",
+    resourceName: l.resourceName ?? "",
+    leadType: l.leadType ?? "",
+    leadStatus: l.leadStatus ?? "",
+    contactName: l.contactDetails?.consumerName ?? null,
+    phone: l.contactDetails?.phoneNumber ?? null,
+    categoryId: l.categoryId ?? null,
+    serviceId: l.serviceId ?? null,
+    createdAt: l.creationDateTime ?? null,
+  };
+}
+
+type RawConv = {
+  id?: string;
+  localServicesLead?: string;
+  conversationChannel?: string;
+  participantType?: string;
+  eventDateTime?: string;
+  messageDetails?: { text?: string };
+};
+
+export function parseConversationRow(row: unknown): ConversationEntry {
+  const c = ((row as { localServicesLeadConversation?: RawConv })?.localServicesLeadConversation ??
+    {}) as RawConv;
+  return {
+    googleConversationId: c.id ?? "",
+    leadResourceName: c.localServicesLead ?? "",
+    channel: c.conversationChannel ?? "",
+    participantType: c.participantType ?? "",
+    eventAt: c.eventDateTime ?? null,
+    text: c.messageDetails?.text ?? null,
+  };
+}
+
+async function adsSearch(customerId: string, query: string): Promise<unknown[]> {
+  const res = await fetch(`${BASE}/customers/${customerId}/googleAds:search`, {
+    method: "POST",
+    headers: await adsHeaders(),
+    body: JSON.stringify({ query }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    console.error(`[lsa-ads] search ${res.status} cust=${customerId} :: ${text.slice(0, 300)}`);
+    throw new Error(`Google Ads search ${res.status}: ${text.slice(0, 200)}`);
+  }
+  const json = (await res.json()) as { results?: unknown[] };
+  return json.results ?? [];
+}
+
+export async function searchLeads(customerId: string, days = 7): Promise<LeadRecord[]> {
+  const rows = await adsSearch(customerId, buildLeadsQuery(days));
+  return rows.map(parseLeadRow);
+}
+
+export async function searchLeadConversations(
+  customerId: string,
+  leadResource: string
+): Promise<ConversationEntry[]> {
+  const rows = await adsSearch(customerId, buildConversationsQuery(leadResource));
+  return rows.map(parseConversationRow);
+}
+
+export async function appendLeadConversation(
+  customerId: string,
+  leadResource: string,
+  text: string
+): Promise<void> {
+  const res = await fetch(
+    `${BASE}/customers/${customerId}/localServices:appendLeadConversation`,
+    {
+      method: "POST",
+      headers: await adsHeaders(),
+      body: JSON.stringify({ conversations: [{ localServicesLead: leadResource, text }] }),
+    }
+  );
+  if (!res.ok) {
+    const t = await res.text();
+    console.error(`[lsa-ads] append ${res.status} :: ${t.slice(0, 300)}`);
+    throw new Error(`appendLeadConversation ${res.status}: ${t.slice(0, 200)}`);
+  }
+}
+
+export async function provideLeadFeedback(
+  customerId: string,
+  leadResource: string,
+  rating: LeadRating,
+  reasonComment?: string
+): Promise<void> {
+  // NOTE: exact surveyAnswer / dissatisfied-reason enum values are confirmed
+  // live in Step 6 before this path is trusted in the UI.
+  const body =
+    rating === "GOOD"
+      ? { resourceName: leadResource, surveyAnswer: "SATISFIED" }
+      : {
+          resourceName: leadResource,
+          surveyAnswer: "NOT_SATISFIED",
+          surveyDissatisfied: {
+            surveyDissatisfiedReason: "OTHER_DISSATISFIED_REASON",
+            otherReasonComment: reasonComment ?? "Not a valid lead",
+          },
+        };
+  const res = await fetch(
+    `${BASE}/customers/${customerId}/localServices:provideLeadFeedback`,
+    { method: "POST", headers: await adsHeaders(), body: JSON.stringify(body) }
+  );
+  if (!res.ok) {
+    const t = await res.text();
+    console.error(`[lsa-ads] feedback ${res.status} :: ${t.slice(0, 300)}`);
+    throw new Error(`provideLeadFeedback ${res.status}: ${t.slice(0, 200)}`);
+  }
+}
