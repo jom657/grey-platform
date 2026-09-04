@@ -1976,3 +1976,84 @@ model AnalyticsSnapshot {
   @@unique([magnetClientId, feature, variant])
   @@index([magnetClientId])
 }
+
+enum LsaLeadStatus {
+  NEW
+  RESPONDED
+  BOOKED
+  ARCHIVED
+}
+
+enum LsaMessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum LsaMessageSource {
+  LEAD
+  AUTO_REPLY
+  FOLLOWUP
+  MANUAL
+}
+
+model LsaAutomationConfig {
+  id                 String   @id @default(cuid())
+  lsaCustomerId      String   @unique
+  enabled            Boolean  @default(false)
+  businessName       String?
+  businessInfo       String?  @db.Text
+  replyInstructions  String?  @db.Text
+  initialTemplate    String   @db.Text
+  followups          Json     @default("[]") // [{ delayMinutes: number, template: string }]
+  afterHoursTemplate String?  @db.Text
+  noPhoneTemplate    String?  @db.Text
+  businessHours      Json? // { start: number(0-23), end: number(0-23) }
+  timezone           String   @default("America/New_York")
+  alertsEnabled      Boolean  @default(true)
+  sensitivity        Int      @default(50)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([enabled])
+}
+
+model LsaLead {
+  id                String        @id @default(cuid())
+  googleLeadId      String        @unique
+  lsaCustomerId     String
+  leadType          String
+  contactName       String?
+  phone             String?
+  categoryId        String?
+  serviceId         String?
+  status            LsaLeadStatus @default(NEW)
+  leadCreatedAt     DateTime?
+  lastMessageAt     DateTime?
+  nextFollowupAt    DateTime?
+  followupIndex     Int           @default(0)
+  sequenceComplete  Boolean       @default(false)
+  feedbackSubmitted Boolean       @default(false)
+  rating            String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  messages LsaMessage[]
+
+  @@index([lsaCustomerId, status])
+  @@index([status, nextFollowupAt])
+}
+
+model LsaMessage {
+  id                  String              @id @default(cuid())
+  leadId              String
+  direction           LsaMessageDirection
+  source              LsaMessageSource
+  body                String              @db.Text
+  googleConversationId String?
+  sentAt              DateTime            @default(now())
+  createdAt           DateTime            @default(now())
+
+  lead LsaLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, sentAt])
+}
