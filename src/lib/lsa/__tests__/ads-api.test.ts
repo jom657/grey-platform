@@ -48,8 +48,9 @@ describe("ads-api pure helpers", () => {
     const parsed = parseLeadRow(row);
     expect(parsed.googleLeadId).toBe("5");
     expect(parsed.leadType).toBe("MESSAGE");
-    expect(parsed.contactName).toBe("Jane");
-    expect(parsed.phone).toBe("+15551234");
+    // Consumer PII (name/phone) is not exposed by the Ads API — always null.
+    expect(parsed.contactName).toBeNull();
+    expect(parsed.phone).toBeNull();
     expect(parsed.resourceName).toBe("customers/1/localServicesLeads/5");
   });
 
