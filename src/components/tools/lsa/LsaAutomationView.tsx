@@ -1,19 +1,38 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Card } from "@/components/ui/card";
+import {
+  Radio,
+  Settings2,
+  Plus,
+  X,
+  Clock,
+  Bell,
+  MessageSquareText,
+  Sparkles,
+  Zap,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import {
-  getLsaConfig, upsertLsaConfig, toggleLsaAutomation, type LsaAccountView, type LsaConfigInput,
+  getLsaConfig,
+  upsertLsaConfig,
+  toggleLsaAutomation,
+  type LsaAccountView,
+  type LsaConfigInput,
 } from "@/actions/lsa-automation";
+import { LsaPanel, StatTile, LeadAvatar } from "@/components/lsa/lsa-ui";
 
 type Followup = { delayMinutes: number; template: string };
 
@@ -22,72 +41,235 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
   const [editing, setEditing] = useState<LsaAccountView | null>(null);
   const [pending, startTransition] = useTransition();
 
+  const stats = useMemo(() => {
+    const total = rows.length;
+    const active = rows.filter((r) => r.enabled).length;
+    const configured = rows.filter((r) => r.hasConfig).length;
+    return { total, active, configured };
+  }, [rows]);
+
   function onToggle(row: LsaAccountView, next: boolean) {
     startTransition(async () => {
       const res = await toggleLsaAutomation(row.lsaCustomerId, next);
       if ("error" in res) {
         toast.error(res.error);
       } else {
-        setRows((rs) => rs.map((r) => (r.lsaCustomerId === row.lsaCustomerId ? { ...r, enabled: next } : r)));
+        setRows((rs) =>
+          rs.map((r) =>
+            r.lsaCustomerId === row.lsaCustomerId ? { ...r, enabled: next } : r
+          )
+        );
         toast.success(next ? "Automation enabled" : "Automation disabled");
       }
     });
   }
 
   return (
-    <Card className="p-0 overflow-hidden">
-      <table className="w-full text-sm">
-        <thead>
-          <tr>
-            <th className="text-left p-3">Client</th>
-            <th className="text-left p-3">LSA customer ID</th>
-            <th className="text-left p-3">Project</th>
-            <th className="text-left p-3">Enabled</th>
-            <th className="p-3" />
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.lsaCustomerId} className="border-t border-border/60">
-              <td className="p-3 font-medium">{row.businessName}</td>
-              <td className="p-3 tabular-nums text-muted-foreground">{row.lsaCustomerId}</td>
-              <td className="p-3 text-muted-foreground">{row.projectName ?? "—"}</td>
-              <td className="p-3">
-                <Switch checked={row.enabled} disabled={pending || !row.hasConfig} onCheckedChange={(v) => onToggle(row, v)} />
-                {!row.hasConfig && <span className="ml-2 text-xs text-muted-foreground">configure first</span>}
-              </td>
-              <td className="p-3 text-right">
-                <Button size="sm" variant="outline" onClick={() => setEditing(row)}>Configure</Button>
-              </td>
-            </tr>
-          ))}
-          {rows.length === 0 && (
-            <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No LSA accounts found. Link an LSA customer ID to a client first.</td></tr>
-          )}
-        </tbody>
-      </table>
+    <div className="space-y-5">
+      {/* Summary tiles */}
+      <div className="grid grid-cols-3 gap-3 sm:max-w-md">
+        <StatTile label="Accounts" value={stats.total} />
+        <StatTile
+          label="Active"
+          value={stats.active}
+          accent="text-emerald-600 dark:text-emerald-300"
+        />
+        <StatTile label="Configured" value={stats.configured} />
+      </div>
+
+      <LsaPanel>
+        {/* Panel header */}
+        <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
+              <Radio className="h-[17px] w-[17px]" />
+            </div>
+            <div>
+              <h3 className="text-[15px] font-semibold tracking-tight">
+                Local Services accounts
+              </h3>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Enable auto-reply per client and tune the reply + follow-up sequence.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {rows.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted/60 ring-1 ring-inset ring-border/60">
+              <Radio className="h-5 w-5 text-muted-foreground" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold">No LSA accounts found</p>
+              <p className="text-[12px] text-muted-foreground mt-1 max-w-sm">
+                Link a Local Services customer ID to a client in Analytics, then
+                it will show up here to configure.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr className="border-b border-border/50 [&>th]:h-10 [&>th]:px-5 [&>th]:text-left [&>th]:text-[11px] [&>th]:font-medium [&>th]:uppercase [&>th]:tracking-[0.08em] [&>th]:text-muted-foreground">
+                  <th>Client</th>
+                  <th>Project</th>
+                  <th>Status</th>
+                  <th className="!text-center">Auto-reply</th>
+                  <th className="!text-right">Config</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr
+                    key={row.lsaCustomerId}
+                    className="group h-[64px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/25"
+                  >
+                    <td className="px-5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <LeadAvatar id={row.lsaCustomerId} name={row.businessName} />
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-semibold truncate leading-tight">
+                            {row.businessName}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground tabular-nums leading-tight mt-0.5">
+                            LSA #{row.lsaCustomerId}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-5 text-[12.5px] text-muted-foreground truncate max-w-[220px]">
+                      {row.projectName ?? "—"}
+                    </td>
+                    <td className="px-5">
+                      <AccountStatusChip enabled={row.enabled} hasConfig={row.hasConfig} />
+                    </td>
+                    <td className="px-5">
+                      <div className="flex items-center justify-center">
+                        <Switch
+                          checked={row.enabled}
+                          disabled={pending || !row.hasConfig}
+                          onCheckedChange={(v) => onToggle(row, v)}
+                          aria-label="Toggle auto-reply"
+                        />
+                      </div>
+                    </td>
+                    <td className="px-5">
+                      <div className="flex justify-end">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5 h-8"
+                          onClick={() => setEditing(row)}
+                        >
+                          <Settings2 className="h-3.5 w-3.5" />
+                          {row.hasConfig ? "Edit" : "Configure"}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </LsaPanel>
+
       {editing && (
         <ConfigDialog
           account={editing}
           onClose={() => setEditing(null)}
-          onSaved={() => setRows((rs) => rs.map((r) => (r.lsaCustomerId === editing.lsaCustomerId ? { ...r, hasConfig: true } : r)))}
+          onSaved={() =>
+            setRows((rs) =>
+              rs.map((r) =>
+                r.lsaCustomerId === editing.lsaCustomerId
+                  ? { ...r, hasConfig: true }
+                  : r
+              )
+            )
+          }
         />
       )}
-    </Card>
+    </div>
   );
 }
 
-function ConfigDialog({ account, onClose, onSaved }: { account: LsaAccountView; onClose: () => void; onSaved: () => void }) {
+function AccountStatusChip({
+  enabled,
+  hasConfig,
+}: {
+  enabled: boolean;
+  hasConfig: boolean;
+}) {
+  const meta = enabled
+    ? {
+        label: "Active",
+        chip: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 ring-emerald-500/25",
+        dot: "bg-emerald-500",
+      }
+    : hasConfig
+      ? {
+          label: "Ready",
+          chip: "bg-blue-500/10 text-blue-700 dark:text-blue-300 ring-blue-500/25",
+          dot: "bg-blue-500",
+        }
+      : {
+          label: "Setup needed",
+          chip: "bg-amber-500/12 text-amber-700 dark:text-amber-300 ring-amber-500/25",
+          dot: "bg-amber-500",
+        };
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium leading-none ring-1 ring-inset ${meta.chip}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${meta.dot}`} />
+      {meta.label}
+    </span>
+  );
+}
+
+/* ---- Config dialog -------------------------------------------------- */
+
+function SectionEyebrow({
+  icon: Icon,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-emerald-600 dark:text-emerald-400">
+        <Icon className="h-3.5 w-3.5" />
+        {children}
+      </p>
+      <div className="flex-1 h-px bg-gradient-to-r from-emerald-500/30 via-border/60 to-transparent" />
+    </div>
+  );
+}
+
+function ConfigDialog({
+  account,
+  onClose,
+  onSaved,
+}: {
+  account: LsaAccountView;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const [initialTemplate, setInitialTemplate] = useState("");
   const [afterHoursTemplate, setAfterHours] = useState("");
   const [noPhoneTemplate, setNoPhone] = useState("");
   const [businessInfo, setBusinessInfo] = useState("");
   const [replyInstructions, setReplyInstructions] = useState("");
   const [timezone, setTimezone] = useState("America/New_York");
+  const [bhStart, setBhStart] = useState(9);
+  const [bhEnd, setBhEnd] = useState(17);
+  const [alertsEnabled, setAlertsEnabled] = useState(true);
   const [followups, setFollowups] = useState<Followup[]>([]);
   const [pending, startTransition] = useTransition();
 
-  // Load existing config when the dialog mounts.
   useEffect(() => {
     startTransition(async () => {
       const cfg = await getLsaConfig(account.lsaCustomerId);
@@ -98,30 +280,42 @@ function ConfigDialog({ account, onClose, onSaved }: { account: LsaAccountView; 
         setBusinessInfo(cfg.businessInfo ?? "");
         setReplyInstructions(cfg.replyInstructions ?? "");
         setTimezone(cfg.timezone);
-        setFollowups(Array.isArray(cfg.followups) ? (cfg.followups as Followup[]) : []);
+        setAlertsEnabled(cfg.alertsEnabled);
+        const bh = cfg.businessHours as { start?: number; end?: number } | null;
+        if (bh && typeof bh.start === "number") setBhStart(bh.start);
+        if (bh && typeof bh.end === "number") setBhEnd(bh.end);
+        setFollowups(
+          Array.isArray(cfg.followups) ? (cfg.followups as Followup[]) : []
+        );
       } else {
-        setInitialTemplate("Hi {name}, thanks for reaching out! When's a good time to talk?");
+        setInitialTemplate(
+          "Hi {name}, thanks for reaching out! When's a good time to talk?"
+        );
       }
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account.lsaCustomerId]);
 
   function save() {
     const input: LsaConfigInput = {
       lsaCustomerId: account.lsaCustomerId,
       businessName: account.businessName,
-      businessInfo, replyInstructions,
+      businessInfo,
+      replyInstructions,
       initialTemplate,
       followups,
-      afterHoursTemplate, noPhoneTemplate,
-      businessHours: { start: 9, end: 17 },
+      afterHoursTemplate,
+      noPhoneTemplate,
+      businessHours: { start: clampHour(bhStart), end: clampHour(bhEnd) },
       timezone,
-      alertsEnabled: true,
+      alertsEnabled,
     };
     startTransition(async () => {
       const res = await upsertLsaConfig(input);
-      if ("error" in res) { toast.error(res.error); return; }
-      toast.success("Saved");
+      if ("error" in res) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Configuration saved");
       onSaved();
       onClose();
     });
@@ -129,34 +323,263 @@ function ConfigDialog({ account, onClose, onSaved }: { account: LsaAccountView; 
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{account.businessName} — LSA config</DialogTitle></DialogHeader>
-        <div className="space-y-4">
-          <div><Label>Initial reply template</Label><Textarea value={initialTemplate} onChange={(e) => setInitialTemplate(e.target.value)} rows={2} /></div>
-          <div><Label>After-hours template</Label><Textarea value={afterHoursTemplate} onChange={(e) => setAfterHours(e.target.value)} rows={2} /></div>
-          <div><Label>No-phone template</Label><Textarea value={noPhoneTemplate} onChange={(e) => setNoPhone(e.target.value)} rows={2} /></div>
-          <div><Label>Business info (for AI drafting)</Label><Textarea value={businessInfo} onChange={(e) => setBusinessInfo(e.target.value)} rows={2} /></div>
-          <div><Label>Reply style rules</Label><Textarea value={replyInstructions} onChange={(e) => setReplyInstructions(e.target.value)} rows={2} /></div>
-          <div><Label>Timezone</Label><Input value={timezone} onChange={(e) => setTimezone(e.target.value)} /></div>
-          <div>
-            <Label>Follow-ups (max 4)</Label>
-            {followups.map((f, i) => (
-              <div key={i} className="flex gap-2 mt-2">
-                <Input type="number" className="w-28" value={f.delayMinutes} onChange={(e) => setFollowups((fs) => fs.map((x, j) => j === i ? { ...x, delayMinutes: Number(e.target.value) } : x))} placeholder="mins" />
-                <Input value={f.template} onChange={(e) => setFollowups((fs) => fs.map((x, j) => j === i ? { ...x, template: e.target.value } : x))} placeholder="Follow-up message" />
-                <Button variant="ghost" size="sm" onClick={() => setFollowups((fs) => fs.filter((_, j) => j !== i))}>✕</Button>
-              </div>
-            ))}
-            {followups.length < 4 && (
-              <Button variant="outline" size="sm" className="mt-2" onClick={() => setFollowups((fs) => [...fs, { delayMinutes: 60, template: "" }])}>Add follow-up</Button>
+      <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto gap-0">
+        <DialogHeader className="pb-2">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
+              <Radio className="h-[18px] w-[18px]" />
+            </div>
+            <div className="min-w-0">
+              <DialogTitle className="text-[16px] tracking-tight truncate">
+                {account.businessName}
+              </DialogTitle>
+              <p className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
+                LSA #{account.lsaCustomerId}
+              </p>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <div className="space-y-6 pt-4">
+          {/* Templates */}
+          <section className="space-y-3">
+            <SectionEyebrow icon={MessageSquareText}>Reply templates</SectionEyebrow>
+            <FieldTextarea
+              label="Initial reply"
+              hint="Sent within ~2 min of a new message lead. {name} is replaced with the lead's name."
+              value={initialTemplate}
+              onChange={setInitialTemplate}
+              rows={2}
+            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FieldTextarea
+                label="After-hours reply"
+                hint="Used outside business hours."
+                value={afterHoursTemplate}
+                onChange={setAfterHours}
+                rows={3}
+              />
+              <FieldTextarea
+                label="No-phone reply"
+                hint="Used when the lead has no phone number."
+                value={noPhoneTemplate}
+                onChange={setNoPhone}
+                rows={3}
+              />
+            </div>
+          </section>
+
+          {/* Follow-ups */}
+          <section className="space-y-3">
+            <SectionEyebrow icon={Zap}>Follow-up sequence</SectionEyebrow>
+            <p className="text-[11.5px] text-muted-foreground -mt-1">
+              Sent in order if the lead doesn&apos;t reply. Delay is measured from
+              the previous message. Stops the moment they respond or you mark the
+              lead booked.
+            </p>
+            {followups.length === 0 && (
+              <p className="text-[12px] text-muted-foreground rounded-lg border border-dashed border-border/60 px-3 py-4 text-center">
+                No follow-ups — only the initial reply is sent.
+              </p>
             )}
+            <div className="space-y-2">
+              {followups.map((f, i) => (
+                <div
+                  key={i}
+                  className="analytics-subcard rounded-xl border border-border/60 p-3"
+                >
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 ring-1 ring-inset ring-emerald-500/25 text-[10.5px] font-bold tabular-nums">
+                      {i + 1}
+                    </span>
+                    <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                      <Clock className="h-3.5 w-3.5" />
+                      after
+                      <Input
+                        type="number"
+                        min={1}
+                        className="h-7 w-20 text-center tabular-nums"
+                        value={f.delayMinutes}
+                        onChange={(e) =>
+                          setFollowups((fs) =>
+                            fs.map((x, j) =>
+                              j === i
+                                ? { ...x, delayMinutes: Number(e.target.value) }
+                                : x
+                            )
+                          )
+                        }
+                      />
+                      minutes
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFollowups((fs) => fs.filter((_, j) => j !== i))
+                      }
+                      className="ml-auto flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                      aria-label="Remove follow-up"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <Textarea
+                    value={f.template}
+                    onChange={(e) =>
+                      setFollowups((fs) =>
+                        fs.map((x, j) =>
+                          j === i ? { ...x, template: e.target.value } : x
+                        )
+                      )
+                    }
+                    rows={2}
+                    placeholder="Follow-up message…"
+                  />
+                </div>
+              ))}
+            </div>
+            {followups.length < 4 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() =>
+                  setFollowups((fs) => [
+                    ...fs,
+                    { delayMinutes: 60, template: "" },
+                  ])
+                }
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add follow-up{" "}
+                <span className="text-muted-foreground tabular-nums">
+                  ({followups.length}/4)
+                </span>
+              </Button>
+            )}
+          </section>
+
+          {/* Schedule */}
+          <section className="space-y-3">
+            <SectionEyebrow icon={Clock}>Business hours &amp; timezone</SectionEyebrow>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <Label className="text-[11.5px]">Opens (hour)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={23}
+                  className="mt-1 tabular-nums"
+                  value={bhStart}
+                  onChange={(e) => setBhStart(Number(e.target.value))}
+                />
+              </div>
+              <div>
+                <Label className="text-[11.5px]">Closes (hour)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={23}
+                  className="mt-1 tabular-nums"
+                  value={bhEnd}
+                  onChange={(e) => setBhEnd(Number(e.target.value))}
+                />
+              </div>
+              <div>
+                <Label className="text-[11.5px]">Timezone</Label>
+                <Input
+                  className="mt-1"
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  placeholder="America/New_York"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              24-hour clock. Outside {clampHour(bhStart)}:00–{clampHour(bhEnd)}:00
+              the after-hours reply is used.
+            </p>
+          </section>
+
+          {/* AI voice */}
+          <section className="space-y-3">
+            <SectionEyebrow icon={Sparkles}>AI voice</SectionEyebrow>
+            <FieldTextarea
+              label="Business info"
+              hint="Context the AI uses to personalize replies (services, hours, service area)."
+              value={businessInfo}
+              onChange={setBusinessInfo}
+              rows={2}
+            />
+            <FieldTextarea
+              label="Style rules"
+              hint="Tone and do/don't guidance for the drafted replies."
+              value={replyInstructions}
+              onChange={setReplyInstructions}
+              rows={2}
+            />
+          </section>
+
+          {/* Alerts */}
+          <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <Bell className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              <div>
+                <p className="text-[13px] font-medium">Lead alerts</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Notify the team on new + replied leads.
+                </p>
+              </div>
+            </div>
+            <Switch checked={alertsEnabled} onCheckedChange={setAlertsEnabled} />
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={pending}>Save</Button>
+
+        <DialogFooter className="pt-5">
+          <Button variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button
+            onClick={save}
+            disabled={pending}
+            className="bg-emerald-600 hover:bg-emerald-500 text-white"
+          >
+            {pending ? "Saving…" : "Save configuration"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
+}
+
+function FieldTextarea({
+  label,
+  hint,
+  value,
+  onChange,
+  rows = 2,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  onChange: (v: string) => void;
+  rows?: number;
+}) {
+  return (
+    <div>
+      <Label className="text-[11.5px]">{label}</Label>
+      <Textarea
+        className="mt-1"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        rows={rows}
+      />
+      {hint && <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+function clampHour(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(23, Math.max(0, Math.round(n)));
 }
