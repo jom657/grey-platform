@@ -42,6 +42,17 @@ export function isActiveClient(clientStatus: boolean | null): boolean {
   return clientStatus !== false;
 }
 
+/** Newest consumer (inbound) message time in a conversation, or null. */
+export function latestConsumerEventAt(entries: ConversationEntry[]): Date | null {
+  let max: number | null = null;
+  for (const e of entries) {
+    if (e.participantType !== "CONSUMER" || !e.eventAt) continue;
+    const t = new Date(e.eventAt.replace(" ", "T")).getTime();
+    if (!Number.isNaN(t)) max = max == null ? t : Math.max(max, t);
+  }
+  return max == null ? null : new Date(max);
+}
+
 export function needsConversationFetch(
   existing:
     | { status: LsaLeadStatus; firstAutoReplyAt: Date | null; lastSyncedAt: Date | null }
@@ -111,6 +122,7 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
     let hasAdvertiserMessage = false;
     let latestConsumerText: string | null = null;
     let consumerReplied = false;
+    let latestInboundAt: Date | null = null;
     if (shouldFetch) {
       fetches += 1;
       const resource = lead.resourceName || leadResourceName(lsaCustomerId, lead.googleLeadId);
@@ -119,6 +131,7 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
       const cls = classifyLatestConsumerMessage(convo);
       latestConsumerText = cls.latestConsumerText;
       consumerReplied = cls.hasConsumerReplyAfterAdvertiser;
+      latestInboundAt = latestConsumerEventAt(convo);
     }
 
     let row: LsaLead | null = existing;
@@ -138,6 +151,7 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
             leadCreatedAt: lead.createdAt ? new Date(lead.createdAt.replace(" ", "T")) : null,
             lastMessageAt: now,
             lastSyncedAt: shouldFetch ? now : null,
+            lastInboundAt: latestInboundAt,
           },
         });
         created = true;
@@ -151,6 +165,7 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
     } else if (shouldFetch) {
       // Consumer reply → RESPONDED (never overwrite a human BOOKED/ARCHIVED).
       const data: Prisma.LsaLeadUpdateInput = { lastSyncedAt: now };
+      if (latestInboundAt) data.lastInboundAt = latestInboundAt;
       let transitionedToResponded = false;
       if (existing.status === LsaLeadStatus.NEW && consumerReplied) {
         data.status = LsaLeadStatus.RESPONDED;

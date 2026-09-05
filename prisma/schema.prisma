@@ -2034,6 +2034,8 @@ model LsaLead {
   sequenceComplete  Boolean       @default(false)
   firstAutoReplyAt  DateTime?
   lastSyncedAt      DateTime?
+  lastInboundAt     DateTime?
+  lastReadAt        DateTime?
   feedbackSubmitted Boolean       @default(false)
   rating            String?
   createdAt         DateTime      @default(now())

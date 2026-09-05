@@ -21,7 +21,9 @@ export function LsaInboxView({
 }: {
   loadLeads: () => Promise<LsaLeadListItem[]>;
   loadThread: (leadId: string) => Promise<{ lead: LsaLeadListItem; messages: LsaThreadMessage[] }>;
-  onRefresh?: () => Promise<{ ok: true } | { error: string }>;
+  onRefresh?: () => Promise<
+    { ok: true; leads?: number; withMessages?: number } | { error: string }
+  >;
 }) {
   const [leads, setLeads] = useState<LsaLeadListItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -51,7 +53,13 @@ export function LsaInboxView({
         return;
       }
       await refresh();
-      toast.success("Refreshed from Google");
+      if ("leads" in res && typeof res.leads === "number") {
+        toast.success(
+          `Synced ${res.leads} lead${res.leads === 1 ? "" : "s"}, ${res.withMessages ?? 0} with messages`
+        );
+      } else {
+        toast.success("Refreshed from Google");
+      }
     });
   }
 

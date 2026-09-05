@@ -22,6 +22,7 @@ export type LsaAccountView = {
   projectName: string | null;
   enabled: boolean;
   hasConfig: boolean;
+  unreadCount: number;
 };
 
 function splitIds(raw: string | null): string[] {
@@ -39,6 +40,22 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
   const configs = await prisma.lsaAutomationConfig.findMany();
   const configByCust = new Map(configs.map((c) => [c.lsaCustomerId, c]));
   const projectLookup = await buildProjectLookup(clients.map((c) => c.id));
+
+  // Unread = conversations with a consumer message newer than the last time
+  // the client's inbox was opened (lastInboundAt > lastReadAt).
+  const allCustIds = [...new Set(clients.flatMap((c) => splitIds(c.lsa_customer_id)))];
+  const leadRows = allCustIds.length
+    ? await prisma.lsaLead.findMany({
+        where: { lsaCustomerId: { in: allCustIds } },
+        select: { lsaCustomerId: true, lastInboundAt: true, lastReadAt: true },
+      })
+    : [];
+  const unreadByCust = new Map<string, number>();
+  for (const l of leadRows) {
+    const unread =
+      l.lastInboundAt != null && (l.lastReadAt == null || l.lastInboundAt > l.lastReadAt);
+    if (unread) unreadByCust.set(l.lsaCustomerId, (unreadByCust.get(l.lsaCustomerId) ?? 0) + 1);
+  }
 
   // One row per UNIQUE LSA customer id: automation config is keyed per LSA
   // account (LsaAutomationConfig.lsaCustomerId is unique), and the magnet
@@ -60,6 +77,7 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
         projectName: proj?.projectName ?? null,
         enabled: cfg?.enabled ?? false,
         hasConfig: !!cfg,
+        unreadCount: unreadByCust.get(custId) ?? 0,
       });
     }
   }
@@ -394,15 +412,16 @@ export async function getClientLsaLeadThread(
   };
 }
 
-export async function refreshClientLsaLeads(
+// Clears the unread badge for a client by stamping every one of its leads as
+// read now. Called when the operator opens the client's Messages inbox.
+export async function markClientLsaRead(
   lsaCustomerId: string
 ): Promise<{ ok: true } | { error: string }> {
   await requireActiveLsaClient(lsaCustomerId);
-  try {
-    await syncClientLeads(lsaCustomerId);
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Sync failed" };
-  }
+  await prisma.lsaLead.updateMany({
+    where: { lsaCustomerId },
+    data: { lastReadAt: new Date() },
+  });
   revalidatePath(TOOLS_PATH);
   return { ok: true };
 }
