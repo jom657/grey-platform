@@ -8,6 +8,7 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
 import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@/lib/lsa/ads-api";
+import { listActiveLsaCustomerIds, syncClientLeads } from "@/lib/lsa/sync";
 import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import type { LsaAutomationConfig } from "@prisma/client";
 
@@ -32,7 +33,7 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
   if (!isMagnetConfigured()) return [];
 
   const clients = await magnetQuery<{ id: number; business_name: string; lsa_customer_id: string | null }>(
-    "SELECT id, business_name, lsa_customer_id FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> ''"
+    "SELECT id, business_name, lsa_customer_id FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> '' AND client_status IS DISTINCT FROM false"
   );
 
   const configs = await prisma.lsaAutomationConfig.findMany();
@@ -332,5 +333,76 @@ export async function submitLsaLeadFeedback(
   }
   await prisma.lsaLead.update({ where: { id: leadId }, data: { feedbackSubmitted: true, rating } });
   revalidatePath(`/projects/${projectId}`);
+  return { ok: true };
+}
+
+/* ---- Admin (Tools page) client-scoped, read-only lead viewer ---- */
+
+// Re-derives eligibility server-side: admin/manager AND the LSA account belongs
+// to an ACTIVE magnet client (cancelled clients drop out of this feature).
+async function requireActiveLsaClient(lsaCustomerId: string): Promise<void> {
+  await requireAdminOrManager();
+  const active = await listActiveLsaCustomerIds();
+  if (!active.has(lsaCustomerId)) {
+    throw new Error("This LSA account is not linked to an active client.");
+  }
+}
+
+export async function listClientLsaLeads(lsaCustomerId: string): Promise<LsaLeadListItem[]> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const leads = await prisma.lsaLead.findMany({
+    where: { lsaCustomerId },
+    orderBy: { lastMessageAt: "desc" },
+    take: 100,
+  });
+  return leads.map((l) => ({
+    id: l.id,
+    googleLeadId: l.googleLeadId,
+    contactName: l.contactName,
+    phone: l.phone,
+    status: l.status,
+    lastMessageAt: l.lastMessageAt?.toISOString() ?? null,
+    feedbackSubmitted: l.feedbackSubmitted,
+  }));
+}
+
+export async function getClientLsaLeadThread(
+  lsaCustomerId: string,
+  leadId: string
+): Promise<{ lead: LsaLeadListItem; messages: LsaThreadMessage[] }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const lead = await prisma.lsaLead.findUnique({ where: { id: leadId } });
+  if (!lead || lead.lsaCustomerId !== lsaCustomerId) throw new Error("Lead not found for this account");
+  const messages = await prisma.lsaMessage.findMany({ where: { leadId }, orderBy: { sentAt: "asc" } });
+  return {
+    lead: {
+      id: lead.id,
+      googleLeadId: lead.googleLeadId,
+      contactName: lead.contactName,
+      phone: lead.phone,
+      status: lead.status,
+      lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,
+      feedbackSubmitted: lead.feedbackSubmitted,
+    },
+    messages: messages.map((m) => ({
+      id: m.id,
+      direction: m.direction,
+      source: m.source,
+      body: m.body,
+      sentAt: m.sentAt.toISOString(),
+    })),
+  };
+}
+
+export async function refreshClientLsaLeads(
+  lsaCustomerId: string
+): Promise<{ ok: true } | { error: string }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  try {
+    await syncClientLeads(lsaCustomerId);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Sync failed" };
+  }
+  revalidatePath(TOOLS_PATH);
   return { ok: true };
 }
