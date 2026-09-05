@@ -11,6 +11,7 @@ import {
   Bell,
   MessageSquareText,
   MessageSquare,
+  RefreshCw,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -33,6 +34,7 @@ import {
   listClientLsaLeads,
   getClientLsaLeadThread,
   refreshClientLsaLeads,
+  reconcileClientLsaMessages,
   type LsaAccountView,
   type LsaConfigInput,
 } from "@/actions/lsa-automation";
@@ -53,6 +55,19 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
     const configured = rows.filter((r) => r.hasConfig).length;
     return { total, active, configured };
   }, [rows]);
+
+  function onReconcile(row: LsaAccountView) {
+    startTransition(async () => {
+      const res = await reconcileClientLsaMessages(row.lsaCustomerId);
+      if ("error" in res) {
+        toast.error(`Reconcile failed: ${res.error}`);
+        return;
+      }
+      toast.success(
+        `${row.businessName}: synced ${res.leads} lead${res.leads === 1 ? "" : "s"}, ${res.withMessages} with messages`
+      );
+    });
+  }
 
   function onToggle(row: LsaAccountView, next: boolean) {
     startTransition(async () => {
@@ -163,6 +178,17 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
                     </td>
                     <td className="px-5">
                       <div className="flex justify-end gap-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="gap-1.5 h-8"
+                          disabled={pending}
+                          onClick={() => onReconcile(row)}
+                          title="Pull this client's leads live from Google to test the API"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          Reconcile
+                        </Button>
                         <Button
                           size="sm"
                           variant="ghost"

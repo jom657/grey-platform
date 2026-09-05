@@ -406,3 +406,25 @@ export async function refreshClientLsaLeads(
   revalidatePath(TOOLS_PATH);
   return { ok: true };
 }
+
+/**
+ * Diagnostic: pull one client's leads live from the Google Ads API and report
+ * what came back (or the raw API error). Use it to confirm the API + token +
+ * account linkage actually work for a client without opening the inbox.
+ */
+export async function reconcileClientLsaMessages(
+  lsaCustomerId: string
+): Promise<{ ok: true; leads: number; withMessages: number } | { error: string }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  try {
+    const synced = await syncClientLeads(lsaCustomerId);
+    revalidatePath(TOOLS_PATH);
+    return {
+      ok: true,
+      leads: synced.length,
+      withMessages: synced.filter((s) => s.conversationFetched).length,
+    };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Reconcile failed" };
+  }
+}
