@@ -2032,6 +2032,8 @@ model LsaLead {
   nextFollowupAt    DateTime?
   followupIndex     Int           @default(0)
   sequenceComplete  Boolean       @default(false)
+  firstAutoReplyAt  DateTime?
+  lastSyncedAt      DateTime?
   feedbackSubmitted Boolean       @default(false)
   rating            String?
   createdAt         DateTime      @default(now())
@@ -2055,5 +2057,6 @@ model LsaMessage {
 
   lead LsaLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
+  @@unique([googleConversationId])
   @@index([leadId, sentAt])
 }
