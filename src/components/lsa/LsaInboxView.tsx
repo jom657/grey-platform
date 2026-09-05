@@ -64,7 +64,7 @@ export function LsaInboxView({
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] min-h-[460px] rounded-xl border border-border/60 overflow-hidden">
+    <div className="grid grid-cols-1 md:grid-cols-[300px_1fr] min-h-[540px] rounded-xl border border-border/60 overflow-hidden">
       <div className="flex flex-col border-b border-border/50 md:border-b-0 md:border-r">
         <div className="flex items-center justify-between gap-2 px-3 h-12 border-b border-border/50 shrink-0">
           <span className="text-[12px] font-semibold tabular-nums">
@@ -83,7 +83,7 @@ export function LsaInboxView({
             </Button>
           )}
         </div>
-        <div className="flex-1 overflow-y-auto max-h-[60vh]">
+        <div className="flex-1 overflow-y-auto max-h-[70vh]">
           {!loaded ? (
             <div className="flex items-center justify-center gap-2 py-12 text-[12px] text-muted-foreground">
               <CircleDashed className="h-4 w-4 animate-spin" /> Loading…
@@ -119,7 +119,7 @@ export function LsaInboxView({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[12.5px] font-semibold truncate leading-tight">
-                            {l.contactName ?? "Unknown lead"}
+                            {l.contactName ?? "LSA lead"}
                           </span>
                           <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
                             {relativeTime(l.lastMessageAt)}
@@ -185,7 +185,7 @@ function ThreadPane({
   }, [messages.length]);
 
   return (
-    <div className="flex flex-col max-h-[60vh]">
+    <div className="flex flex-col max-h-[70vh]">
       <div className="flex items-center gap-2.5 px-4 h-12 border-b border-border/50 shrink-0">
         <LeadAvatar id={leadId} name={lead?.contactName} size={30} />
         <p className="text-[13px] font-semibold truncate">{lead?.contactName ?? "Lead"}</p>
