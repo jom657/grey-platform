@@ -1,0 +1,214 @@
+import prisma from "@/lib/prisma";
+import {
+  LsaLeadStatus,
+  LsaMessageDirection,
+  LsaMessageSource,
+  Prisma,
+  type LsaLead,
+} from "@prisma/client";
+import type { ConversationEntry } from "./ads-types";
+import {
+  isAdsReplyConfigured,
+  searchLeads,
+  searchLeadConversations,
+  leadResourceName,
+} from "./ads-api";
+import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
+import { notifyDiscord } from "@/lib/notifications/discord";
+
+const WINDOW_DAYS = 7;
+const CONVO_CAP = 25; // max conversation fetches per client per sync (quota)
+const FRESHNESS_MS = 9 * 60_000;
+
+export function classifyLatestConsumerMessage(entries: ConversationEntry[]): {
+  hasConsumerReplyAfterAdvertiser: boolean;
+  latestConsumerText: string | null;
+} {
+  const sorted = [...entries].sort((a, b) => (a.eventAt ?? "").localeCompare(b.eventAt ?? ""));
+  let lastAdvertiserAt: string | null = null;
+  let latestConsumerText: string | null = null;
+  let hasReplyAfter = false;
+  for (const e of sorted) {
+    if (e.participantType === "ADVERTISER") lastAdvertiserAt = e.eventAt;
+    if (e.participantType === "CONSUMER") {
+      latestConsumerText = e.text ?? latestConsumerText;
+      if (lastAdvertiserAt && (e.eventAt ?? "") > lastAdvertiserAt) hasReplyAfter = true;
+    }
+  }
+  return { hasConsumerReplyAfterAdvertiser: hasReplyAfter, latestConsumerText };
+}
+
+export function isActiveClient(clientStatus: boolean | null): boolean {
+  return clientStatus !== false;
+}
+
+export function needsConversationFetch(
+  existing:
+    | { status: LsaLeadStatus; firstAutoReplyAt: Date | null; lastSyncedAt: Date | null }
+    | null,
+  now: Date,
+  freshnessMs: number = FRESHNESS_MS
+): boolean {
+  if (!existing) return true;
+  if (existing.status === LsaLeadStatus.BOOKED || existing.status === LsaLeadStatus.ARCHIVED) {
+    return false;
+  }
+  if (existing.status === LsaLeadStatus.NEW && existing.firstAutoReplyAt == null) return true;
+  const fresh =
+    existing.lastSyncedAt != null && now.getTime() - existing.lastSyncedAt.getTime() < freshnessMs;
+  return !fresh;
+}
+
+export function needsFirstReply(
+  lead: { status: LsaLeadStatus; firstAutoReplyAt: Date | null },
+  hasAdvertiserMessage: boolean
+): boolean {
+  return lead.status === LsaLeadStatus.NEW && lead.firstAutoReplyAt == null && !hasAdvertiserMessage;
+}
+
+/** Active magnet clients (client_status != false) with an LSA customer id, split. */
+export async function listActiveLsaCustomerIds(): Promise<Set<string>> {
+  if (!isMagnetConfigured()) return new Set();
+  const rows = await magnetQuery<{ lsa_customer_id: string | null }>(
+    "SELECT lsa_customer_id FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> '' AND client_status IS DISTINCT FROM false"
+  );
+  const ids = new Set<string>();
+  for (const r of rows) {
+    for (const id of (r.lsa_customer_id ?? "").split(",").map((s) => s.trim())) {
+      if (id) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+export type SyncedLead = {
+  lead: LsaLead;
+  conversationFetched: boolean;
+  hasAdvertiserMessage: boolean;
+  latestConsumerText: string | null;
+};
+
+/**
+ * Read-only ingestion for one LSA account: upsert MESSAGE leads + inbound
+ * (consumer) messages from Google's conversation. Never sends. Returns the
+ * persisted rows + conversation facts so the reply pass needn't re-fetch.
+ */
+export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead[]> {
+  if (!isAdsReplyConfigured()) return [];
+  const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
+  const alertsOn = !!cfg?.alertsEnabled;
+  const now = new Date();
+  const leads = await searchLeads(lsaCustomerId, WINDOW_DAYS);
+  const out: SyncedLead[] = [];
+  let fetches = 0;
+
+  for (const lead of leads) {
+    if (lead.leadType !== "MESSAGE") continue;
+    const existing = await prisma.lsaLead.findUnique({ where: { googleLeadId: lead.googleLeadId } });
+
+    const shouldFetch = needsConversationFetch(existing, now) && fetches < CONVO_CAP;
+    let convo: ConversationEntry[] = [];
+    let hasAdvertiserMessage = false;
+    let latestConsumerText: string | null = null;
+    let consumerReplied = false;
+    if (shouldFetch) {
+      fetches += 1;
+      const resource = lead.resourceName || leadResourceName(lsaCustomerId, lead.googleLeadId);
+      convo = await searchLeadConversations(lsaCustomerId, resource);
+      hasAdvertiserMessage = convo.some((e) => e.participantType === "ADVERTISER");
+      const cls = classifyLatestConsumerMessage(convo);
+      latestConsumerText = cls.latestConsumerText;
+      consumerReplied = cls.hasConsumerReplyAfterAdvertiser;
+    }
+
+    let row: LsaLead | null = existing;
+    let created = false;
+    if (!existing) {
+      try {
+        row = await prisma.lsaLead.create({
+          data: {
+            googleLeadId: lead.googleLeadId,
+            lsaCustomerId,
+            leadType: lead.leadType,
+            contactName: lead.contactName,
+            phone: lead.phone,
+            categoryId: lead.categoryId,
+            serviceId: lead.serviceId,
+            status: LsaLeadStatus.NEW,
+            leadCreatedAt: lead.createdAt ? new Date(lead.createdAt.replace(" ", "T")) : null,
+            lastMessageAt: now,
+            lastSyncedAt: shouldFetch ? now : null,
+          },
+        });
+        created = true;
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+          row = await prisma.lsaLead.findUnique({ where: { googleLeadId: lead.googleLeadId } });
+        } else {
+          throw e;
+        }
+      }
+    } else if (shouldFetch) {
+      // Consumer reply → RESPONDED (never overwrite a human BOOKED/ARCHIVED).
+      const data: Prisma.LsaLeadUpdateInput = { lastSyncedAt: now };
+      let transitionedToResponded = false;
+      if (existing.status === LsaLeadStatus.NEW && consumerReplied) {
+        data.status = LsaLeadStatus.RESPONDED;
+        data.nextFollowupAt = null;
+        data.lastMessageAt = now;
+        transitionedToResponded = true;
+      }
+      row = await prisma.lsaLead.update({ where: { id: existing.id }, data });
+      if (transitionedToResponded && alertsOn) {
+        await notifyDiscord("lsa-leads", {
+          embeds: [
+            {
+              title: `LSA lead replied: ${existing.contactName ?? "Unknown"}`,
+              description: latestConsumerText ?? "",
+              color: 0x18cfe3,
+            },
+          ],
+        });
+      }
+    }
+
+    // Inbound (consumer) messages — deduped by googleConversationId.
+    if (shouldFetch && row) {
+      const rowId = row.id;
+      const inbound = convo
+        .filter((e) => e.participantType === "CONSUMER" && e.googleConversationId)
+        .map((e) => ({
+          leadId: rowId,
+          direction: LsaMessageDirection.INBOUND,
+          source: LsaMessageSource.LEAD,
+          body: e.text ?? "",
+          googleConversationId: e.googleConversationId,
+        }));
+      if (inbound.length > 0) {
+        await prisma.lsaMessage.createMany({ data: inbound, skipDuplicates: true });
+      }
+    }
+
+    if (created && row && alertsOn) {
+      await notifyDiscord("lsa-leads", {
+        embeds: [
+          {
+            title: `New LSA lead: ${row.contactName ?? "Unknown"}`,
+            description: latestConsumerText ?? "(no message yet)",
+            color: 0x36d399,
+          },
+        ],
+      });
+    }
+
+    if (row) {
+      out.push({
+        lead: row,
+        conversationFetched: shouldFetch,
+        hasAdvertiserMessage,
+        latestConsumerText,
+      });
+    }
+  }
+  return out;
+}
