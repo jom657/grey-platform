@@ -16,7 +16,7 @@ import {
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { notifyDiscord } from "@/lib/notifications/discord";
 
-const WINDOW_DAYS = 7;
+const WINDOW_DAYS = 3;
 const CONVO_CAP = 25; // max conversation fetches per client per sync (quota)
 const FRESHNESS_MS = 9 * 60_000;
 
