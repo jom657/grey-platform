@@ -58,7 +58,7 @@ describe("ads-api pure helpers", () => {
     const row = {
       localServicesLeadConversation: {
         id: "77",
-        localServicesLead: "customers/1/localServicesLeads/5",
+        lead: "customers/1/localServicesLeads/5",
         conversationChannel: "MESSAGE",
         participantType: "CONSUMER",
         eventDateTime: "2026-09-05 10:01:00",
@@ -69,6 +69,7 @@ describe("ads-api pure helpers", () => {
     expect(parsed.googleConversationId).toBe("77");
     expect(parsed.participantType).toBe("CONSUMER");
     expect(parsed.text).toBe("Are you available?");
+    expect(parsed.leadResourceName).toBe("customers/1/localServicesLeads/5");
   });
 
   describe("isAdsReplyConfigured", () => {

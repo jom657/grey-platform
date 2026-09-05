@@ -54,13 +54,15 @@ export function buildConversationsQuery(leadResource: string): string {
   return [
     "SELECT",
     "  local_services_lead_conversation.id,",
-    "  local_services_lead_conversation.local_services_lead,",
+    "  local_services_lead_conversation.lead,",
     "  local_services_lead_conversation.conversation_channel,",
     "  local_services_lead_conversation.participant_type,",
     "  local_services_lead_conversation.event_date_time,",
     "  local_services_lead_conversation.message_details.text",
     "FROM local_services_lead_conversation",
-    `WHERE local_services_lead_conversation.local_services_lead = '${leadResource}'`,
+    // The FK to the parent lead is `.lead` in v22 (NOT `.local_services_lead`,
+    // which is UNRECOGNIZED_FIELD and 400s the query).
+    `WHERE local_services_lead_conversation.lead = '${leadResource}'`,
     "ORDER BY local_services_lead_conversation.event_date_time ASC",
   ].join("\n");
 }
@@ -93,7 +95,7 @@ export function parseLeadRow(row: unknown): LeadRecord {
 
 type RawConv = {
   id?: string;
-  localServicesLead?: string;
+  lead?: string;
   conversationChannel?: string;
   participantType?: string;
   eventDateTime?: string;
@@ -105,7 +107,7 @@ export function parseConversationRow(row: unknown): ConversationEntry {
     {}) as RawConv;
   return {
     googleConversationId: c.id ?? "",
-    leadResourceName: c.localServicesLead ?? "",
+    leadResourceName: c.lead ?? "",
     channel: c.conversationChannel ?? "",
     participantType: c.participantType ?? "",
     eventAt: c.eventDateTime ?? null,
