@@ -10,6 +10,7 @@ import {
   Clock,
   Bell,
   MessageSquareText,
+  MessageSquare,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -29,16 +30,21 @@ import {
   getLsaConfig,
   upsertLsaConfig,
   toggleLsaAutomation,
+  listClientLsaLeads,
+  getClientLsaLeadThread,
+  refreshClientLsaLeads,
   type LsaAccountView,
   type LsaConfigInput,
 } from "@/actions/lsa-automation";
 import { LsaPanel, StatTile, LeadAvatar } from "@/components/lsa/lsa-ui";
+import { LsaInboxView } from "@/components/lsa/LsaInboxView";
 
 type Followup = { delayMinutes: number; template: string };
 
 export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) {
   const [rows, setRows] = useState(accounts);
   const [editing, setEditing] = useState<LsaAccountView | null>(null);
+  const [viewing, setViewing] = useState<LsaAccountView | null>(null);
   const [pending, startTransition] = useTransition();
 
   const stats = useMemo(() => {
@@ -156,7 +162,16 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
                       </div>
                     </td>
                     <td className="px-5">
-                      <div className="flex justify-end">
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="gap-1.5 h-8"
+                          onClick={() => setViewing(row)}
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          Messages
+                        </Button>
                         <Button
                           size="sm"
                           variant="outline"
@@ -190,6 +205,33 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
             )
           }
         />
+      )}
+
+      {viewing && (
+        <Dialog open onOpenChange={(o) => !o && setViewing(null)}>
+          <DialogContent className="max-w-[min(1100px,95vw)] max-h-[90vh] overflow-hidden gap-0">
+            <DialogHeader className="pb-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
+                  <MessageSquare className="h-[17px] w-[17px]" />
+                </div>
+                <div className="min-w-0">
+                  <DialogTitle className="text-[16px] tracking-tight truncate">
+                    {viewing.businessName} — messages
+                  </DialogTitle>
+                  <p className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
+                    LSA #{viewing.lsaCustomerId}
+                  </p>
+                </div>
+              </div>
+            </DialogHeader>
+            <LsaInboxView
+              loadLeads={() => listClientLsaLeads(viewing.lsaCustomerId)}
+              loadThread={(leadId) => getClientLsaLeadThread(viewing.lsaCustomerId, leadId)}
+              onRefresh={() => refreshClientLsaLeads(viewing.lsaCustomerId)}
+            />
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );
