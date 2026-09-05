@@ -1,4 +1,4 @@
-import { classifyLatestConsumerMessage } from "@/lib/lsa/scheduler";
+import { classifyLatestConsumerMessage } from "@/lib/lsa/sync";
 import type { ConversationEntry } from "@/lib/lsa/ads-types";
 
 function entry(p: Partial<ConversationEntry>): ConversationEntry {

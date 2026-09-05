@@ -1,154 +1,105 @@
 import prisma from "@/lib/prisma";
-import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
-import type { ConversationEntry } from "./ads-types";
-import {
-  isAdsReplyConfigured,
-  searchLeads,
-  searchLeadConversations,
-  appendLeadConversation,
-  leadResourceName,
-} from "./ads-api";
+import { LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
+import { isAdsReplyConfigured, appendLeadConversation, leadResourceName } from "./ads-api";
 import { draftLeadReply, selectTemplate } from "./reply-drafter";
 import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
-import { notifyDiscord } from "@/lib/notifications/discord";
+import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
 
 const BATCH = 50;
 
-export function classifyLatestConsumerMessage(entries: ConversationEntry[]): {
-  hasConsumerReplyAfterAdvertiser: boolean;
-  latestConsumerText: string | null;
-} {
-  const sorted = [...entries].sort((a, b) => (a.eventAt ?? "").localeCompare(b.eventAt ?? ""));
-  let lastAdvertiserAt: string | null = null;
-  let latestConsumerText: string | null = null;
-  let hasReplyAfter = false;
-  for (const e of sorted) {
-    if (e.participantType === "ADVERTISER") lastAdvertiserAt = e.eventAt;
-    if (e.participantType === "CONSUMER") {
-      latestConsumerText = e.text ?? latestConsumerText;
-      if (lastAdvertiserAt && (e.eventAt ?? "") > lastAdvertiserAt) hasReplyAfter = true;
+/**
+ * Ingestion for VIEW-ONLY clients: sync every active client with an LSA id
+ * that is NOT enabled (enabled clients are synced every 2 min by
+ * tickLsaReply). Read-only — never sends.
+ */
+export async function tickLsaSync(): Promise<{ synced: number; failed: number }> {
+  if (!isAdsReplyConfigured()) return { synced: 0, failed: 0 };
+  const activeIds = await listActiveLsaCustomerIds();
+  const enabled = new Set(
+    (
+      await prisma.lsaAutomationConfig.findMany({
+        where: { enabled: true },
+        select: { lsaCustomerId: true },
+      })
+    ).map((c) => c.lsaCustomerId)
+  );
+  let synced = 0;
+  let failed = 0;
+  for (const id of activeIds) {
+    if (enabled.has(id)) continue; // covered by tickLsaReply
+    try {
+      await syncClientLeads(id);
+      synced += 1;
+    } catch (err) {
+      console.error(`[lsa-sync] failed for ${id}:`, err instanceof Error ? err.message : err);
+      failed += 1;
     }
   }
-  return { hasConsumerReplyAfterAdvertiser: hasReplyAfter, latestConsumerText };
+  return { synced, failed };
 }
 
-export async function tickLsaPoller(): Promise<{ ran: number; failed: number }> {
+/**
+ * Reply pass for ENABLED + ACTIVE clients: sync (fresh) then send the first
+ * auto-reply to NEW leads that haven't been replied to. The firstAutoReplyAt
+ * claim is the idempotency guard against a double customer-facing send.
+ */
+export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
   if (!isAdsReplyConfigured()) return { ran: 0, failed: 0 };
+  const activeIds = await listActiveLsaCustomerIds();
   const configs = await prisma.lsaAutomationConfig.findMany({ where: { enabled: true } });
   let ran = 0;
   let failed = 0;
 
   for (const cfg of configs) {
+    if (!activeIds.has(cfg.lsaCustomerId)) continue; // cancelled client — skip
     try {
-      const leads = await searchLeads(cfg.lsaCustomerId, 7);
-      for (const lead of leads) {
-        if (lead.leadType !== "MESSAGE") continue;
-        const existing = await prisma.lsaLead.findUnique({ where: { googleLeadId: lead.googleLeadId } });
-        if (existing && existing.status !== LsaLeadStatus.NEW) continue;
-        const resource = lead.resourceName || leadResourceName(cfg.lsaCustomerId, lead.googleLeadId);
-        const convo = await searchLeadConversations(cfg.lsaCustomerId, resource);
-        const { hasConsumerReplyAfterAdvertiser, latestConsumerText } =
-          classifyLatestConsumerMessage(convo);
+      const synced = await syncClientLeads(cfg.lsaCustomerId);
+      for (const s of synced) {
+        if (!needsFirstReply(s.lead, s.hasAdvertiserMessage)) continue;
+        const now = new Date();
+        const claimed = await prisma.lsaLead.updateMany({
+          where: { id: s.lead.id, firstAutoReplyAt: null, status: LsaLeadStatus.NEW },
+          data: { firstAutoReplyAt: now },
+        });
+        if (claimed.count !== 1) continue; // another tick claimed it
 
-        if (!existing) {
-          // NEW lead — claim the row FIRST so the DB unique constraint on
-          // googleLeadId is the idempotency guard, not the external send.
-          // If another tick already claimed this lead (P2002), skip it
-          // entirely rather than risk a duplicate customer-facing send.
-          let row;
-          try {
-            row = await prisma.lsaLead.create({
-              data: {
-                googleLeadId: lead.googleLeadId,
-                lsaCustomerId: cfg.lsaCustomerId,
-                leadType: lead.leadType,
-                contactName: lead.contactName,
-                phone: lead.phone,
-                categoryId: lead.categoryId,
-                serviceId: lead.serviceId,
-                status: LsaLeadStatus.NEW,
-                leadCreatedAt: lead.createdAt ? new Date(lead.createdAt.replace(" ", "T")) : null,
-                lastMessageAt: new Date(),
-                nextFollowupAt: null,
-                followupIndex: 0,
-                sequenceComplete: false,
-              },
-            });
-          } catch (e) {
-            if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-              continue;
-            }
-            throw e;
-          }
-
-          // Belt-and-suspenders: trust Google's own conversation history too
-          // — if it already shows an advertiser reply, don't send again.
-          const alreadyReplied = convo.some((e) => e.participantType === "ADVERTISER");
-          if (!alreadyReplied) {
-            const drafter = configToDrafterConfig(cfg);
-            const { template } = selectTemplate(drafter, { phone: lead.phone }, new Date());
-            const reply = await draftLeadReply({
-              template,
-              businessInfo: cfg.businessInfo,
-              replyInstructions: cfg.replyInstructions,
-              leadMessage: latestConsumerText ?? "",
-              contactName: lead.contactName,
-            });
-            await appendLeadConversation(cfg.lsaCustomerId, resource, reply);
-            await prisma.lsaMessage.createMany({
-              data: [
-                ...(latestConsumerText
-                  ? [{ leadId: row.id, direction: LsaMessageDirection.INBOUND, source: LsaMessageSource.LEAD, body: latestConsumerText }]
-                  : []),
-                { leadId: row.id, direction: LsaMessageDirection.OUTBOUND, source: LsaMessageSource.AUTO_REPLY, body: reply },
-              ],
-            });
-            const fu = initialFollowupState(parseFollowups(cfg.followups), new Date());
-            await prisma.lsaLead.update({
-              where: { id: row.id },
-              data: {
-                nextFollowupAt: fu.nextFollowupAt,
-                followupIndex: fu.followupIndex,
-                sequenceComplete: fu.sequenceComplete,
-                lastMessageAt: new Date(),
-              },
-            });
-            if (cfg.alertsEnabled) {
-              await notifyDiscord("lsa-leads", {
-                embeds: [{ title: `New LSA lead: ${lead.contactName ?? "Unknown"}`, description: latestConsumerText ?? "(no message)", color: 0x36d399 }],
-              });
-            }
-          }
-          ran += 1;
-        } else if (
-          hasConsumerReplyAfterAdvertiser &&
-          existing.status === LsaLeadStatus.NEW
-        ) {
-          // Lead replied — stop the sequence and alert. Use a conditional
-          // claim (updateMany + count check) so two overlapping ticks can't
-          // both insert the inbound message + fire the Discord alert.
-          const claimed = await prisma.lsaLead.updateMany({
-            where: { id: existing.id, status: LsaLeadStatus.NEW },
-            data: { status: LsaLeadStatus.RESPONDED, nextFollowupAt: null, lastMessageAt: new Date() },
-          });
-          if (claimed.count === 1) {
-            if (latestConsumerText) {
-              await prisma.lsaMessage.create({
-                data: { leadId: existing.id, direction: LsaMessageDirection.INBOUND, source: LsaMessageSource.LEAD, body: latestConsumerText },
-              });
-            }
-            if (cfg.alertsEnabled) {
-              await notifyDiscord("lsa-leads", {
-                embeds: [{ title: `LSA lead replied: ${existing.contactName ?? "Unknown"}`, description: latestConsumerText ?? "", color: 0x18cfe3 }],
-              });
-            }
-            ran += 1;
-          }
-        }
+        const drafter = configToDrafterConfig(cfg);
+        const { template } = selectTemplate(drafter, { phone: s.lead.phone }, now);
+        const reply = await draftLeadReply({
+          template,
+          businessInfo: cfg.businessInfo,
+          replyInstructions: cfg.replyInstructions,
+          leadMessage: s.latestConsumerText ?? "",
+          contactName: s.lead.contactName,
+        });
+        const resource = leadResourceName(cfg.lsaCustomerId, s.lead.googleLeadId);
+        await appendLeadConversation(cfg.lsaCustomerId, resource, reply);
+        await prisma.lsaMessage.create({
+          data: {
+            leadId: s.lead.id,
+            direction: LsaMessageDirection.OUTBOUND,
+            source: LsaMessageSource.AUTO_REPLY,
+            body: reply,
+          },
+        });
+        const fu = initialFollowupState(parseFollowups(cfg.followups), now);
+        await prisma.lsaLead.update({
+          where: { id: s.lead.id },
+          data: {
+            nextFollowupAt: fu.nextFollowupAt,
+            followupIndex: fu.followupIndex,
+            sequenceComplete: fu.sequenceComplete,
+            lastMessageAt: now,
+          },
+        });
+        ran += 1;
       }
     } catch (err) {
-      console.error(`[lsa-poller] failed for ${cfg.lsaCustomerId}:`, err instanceof Error ? err.message : err);
+      console.error(
+        `[lsa-reply] failed for ${cfg.lsaCustomerId}:`,
+        err instanceof Error ? err.message : err
+      );
       failed += 1;
     }
   }
@@ -171,20 +122,25 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
 
   for (const lead of due) {
     try {
-      const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId: lead.lsaCustomerId } });
+      const cfg = await prisma.lsaAutomationConfig.findUnique({
+        where: { lsaCustomerId: lead.lsaCustomerId },
+      });
       if (!cfg || !cfg.enabled) {
-        await prisma.lsaLead.update({ where: { id: lead.id }, data: { nextFollowupAt: null, sequenceComplete: true } });
+        await prisma.lsaLead.update({
+          where: { id: lead.id },
+          data: { nextFollowupAt: null, sequenceComplete: true },
+        });
         continue;
       }
       const steps = parseFollowups(cfg.followups);
       const step = advanceFollowup(steps, lead.followupIndex, now);
-
-      // Claim BEFORE sending — mirrors the poller's reply-detection branch.
-      // node-cron does not serialize invocations, so two overlapping ticks
-      // could both read the same due lead; the conditional updateMany makes
-      // the DB row the idempotency guard instead of the external send.
       const claimed = await prisma.lsaLead.updateMany({
-        where: { id: lead.id, followupIndex: lead.followupIndex, sequenceComplete: false, status: LsaLeadStatus.NEW },
+        where: {
+          id: lead.id,
+          followupIndex: lead.followupIndex,
+          sequenceComplete: false,
+          status: LsaLeadStatus.NEW,
+        },
         data: {
           followupIndex: step.followupIndex,
           nextFollowupAt: step.nextFollowupAt,
@@ -192,7 +148,7 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
           lastMessageAt: new Date(),
         },
       });
-      if (claimed.count !== 1) continue; // another tick already advanced this lead
+      if (claimed.count !== 1) continue;
 
       if (step.templateToSend) {
         const resource = leadResourceName(lead.lsaCustomerId, lead.googleLeadId);
@@ -201,18 +157,25 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
           template: step.templateToSend,
           businessInfo: cfg.businessInfo,
           replyInstructions: cfg.replyInstructions,
-          leadMessage: "", // follow-ups don't personalize off a new message
+          leadMessage: "",
           contactName: lead.contactName,
         });
         await appendLeadConversation(lead.lsaCustomerId, resource, reply);
         await prisma.lsaMessage.create({
-          data: { leadId: lead.id, direction: LsaMessageDirection.OUTBOUND, source: LsaMessageSource.FOLLOWUP, body: reply },
+          data: {
+            leadId: lead.id,
+            direction: LsaMessageDirection.OUTBOUND,
+            source: LsaMessageSource.FOLLOWUP,
+            body: reply,
+          },
         });
       }
       ran += 1;
     } catch (err) {
-      console.error(`[lsa-followups] failed for lead ${lead.id}:`, err instanceof Error ? err.message : err);
-      // Advance nextFollowupAt off so a broken row doesn't wedge the tick.
+      console.error(
+        `[lsa-followups] failed for lead ${lead.id}:`,
+        err instanceof Error ? err.message : err
+      );
       try {
         await prisma.lsaLead.update({ where: { id: lead.id }, data: { nextFollowupAt: null } });
       } catch {}
