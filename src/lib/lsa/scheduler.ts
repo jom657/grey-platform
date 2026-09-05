@@ -152,7 +152,6 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
 
       if (step.templateToSend) {
         const resource = leadResourceName(lead.lsaCustomerId, lead.googleLeadId);
-        const drafter = configToDrafterConfig(cfg);
         const reply = await draftLeadReply({
           template: step.templateToSend,
           businessInfo: cfg.businessInfo,
