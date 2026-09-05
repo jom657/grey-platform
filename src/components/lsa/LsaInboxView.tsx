@@ -4,7 +4,13 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Inbox, Phone, Radio, CircleDashed, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { LeadStatusChip, LeadAvatar, relativeTime } from "@/components/lsa/lsa-ui";
+import {
+  LeadStatusChip,
+  LeadAvatar,
+  relativeTime,
+  formatMessageDate,
+  leadTitle,
+} from "@/components/lsa/lsa-ui";
 import type { LsaLeadListItem, LsaThreadMessage } from "@/actions/lsa-automation";
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -115,24 +121,33 @@ export function LsaInboxView({
                           active ? "opacity-100" : "opacity-0"
                         }`}
                       />
-                      <LeadAvatar id={l.id} name={l.contactName} size={34} />
+                      <LeadAvatar id={l.id} name={leadTitle(l.contactName, l.serviceId)} size={36} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[12.5px] font-semibold truncate leading-tight">
-                            {l.contactName ?? "LSA lead"}
+                            {leadTitle(l.contactName, l.serviceId)}
                           </span>
-                          <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
+                          <span
+                            className="text-[10px] text-muted-foreground tabular-nums shrink-0"
+                            title={formatMessageDate(l.lastMessageAt)}
+                          >
                             {relativeTime(l.lastMessageAt)}
                           </span>
                         </div>
-                        <div className="mt-1 flex items-center gap-2">
-                          <LeadStatusChip status={l.status} />
-                          {l.phone && (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground tabular-nums truncate">
+                        {l.preview ? (
+                          <p className="mt-1 text-[11px] text-muted-foreground truncate leading-snug">
+                            {l.preview}
+                          </p>
+                        ) : (
+                          l.phone && (
+                            <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] text-muted-foreground tabular-nums">
                               <Phone className="h-3 w-3 shrink-0" />
                               {l.phone}
-                            </span>
-                          )}
+                            </p>
+                          )
+                        )}
+                        <div className="mt-1">
+                          <LeadStatusChip status={l.status} />
                         </div>
                       </div>
                     </button>
@@ -187,8 +202,10 @@ function ThreadPane({
   return (
     <div className="flex flex-col max-h-[70vh]">
       <div className="flex items-center gap-2.5 px-4 h-12 border-b border-border/50 shrink-0">
-        <LeadAvatar id={leadId} name={lead?.contactName} size={30} />
-        <p className="text-[13px] font-semibold truncate">{lead?.contactName ?? "Lead"}</p>
+        <LeadAvatar id={leadId} name={leadTitle(lead?.contactName, lead?.serviceId)} size={30} />
+        <p className="text-[13px] font-semibold truncate">
+          {leadTitle(lead?.contactName, lead?.serviceId)}
+        </p>
         {lead && <LeadStatusChip status={lead.status} />}
       </div>
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
@@ -213,7 +230,7 @@ function ThreadPane({
               <div className="flex items-center gap-1.5 px-1 text-[10px] text-muted-foreground">
                 <span className="font-medium">{SOURCE_LABEL[m.source] ?? m.source}</span>
                 <span aria-hidden>·</span>
-                <span className="tabular-nums">{relativeTime(m.sentAt)}</span>
+                <span className="tabular-nums">{formatMessageDate(m.sentAt)}</span>
               </div>
             </div>
           );

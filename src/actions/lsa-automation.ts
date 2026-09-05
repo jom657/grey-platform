@@ -225,6 +225,8 @@ export type LsaLeadListItem = {
   status: LsaLeadStatus;
   lastMessageAt: string | null;
   feedbackSubmitted: boolean;
+  serviceId?: string | null;
+  preview?: string | null;
 };
 
 export type LsaThreadMessage = {
@@ -241,6 +243,7 @@ export async function listProjectLsaLeads(projectId: string): Promise<LsaLeadLis
     where: { lsaCustomerId: { in: custIds } },
     orderBy: { lastMessageAt: "desc" },
     take: 100,
+    include: { messages: { orderBy: { sentAt: "desc" }, take: 1 } },
   });
   return leads.map((l) => ({
     id: l.id,
@@ -250,6 +253,8 @@ export async function listProjectLsaLeads(projectId: string): Promise<LsaLeadLis
     status: l.status,
     lastMessageAt: l.lastMessageAt?.toISOString() ?? null,
     feedbackSubmitted: l.feedbackSubmitted,
+    serviceId: l.serviceId,
+    preview: l.messages[0]?.body ?? null,
   }));
 }
 
@@ -275,6 +280,7 @@ export async function getLsaLeadThread(
       status: lead.status,
       lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,
       feedbackSubmitted: lead.feedbackSubmitted,
+      serviceId: lead.serviceId,
     } satisfies LsaLeadListItem,
     messages: messages.map((m) => ({
       id: m.id,
@@ -372,6 +378,7 @@ export async function listClientLsaLeads(lsaCustomerId: string): Promise<LsaLead
     where: { lsaCustomerId },
     orderBy: { lastMessageAt: "desc" },
     take: 100,
+    include: { messages: { orderBy: { sentAt: "desc" }, take: 1 } },
   });
   return leads.map((l) => ({
     id: l.id,
@@ -381,6 +388,8 @@ export async function listClientLsaLeads(lsaCustomerId: string): Promise<LsaLead
     status: l.status,
     lastMessageAt: l.lastMessageAt?.toISOString() ?? null,
     feedbackSubmitted: l.feedbackSubmitted,
+    serviceId: l.serviceId,
+    preview: l.messages[0]?.body ?? null,
   }));
 }
 
@@ -401,6 +410,7 @@ export async function getClientLsaLeadThread(
       status: lead.status,
       lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,
       feedbackSubmitted: lead.feedbackSubmitted,
+      serviceId: lead.serviceId,
     },
     messages: messages.map((m) => ({
       id: m.id,

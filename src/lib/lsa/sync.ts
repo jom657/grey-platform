@@ -42,13 +42,20 @@ export function isActiveClient(clientStatus: boolean | null): boolean {
   return clientStatus !== false;
 }
 
+/** Parse a Google Ads datetime ("YYYY-MM-DD HH:MM:SS[.ffffff]") to a Date, or null. */
+export function parseAdsDate(s: string | null | undefined): Date | null {
+  if (!s) return null;
+  const d = new Date(s.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 /** Newest consumer (inbound) message time in a conversation, or null. */
 export function latestConsumerEventAt(entries: ConversationEntry[]): Date | null {
   let max: number | null = null;
   for (const e of entries) {
     if (e.participantType !== "CONSUMER" || !e.eventAt) continue;
-    const t = new Date(e.eventAt.replace(" ", "T")).getTime();
-    if (!Number.isNaN(t)) max = max == null ? t : Math.max(max, t);
+    const d = parseAdsDate(e.eventAt);
+    if (d) max = max == null ? d.getTime() : Math.max(max, d.getTime());
   }
   return max == null ? null : new Date(max);
 }
@@ -148,8 +155,8 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
             categoryId: lead.categoryId,
             serviceId: lead.serviceId,
             status: LsaLeadStatus.NEW,
-            leadCreatedAt: lead.createdAt ? new Date(lead.createdAt.replace(" ", "T")) : null,
-            lastMessageAt: now,
+            leadCreatedAt: parseAdsDate(lead.createdAt),
+            lastMessageAt: latestInboundAt ?? now,
             lastSyncedAt: shouldFetch ? now : null,
             lastInboundAt: latestInboundAt,
           },
@@ -165,12 +172,14 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
     } else if (shouldFetch) {
       // Consumer reply → RESPONDED (never overwrite a human BOOKED/ARCHIVED).
       const data: Prisma.LsaLeadUpdateInput = { lastSyncedAt: now };
-      if (latestInboundAt) data.lastInboundAt = latestInboundAt;
+      if (latestInboundAt) {
+        data.lastInboundAt = latestInboundAt;
+        data.lastMessageAt = latestInboundAt; // real message time, not sync time
+      }
       let transitionedToResponded = false;
       if (existing.status === LsaLeadStatus.NEW && consumerReplied) {
         data.status = LsaLeadStatus.RESPONDED;
         data.nextFollowupAt = null;
-        data.lastMessageAt = now;
         transitionedToResponded = true;
       }
       row = await prisma.lsaLead.update({ where: { id: existing.id }, data });
@@ -198,6 +207,8 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
           source: LsaMessageSource.LEAD,
           body: e.text ?? "",
           googleConversationId: e.googleConversationId,
+          // Store the REAL message time from Google, not the insert time.
+          sentAt: parseAdsDate(e.eventAt) ?? new Date(),
         }));
       if (inbound.length > 0) {
         await prisma.lsaMessage.createMany({ data: inbound, skipDuplicates: true });

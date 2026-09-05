@@ -117,6 +117,40 @@ export function relativeTime(iso: string | null | undefined): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+/** Absolute message timestamp, e.g. "Sep 1, 2026, 5:40 PM". */
+export function formatMessageDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** "repair_garage_door" / "xcat:service_area_business_garage_door_pro" → readable. */
+export function humanizeService(serviceId: string | null | undefined): string | null {
+  if (!serviceId) return null;
+  const raw = serviceId.includes(":") ? serviceId.split(":").pop()! : serviceId;
+  const cleaned = raw
+    .replace(/^(service_area_business_|job_type_id_)/, "")
+    .replace(/_/g, " ")
+    .trim();
+  if (!cleaned) return null;
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+/** Best available lead title: contact name → service → fallback. */
+export function leadTitle(
+  contactName: string | null | undefined,
+  serviceId?: string | null
+): string {
+  return contactName?.trim() || humanizeService(serviceId) || "LSA lead";
+}
+
 /* ---- Premium panel (PulseCard chrome, emerald accent) --------------- */
 
 export function LsaPanel({
