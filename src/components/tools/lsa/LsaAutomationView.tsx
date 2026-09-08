@@ -11,9 +11,11 @@ import {
   Bell,
   MessageSquareText,
   MessageSquare,
+  RefreshCw,
   Sparkles,
   Zap,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -34,6 +36,10 @@ import {
   getClientLsaLeadThread,
   reconcileClientLsaMessages,
   markClientLsaRead,
+  sendClientLsaReply,
+  markClientLsaLead,
+  submitClientLsaFeedback,
+  reconcileAllActiveLsa,
   type LsaAccountView,
   type LsaConfigInput,
 } from "@/actions/lsa-automation";
@@ -47,6 +53,22 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
   const [editing, setEditing] = useState<LsaAccountView | null>(null);
   const [viewing, setViewing] = useState<LsaAccountView | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
+
+  function onReconcileAll() {
+    startTransition(async () => {
+      const res = await reconcileAllActiveLsa();
+      if ("error" in res) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        `Reconciled ${res.clients} client${res.clients === 1 ? "" : "s"} · ${res.leads} leads` +
+          (res.failed ? ` · ${res.failed} failed` : "")
+      );
+      router.refresh();
+    });
+  }
 
   const stats = useMemo(() => {
     const total = rows.length;
@@ -111,6 +133,17 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
               </p>
             </div>
           </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5 h-8"
+            disabled={pending}
+            onClick={onReconcileAll}
+            title="Pull the latest leads live from Google for every active client"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`} />
+            Reconcile all
+          </Button>
         </div>
 
         {rows.length === 0 ? (
@@ -246,6 +279,12 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
               loadLeads={() => listClientLsaLeads(viewing.lsaCustomerId)}
               loadThread={(leadId) => getClientLsaLeadThread(viewing.lsaCustomerId, leadId)}
               onRefresh={() => reconcileClientLsaMessages(viewing.lsaCustomerId)}
+              actions={{
+                onReply: (leadId, text) => sendClientLsaReply(viewing.lsaCustomerId, leadId, text),
+                onMark: (leadId, status) => markClientLsaLead(viewing.lsaCustomerId, leadId, status),
+                onFeedback: (leadId, rating) =>
+                  submitClientLsaFeedback(viewing.lsaCustomerId, leadId, rating),
+              }}
             />
           </DialogContent>
         </Dialog>
