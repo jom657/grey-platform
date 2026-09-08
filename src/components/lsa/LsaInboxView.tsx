@@ -2,8 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Inbox, Phone, Radio, CircleDashed, RefreshCw } from "lucide-react";
+import {
+  Inbox,
+  Phone,
+  Radio,
+  CircleDashed,
+  RefreshCw,
+  Send,
+  CalendarCheck,
+  Archive,
+  ThumbsUp,
+  ThumbsDown,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import {
   LeadStatusChip,
   LeadAvatar,
@@ -20,16 +32,26 @@ const SOURCE_LABEL: Record<string, string> = {
   MANUAL: "Team",
 };
 
+type ActionResult = { ok: true } | { error: string };
+
+export type LsaInboxActions = {
+  onReply?: (leadId: string, text: string) => Promise<ActionResult>;
+  onMark?: (leadId: string, status: "BOOKED" | "ARCHIVED") => Promise<ActionResult>;
+  onFeedback?: (leadId: string, rating: "GOOD" | "BAD") => Promise<ActionResult>;
+};
+
 export function LsaInboxView({
   loadLeads,
   loadThread,
   onRefresh,
+  actions,
 }: {
   loadLeads: () => Promise<LsaLeadListItem[]>;
   loadThread: (leadId: string) => Promise<{ lead: LsaLeadListItem; messages: LsaThreadMessage[] }>;
   onRefresh?: () => Promise<
     { ok: true; leads?: number; withMessages?: number } | { error: string }
   >;
+  actions?: LsaInboxActions;
 }) {
   const [leads, setLeads] = useState<LsaLeadListItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -160,7 +182,13 @@ export function LsaInboxView({
       </div>
 
       {activeId ? (
-        <ThreadPane key={activeId} leadId={activeId} loadThread={loadThread} />
+        <ThreadPane
+          key={activeId}
+          leadId={activeId}
+          loadThread={loadThread}
+          actions={actions}
+          onChanged={refresh}
+        />
       ) : (
         <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-muted/60 ring-1 ring-inset ring-border/60">
@@ -176,12 +204,18 @@ export function LsaInboxView({
 function ThreadPane({
   leadId,
   loadThread,
+  actions,
+  onChanged,
 }: {
   leadId: string;
   loadThread: (leadId: string) => Promise<{ lead: LsaLeadListItem; messages: LsaThreadMessage[] }>;
+  actions?: LsaInboxActions;
+  onChanged?: () => void | Promise<void>;
 }) {
   const [lead, setLead] = useState<LsaLeadListItem | null>(null);
   const [messages, setMessages] = useState<LsaThreadMessage[]>([]);
+  const [body, setBody] = useState("");
+  const [pending, startTransition] = useTransition();
   const endRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -199,14 +233,79 @@ function ThreadPane({
     endRef.current?.scrollIntoView();
   }, [messages.length]);
 
+  const terminal = lead?.status === "BOOKED" || lead?.status === "ARCHIVED";
+
+  function run(fn: () => Promise<ActionResult>, okMsg: string, after?: () => void) {
+    startTransition(async () => {
+      const res = await fn();
+      if ("error" in res) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(okMsg);
+      after?.();
+      await load();
+      await onChanged?.();
+    });
+  }
+
+  function send() {
+    const text = body.trim();
+    if (!text || !actions?.onReply) return;
+    run(() => actions.onReply!(leadId, text), "Reply sent", () => setBody(""));
+  }
+
   return (
     <div className="flex flex-col max-h-[70vh]">
-      <div className="flex items-center gap-2.5 px-4 h-12 border-b border-border/50 shrink-0">
-        <LeadAvatar id={leadId} name={leadTitle(lead?.contactName, lead?.serviceId)} size={30} />
-        <p className="text-[13px] font-semibold truncate">
-          {leadTitle(lead?.contactName, lead?.serviceId)}
-        </p>
-        {lead && <LeadStatusChip status={lead.status} />}
+      <div className="flex items-center justify-between gap-2 px-4 h-12 border-b border-border/50 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <LeadAvatar id={leadId} name={leadTitle(lead?.contactName, lead?.serviceId)} size={30} />
+          <p className="text-[13px] font-semibold truncate">
+            {leadTitle(lead?.contactName, lead?.serviceId)}
+          </p>
+          {lead && <LeadStatusChip status={lead.status} />}
+        </div>
+        {actions && (
+          <div className="flex items-center gap-1 shrink-0">
+            {actions.onMark && (
+              <>
+                <ThreadAction
+                  icon={CalendarCheck}
+                  label="Booked"
+                  tone="emerald"
+                  disabled={pending || terminal}
+                  onClick={() => run(() => actions.onMark!(leadId, "BOOKED"), "Marked booked")}
+                />
+                <ThreadAction
+                  icon={Archive}
+                  label="Archive"
+                  tone="slate"
+                  disabled={pending || terminal}
+                  onClick={() => run(() => actions.onMark!(leadId, "ARCHIVED"), "Archived")}
+                />
+              </>
+            )}
+            {actions.onFeedback && (
+              <>
+                <span className="mx-0.5 h-5 w-px bg-border/60" />
+                <ThreadAction
+                  icon={ThumbsUp}
+                  label="Rate good"
+                  tone="emerald"
+                  disabled={pending || lead?.feedbackSubmitted}
+                  onClick={() => run(() => actions.onFeedback!(leadId, "GOOD"), "Feedback sent to Google")}
+                />
+                <ThreadAction
+                  icon={ThumbsDown}
+                  label="Rate bad"
+                  tone="rose"
+                  disabled={pending || lead?.feedbackSubmitted}
+                  onClick={() => run(() => actions.onFeedback!(leadId, "BAD"), "Feedback sent to Google")}
+                />
+              </>
+            )}
+          </div>
+        )}
       </div>
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
         {messages.length === 0 && (
@@ -237,6 +336,64 @@ function ThreadPane({
         })}
         <div ref={endRef} />
       </div>
+      {actions?.onReply && (
+        <div className="border-t border-border/50 p-3 shrink-0">
+          <div className="flex items-end gap-2">
+            <Textarea
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              rows={2}
+              placeholder="Type a reply…  (⌘/Ctrl + Enter to send)"
+              className="resize-none"
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") send();
+              }}
+            />
+            <Button
+              onClick={send}
+              disabled={pending || !body.trim()}
+              className="h-9 gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white"
+            >
+              <Send className="h-4 w-4" />
+              Send
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+function ThreadAction({
+  icon: Icon,
+  label,
+  tone,
+  disabled,
+  onClick,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  tone: "emerald" | "rose" | "slate";
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const toneClass =
+    tone === "emerald"
+      ? "hover:bg-emerald-500/12 hover:text-emerald-600 dark:hover:text-emerald-400"
+      : tone === "rose"
+        ? "hover:bg-rose-500/12 hover:text-rose-600 dark:hover:text-rose-400"
+        : "hover:bg-muted/70 hover:text-foreground";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      aria-label={label}
+      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] font-medium text-muted-foreground transition-colors disabled:opacity-40 disabled:pointer-events-none ${toneClass}`}
+    >
+      <Icon className="h-3.5 w-3.5" />
+      <span className="hidden lg:inline">{label}</span>
+    </button>
   );
 }
