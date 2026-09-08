@@ -457,3 +457,127 @@ export async function reconcileClientLsaMessages(
     return { error: e instanceof Error ? e.message : "Reconcile failed" };
   }
 }
+
+/* ---- Admin (Tools page) client-scoped WRITE actions ---- */
+
+async function loadClientOwnedLead(lsaCustomerId: string, leadId: string) {
+  await requireActiveLsaClient(lsaCustomerId);
+  const lead = await prisma.lsaLead.findUnique({ where: { id: leadId } });
+  if (!lead || lead.lsaCustomerId !== lsaCustomerId) {
+    throw new Error("Lead not found for this account");
+  }
+  return lead;
+}
+
+export async function sendClientLsaReply(
+  lsaCustomerId: string,
+  leadId: string,
+  text: string
+): Promise<{ ok: true } | { error: string }> {
+  const body = text.trim();
+  if (!body) return { error: "Message is empty" };
+  const lead = await loadClientOwnedLead(lsaCustomerId, leadId);
+  try {
+    await appendLeadConversation(
+      lead.lsaCustomerId,
+      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
+      body
+    );
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Send failed" };
+  }
+  await prisma.lsaMessage.create({
+    data: { leadId, direction: LsaMessageDirection.OUTBOUND, source: LsaMessageSource.MANUAL, body },
+  });
+  // A human took over → stop the automated follow-up sequence.
+  await prisma.lsaLead.update({
+    where: { id: leadId },
+    data: { lastMessageAt: new Date(), nextFollowupAt: null, sequenceComplete: true },
+  });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+export async function markClientLsaLead(
+  lsaCustomerId: string,
+  leadId: string,
+  status: "BOOKED" | "ARCHIVED" | "NEW"
+): Promise<{ ok: true } | { error: string }> {
+  await loadClientOwnedLead(lsaCustomerId, leadId);
+  // Internal-only status — never written to Google (lead_status is read-only).
+  await prisma.lsaLead.update({
+    where: { id: leadId },
+    data: {
+      status: LsaLeadStatus[status],
+      ...(status === "BOOKED" || status === "ARCHIVED"
+        ? { nextFollowupAt: null, sequenceComplete: true }
+        : {}),
+    },
+  });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+export async function submitClientLsaFeedback(
+  lsaCustomerId: string,
+  leadId: string,
+  rating: "GOOD" | "BAD",
+  reason?: string
+): Promise<{ ok: true } | { error: string }> {
+  const lead = await loadClientOwnedLead(lsaCustomerId, leadId);
+  try {
+    await provideLeadFeedback(
+      lead.lsaCustomerId,
+      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
+      rating,
+      reason
+    );
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Feedback failed" };
+  }
+  await prisma.lsaLead.update({ where: { id: leadId }, data: { feedbackSubmitted: true, rating } });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+/** Project-tab Refresh: live pull for every LSA account linked to the project. */
+export async function reconcileProjectLsaLeads(
+  projectId: string
+): Promise<{ ok: true; leads: number; withMessages: number } | { error: string }> {
+  const custIds = await requireProjectLsaCustomerIds(projectId);
+  try {
+    let leads = 0;
+    let withMessages = 0;
+    for (const id of custIds) {
+      const s = await syncClientLeads(id);
+      leads += s.length;
+      withMessages += s.filter((x) => x.conversationFetched).length;
+    }
+    revalidatePath(`/projects/${projectId}`);
+    return { ok: true, leads, withMessages };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Reconcile failed" };
+  }
+}
+
+/** Tools "Reconcile all active": live pull across every active LSA account. */
+export async function reconcileAllActiveLsa(): Promise<
+  { ok: true; clients: number; leads: number; failed: number } | { error: string }
+> {
+  await requireAdminOrManager();
+  const ids = [...(await listActiveLsaCustomerIds())];
+  let leads = 0;
+  let failed = 0;
+  let clients = 0;
+  for (const id of ids) {
+    try {
+      const s = await syncClientLeads(id);
+      leads += s.length;
+      clients += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  revalidatePath(TOOLS_PATH);
+  return { ok: true, clients, leads, failed };
+}
