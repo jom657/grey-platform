@@ -2,6 +2,7 @@ import cron from "node-cron";
 import { sendDailyDigests, sendWeeklyDigests } from "@/actions/email";
 import { tickScheduledSkills } from "@/lib/agents/skills/scheduler";
 import { tickAutomations } from "@/lib/automations/scheduler";
+import { tickLsaSync, tickLsaReply, tickLsaFollowups } from "@/lib/lsa/scheduler";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 
@@ -34,6 +35,40 @@ export function startScheduler() {
       }
     } catch (err) {
       console.error("[Scheduler] tickAutomations failed:", err);
+    }
+  });
+
+  // LSA reply pass — every 2 minutes. Syncs enabled+active accounts and sends
+  // the first auto-reply to new message leads (claim-guarded).
+  // Single-Railway-instance caveat: same as the other ticks.
+  cron.schedule("*/2 * * * *", async () => {
+    try {
+      const { ran, failed } = await tickLsaReply();
+      if (ran > 0 || failed > 0) console.log(`[scheduler] lsa reply: ${ran} sent, ${failed} failed`);
+    } catch (err) {
+      console.error("[scheduler] lsa reply crashed:", err);
+    }
+  });
+
+  // LSA sync — every 10 minutes. Read-only ingestion for view-only (active,
+  // not-enabled) accounts, so their messages are viewable in the Tools page.
+  cron.schedule("*/10 * * * *", async () => {
+    try {
+      const { synced, failed } = await tickLsaSync();
+      if (synced > 0 || failed > 0) console.log(`[scheduler] lsa sync: ${synced} synced, ${failed} failed`);
+    } catch (err) {
+      console.error("[scheduler] lsa sync crashed:", err);
+    }
+  });
+
+  // LSA follow-ups — every minute. Sends due follow-ups for leads that
+  // haven't replied.
+  cron.schedule("* * * * *", async () => {
+    try {
+      const { ran, failed } = await tickLsaFollowups();
+      if (ran > 0 || failed > 0) console.log(`[scheduler] lsa follow-ups: ${ran} sent, ${failed} failed`);
+    } catch (err) {
+      console.error("[scheduler] lsa follow-ups crashed:", err);
     }
   });
 

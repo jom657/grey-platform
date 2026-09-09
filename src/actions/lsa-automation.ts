@@ -1,0 +1,583 @@
+"use server";
+
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
+import prisma from "@/lib/prisma";
+import { auth } from "@/lib/auth";
+import { requireAdminOrManager } from "@/lib/agents/auth";
+import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
+import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
+import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@/lib/lsa/ads-api";
+import { listActiveLsaCustomerIds, syncClientLeads } from "@/lib/lsa/sync";
+import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
+import type { LsaAutomationConfig } from "@prisma/client";
+
+const TOOLS_PATH = "/tools/lsa";
+
+export type LsaAccountView = {
+  lsaCustomerId: string;
+  businessName: string;
+  magnetClientId: number;
+  projectId: string | null;
+  projectName: string | null;
+  enabled: boolean;
+  hasConfig: boolean;
+  unreadCount: number;
+};
+
+function splitIds(raw: string | null): string[] {
+  return (raw ?? "").split(",").map((s) => s.trim()).filter((s) => s.length > 0);
+}
+
+export async function listLsaAccounts(): Promise<LsaAccountView[]> {
+  await requireAdminOrManager();
+  if (!isMagnetConfigured()) return [];
+
+  const clients = await magnetQuery<{ id: number; business_name: string; lsa_customer_id: string | null }>(
+    "SELECT id, business_name, lsa_customer_id FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> '' AND client_status IS DISTINCT FROM false"
+  );
+
+  const configs = await prisma.lsaAutomationConfig.findMany();
+  const configByCust = new Map(configs.map((c) => [c.lsaCustomerId, c]));
+  const projectLookup = await buildProjectLookup(clients.map((c) => c.id));
+
+  // Unread = conversations with a consumer message newer than the last time
+  // the client's inbox was opened (lastInboundAt > lastReadAt).
+  const allCustIds = [...new Set(clients.flatMap((c) => splitIds(c.lsa_customer_id)))];
+  const leadRows = allCustIds.length
+    ? await prisma.lsaLead.findMany({
+        where: { lsaCustomerId: { in: allCustIds } },
+        select: { lsaCustomerId: true, lastInboundAt: true, lastReadAt: true },
+      })
+    : [];
+  const unreadByCust = new Map<string, number>();
+  for (const l of leadRows) {
+    const unread =
+      l.lastInboundAt != null && (l.lastReadAt == null || l.lastInboundAt > l.lastReadAt);
+    if (unread) unreadByCust.set(l.lsaCustomerId, (unreadByCust.get(l.lsaCustomerId) ?? 0) + 1);
+  }
+
+  // One row per UNIQUE LSA customer id: automation config is keyed per LSA
+  // account (LsaAutomationConfig.lsaCustomerId is unique), and the magnet
+  // `clients` table can reference the same customer id from more than one
+  // client row. First client wins for the display name/project link.
+  const rows: LsaAccountView[] = [];
+  const seen = new Set<string>();
+  for (const c of clients) {
+    const proj = projectLookup.get(c.id);
+    for (const custId of splitIds(c.lsa_customer_id)) {
+      if (seen.has(custId)) continue;
+      seen.add(custId);
+      const cfg = configByCust.get(custId);
+      rows.push({
+        lsaCustomerId: custId,
+        businessName: c.business_name,
+        magnetClientId: c.id,
+        projectId: proj?.projectId ?? null,
+        projectName: proj?.projectName ?? null,
+        enabled: cfg?.enabled ?? false,
+        hasConfig: !!cfg,
+        unreadCount: unreadByCust.get(custId) ?? 0,
+      });
+    }
+  }
+  return rows;
+}
+
+export async function getLsaConfig(lsaCustomerId: string): Promise<LsaAutomationConfig | null> {
+  await requireAdminOrManager();
+  return prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
+}
+
+const followupSchema = z.object({
+  delayMinutes: z.number().int().positive(),
+  template: z.string().trim().min(1),
+});
+
+const configSchema = z.object({
+  lsaCustomerId: z.string().trim().min(1),
+  businessName: z.string().trim().optional().nullable(),
+  businessInfo: z.string().trim().optional().nullable(),
+  replyInstructions: z.string().trim().optional().nullable(),
+  initialTemplate: z.string().trim().min(1, "An initial reply template is required"),
+  followups: z.array(followupSchema).max(4, "At most 4 follow-ups"),
+  afterHoursTemplate: z.string().trim().optional().nullable(),
+  noPhoneTemplate: z.string().trim().optional().nullable(),
+  businessHours: z.object({ start: z.number().int().min(0).max(23), end: z.number().int().min(0).max(23) }).nullable(),
+  timezone: z.string().trim().min(1).refine((v) => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: v });
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Invalid timezone"),
+  alertsEnabled: z.boolean(),
+});
+
+export type LsaConfigInput = z.infer<typeof configSchema>;
+
+export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true } | { error: string }> {
+  await requireAdminOrManager();
+  const parsed = configSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
+  const d = parsed.data;
+  await prisma.lsaAutomationConfig.upsert({
+    where: { lsaCustomerId: d.lsaCustomerId },
+    create: {
+      lsaCustomerId: d.lsaCustomerId,
+      businessName: d.businessName ?? null,
+      businessInfo: d.businessInfo ?? null,
+      replyInstructions: d.replyInstructions ?? null,
+      initialTemplate: d.initialTemplate,
+      followups: d.followups,
+      afterHoursTemplate: d.afterHoursTemplate ?? null,
+      noPhoneTemplate: d.noPhoneTemplate ?? null,
+      businessHours: d.businessHours ?? Prisma.DbNull,
+      timezone: d.timezone,
+      alertsEnabled: d.alertsEnabled,
+    },
+    update: {
+      businessName: d.businessName ?? null,
+      businessInfo: d.businessInfo ?? null,
+      replyInstructions: d.replyInstructions ?? null,
+      initialTemplate: d.initialTemplate,
+      followups: d.followups,
+      afterHoursTemplate: d.afterHoursTemplate ?? null,
+      noPhoneTemplate: d.noPhoneTemplate ?? null,
+      businessHours: d.businessHours ?? Prisma.DbNull,
+      timezone: d.timezone,
+      alertsEnabled: d.alertsEnabled,
+    },
+  });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+export async function toggleLsaAutomation(
+  lsaCustomerId: string,
+  enabled: boolean
+): Promise<{ ok: true } | { error: string }> {
+  await requireAdminOrManager();
+  const existing = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
+  if (!existing) return { error: "Configure the account before enabling it." };
+  await prisma.lsaAutomationConfig.update({ where: { lsaCustomerId }, data: { enabled } });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Project-scoped inbox + lead-action server actions
+// ---------------------------------------------------------------------------
+
+// Re-derives the project's LSA customer id(s) server-side (never trust the
+// client). Membership check mirrors requireProjectLocationId in
+// src/actions/crm.ts — deliberately NOT requireProjectMembership from
+// @/lib/agents/auth, which requires an AI-Agents ClientProjectLink that has
+// nothing to do with LSA linkage (Project.magnetClientId) and would wrongly
+// block LSA-only projects with no AI client configured.
+async function requireProjectLsaCustomerIds(projectId: string): Promise<string[]> {
+  const session = await auth();
+  if (!session?.user) throw new Error("Unauthorized");
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: {
+      id: true,
+      name: true,
+      magnetClientId: true,
+      ownerId: true,
+      members: { select: { id: true } },
+      clientUsers: { select: { id: true } },
+    },
+  });
+  if (!project) throw new Error("Project not found");
+
+  const me = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  const isPrivileged = me?.role === "ADMIN" || me?.role === "MANAGER";
+
+  const isOwner = project.ownerId === session.user.id;
+  const isMember = project.members.some((m) => m.id === session.user.id);
+  const isClient = project.clientUsers.some((c) => c.id === session.user.id);
+
+  if (!isPrivileged && !isOwner && !isMember && !isClient) {
+    throw new Error("Forbidden");
+  }
+
+  if (project.magnetClientId == null) {
+    throw new Error("This project has no linked LSA account.");
+  }
+  const resolved = await resolveMagnetClient(project);
+  if (!resolved.linked || !resolved.magnetClient.lsa_customer_id) {
+    throw new Error("This project has no linked LSA account.");
+  }
+  return resolved.magnetClient.lsa_customer_id.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+export type LsaLeadListItem = {
+  id: string;
+  googleLeadId: string;
+  contactName: string | null;
+  phone: string | null;
+  status: LsaLeadStatus;
+  lastMessageAt: string | null;
+  feedbackSubmitted: boolean;
+  serviceId?: string | null;
+  preview?: string | null;
+};
+
+export type LsaThreadMessage = {
+  id: string;
+  direction: LsaMessageDirection;
+  source: LsaMessageSource;
+  body: string;
+  sentAt: string;
+};
+
+export async function listProjectLsaLeads(projectId: string): Promise<LsaLeadListItem[]> {
+  const custIds = await requireProjectLsaCustomerIds(projectId);
+  const leads = await prisma.lsaLead.findMany({
+    where: { lsaCustomerId: { in: custIds } },
+    orderBy: { lastMessageAt: "desc" },
+    take: 100,
+    include: { messages: { orderBy: { sentAt: "desc" }, take: 1 } },
+  });
+  return leads.map((l) => ({
+    id: l.id,
+    googleLeadId: l.googleLeadId,
+    contactName: l.contactName,
+    phone: l.phone,
+    status: l.status,
+    lastMessageAt: l.lastMessageAt?.toISOString() ?? null,
+    feedbackSubmitted: l.feedbackSubmitted,
+    serviceId: l.serviceId,
+    preview: l.messages[0]?.body ?? null,
+  }));
+}
+
+async function loadOwnedLead(projectId: string, leadId: string) {
+  const custIds = await requireProjectLsaCustomerIds(projectId);
+  const lead = await prisma.lsaLead.findUnique({ where: { id: leadId } });
+  if (!lead || !custIds.includes(lead.lsaCustomerId)) throw new Error("Lead not found for this project");
+  return lead;
+}
+
+export async function getLsaLeadThread(
+  projectId: string,
+  leadId: string
+): Promise<{ lead: LsaLeadListItem; messages: LsaThreadMessage[] }> {
+  const lead = await loadOwnedLead(projectId, leadId);
+  const messages = await prisma.lsaMessage.findMany({ where: { leadId }, orderBy: { sentAt: "asc" } });
+  return {
+    lead: {
+      id: lead.id,
+      googleLeadId: lead.googleLeadId,
+      contactName: lead.contactName,
+      phone: lead.phone,
+      status: lead.status,
+      lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,
+      feedbackSubmitted: lead.feedbackSubmitted,
+      serviceId: lead.serviceId,
+    } satisfies LsaLeadListItem,
+    messages: messages.map((m) => ({
+      id: m.id,
+      direction: m.direction,
+      source: m.source,
+      body: m.body,
+      sentAt: m.sentAt.toISOString(),
+    })) satisfies LsaThreadMessage[],
+  };
+}
+
+export async function sendLsaManualReply(
+  projectId: string,
+  leadId: string,
+  text: string
+): Promise<{ ok: true } | { error: string }> {
+  const body = text.trim();
+  if (!body) return { error: "Message is empty" };
+  const lead = await loadOwnedLead(projectId, leadId);
+  try {
+    await appendLeadConversation(lead.lsaCustomerId, leadResourceName(lead.lsaCustomerId, lead.googleLeadId), body);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Send failed" };
+  }
+  await prisma.lsaMessage.create({
+    data: { leadId, direction: LsaMessageDirection.OUTBOUND, source: LsaMessageSource.MANUAL, body },
+  });
+  // A human has taken over this thread — stop the auto follow-up sequence so
+  // tickLsaFollowups doesn't fire a scheduled follow-up on top of this reply.
+  await prisma.lsaLead.update({
+    where: { id: leadId },
+    data: { lastMessageAt: new Date(), nextFollowupAt: null, sequenceComplete: true },
+  });
+  revalidatePath(`/projects/${projectId}`);
+  return { ok: true };
+}
+
+export async function markLsaLead(
+  projectId: string,
+  leadId: string,
+  status: "BOOKED" | "ARCHIVED" | "NEW"
+): Promise<{ ok: true } | { error: string }> {
+  await loadOwnedLead(projectId, leadId);
+  // Internal-only status — NOT written to Google (lead_status is read-only).
+  await prisma.lsaLead.update({
+    where: { id: leadId },
+    data: {
+      status: LsaLeadStatus[status],
+      ...(status === "BOOKED" || status === "ARCHIVED"
+        ? { nextFollowupAt: null, sequenceComplete: true }
+        : {}),
+    },
+  });
+  revalidatePath(`/projects/${projectId}`);
+  return { ok: true };
+}
+
+export async function submitLsaLeadFeedback(
+  projectId: string,
+  leadId: string,
+  rating: "GOOD" | "BAD",
+  reason?: string
+): Promise<{ ok: true } | { error: string }> {
+  const lead = await loadOwnedLead(projectId, leadId);
+  try {
+    await provideLeadFeedback(
+      lead.lsaCustomerId,
+      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
+      rating,
+      reason
+    );
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Feedback failed" };
+  }
+  await prisma.lsaLead.update({ where: { id: leadId }, data: { feedbackSubmitted: true, rating } });
+  revalidatePath(`/projects/${projectId}`);
+  return { ok: true };
+}
+
+/* ---- Admin (Tools page) client-scoped, read-only lead viewer ---- */
+
+// Re-derives eligibility server-side: admin/manager AND the LSA account belongs
+// to an ACTIVE magnet client (cancelled clients drop out of this feature).
+async function requireActiveLsaClient(lsaCustomerId: string): Promise<void> {
+  await requireAdminOrManager();
+  const active = await listActiveLsaCustomerIds();
+  if (!active.has(lsaCustomerId)) {
+    throw new Error("This LSA account is not linked to an active client.");
+  }
+}
+
+export async function listClientLsaLeads(lsaCustomerId: string): Promise<LsaLeadListItem[]> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const leads = await prisma.lsaLead.findMany({
+    where: { lsaCustomerId },
+    orderBy: { lastMessageAt: "desc" },
+    take: 100,
+    include: { messages: { orderBy: { sentAt: "desc" }, take: 1 } },
+  });
+  return leads.map((l) => ({
+    id: l.id,
+    googleLeadId: l.googleLeadId,
+    contactName: l.contactName,
+    phone: l.phone,
+    status: l.status,
+    lastMessageAt: l.lastMessageAt?.toISOString() ?? null,
+    feedbackSubmitted: l.feedbackSubmitted,
+    serviceId: l.serviceId,
+    preview: l.messages[0]?.body ?? null,
+  }));
+}
+
+export async function getClientLsaLeadThread(
+  lsaCustomerId: string,
+  leadId: string
+): Promise<{ lead: LsaLeadListItem; messages: LsaThreadMessage[] }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const lead = await prisma.lsaLead.findUnique({ where: { id: leadId } });
+  if (!lead || lead.lsaCustomerId !== lsaCustomerId) throw new Error("Lead not found for this account");
+  const messages = await prisma.lsaMessage.findMany({ where: { leadId }, orderBy: { sentAt: "asc" } });
+  return {
+    lead: {
+      id: lead.id,
+      googleLeadId: lead.googleLeadId,
+      contactName: lead.contactName,
+      phone: lead.phone,
+      status: lead.status,
+      lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,
+      feedbackSubmitted: lead.feedbackSubmitted,
+      serviceId: lead.serviceId,
+    },
+    messages: messages.map((m) => ({
+      id: m.id,
+      direction: m.direction,
+      source: m.source,
+      body: m.body,
+      sentAt: m.sentAt.toISOString(),
+    })),
+  };
+}
+
+// Clears the unread badge for a client by stamping every one of its leads as
+// read now. Called when the operator opens the client's Messages inbox.
+export async function markClientLsaRead(
+  lsaCustomerId: string
+): Promise<{ ok: true } | { error: string }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  await prisma.lsaLead.updateMany({
+    where: { lsaCustomerId },
+    data: { lastReadAt: new Date() },
+  });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+/**
+ * Diagnostic: pull one client's leads live from the Google Ads API and report
+ * what came back (or the raw API error). Use it to confirm the API + token +
+ * account linkage actually work for a client without opening the inbox.
+ */
+export async function reconcileClientLsaMessages(
+  lsaCustomerId: string
+): Promise<{ ok: true; leads: number; withMessages: number } | { error: string }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  try {
+    const synced = await syncClientLeads(lsaCustomerId);
+    revalidatePath(TOOLS_PATH);
+    return {
+      ok: true,
+      leads: synced.length,
+      withMessages: synced.filter((s) => s.conversationFetched).length,
+    };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Reconcile failed" };
+  }
+}
+
+/* ---- Admin (Tools page) client-scoped WRITE actions ---- */
+
+async function loadClientOwnedLead(lsaCustomerId: string, leadId: string) {
+  await requireActiveLsaClient(lsaCustomerId);
+  const lead = await prisma.lsaLead.findUnique({ where: { id: leadId } });
+  if (!lead || lead.lsaCustomerId !== lsaCustomerId) {
+    throw new Error("Lead not found for this account");
+  }
+  return lead;
+}
+
+export async function sendClientLsaReply(
+  lsaCustomerId: string,
+  leadId: string,
+  text: string
+): Promise<{ ok: true } | { error: string }> {
+  const body = text.trim();
+  if (!body) return { error: "Message is empty" };
+  const lead = await loadClientOwnedLead(lsaCustomerId, leadId);
+  try {
+    await appendLeadConversation(
+      lead.lsaCustomerId,
+      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
+      body
+    );
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Send failed" };
+  }
+  await prisma.lsaMessage.create({
+    data: { leadId, direction: LsaMessageDirection.OUTBOUND, source: LsaMessageSource.MANUAL, body },
+  });
+  // A human took over → stop the automated follow-up sequence.
+  await prisma.lsaLead.update({
+    where: { id: leadId },
+    data: { lastMessageAt: new Date(), nextFollowupAt: null, sequenceComplete: true },
+  });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+export async function markClientLsaLead(
+  lsaCustomerId: string,
+  leadId: string,
+  status: "BOOKED" | "ARCHIVED" | "NEW"
+): Promise<{ ok: true } | { error: string }> {
+  await loadClientOwnedLead(lsaCustomerId, leadId);
+  // Internal-only status — never written to Google (lead_status is read-only).
+  await prisma.lsaLead.update({
+    where: { id: leadId },
+    data: {
+      status: LsaLeadStatus[status],
+      ...(status === "BOOKED" || status === "ARCHIVED"
+        ? { nextFollowupAt: null, sequenceComplete: true }
+        : {}),
+    },
+  });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+export async function submitClientLsaFeedback(
+  lsaCustomerId: string,
+  leadId: string,
+  rating: "GOOD" | "BAD",
+  reason?: string
+): Promise<{ ok: true } | { error: string }> {
+  const lead = await loadClientOwnedLead(lsaCustomerId, leadId);
+  try {
+    await provideLeadFeedback(
+      lead.lsaCustomerId,
+      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
+      rating,
+      reason
+    );
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Feedback failed" };
+  }
+  await prisma.lsaLead.update({ where: { id: leadId }, data: { feedbackSubmitted: true, rating } });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+/** Project-tab Refresh: live pull for every LSA account linked to the project. */
+export async function reconcileProjectLsaLeads(
+  projectId: string
+): Promise<{ ok: true; leads: number; withMessages: number } | { error: string }> {
+  const custIds = await requireProjectLsaCustomerIds(projectId);
+  try {
+    let leads = 0;
+    let withMessages = 0;
+    for (const id of custIds) {
+      const s = await syncClientLeads(id);
+      leads += s.length;
+      withMessages += s.filter((x) => x.conversationFetched).length;
+    }
+    revalidatePath(`/projects/${projectId}`);
+    return { ok: true, leads, withMessages };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Reconcile failed" };
+  }
+}
+
+/** Tools "Reconcile all active": live pull across every active LSA account. */
+export async function reconcileAllActiveLsa(): Promise<
+  { ok: true; clients: number; leads: number; failed: number } | { error: string }
+> {
+  await requireAdminOrManager();
+  const ids = [...(await listActiveLsaCustomerIds())];
+  let leads = 0;
+  let failed = 0;
+  let clients = 0;
+  for (const id of ids) {
+    try {
+      const s = await syncClientLeads(id);
+      leads += s.length;
+      clients += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  revalidatePath(TOOLS_PATH);
+  return { ok: true, clients, leads, failed };
+}

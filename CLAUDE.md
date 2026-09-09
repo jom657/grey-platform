@@ -40,6 +40,7 @@ npm run db:seed      # Seed database with demo data
 - **WhatsApp:** @whiskeysockets/baileys v7 (WebSocket-based WA client)
 - **AI:** @anthropic-ai/sdk, OpenAI SDK, OpenRouter (multi-provider for AI Agents module). Claude Haiku used for WhatsApp task enrichment and as utility model in agents.
 - **Vector / RAG:** pgvector (`vector(1024)`) for knowledge base embeddings. Embedding provider preference is Voyage (`voyage-3`) → OpenAI fallback (`text-embedding-3-small` w/ `dimensions: 1024`). **Voyage is called via direct REST `fetch`**, not the `voyageai` SDK — the SDK ships a broken ESM build with unresolved directory imports that crashes Node. See `src/lib/agents/embeddings/index.ts`.
+- **Transcription (audio/video KB docs):** prefers a self-hosted **faster-whisper** service on the sidecar VPS (`src/lib/agents/ingestion/extractors/transcribe.ts` → `TRANSCRIBE_SERVICE_URL`/`TRANSCRIBE_SERVICE_TOKEN`), falling back to the OpenAI `whisper-1` API when the service is unset or errors. ffmpeg (`ffmpeg-static`) extracts audio from video first. The service itself is a small FastAPI + faster-whisper app that lives in the **`magnetos-claude-sidecar`** repo (`transcribe-service/`, co-deployed with the Claude Code sidecar on the VPS via its `docker-compose.yml`) — no per-minute cost, no 25 MB cap. Gated by `AGENTS_VIDEO_INGESTION_ENABLED=true`. Deploy + usage runbook: `docs/self-hosted-transcription-runbook.md`.
 - **Background jobs:** BullMQ + Redis (ingestion, memory extraction, skill execution workers booted from `instrumentation.ts`). Falls back to in-process synchronous execution when Redis is unavailable.
 - **Scheduler:** node-cron (in-process cron for Railway deployment) — registers email digest crons + per-minute `tickScheduledSkills` for the skill scheduler. Single Railway instance only; multi-replica needs DB-level locking.
 - **Theme:** next-themes (class-based dark mode), Tailwind CSS v4 `@theme inline` tokens in `oklch` color space, Plus Jakarta Sans (next/font)
@@ -394,6 +395,17 @@ The dashboard lives under a `.analytics-stage` wrapper that overrides global car
 - **Charts** (`charts.tsx`): SVG with smooth Catmull-Rom curves + Gaussian-blur glow + dashed gridlines (non-baseline rows use `strokeDasharray="2 4"`). `AreaSparkline` / `DualLineChart` use a `ResizeObserver` to render with `width={containerW}` instead of `viewBox + preserveAspectRatio="none"` so labels don't horizontally stretch on wide containers.
 - **Tokens added inside `.dark` for the stage**: layered text hierarchy (`--text-0..4`), categorical brand (`--c-spend/leads/calls/organic/llm`), semantic deltas (`--pos`/`--neg`/`--warn` + `-soft` variants), accent extensions (`--accent-soft`/`--accent-line`).
 
+### LSA Auto-Reply
+Auto-replies to Google Local Services message leads and follows up until the consumer responds — separate from the read-only LSA reporting above. Writes go through the Google Ads API v22 client (`src/lib/lsa/ads-api.ts`): GAQL reads of `local_services_lead` / `local_services_lead_conversation`, plus `appendLeadConversation` (send) and `provideLeadFeedback` (rate a lead good/bad), all authenticated with `developer-token` + `login-customer-id=<MCC>` headers.
+
+- **Unified ingestion** (`src/lib/lsa/sync.ts` → `syncClientLeads`): the single **read-only** writer of `LsaLead` rows + inbound (consumer) `LsaMessage` rows for **every active** client with an LSA id. Deduped by `googleConversationId`; derives lead state (NEW↔RESPONDED) from Google's conversation; **never sends**. Ingestion is decoupled from replying so messages are viewable whether or not auto-reply is on.
+- **Scheduling**: three node-cron ticks registered in `src/lib/scheduler.ts`, implemented in `src/lib/lsa/scheduler.ts` — `tickLsaSync` (`*/10 * * * *`) read-only ingestion for active, **not-enabled** clients (view-only); `tickLsaReply` (`*/2 * * * *`) syncs enabled+active clients then sends the first auto-reply to un-replied NEW leads; `tickLsaFollowups` (`* * * * *`) sends due follow-up steps. (Replaced the old single `tickLsaPoller`.)
+- **Models**: `LsaAutomationConfig` (per-`lsaCustomerId` settings), `LsaLead` (one row per Google lead — `status` NEW/RESPONDED/BOOKED/ARCHIVED, follow-up state, `firstAutoReplyAt` = the auto-reply idempotency claim, `lastSyncedAt` = sync/quota bookkeeping), `LsaMessage` (message log; inbound deduped by unique `googleConversationId`).
+- **Reply drafter** (`src/lib/lsa/reply-drafter.ts`): Claude Haiku personalizes the configured template against the lead's message + business info, falling back to the raw template on failure or missing API key.
+- **UI**: admin/manager config page `/tools/lsa` (`src/components/tools/lsa/LsaAutomationView.tsx`) — enable per client, edit templates/follow-ups/business-hours/alerts, and a per-client **read-only message viewer** (`src/components/lsa/LsaInboxView.tsx`, reusable) with a Refresh button. A per-project **LSA** tab (`ProjectLsaTab.tsx`) shows the inbox, manual replies, and BOOKED/ARCHIVED marking.
+- **Guardrails**: **active clients only** (`client_status IS DISTINCT FROM false`; cancelled clients drop out of sync + viewer); off by default per client; `MESSAGE` leads only; a consumer/manual reply stops the follow-up sequence; the first auto-reply is claimed atomically via `firstAutoReplyAt` (`updateMany` count check) so overlapping ticks can't double-send.
+- **Honest scope**: `BOOKED`/`ARCHIVED` are MagnetOS-internal statuses only — Google's `lead_status` is read-only and never written. The only writes to Google are `appendLeadConversation` (replies) and `provideLeadFeedback` (rating). MESSAGE leads only; call-lead analysis/auto-rating, missed-call SMS, the project-tab adopting `LsaInboxView`, and actions in the Tools viewer are deferred, not built.
+
 ### Project ↔ AI Integration
 Members interact with AI from inside the project (PM tool) without ever leaving the project context.
 
@@ -463,6 +475,15 @@ ANTHROPIC_API_KEY="sk-ant-..."
 VOYAGE_API_KEY="pa-..."        # preferred — voyage-3
 OPENAI_API_KEY="sk-..."        # fallback — text-embedding-3-small @ 1024 dim
 
+# AI Agents — self-hosted transcription (faster-whisper on the sidecar VPS).
+# When BOTH are set, KB audio/video is transcribed there instead of the OpenAI
+# Whisper API (no per-minute cost, no 25 MB cap). Unset → falls back to the
+# OpenAI whisper-1 path (needs OPENAI_API_KEY). URL is the origin only (no
+# /transcribe suffix). Service lives in the magnetos-claude-sidecar repo
+# (transcribe-service/, co-deployed with the Claude Code sidecar).
+TRANSCRIBE_SERVICE_URL="https://transcribe.magnetos.io"
+TRANSCRIBE_SERVICE_TOKEN="..."
+
 # AI Agents — agency identity, used in client update emails
 AGENCY_NAME="Magnet Marketing SEO"   # appears as the email sign-off
 
@@ -482,9 +503,11 @@ GOOGLE_ADS_CLIENT_ID="..."
 GOOGLE_ADS_CLIENT_SECRET="..."
 GOOGLE_ADS_REFRESH_TOKEN="..."       # must include adwords scope
 GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
-# Optional — only needed if Google ever requires it for Local Services API.
-# The Local Services API today only requires OAuth2.
-# GOOGLE_ADS_DEVELOPER_TOKEN="..."
+# Required for LSA Auto-Reply (the Google Ads API v22 write path —
+# appendLeadConversation / provideLeadFeedback — used by src/lib/lsa/ads-api.ts).
+# NOT required for the read-only Local Services API report above, which only
+# needs OAuth2. Confirmed working against the live account.
+GOOGLE_ADS_DEVELOPER_TOKEN="..."
 
 # Analytics — Bing Webmaster Tools (Bing Search Console section).
 # When unset, the Bing section renders a "not configured" notice and skips
@@ -548,6 +571,9 @@ DISCORD_WEBHOOK_EMAIL_TASKS="https://discord.com/api/webhooks/..."
 # from that routine include notifyChannel="meeting-notes" so they route
 # here instead of the email-tasks channel. Missing = silent no-op.
 DISCORD_WEBHOOK_MEETING_NOTES="https://discord.com/api/webhooks/..."
+
+# Discord webhook for new/replied LSA leads. Missing = silent no-op.
+DISCORD_WEBHOOK_LSA_LEADS="https://discord.com/api/webhooks/..."
 
 # Reserved for future wiring — not used in v1. The notifier supports
 # these channels but the call sites aren't built yet.

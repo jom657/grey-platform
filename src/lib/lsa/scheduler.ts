@@ -1,0 +1,185 @@
+import prisma from "@/lib/prisma";
+import { LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
+import { isAdsReplyConfigured, appendLeadConversation, leadResourceName } from "./ads-api";
+import { draftLeadReply, selectTemplate } from "./reply-drafter";
+import { configToDrafterConfig, parseFollowups } from "./automation-config";
+import { initialFollowupState, advanceFollowup } from "./followups";
+import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
+
+const BATCH = 50;
+
+/**
+ * Ingestion for VIEW-ONLY clients: sync every active client with an LSA id
+ * that is NOT enabled (enabled clients are synced every 2 min by
+ * tickLsaReply). Read-only — never sends.
+ */
+export async function tickLsaSync(): Promise<{ synced: number; failed: number }> {
+  if (!isAdsReplyConfigured()) return { synced: 0, failed: 0 };
+  const activeIds = await listActiveLsaCustomerIds();
+  const enabled = new Set(
+    (
+      await prisma.lsaAutomationConfig.findMany({
+        where: { enabled: true },
+        select: { lsaCustomerId: true },
+      })
+    ).map((c) => c.lsaCustomerId)
+  );
+  let synced = 0;
+  let failed = 0;
+  for (const id of activeIds) {
+    if (enabled.has(id)) continue; // covered by tickLsaReply
+    try {
+      await syncClientLeads(id);
+      synced += 1;
+    } catch (err) {
+      console.error(`[lsa-sync] failed for ${id}:`, err instanceof Error ? err.message : err);
+      failed += 1;
+    }
+  }
+  return { synced, failed };
+}
+
+/**
+ * Reply pass for ENABLED + ACTIVE clients: sync (fresh) then send the first
+ * auto-reply to NEW leads that haven't been replied to. The firstAutoReplyAt
+ * claim is the idempotency guard against a double customer-facing send.
+ */
+export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
+  if (!isAdsReplyConfigured()) return { ran: 0, failed: 0 };
+  const activeIds = await listActiveLsaCustomerIds();
+  const configs = await prisma.lsaAutomationConfig.findMany({ where: { enabled: true } });
+  let ran = 0;
+  let failed = 0;
+
+  for (const cfg of configs) {
+    if (!activeIds.has(cfg.lsaCustomerId)) continue; // cancelled client — skip
+    try {
+      const synced = await syncClientLeads(cfg.lsaCustomerId);
+      for (const s of synced) {
+        if (!needsFirstReply(s.lead, s.hasAdvertiserMessage)) continue;
+        const now = new Date();
+        const claimed = await prisma.lsaLead.updateMany({
+          where: { id: s.lead.id, firstAutoReplyAt: null, status: LsaLeadStatus.NEW },
+          data: { firstAutoReplyAt: now },
+        });
+        if (claimed.count !== 1) continue; // another tick claimed it
+
+        const drafter = configToDrafterConfig(cfg);
+        const { template } = selectTemplate(drafter, { phone: s.lead.phone }, now);
+        const reply = await draftLeadReply({
+          template,
+          businessInfo: cfg.businessInfo,
+          replyInstructions: cfg.replyInstructions,
+          leadMessage: s.latestConsumerText ?? "",
+          contactName: s.lead.contactName,
+        });
+        const resource = leadResourceName(cfg.lsaCustomerId, s.lead.googleLeadId);
+        await appendLeadConversation(cfg.lsaCustomerId, resource, reply);
+        await prisma.lsaMessage.create({
+          data: {
+            leadId: s.lead.id,
+            direction: LsaMessageDirection.OUTBOUND,
+            source: LsaMessageSource.AUTO_REPLY,
+            body: reply,
+          },
+        });
+        const fu = initialFollowupState(parseFollowups(cfg.followups), now);
+        await prisma.lsaLead.update({
+          where: { id: s.lead.id },
+          data: {
+            nextFollowupAt: fu.nextFollowupAt,
+            followupIndex: fu.followupIndex,
+            sequenceComplete: fu.sequenceComplete,
+            lastMessageAt: now,
+          },
+        });
+        ran += 1;
+      }
+    } catch (err) {
+      console.error(
+        `[lsa-reply] failed for ${cfg.lsaCustomerId}:`,
+        err instanceof Error ? err.message : err
+      );
+      failed += 1;
+    }
+  }
+  return { ran, failed };
+}
+
+export async function tickLsaFollowups(): Promise<{ ran: number; failed: number }> {
+  if (!isAdsReplyConfigured()) return { ran: 0, failed: 0 };
+  const now = new Date();
+  const due = await prisma.lsaLead.findMany({
+    where: {
+      status: LsaLeadStatus.NEW,
+      sequenceComplete: false,
+      nextFollowupAt: { lte: now, not: null },
+    },
+    take: BATCH,
+  });
+  let ran = 0;
+  let failed = 0;
+
+  for (const lead of due) {
+    try {
+      const cfg = await prisma.lsaAutomationConfig.findUnique({
+        where: { lsaCustomerId: lead.lsaCustomerId },
+      });
+      if (!cfg || !cfg.enabled) {
+        await prisma.lsaLead.update({
+          where: { id: lead.id },
+          data: { nextFollowupAt: null, sequenceComplete: true },
+        });
+        continue;
+      }
+      const steps = parseFollowups(cfg.followups);
+      const step = advanceFollowup(steps, lead.followupIndex, now);
+      const claimed = await prisma.lsaLead.updateMany({
+        where: {
+          id: lead.id,
+          followupIndex: lead.followupIndex,
+          sequenceComplete: false,
+          status: LsaLeadStatus.NEW,
+        },
+        data: {
+          followupIndex: step.followupIndex,
+          nextFollowupAt: step.nextFollowupAt,
+          sequenceComplete: step.sequenceComplete,
+          lastMessageAt: new Date(),
+        },
+      });
+      if (claimed.count !== 1) continue;
+
+      if (step.templateToSend) {
+        const resource = leadResourceName(lead.lsaCustomerId, lead.googleLeadId);
+        const reply = await draftLeadReply({
+          template: step.templateToSend,
+          businessInfo: cfg.businessInfo,
+          replyInstructions: cfg.replyInstructions,
+          leadMessage: "",
+          contactName: lead.contactName,
+        });
+        await appendLeadConversation(lead.lsaCustomerId, resource, reply);
+        await prisma.lsaMessage.create({
+          data: {
+            leadId: lead.id,
+            direction: LsaMessageDirection.OUTBOUND,
+            source: LsaMessageSource.FOLLOWUP,
+            body: reply,
+          },
+        });
+      }
+      ran += 1;
+    } catch (err) {
+      console.error(
+        `[lsa-followups] failed for lead ${lead.id}:`,
+        err instanceof Error ? err.message : err
+      );
+      try {
+        await prisma.lsaLead.update({ where: { id: lead.id }, data: { nextFollowupAt: null } });
+      } catch {}
+      failed += 1;
+    }
+  }
+  return { ran, failed };
+}

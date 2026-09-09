@@ -1,0 +1,112 @@
+import {
+  GADS_API_VERSION,
+  leadResourceName,
+  buildLeadsQuery,
+  buildConversationsQuery,
+  parseLeadRow,
+  parseConversationRow,
+  isAdsReplyConfigured,
+} from "@/lib/lsa/ads-api";
+
+describe("ads-api pure helpers", () => {
+  it("pins v22", () => {
+    expect(GADS_API_VERSION).toBe("v22");
+  });
+
+  it("builds a lead resource name", () => {
+    expect(leadResourceName("1234567890", "999")).toBe(
+      "customers/1234567890/localServicesLeads/999"
+    );
+  });
+
+  it("builds a leads GAQL query filtered to a window", () => {
+    const q = buildLeadsQuery(7);
+    expect(q).toContain("FROM local_services_lead");
+    expect(q).toContain("local_services_lead.lead_type");
+    expect(q).toMatch(/BETWEEN '\d{4}-\d{2}-\d{2}' AND '\d{4}-\d{2}-\d{2}'/);
+  });
+
+  it("builds a conversations GAQL query scoped to a lead", () => {
+    const q = buildConversationsQuery("customers/1/localServicesLeads/5");
+    expect(q).toContain("FROM local_services_lead_conversation");
+    expect(q).toContain("customers/1/localServicesLeads/5");
+  });
+
+  it("parses a lead row", () => {
+    const row = {
+      localServicesLead: {
+        resourceName: "customers/1/localServicesLeads/5",
+        id: "5",
+        leadType: "MESSAGE",
+        leadStatus: "NEW",
+        categoryId: "xcat",
+        serviceId: "xsvc",
+        creationDateTime: "2026-09-05 10:00:00",
+        contactDetails: { consumerName: "Jane", phoneNumber: "+15551234" },
+      },
+    };
+    const parsed = parseLeadRow(row);
+    expect(parsed.googleLeadId).toBe("5");
+    expect(parsed.leadType).toBe("MESSAGE");
+    // Consumer PII (name/phone) is not exposed by the Ads API — always null.
+    expect(parsed.contactName).toBeNull();
+    expect(parsed.phone).toBeNull();
+    expect(parsed.resourceName).toBe("customers/1/localServicesLeads/5");
+  });
+
+  it("parses a conversation row", () => {
+    const row = {
+      localServicesLeadConversation: {
+        id: "77",
+        lead: "customers/1/localServicesLeads/5",
+        conversationChannel: "MESSAGE",
+        participantType: "CONSUMER",
+        eventDateTime: "2026-09-05 10:01:00",
+        messageDetails: { text: "Are you available?" },
+      },
+    };
+    const parsed = parseConversationRow(row);
+    expect(parsed.googleConversationId).toBe("77");
+    expect(parsed.participantType).toBe("CONSUMER");
+    expect(parsed.text).toBe("Are you available?");
+    expect(parsed.leadResourceName).toBe("customers/1/localServicesLeads/5");
+  });
+
+  describe("isAdsReplyConfigured", () => {
+    const ENV_KEYS = [
+      "GOOGLE_ADS_CLIENT_ID",
+      "GOOGLE_ADS_CLIENT_SECRET",
+      "GOOGLE_ADS_REFRESH_TOKEN",
+      "GOOGLE_LSA_MANAGER_CUSTOMER_ID",
+      "GOOGLE_ADS_DEVELOPER_TOKEN",
+    ] as const;
+    let saved: Record<string, string | undefined>;
+
+    beforeEach(() => {
+      saved = {};
+      for (const key of ENV_KEYS) saved[key] = process.env[key];
+      // Satisfy isLsaConfigured() so the developer-token clause is actually exercised.
+      process.env.GOOGLE_ADS_CLIENT_ID = "test-client-id";
+      process.env.GOOGLE_ADS_CLIENT_SECRET = "test-client-secret";
+      process.env.GOOGLE_ADS_REFRESH_TOKEN = "test-refresh-token";
+      process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID = "1234567890";
+    });
+
+    afterEach(() => {
+      for (const key of ENV_KEYS) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    });
+
+    it("is false when the developer token is absent even though OAuth is configured", () => {
+      delete process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+      expect(isAdsReplyConfigured()).toBe(false);
+    });
+
+    it("is true when both OAuth and the developer token are configured", () => {
+      process.env.GOOGLE_ADS_DEVELOPER_TOKEN = "test-dev-token";
+      expect(isAdsReplyConfigured()).toBe(true);
+    });
+  });
+});
