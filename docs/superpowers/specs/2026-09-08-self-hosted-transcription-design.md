@@ -28,7 +28,7 @@ Driver: cost (no per-minute API fees). Host: the sidecar VPS (CPU-only).
 ## Architecture
 
 A small Python HTTP service on the VPS, called by MagnetOS over HTTP — mirrors the
-Claude Code sidecar pattern (bearer token, its own repo/deploy, not in mm-tracker).
+Claude Code sidecar pattern (bearer token, lives in the magnetos-claude-sidecar repo, deployed on the VPS — not in mm-tracker).
 
 ```
 ingestion worker (Node, Railway)
@@ -39,7 +39,7 @@ ingestion worker (Node, Railway)
     → (on unset / error) fall back to OpenAI whisper-1
 ```
 
-### The transcription service (separate repo on the VPS)
+### The transcription service (in the magnetos-claude-sidecar repo, on the VPS)
 
 - **Framework:** FastAPI + uvicorn. Endpoints:
   - `GET /health` → `{ ok: true, model }`.

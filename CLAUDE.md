@@ -40,7 +40,7 @@ npm run db:seed      # Seed database with demo data
 - **WhatsApp:** @whiskeysockets/baileys v7 (WebSocket-based WA client)
 - **AI:** @anthropic-ai/sdk, OpenAI SDK, OpenRouter (multi-provider for AI Agents module). Claude Haiku used for WhatsApp task enrichment and as utility model in agents.
 - **Vector / RAG:** pgvector (`vector(1024)`) for knowledge base embeddings. Embedding provider preference is Voyage (`voyage-3`) → OpenAI fallback (`text-embedding-3-small` w/ `dimensions: 1024`). **Voyage is called via direct REST `fetch`**, not the `voyageai` SDK — the SDK ships a broken ESM build with unresolved directory imports that crashes Node. See `src/lib/agents/embeddings/index.ts`.
-- **Transcription (audio/video KB docs):** prefers a self-hosted **faster-whisper** service on the sidecar VPS (`src/lib/agents/ingestion/extractors/transcribe.ts` → `TRANSCRIBE_SERVICE_URL`/`TRANSCRIBE_SERVICE_TOKEN`), falling back to the OpenAI `whisper-1` API when the service is unset or errors. ffmpeg (`ffmpeg-static`) extracts audio from video first. The service is a small FastAPI app in the separate `transcribe-service/` repo (no per-minute cost, no 25 MB cap). Gated by `AGENTS_VIDEO_INGESTION_ENABLED=true`.
+- **Transcription (audio/video KB docs):** prefers a self-hosted **faster-whisper** service on the sidecar VPS (`src/lib/agents/ingestion/extractors/transcribe.ts` → `TRANSCRIBE_SERVICE_URL`/`TRANSCRIBE_SERVICE_TOKEN`), falling back to the OpenAI `whisper-1` API when the service is unset or errors. ffmpeg (`ffmpeg-static`) extracts audio from video first. The service itself is a small FastAPI + faster-whisper app that lives in the **`magnetos-claude-sidecar`** repo (`transcribe-service/`, co-deployed with the Claude Code sidecar on the VPS via its `docker-compose.yml`) — no per-minute cost, no 25 MB cap. Gated by `AGENTS_VIDEO_INGESTION_ENABLED=true`. Deploy + usage runbook: `docs/self-hosted-transcription-runbook.md`.
 - **Background jobs:** BullMQ + Redis (ingestion, memory extraction, skill execution workers booted from `instrumentation.ts`). Falls back to in-process synchronous execution when Redis is unavailable.
 - **Scheduler:** node-cron (in-process cron for Railway deployment) — registers email digest crons + per-minute `tickScheduledSkills` for the skill scheduler. Single Railway instance only; multi-replica needs DB-level locking.
 - **Theme:** next-themes (class-based dark mode), Tailwind CSS v4 `@theme inline` tokens in `oklch` color space, Plus Jakarta Sans (next/font)
@@ -479,8 +479,9 @@ OPENAI_API_KEY="sk-..."        # fallback — text-embedding-3-small @ 1024 dim
 # When BOTH are set, KB audio/video is transcribed there instead of the OpenAI
 # Whisper API (no per-minute cost, no 25 MB cap). Unset → falls back to the
 # OpenAI whisper-1 path (needs OPENAI_API_KEY). URL is the origin only (no
-# /transcribe suffix). Service lives in the separate `transcribe-service/` repo.
-TRANSCRIBE_SERVICE_URL="https://transcribe.example.com"
+# /transcribe suffix). Service lives in the magnetos-claude-sidecar repo
+# (transcribe-service/, co-deployed with the Claude Code sidecar).
+TRANSCRIBE_SERVICE_URL="https://transcribe.magnetos.io"
 TRANSCRIBE_SERVICE_TOKEN="..."
 
 # AI Agents — agency identity, used in client update emails

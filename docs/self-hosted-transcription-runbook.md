@@ -19,9 +19,11 @@ service** running on the sidecar VPS — instead of the paid OpenAI Whisper API.
   back to the OpenAI `whisper-1` API (as long as `OPENAI_API_KEY` is set).
 
 **Status at handoff:** the MagnetOS application code is DONE and committed (branch
-`staging`). The Python service code exists in the repo folder `transcribe-service/`
-but is NOT yet deployed. The remaining work is: deploy the service on the VPS, set
-two env vars in MagnetOS (Railway), and verify. That is what this runbook covers.
+`staging`). The Python service lives in the **`magnetos-claude-sidecar`** repo
+(`transcribe-service/`), already wired into that repo's `docker-compose.yml` as the
+`transcribe` service — but is NOT yet deployed. The remaining work is: deploy the
+service on the VPS, set two env vars in MagnetOS (Railway), and verify. That is
+what this runbook covers.
 
 ---
 
@@ -50,9 +52,9 @@ MagnetOS ingestion worker (Node, on Railway)
 - `src/lib/agents/ingestion/extractors/video.ts` — `extractVideo()` /
   `extractAudio()`, both routed through `transcribeFile()`.
 
-**The Python service (deploy target):** `transcribe-service/` — `app.py`
-(FastAPI), `requirements.txt`, `Dockerfile`, `test_app.py`, `README.md`. It has
-two endpoints:
+**The Python service (deploy target):** lives in the `magnetos-claude-sidecar`
+repo at `transcribe-service/` — `app.py` (FastAPI), `requirements.txt`,
+`Dockerfile`, `test_app.py`, `README.md`. It has two endpoints:
 - `GET /health` → `{ "ok": true, "model": "<name>" }`
 - `POST /transcribe` — bearer-auth'd, multipart `file` → `{ "text": "..." }`
 
@@ -60,66 +62,39 @@ two endpoints:
 
 ## 3. Deploy the service (on the sidecar VPS)
 
-The sidecar VPS already runs Docker (and typically Traefik for TLS). Deploy the
-transcription service the same way as the existing Claude sidecar.
+The service already exists as the `transcribe` entry in the
+`magnetos-claude-sidecar` repo's `docker-compose.yml` (Traefik →
+`https://transcribe.magnetos.io`, same host + `letsencrypt` resolver as
+`api.magnetos.io`). So deploying is: pull the repo on the VPS, set two env vars,
+bring the container up.
 
-### 3.1 Copy the code to the VPS
-From the MagnetOS repo root:
-```bash
-scp -r transcribe-service/ <user>@<vps-host>:/opt/transcribe-service
-```
-(Or add the folder to whatever repo/compose project already runs on the VPS.)
-
-### 3.2 Generate a shared secret
+### 3.1 Generate a shared secret
 ```bash
 openssl rand -hex 32
 ```
-Save this value — it goes in BOTH the service (`TRANSCRIBE_TOKEN`) and MagnetOS
-(`TRANSCRIBE_SERVICE_TOKEN`). They MUST match.
+This value goes in BOTH the service (`TRANSCRIBE_TOKEN`, in the sidecar repo's
+`.env`) and MagnetOS (`TRANSCRIBE_SERVICE_TOKEN`). They MUST match.
 
-### 3.3a Run behind Traefik (preferred — gives HTTPS)
-Add this service to the VPS `docker-compose.yml` (replace the host and the
-`certresolver` name with the ones the existing sidecar uses):
-```yaml
-  transcribe:
-    build: ./transcribe-service          # or context: /opt/transcribe-service
-    restart: unless-stopped
-    environment:
-      TRANSCRIBE_TOKEN: "<PASTE_SECRET>"
-      WHISPER_MODEL: "small"             # base | small | medium | large-v3
-      WHISPER_COMPUTE_TYPE: "int8"       # int8 (CPU) | float16 (GPU)
-    volumes:
-      - transcribe-cache:/root/.cache/huggingface   # persists model weights
-    labels:
-      - traefik.enable=true
-      - "traefik.http.routers.transcribe.rule=Host(`transcribe.<your-domain>`)"
-      - traefik.http.routers.transcribe.entrypoints=websecure
-      - traefik.http.routers.transcribe.tls.certresolver=<your-resolver>
-      - traefik.http.services.transcribe.loadbalancer.server.port=8000
+### 3.2 Configure + bring it up on the VPS
+In the `magnetos-claude-sidecar` checkout on the VPS (e.g. `/opt/claude-sidecar`):
 
-volumes:
-  transcribe-cache:
-```
-Then bring it up:
-```bash
-docker compose up -d --build transcribe
-```
-Point a DNS `A` record for `transcribe.<your-domain>` at the VPS if not already.
-
-### 3.3b Run without Traefik (plain Docker)
-```bash
-cd /opt/transcribe-service
-docker build -t transcribe-service .
-docker run -d --name transcribe --restart unless-stopped -p 8000:8000 \
-  -e TRANSCRIBE_TOKEN="<PASTE_SECRET>" -e WHISPER_MODEL=small \
-  -v transcribe-cache:/root/.cache/huggingface transcribe-service
-```
-In this case MagnetOS will use `http://<vps-ip>:8000` (open the firewall port, and
-prefer 3.3a so traffic is encrypted).
+1. `git pull` the latest.
+2. Add to that repo's `.env` (the same file the Node sidecar already uses):
+   ```env
+   TRANSCRIBE_TOKEN=<PASTE_SECRET>
+   WHISPER_MODEL=small            # base | small | medium | large-v3 (optional)
+   WHISPER_COMPUTE_TYPE=int8      # int8 (CPU) | float16 (GPU) (optional)
+   ```
+3. Build + start just the transcriber (leaves the Node sidecar untouched):
+   ```bash
+   docker compose up -d --build transcribe
+   ```
+4. Add a DNS `A` record for `transcribe.magnetos.io` → the VPS (same host as
+   `api.magnetos.io`) if it doesn't exist, so Traefik can issue TLS.
 
 ### 3.4 Confirm the container is healthy
 ```bash
-curl https://transcribe.<your-domain>/health
+curl https://transcribe.magnetos.io/health
 ```
 Expect: `{"ok":true,"model":"small"}`.
 
@@ -132,7 +107,7 @@ Expect: `{"ok":true,"model":"small"}`.
 ```bash
 curl -F file=@sample.mp3 \
   -H "Authorization: Bearer <PASTE_SECRET>" \
-  https://transcribe.<your-domain>/transcribe
+  https://transcribe.magnetos.io/transcribe
 ```
 Expect a JSON body with the transcript text.
 
@@ -142,7 +117,7 @@ Expect a JSON body with the transcript text.
 
 In the MagnetOS host environment (Railway → the service → Variables), set:
 ```
-TRANSCRIBE_SERVICE_URL=https://transcribe.<your-domain>     # ORIGIN ONLY, no /transcribe suffix
+TRANSCRIBE_SERVICE_URL=https://transcribe.magnetos.io     # ORIGIN ONLY, no /transcribe suffix
 TRANSCRIBE_SERVICE_TOKEN=<PASTE_SECRET>                     # same value as the service
 AGENTS_VIDEO_INGESTION_ENABLED=true                         # gates audio/video ingestion
 ```
@@ -237,5 +212,5 @@ To add a NEW process that needs transcription: get the media to a local file, ca
 - [ ] The `transcribe-cache` volume is mounted, or the model re-downloads every restart.
 - [ ] The VPS has enough RAM for the chosen model (`small` ≈ 1 GB).
 - [ ] Deploy the service BEFORE flipping MagnetOS env, or the first runs fall back to OpenAI (harmless, just paid).
-- [ ] Reference: full design in `docs/superpowers/specs/2026-09-08-self-hosted-transcription-design.md`; service details in `transcribe-service/README.md`.
+- [ ] Reference: full design in `docs/superpowers/specs/2026-09-08-self-hosted-transcription-design.md`; service details in the `magnetos-claude-sidecar` repo's `transcribe-service/README.md`.
 ```
