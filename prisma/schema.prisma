@@ -2011,6 +2011,14 @@ model LsaAutomationConfig {
   timezone           String   @default("America/New_York")
   alertsEnabled      Boolean  @default(true)
   sensitivity        Int      @default(50)
+  // WhatsApp lead alerts (used now) — shape:
+  // { enabled, onNewLead, onConsumerReply, onAutoReply, onSequenceComplete }
+  notifyWhatsapp      Json?
+  // Auto-Rate — persist-only until the Auto-Rate logic spec ships.
+  rateInstructions    String?  @db.Text
+  autoRateEnabled     Boolean  @default(false)
+  rateMessageAnalysis Boolean  @default(true)
+  rateCallAnalysis    Boolean  @default(false)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
