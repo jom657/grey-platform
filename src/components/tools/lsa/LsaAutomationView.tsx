@@ -474,7 +474,7 @@ function ConfigDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto gap-0">
+      <DialogContent className="w-[95vw] sm:max-w-[min(900px,95vw)] max-h-[88vh] overflow-y-auto gap-0">
         <DialogHeader className="pb-2">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
