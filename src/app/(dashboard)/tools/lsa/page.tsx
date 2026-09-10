@@ -9,7 +9,7 @@ export default async function LsaAutomationPage() {
   await requireAdminOrManager();
   const accounts = await listLsaAccounts();
   return (
-    <div className="mx-auto max-w-[1200px] p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
       <header className="space-y-3">
         <div className="flex items-center gap-2.5">
           <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-600 dark:text-emerald-400">

@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import {
   Radio,
@@ -15,6 +22,8 @@ import {
   Sparkles,
   Zap,
   Star,
+  Info,
+  Search,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -30,6 +39,11 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   getLsaConfig,
   upsertLsaConfig,
@@ -54,6 +68,73 @@ import { LsaPanel, StatTile, LeadAvatar } from "@/components/lsa/lsa-ui";
 import { LsaInboxView } from "@/components/lsa/LsaInboxView";
 
 type Followup = { delayMinutes: number; template: string };
+
+/** Small info "?" with a tooltip — used to explain a field or control. */
+function InfoHint({ text }: { text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="More info"
+          className="inline-flex text-muted-foreground/50 hover:text-muted-foreground transition-colors"
+        >
+          <Info className="h-3.5 w-3.5" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-[260px] text-[11.5px] leading-relaxed">
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** Compact icon button for a table row action, with an explanatory tooltip. */
+function IconAction({
+  icon: Icon,
+  label,
+  tip,
+  onClick,
+  badge,
+}: {
+  icon: ComponentType<{ className?: string }>;
+  label: string;
+  tip: string;
+  onClick: () => void;
+  badge?: number;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          onClick={onClick}
+          className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/50 hover:border-border transition-colors"
+        >
+          <Icon className="h-4 w-4" />
+          {badge != null && badge > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-bold leading-none text-white tabular-nums">
+              {badge}
+            </span>
+          )}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="text-[11.5px]">{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** Plain-language "what this tab does + impact" callout at the top of a tab. */
+function TabIntro({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex gap-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-2.5">
+      <Info className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+      <p className="text-[12px] leading-relaxed text-muted-foreground">{children}</p>
+    </div>
+  );
+}
 
 function ToggleRow({
   label,
@@ -83,8 +164,20 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
   const [editing, setEditing] = useState<LsaAccountView | null>(null);
   const [viewing, setViewing] = useState<LsaAccountView | null>(null);
   const [ratingFor, setRatingFor] = useState<LsaAccountView | null>(null);
+  const [query, setQuery] = useState("");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (r) =>
+        r.businessName.toLowerCase().includes(q) ||
+        r.lsaCustomerId.includes(q) ||
+        (r.projectName?.toLowerCase().includes(q) ?? false)
+    );
+  }, [rows, query]);
 
   function onReconcileAll() {
     startTransition(async () => {
@@ -191,93 +284,147 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
             </div>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse">
-              <thead>
-                <tr className="border-b border-border/50 [&>th]:h-10 [&>th]:px-5 [&>th]:text-left [&>th]:text-[11px] [&>th]:font-medium [&>th]:uppercase [&>th]:tracking-[0.08em] [&>th]:text-muted-foreground">
-                  <th>Client</th>
-                  <th>Project</th>
-                  <th>Status</th>
-                  <th className="!text-center">Auto-reply</th>
-                  <th className="!text-right">Config</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr
-                    key={row.lsaCustomerId}
-                    className="group h-[64px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/25"
-                  >
-                    <td className="px-5">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <LeadAvatar id={row.lsaCustomerId} name={row.businessName} />
-                        <div className="min-w-0">
-                          <div className="text-[13.5px] font-semibold truncate leading-tight">
-                            {row.businessName}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground tabular-nums leading-tight mt-0.5">
-                            LSA #{row.lsaCustomerId}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 text-[12.5px] text-muted-foreground truncate max-w-[220px]">
-                      {row.projectName ?? "—"}
-                    </td>
-                    <td className="px-5">
-                      <AccountStatusChip enabled={row.enabled} hasConfig={row.hasConfig} />
-                    </td>
-                    <td className="px-5">
-                      <div className="flex items-center justify-center">
-                        <Switch
-                          checked={row.enabled}
-                          disabled={pending || !row.hasConfig}
-                          onCheckedChange={(v) => onToggle(row, v)}
-                          aria-label="Toggle auto-reply"
-                        />
-                      </div>
-                    </td>
-                    <td className="px-5">
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="gap-1.5 h-8"
-                          onClick={() => openMessages(row)}
-                        >
-                          <MessageSquare className="h-3.5 w-3.5" />
-                          Messages
-                          {row.unreadCount > 0 && (
-                            <span className="ml-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[10px] font-bold leading-none text-white tabular-nums">
-                              {row.unreadCount}
-                            </span>
-                          )}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="gap-1.5 h-8"
-                          onClick={() => setRatingFor(row)}
-                        >
-                          <Star className="h-3.5 w-3.5" />
-                          Auto-Rate
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="gap-1.5 h-8"
-                          onClick={() => setEditing(row)}
-                        >
-                          <Settings2 className="h-3.5 w-3.5" />
-                          {row.hasConfig ? "Edit" : "Configure"}
-                        </Button>
-                      </div>
-                    </td>
+          <>
+            {/* Search */}
+            <div className="px-5 pb-3">
+              <div className="relative max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search client, project, or LSA #…"
+                  className="h-9 pl-9"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] border-collapse">
+                <thead>
+                  <tr className="border-b border-border/50 [&>th]:h-10 [&>th]:px-5 [&>th]:text-left [&>th]:text-[11px] [&>th]:font-medium [&>th]:uppercase [&>th]:tracking-[0.08em] [&>th]:text-muted-foreground">
+                    <th>Client</th>
+                    <th>Project</th>
+                    <th>
+                      <span className="inline-flex items-center gap-1">
+                        Status
+                        <InfoHint text="Setup needed = not configured yet. Configured = ready but auto-reply is off. Active = auto-reply is on." />
+                      </span>
+                    </th>
+                    <th className="!text-center">
+                      <span className="inline-flex items-center gap-1">
+                        Auto-reply
+                        <InfoHint text="Turns automatic replies on/off for this client. You must Configure the client first." />
+                      </span>
+                    </th>
+                    <th className="!text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="px-5 py-12 text-center text-[12.5px] text-muted-foreground"
+                      >
+                        No accounts match &ldquo;{query}&rdquo;.
+                      </td>
+                    </tr>
+                  ) : (
+                    filtered.map((row) => (
+                      <tr
+                        key={row.lsaCustomerId}
+                        className="group h-[64px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/25"
+                      >
+                        <td className="px-5">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <LeadAvatar id={row.lsaCustomerId} name={row.businessName} />
+                            <div className="min-w-0">
+                              <div className="text-[13.5px] font-semibold truncate leading-tight">
+                                {row.businessName}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground tabular-nums leading-tight mt-0.5">
+                                LSA #{row.lsaCustomerId}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-5 text-[12.5px] text-muted-foreground truncate max-w-[220px]">
+                          {row.projectName ?? "—"}
+                        </td>
+                        <td className="px-5">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="inline-flex cursor-default">
+                                <AccountStatusChip
+                                  enabled={row.enabled}
+                                  hasConfig={row.hasConfig}
+                                />
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-[240px] text-[11.5px] leading-relaxed">
+                              {!row.hasConfig
+                                ? "Not set up yet — click the gear to configure the reply template, then flip Auto-reply on."
+                                : row.enabled
+                                  ? "Auto-reply is ON. New message leads get an instant reply and follow-ups until they respond."
+                                  : "Configured but OFF. Flip the Auto-reply switch to start replying."}
+                            </TooltipContent>
+                          </Tooltip>
+                        </td>
+                        <td className="px-5">
+                          <div className="flex items-center justify-center">
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="inline-flex">
+                                  <Switch
+                                    checked={row.enabled}
+                                    disabled={pending || !row.hasConfig}
+                                    onCheckedChange={(v) => onToggle(row, v)}
+                                    aria-label="Toggle auto-reply"
+                                  />
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent className="max-w-[240px] text-[11.5px] leading-relaxed">
+                                {row.hasConfig
+                                  ? "Turn automatic replies on or off for this client."
+                                  : "Configure this client first, then you can turn auto-reply on."}
+                              </TooltipContent>
+                            </Tooltip>
+                          </div>
+                        </td>
+                        <td className="px-5">
+                          <div className="flex justify-end gap-1.5">
+                            <IconAction
+                              icon={MessageSquare}
+                              label="Messages"
+                              tip="View this client's LSA message threads"
+                              onClick={() => openMessages(row)}
+                              badge={row.unreadCount}
+                            />
+                            <IconAction
+                              icon={Star}
+                              label="Auto-Rate"
+                              tip="Review AI-proposed lead ratings and dispute bad leads for credit"
+                              onClick={() => setRatingFor(row)}
+                            />
+                            <IconAction
+                              icon={Settings2}
+                              label={row.hasConfig ? "Edit" : "Configure"}
+                              tip={
+                                row.hasConfig
+                                  ? "Edit the reply, follow-ups, auto-rate & alerts"
+                                  : "Set up auto-reply for this client"
+                              }
+                              onClick={() => setEditing(row)}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </LsaPanel>
 
@@ -377,7 +524,7 @@ function SectionEyebrow({
   icon: Icon,
   children,
 }: {
-  icon: React.ComponentType<{ className?: string }>;
+  icon: ComponentType<{ className?: string }>;
   children: React.ReactNode;
 }) {
   return (
@@ -521,6 +668,15 @@ function ConfigDialog({
           </TabsList>
 
           <TabsContent value="message" className="space-y-6 pt-4">
+            <TabIntro>
+              When enabled, we auto-reply to each new Google message lead within
+              ~2 minutes, then send your follow-ups until the lead responds.{" "}
+              <span className="text-foreground/80 font-medium">
+                These messages go to real customers on the client&apos;s behalf
+              </span>{" "}
+              — review the templates carefully. Saving here does <em>not</em> turn
+              it on; flip the Auto-reply switch on the client&apos;s row.
+            </TabIntro>
           {/* Templates */}
           <section className="space-y-3">
             <SectionEyebrow icon={MessageSquareText}>Reply templates</SectionEyebrow>
@@ -644,7 +800,10 @@ function ConfigDialog({
             <SectionEyebrow icon={Clock}>Business hours &amp; timezone</SectionEyebrow>
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <Label className="text-[11.5px]">Opens (hour)</Label>
+                <Label className="text-[11.5px] flex items-center gap-1">
+                  Opens (hour)
+                  <InfoHint text="Hour the business opens (0–23). Before this, the after-hours reply is used instead of the normal one." />
+                </Label>
                 <Input
                   type="number"
                   min={0}
@@ -655,7 +814,10 @@ function ConfigDialog({
                 />
               </div>
               <div>
-                <Label className="text-[11.5px]">Closes (hour)</Label>
+                <Label className="text-[11.5px] flex items-center gap-1">
+                  Closes (hour)
+                  <InfoHint text="Hour the business closes (0–23). At or after this, the after-hours reply is used." />
+                </Label>
                 <Input
                   type="number"
                   min={0}
@@ -666,7 +828,10 @@ function ConfigDialog({
                 />
               </div>
               <div>
-                <Label className="text-[11.5px]">Timezone</Label>
+                <Label className="text-[11.5px] flex items-center gap-1">
+                  Timezone
+                  <InfoHint text="IANA timezone (e.g. America/New_York) the business hours are measured in." />
+                </Label>
                 <Input
                   className="mt-1"
                   value={timezone}
@@ -704,6 +869,16 @@ function ConfigDialog({
 
           {/* AUTO-RATE — persist-only, visibly not live */}
           <TabsContent value="autorate" className="space-y-5 pt-4">
+            <TabIntro>
+              The AI reads each message lead and proposes{" "}
+              <span className="text-foreground/80 font-medium">GOOD or BAD</span>.
+              You approve BAD ones to dispute the lead with Google for a billing
+              credit.{" "}
+              <span className="text-foreground/80 font-medium">
+                Nothing is sent to Google until you click Submit
+              </span>{" "}
+              in the Auto-Rate dialog (the star icon on the client&apos;s row).
+            </TabIntro>
             <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
               <div>
                 <p className="text-[13px] font-medium">Enable Auto-Rate sweep</p>
@@ -759,6 +934,12 @@ function ConfigDialog({
 
           {/* NOTIFICATIONS — WhatsApp wired; Discord team alerts; email/SMS soon */}
           <TabsContent value="notifications" className="space-y-5 pt-4">
+            <TabIntro>
+              Get pinged when leads come in. WhatsApp alerts post into this
+              client&apos;s linked WhatsApp group; team alerts go to your Discord
+              channel. Alerts never include customer name or phone (Google
+              redacts those).
+            </TabIntro>
             {/* Team alerts (Discord) */}
             <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
               <div className="flex items-center gap-2.5">
