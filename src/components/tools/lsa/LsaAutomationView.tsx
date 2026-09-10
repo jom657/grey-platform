@@ -28,6 +28,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   getLsaConfig,
   upsertLsaConfig,
@@ -47,6 +48,29 @@ import { LsaPanel, StatTile, LeadAvatar } from "@/components/lsa/lsa-ui";
 import { LsaInboxView } from "@/components/lsa/LsaInboxView";
 
 type Followup = { delayMinutes: number; template: string };
+
+function ToggleRow({
+  label,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className={`analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-3 py-2.5 ${
+        disabled ? "opacity-50" : ""
+      }`}
+    >
+      <span className="text-[12.5px]">{label}</span>
+      <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} />
+    </div>
+  );
+}
 
 export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) {
   const [rows, setRows] = useState(accounts);
@@ -366,6 +390,16 @@ function ConfigDialog({
   const [bhEnd, setBhEnd] = useState(17);
   const [alertsEnabled, setAlertsEnabled] = useState(true);
   const [followups, setFollowups] = useState<Followup[]>([]);
+  // Notifications — WhatsApp lead alerts
+  const [waEnabled, setWaEnabled] = useState(false);
+  const [waNewLead, setWaNewLead] = useState(false);
+  const [waConsumerReply, setWaConsumerReply] = useState(false);
+  const [waAutoReply, setWaAutoReply] = useState(false);
+  const [waSequenceComplete, setWaSequenceComplete] = useState(false);
+  // Auto-Rate (persist-only)
+  const [rateInstructions, setRateInstructions] = useState("");
+  const [sensitivity, setSensitivity] = useState(50);
+  const [rateMessageAnalysis, setRateMessageAnalysis] = useState(true);
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -385,6 +419,15 @@ function ConfigDialog({
         setFollowups(
           Array.isArray(cfg.followups) ? (cfg.followups as Followup[]) : []
         );
+        const nw = (cfg.notifyWhatsapp ?? {}) as Record<string, boolean>;
+        setWaEnabled(!!nw.enabled);
+        setWaNewLead(!!nw.onNewLead);
+        setWaConsumerReply(!!nw.onConsumerReply);
+        setWaAutoReply(!!nw.onAutoReply);
+        setWaSequenceComplete(!!nw.onSequenceComplete);
+        setRateInstructions(cfg.rateInstructions ?? "");
+        setSensitivity(typeof cfg.sensitivity === "number" ? cfg.sensitivity : 50);
+        setRateMessageAnalysis(cfg.rateMessageAnalysis ?? true);
       } else {
         setInitialTemplate(
           "Hi {name}, thanks for reaching out! When's a good time to talk?"
@@ -406,6 +449,16 @@ function ConfigDialog({
       businessHours: { start: clampHour(bhStart), end: clampHour(bhEnd) },
       timezone,
       alertsEnabled,
+      notifyWhatsapp: {
+        enabled: waEnabled,
+        onNewLead: waNewLead,
+        onConsumerReply: waConsumerReply,
+        onAutoReply: waAutoReply,
+        onSequenceComplete: waSequenceComplete,
+      },
+      rateInstructions,
+      rateMessageAnalysis,
+      // autoRateEnabled intentionally omitted — stays false (feature not live)
     };
     startTransition(async () => {
       const res = await upsertLsaConfig(input);
@@ -438,7 +491,14 @@ function ConfigDialog({
           </div>
         </DialogHeader>
 
-        <div className="space-y-6 pt-4">
+        <Tabs defaultValue="message" className="pt-4">
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="message">Message Lead</TabsTrigger>
+            <TabsTrigger value="autorate">Auto-Rate</TabsTrigger>
+            <TabsTrigger value="notifications">Notifications</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="message" className="space-y-6 pt-4">
           {/* Templates */}
           <section className="space-y-3">
             <SectionEyebrow icon={MessageSquareText}>Reply templates</SectionEyebrow>
@@ -618,20 +678,115 @@ function ConfigDialog({
             />
           </section>
 
-          {/* Alerts */}
-          <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
-            <div className="flex items-center gap-2.5">
-              <Bell className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          </TabsContent>
+
+          {/* AUTO-RATE — persist-only, visibly not live */}
+          <TabsContent value="autorate" className="space-y-5 pt-4">
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12px] text-amber-700 dark:text-amber-300">
+              Auto-rating isn&apos;t live yet — these settings are saved and will
+              apply when it ships.
+            </div>
+
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3 opacity-70">
               <div>
-                <p className="text-[13px] font-medium">Lead alerts</p>
+                <p className="text-[13px] font-medium">Enable Auto-Rate</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Notify the team on new + replied leads.
+                  Automatically rate bad leads to win back Google credit.
                 </p>
               </div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-muted/85 dark:bg-card/40 px-2 py-0.5 text-[10px] font-medium text-muted-foreground ring-1 ring-inset ring-border/60">
+                  Coming soon
+                </span>
+                <Switch checked={false} disabled />
+              </div>
             </div>
-            <Switch checked={alertsEnabled} onCheckedChange={setAlertsEnabled} />
-          </div>
-        </div>
+
+            <FieldTextarea
+              label="Business info for the rating AI"
+              hint="e.g. 'We only serve residential customers.' 'Archive leads outside our service area.' 'We don't offer drain cleaning.'"
+              value={rateInstructions}
+              onChange={setRateInstructions}
+              rows={4}
+            />
+
+            <div>
+              <Label className="text-[11.5px]">Rating intensity</Label>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={sensitivity}
+                onChange={(e) => setSensitivity(Number(e.target.value))}
+                className="mt-2 w-full accent-emerald-600"
+              />
+              <div className="mt-1 flex justify-between text-[10.5px] text-muted-foreground">
+                <span>Always positive</span>
+                <span>Balanced</span>
+                <span>Always negative</span>
+              </div>
+            </div>
+
+            <ToggleRow
+              label="Message lead analysis"
+              checked={rateMessageAnalysis}
+              onChange={setRateMessageAnalysis}
+            />
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-3 py-2.5 opacity-50">
+              <div>
+                <span className="text-[12.5px]">Call lead analysis</span>
+                <p className="text-[11px] text-muted-foreground">
+                  Requires call recordings — not available via the official API.
+                </p>
+              </div>
+              <Switch checked={false} disabled />
+            </div>
+          </TabsContent>
+
+          {/* NOTIFICATIONS — WhatsApp wired; Discord team alerts; email/SMS soon */}
+          <TabsContent value="notifications" className="space-y-5 pt-4">
+            {/* Team alerts (Discord) */}
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+              <div className="flex items-center gap-2.5">
+                <Bell className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <p className="text-[13px] font-medium">Team alerts (Discord)</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Notify the team on new + replied leads.
+                  </p>
+                </div>
+              </div>
+              <Switch checked={alertsEnabled} onCheckedChange={setAlertsEnabled} />
+            </div>
+
+            {/* WhatsApp lead alerts */}
+            <section className="space-y-3">
+              <SectionEyebrow icon={MessageSquareText}>
+                WhatsApp lead alerts
+              </SectionEyebrow>
+              {!account.projectId && (
+                <p className="text-[11.5px] text-muted-foreground rounded-lg border border-dashed border-border/60 px-3 py-2">
+                  Link a WhatsApp group to this client&apos;s project to enable
+                  alerts. Toggles save now and start firing once a group is linked.
+                </p>
+              )}
+              <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+                <p className="text-[13px] font-medium">Send WhatsApp alerts</p>
+                <Switch checked={waEnabled} onCheckedChange={setWaEnabled} />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <ToggleRow label="New lead" checked={waNewLead} onChange={setWaNewLead} disabled={!waEnabled} />
+                <ToggleRow label="Consumer replies" checked={waConsumerReply} onChange={setWaConsumerReply} disabled={!waEnabled} />
+                <ToggleRow label="Auto-reply sent" checked={waAutoReply} onChange={setWaAutoReply} disabled={!waEnabled} />
+                <ToggleRow label="Lead went cold" checked={waSequenceComplete} onChange={setWaSequenceComplete} disabled={!waEnabled} />
+              </div>
+            </section>
+
+            <div className="rounded-xl border border-dashed border-border/60 px-4 py-3 text-[12px] text-muted-foreground">
+              Email / SMS alerts — <span className="font-medium">coming soon</span>.
+            </div>
+          </TabsContent>
+        </Tabs>
 
         <DialogFooter className="pt-5">
           <Button variant="outline" onClick={onClose} disabled={pending}>
