@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Sparkles,
   Zap,
+  Star,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -41,8 +42,13 @@ import {
   markClientLsaLead,
   submitClientLsaFeedback,
   reconcileAllActiveLsa,
+  analyzeClientLsaLeads,
+  listClientLsaProposals,
+  submitClientLsaRating,
+  dismissClientLsaProposal,
   type LsaAccountView,
   type LsaConfigInput,
+  type AutoRateProposal,
 } from "@/actions/lsa-automation";
 import { LsaPanel, StatTile, LeadAvatar } from "@/components/lsa/lsa-ui";
 import { LsaInboxView } from "@/components/lsa/LsaInboxView";
@@ -76,6 +82,7 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
   const [rows, setRows] = useState(accounts);
   const [editing, setEditing] = useState<LsaAccountView | null>(null);
   const [viewing, setViewing] = useState<LsaAccountView | null>(null);
+  const [ratingFor, setRatingFor] = useState<LsaAccountView | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
@@ -248,6 +255,15 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
                         </Button>
                         <Button
                           size="sm"
+                          variant="ghost"
+                          className="gap-1.5 h-8"
+                          onClick={() => setRatingFor(row)}
+                        >
+                          <Star className="h-3.5 w-3.5" />
+                          Auto-Rate
+                        </Button>
+                        <Button
+                          size="sm"
                           variant="outline"
                           className="gap-1.5 h-8"
                           onClick={() => setEditing(row)}
@@ -279,6 +295,10 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
             )
           }
         />
+      )}
+
+      {ratingFor && (
+        <AutoRateDialog account={ratingFor} onClose={() => setRatingFor(null)} />
       )}
 
       {viewing && (
@@ -400,6 +420,7 @@ function ConfigDialog({
   const [rateInstructions, setRateInstructions] = useState("");
   const [sensitivity, setSensitivity] = useState(50);
   const [rateMessageAnalysis, setRateMessageAnalysis] = useState(true);
+  const [autoRateEnabled, setAutoRateEnabled] = useState(false);
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -428,6 +449,7 @@ function ConfigDialog({
         setRateInstructions(cfg.rateInstructions ?? "");
         setSensitivity(typeof cfg.sensitivity === "number" ? cfg.sensitivity : 50);
         setRateMessageAnalysis(cfg.rateMessageAnalysis ?? true);
+        setAutoRateEnabled(cfg.autoRateEnabled ?? false);
       } else {
         setInitialTemplate(
           "Hi {name}, thanks for reaching out! When's a good time to talk?"
@@ -458,7 +480,7 @@ function ConfigDialog({
       },
       rateInstructions,
       rateMessageAnalysis,
-      // autoRateEnabled intentionally omitted — stays false (feature not live)
+      autoRateEnabled,
     };
     startTransition(async () => {
       const res = await upsertLsaConfig(input);
@@ -682,24 +704,16 @@ function ConfigDialog({
 
           {/* AUTO-RATE — persist-only, visibly not live */}
           <TabsContent value="autorate" className="space-y-5 pt-4">
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12px] text-amber-700 dark:text-amber-300">
-              Auto-rating isn&apos;t live yet — these settings are saved and will
-              apply when it ships.
-            </div>
-
-            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3 opacity-70">
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
               <div>
-                <p className="text-[13px] font-medium">Enable Auto-Rate</p>
+                <p className="text-[13px] font-medium">Enable Auto-Rate sweep</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Automatically rate bad leads to win back Google credit.
+                  Hourly, the AI proposes ratings for new leads. Review + submit
+                  them from the Auto-Rate button. Nothing is sent to Google
+                  automatically.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="rounded-full bg-muted/85 dark:bg-card/40 px-2 py-0.5 text-[10px] font-medium text-muted-foreground ring-1 ring-inset ring-border/60">
-                  Coming soon
-                </span>
-                <Switch checked={false} disabled />
-              </div>
+              <Switch checked={autoRateEnabled} onCheckedChange={setAutoRateEnabled} />
             </div>
 
             <FieldTextarea
@@ -835,4 +849,135 @@ function FieldTextarea({
 function clampHour(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.min(23, Math.max(0, Math.round(n)));
+}
+
+/* ---- Auto-Rate review dialog --------------------------------------- */
+
+function AutoRateDialog({
+  account,
+  onClose,
+}: {
+  account: LsaAccountView;
+  onClose: () => void;
+}) {
+  const [rows, setRows] = useState<AutoRateProposal[]>([]);
+  const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    startTransition(async () => {
+      setRows(await listClientLsaProposals(account.lsaCustomerId));
+    });
+  }, [account.lsaCustomerId]);
+
+  function analyze() {
+    startTransition(async () => {
+      const res = await analyzeClientLsaLeads(account.lsaCustomerId);
+      if ("error" in res) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Analyzed — ${res.proposed} new proposal(s)`);
+      setRows(await listClientLsaProposals(account.lsaCustomerId));
+    });
+  }
+  function submit(leadId: string) {
+    startTransition(async () => {
+      const res = await submitClientLsaRating(account.lsaCustomerId, leadId);
+      if ("error" in res) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Submitted to Google");
+      setRows((rs) => rs.filter((r) => r.leadId !== leadId));
+    });
+  }
+  function dismiss(leadId: string) {
+    startTransition(async () => {
+      const res = await dismissClientLsaProposal(account.lsaCustomerId, leadId);
+      if ("error" in res) {
+        toast.error(res.error);
+        return;
+      }
+      setRows((rs) => rs.filter((r) => r.leadId !== leadId));
+    });
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="w-[95vw] sm:max-w-[min(760px,95vw)] max-h-[88vh] overflow-y-auto gap-0">
+        <DialogHeader className="pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <DialogTitle className="text-[16px] tracking-tight truncate">
+              Auto-Rate — {account.businessName}
+            </DialogTitle>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={analyze}
+              disabled={pending}
+              className="gap-1.5"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {pending ? "Working…" : "Analyze leads"}
+            </Button>
+          </div>
+        </DialogHeader>
+
+        {rows.length === 0 ? (
+          <p className="text-[12.5px] text-muted-foreground rounded-lg border border-dashed border-border/60 px-3 py-8 text-center">
+            No proposals yet. Click &ldquo;Analyze leads&rdquo; to have the AI
+            review this client&apos;s message leads.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {rows.map((r) => (
+              <div
+                key={r.leadId}
+                className="analytics-subcard rounded-xl border border-border/60 p-3"
+              >
+                <div className="flex items-center gap-2 mb-1.5">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
+                      r.proposal === "BAD"
+                        ? "bg-rose-500/12 text-rose-600 dark:text-rose-400 ring-rose-500/25"
+                        : "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/25"
+                    }`}
+                  >
+                    {r.proposal}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {r.reasonCategory} · {r.confidence}% · {r.service ?? "LSA lead"}
+                  </span>
+                </div>
+                {r.preview && (
+                  <p className="text-[12px] text-muted-foreground line-clamp-2 mb-1">
+                    &ldquo;{r.preview}&rdquo;
+                  </p>
+                )}
+                <p className="text-[12.5px] mb-2">{r.rationale}</p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => submit(r.leadId)}
+                    disabled={pending}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white"
+                  >
+                    Submit to Google
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => dismiss(r.leadId)}
+                    disabled={pending}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
 }
