@@ -6,6 +6,7 @@ import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
 import { notifyLeadEvent } from "./notify";
+import { analyzeLeadsForCustomer } from "./auto-rate-run";
 
 const BATCH = 50;
 
@@ -203,4 +204,33 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
     }
   }
   return { ran, failed };
+}
+
+/**
+ * Opt-in Auto-Rate sweep: for enabled + active clients with message analysis on,
+ * judge eligible leads and store proposals for human review (never sends).
+ */
+export async function tickLsaAutoRate(): Promise<{ ran: number; proposed: number }> {
+  const configs = await prisma.lsaAutomationConfig.findMany({
+    where: { autoRateEnabled: true, rateMessageAnalysis: true },
+    select: { lsaCustomerId: true },
+  });
+  if (configs.length === 0) return { ran: 0, proposed: 0 };
+  const activeIds = await listActiveLsaCustomerIds();
+  let ran = 0;
+  let proposed = 0;
+  for (const cfg of configs) {
+    if (!activeIds.has(cfg.lsaCustomerId)) continue; // cancelled client — skip
+    try {
+      const res = await analyzeLeadsForCustomer(cfg.lsaCustomerId);
+      proposed += res.proposed;
+      ran += 1;
+    } catch (err) {
+      console.error(
+        `[lsa-autorate] tick failed for ${cfg.lsaCustomerId}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+  return { ran, proposed };
 }

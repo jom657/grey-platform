@@ -2,7 +2,7 @@ import cron from "node-cron";
 import { sendDailyDigests, sendWeeklyDigests } from "@/actions/email";
 import { tickScheduledSkills } from "@/lib/agents/skills/scheduler";
 import { tickAutomations } from "@/lib/automations/scheduler";
-import { tickLsaSync, tickLsaReply, tickLsaFollowups } from "@/lib/lsa/scheduler";
+import { tickLsaSync, tickLsaReply, tickLsaFollowups, tickLsaAutoRate } from "@/lib/lsa/scheduler";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 
@@ -69,6 +69,19 @@ export function startScheduler() {
       if (ran > 0 || failed > 0) console.log(`[scheduler] lsa follow-ups: ${ran} sent, ${failed} failed`);
     } catch (err) {
       console.error("[scheduler] lsa follow-ups crashed:", err);
+    }
+  });
+
+  // LSA auto-rate sweep — hourly. Opt-in per client (autoRateEnabled). The AI
+  // proposes GOOD/BAD ratings for eligible message leads; nothing is sent to
+  // Google here — proposals await human review + submit.
+  cron.schedule("0 * * * *", async () => {
+    try {
+      const { ran, proposed } = await tickLsaAutoRate();
+      if (ran > 0 || proposed > 0)
+        console.log(`[scheduler] lsa auto-rate: ${ran} clients, ${proposed} proposed`);
+    } catch (err) {
+      console.error("[scheduler] lsa auto-rate crashed:", err);
     }
   });
 
