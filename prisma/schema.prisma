@@ -2046,6 +2046,12 @@ model LsaLead {
   lastReadAt        DateTime?
   feedbackSubmitted Boolean       @default(false)
   rating            String?
+  ratingProposal       String?   // AI proposal: "GOOD" | "BAD" (pre-submit)
+  ratingReasonCategory String?   // SPAM | OUT_OF_AREA | WRONG_SERVICE | NOT_SERIOUS | VALID
+  ratingRationale      String?   @db.Text
+  ratingConfidence     Int?      // 0-100 (for the future hybrid auto-submit gate)
+  ratingProposedAt     DateTime?
+  ratingDismissedAt    DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
