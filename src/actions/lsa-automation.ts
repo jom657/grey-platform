@@ -10,6 +10,8 @@ import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
 import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@/lib/lsa/ads-api";
 import { listActiveLsaCustomerIds, syncClientLeads } from "@/lib/lsa/sync";
 import { notifyWhatsappSchema } from "@/lib/lsa/config-schema";
+import { analyzeLeadsForCustomer } from "@/lib/lsa/auto-rate-run";
+import { humanizeService } from "@/lib/lsa/format";
 import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import type { LsaAutomationConfig } from "@prisma/client";
 
@@ -596,4 +598,99 @@ export async function reconcileAllActiveLsa(): Promise<
   }
   revalidatePath(TOOLS_PATH);
   return { ok: true, clients, leads, failed };
+}
+
+/* ---- Admin (Tools page) Auto-Rate (review-first) ---- */
+
+export type AutoRateProposal = {
+  leadId: string;
+  googleLeadId: string;
+  service: string | null;
+  preview: string | null;
+  proposal: "GOOD" | "BAD";
+  reasonCategory: string;
+  rationale: string;
+  confidence: number;
+  proposedAt: string | null;
+};
+
+export async function analyzeClientLsaLeads(
+  lsaCustomerId: string
+): Promise<{ ok: true; proposed: number } | { error: string }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  try {
+    const { proposed } = await analyzeLeadsForCustomer(lsaCustomerId);
+    revalidatePath(TOOLS_PATH);
+    return { ok: true, proposed };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Analysis failed" };
+  }
+}
+
+export async function listClientLsaProposals(
+  lsaCustomerId: string
+): Promise<AutoRateProposal[]> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const leads = await prisma.lsaLead.findMany({
+    where: {
+      lsaCustomerId,
+      ratingProposal: { not: null },
+      ratingDismissedAt: null,
+      feedbackSubmitted: false,
+    },
+    orderBy: { ratingProposedAt: "desc" },
+    take: 100,
+    include: { messages: { orderBy: { sentAt: "desc" }, take: 1 } },
+  });
+  return leads.map((l) => ({
+    leadId: l.id,
+    googleLeadId: l.googleLeadId,
+    service: humanizeService(l.serviceId),
+    preview: l.messages[0]?.body ?? null,
+    proposal: (l.ratingProposal as "GOOD" | "BAD") ?? "BAD",
+    reasonCategory: l.ratingReasonCategory ?? "",
+    rationale: l.ratingRationale ?? "",
+    confidence: l.ratingConfidence ?? 0,
+    proposedAt: l.ratingProposedAt?.toISOString() ?? null,
+  }));
+}
+
+export async function submitClientLsaRating(
+  lsaCustomerId: string,
+  leadId: string
+): Promise<{ ok: true } | { error: string }> {
+  const lead = await loadClientOwnedLead(lsaCustomerId, leadId);
+  if (lead.ratingProposal !== "GOOD" && lead.ratingProposal !== "BAD") {
+    return { error: "No proposal to submit for this lead" };
+  }
+  const rating = lead.ratingProposal as "GOOD" | "BAD";
+  try {
+    await provideLeadFeedback(
+      lead.lsaCustomerId,
+      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
+      rating,
+      lead.ratingRationale ?? undefined
+    );
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Feedback failed" };
+  }
+  await prisma.lsaLead.update({
+    where: { id: leadId },
+    data: { feedbackSubmitted: true, rating },
+  });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
+}
+
+export async function dismissClientLsaProposal(
+  lsaCustomerId: string,
+  leadId: string
+): Promise<{ ok: true } | { error: string }> {
+  await loadClientOwnedLead(lsaCustomerId, leadId);
+  await prisma.lsaLead.update({
+    where: { id: leadId },
+    data: { ratingDismissedAt: new Date() },
+  });
+  revalidatePath(TOOLS_PATH);
+  return { ok: true };
 }
