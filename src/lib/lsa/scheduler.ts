@@ -5,6 +5,7 @@ import { draftLeadReply, selectTemplate } from "./reply-drafter";
 import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
+import { notifyLeadEvent } from "./notify";
 
 const BATCH = 50;
 
@@ -82,6 +83,12 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
             source: LsaMessageSource.AUTO_REPLY,
             body: reply,
           },
+        });
+        await notifyLeadEvent({
+          config: cfg,
+          lead: s.lead,
+          event: "autoReply",
+          preview: reply,
         });
         const fu = initialFollowupState(parseFollowups(cfg.followups), now);
         await prisma.lsaLead.update({
@@ -167,6 +174,20 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
             source: LsaMessageSource.FOLLOWUP,
             body: reply,
           },
+        });
+        await notifyLeadEvent({
+          config: cfg,
+          lead,
+          event: "autoReply",
+          preview: reply,
+        });
+      }
+      if (step.sequenceComplete) {
+        await notifyLeadEvent({
+          config: cfg,
+          lead,
+          event: "sequenceComplete",
+          followupCount: steps.length,
         });
       }
       ran += 1;

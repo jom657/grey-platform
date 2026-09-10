@@ -15,6 +15,7 @@ import {
 } from "./ads-api";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { notifyDiscord } from "@/lib/notifications/discord";
+import { notifyLeadEvent } from "./notify";
 
 const WINDOW_DAYS = 3;
 const CONVO_CAP = 25; // max conversation fetches per client per sync (quota)
@@ -194,6 +195,14 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
           ],
         });
       }
+      if (transitionedToResponded) {
+        await notifyLeadEvent({
+          config: cfg,
+          lead: row,
+          event: "consumerReply",
+          preview: latestConsumerText,
+        });
+      }
     }
 
     // Inbound (consumer) messages — deduped by googleConversationId.
@@ -224,6 +233,14 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
             color: 0x36d399,
           },
         ],
+      });
+    }
+    if (created && row) {
+      await notifyLeadEvent({
+        config: cfg,
+        lead: row,
+        event: "newLead",
+        preview: latestConsumerText,
       });
     }
 
