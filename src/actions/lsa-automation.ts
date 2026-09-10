@@ -9,6 +9,7 @@ import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
 import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@/lib/lsa/ads-api";
 import { listActiveLsaCustomerIds, syncClientLeads } from "@/lib/lsa/sync";
+import { notifyWhatsappSchema } from "@/lib/lsa/config-schema";
 import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import type { LsaAutomationConfig } from "@prisma/client";
 
@@ -113,6 +114,11 @@ const configSchema = z.object({
     }
   }, "Invalid timezone"),
   alertsEnabled: z.boolean(),
+  notifyWhatsapp: notifyWhatsappSchema.optional(),
+  rateInstructions: z.string().trim().optional().nullable(),
+  autoRateEnabled: z.boolean().optional(),
+  rateMessageAnalysis: z.boolean().optional(),
+  rateCallAnalysis: z.boolean().optional(),
 });
 
 export type LsaConfigInput = z.infer<typeof configSchema>;
@@ -136,6 +142,11 @@ export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true
       businessHours: d.businessHours ?? Prisma.DbNull,
       timezone: d.timezone,
       alertsEnabled: d.alertsEnabled,
+      notifyWhatsapp: d.notifyWhatsapp ?? Prisma.DbNull,
+      rateInstructions: d.rateInstructions ?? null,
+      autoRateEnabled: d.autoRateEnabled ?? false,
+      rateMessageAnalysis: d.rateMessageAnalysis ?? true,
+      rateCallAnalysis: d.rateCallAnalysis ?? false,
     },
     update: {
       businessName: d.businessName ?? null,
@@ -148,6 +159,11 @@ export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true
       businessHours: d.businessHours ?? Prisma.DbNull,
       timezone: d.timezone,
       alertsEnabled: d.alertsEnabled,
+      notifyWhatsapp: d.notifyWhatsapp ?? Prisma.DbNull,
+      rateInstructions: d.rateInstructions ?? null,
+      autoRateEnabled: d.autoRateEnabled ?? false,
+      rateMessageAnalysis: d.rateMessageAnalysis ?? true,
+      rateCallAnalysis: d.rateCallAnalysis ?? false,
     },
   });
   revalidatePath(TOOLS_PATH);
