@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import { humanizeService } from "@/lib/lsa/format";
+
+export { humanizeService };
 
 /**
  * Shared visual primitives for the LSA surfaces (Tools config page +
@@ -132,16 +135,6 @@ export function formatMessageDate(iso: string | null | undefined): string {
 }
 
 /** "repair_garage_door" / "xcat:service_area_business_garage_door_pro" → readable. */
-export function humanizeService(serviceId: string | null | undefined): string | null {
-  if (!serviceId) return null;
-  const raw = serviceId.includes(":") ? serviceId.split(":").pop()! : serviceId;
-  const cleaned = raw
-    .replace(/^(service_area_business_|job_type_id_)/, "")
-    .replace(/_/g, " ")
-    .trim();
-  if (!cleaned) return null;
-  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-}
 
 /** Best available lead title: contact name → service → fallback. */
 export function leadTitle(
