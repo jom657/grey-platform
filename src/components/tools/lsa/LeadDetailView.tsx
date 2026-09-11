@@ -95,7 +95,7 @@ export function LeadDetailView({
         {businessName} · leads
       </Link>
 
-      <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] items-start">
+      <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] items-stretch">
         {/* ── Left rail: Lead details, then Manage ───────────────── */}
         <div className="space-y-5">
           <LsaPanel className="flex flex-col overflow-hidden">
@@ -273,8 +273,8 @@ export function LeadDetailView({
 
         {/* ── Conversation ───────────────────────────────────────── */}
         <LsaPanel
-          className="h-[calc(100vh-240px)] min-h-[460px] max-h-[760px]"
-          bodyClassName="flex flex-col h-full"
+          className="min-h-[460px] max-h-[calc(100vh-120px)]"
+          bodyClassName="flex flex-col h-full min-h-0"
         >
           <div className="flex items-center gap-2 px-5 py-3.5 border-b border-border/40">
             <MessagesSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
