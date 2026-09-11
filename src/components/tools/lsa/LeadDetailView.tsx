@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type ComponentType, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -11,9 +11,6 @@ import {
   Archive,
   RotateCcw,
   Sparkles,
-  Wrench,
-  Hash,
-  Clock,
   MessagesSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,22 +24,22 @@ import {
   type LsaLeadDetail,
 } from "@/actions/lsa-automation";
 
-function MetaCell({
-  icon: Icon,
-  label,
-  children,
-}: {
-  icon: ComponentType<{ className?: string }>;
-  label: string;
-  children: ReactNode;
-}) {
+/** One even label / value row in the details column. */
+function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="rounded-xl bg-muted/40 px-3 py-2.5">
-      <div className="flex items-center gap-1.5 text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
-        <Icon className="h-3 w-3" />
-        {label}
-      </div>
-      <div className="mt-1 text-[12.5px] font-medium">{children}</div>
+    <div className="flex items-center justify-between gap-4 px-5 py-3 border-b border-border/40 last:border-0">
+      <span className="text-[11.5px] text-muted-foreground shrink-0">{label}</span>
+      <span className="text-[12.5px] font-medium text-right min-w-0 truncate">
+        {children}
+      </span>
+    </div>
+  );
+}
+
+function PanelHeader({ children }: { children: ReactNode }) {
+  return (
+    <div className="px-5 py-3.5 border-b border-border/40">
+      <h3 className="text-[13px] font-semibold tracking-tight">{children}</h3>
     </div>
   );
 }
@@ -98,174 +95,58 @@ export function LeadDetailView({
         {businessName} · leads
       </Link>
 
-      <div className="grid gap-5 lg:grid-cols-[340px_1fr] items-start">
-        {/* ── Info panel ─────────────────────────────────────────── */}
-        <LsaPanel className="p-5 lg:sticky lg:top-6">
-          <p className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-emerald-600 dark:text-emerald-400">
-            <Wrench className="h-3 w-3" />
-            Lead
-          </p>
-          <h2 className="mt-1.5 text-[19px] font-bold tracking-tight leading-snug">
-            {detail.service ?? "LSA lead"}
-          </h2>
-          <div className="mt-2 flex items-center gap-2">
-            <LeadStatusChip status={detail.status} />
-            <span className="text-[11.5px] text-muted-foreground">
+      <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)_300px] items-stretch">
+        {/* ── Lead details ───────────────────────────────────────── */}
+        <LsaPanel className="flex flex-col overflow-hidden">
+          <PanelHeader>Lead details</PanelHeader>
+          <div className="flex flex-col">
+            <Row label="Company">{businessName}</Row>
+            <Row label="Service">{detail.service ?? "—"}</Row>
+            <Row label="Type">Message</Row>
+            <Row label="Received">
               {formatMessageDate(detail.leadCreatedAt ?? detail.lastMessageAt)}
-            </span>
-          </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <MetaCell icon={MessagesSquare} label="Type">
-              Message
-            </MetaCell>
-            <MetaCell icon={Hash} label="Lead ID">
-              <span className="tabular-nums">{detail.googleLeadId}</span>
-            </MetaCell>
-          </div>
-
-          {/* Rating */}
-          <div className="mt-2 rounded-xl bg-muted/40 px-3 py-2.5">
-            <div className="flex items-center gap-1.5 text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
-              <Sparkles className="h-3 w-3" />
-              Rating
-            </div>
-            {detail.feedbackSubmitted && detail.rating ? (
-              <p
-                className={`mt-1 text-[12.5px] font-semibold ${
-                  bad
-                    ? "text-rose-600 dark:text-rose-400"
-                    : "text-emerald-600 dark:text-emerald-400"
-                }`}
-              >
-                Submitted · {detail.rating}
-                {bad && detail.reasonCategory ? ` · ${detail.reasonCategory}` : ""}
-              </p>
-            ) : (
-              <p className="mt-1 text-[12.5px] text-muted-foreground/70">Not rated</p>
-            )}
-          </div>
-
-          {/* Pending AI proposal */}
-          {!detail.feedbackSubmitted && detail.ratingProposal && (
-            <div className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.07] p-3">
-              <p className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                <Sparkles className="h-3 w-3" />
-                AI proposal
-              </p>
-              <p className="mt-1 text-[12.5px] font-semibold">
-                {detail.ratingProposal}
-                {detail.reasonCategory ? ` · ${detail.reasonCategory}` : ""}
-                {detail.confidence != null ? (
-                  <span className="text-muted-foreground font-normal">
-                    {" "}
-                    · {detail.confidence}%
-                  </span>
-                ) : null}
-              </p>
-              {detail.rationale && (
-                <p className="mt-1 text-[11.5px] text-muted-foreground leading-relaxed">
-                  {detail.rationale}
-                </p>
+            </Row>
+            <Row label="LSA Lead ID">
+              <span className="tabular-nums text-muted-foreground">
+                {detail.googleLeadId}
+              </span>
+            </Row>
+            <Row label="Status">
+              <LeadStatusChip status={detail.status} />
+            </Row>
+            <Row label="Rate status">
+              {detail.feedbackSubmitted && detail.rating ? (
+                <span
+                  className={
+                    bad
+                      ? "text-rose-600 dark:text-rose-400 font-semibold"
+                      : "text-emerald-600 dark:text-emerald-400 font-semibold"
+                  }
+                >
+                  {detail.rating}
+                  {bad && detail.reasonCategory ? ` · ${detail.reasonCategory}` : ""}
+                </span>
+              ) : (
+                <span className="text-muted-foreground/60">Not rated</span>
               )}
-              <div className="mt-2.5 flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    run(
-                      () => submitClientLsaRating(lsaCustomerId, detail.id),
-                      "Rating submitted to Google"
-                    )
-                  }
-                  disabled={pending}
-                  className="h-8 bg-emerald-600 hover:bg-emerald-500 text-white"
-                >
-                  Submit to Google
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8"
-                  onClick={() =>
-                    run(
-                      () => dismissClientLsaProposal(lsaCustomerId, detail.id),
-                      "Proposal dismissed"
-                    )
-                  }
-                  disabled={pending}
-                >
-                  Dismiss
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Status actions */}
-          <div className="mt-4 pt-4 border-t border-border/40">
-            <p className="text-[11px] text-muted-foreground mb-2">
-              Mark this lead{" "}
-              <span className="text-muted-foreground/70">(internal — not sent to Google)</span>
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8 gap-1.5"
-                disabled={pending || detail.status === "BOOKED"}
-                onClick={() =>
-                  run(() => markClientLsaLead(lsaCustomerId, detail.id, "BOOKED"), "Marked booked")
-                }
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Booked
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8 gap-1.5"
-                disabled={pending || detail.status === "ARCHIVED"}
-                onClick={() =>
-                  run(
-                    () => markClientLsaLead(lsaCustomerId, detail.id, "ARCHIVED"),
-                    "Marked archived"
-                  )
-                }
-              >
-                <Archive className="h-3.5 w-3.5" />
-                Archive
-              </Button>
-              {closed && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-8 gap-1.5"
-                  disabled={pending}
-                  onClick={() =>
-                    run(() => markClientLsaLead(lsaCustomerId, detail.id, "NEW"), "Reopened")
-                  }
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Reopen
-                </Button>
-              )}
-            </div>
+            </Row>
           </div>
         </LsaPanel>
 
         {/* ── Conversation ───────────────────────────────────────── */}
-        <LsaPanel className="flex flex-col overflow-hidden">
+        <LsaPanel className="flex flex-col overflow-hidden h-[calc(100vh-240px)] min-h-[460px] max-h-[760px]">
           <div className="flex items-center gap-2 px-5 py-3.5 border-b border-border/40">
             <MessagesSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            <h3 className="text-[13px] font-semibold tracking-tight">Conversation</h3>
+            <h3 className="text-[13px] font-semibold tracking-tight">Messages</h3>
             <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">
               {detail.messages.length} message
               {detail.messages.length === 1 ? "" : "s"}
             </span>
           </div>
 
-          <div className="max-h-[calc(100vh-320px)] min-h-[240px] overflow-y-auto px-5 py-5 space-y-4">
+          <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
             {detail.messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
+              <div className="flex flex-col items-center justify-center gap-2 h-full text-center">
                 <MessagesSquare className="h-6 w-6 text-muted-foreground/40" />
                 <p className="text-[12.5px] text-muted-foreground">No messages yet.</p>
               </div>
@@ -285,7 +166,7 @@ export function LeadDetailView({
                   <div
                     key={m.id}
                     className={`flex flex-col ${inbound ? "items-start" : "items-end"} ${
-                      newRun ? "mt-1" : "-mt-2"
+                      newRun ? "" : "-mt-2.5"
                     }`}
                   >
                     {newRun && (
@@ -294,7 +175,7 @@ export function LeadDetailView({
                       </span>
                     )}
                     <div
-                      className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 shadow-sm ${
+                      className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 ${
                         inbound
                           ? "bg-muted/70 rounded-tl-md"
                           : "bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/20 rounded-tr-md"
@@ -303,8 +184,7 @@ export function LeadDetailView({
                       <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
                         {m.body}
                       </p>
-                      <p className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground tabular-nums">
-                        <Clock className="h-2.5 w-2.5" />
+                      <p className="mt-1 text-[10px] text-muted-foreground tabular-nums">
                         {formatMessageDate(m.sentAt)}
                       </p>
                     </div>
@@ -314,7 +194,6 @@ export function LeadDetailView({
             )}
           </div>
 
-          {/* Composer */}
           <div className="border-t border-border/40 p-3">
             <div className="flex items-end gap-2">
               <Textarea
@@ -343,6 +222,140 @@ export function LeadDetailView({
               Replies go to the customer on {businessName}&apos;s behalf and stop the auto
               follow-up sequence.
             </p>
+          </div>
+        </LsaPanel>
+
+        {/* ── Manage rail ────────────────────────────────────────── */}
+        <LsaPanel className="flex flex-col overflow-hidden">
+          <PanelHeader>Manage</PanelHeader>
+          <div className="p-4 space-y-4">
+            {/* Rating */}
+            <div>
+              <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                <Sparkles className="h-3 w-3" />
+                Rating
+              </p>
+              {detail.feedbackSubmitted && detail.rating ? (
+                <p
+                  className={`mt-1.5 text-[12.5px] font-semibold ${
+                    bad
+                      ? "text-rose-600 dark:text-rose-400"
+                      : "text-emerald-600 dark:text-emerald-400"
+                  }`}
+                >
+                  Submitted to Google · {detail.rating}
+                </p>
+              ) : detail.ratingProposal ? (
+                <div className="mt-1.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.07] p-3">
+                  <p className="text-[12.5px] font-semibold">
+                    {detail.ratingProposal}
+                    {detail.reasonCategory ? ` · ${detail.reasonCategory}` : ""}
+                    {detail.confidence != null ? (
+                      <span className="text-muted-foreground font-normal">
+                        {" "}
+                        · {detail.confidence}%
+                      </span>
+                    ) : null}
+                  </p>
+                  {detail.rationale && (
+                    <p className="mt-1 text-[11.5px] text-muted-foreground leading-relaxed">
+                      {detail.rationale}
+                    </p>
+                  )}
+                  <div className="mt-2.5 flex flex-col gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        run(
+                          () => submitClientLsaRating(lsaCustomerId, detail.id),
+                          "Rating submitted to Google"
+                        )
+                      }
+                      disabled={pending}
+                      className="h-8 w-full bg-emerald-600 hover:bg-emerald-500 text-white"
+                    >
+                      Submit to Google
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 w-full"
+                      onClick={() =>
+                        run(
+                          () => dismissClientLsaProposal(lsaCustomerId, detail.id),
+                          "Proposal dismissed"
+                        )
+                      }
+                      disabled={pending}
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-1.5 text-[12px] text-muted-foreground/70">
+                  No AI proposal yet. Run{" "}
+                  <span className="font-medium text-muted-foreground">Analyze</span> from
+                  the account&apos;s Auto-Rate dialog.
+                </p>
+              )}
+            </div>
+
+            {/* Status */}
+            <div className="pt-4 border-t border-border/40">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                Lead status
+              </p>
+              <p className="mt-1 text-[10.5px] text-muted-foreground/70">
+                Internal only — not sent to Google.
+              </p>
+              <div className="mt-2.5 flex flex-col gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 w-full justify-start gap-2"
+                  disabled={pending || detail.status === "BOOKED"}
+                  onClick={() =>
+                    run(
+                      () => markClientLsaLead(lsaCustomerId, detail.id, "BOOKED"),
+                      "Marked booked"
+                    )
+                  }
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Mark booked
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 w-full justify-start gap-2"
+                  disabled={pending || detail.status === "ARCHIVED"}
+                  onClick={() =>
+                    run(
+                      () => markClientLsaLead(lsaCustomerId, detail.id, "ARCHIVED"),
+                      "Marked archived"
+                    )
+                  }
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  Archive
+                </Button>
+                {closed && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 w-full justify-start gap-2"
+                    disabled={pending}
+                    onClick={() =>
+                      run(() => markClientLsaLead(lsaCustomerId, detail.id, "NEW"), "Reopened")
+                    }
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reopen
+                  </Button>
+                )}
+              </div>
+            </div>
           </div>
         </LsaPanel>
       </div>
