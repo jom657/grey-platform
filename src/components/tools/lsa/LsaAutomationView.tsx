@@ -48,13 +48,7 @@ import {
   getLsaConfig,
   upsertLsaConfig,
   toggleLsaAutomation,
-  listClientLsaLeads,
-  getClientLsaLeadThread,
-  reconcileClientLsaMessages,
   markClientLsaRead,
-  sendClientLsaReply,
-  markClientLsaLead,
-  submitClientLsaFeedback,
   reconcileAllActiveLsa,
   analyzeClientLsaLeads,
   listClientLsaProposals,
@@ -65,7 +59,6 @@ import {
   type AutoRateProposal,
 } from "@/actions/lsa-automation";
 import { LsaPanel, StatTile, LeadAvatar } from "@/components/lsa/lsa-ui";
-import { LsaInboxView } from "@/components/lsa/LsaInboxView";
 
 type Followup = { delayMinutes: number; template: string };
 
@@ -126,6 +119,46 @@ function IconAction({
   );
 }
 
+/** Human description of the Auto-Rate intensity level, shown live under the slider. */
+function intensityDescriptor(s: number): { name: string; desc: string } {
+  if (s <= 20)
+    return {
+      name: "Always positive",
+      desc: "Almost never disputes — only blatant spam is rated BAD.",
+    };
+  if (s <= 40)
+    return {
+      name: "Mostly positive",
+      desc: "Gives leads the benefit of the doubt; rates BAD only when clearly invalid (obvious spam, plainly out of area).",
+    };
+  if (s <= 60)
+    return {
+      name: "Balanced",
+      desc: "Reviews each conversation like a real manager — weighs customer intent, service fit, and location before rating.",
+    };
+  if (s <= 80)
+    return {
+      name: "Mostly negative",
+      desc: "Leans toward disputing. A lead that only sends a first message and doesn't clearly match your service or area is rated BAD.",
+    };
+  return {
+    name: "Always negative",
+    desc: "Aggressively disputes anything that isn't an obvious, in-area, in-service prospect.",
+  };
+}
+
+function IntensityDescription({ value }: { value: number }) {
+  const d = intensityDescriptor(value);
+  return (
+    <div className="mt-2 rounded-lg bg-muted/40 px-3 py-2">
+      <p className="text-[11.5px] font-medium">
+        {d.name} <span className="text-muted-foreground font-normal">(selected)</span>
+      </p>
+      <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">{d.desc}</p>
+    </div>
+  );
+}
+
 /** Plain-language "what this tab does + impact" callout at the top of a tab. */
 function TabIntro({ children }: { children: ReactNode }) {
   return (
@@ -162,7 +195,6 @@ function ToggleRow({
 export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) {
   const [rows, setRows] = useState(accounts);
   const [editing, setEditing] = useState<LsaAccountView | null>(null);
-  const [viewing, setViewing] = useState<LsaAccountView | null>(null);
   const [ratingFor, setRatingFor] = useState<LsaAccountView | null>(null);
   const [query, setQuery] = useState("");
   const [pending, startTransition] = useTransition();
@@ -202,14 +234,14 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
   }, [rows]);
 
   function openMessages(row: LsaAccountView) {
-    setViewing(row);
     if (row.unreadCount > 0) {
-      // Optimistically clear the badge; opening the inbox marks it read.
+      // Optimistically clear the badge; the lead page marks them read.
       setRows((rs) =>
         rs.map((r) => (r.lsaCustomerId === row.lsaCustomerId ? { ...r, unreadCount: 0 } : r))
       );
       void markClientLsaRead(row.lsaCustomerId);
     }
+    router.push(`/tools/lsa/${row.lsaCustomerId}`);
   }
 
   function onToggle(row: LsaAccountView, next: boolean) {
@@ -448,38 +480,6 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
         <AutoRateDialog account={ratingFor} onClose={() => setRatingFor(null)} />
       )}
 
-      {viewing && (
-        <Dialog open onOpenChange={(o) => !o && setViewing(null)}>
-          <DialogContent className="w-[95vw] sm:max-w-[min(1100px,95vw)] max-h-[88vh] overflow-hidden gap-0">
-            <DialogHeader className="pb-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
-                  <MessageSquare className="h-[17px] w-[17px]" />
-                </div>
-                <div className="min-w-0">
-                  <DialogTitle className="text-[16px] tracking-tight truncate">
-                    {viewing.businessName} — messages
-                  </DialogTitle>
-                  <p className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
-                    LSA #{viewing.lsaCustomerId}
-                  </p>
-                </div>
-              </div>
-            </DialogHeader>
-            <LsaInboxView
-              loadLeads={() => listClientLsaLeads(viewing.lsaCustomerId)}
-              loadThread={(leadId) => getClientLsaLeadThread(viewing.lsaCustomerId, leadId)}
-              onRefresh={() => reconcileClientLsaMessages(viewing.lsaCustomerId)}
-              actions={{
-                onReply: (leadId, text) => sendClientLsaReply(viewing.lsaCustomerId, leadId, text),
-                onMark: (leadId, status) => markClientLsaLead(viewing.lsaCustomerId, leadId, status),
-                onFeedback: (leadId, rating) =>
-                  submitClientLsaFeedback(viewing.lsaCustomerId, leadId, rating),
-              }}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
     </div>
   );
 }
@@ -891,13 +891,26 @@ function ConfigDialog({
               <Switch checked={autoRateEnabled} onCheckedChange={setAutoRateEnabled} />
             </div>
 
-            <FieldTextarea
-              label="Business info for the rating AI"
-              hint="e.g. 'We only serve residential customers.' 'Archive leads outside our service area.' 'We don't offer drain cleaning.'"
-              value={rateInstructions}
-              onChange={setRateInstructions}
-              rows={4}
-            />
+            <div>
+              <FieldTextarea
+                label="Business info for the rating AI"
+                hint="What the AI needs to know to judge a lead — services, service area, and what to treat as a bad lead. Applies to message-lead ratings."
+                value={rateInstructions}
+                onChange={setRateInstructions}
+                rows={4}
+              />
+              <div className="mt-1.5 rounded-lg border border-dashed border-border/60 px-3 py-2">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">
+                  Examples
+                </p>
+                <ul className="text-[11px] text-muted-foreground space-y-0.5 list-disc pl-4">
+                  <li>We only serve residential customers.</li>
+                  <li>Archive leads outside Austin, Round Rock, and Cedar Park.</li>
+                  <li>We do not offer drain cleaning.</li>
+                  <li>Treat same-day emergency repair requests as high-value leads.</li>
+                </ul>
+              </div>
+            </div>
 
             <div>
               <Label className="text-[11.5px]">Rating intensity</Label>
@@ -914,6 +927,11 @@ function ConfigDialog({
                 <span>Balanced</span>
                 <span>Always negative</span>
               </div>
+              <IntensityDescription value={sensitivity} />
+              <p className="text-[11px] text-muted-foreground mt-2">
+                Note: if a lead&apos;s first message doesn&apos;t match your service
+                type or area, the AI will rate it negatively.
+              </p>
             </div>
 
             <ToggleRow

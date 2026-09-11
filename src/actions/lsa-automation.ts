@@ -87,6 +87,37 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
   return rows;
 }
 
+export type LsaAccountMeta = {
+  lsaCustomerId: string;
+  businessName: string;
+  projectId: string | null;
+};
+
+// Lightweight name/project lookup for the dedicated lead pages' headers.
+export async function getLsaAccountMeta(
+  lsaCustomerId: string
+): Promise<LsaAccountMeta> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const fallback: LsaAccountMeta = {
+    lsaCustomerId,
+    businessName: `LSA #${lsaCustomerId}`,
+    projectId: null,
+  };
+  if (!isMagnetConfigured()) return fallback;
+  const rows = await magnetQuery<{ id: number; business_name: string }>(
+    "SELECT id, business_name FROM clients WHERE $1 = ANY(string_to_array(replace(lsa_customer_id, ' ', ''), ',')) LIMIT 1",
+    [lsaCustomerId]
+  );
+  const c = rows[0];
+  if (!c) return fallback;
+  const lookup = await buildProjectLookup([c.id]);
+  return {
+    lsaCustomerId,
+    businessName: c.business_name || fallback.businessName,
+    projectId: lookup.get(c.id)?.projectId ?? null,
+  };
+}
+
 export async function getLsaConfig(lsaCustomerId: string): Promise<LsaAutomationConfig | null> {
   await requireAdminOrManager();
   return prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
@@ -245,6 +276,9 @@ export type LsaLeadListItem = {
   feedbackSubmitted: boolean;
   serviceId?: string | null;
   preview?: string | null;
+  rating?: string | null;
+  reasonCategory?: string | null;
+  ratingProposal?: "GOOD" | "BAD" | null;
 };
 
 export type LsaThreadMessage = {
@@ -395,7 +429,7 @@ export async function listClientLsaLeads(lsaCustomerId: string): Promise<LsaLead
   const leads = await prisma.lsaLead.findMany({
     where: { lsaCustomerId },
     orderBy: { lastMessageAt: "desc" },
-    take: 100,
+    take: 200,
     include: { messages: { orderBy: { sentAt: "desc" }, take: 1 } },
   });
   return leads.map((l) => ({
@@ -408,6 +442,9 @@ export async function listClientLsaLeads(lsaCustomerId: string): Promise<LsaLead
     feedbackSubmitted: l.feedbackSubmitted,
     serviceId: l.serviceId,
     preview: l.messages[0]?.body ?? null,
+    rating: l.rating,
+    reasonCategory: l.ratingReasonCategory,
+    ratingProposal: (l.ratingProposal as "GOOD" | "BAD" | null) ?? null,
   }));
 }
 
@@ -430,6 +467,60 @@ export async function getClientLsaLeadThread(
       feedbackSubmitted: lead.feedbackSubmitted,
       serviceId: lead.serviceId,
     },
+    messages: messages.map((m) => ({
+      id: m.id,
+      direction: m.direction,
+      source: m.source,
+      body: m.body,
+      sentAt: m.sentAt.toISOString(),
+    })),
+  };
+}
+
+export type LsaLeadDetail = {
+  id: string;
+  googleLeadId: string;
+  service: string | null;
+  status: LsaLeadStatus;
+  leadCreatedAt: string | null;
+  lastMessageAt: string | null;
+  feedbackSubmitted: boolean;
+  rating: string | null;
+  ratingProposal: "GOOD" | "BAD" | null;
+  reasonCategory: string | null;
+  rationale: string | null;
+  confidence: number | null;
+  messages: LsaThreadMessage[];
+};
+
+// Full detail for one lead — powers the dedicated lead page (info panel +
+// thread). Richer than getClientLsaLeadThread (adds rating/proposal/reason).
+export async function getClientLsaLeadDetail(
+  lsaCustomerId: string,
+  leadId: string
+): Promise<LsaLeadDetail> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const lead = await prisma.lsaLead.findUnique({ where: { id: leadId } });
+  if (!lead || lead.lsaCustomerId !== lsaCustomerId) {
+    throw new Error("Lead not found for this account");
+  }
+  const messages = await prisma.lsaMessage.findMany({
+    where: { leadId },
+    orderBy: { sentAt: "asc" },
+  });
+  return {
+    id: lead.id,
+    googleLeadId: lead.googleLeadId,
+    service: humanizeService(lead.serviceId),
+    status: lead.status,
+    leadCreatedAt: lead.leadCreatedAt?.toISOString() ?? null,
+    lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,
+    feedbackSubmitted: lead.feedbackSubmitted,
+    rating: lead.rating,
+    ratingProposal: (lead.ratingProposal as "GOOD" | "BAD" | null) ?? null,
+    reasonCategory: lead.ratingReasonCategory,
+    rationale: lead.ratingRationale,
+    confidence: lead.ratingConfidence,
     messages: messages.map((m) => ({
       id: m.id,
       direction: m.direction,
