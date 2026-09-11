@@ -272,7 +272,10 @@ export function LeadDetailView({
         </div>
 
         {/* ── Conversation ───────────────────────────────────────── */}
-        <LsaPanel className="flex flex-col overflow-hidden h-[calc(100vh-240px)] min-h-[460px] max-h-[760px]">
+        <LsaPanel
+          className="h-[calc(100vh-240px)] min-h-[460px] max-h-[760px]"
+          bodyClassName="flex flex-col h-full"
+        >
           <div className="flex items-center gap-2 px-5 py-3.5 border-b border-border/40">
             <MessagesSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
             <h3 className="text-[13px] font-semibold tracking-tight">Messages</h3>
@@ -313,10 +316,10 @@ export function LeadDetailView({
                       </span>
                     )}
                     <div
-                      className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 ${
+                      className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 ring-1 ring-inset ${
                         inbound
-                          ? "bg-muted/70 rounded-tl-md"
-                          : "bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/20 rounded-tr-md"
+                          ? "bg-muted text-foreground ring-border/60 rounded-tl-md"
+                          : "bg-emerald-500/20 ring-emerald-500/30 rounded-tr-md"
                       }`}
                     >
                       <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">

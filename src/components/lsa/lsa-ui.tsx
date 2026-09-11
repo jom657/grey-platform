@@ -148,9 +148,11 @@ export function leadTitle(
 
 export function LsaPanel({
   className = "",
+  bodyClassName = "",
   children,
 }: {
   className?: string;
+  bodyClassName?: string;
   children: ReactNode;
 }) {
   return (
@@ -177,7 +179,7 @@ export function LsaPanel({
         aria-hidden
         className="pointer-events-none absolute -bottom-24 -left-24 h-44 w-44 rounded-full bg-primary/[0.05] blur-3xl"
       />
-      <div className="relative">{children}</div>
+      <div className={["relative", bodyClassName].join(" ")}>{children}</div>
     </div>
   );
 }
