@@ -170,28 +170,38 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
           throw e;
         }
       }
-    } else if (shouldFetch) {
-      // Consumer reply → RESPONDED (never overwrite a human BOOKED/ARCHIVED).
-      const data: Prisma.LsaLeadUpdateInput = { lastSyncedAt: now };
-      if (latestInboundAt) {
-        data.lastInboundAt = latestInboundAt;
-        data.lastMessageAt = latestInboundAt; // real message time, not sync time
-      }
-      // Backfill contact details once Google exposes them (phone is populated
-      // via the whole contact_details object; name appears on some leads).
+    } else {
+      // Contact-detail backfill is FREE — phone/name come from searchLeads
+      // (the whole contact_details object), not the conversation fetch — so
+      // apply it even when we don't refetch the conversation. Phone is
+      // populated on message + call leads; name appears on some leads.
+      const data: Prisma.LsaLeadUpdateInput = {};
       if (lead.contactName && lead.contactName !== existing.contactName) {
         data.contactName = lead.contactName;
       }
       if (lead.phone && lead.phone !== existing.phone) {
         data.phone = lead.phone;
       }
+
+      // Conversation-derived updates only when we actually fetched it.
       let transitionedToResponded = false;
-      if (existing.status === LsaLeadStatus.NEW && consumerReplied) {
-        data.status = LsaLeadStatus.RESPONDED;
-        data.nextFollowupAt = null;
-        transitionedToResponded = true;
+      if (shouldFetch) {
+        data.lastSyncedAt = now;
+        if (latestInboundAt) {
+          data.lastInboundAt = latestInboundAt;
+          data.lastMessageAt = latestInboundAt; // real message time, not sync time
+        }
+        // Consumer reply → RESPONDED (never overwrite a human BOOKED/ARCHIVED).
+        if (existing.status === LsaLeadStatus.NEW && consumerReplied) {
+          data.status = LsaLeadStatus.RESPONDED;
+          data.nextFollowupAt = null;
+          transitionedToResponded = true;
+        }
       }
-      row = await prisma.lsaLead.update({ where: { id: existing.id }, data });
+
+      if (Object.keys(data).length > 0) {
+        row = await prisma.lsaLead.update({ where: { id: existing.id }, data });
+      }
       if (transitionedToResponded && alertsOn) {
         await notifyDiscord("lsa-leads", {
           embeds: [
@@ -203,7 +213,7 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
           ],
         });
       }
-      if (transitionedToResponded) {
+      if (transitionedToResponded && row) {
         await notifyLeadEvent({
           config: cfg,
           lead: row,
