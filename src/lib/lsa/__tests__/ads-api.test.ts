@@ -48,10 +48,19 @@ describe("ads-api pure helpers", () => {
     const parsed = parseLeadRow(row);
     expect(parsed.googleLeadId).toBe("5");
     expect(parsed.leadType).toBe("MESSAGE");
-    // Consumer PII (name/phone) is not exposed by the Ads API — always null.
+    // contact_details (whole object) is parsed — phone is populated by Google;
+    // consumerName appears on some leads.
+    expect(parsed.contactName).toBe("Jane");
+    expect(parsed.phone).toBe("+15551234");
+    expect(parsed.resourceName).toBe("customers/1/localServicesLeads/5");
+  });
+
+  it("parses a lead row with no contact details (nulls)", () => {
+    const parsed = parseLeadRow({
+      localServicesLead: { id: "6", leadType: "MESSAGE" },
+    });
     expect(parsed.contactName).toBeNull();
     expect(parsed.phone).toBeNull();
-    expect(parsed.resourceName).toBe("customers/1/localServicesLeads/5");
   });
 
   it("parses a conversation row", () => {

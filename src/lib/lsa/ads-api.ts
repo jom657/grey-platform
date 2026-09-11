@@ -38,12 +38,14 @@ export function buildLeadsQuery(days: number): string {
     "  local_services_lead.lead_status,",
     "  local_services_lead.category_id,",
     "  local_services_lead.service_id,",
-    "  local_services_lead.creation_date_time",
-    // NOTE: local_services_lead.contact_details.* is NOT selectable in the
-    // Google Ads API v22 (UNRECOGNIZED_FIELD) — Google redacts consumer PII
-    // (name/phone) from the reporting/Ads APIs. It's only visible in the LSA
-    // app. So contactName/phone stay null; the conversation text is the
-    // usable content.
+    "  local_services_lead.creation_date_time,",
+    // Select the WHOLE contact_details object — the dotted subfields
+    // (contact_details.phone_number, .consumer_name, .email) are NOT
+    // individually selectable (UNRECOGNIZED_FIELD), but the parent message
+    // returns what Google exposes. In practice phoneNumber is populated
+    // (a callable number / Google forwarding line); consumerName/email may
+    // be present on some leads (e.g. after booking).
+    "  local_services_lead.contact_details",
     "FROM local_services_lead",
     `WHERE local_services_lead.creation_date_time BETWEEN '${fmt(from)}' AND '${fmt(to)}'`,
     "ORDER BY local_services_lead.creation_date_time DESC",
@@ -75,6 +77,11 @@ type RawLead = {
   categoryId?: string;
   serviceId?: string;
   creationDateTime?: string;
+  contactDetails?: {
+    consumerName?: string;
+    phoneNumber?: string;
+    email?: string;
+  };
 };
 
 export function parseLeadRow(row: unknown): LeadRecord {
@@ -84,9 +91,9 @@ export function parseLeadRow(row: unknown): LeadRecord {
     resourceName: l.resourceName ?? "",
     leadType: l.leadType ?? "",
     leadStatus: l.leadStatus ?? "",
-    // Consumer PII is not exposed by the Ads API — see buildLeadsQuery note.
-    contactName: null,
-    phone: null,
+    // From the whole contact_details object (see buildLeadsQuery note).
+    contactName: l.contactDetails?.consumerName?.trim() || null,
+    phone: l.contactDetails?.phoneNumber?.trim() || null,
     categoryId: l.categoryId ?? null,
     serviceId: l.serviceId ?? null,
     createdAt: l.creationDateTime ?? null,

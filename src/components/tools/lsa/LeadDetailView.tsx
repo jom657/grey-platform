@@ -102,6 +102,17 @@ export function LeadDetailView({
             <PanelHeader>Lead details</PanelHeader>
             <div className="flex flex-col">
               <Row label="Company">{businessName}</Row>
+              {detail.contactName && <Row label="Customer">{detail.contactName}</Row>}
+              {detail.phone && (
+                <Row label="Phone">
+                  <a
+                    href={`tel:${detail.phone}`}
+                    className="text-emerald-600 dark:text-emerald-400 hover:underline tabular-nums"
+                  >
+                    {detail.phone}
+                  </a>
+                </Row>
+              )}
               <Row label="Service">{detail.service ?? "—"}</Row>
               <Row label="Type">Message</Row>
               <Row label="Received">

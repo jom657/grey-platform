@@ -481,6 +481,8 @@ export type LsaLeadDetail = {
   id: string;
   googleLeadId: string;
   service: string | null;
+  contactName: string | null;
+  phone: string | null;
   status: LsaLeadStatus;
   leadCreatedAt: string | null;
   lastMessageAt: string | null;
@@ -512,6 +514,8 @@ export async function getClientLsaLeadDetail(
     id: lead.id,
     googleLeadId: lead.googleLeadId,
     service: humanizeService(lead.serviceId),
+    contactName: lead.contactName,
+    phone: lead.phone,
     status: lead.status,
     leadCreatedAt: lead.leadCreatedAt?.toISOString() ?? null,
     lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,

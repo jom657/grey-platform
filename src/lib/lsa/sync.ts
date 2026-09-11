@@ -177,6 +177,14 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
         data.lastInboundAt = latestInboundAt;
         data.lastMessageAt = latestInboundAt; // real message time, not sync time
       }
+      // Backfill contact details once Google exposes them (phone is populated
+      // via the whole contact_details object; name appears on some leads).
+      if (lead.contactName && lead.contactName !== existing.contactName) {
+        data.contactName = lead.contactName;
+      }
+      if (lead.phone && lead.phone !== existing.phone) {
+        data.phone = lead.phone;
+      }
       let transitionedToResponded = false;
       if (existing.status === LsaLeadStatus.NEW && consumerReplied) {
         data.status = LsaLeadStatus.RESPONDED;
@@ -221,6 +229,52 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
         }));
       if (inbound.length > 0) {
         await prisma.lsaMessage.createMany({ data: inbound, skipDuplicates: true });
+      }
+
+      // Outbound (advertiser) messages — replies made anywhere (our app, the
+      // LSA dashboard, or another tool) so the thread mirrors Google. Our own
+      // app-sent replies exist as OUTBOUND rows with a null googleConversationId;
+      // claim the matching Google event onto them (by body) instead of inserting
+      // a duplicate. Everything else is inserted, deduped by googleConversationId.
+      const advertiser = convo.filter(
+        (e) => e.participantType === "ADVERTISER" && e.googleConversationId
+      );
+      if (advertiser.length > 0) {
+        const localOut = await prisma.lsaMessage.findMany({
+          where: {
+            leadId: rowId,
+            direction: LsaMessageDirection.OUTBOUND,
+            googleConversationId: null,
+          },
+        });
+        const claimed = new Set<string>();
+        const toInsert: Prisma.LsaMessageCreateManyInput[] = [];
+        for (const e of advertiser) {
+          const body = (e.text ?? "").trim();
+          const match = localOut.find((o) => !claimed.has(o.id) && o.body.trim() === body);
+          if (match) {
+            claimed.add(match.id);
+            await prisma.lsaMessage.update({
+              where: { id: match.id },
+              data: {
+                googleConversationId: e.googleConversationId,
+                sentAt: parseAdsDate(e.eventAt) ?? match.sentAt,
+              },
+            });
+          } else {
+            toInsert.push({
+              leadId: rowId,
+              direction: LsaMessageDirection.OUTBOUND,
+              source: LsaMessageSource.MANUAL,
+              body: e.text ?? "",
+              googleConversationId: e.googleConversationId,
+              sentAt: parseAdsDate(e.eventAt) ?? new Date(),
+            });
+          }
+        }
+        if (toInsert.length > 0) {
+          await prisma.lsaMessage.createMany({ data: toInsert, skipDuplicates: true });
+        }
       }
     }
 
