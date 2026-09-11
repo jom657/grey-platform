@@ -95,43 +95,181 @@ export function LeadDetailView({
         {businessName} · leads
       </Link>
 
-      <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)_300px] items-stretch">
-        {/* ── Lead details ───────────────────────────────────────── */}
-        <LsaPanel className="flex flex-col overflow-hidden">
-          <PanelHeader>Lead details</PanelHeader>
-          <div className="flex flex-col">
-            <Row label="Company">{businessName}</Row>
-            <Row label="Service">{detail.service ?? "—"}</Row>
-            <Row label="Type">Message</Row>
-            <Row label="Received">
-              {formatMessageDate(detail.leadCreatedAt ?? detail.lastMessageAt)}
-            </Row>
-            <Row label="LSA Lead ID">
-              <span className="tabular-nums text-muted-foreground">
-                {detail.googleLeadId}
-              </span>
-            </Row>
-            <Row label="Status">
-              <LeadStatusChip status={detail.status} />
-            </Row>
-            <Row label="Rate status">
-              {detail.feedbackSubmitted && detail.rating ? (
-                <span
-                  className={
-                    bad
-                      ? "text-rose-600 dark:text-rose-400 font-semibold"
-                      : "text-emerald-600 dark:text-emerald-400 font-semibold"
-                  }
-                >
-                  {detail.rating}
-                  {bad && detail.reasonCategory ? ` · ${detail.reasonCategory}` : ""}
+      <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] items-start">
+        {/* ── Left rail: Lead details, then Manage ───────────────── */}
+        <div className="space-y-5">
+          <LsaPanel className="flex flex-col overflow-hidden">
+            <PanelHeader>Lead details</PanelHeader>
+            <div className="flex flex-col">
+              <Row label="Company">{businessName}</Row>
+              <Row label="Service">{detail.service ?? "—"}</Row>
+              <Row label="Type">Message</Row>
+              <Row label="Received">
+                {formatMessageDate(detail.leadCreatedAt ?? detail.lastMessageAt)}
+              </Row>
+              <Row label="LSA Lead ID">
+                <span className="tabular-nums text-muted-foreground">
+                  {detail.googleLeadId}
                 </span>
-              ) : (
-                <span className="text-muted-foreground/60">Not rated</span>
-              )}
-            </Row>
-          </div>
-        </LsaPanel>
+              </Row>
+              <Row label="Status">
+                <LeadStatusChip status={detail.status} />
+              </Row>
+              <Row label="Rate status">
+                {detail.feedbackSubmitted && detail.rating ? (
+                  <span
+                    className={
+                      bad
+                        ? "text-rose-600 dark:text-rose-400 font-semibold"
+                        : "text-emerald-600 dark:text-emerald-400 font-semibold"
+                    }
+                  >
+                    {detail.rating}
+                    {bad && detail.reasonCategory ? ` · ${detail.reasonCategory}` : ""}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground/60">Not rated</span>
+                )}
+              </Row>
+            </div>
+          </LsaPanel>
+
+          <LsaPanel className="flex flex-col overflow-hidden">
+            <PanelHeader>Manage</PanelHeader>
+            <div className="p-4 space-y-4">
+              {/* Rating */}
+              <div>
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  <Sparkles className="h-3 w-3" />
+                  Rating
+                </p>
+                {detail.feedbackSubmitted && detail.rating ? (
+                  <p
+                    className={`mt-1.5 text-[12.5px] font-semibold ${
+                      bad
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-emerald-600 dark:text-emerald-400"
+                    }`}
+                  >
+                    Submitted to Google · {detail.rating}
+                  </p>
+                ) : detail.ratingProposal ? (
+                  <div className="mt-1.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.07] p-3">
+                    <p className="text-[12.5px] font-semibold">
+                      {detail.ratingProposal}
+                      {detail.reasonCategory ? ` · ${detail.reasonCategory}` : ""}
+                      {detail.confidence != null ? (
+                        <span className="text-muted-foreground font-normal">
+                          {" "}
+                          · {detail.confidence}%
+                        </span>
+                      ) : null}
+                    </p>
+                    {detail.rationale && (
+                      <p className="mt-1 text-[11.5px] text-muted-foreground leading-relaxed">
+                        {detail.rationale}
+                      </p>
+                    )}
+                    <div className="mt-2.5 flex flex-col gap-2">
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          run(
+                            () => submitClientLsaRating(lsaCustomerId, detail.id),
+                            "Rating submitted to Google"
+                          )
+                        }
+                        disabled={pending}
+                        className="h-8 w-full bg-emerald-600 hover:bg-emerald-500 text-white"
+                      >
+                        Submit to Google
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 w-full"
+                        onClick={() =>
+                          run(
+                            () => dismissClientLsaProposal(lsaCustomerId, detail.id),
+                            "Proposal dismissed"
+                          )
+                        }
+                        disabled={pending}
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-1.5 text-[12px] text-muted-foreground/70">
+                    No AI proposal yet. Run{" "}
+                    <span className="font-medium text-muted-foreground">Analyze</span>{" "}
+                    from the account&apos;s Auto-Rate dialog.
+                  </p>
+                )}
+              </div>
+
+              {/* Status */}
+              <div className="pt-4 border-t border-border/40">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  Lead status
+                </p>
+                <p className="mt-1 text-[10.5px] text-muted-foreground/70">
+                  Internal only — not sent to Google.
+                </p>
+                <div className="mt-2.5 flex flex-col gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 w-full justify-start gap-2"
+                    disabled={pending || detail.status === "BOOKED"}
+                    onClick={() =>
+                      run(
+                        () => markClientLsaLead(lsaCustomerId, detail.id, "BOOKED"),
+                        "Marked booked"
+                      )
+                    }
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Mark booked
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 w-full justify-start gap-2"
+                    disabled={pending || detail.status === "ARCHIVED"}
+                    onClick={() =>
+                      run(
+                        () => markClientLsaLead(lsaCustomerId, detail.id, "ARCHIVED"),
+                        "Marked archived"
+                      )
+                    }
+                  >
+                    <Archive className="h-3.5 w-3.5" />
+                    Archive
+                  </Button>
+                  {closed && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 w-full justify-start gap-2"
+                      disabled={pending}
+                      onClick={() =>
+                        run(
+                          () => markClientLsaLead(lsaCustomerId, detail.id, "NEW"),
+                          "Reopened"
+                        )
+                      }
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reopen
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </LsaPanel>
+        </div>
 
         {/* ── Conversation ───────────────────────────────────────── */}
         <LsaPanel className="flex flex-col overflow-hidden h-[calc(100vh-240px)] min-h-[460px] max-h-[760px]">
@@ -194,6 +332,7 @@ export function LeadDetailView({
             )}
           </div>
 
+          {/* Composer pinned at the bottom */}
           <div className="border-t border-border/40 p-3">
             <div className="flex items-end gap-2">
               <Textarea
@@ -222,140 +361,6 @@ export function LeadDetailView({
               Replies go to the customer on {businessName}&apos;s behalf and stop the auto
               follow-up sequence.
             </p>
-          </div>
-        </LsaPanel>
-
-        {/* ── Manage rail ────────────────────────────────────────── */}
-        <LsaPanel className="flex flex-col overflow-hidden">
-          <PanelHeader>Manage</PanelHeader>
-          <div className="p-4 space-y-4">
-            {/* Rating */}
-            <div>
-              <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                <Sparkles className="h-3 w-3" />
-                Rating
-              </p>
-              {detail.feedbackSubmitted && detail.rating ? (
-                <p
-                  className={`mt-1.5 text-[12.5px] font-semibold ${
-                    bad
-                      ? "text-rose-600 dark:text-rose-400"
-                      : "text-emerald-600 dark:text-emerald-400"
-                  }`}
-                >
-                  Submitted to Google · {detail.rating}
-                </p>
-              ) : detail.ratingProposal ? (
-                <div className="mt-1.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.07] p-3">
-                  <p className="text-[12.5px] font-semibold">
-                    {detail.ratingProposal}
-                    {detail.reasonCategory ? ` · ${detail.reasonCategory}` : ""}
-                    {detail.confidence != null ? (
-                      <span className="text-muted-foreground font-normal">
-                        {" "}
-                        · {detail.confidence}%
-                      </span>
-                    ) : null}
-                  </p>
-                  {detail.rationale && (
-                    <p className="mt-1 text-[11.5px] text-muted-foreground leading-relaxed">
-                      {detail.rationale}
-                    </p>
-                  )}
-                  <div className="mt-2.5 flex flex-col gap-2">
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        run(
-                          () => submitClientLsaRating(lsaCustomerId, detail.id),
-                          "Rating submitted to Google"
-                        )
-                      }
-                      disabled={pending}
-                      className="h-8 w-full bg-emerald-600 hover:bg-emerald-500 text-white"
-                    >
-                      Submit to Google
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 w-full"
-                      onClick={() =>
-                        run(
-                          () => dismissClientLsaProposal(lsaCustomerId, detail.id),
-                          "Proposal dismissed"
-                        )
-                      }
-                      disabled={pending}
-                    >
-                      Dismiss
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <p className="mt-1.5 text-[12px] text-muted-foreground/70">
-                  No AI proposal yet. Run{" "}
-                  <span className="font-medium text-muted-foreground">Analyze</span> from
-                  the account&apos;s Auto-Rate dialog.
-                </p>
-              )}
-            </div>
-
-            {/* Status */}
-            <div className="pt-4 border-t border-border/40">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                Lead status
-              </p>
-              <p className="mt-1 text-[10.5px] text-muted-foreground/70">
-                Internal only — not sent to Google.
-              </p>
-              <div className="mt-2.5 flex flex-col gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 w-full justify-start gap-2"
-                  disabled={pending || detail.status === "BOOKED"}
-                  onClick={() =>
-                    run(
-                      () => markClientLsaLead(lsaCustomerId, detail.id, "BOOKED"),
-                      "Marked booked"
-                    )
-                  }
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Mark booked
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 w-full justify-start gap-2"
-                  disabled={pending || detail.status === "ARCHIVED"}
-                  onClick={() =>
-                    run(
-                      () => markClientLsaLead(lsaCustomerId, detail.id, "ARCHIVED"),
-                      "Marked archived"
-                    )
-                  }
-                >
-                  <Archive className="h-3.5 w-3.5" />
-                  Archive
-                </Button>
-                {closed && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 w-full justify-start gap-2"
-                    disabled={pending}
-                    onClick={() =>
-                      run(() => markClientLsaLead(lsaCustomerId, detail.id, "NEW"), "Reopened")
-                    }
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Reopen
-                  </Button>
-                )}
-              </div>
-            </div>
           </div>
         </LsaPanel>
       </div>
