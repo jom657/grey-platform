@@ -24,6 +24,7 @@ import {
   Star,
   Info,
   Search,
+  ChevronRight,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -49,6 +50,12 @@ import {
   upsertLsaConfig,
   toggleLsaAutomation,
   markClientLsaRead,
+  listClientLsaLeads,
+  getClientLsaLeadThread,
+  reconcileClientLsaMessages,
+  sendClientLsaReply,
+  markClientLsaLead,
+  submitClientLsaFeedback,
   reconcileAllActiveLsa,
   analyzeClientLsaLeads,
   listClientLsaProposals,
@@ -58,7 +65,9 @@ import {
   type LsaConfigInput,
   type AutoRateProposal,
 } from "@/actions/lsa-automation";
+import Link from "next/link";
 import { LsaPanel, StatTile, LeadAvatar } from "@/components/lsa/lsa-ui";
+import { LsaInboxView } from "@/components/lsa/LsaInboxView";
 
 type Followup = { delayMinutes: number; template: string };
 
@@ -196,6 +205,7 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
   const [rows, setRows] = useState(accounts);
   const [editing, setEditing] = useState<LsaAccountView | null>(null);
   const [ratingFor, setRatingFor] = useState<LsaAccountView | null>(null);
+  const [viewing, setViewing] = useState<LsaAccountView | null>(null);
   const [query, setQuery] = useState("");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
@@ -233,15 +243,15 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
     return { total, active, configured };
   }, [rows]);
 
+  // Messages icon → quick-access modal (peek without leaving the list).
   function openMessages(row: LsaAccountView) {
+    setViewing(row);
     if (row.unreadCount > 0) {
-      // Optimistically clear the badge; the lead page marks them read.
       setRows((rs) =>
         rs.map((r) => (r.lsaCustomerId === row.lsaCustomerId ? { ...r, unreadCount: 0 } : r))
       );
       void markClientLsaRead(row.lsaCustomerId);
     }
-    router.push(`/tools/lsa/${row.lsaCustomerId}`);
   }
 
   function onToggle(row: LsaAccountView, next: boolean) {
@@ -368,17 +378,20 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
                         className="group h-[64px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/25"
                       >
                         <td className="px-5">
-                          <div className="flex items-center gap-3 min-w-0">
+                          <Link
+                            href={`/tools/lsa/${row.lsaCustomerId}`}
+                            className="flex items-center gap-3 min-w-0 group/name"
+                          >
                             <LeadAvatar id={row.lsaCustomerId} name={row.businessName} />
                             <div className="min-w-0">
-                              <div className="text-[13.5px] font-semibold truncate leading-tight">
+                              <div className="text-[13.5px] font-semibold truncate leading-tight group-hover/name:text-emerald-600 dark:group-hover/name:text-emerald-400 transition-colors">
                                 {row.businessName}
                               </div>
                               <div className="text-[11px] text-muted-foreground tabular-nums leading-tight mt-0.5">
                                 LSA #{row.lsaCustomerId}
                               </div>
                             </div>
-                          </div>
+                          </Link>
                         </td>
                         <td className="px-5 text-[12.5px] text-muted-foreground truncate max-w-[220px]">
                           {row.projectName ?? "—"}
@@ -480,6 +493,47 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
         <AutoRateDialog account={ratingFor} onClose={() => setRatingFor(null)} />
       )}
 
+      {viewing && (
+        <Dialog open onOpenChange={(o) => !o && setViewing(null)}>
+          <DialogContent className="w-[95vw] sm:max-w-[min(1100px,95vw)] max-h-[88vh] overflow-hidden gap-0">
+            <DialogHeader className="pb-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
+                    <MessageSquare className="h-[17px] w-[17px]" />
+                  </div>
+                  <div className="min-w-0">
+                    <DialogTitle className="text-[16px] tracking-tight truncate">
+                      {viewing.businessName} — messages
+                    </DialogTitle>
+                    <p className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
+                      LSA #{viewing.lsaCustomerId}
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  href={`/tools/lsa/${viewing.lsaCustomerId}`}
+                  className="mr-8 inline-flex items-center gap-1 text-[12px] font-medium text-emerald-600 dark:text-emerald-400 hover:gap-1.5 transition-all shrink-0"
+                >
+                  Open full page
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </DialogHeader>
+            <LsaInboxView
+              loadLeads={() => listClientLsaLeads(viewing.lsaCustomerId)}
+              loadThread={(leadId) => getClientLsaLeadThread(viewing.lsaCustomerId, leadId)}
+              onRefresh={() => reconcileClientLsaMessages(viewing.lsaCustomerId)}
+              actions={{
+                onReply: (leadId, text) => sendClientLsaReply(viewing.lsaCustomerId, leadId, text),
+                onMark: (leadId, status) => markClientLsaLead(viewing.lsaCustomerId, leadId, status),
+                onFeedback: (leadId, rating) =>
+                  submitClientLsaFeedback(viewing.lsaCustomerId, leadId, rating),
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
