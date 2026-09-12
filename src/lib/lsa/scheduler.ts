@@ -58,6 +58,7 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
     try {
       const synced = await syncClientLeads(cfg.lsaCustomerId);
       for (const s of synced) {
+        if (s.lead.leadType !== "MESSAGE") continue; // calls can't be replied to
         if (!needsFirstReply(s.lead, s.hasAdvertiserMessage)) continue;
         const now = new Date();
         const claimed = await prisma.lsaLead.updateMany({

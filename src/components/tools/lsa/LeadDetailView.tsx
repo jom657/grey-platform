@@ -84,6 +84,13 @@ export function LeadDetailView({
 
   const bad = detail.rating === "BAD";
   const closed = detail.status === "BOOKED" || detail.status === "ARCHIVED";
+  const isCall = detail.leadType === "PHONE_CALL";
+  const creditLabel = detail.creditState
+    ? detail.creditState
+        .toLowerCase()
+        .replace(/_/g, " ")
+        .replace(/^\w/, (c) => c.toUpperCase())
+    : null;
 
   return (
     <div className="space-y-5 animate-in fade-in-50 duration-300">
@@ -114,7 +121,7 @@ export function LeadDetailView({
                 </Row>
               )}
               <Row label="Service">{detail.service ?? "—"}</Row>
-              <Row label="Type">Message</Row>
+              <Row label="Type">{isCall ? "Call" : "Message"}</Row>
               <Row label="Received">
                 {formatMessageDate(detail.leadCreatedAt ?? detail.lastMessageAt)}
               </Row>
@@ -126,6 +133,16 @@ export function LeadDetailView({
               <Row label="Status">
                 <LeadStatusChip status={detail.status} />
               </Row>
+              <Row label="Charge">
+                {detail.leadCharged === true ? (
+                  <span className="text-foreground">Charged</span>
+                ) : detail.leadCharged === false ? (
+                  <span className="text-muted-foreground/70">Not charged</span>
+                ) : (
+                  <span className="text-muted-foreground/60">—</span>
+                )}
+              </Row>
+              {creditLabel && <Row label="Credit">{creditLabel}</Row>}
               <Row label="Rate status">
                 {detail.feedbackSubmitted && detail.rating ? (
                   <span
@@ -280,6 +297,20 @@ export function LeadDetailView({
               </div>
             </div>
           </LsaPanel>
+
+          {detail.note && (
+            <LsaPanel className="flex flex-col overflow-hidden">
+              <PanelHeader>Notes</PanelHeader>
+              <div className="p-4">
+                <p className="text-[12.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {detail.note}
+                </p>
+                <p className="mt-2 text-[10.5px] text-muted-foreground/60">
+                  From Google — read-only.
+                </p>
+              </div>
+            </LsaPanel>
+          )}
         </div>
 
         {/* ── Conversation ───────────────────────────────────────── */}
@@ -298,9 +329,13 @@ export function LeadDetailView({
 
           <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-4">
             {detail.messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 h-full text-center">
+              <div className="flex flex-col items-center justify-center gap-2 h-full text-center px-6">
                 <MessagesSquare className="h-6 w-6 text-muted-foreground/40" />
-                <p className="text-[12.5px] text-muted-foreground">No messages yet.</p>
+                <p className="text-[12.5px] text-muted-foreground">
+                  {isCall
+                    ? "This is a phone-call lead. Google doesn't expose the call recording or transcript through the API — only the caller's number and time."
+                    : "No messages yet."}
+                </p>
               </div>
             ) : (
               detail.messages.map((m, i) => {
@@ -346,36 +381,45 @@ export function LeadDetailView({
             )}
           </div>
 
-          {/* Composer pinned at the bottom */}
-          <div className="border-t border-border/40 p-3">
-            <div className="flex items-end gap-2">
-              <Textarea
-                value={reply}
-                onChange={(e) => setReply(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-                rows={2}
-                placeholder="Type a reply…  (⌘/Ctrl + Enter to send)"
-                className="resize-none"
-              />
-              <Button
-                onClick={send}
-                disabled={pending || !reply.trim()}
-                className="h-[42px] gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shrink-0"
-              >
-                <Send className="h-3.5 w-3.5" />
-                Send
-              </Button>
+          {/* Composer pinned at the bottom (message leads only) */}
+          {isCall ? (
+            <div className="border-t border-border/40 p-3">
+              <p className="text-[11px] text-muted-foreground text-center">
+                Phone-call lead — no in-app reply. Call the customer back on their
+                number above.
+              </p>
             </div>
-            <p className="mt-1.5 text-[10.5px] text-muted-foreground">
-              Replies go to the customer on {businessName}&apos;s behalf and stop the auto
-              follow-up sequence.
-            </p>
-          </div>
+          ) : (
+            <div className="border-t border-border/40 p-3">
+              <div className="flex items-end gap-2">
+                <Textarea
+                  value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                  rows={2}
+                  placeholder="Type a reply…  (⌘/Ctrl + Enter to send)"
+                  className="resize-none"
+                />
+                <Button
+                  onClick={send}
+                  disabled={pending || !reply.trim()}
+                  className="h-[42px] gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shrink-0"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Send
+                </Button>
+              </div>
+              <p className="mt-1.5 text-[10.5px] text-muted-foreground">
+                Replies go to the customer on {businessName}&apos;s behalf and stop the
+                auto follow-up sequence.
+              </p>
+            </div>
+          )}
         </LsaPanel>
       </div>
     </div>

@@ -2034,6 +2034,9 @@ model LsaLead {
   phone             String?
   categoryId        String?
   serviceId         String?
+  leadCharged       Boolean?  // Google billed this lead (charge status)
+  creditState       String?   // credit_details.credit_state (dispute progress)
+  note              String?   @db.Text // local_services_lead.note.description (read-only)
   status            LsaLeadStatus @default(NEW)
   leadCreatedAt     DateTime?
   lastMessageAt     DateTime?

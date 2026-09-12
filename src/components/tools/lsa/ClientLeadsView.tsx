@@ -4,7 +4,15 @@ import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, RefreshCw, Search, ChevronRight, Settings2 } from "lucide-react";
+import {
+  ArrowLeft,
+  RefreshCw,
+  Search,
+  ChevronRight,
+  Settings2,
+  Phone,
+  MessageSquare,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -177,7 +185,26 @@ export function ClientLeadsView({
                             </div>
                           </Link>
                         </td>
-                        <td className="px-5 text-[12px] text-muted-foreground">Message</td>
+                        <td className="px-5">
+                          <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                            {lead.leadType === "PHONE_CALL" ? (
+                              <>
+                                <Phone className="h-3 w-3" />
+                                Call
+                              </>
+                            ) : (
+                              <>
+                                <MessageSquare className="h-3 w-3" />
+                                Message
+                              </>
+                            )}
+                            {lead.leadCharged && (
+                              <span className="ml-1 rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-600 dark:text-amber-400 ring-1 ring-inset ring-amber-500/25">
+                                Charged
+                              </span>
+                            )}
+                          </span>
+                        </td>
                         <td className="px-5 text-[12px] text-muted-foreground tabular-nums whitespace-nowrap">
                           {formatMessageDate(lead.lastMessageAt)}
                         </td>

@@ -279,6 +279,8 @@ export type LsaLeadListItem = {
   rating?: string | null;
   reasonCategory?: string | null;
   ratingProposal?: "GOOD" | "BAD" | null;
+  leadType?: string;
+  leadCharged?: boolean | null;
 };
 
 export type LsaThreadMessage = {
@@ -445,6 +447,8 @@ export async function listClientLsaLeads(lsaCustomerId: string): Promise<LsaLead
     rating: l.rating,
     reasonCategory: l.ratingReasonCategory,
     ratingProposal: (l.ratingProposal as "GOOD" | "BAD" | null) ?? null,
+    leadType: l.leadType,
+    leadCharged: l.leadCharged,
   }));
 }
 
@@ -480,9 +484,13 @@ export async function getClientLsaLeadThread(
 export type LsaLeadDetail = {
   id: string;
   googleLeadId: string;
+  leadType: string;
   service: string | null;
   contactName: string | null;
   phone: string | null;
+  leadCharged: boolean | null;
+  creditState: string | null;
+  note: string | null;
   status: LsaLeadStatus;
   leadCreatedAt: string | null;
   lastMessageAt: string | null;
@@ -513,9 +521,13 @@ export async function getClientLsaLeadDetail(
   return {
     id: lead.id,
     googleLeadId: lead.googleLeadId,
+    leadType: lead.leadType,
     service: humanizeService(lead.serviceId),
     contactName: lead.contactName,
     phone: lead.phone,
+    leadCharged: lead.leadCharged,
+    creditState: lead.creditState,
+    note: lead.note,
     status: lead.status,
     leadCreatedAt: lead.leadCreatedAt?.toISOString() ?? null,
     lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,

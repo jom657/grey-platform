@@ -39,6 +39,9 @@ export function buildLeadsQuery(days: number): string {
     "  local_services_lead.category_id,",
     "  local_services_lead.service_id,",
     "  local_services_lead.creation_date_time,",
+    "  local_services_lead.lead_charged,",
+    "  local_services_lead.credit_details.credit_state,",
+    "  local_services_lead.note.description,",
     // Select the WHOLE contact_details object — the dotted subfields
     // (contact_details.phone_number, .consumer_name, .email) are NOT
     // individually selectable (UNRECOGNIZED_FIELD), but the parent message
@@ -77,6 +80,9 @@ type RawLead = {
   categoryId?: string;
   serviceId?: string;
   creationDateTime?: string;
+  leadCharged?: boolean;
+  creditDetails?: { creditState?: string };
+  note?: { description?: string };
   contactDetails?: {
     consumerName?: string;
     phoneNumber?: string;
@@ -97,6 +103,9 @@ export function parseLeadRow(row: unknown): LeadRecord {
     categoryId: l.categoryId ?? null,
     serviceId: l.serviceId ?? null,
     createdAt: l.creationDateTime ?? null,
+    leadCharged: typeof l.leadCharged === "boolean" ? l.leadCharged : null,
+    creditState: l.creditDetails?.creditState ?? null,
+    note: l.note?.description?.trim() || null,
   };
 }
 

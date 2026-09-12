@@ -122,10 +122,13 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
   let fetches = 0;
 
   for (const lead of leads) {
-    if (lead.leadType !== "MESSAGE") continue;
+    const isMessage = lead.leadType === "MESSAGE";
     const existing = await prisma.lsaLead.findUnique({ where: { googleLeadId: lead.googleLeadId } });
 
-    const shouldFetch = needsConversationFetch(existing, now) && fetches < CONVO_CAP;
+    // Only MESSAGE leads carry a text conversation worth fetching. PHONE_CALL
+    // leads are recorded for visibility (caller phone / time / charge status)
+    // but expose no message content via the API.
+    const shouldFetch = isMessage && needsConversationFetch(existing, now) && fetches < CONVO_CAP;
     let convo: ConversationEntry[] = [];
     let hasAdvertiserMessage = false;
     let latestConsumerText: string | null = null;
@@ -155,9 +158,12 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
             phone: lead.phone,
             categoryId: lead.categoryId,
             serviceId: lead.serviceId,
+            leadCharged: lead.leadCharged,
+            creditState: lead.creditState,
+            note: lead.note,
             status: LsaLeadStatus.NEW,
             leadCreatedAt: parseAdsDate(lead.createdAt),
-            lastMessageAt: latestInboundAt ?? now,
+            lastMessageAt: latestInboundAt ?? parseAdsDate(lead.createdAt) ?? now,
             lastSyncedAt: shouldFetch ? now : null,
             lastInboundAt: latestInboundAt,
           },
@@ -181,6 +187,15 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
       }
       if (lead.phone && lead.phone !== existing.phone) {
         data.phone = lead.phone;
+      }
+      if (lead.leadCharged != null && lead.leadCharged !== existing.leadCharged) {
+        data.leadCharged = lead.leadCharged;
+      }
+      if (lead.creditState && lead.creditState !== existing.creditState) {
+        data.creditState = lead.creditState;
+      }
+      if (lead.note && lead.note !== existing.note) {
+        data.note = lead.note;
       }
 
       // Conversation-derived updates only when we actually fetched it.

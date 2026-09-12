@@ -10,6 +10,9 @@ export type LeadRecord = {
   categoryId: string | null;
   serviceId: string | null;
   createdAt: string | null; // ISO-ish from creation_date_time
+  leadCharged: boolean | null; // Google billed this lead
+  creditState: string | null; // credit_details.credit_state (dispute progress)
+  note: string | null; // note.description (read-only)
 };
 
 export type ConversationEntry = {
