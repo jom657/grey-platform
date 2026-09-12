@@ -1994,6 +1994,7 @@ enum LsaMessageSource {
   AUTO_REPLY
   FOLLOWUP
   MANUAL
+  CALL
 }
 
 model LsaAutomationConfig {
@@ -2038,6 +2039,8 @@ model LsaLead {
   creditState       String?   // credit_details.credit_state (dispute progress)
   googleStatus      String?   // Google's own lead_status (ACTIVE/BOOKED/DECLINED/…), read-only
   note              String?   @db.Text // local_services_lead.note.description (read-only)
+  callSummary       String?   @db.Text // AI summary of the call transcript
+  callCategory      String?   // WON | LOST | NEEDS_FOLLOWUP | SPAM (from the call)
   status            LsaLeadStatus @default(NEW)
   leadCreatedAt     DateTime?
   lastMessageAt     DateTime?
@@ -2072,6 +2075,8 @@ model LsaMessage {
   source              LsaMessageSource
   body                String              @db.Text
   googleConversationId String?
+  callRecordingUrl    String?             // PHONE_CALL: Google recording URL (auth-gated)
+  callDurationMillis  Int?                // PHONE_CALL: call length in ms
   sentAt              DateTime            @default(now())
   createdAt           DateTime            @default(now())
 
