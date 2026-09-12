@@ -160,6 +160,7 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
             serviceId: lead.serviceId,
             leadCharged: lead.leadCharged,
             creditState: lead.creditState,
+            googleStatus: lead.leadStatus || null,
             note: lead.note,
             status: LsaLeadStatus.NEW,
             leadCreatedAt: parseAdsDate(lead.createdAt),
@@ -196,6 +197,9 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
       }
       if (lead.note && lead.note !== existing.note) {
         data.note = lead.note;
+      }
+      if (lead.leadStatus && lead.leadStatus !== existing.googleStatus) {
+        data.googleStatus = lead.leadStatus;
       }
 
       // Conversation-derived updates only when we actually fetched it.

@@ -85,12 +85,10 @@ export function LeadDetailView({
   const bad = detail.rating === "BAD";
   const closed = detail.status === "BOOKED" || detail.status === "ARCHIVED";
   const isCall = detail.leadType === "PHONE_CALL";
-  const creditLabel = detail.creditState
-    ? detail.creditState
-        .toLowerCase()
-        .replace(/_/g, " ")
-        .replace(/^\w/, (c) => c.toUpperCase())
-    : null;
+  const titleCase = (s: string) =>
+    s.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+  const creditLabel = detail.creditState ? titleCase(detail.creditState) : null;
+  const googleStatusLabel = detail.googleStatus ? titleCase(detail.googleStatus) : null;
 
   return (
     <div className="space-y-5 animate-in fade-in-50 duration-300">
@@ -121,6 +119,7 @@ export function LeadDetailView({
                 </Row>
               )}
               <Row label="Service">{detail.service ?? "—"}</Row>
+              {detail.category && <Row label="Business category">{detail.category}</Row>}
               <Row label="Type">{isCall ? "Call" : "Message"}</Row>
               <Row label="Received">
                 {formatMessageDate(detail.leadCreatedAt ?? detail.lastMessageAt)}
@@ -133,6 +132,11 @@ export function LeadDetailView({
               <Row label="Status">
                 <LeadStatusChip status={detail.status} />
               </Row>
+              {googleStatusLabel && (
+                <Row label="Google status">
+                  <span className="text-muted-foreground">{googleStatusLabel}</span>
+                </Row>
+              )}
               <Row label="Charge">
                 {detail.leadCharged === true ? (
                   <span className="text-foreground">Charged</span>

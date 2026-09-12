@@ -2036,6 +2036,7 @@ model LsaLead {
   serviceId         String?
   leadCharged       Boolean?  // Google billed this lead (charge status)
   creditState       String?   // credit_details.credit_state (dispute progress)
+  googleStatus      String?   // Google's own lead_status (ACTIVE/BOOKED/DECLINED/…), read-only
   note              String?   @db.Text // local_services_lead.note.description (read-only)
   status            LsaLeadStatus @default(NEW)
   leadCreatedAt     DateTime?
