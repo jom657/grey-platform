@@ -63,7 +63,7 @@ describe("isEligibleForRating", () => {
     ratingProposal: null as string | null,
     ratingDismissedAt: null as Date | null,
   };
-  const cfg = { rateMessageAnalysis: true };
+  const cfg = { rateMessageAnalysis: true, rateCallAnalysis: false };
   it("true for a fresh message lead with a conversation", () => {
     expect(isEligibleForRating(base, cfg, true)).toBe(true);
   });
@@ -80,9 +80,20 @@ describe("isEligibleForRating", () => {
     expect(isEligibleForRating({ ...base, ratingDismissedAt: new Date() }, cfg, true)).toBe(false);
   });
   it("false when message analysis is off", () => {
-    expect(isEligibleForRating(base, { rateMessageAnalysis: false }, true)).toBe(false);
+    expect(
+      isEligibleForRating(base, { rateMessageAnalysis: false, rateCallAnalysis: false }, true)
+    ).toBe(false);
   });
-  it("false for a non-message lead", () => {
+  it("false for a call lead when call analysis is off", () => {
     expect(isEligibleForRating({ ...base, leadType: "PHONE_CALL" }, cfg, true)).toBe(false);
+  });
+  it("true for a call lead with a transcript when call analysis is on", () => {
+    expect(
+      isEligibleForRating(
+        { ...base, leadType: "PHONE_CALL" },
+        { rateMessageAnalysis: false, rateCallAnalysis: true },
+        true
+      )
+    ).toBe(true);
   });
 });

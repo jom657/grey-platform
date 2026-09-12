@@ -91,17 +91,16 @@ export function isEligibleForRating(
     ratingProposal: string | null;
     ratingDismissedAt: Date | null;
   },
-  cfg: { rateMessageAnalysis: boolean },
+  cfg: { rateMessageAnalysis: boolean; rateCallAnalysis: boolean },
   hasConversation: boolean
 ): boolean {
-  return (
-    lead.leadType === "MESSAGE" &&
-    hasConversation &&
-    !lead.feedbackSubmitted &&
-    lead.ratingProposal === null &&
-    lead.ratingDismissedAt === null &&
-    cfg.rateMessageAnalysis
-  );
+  if (lead.feedbackSubmitted || lead.ratingProposal !== null || lead.ratingDismissedAt !== null) {
+    return false;
+  }
+  if (!hasConversation) return false; // message text, or a call transcript
+  if (lead.leadType === "MESSAGE") return cfg.rateMessageAnalysis;
+  if (lead.leadType === "PHONE_CALL") return cfg.rateCallAnalysis;
+  return false;
 }
 
 export async function judgeLead(input: {

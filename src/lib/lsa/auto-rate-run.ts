@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { LsaMessageDirection } from "@prisma/client";
+import { LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import { humanizeService } from "./format";
 import { judgeLead, isEligibleForRating } from "./auto-rate";
 
@@ -15,12 +15,11 @@ export async function analyzeLeadsForCustomer(
   opts?: { limit?: number }
 ): Promise<{ proposed: number }> {
   const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
-  if (!cfg || !cfg.rateMessageAnalysis) return { proposed: 0 };
+  if (!cfg || (!cfg.rateMessageAnalysis && !cfg.rateCallAnalysis)) return { proposed: 0 };
 
   const leads = await prisma.lsaLead.findMany({
     where: {
       lsaCustomerId,
-      leadType: "MESSAGE",
       feedbackSubmitted: false,
       ratingProposal: null,
       ratingDismissedAt: null,
@@ -33,17 +32,27 @@ export async function analyzeLeadsForCustomer(
   let proposed = 0;
   for (const lead of leads) {
     try {
-      const hasConversation = lead.messages.some(
-        (m) => m.direction === LsaMessageDirection.INBOUND && m.body.trim().length > 0
-      );
+      const isCall = lead.leadType === "PHONE_CALL";
+      // Message leads: judge the text thread. Call leads: judge the transcript
+      // (the CALL message's body, filled by the call-intel pipeline).
+      const relevant = isCall
+        ? lead.messages.filter(
+            (m) => m.source === LsaMessageSource.CALL && m.body.trim().length > 0
+          )
+        : lead.messages.filter((m) => m.body.trim().length > 0);
+      const hasConversation = isCall
+        ? relevant.length > 0
+        : relevant.some((m) => m.direction === LsaMessageDirection.INBOUND);
       if (!isEligibleForRating(lead, cfg, hasConversation)) continue;
 
-      const conversationText = lead.messages
-        .map(
-          (m) =>
-            `${m.direction === LsaMessageDirection.INBOUND ? "Consumer" : "Business"}: ${m.body}`
-        )
-        .join("\n");
+      const conversationText = isCall
+        ? relevant.map((m) => `Call transcript: ${m.body}`).join("\n\n")
+        : lead.messages
+            .map(
+              (m) =>
+                `${m.direction === LsaMessageDirection.INBOUND ? "Consumer" : "Business"}: ${m.body}`
+            )
+            .join("\n");
 
       const judgment = await judgeLead({
         conversationText,
