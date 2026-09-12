@@ -255,7 +255,12 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
     if (shouldFetch && row) {
       const rowId = row.id;
       const inbound = convo
-        .filter((e) => e.participantType === "CONSUMER" && e.googleConversationId)
+        .filter(
+          (e) =>
+            e.participantType === "CONSUMER" &&
+            e.googleConversationId &&
+            !e.callRecordingUrl // phone-call events are handled as CALL messages below
+        )
         .map((e) => ({
           leadId: rowId,
           direction: LsaMessageDirection.INBOUND,
@@ -317,20 +322,28 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
 
       // Call recordings (PHONE_CALL) — one row per call event; the transcript is
       // filled in later by the call-intel pipeline. Deduped by googleConversationId.
-      const calls = convo
-        .filter((e) => e.callRecordingUrl && e.googleConversationId)
-        .map((e) => ({
-          leadId: rowId,
-          direction: LsaMessageDirection.INBOUND,
-          source: LsaMessageSource.CALL,
-          body: "",
-          googleConversationId: e.googleConversationId,
-          callRecordingUrl: e.callRecordingUrl,
-          callDurationMillis: e.callDurationMillis,
-          sentAt: parseAdsDate(e.eventAt) ?? new Date(),
-        }));
-      if (calls.length > 0) {
-        await prisma.lsaMessage.createMany({ data: calls, skipDuplicates: true });
+      const callEntries = convo.filter((e) => e.callRecordingUrl && e.googleConversationId);
+      if (callEntries.length > 0) {
+        const callIds = callEntries.map((e) => e.googleConversationId as string);
+        // Self-heal: an older bug stored the call event as an empty LEAD message
+        // (same googleConversationId), which blocked the CALL insert. Remove any
+        // non-CALL row occupying these ids first.
+        await prisma.lsaMessage.deleteMany({
+          where: { googleConversationId: { in: callIds }, source: { not: LsaMessageSource.CALL } },
+        });
+        await prisma.lsaMessage.createMany({
+          data: callEntries.map((e) => ({
+            leadId: rowId,
+            direction: LsaMessageDirection.INBOUND,
+            source: LsaMessageSource.CALL,
+            body: "",
+            googleConversationId: e.googleConversationId,
+            callRecordingUrl: e.callRecordingUrl,
+            callDurationMillis: e.callDurationMillis,
+            sentAt: parseAdsDate(e.eventAt) ?? new Date(),
+          })),
+          skipDuplicates: true,
+        });
       }
     }
 
