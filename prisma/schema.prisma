@@ -2020,6 +2020,7 @@ model LsaAutomationConfig {
   autoRateEnabled     Boolean  @default(false)
   rateMessageAnalysis Boolean  @default(true)
   rateCallAnalysis    Boolean  @default(false)
+  callTranscription   Boolean  @default(false) // auto-transcribe calls (free Whisper), independent of AI analysis
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

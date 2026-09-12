@@ -12,7 +12,7 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     lsaAutomationConfig: { findUnique: jest.fn() },
     lsaMessage: { findMany: jest.fn(), update: jest.fn() },
-    lsaLead: { update: jest.fn() },
+    lsaLead: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
   },
 }));
 jest.mock("@/lib/lsa/ads-api", () => ({ downloadRecording: jest.fn() }));
@@ -67,16 +67,20 @@ describe("parseCallSummary", () => {
 describe("processCallLeadsForCustomer", () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it("returns 0 when rateCallAnalysis is off", async () => {
-    p.lsaAutomationConfig.findUnique.mockResolvedValue({ rateCallAnalysis: false });
+  it("does nothing when both transcription and analysis are off", async () => {
+    p.lsaAutomationConfig.findUnique.mockResolvedValue({
+      callTranscription: false,
+      rateCallAnalysis: false,
+    });
     const r = await processCallLeadsForCustomer("111");
     expect(r.transcribed).toBe(0);
     expect(p.lsaMessage.findMany).not.toHaveBeenCalled();
   });
 
-  it("downloads, transcribes, and stores the transcript", async () => {
+  it("transcribes when call transcription is on (independent of AI analysis)", async () => {
     p.lsaAutomationConfig.findUnique.mockResolvedValue({
-      rateCallAnalysis: true,
+      callTranscription: true,
+      rateCallAnalysis: false,
       businessInfo: null,
     });
     p.lsaMessage.findMany.mockResolvedValue([
@@ -95,7 +99,7 @@ describe("processCallLeadsForCustomer", () => {
   });
 
   it("tolerates a per-call failure without throwing", async () => {
-    p.lsaAutomationConfig.findUnique.mockResolvedValue({ rateCallAnalysis: true });
+    p.lsaAutomationConfig.findUnique.mockResolvedValue({ callTranscription: true });
     p.lsaMessage.findMany.mockResolvedValue([
       { id: "m1", leadId: "l1", callRecordingUrl: "https://rec/1", callDurationMillis: 60000 },
     ]);

@@ -22,6 +22,7 @@ import {
   markClientLsaLead,
   submitClientLsaRating,
   dismissClientLsaProposal,
+  transcribeClientLsaCall,
   type LsaLeadDetail,
 } from "@/actions/lsa-automation";
 
@@ -375,13 +376,32 @@ export function LeadDetailView({
                         Call{dur ? ` · ${dur}` : ""}
                       </span>
                       <div className="max-w-[85%] rounded-2xl rounded-tl-md bg-muted px-3.5 py-2.5 ring-1 ring-inset ring-border/60">
-                        <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
-                          {m.body || (
-                            <span className="text-muted-foreground italic">
-                              Transcribing…
+                        {m.body ? (
+                          <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
+                            {m.body}
+                          </p>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <span className="text-[12.5px] text-muted-foreground italic">
+                              Not transcribed yet.
                             </span>
-                          )}
-                        </p>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 gap-1.5"
+                              disabled={pending}
+                              onClick={() =>
+                                run(
+                                  () => transcribeClientLsaCall(lsaCustomerId, m.id),
+                                  "Transcribed"
+                                )
+                              }
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              Transcribe
+                            </Button>
+                          </div>
+                        )}
                         <p className="mt-1 text-[10px] text-muted-foreground tabular-nums">
                           {formatMessageDate(m.sentAt)}
                         </p>

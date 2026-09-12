@@ -11,7 +11,11 @@ import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@
 import { listActiveLsaCustomerIds, syncClientLeads } from "@/lib/lsa/sync";
 import { notifyWhatsappSchema } from "@/lib/lsa/config-schema";
 import { analyzeLeadsForCustomer } from "@/lib/lsa/auto-rate-run";
-import { processCallLeadsForCustomer } from "@/lib/lsa/call-intel";
+import {
+  processCallLeadsForCustomer,
+  transcribeCallMessage,
+  summarizeCall,
+} from "@/lib/lsa/call-intel";
 import { humanizeService } from "@/lib/lsa/format";
 import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import type { LsaAutomationConfig } from "@prisma/client";
@@ -153,6 +157,7 @@ const configSchema = z.object({
   autoRateEnabled: z.boolean().optional(),
   rateMessageAnalysis: z.boolean().optional(),
   rateCallAnalysis: z.boolean().optional(),
+  callTranscription: z.boolean().optional(),
 });
 
 export type LsaConfigInput = z.infer<typeof configSchema>;
@@ -181,6 +186,7 @@ export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true
       autoRateEnabled: d.autoRateEnabled ?? false,
       rateMessageAnalysis: d.rateMessageAnalysis ?? true,
       rateCallAnalysis: d.rateCallAnalysis ?? false,
+      callTranscription: d.callTranscription ?? false,
     },
     update: {
       businessName: d.businessName ?? null,
@@ -198,6 +204,7 @@ export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true
       autoRateEnabled: d.autoRateEnabled ?? false,
       rateMessageAnalysis: d.rateMessageAnalysis ?? true,
       rateCallAnalysis: d.rateCallAnalysis ?? false,
+      callTranscription: d.callTranscription ?? false,
     },
   });
   revalidatePath(TOOLS_PATH);
@@ -801,6 +808,44 @@ export async function submitClientLsaRating(
   });
   revalidatePath(TOOLS_PATH);
   return { ok: true };
+}
+
+/**
+ * Manually transcribe one call recording on demand (the "Transcribe" button on a
+ * call lead). Works regardless of the auto toggles. If call analysis is on, it
+ * also summarizes the call right away.
+ */
+export async function transcribeClientLsaCall(
+  lsaCustomerId: string,
+  messageId: string
+): Promise<{ ok: true } | { error: string }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const msg = await prisma.lsaMessage.findUnique({
+    where: { id: messageId },
+    include: { lead: true },
+  });
+  if (!msg || msg.lead.lsaCustomerId !== lsaCustomerId || msg.source !== LsaMessageSource.CALL) {
+    return { error: "Call not found for this account" };
+  }
+  if (!msg.callRecordingUrl) return { error: "This call has no recording" };
+  try {
+    const transcript = await transcribeCallMessage(msg);
+    if (!transcript) return { error: "No transcript (empty or unreadable audio)" };
+    const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
+    if (cfg?.rateCallAnalysis) {
+      const summary = await summarizeCall(transcript, cfg.businessInfo);
+      if (summary) {
+        await prisma.lsaLead.update({
+          where: { id: msg.leadId },
+          data: { callSummary: summary.summary, callCategory: summary.category },
+        });
+      }
+    }
+    revalidatePath(TOOLS_PATH);
+    return { ok: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Transcription failed" };
+  }
 }
 
 export async function dismissClientLsaProposal(

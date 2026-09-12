@@ -79,65 +79,112 @@ export async function summarizeCall(
 }
 
 /**
- * For one client, download + transcribe pending call recordings (Whisper), store
- * the transcript on the CALL message, and summarize the lead. Gated by
- * rateCallAnalysis; skips calls under 10s. Never throws into the loop.
- * Rating is handled separately by the auto-rate engine (call-eligible when a
- * transcript exists).
+ * Download + transcribe ONE call recording (Whisper) and store the transcript on
+ * the CALL message. Reusable by the hourly sweep and the manual per-call button.
+ * Returns the transcript, or null (no recording / empty audio). Throws only on
+ * download/transcribe errors — callers decide how to handle.
+ */
+export async function transcribeCallMessage(msg: {
+  id: string;
+  callRecordingUrl: string | null;
+}): Promise<string | null> {
+  if (!msg.callRecordingUrl) return null;
+  const buf = await downloadRecording(msg.callRecordingUrl);
+  const tmp = path.join(os.tmpdir(), `lsa-call-${msg.id}.mp3`);
+  await writeFile(tmp, buf);
+  let transcript = "";
+  try {
+    transcript = await transcribeFile(tmp);
+  } finally {
+    await unlink(tmp).catch(() => {});
+  }
+  if (!transcript.trim()) return null;
+  await prisma.lsaMessage.update({ where: { id: msg.id }, data: { body: transcript } });
+  return transcript;
+}
+
+/**
+ * For one client: (1) if callTranscription is on, transcribe pending call
+ * recordings (free, self-hosted Whisper); (2) if rateCallAnalysis is on,
+ * summarize calls that now have a transcript (Haiku). The two steps are
+ * INDEPENDENT — transcription works without AI analysis. Rating itself is handled
+ * by the auto-rate engine (call-eligible once a transcript exists). Skips calls
+ * under 10s; never throws into the loop.
  */
 export async function processCallLeadsForCustomer(
   lsaCustomerId: string,
   opts?: { limit?: number }
-): Promise<{ transcribed: number }> {
+): Promise<{ transcribed: number; summarized: number }> {
   const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
-  if (!cfg || !cfg.rateCallAnalysis) return { transcribed: 0 };
-
-  const pending = await prisma.lsaMessage.findMany({
-    where: {
-      source: LsaMessageSource.CALL,
-      body: "",
-      callRecordingUrl: { not: null },
-      callDurationMillis: { gte: MIN_CALL_MS },
-      lead: { lsaCustomerId },
-    },
-    orderBy: { sentAt: "desc" },
-    take: opts?.limit ?? CALL_CAP,
-  });
+  if (!cfg) return { transcribed: 0, summarized: 0 };
+  const limit = opts?.limit ?? CALL_CAP;
 
   let transcribed = 0;
-  for (const msg of pending) {
-    try {
-      if (!msg.callRecordingUrl) continue;
-      const buf = await downloadRecording(msg.callRecordingUrl);
-      const tmp = path.join(os.tmpdir(), `lsa-call-${msg.id}.mp3`);
-      await writeFile(tmp, buf);
-      let transcript = "";
+  if (cfg.callTranscription) {
+    const pending = await prisma.lsaMessage.findMany({
+      where: {
+        source: LsaMessageSource.CALL,
+        body: "",
+        callRecordingUrl: { not: null },
+        callDurationMillis: { gte: MIN_CALL_MS },
+        lead: { lsaCustomerId },
+      },
+      orderBy: { sentAt: "desc" },
+      take: limit,
+    });
+    for (const msg of pending) {
       try {
-        transcript = await transcribeFile(tmp);
-      } finally {
-        await unlink(tmp).catch(() => {});
+        const t = await transcribeCallMessage(msg);
+        if (t) transcribed += 1;
+      } catch (err) {
+        console.error(
+          `[lsa-callintel] transcribe ${msg.id} failed:`,
+          err instanceof Error ? err.message : err
+        );
       }
-      if (!transcript.trim()) continue;
-
-      await prisma.lsaMessage.update({
-        where: { id: msg.id },
-        data: { body: transcript },
-      });
-      transcribed += 1;
-
-      const summary = await summarizeCall(transcript, cfg.businessInfo);
-      if (summary) {
-        await prisma.lsaLead.update({
-          where: { id: msg.leadId },
-          data: { callSummary: summary.summary, callCategory: summary.category },
-        });
-      }
-    } catch (err) {
-      console.error(
-        `[lsa-callintel] message ${msg.id} failed:`,
-        err instanceof Error ? err.message : err
-      );
     }
   }
-  return { transcribed };
+
+  let summarized = 0;
+  if (cfg.rateCallAnalysis) {
+    const leads = await prisma.lsaLead.findMany({
+      where: {
+        lsaCustomerId,
+        leadType: "PHONE_CALL",
+        callSummary: null,
+        messages: { some: { source: LsaMessageSource.CALL, NOT: { body: "" } } },
+      },
+      include: {
+        messages: {
+          where: { source: LsaMessageSource.CALL },
+          orderBy: { sentAt: "asc" },
+        },
+      },
+      take: limit,
+    });
+    for (const lead of leads) {
+      try {
+        const transcript = lead.messages
+          .map((m) => m.body)
+          .filter((b) => b.trim().length > 0)
+          .join("\n\n");
+        if (!transcript) continue;
+        const summary = await summarizeCall(transcript, cfg.businessInfo);
+        if (summary) {
+          await prisma.lsaLead.update({
+            where: { id: lead.id },
+            data: { callSummary: summary.summary, callCategory: summary.category },
+          });
+          summarized += 1;
+        }
+      } catch (err) {
+        console.error(
+          `[lsa-callintel] summarize lead ${lead.id} failed:`,
+          err instanceof Error ? err.message : err
+        );
+      }
+    }
+  }
+
+  return { transcribed, summarized };
 }

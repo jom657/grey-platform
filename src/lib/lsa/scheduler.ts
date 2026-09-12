@@ -247,7 +247,7 @@ export async function tickLsaAutoRate(): Promise<{ ran: number; proposed: number
  */
 export async function tickLsaCallIntel(): Promise<{ ran: number; transcribed: number }> {
   const configs = await prisma.lsaAutomationConfig.findMany({
-    where: { rateCallAnalysis: true },
+    where: { OR: [{ callTranscription: true }, { rateCallAnalysis: true }] },
     select: { lsaCustomerId: true },
   });
   if (configs.length === 0) return { ran: 0, transcribed: 0 };

@@ -622,6 +622,7 @@ function ConfigDialog({
   const [sensitivity, setSensitivity] = useState(50);
   const [rateMessageAnalysis, setRateMessageAnalysis] = useState(true);
   const [rateCallAnalysis, setRateCallAnalysis] = useState(false);
+  const [callTranscription, setCallTranscription] = useState(false);
   const [autoRateEnabled, setAutoRateEnabled] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -652,6 +653,7 @@ function ConfigDialog({
         setSensitivity(typeof cfg.sensitivity === "number" ? cfg.sensitivity : 50);
         setRateMessageAnalysis(cfg.rateMessageAnalysis ?? true);
         setRateCallAnalysis(cfg.rateCallAnalysis ?? false);
+        setCallTranscription(cfg.callTranscription ?? false);
         setAutoRateEnabled(cfg.autoRateEnabled ?? false);
       } else {
         setInitialTemplate(
@@ -684,6 +686,7 @@ function ConfigDialog({
       rateInstructions,
       rateMessageAnalysis,
       rateCallAnalysis,
+      callTranscription,
       autoRateEnabled,
     };
     startTransition(async () => {
@@ -718,8 +721,9 @@ function ConfigDialog({
         </DialogHeader>
 
         <Tabs defaultValue="message" className="pt-4">
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="message">Message Lead</TabsTrigger>
+            <TabsTrigger value="calls">Call Leads</TabsTrigger>
             <TabsTrigger value="autorate">Auto-Rate</TabsTrigger>
             <TabsTrigger value="notifications">Notifications</TabsTrigger>
           </TabsList>
@@ -924,7 +928,41 @@ function ConfigDialog({
 
           </TabsContent>
 
-          {/* AUTO-RATE — persist-only, visibly not live */}
+          {/* CALL LEADS — transcription (free) + AI analysis, independent toggles */}
+          <TabsContent value="calls" className="space-y-5 pt-4">
+            <TabIntro>
+              Google records LSA phone calls. Transcription runs on your
+              self-hosted Whisper (free); AI analysis (summary + rating) is a
+              separate step. There&apos;s no in-app audio player yet — you get the
+              transcript and summary. You can also transcribe a single call on
+              demand from its lead page.
+            </TabIntro>
+
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+              <div>
+                <p className="text-[13px] font-medium">Call transcription</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Automatically transcribe new call recordings (free, self-hosted).
+                  Independent of AI analysis.
+                </p>
+              </div>
+              <Switch checked={callTranscription} onCheckedChange={setCallTranscription} />
+            </div>
+
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+              <div>
+                <p className="text-[13px] font-medium">Call lead analysis (AI)</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Once a call has a transcript, use AI to summarize it (Won / Lost /
+                  Needs follow-up / Spam) and propose a rating. Uses the Auto-Rate
+                  business rules + intensity.
+                </p>
+              </div>
+              <Switch checked={rateCallAnalysis} onCheckedChange={setRateCallAnalysis} />
+            </div>
+          </TabsContent>
+
+          {/* AUTO-RATE — message-lead rating + shared rules */}
           <TabsContent value="autorate" className="space-y-5 pt-4">
             <TabIntro>
               The AI reads each message lead and proposes{" "}
@@ -996,16 +1034,10 @@ function ConfigDialog({
               checked={rateMessageAnalysis}
               onChange={setRateMessageAnalysis}
             />
-            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
-              <div>
-                <p className="text-[13px] font-medium">Call lead analysis</p>
-                <p className="text-[11px] text-muted-foreground">
-                  Transcribe call recordings (self-hosted Whisper) and summarize +
-                  rate them. Runs hourly for this client.
-                </p>
-              </div>
-              <Switch checked={rateCallAnalysis} onCheckedChange={setRateCallAnalysis} />
-            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Call-lead rating uses these same rules + intensity — turn it on under
+              the <span className="font-medium">Call Leads</span> tab.
+            </p>
           </TabsContent>
 
           {/* NOTIFICATIONS — WhatsApp wired; Discord team alerts; email/SMS soon */}
