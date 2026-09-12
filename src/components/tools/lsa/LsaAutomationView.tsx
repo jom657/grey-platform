@@ -621,6 +621,7 @@ function ConfigDialog({
   const [rateInstructions, setRateInstructions] = useState("");
   const [sensitivity, setSensitivity] = useState(50);
   const [rateMessageAnalysis, setRateMessageAnalysis] = useState(true);
+  const [rateCallAnalysis, setRateCallAnalysis] = useState(false);
   const [autoRateEnabled, setAutoRateEnabled] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -650,6 +651,7 @@ function ConfigDialog({
         setRateInstructions(cfg.rateInstructions ?? "");
         setSensitivity(typeof cfg.sensitivity === "number" ? cfg.sensitivity : 50);
         setRateMessageAnalysis(cfg.rateMessageAnalysis ?? true);
+        setRateCallAnalysis(cfg.rateCallAnalysis ?? false);
         setAutoRateEnabled(cfg.autoRateEnabled ?? false);
       } else {
         setInitialTemplate(
@@ -681,6 +683,7 @@ function ConfigDialog({
       },
       rateInstructions,
       rateMessageAnalysis,
+      rateCallAnalysis,
       autoRateEnabled,
     };
     startTransition(async () => {
@@ -993,14 +996,15 @@ function ConfigDialog({
               checked={rateMessageAnalysis}
               onChange={setRateMessageAnalysis}
             />
-            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-3 py-2.5 opacity-50">
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
               <div>
-                <span className="text-[12.5px]">Call lead analysis</span>
+                <p className="text-[13px] font-medium">Call lead analysis</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Requires call recordings — not available via the official API.
+                  Transcribe call recordings (self-hosted Whisper) and summarize +
+                  rate them. Runs hourly for this client.
                 </p>
               </div>
-              <Switch checked={false} disabled />
+              <Switch checked={rateCallAnalysis} onCheckedChange={setRateCallAnalysis} />
             </div>
           </TabsContent>
 

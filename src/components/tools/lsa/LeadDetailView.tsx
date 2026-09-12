@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Sparkles,
   MessagesSquare,
+  Phone,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -302,6 +303,22 @@ export function LeadDetailView({
             </div>
           </LsaPanel>
 
+          {detail.callSummary && (
+            <LsaPanel className="flex flex-col overflow-hidden">
+              <PanelHeader>Call summary</PanelHeader>
+              <div className="p-4">
+                {detail.callCategory && (
+                  <span className="inline-flex rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25">
+                    {detail.callCategory.replace(/_/g, " ")}
+                  </span>
+                )}
+                <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
+                  {detail.callSummary}
+                </p>
+              </div>
+            </LsaPanel>
+          )}
+
           {detail.note && (
             <LsaPanel className="flex flex-col overflow-hidden">
               <PanelHeader>Notes</PanelHeader>
@@ -343,6 +360,35 @@ export function LeadDetailView({
               </div>
             ) : (
               detail.messages.map((m, i) => {
+                if (m.source === "CALL") {
+                  const s = m.callDurationMillis
+                    ? Math.round(m.callDurationMillis / 1000)
+                    : null;
+                  const dur =
+                    s != null
+                      ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`
+                      : null;
+                  return (
+                    <div key={m.id} className="flex flex-col items-start">
+                      <span className="mb-1 inline-flex items-center gap-1 px-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                        <Phone className="h-3 w-3" />
+                        Call{dur ? ` · ${dur}` : ""}
+                      </span>
+                      <div className="max-w-[85%] rounded-2xl rounded-tl-md bg-muted px-3.5 py-2.5 ring-1 ring-inset ring-border/60">
+                        <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
+                          {m.body || (
+                            <span className="text-muted-foreground italic">
+                              Transcribing…
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-1 text-[10px] text-muted-foreground tabular-nums">
+                          {formatMessageDate(m.sentAt)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
                 const inbound = m.direction === "INBOUND";
                 const prev = detail.messages[i - 1];
                 const newRun = !prev || prev.direction !== m.direction;

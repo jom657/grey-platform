@@ -290,6 +290,7 @@ export type LsaThreadMessage = {
   source: LsaMessageSource;
   body: string;
   sentAt: string;
+  callDurationMillis?: number | null;
 };
 
 export async function listProjectLsaLeads(projectId: string): Promise<LsaLeadListItem[]> {
@@ -494,6 +495,8 @@ export type LsaLeadDetail = {
   creditState: string | null;
   googleStatus: string | null;
   note: string | null;
+  callSummary: string | null;
+  callCategory: string | null;
   status: LsaLeadStatus;
   leadCreatedAt: string | null;
   lastMessageAt: string | null;
@@ -533,6 +536,8 @@ export async function getClientLsaLeadDetail(
     creditState: lead.creditState,
     googleStatus: lead.googleStatus,
     note: lead.note,
+    callSummary: lead.callSummary,
+    callCategory: lead.callCategory,
     status: lead.status,
     leadCreatedAt: lead.leadCreatedAt?.toISOString() ?? null,
     lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,
@@ -548,6 +553,7 @@ export async function getClientLsaLeadDetail(
       source: m.source,
       body: m.body,
       sentAt: m.sentAt.toISOString(),
+      callDurationMillis: m.callDurationMillis,
     })),
   };
 }
