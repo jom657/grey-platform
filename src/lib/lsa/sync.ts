@@ -125,10 +125,19 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
     const isMessage = lead.leadType === "MESSAGE";
     const existing = await prisma.lsaLead.findUnique({ where: { googleLeadId: lead.googleLeadId } });
 
-    // Only MESSAGE leads carry a text conversation worth fetching. PHONE_CALL
-    // leads are recorded for visibility (caller phone / time / charge status)
-    // but expose no message content via the API.
-    const shouldFetch = isMessage && needsConversationFetch(existing, now) && fetches < CONVO_CAP;
+    // MESSAGE leads: fetch the text conversation on the usual freshness cadence.
+    // PHONE_CALL leads: fetch once to capture the recording (phone_call_details),
+    // then skip — the recording is static, so refetching wastes quota.
+    let callCaptured = false;
+    if (!isMessage && existing) {
+      callCaptured =
+        (await prisma.lsaMessage.count({
+          where: { leadId: existing.id, source: LsaMessageSource.CALL },
+        })) > 0;
+    }
+    const shouldFetch =
+      fetches < CONVO_CAP &&
+      (isMessage ? needsConversationFetch(existing, now) : !callCaptured);
     let convo: ConversationEntry[] = [];
     let hasAdvertiserMessage = false;
     let latestConsumerText: string | null = null;
@@ -304,6 +313,24 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
         if (toInsert.length > 0) {
           await prisma.lsaMessage.createMany({ data: toInsert, skipDuplicates: true });
         }
+      }
+
+      // Call recordings (PHONE_CALL) — one row per call event; the transcript is
+      // filled in later by the call-intel pipeline. Deduped by googleConversationId.
+      const calls = convo
+        .filter((e) => e.callRecordingUrl && e.googleConversationId)
+        .map((e) => ({
+          leadId: rowId,
+          direction: LsaMessageDirection.INBOUND,
+          source: LsaMessageSource.CALL,
+          body: "",
+          googleConversationId: e.googleConversationId,
+          callRecordingUrl: e.callRecordingUrl,
+          callDurationMillis: e.callDurationMillis,
+          sentAt: parseAdsDate(e.eventAt) ?? new Date(),
+        }));
+      if (calls.length > 0) {
+        await prisma.lsaMessage.createMany({ data: calls, skipDuplicates: true });
       }
     }
 
