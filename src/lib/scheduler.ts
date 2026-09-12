@@ -2,7 +2,13 @@ import cron from "node-cron";
 import { sendDailyDigests, sendWeeklyDigests } from "@/actions/email";
 import { tickScheduledSkills } from "@/lib/agents/skills/scheduler";
 import { tickAutomations } from "@/lib/automations/scheduler";
-import { tickLsaSync, tickLsaReply, tickLsaFollowups, tickLsaAutoRate } from "@/lib/lsa/scheduler";
+import {
+  tickLsaSync,
+  tickLsaReply,
+  tickLsaFollowups,
+  tickLsaAutoRate,
+  tickLsaCallIntel,
+} from "@/lib/lsa/scheduler";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 
@@ -82,6 +88,19 @@ export function startScheduler() {
         console.log(`[scheduler] lsa auto-rate: ${ran} clients, ${proposed} proposed`);
     } catch (err) {
       console.error("[scheduler] lsa auto-rate crashed:", err);
+    }
+  });
+
+  // LSA call intelligence — hourly, at :30 to offset from the auto-rate sweep.
+  // Opt-in per client (rateCallAnalysis): download + transcribe call recordings
+  // and summarize them. Ratings for calls come from the auto-rate sweep above.
+  cron.schedule("30 * * * *", async () => {
+    try {
+      const { ran, transcribed } = await tickLsaCallIntel();
+      if (ran > 0 || transcribed > 0)
+        console.log(`[scheduler] lsa call-intel: ${ran} clients, ${transcribed} transcribed`);
+    } catch (err) {
+      console.error("[scheduler] lsa call-intel crashed:", err);
     }
   });
 

@@ -7,6 +7,7 @@ import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
 import { notifyLeadEvent } from "./notify";
 import { analyzeLeadsForCustomer } from "./auto-rate-run";
+import { processCallLeadsForCustomer } from "./call-intel";
 
 const BATCH = 50;
 
@@ -213,7 +214,10 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
  */
 export async function tickLsaAutoRate(): Promise<{ ran: number; proposed: number }> {
   const configs = await prisma.lsaAutomationConfig.findMany({
-    where: { autoRateEnabled: true, rateMessageAnalysis: true },
+    where: {
+      autoRateEnabled: true,
+      OR: [{ rateMessageAnalysis: true }, { rateCallAnalysis: true }],
+    },
     select: { lsaCustomerId: true },
   });
   if (configs.length === 0) return { ran: 0, proposed: 0 };
@@ -234,4 +238,34 @@ export async function tickLsaAutoRate(): Promise<{ ran: number; proposed: number
     }
   }
   return { ran, proposed };
+}
+
+/**
+ * Call-intelligence sweep: for active clients with call analysis on, download +
+ * transcribe pending call recordings and summarize them. Ratings for calls are
+ * produced by tickLsaAutoRate (call-eligible once a transcript exists).
+ */
+export async function tickLsaCallIntel(): Promise<{ ran: number; transcribed: number }> {
+  const configs = await prisma.lsaAutomationConfig.findMany({
+    where: { rateCallAnalysis: true },
+    select: { lsaCustomerId: true },
+  });
+  if (configs.length === 0) return { ran: 0, transcribed: 0 };
+  const activeIds = await listActiveLsaCustomerIds();
+  let ran = 0;
+  let transcribed = 0;
+  for (const cfg of configs) {
+    if (!activeIds.has(cfg.lsaCustomerId)) continue; // cancelled client — skip
+    try {
+      const res = await processCallLeadsForCustomer(cfg.lsaCustomerId);
+      transcribed += res.transcribed;
+      ran += 1;
+    } catch (err) {
+      console.error(
+        `[lsa-callintel] tick failed for ${cfg.lsaCustomerId}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+  return { ran, transcribed };
 }

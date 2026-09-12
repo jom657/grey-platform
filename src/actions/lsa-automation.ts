@@ -11,6 +11,7 @@ import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@
 import { listActiveLsaCustomerIds, syncClientLeads } from "@/lib/lsa/sync";
 import { notifyWhatsappSchema } from "@/lib/lsa/config-schema";
 import { analyzeLeadsForCustomer } from "@/lib/lsa/auto-rate-run";
+import { processCallLeadsForCustomer } from "@/lib/lsa/call-intel";
 import { humanizeService } from "@/lib/lsa/format";
 import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import type { LsaAutomationConfig } from "@prisma/client";
@@ -730,6 +731,9 @@ export async function analyzeClientLsaLeads(
 ): Promise<{ ok: true; proposed: number } | { error: string }> {
   await requireActiveLsaClient(lsaCustomerId);
   try {
+    // Transcribe + summarize any pending call recordings first (gated by
+    // rateCallAnalysis), so call leads have a transcript to rate.
+    await processCallLeadsForCustomer(lsaCustomerId);
     const { proposed } = await analyzeLeadsForCustomer(lsaCustomerId);
     revalidatePath(TOOLS_PATH);
     return { ok: true, proposed };
