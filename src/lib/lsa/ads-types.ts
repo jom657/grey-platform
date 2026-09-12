@@ -22,4 +22,6 @@ export type ConversationEntry = {
   participantType: string; // "ADVERTISER" | "CONSUMER"
   eventAt: string | null;
   text: string | null;
+  callRecordingUrl: string | null; // PHONE_CALL only
+  callDurationMillis: number | null; // PHONE_CALL only
 };

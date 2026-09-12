@@ -96,6 +96,8 @@ describe("classifyLatestConsumerMessage", () => {
       participantType: "CONSUMER",
       eventAt: "2026-09-05T10:00:00Z",
       text: "hi",
+      callRecordingUrl: null,
+      callDurationMillis: null,
       ...p,
     };
   }

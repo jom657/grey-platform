@@ -63,7 +63,9 @@ export function buildConversationsQuery(leadResource: string): string {
     "  local_services_lead_conversation.conversation_channel,",
     "  local_services_lead_conversation.participant_type,",
     "  local_services_lead_conversation.event_date_time,",
-    "  local_services_lead_conversation.message_details.text",
+    "  local_services_lead_conversation.message_details.text,",
+    "  local_services_lead_conversation.phone_call_details.call_recording_url,",
+    "  local_services_lead_conversation.phone_call_details.call_duration_millis",
     "FROM local_services_lead_conversation",
     // The FK to the parent lead is `.lead` in v22 (NOT `.local_services_lead`,
     // which is UNRECOGNIZED_FIELD and 400s the query).
@@ -116,11 +118,14 @@ type RawConv = {
   participantType?: string;
   eventDateTime?: string;
   messageDetails?: { text?: string };
+  phoneCallDetails?: { callRecordingUrl?: string; callDurationMillis?: string | number };
 };
 
 export function parseConversationRow(row: unknown): ConversationEntry {
   const c = ((row as { localServicesLeadConversation?: RawConv })?.localServicesLeadConversation ??
     {}) as RawConv;
+  const durRaw = c.phoneCallDetails?.callDurationMillis;
+  const dur = durRaw == null ? null : Number(durRaw);
   return {
     googleConversationId: c.id ?? "",
     leadResourceName: c.lead ?? "",
@@ -128,6 +133,8 @@ export function parseConversationRow(row: unknown): ConversationEntry {
     participantType: c.participantType ?? "",
     eventAt: c.eventDateTime ?? null,
     text: c.messageDetails?.text ?? null,
+    callRecordingUrl: c.phoneCallDetails?.callRecordingUrl ?? null,
+    callDurationMillis: dur != null && Number.isFinite(dur) ? dur : null,
   };
 }
 
@@ -177,6 +184,20 @@ export async function appendLeadConversation(
     console.error(`[lsa-ads] append ${res.status} :: ${t.slice(0, 300)}`);
     throw new Error(`appendLeadConversation ${res.status}: ${t.slice(0, 200)}`);
   }
+}
+
+/**
+ * Download an LSA call recording. The recording URL
+ * (ads.google.com/localservicesads/attachment/…) returns audio/mpeg when
+ * authenticated with the account's OAuth bearer token. Verified live 2026-09-13.
+ */
+export async function downloadRecording(url: string): Promise<Buffer> {
+  const token = await getAccessToken();
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    throw new Error(`downloadRecording ${res.status}`);
+  }
+  return Buffer.from(await res.arrayBuffer());
 }
 
 export async function provideLeadFeedback(
