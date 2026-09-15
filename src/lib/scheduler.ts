@@ -97,9 +97,11 @@ export function startScheduler() {
   // and summarize them. Ratings for calls come from the auto-rate sweep above.
   cron.schedule("30 * * * *", async () => {
     try {
-      const { ran, transcribed } = await tickLsaCallIntel();
-      if (ran > 0 || transcribed > 0)
-        console.log(`[scheduler] lsa call-intel: ${ran} clients, ${transcribed} transcribed`);
+      const { ran, transcribed, archived } = await tickLsaCallIntel();
+      if (ran > 0 || transcribed > 0 || archived > 0)
+        console.log(
+          `[scheduler] lsa call-intel: ${ran} clients, ${transcribed} transcribed, ${archived} recordings archived`
+        );
     } catch (err) {
       console.error("[scheduler] lsa call-intel crashed:", err);
     }
