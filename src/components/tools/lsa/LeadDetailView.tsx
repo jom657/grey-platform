@@ -13,6 +13,7 @@ import {
   Sparkles,
   MessagesSquare,
   Phone,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,6 +24,7 @@ import {
   submitClientLsaRating,
   dismissClientLsaProposal,
   transcribeClientLsaCall,
+  archiveClientLsaCall,
   type LsaLeadDetail,
 } from "@/actions/lsa-automation";
 
@@ -376,14 +378,24 @@ export function LeadDetailView({
                         Call{dur ? ` · ${dur}` : ""}
                       </span>
                       <div className="max-w-[85%] rounded-2xl rounded-tl-md bg-muted px-3.5 py-2.5 ring-1 ring-inset ring-border/60">
+                        {m.hasRecording && (
+                          <audio
+                            controls
+                            preload="none"
+                            src={`/api/lsa/recordings/${m.id}`}
+                            className="mb-2 h-9 w-full min-w-[240px]"
+                          />
+                        )}
                         {m.body ? (
                           <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
                             {m.body}
                           </p>
-                        ) : (
+                        ) : m.hasRecordingUrl ? (
                           <div className="flex items-center gap-2">
                             <span className="text-[12.5px] text-muted-foreground italic">
-                              Not transcribed yet.
+                              {m.hasRecording
+                                ? "Recording saved · not transcribed yet."
+                                : "Not transcribed yet."}
                             </span>
                             <Button
                               size="sm"
@@ -399,6 +411,29 @@ export function LeadDetailView({
                             >
                               <Sparkles className="h-3.5 w-3.5" />
                               Transcribe
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-[12.5px] text-muted-foreground italic">
+                            No recording available.
+                          </span>
+                        )}
+                        {!m.hasRecording && m.hasRecordingUrl && m.body && (
+                          <div className="mt-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 gap-1.5"
+                              disabled={pending}
+                              onClick={() =>
+                                run(
+                                  () => archiveClientLsaCall(lsaCustomerId, m.id),
+                                  "Recording saved"
+                                )
+                              }
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              Save recording to play
                             </Button>
                           </div>
                         )}

@@ -61,6 +61,7 @@ import {
   listClientLsaProposals,
   submitClientLsaRating,
   dismissClientLsaProposal,
+  sendClientLsaWeeklyReportNow,
   type LsaAccountView,
   type LsaConfigInput,
   type AutoRateProposal,
@@ -230,6 +231,7 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
       }
       toast.success(
         `Reconciled ${res.clients} client${res.clients === 1 ? "" : "s"} · ${res.leads} leads` +
+          (res.savedRecordings ? ` · ${res.savedRecordings} recording${res.savedRecordings === 1 ? "" : "s"} saved` : "") +
           (res.failed ? ` · ${res.failed} failed` : "")
       );
       router.refresh();
@@ -624,7 +626,10 @@ function ConfigDialog({
   const [rateCallAnalysis, setRateCallAnalysis] = useState(false);
   const [callTranscription, setCallTranscription] = useState(false);
   const [autoRateEnabled, setAutoRateEnabled] = useState(false);
+  // Notifications — weekly WhatsApp report
+  const [weeklyReportEnabled, setWeeklyReportEnabled] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [sendingReport, startSendReport] = useTransition();
 
   useEffect(() => {
     startTransition(async () => {
@@ -655,6 +660,7 @@ function ConfigDialog({
         setRateCallAnalysis(cfg.rateCallAnalysis ?? false);
         setCallTranscription(cfg.callTranscription ?? false);
         setAutoRateEnabled(cfg.autoRateEnabled ?? false);
+        setWeeklyReportEnabled(cfg.weeklyReportEnabled ?? false);
       } else {
         setInitialTemplate(
           "Hi {name}, thanks for reaching out! When's a good time to talk?"
@@ -688,6 +694,7 @@ function ConfigDialog({
       rateCallAnalysis,
       callTranscription,
       autoRateEnabled,
+      weeklyReportEnabled,
     };
     startTransition(async () => {
       const res = await upsertLsaConfig(input);
@@ -1082,6 +1089,49 @@ function ConfigDialog({
                 <ToggleRow label="Consumer replies" checked={waConsumerReply} onChange={setWaConsumerReply} disabled={!waEnabled} />
                 <ToggleRow label="Auto-reply sent" checked={waAutoReply} onChange={setWaAutoReply} disabled={!waEnabled} />
                 <ToggleRow label="Lead went cold" checked={waSequenceComplete} onChange={setWaSequenceComplete} disabled={!waEnabled} />
+              </div>
+            </section>
+
+            {/* Weekly WhatsApp report */}
+            <section className="space-y-3">
+              <SectionEyebrow icon={Clock}>Weekly WhatsApp report</SectionEyebrow>
+              <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+                <div className="flex items-center gap-2.5">
+                  <MessageSquareText className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <div>
+                    <p className="text-[13px] font-medium">Send a weekly summary</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Posts a 7-day recap (leads, calls vs messages, charged/credited,
+                      outcomes) to this client&apos;s WhatsApp group every Monday.
+                    </p>
+                  </div>
+                </div>
+                <Switch checked={weeklyReportEnabled} onCheckedChange={setWeeklyReportEnabled} />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-[11.5px] text-muted-foreground">
+                  Send this week&apos;s report right now to preview it.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5"
+                  disabled={sendingReport}
+                  onClick={() =>
+                    startSendReport(async () => {
+                      const res = await sendClientLsaWeeklyReportNow(account.lsaCustomerId);
+                      if ("error" in res) {
+                        toast.error(res.error);
+                        return;
+                      }
+                      if (res.sent) toast.success("Weekly report sent to WhatsApp");
+                      else toast.message(res.reason ?? "Nothing to send", { description: res.preview });
+                    })
+                  }
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${sendingReport ? "animate-spin" : ""}`} />
+                  Send now
+                </Button>
               </div>
             </section>
 

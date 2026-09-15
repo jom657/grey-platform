@@ -84,7 +84,10 @@ export function ClientLeadsView({
         toast.error(res.error);
         return;
       }
-      toast.success(`Pulled ${res.leads} leads · ${res.withMessages} with messages`);
+      toast.success(
+        `Pulled ${res.leads} leads · ${res.withMessages} with messages` +
+          (res.savedRecordings > 0 ? ` · ${res.savedRecordings} recording${res.savedRecordings === 1 ? "" : "s"} saved` : "")
+      );
       router.refresh();
     });
   }
@@ -198,10 +201,16 @@ export function ClientLeadsView({
                                 Message
                               </>
                             )}
-                            {lead.leadCharged && (
-                              <span className="ml-1 rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-600 dark:text-amber-400 ring-1 ring-inset ring-amber-500/25">
-                                Charged
+                            {lead.creditState === "CREDITED" ? (
+                              <span className="ml-1 rounded-full bg-emerald-500/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25">
+                                Credited
                               </span>
+                            ) : (
+                              lead.leadCharged && (
+                                <span className="ml-1 rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-600 dark:text-amber-400 ring-1 ring-inset ring-amber-500/25">
+                                  Charged
+                                </span>
+                              )
                             )}
                           </span>
                         </td>

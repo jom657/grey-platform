@@ -8,6 +8,7 @@ import {
   tickLsaFollowups,
   tickLsaAutoRate,
   tickLsaCallIntel,
+  tickLsaWeeklyReport,
 } from "@/lib/lsa/scheduler";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
@@ -101,6 +102,19 @@ export function startScheduler() {
         console.log(`[scheduler] lsa call-intel: ${ran} clients, ${transcribed} transcribed`);
     } catch (err) {
       console.error("[scheduler] lsa call-intel crashed:", err);
+    }
+  });
+
+  // LSA weekly WhatsApp report — Monday 9 AM Manila (UTC+8 = Monday 01:00 UTC).
+  // Opt-in per client (weeklyReportEnabled): posts a 7-day summary to the
+  // client's WhatsApp group.
+  cron.schedule("0 1 * * 1", async () => {
+    try {
+      const { ran, sent } = await tickLsaWeeklyReport();
+      if (ran > 0 || sent > 0)
+        console.log(`[scheduler] lsa weekly report: ${ran} clients, ${sent} sent`);
+    } catch (err) {
+      console.error("[scheduler] lsa weekly report crashed:", err);
     }
   });
 

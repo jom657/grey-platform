@@ -2021,6 +2021,7 @@ model LsaAutomationConfig {
   rateMessageAnalysis Boolean  @default(true)
   rateCallAnalysis    Boolean  @default(false)
   callTranscription   Boolean  @default(false) // auto-transcribe calls (free Whisper), independent of AI analysis
+  weeklyReportEnabled Boolean  @default(false) // send a weekly LSA summary to the client's WhatsApp group
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -2076,8 +2077,9 @@ model LsaMessage {
   source              LsaMessageSource
   body                String              @db.Text
   googleConversationId String?
-  callRecordingUrl    String?             // PHONE_CALL: Google recording URL (auth-gated)
+  callRecordingUrl    String?             // PHONE_CALL: Google recording URL (auth-gated, ephemeral)
   callDurationMillis  Int?                // PHONE_CALL: call length in ms
+  callRecordingDriveFileId String?        // PHONE_CALL: archived MP3 in the client's Drive ("LSA Recording" folder)
   sentAt              DateTime            @default(now())
   createdAt           DateTime            @default(now())
 

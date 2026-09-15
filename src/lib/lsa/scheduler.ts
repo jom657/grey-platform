@@ -8,6 +8,7 @@ import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sy
 import { notifyLeadEvent } from "./notify";
 import { analyzeLeadsForCustomer } from "./auto-rate-run";
 import { processCallLeadsForCustomer } from "./call-intel";
+import { sendClientWeeklyReport } from "./weekly-report";
 
 const BATCH = 50;
 
@@ -268,4 +269,34 @@ export async function tickLsaCallIntel(): Promise<{ ran: number; transcribed: nu
     }
   }
   return { ran, transcribed };
+}
+
+/**
+ * Weekly WhatsApp report sweep: for active clients that opted in
+ * (weeklyReportEnabled), post a 7-day LSA summary to their WhatsApp group.
+ * Runs once a week from src/lib/scheduler.ts. Best-effort per client.
+ */
+export async function tickLsaWeeklyReport(): Promise<{ ran: number; sent: number }> {
+  const configs = await prisma.lsaAutomationConfig.findMany({
+    where: { weeklyReportEnabled: true },
+    select: { lsaCustomerId: true },
+  });
+  if (configs.length === 0) return { ran: 0, sent: 0 };
+  const activeIds = await listActiveLsaCustomerIds();
+  let ran = 0;
+  let sent = 0;
+  for (const cfg of configs) {
+    if (!activeIds.has(cfg.lsaCustomerId)) continue; // cancelled client — skip
+    try {
+      const res = await sendClientWeeklyReport(cfg.lsaCustomerId);
+      if (res.sent) sent += 1;
+      ran += 1;
+    } catch (err) {
+      console.error(
+        `[lsa-weekly] tick failed for ${cfg.lsaCustomerId}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+  return { ran, sent };
 }

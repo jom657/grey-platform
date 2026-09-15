@@ -18,6 +18,12 @@ import { notifyDiscord } from "@/lib/notifications/discord";
 import { notifyLeadEvent } from "./notify";
 
 const WINDOW_DAYS = 3;
+// Manual reconcile looks back a bit further than the crons so charge/credit/
+// Google-status changes that finalize a few days after a lead is created (Google
+// settles charges late) get refreshed on the existing rows — these fields come
+// FREE from the leads query, no per-lead conversation fetch. The 2-/10-min crons
+// stay at WINDOW_DAYS for cheap near-real-time.
+export const RECONCILE_WINDOW_DAYS = 7;
 const CONVO_CAP = 25; // max conversation fetches per client per sync (quota)
 const FRESHNESS_MS = 9 * 60_000;
 
@@ -112,12 +118,15 @@ export type SyncedLead = {
  * (consumer) messages from Google's conversation. Never sends. Returns the
  * persisted rows + conversation facts so the reply pass needn't re-fetch.
  */
-export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead[]> {
+export async function syncClientLeads(
+  lsaCustomerId: string,
+  opts?: { windowDays?: number }
+): Promise<SyncedLead[]> {
   if (!isAdsReplyConfigured()) return [];
   const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
   const alertsOn = !!cfg?.alertsEnabled;
   const now = new Date();
-  const leads = await searchLeads(lsaCustomerId, WINDOW_DAYS);
+  const leads = await searchLeads(lsaCustomerId, opts?.windowDays ?? WINDOW_DAYS);
   const out: SyncedLead[] = [];
   let fetches = 0;
 

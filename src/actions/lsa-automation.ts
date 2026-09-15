@@ -8,14 +8,18 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
 import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@/lib/lsa/ads-api";
-import { listActiveLsaCustomerIds, syncClientLeads } from "@/lib/lsa/sync";
+import { listActiveLsaCustomerIds, syncClientLeads, RECONCILE_WINDOW_DAYS } from "@/lib/lsa/sync";
 import { notifyWhatsappSchema } from "@/lib/lsa/config-schema";
 import { analyzeLeadsForCustomer } from "@/lib/lsa/auto-rate-run";
 import {
   processCallLeadsForCustomer,
   transcribeCallMessage,
+  archiveCallMessage,
+  archivePendingCallsForCustomer,
   summarizeCall,
 } from "@/lib/lsa/call-intel";
+import { resolveLsaRecordingsFolder } from "@/lib/lsa/recordings-drive";
+import { sendClientWeeklyReport } from "@/lib/lsa/weekly-report";
 import { humanizeService } from "@/lib/lsa/format";
 import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import type { LsaAutomationConfig } from "@prisma/client";
@@ -158,6 +162,7 @@ const configSchema = z.object({
   rateMessageAnalysis: z.boolean().optional(),
   rateCallAnalysis: z.boolean().optional(),
   callTranscription: z.boolean().optional(),
+  weeklyReportEnabled: z.boolean().optional(),
 });
 
 export type LsaConfigInput = z.infer<typeof configSchema>;
@@ -187,6 +192,7 @@ export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true
       rateMessageAnalysis: d.rateMessageAnalysis ?? true,
       rateCallAnalysis: d.rateCallAnalysis ?? false,
       callTranscription: d.callTranscription ?? false,
+      weeklyReportEnabled: d.weeklyReportEnabled ?? false,
     },
     update: {
       businessName: d.businessName ?? null,
@@ -205,6 +211,7 @@ export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true
       rateMessageAnalysis: d.rateMessageAnalysis ?? true,
       rateCallAnalysis: d.rateCallAnalysis ?? false,
       callTranscription: d.callTranscription ?? false,
+      weeklyReportEnabled: d.weeklyReportEnabled ?? false,
     },
   });
   revalidatePath(TOOLS_PATH);
@@ -289,6 +296,7 @@ export type LsaLeadListItem = {
   ratingProposal?: "GOOD" | "BAD" | null;
   leadType?: string;
   leadCharged?: boolean | null;
+  creditState?: string | null;
 };
 
 export type LsaThreadMessage = {
@@ -298,6 +306,8 @@ export type LsaThreadMessage = {
   body: string;
   sentAt: string;
   callDurationMillis?: number | null;
+  hasRecording?: boolean;
+  hasRecordingUrl?: boolean;
 };
 
 export async function listProjectLsaLeads(projectId: string): Promise<LsaLeadListItem[]> {
@@ -458,6 +468,7 @@ export async function listClientLsaLeads(lsaCustomerId: string): Promise<LsaLead
     ratingProposal: (l.ratingProposal as "GOOD" | "BAD" | null) ?? null,
     leadType: l.leadType,
     leadCharged: l.leadCharged,
+    creditState: l.creditState,
   }));
 }
 
@@ -561,6 +572,8 @@ export async function getClientLsaLeadDetail(
       body: m.body,
       sentAt: m.sentAt.toISOString(),
       callDurationMillis: m.callDurationMillis,
+      hasRecording: !!m.callRecordingDriveFileId,
+      hasRecordingUrl: !!m.callRecordingUrl,
     })),
   };
 }
@@ -586,15 +599,21 @@ export async function markClientLsaRead(
  */
 export async function reconcileClientLsaMessages(
   lsaCustomerId: string
-): Promise<{ ok: true; leads: number; withMessages: number } | { error: string }> {
+): Promise<
+  { ok: true; leads: number; withMessages: number; savedRecordings: number } | { error: string }
+> {
   await requireActiveLsaClient(lsaCustomerId);
   try {
-    const synced = await syncClientLeads(lsaCustomerId);
+    const synced = await syncClientLeads(lsaCustomerId, { windowDays: RECONCILE_WINDOW_DAYS });
+    // Also save any not-yet-archived call recordings to the client's Drive so
+    // they're playable right after the pull. Best-effort — never fails reconcile.
+    const { saved } = await archivePendingCallsForCustomer(lsaCustomerId);
     revalidatePath(TOOLS_PATH);
     return {
       ok: true,
       leads: synced.length,
       withMessages: synced.filter((s) => s.conversationFetched).length,
+      savedRecordings: saved,
     };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Reconcile failed" };
@@ -705,24 +724,29 @@ export async function reconcileProjectLsaLeads(
 
 /** Tools "Reconcile all active": live pull across every active LSA account. */
 export async function reconcileAllActiveLsa(): Promise<
-  { ok: true; clients: number; leads: number; failed: number } | { error: string }
+  | { ok: true; clients: number; leads: number; failed: number; savedRecordings: number }
+  | { error: string }
 > {
   await requireAdminOrManager();
   const ids = [...(await listActiveLsaCustomerIds())];
   let leads = 0;
   let failed = 0;
   let clients = 0;
+  let savedRecordings = 0;
   for (const id of ids) {
     try {
-      const s = await syncClientLeads(id);
+      const s = await syncClientLeads(id, { windowDays: RECONCILE_WINDOW_DAYS });
       leads += s.length;
       clients += 1;
+      // Save recordings per client (best-effort — a Drive miss won't fail the run).
+      const { saved } = await archivePendingCallsForCustomer(id);
+      savedRecordings += saved;
     } catch {
       failed += 1;
     }
   }
   revalidatePath(TOOLS_PATH);
-  return { ok: true, clients, leads, failed };
+  return { ok: true, clients, leads, failed, savedRecordings };
 }
 
 /* ---- Admin (Tools page) Auto-Rate (review-first) ---- */
@@ -829,7 +853,8 @@ export async function transcribeClientLsaCall(
   }
   if (!msg.callRecordingUrl) return { error: "This call has no recording" };
   try {
-    const transcript = await transcribeCallMessage(msg);
+    const driveFolderId = await resolveLsaRecordingsFolder(lsaCustomerId);
+    const transcript = await transcribeCallMessage(msg, { driveFolderId });
     if (!transcript) return { error: "No transcript (empty or unreadable audio)" };
     const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
     if (cfg?.rateCallAnalysis) {
@@ -846,6 +871,61 @@ export async function transcribeClientLsaCall(
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Transcription failed" };
   }
+}
+
+/**
+ * Backfill: save one call's recording to the client's Drive without
+ * re-transcribing. Powers the "Save recording" button on calls that were
+ * transcribed before Drive archiving existed. New calls archive automatically
+ * during transcription; this is only for the older ones.
+ */
+export async function archiveClientLsaCall(
+  lsaCustomerId: string,
+  messageId: string
+): Promise<{ ok: true } | { error: string }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const msg = await prisma.lsaMessage.findUnique({
+    where: { id: messageId },
+    include: { lead: true },
+  });
+  if (!msg || msg.lead.lsaCustomerId !== lsaCustomerId || msg.source !== LsaMessageSource.CALL) {
+    return { error: "Call not found for this account" };
+  }
+  if (msg.callRecordingDriveFileId) {
+    revalidatePath(TOOLS_PATH);
+    return { ok: true };
+  }
+  if (!msg.callRecordingUrl) return { error: "This call has no recording" };
+  const driveFolderId = await resolveLsaRecordingsFolder(lsaCustomerId);
+  if (!driveFolderId) {
+    return {
+      error:
+        "No Drive folder for this client — link the project's Google Drive folder first.",
+    };
+  }
+  try {
+    const fileId = await archiveCallMessage(msg, driveFolderId);
+    if (!fileId) return { error: "Could not save the recording to Drive." };
+    revalidatePath(TOOLS_PATH);
+    return { ok: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Saving the recording failed" };
+  }
+}
+
+/**
+ * Manually build + send the weekly WhatsApp report for one client now (the
+ * "Send now" button). Works regardless of the weeklyReportEnabled toggle so an
+ * operator can send/preview on demand. Returns a preview of the text and whether
+ * it actually delivered (dev/no-group cases return the preview without sending).
+ */
+export async function sendClientLsaWeeklyReportNow(
+  lsaCustomerId: string
+): Promise<{ ok: true; sent: boolean; preview?: string; reason?: string } | { error: string }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const res = await sendClientWeeklyReport(lsaCustomerId);
+  if (!res.ok) return { error: res.reason ?? "Weekly report failed" };
+  return { ok: true, sent: res.sent, preview: res.preview, reason: res.reason };
 }
 
 export async function dismissClientLsaProposal(
