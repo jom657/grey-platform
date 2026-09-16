@@ -2022,6 +2022,7 @@ model LsaAutomationConfig {
   rateCallAnalysis    Boolean  @default(false)
   callTranscription   Boolean  @default(false) // auto-transcribe calls (free Whisper), independent of AI analysis
   weeklyReportEnabled Boolean  @default(false) // send a weekly LSA summary to the client's WhatsApp group
+  portalSyncEnabled  Boolean  @default(false) // push Booked/Archive to the LSA dashboard (pilot)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -2043,6 +2044,10 @@ model LsaLead {
   note              String?   @db.Text // local_services_lead.note.description (read-only)
   callSummary       String?   @db.Text // AI summary of the call transcript
   callCategory      String?   // WON | LOST | NEEDS_FOLLOWUP | SPAM (from the call)
+  googleStatusSyncState  String    @default("NONE") // NONE | PENDING | SYNCED | FAILED
+  googleStatusSyncAction String?   // BOOKED | ARCHIVE — last action pushed to the portal
+  googleStatusSyncedAt   DateTime? // when the portal push last succeeded
+  googleStatusSyncError  String?   @db.Text // last failure reason (for Retry)
   status            LsaLeadStatus @default(NEW)
   leadCreatedAt     DateTime?
   lastMessageAt     DateTime?
