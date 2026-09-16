@@ -1,0 +1,159 @@
+# LSA Booked/Archived write-back — design
+
+**Date:** 2026-09-16
+**Status:** Draft (awaiting review)
+**Branch:** feat/lsa-tools-polish (or a new feat/lsa-booked-writeback)
+
+## Problem
+
+Google Local Services Ads (LSA) lets a provider mark each lead **Booked** (an
+appointment/job was scheduled) or **Archived** (junk / didn't convert). These are
+not cosmetic: **Booked is a machine-learning signal** — Google sends more and
+better-matched leads when you mark booked (providers report large lead-volume
+gains). Archived tells Google to stop sending similar low-quality leads.
+
+There is **no official API** for this. The Google Ads API exposes only
+`AppendLeadConversation` (reply) and `ProvideLeadFeedback` (rate/dispute) on
+leads; the standalone Local Services API is read-only reporting. Confirmed across
+v18–v25. Getting a *refund* for a bad lead is the dispute flow
+(`ProvideLeadFeedback(DISSATISFIED)`), which MagnetOS already does. The one
+genuinely missing, high-value capability is **Mark Booked** — and it exists only
+in the LSA **provider dashboard** UI.
+
+Third-party tools (e.g. LSArespond) do this by **driving the provider dashboard**
+as a Google account that has been **granted access** to each LSA account via the
+dashboard's "Account Access" tab (roles: Administrator / Standard / Read-Only;
+Standard or Admin can act). There is no hidden official endpoint.
+
+## Goal
+
+Let a MagnetOS operator push **Mark Booked** and **Archive** into the real LSA
+dashboard from the lead detail, safely, without risking the primary agency
+manager account.
+
+## Scope
+
+### In (v1)
+- **Manual Mark Booked / Archive** for **any lead** (call or message), triggered
+  from the MagnetOS lead detail. The write path is lead-type-agnostic.
+- **Review-first auto-suggest for calls only** (a pre-flag; a human still
+  confirms every push):
+  - `callCategory = WON` → suggest **Booked**.
+  - `callCategory = SPAM` → suggest **Archive**.
+- Per-lead sync state + operator feedback (synced / pending / failed → retry).
+
+### Out (deferred to v2+)
+- Auto-suggest for **message** leads (would need a new "did they book?" thread
+  classifier — messages are **manual only** in v1).
+- **Auto-fill lead data** in the LSA UI (job type, customer name).
+- **Full-auto** (no human confirm) marking.
+- **Bulk backfill** of historical leads.
+
+## Identity & auth (the safety core)
+
+- Use a **dedicated automation Google account** (e.g. `lsa-bot@…`) — **never** the
+  primary agency manager account. This isolates ban risk: if Google ever flags the
+  automation for automated access, only the throwaway account is affected; the
+  manager account and client accounts stay clean. (Mirrors the Vaultwarden
+  scoped-agent pattern.)
+- For each pilot/rollout client, **grant the bot account Standard/Admin** via the
+  client's LSA **Account Access** tab. This grant also *gates eligibility* — only
+  granted clients can be targeted.
+- The bot's Google **session is seeded once** by a human logging it in on the
+  sidecar; Playwright persists `storageState` (cookies) and reuses/refreshes it.
+  The session secret is stored via the existing secrets mechanism (Vaultwarden).
+- Known real-world caveats: needs Admin/Standard (Read-Only can't act); a
+  **May-2026 "Account Access" bug** can block adding users on some accounts —
+  verify grant works during setup.
+
+## Architecture
+
+```
+MagnetOS (Railway)                         Sidecar VPS (magnetos-claude-sidecar)
+─────────────────                          ────────────────────────────────────
+lead detail button / confirm
+   → server action
+     pushLeadStatusToGoogle(               POST /lsa/lead-status  (Bearer)
+       lsaCustomerId, leadId, action)  ──▶   { lsaCustomerId, googleLeadId,
+                                                action: "BOOKED"|"ARCHIVE" }
+   ◀── { ok } | { error, code }              Playwright (headless):
+   persist sync state on LsaLead              - load bot storageState
+                                              - open client's LSA dashboard
+                                              - locate lead (id / phone / time)
+                                              - click Mark Booked / Archive
+                                              - return {ok} | typed error
+```
+
+- **MagnetOS never sees the Google session** — the sidecar owns it. MagnetOS only
+  holds `CLAUDE_SIDECAR_URL` + `CLAUDE_SIDECAR_TOKEN` (already configured).
+- The sidecar runs Playwright **headless** on the VPS; actions are
+  **rate-limited + jittered** to behave like a human.
+- New MagnetOS pieces: a server action `pushLeadStatusToGoogle`, a thin client in
+  `src/lib/lsa/portal-sync.ts` that POSTs to the sidecar, and UI wiring.
+- New sidecar piece (separate repo): a **Playwright service + `/lsa/lead-status`
+  endpoint**. The sidecar currently runs `claude -p`, not a browser — this is an
+  additive service in that repo. Its exact selectors come from reconnaissance.
+
+## UX
+
+- The lead detail already has **Mark booked / Archive** buttons that today set
+  *MagnetOS-internal* status only. Wire them so the operator can also push to
+  Google: after setting internal status, call `pushLeadStatusToGoogle`. Show a
+  small status line: **"Synced to Google ✓ / Pending… / Failed — Retry"**.
+- **Calls only:** when `callCategory = WON`, show a **"Suggested: Mark Booked"**
+  badge next to the summary with a one-click **Confirm** (fires the same action).
+  When `callCategory = SPAM`, show **"Suggested: Archive"**. Nothing is pushed
+  until the operator clicks.
+- Message leads show the manual buttons only (no suggestion).
+- Every push is a **human click** (review-first) — no silent writes to Google.
+
+## Data model
+
+Add to `LsaLead`:
+- `googleStatusSyncState` — enum-like string: `NONE` | `PENDING` | `SYNCED` | `FAILED` (default `NONE`).
+- `googleStatusSyncAction` — `BOOKED` | `ARCHIVE` | null (what was last pushed).
+- `googleStatusSyncedAt` — DateTime? (when it succeeded).
+- `googleStatusSyncError` — String? (last failure reason, for the Retry surface).
+
+Idempotency: don't re-push an action already `SYNCED` for the same target action.
+(Additive migration, same flow as prior LSA migrations.)
+
+## Error handling
+
+- Sidecar returns typed errors: `SESSION_EXPIRED`, `LEAD_NOT_FOUND`,
+  `ACCESS_DENIED` (bot not granted on this account), `UI_CHANGED` (selector miss),
+  `RATE_LIMITED`, `UNKNOWN`. MagnetOS maps these to `googleStatusSyncError` +
+  a friendly toast; the button offers **Retry**.
+- `SESSION_EXPIRED` surfaces a clear "re-seed the bot login" operator message.
+- All failures are best-effort and never corrupt the MagnetOS-internal status.
+
+## Safety & rollout
+
+- **Feature-flagged per client**; **pilot on Founders Roofing only** first.
+- Dedicated bot account isolates risk; per-account Account Access grant gates
+  eligibility; actions rate-limited + jittered; every push logged.
+- **Honest risk acceptance:** undocumented UI (maintenance when Google changes
+  it), and automated portal access is ToS-gray (small flag risk, contained to the
+  throwaway account). This is the same class of automation LSArespond runs.
+
+## Reconnaissance (before build)
+
+1. Log the bot account into a real LSA dashboard (a client that granted it).
+2. Capture the exact **Mark Booked** and **Archive** UI flow (navigation to the
+   lead, dialog fields, button selectors, any confirmation step).
+3. Confirm the Account-Access grant works (May-2026 bug check).
+   — Done by the user, or via an authorized browser session.
+
+## Testing
+
+- MagnetOS: unit-test `pushLeadStatusToGoogle` (state transitions, idempotency,
+  error mapping) with the sidecar client mocked. UI: suggestion badge shows for
+  WON/SPAM calls; manual buttons available on all lead types.
+- Sidecar: the Playwright flow is validated against the live dashboard during
+  reconnaissance/pilot (can't be unit-tested against Google).
+
+## Open dependencies
+
+- Sidecar Playwright service (separate repo) — new work there.
+- Bot Google account created + granted on the pilot client.
+- Selector reconnaissance from a live dashboard.
