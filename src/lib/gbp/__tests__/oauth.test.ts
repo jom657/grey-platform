@@ -5,9 +5,9 @@ beforeEach(() => {
   jest.resetAllMocks();
   process.env = {
     ...OLD,
-    GBP_OAUTH_CLIENT_ID: "id",
-    GBP_OAUTH_CLIENT_SECRET: "sec",
-    GBP_OAUTH_REFRESH_TOKEN: "ref",
+    GOOGLE_GBP_CLIENT_ID: "id",
+    GOOGLE_GBP_CLIENT_SECRET: "sec",
+    GOOGLE_GBP_REFRESH_TOKEN: "ref",
   };
   (globalThis as { gbpToken?: unknown }).gbpToken = undefined;
   global.fetch = jest.fn();
@@ -18,7 +18,7 @@ afterAll(() => {
 
 it("isGbpConfigured true only with all three env vars", () => {
   expect(isGbpConfigured()).toBe(true);
-  delete process.env.GBP_OAUTH_REFRESH_TOKEN;
+  delete process.env.GOOGLE_GBP_REFRESH_TOKEN;
   expect(isGbpConfigured()).toBe(false);
 });
 

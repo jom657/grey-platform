@@ -37,8 +37,8 @@ export default async function GbpReviewsPage() {
         <div className="rounded-2xl border border-dashed border-border/60 px-6 py-10 text-center">
           <p className="text-[14px] font-medium">Google Business Profile isn&apos;t configured</p>
           <p className="mt-1.5 text-[12.5px] text-muted-foreground">
-            Set <code>GBP_OAUTH_CLIENT_ID</code>, <code>GBP_OAUTH_CLIENT_SECRET</code> and{" "}
-            <code>GBP_OAUTH_REFRESH_TOKEN</code> (a <code>business.manage</code> token for the agency
+            Set <code>GOOGLE_GBP_CLIENT_ID</code>, <code>GOOGLE_GBP_CLIENT_SECRET</code> and{" "}
+            <code>GOOGLE_GBP_REFRESH_TOKEN</code> (a <code>business.manage</code> token for the agency
             account), then reload.
           </p>
         </div>

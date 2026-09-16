@@ -16,18 +16,18 @@ export class GbpOauthError extends Error {
 
 export function isGbpConfigured(): boolean {
   return !!(
-    process.env.GBP_OAUTH_CLIENT_ID &&
-    process.env.GBP_OAUTH_CLIENT_SECRET &&
-    process.env.GBP_OAUTH_REFRESH_TOKEN
+    process.env.GOOGLE_GBP_CLIENT_ID &&
+    process.env.GOOGLE_GBP_CLIENT_SECRET &&
+    process.env.GOOGLE_GBP_REFRESH_TOKEN
   );
 }
 
 export async function getGbpAccessToken(): Promise<string> {
-  const clientId = process.env.GBP_OAUTH_CLIENT_ID;
-  const clientSecret = process.env.GBP_OAUTH_CLIENT_SECRET;
-  const refreshToken = process.env.GBP_OAUTH_REFRESH_TOKEN;
+  const clientId = process.env.GOOGLE_GBP_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_GBP_CLIENT_SECRET;
+  const refreshToken = process.env.GOOGLE_GBP_REFRESH_TOKEN;
   if (!clientId || !clientSecret || !refreshToken) {
-    throw new GbpOauthError("Missing GBP_OAUTH_CLIENT_ID / GBP_OAUTH_CLIENT_SECRET / GBP_OAUTH_REFRESH_TOKEN env vars.");
+    throw new GbpOauthError("Missing GOOGLE_GBP_CLIENT_ID / GOOGLE_GBP_CLIENT_SECRET / GOOGLE_GBP_REFRESH_TOKEN env vars.");
   }
 
   const now = Date.now();
