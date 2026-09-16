@@ -628,6 +628,8 @@ function ConfigDialog({
   const [autoRateEnabled, setAutoRateEnabled] = useState(false);
   // Notifications — weekly WhatsApp report
   const [weeklyReportEnabled, setWeeklyReportEnabled] = useState(false);
+  // Google dashboard sync (pilot) — push Booked/Archive to LSA
+  const [portalSyncEnabled, setPortalSyncEnabled] = useState(false);
   const [pending, startTransition] = useTransition();
   const [sendingReport, startSendReport] = useTransition();
 
@@ -661,6 +663,7 @@ function ConfigDialog({
         setCallTranscription(cfg.callTranscription ?? false);
         setAutoRateEnabled(cfg.autoRateEnabled ?? false);
         setWeeklyReportEnabled(cfg.weeklyReportEnabled ?? false);
+        setPortalSyncEnabled(cfg.portalSyncEnabled ?? false);
       } else {
         setInitialTemplate(
           "Hi {name}, thanks for reaching out! When's a good time to talk?"
@@ -695,6 +698,7 @@ function ConfigDialog({
       callTranscription,
       autoRateEnabled,
       weeklyReportEnabled,
+      portalSyncEnabled,
     };
     startTransition(async () => {
       const res = await upsertLsaConfig(input);
@@ -1132,6 +1136,22 @@ function ConfigDialog({
                   <RefreshCw className={`h-3.5 w-3.5 ${sendingReport ? "animate-spin" : ""}`} />
                   Send now
                 </Button>
+              </div>
+            </section>
+
+            {/* Google dashboard sync (pilot) */}
+            <section className="space-y-3">
+              <SectionEyebrow icon={Zap}>Google dashboard sync (pilot)</SectionEyebrow>
+              <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+                <div>
+                  <p className="text-[13px] font-medium">Push Booked / Archive to Google</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Marks leads Booked/Archived in the LSA dashboard. Requires the
+                    automation account to be granted access to this client&apos;s LSA
+                    account.
+                  </p>
+                </div>
+                <Switch checked={portalSyncEnabled} onCheckedChange={setPortalSyncEnabled} />
               </div>
             </section>
 
