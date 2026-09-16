@@ -1,0 +1,48 @@
+import { Star } from "lucide-react";
+import { requireAdminOrManager } from "@/lib/agents/auth";
+import { getGbpConfigured, listGbpLocations } from "@/actions/gbp";
+import { GbpReviewsView } from "@/components/tools/gbp/GbpReviewsView";
+
+export const dynamic = "force-dynamic";
+
+export default async function GbpReviewsPage() {
+  await requireAdminOrManager();
+  const configured = await getGbpConfigured();
+  const locations = configured ? await listGbpLocations() : [];
+
+  return (
+    <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
+      <header className="space-y-3">
+        <div className="flex items-center gap-2.5">
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-600 dark:text-emerald-400">
+            <Star className="h-3.5 w-3.5" />
+            Tools · Business Profile
+          </p>
+          <div className="flex-1 h-px bg-gradient-to-r from-emerald-500/40 via-border/60 to-transparent" />
+        </div>
+        <div>
+          <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight leading-none">
+            GBP Reviews
+          </h1>
+          <p className="mt-2 max-w-2xl text-[13.5px] text-muted-foreground leading-relaxed">
+            Read each location&apos;s Google reviews and post AI-drafted replies.
+            Every reply is reviewed by you before it goes live.
+          </p>
+        </div>
+      </header>
+
+      {configured ? (
+        <GbpReviewsView initialLocations={locations} />
+      ) : (
+        <div className="rounded-2xl border border-dashed border-border/60 px-6 py-10 text-center">
+          <p className="text-[14px] font-medium">Google Business Profile isn&apos;t configured</p>
+          <p className="mt-1.5 text-[12.5px] text-muted-foreground">
+            Set <code>GBP_OAUTH_CLIENT_ID</code>, <code>GBP_OAUTH_CLIENT_SECRET</code> and{" "}
+            <code>GBP_OAUTH_REFRESH_TOKEN</code> (a <code>business.manage</code> token for the agency
+            account), then reload.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
