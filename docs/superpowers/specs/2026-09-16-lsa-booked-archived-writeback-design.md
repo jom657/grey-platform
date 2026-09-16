@@ -136,6 +136,58 @@ Idempotency: don't re-push an action already `SYNCED` for the same target action
   it), and automated portal access is ToS-gray (small flag risk, contained to the
   throwaway account). This is the same class of automation LSArespond runs.
 
+## Session management (sidecar) — the hard part
+
+The bot **logs in once**, not per action. Google login (password + 2FA + possible
+"confirm it's you") is interactive and can't be fully automated (that's the point
+of 2FA). After a successful login the browser holds Google's auth cookies;
+Playwright persists them and reuses them for every Booked/Archive click.
+
+**Model:**
+- Session is stored as a **persistent Playwright profile** (`user-data-dir`), not
+  just a cookie dump — keeps a stable device fingerprint so Google treats it as a
+  returning device (fewer challenges). Stored on the sidecar, encrypted at rest
+  (Vaultwarden pattern).
+- **Per action:** launch (or reuse a warm) browser context from that profile →
+  load dashboard → click → close. The *session file* persists; the browser need
+  not stay open. (A long-lived warm context is an option if volume grows / to keep
+  cookies fresh.)
+- **Seed the login FROM the VPS itself** so the login IP + device match the IP that
+  later drives automation — this is the single biggest lever against
+  re-verification. A datacenter IP that Google has never seen for the account is
+  what triggers "confirm it's you."
+- Run the browser **headed under a virtual display (xvfb)**, not headless —
+  headless is more detectable.
+- **Keep the session warm** (occasional dashboard load) to reduce expiry.
+
+**Re-seed flow:** sessions expire / get challenged eventually. When a push returns
+`SESSION_EXPIRED`, MagnetOS surfaces "re-login the bot." A human re-seeds once
+(same method as initial seed). Expect this every few weeks, or whenever Google
+gets suspicious — a maintenance chore, not per-click.
+
+### How to log the bot in on a terminal-only VPS
+
+The VPS has no desktop, but Google login needs an interactive browser. Recommended
+(keeps login IP == automation IP):
+
+1. On the VPS, run headed Chromium with a **persistent profile** under **xvfb**
+   (virtual display).
+2. Expose that display to yourself over a **VNC server bound to localhost**, and
+   reach it via an **SSH tunnel** (`ssh -L 5900:localhost:5900 vps`) + a local VNC
+   viewer — never expose VNC to the open internet.
+3. In that remote view, open the LSA dashboard, sign in as the bot, complete 2FA /
+   any verification by hand.
+4. Close the VNC exposure. The **profile stays on the VPS**; Playwright launches
+   against the same `user-data-dir` and is already authenticated.
+5. Re-seed the same way when the session dies.
+
+**Fallback (simpler, more fragile):** log the bot in on your laptop, export
+`storageState`, copy it to the VPS. Faster, but the session was created on a
+different IP → Google is more likely to challenge it. Prefer the VPS-seed method.
+
+**Optional hardening:** a stable residential/consistent egress proxy so the
+account's IP looks steady over time.
+
 ## Reconnaissance (before build)
 
 1. Log the bot account into a real LSA dashboard (a client that granted it).
