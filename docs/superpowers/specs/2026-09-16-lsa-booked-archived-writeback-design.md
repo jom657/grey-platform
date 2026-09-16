@@ -165,7 +165,43 @@ Playwright persists them and reuses them for every Booked/Archive click.
 (same method as initial seed). Expect this every few weeks, or whenever Google
 gets suspicious — a maintenance chore, not per-click.
 
-### How to log the bot in on a terminal-only VPS
+### Guided in-app bot login (session-seeding UX)
+
+Rather than making the operator SSH-tunnel + run a local VNC viewer, seeding the
+bot session is a **guided in-app flow** using **embedded noVNC** (browser-based
+remote screen). The operator never leaves MagnetOS.
+
+**Flow:**
+1. Operator clicks **"Connect / Re-login LSA bot"** (LSA bot settings, admin-only).
+2. MagnetOS calls the sidecar `POST /lsa/login/start`; the sidecar launches headed
+   Chromium (xvfb) with the bot's persistent profile on the Google/LSA login page
+   and starts a **noVNC** server for that screen, returning a **one-time,
+   short-lived, token-gated URL**.
+3. MagnetOS embeds that URL in an **iframe panel** — the operator sees the VPS's
+   browser on the login page.
+4. Operator enters the bot password and completes **2FA / verification** in the
+   embedded view (the human-only part).
+5. Sidecar detects login success (dashboard reachable), **persists the profile**,
+   tears down the noVNC exposure. MagnetOS polls `GET /lsa/login/status` and flips
+   the indicator to **"Bot connected ✓."**
+6. On a later `SESSION_EXPIRED` push error, the lead detail / settings surfaces
+   **"Re-login the bot"** → same button → same guided screen.
+
+**MagnetOS pieces (thin):** a "Connect bot" button + session-status indicator
+(Connected / Expired / Never) + the embedded noVNC iframe + polling. No Google
+session ever touches MagnetOS — it only embeds the sidecar's tokenized screen URL.
+
+**Sidecar pieces (the bulk, separate repo):** headed Chromium + xvfb, x11vnc +
+noVNC/websockify, `POST /lsa/login/start` (→ one-time noVNC URL), `GET
+/lsa/login/status`, success detection, profile persistence, auto-teardown.
+
+**Security:** noVNC URL is one-time + short-lived + admin-only + HTTPS; raw VNC
+bound to localhost on the VPS, only ever reachable through the token-gated proxy;
+session torn down immediately after login.
+
+**Manual fallback** (below) stays valid for operators who prefer the terminal.
+
+### How to log the bot in on a terminal-only VPS (manual fallback)
 
 The VPS has no desktop, but Google login needs an interactive browser. Recommended
 (keeps login IP == automation IP):

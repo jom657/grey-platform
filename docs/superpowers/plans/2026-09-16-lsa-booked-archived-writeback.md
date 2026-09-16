@@ -696,13 +696,41 @@ Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
 
 ---
 
+## Phase 2 — Guided in-app bot login (build ALONGSIDE the sidecar, not yet executed)
+
+These MagnetOS tasks are a thin front-end over sidecar login endpoints that don't
+exist yet, so they are **deferred until the sidecar login machinery is built**.
+Documented here so the design is locked. Do not execute in the Phase-1 pass.
+
+**Sidecar contract (must exist first, separate repo):**
+- `POST ${CLAUDE_SIDECAR_URL}/lsa/login/start` (Bearer) body `{ lsaCustomerId? }` →
+  `{ ok: true, viewerUrl: string, sessionId: string }` (one-time, short-lived,
+  token-gated noVNC URL). Launches headed Chromium (xvfb) + x11vnc + noVNC on the
+  bot's persistent profile at the Google/LSA login page.
+- `GET ${CLAUDE_SIDECAR_URL}/lsa/login/status?sessionId=...` (Bearer) →
+  `{ state: "AWAITING_LOGIN" | "CONNECTED" | "EXPIRED" | "ERROR", error?: string }`.
+- Sidecar detects login success (dashboard reachable), persists the profile, tears
+  down the noVNC exposure.
+
+### Task 7: Bot session status (lib + action)
+- **Files:** `src/lib/lsa/portal-sync.ts` (add `getBotLoginStatus()` / `startBotLogin()` sidecar calls, mirroring `pushLeadStatusToPortal`), `src/actions/lsa-automation.ts` (`getLsaBotStatus()`, `startLsaBotLogin()` — admin-guarded, return the viewer URL / status). Tests: `portal-sync.test.ts` (fetch mocked — success, NOT_CONFIGURED, error mapping).
+- **Deliverable:** MagnetOS can ask the sidecar to start a login session and poll status, fully unit-tested with fetch mocked.
+
+### Task 8: "Connect / Re-login LSA bot" UI
+- **Files:** a new **LSA bot settings** surface (e.g. a section on `/tools/lsa` or a small dialog): a status indicator (Connected ✓ / Expired / Never), a **Connect bot** button that calls `startLsaBotLogin()` and renders the returned `viewerUrl` in an **iframe panel**, and `useEffect` polling of `getLsaBotStatus()` until `CONNECTED`, then closes the panel and shows ✓.
+- **Deliverable:** click → embedded login screen → complete 2FA → status flips to Connected. (Validated live once the sidecar exists.)
+
+### Task 9: Wire re-login prompts
+- **Files:** `src/components/tools/lsa/LeadDetailView.tsx` — when a push fails with a session error (`googleStatusSyncError` mentions session), show a **"Re-login the bot"** link that opens the Task-8 flow.
+- **Deliverable:** the `SESSION_EXPIRED` maintenance loop is a one-click in-app re-seed.
+
 ## External prerequisites (NOT MagnetOS tasks — required for the live pilot)
 
 These block the end-to-end pilot but not the MagnetOS build above (which is tested with the sidecar mocked):
 
 1. **Bot account + access:** create a dedicated automation Google account; grant it Standard/Admin on the pilot client (Founders Roofing) via the LSA **Account Access** tab. Verify the May-2026 access bug doesn't block it.
 2. **Reconnaissance:** capture the live **Mark Booked** + **Archive** dashboard flow (navigation, dialog, selectors) — by the user or an authorized browser session.
-3. **Sidecar Playwright service** (`magnetos-claude-sidecar` repo): implement `POST /lsa/lead-status` per the contract in Global Constraints — load the bot `storageState`, open the client's dashboard, locate the lead, click the action, return `{ ok }` or a typed error. Rate-limit + jitter. Seed the bot session once.
+3. **Sidecar Playwright service** (`magnetos-claude-sidecar` repo): (a) `POST /lsa/lead-status` per the contract in Global Constraints — load the bot profile, open the client's dashboard, locate the lead, click the action, return `{ ok }` or a typed error, rate-limited + jittered; (b) the **guided-login machinery** — headed Chromium (xvfb) + x11vnc + noVNC/websockify + `POST /lsa/login/start` / `GET /lsa/login/status` per Phase 2, with success detection + profile persistence + auto-teardown. Use a **persistent profile** (`user-data-dir`), seed the login on the VPS (same IP), keep the session warm.
 4. **Pilot:** enable `portalSyncEnabled` for Founders Roofing only; verify a Booked push lands in the real dashboard.
 
 ## Self-Review
