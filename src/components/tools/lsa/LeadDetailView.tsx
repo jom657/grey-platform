@@ -21,6 +21,7 @@ import { LsaPanel, LeadStatusChip, formatMessageDate } from "@/components/lsa/ls
 import {
   sendClientLsaReply,
   markClientLsaLead,
+  pushLeadStatusToGoogle,
   submitClientLsaRating,
   dismissClientLsaProposal,
   transcribeClientLsaCall,
@@ -251,8 +252,46 @@ export function LeadDetailView({
                   Lead status
                 </p>
                 <p className="mt-1 text-[10.5px] text-muted-foreground/70">
-                  Internal only — not sent to Google.
+                  {detail.portalSyncEnabled
+                    ? "Booked / Archived also sync to the Google LSA dashboard."
+                    : "Internal only — not sent to Google."}
                 </p>
+
+                {/* Call-only review-first suggestion (WON→Booked, SPAM→Archive) */}
+                {detail.portalSyncEnabled &&
+                  detail.leadType === "PHONE_CALL" &&
+                  detail.googleStatusSyncState !== "SYNCED" &&
+                  (detail.callCategory === "WON" || detail.callCategory === "SPAM") && (
+                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2">
+                      <span className="text-[12px]">
+                        AI suggests:{" "}
+                        <strong>
+                          {detail.callCategory === "WON" ? "Mark Booked" : "Archive"}
+                        </strong>
+                      </span>
+                      <Button
+                        size="sm"
+                        className="h-7"
+                        disabled={pending}
+                        onClick={() =>
+                          run(
+                            () =>
+                              pushLeadStatusToGoogle(
+                                lsaCustomerId,
+                                detail.id,
+                                detail.callCategory === "WON" ? "BOOKED" : "ARCHIVE"
+                              ),
+                            detail.callCategory === "WON"
+                              ? "Marked booked in Google"
+                              : "Archived in Google"
+                          )
+                        }
+                      >
+                        Confirm
+                      </Button>
+                    </div>
+                  )}
+
                 <div className="mt-2.5 flex flex-col gap-2">
                   <Button
                     size="sm"
@@ -260,10 +299,15 @@ export function LeadDetailView({
                     className="h-8 w-full justify-start gap-2"
                     disabled={pending || detail.status === "BOOKED"}
                     onClick={() =>
-                      run(
-                        () => markClientLsaLead(lsaCustomerId, detail.id, "BOOKED"),
-                        "Marked booked"
-                      )
+                      detail.portalSyncEnabled
+                        ? run(
+                            () => pushLeadStatusToGoogle(lsaCustomerId, detail.id, "BOOKED"),
+                            "Marked booked in Google"
+                          )
+                        : run(
+                            () => markClientLsaLead(lsaCustomerId, detail.id, "BOOKED"),
+                            "Marked booked"
+                          )
                     }
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
@@ -275,10 +319,15 @@ export function LeadDetailView({
                     className="h-8 w-full justify-start gap-2"
                     disabled={pending || detail.status === "ARCHIVED"}
                     onClick={() =>
-                      run(
-                        () => markClientLsaLead(lsaCustomerId, detail.id, "ARCHIVED"),
-                        "Marked archived"
-                      )
+                      detail.portalSyncEnabled
+                        ? run(
+                            () => pushLeadStatusToGoogle(lsaCustomerId, detail.id, "ARCHIVE"),
+                            "Archived in Google"
+                          )
+                        : run(
+                            () => markClientLsaLead(lsaCustomerId, detail.id, "ARCHIVED"),
+                            "Marked archived"
+                          )
                     }
                   >
                     <Archive className="h-3.5 w-3.5" />
@@ -302,6 +351,29 @@ export function LeadDetailView({
                     </Button>
                   )}
                 </div>
+
+                {detail.portalSyncEnabled &&
+                  detail.googleStatusSyncState !== "NONE" && (
+                    <p className="mt-2 text-[11px]">
+                      {detail.googleStatusSyncState === "SYNCED" && (
+                        <span className="text-emerald-600 dark:text-emerald-400">
+                          Synced to Google ✓
+                        </span>
+                      )}
+                      {detail.googleStatusSyncState === "PENDING" && (
+                        <span className="text-muted-foreground">Syncing to Google…</span>
+                      )}
+                      {detail.googleStatusSyncState === "FAILED" && (
+                        <span className="text-destructive">
+                          Google sync failed
+                          {detail.googleStatusSyncError
+                            ? ` — ${detail.googleStatusSyncError}`
+                            : ""}{" "}
+                          (click again to retry)
+                        </span>
+                      )}
+                    </p>
+                  )}
               </div>
             </div>
           </LsaPanel>
