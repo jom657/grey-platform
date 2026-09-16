@@ -20,6 +20,7 @@ import {
 } from "@/lib/lsa/call-intel";
 import { resolveLsaRecordingsFolder } from "@/lib/lsa/recordings-drive";
 import { sendClientWeeklyReport } from "@/lib/lsa/weekly-report";
+import { syncLeadStatus, type PortalAction } from "@/lib/lsa/portal-sync";
 import { humanizeService } from "@/lib/lsa/format";
 import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import type { LsaAutomationConfig } from "@prisma/client";
@@ -163,6 +164,7 @@ const configSchema = z.object({
   rateCallAnalysis: z.boolean().optional(),
   callTranscription: z.boolean().optional(),
   weeklyReportEnabled: z.boolean().optional(),
+  portalSyncEnabled: z.boolean().optional(),
 });
 
 export type LsaConfigInput = z.infer<typeof configSchema>;
@@ -193,6 +195,7 @@ export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true
       rateCallAnalysis: d.rateCallAnalysis ?? false,
       callTranscription: d.callTranscription ?? false,
       weeklyReportEnabled: d.weeklyReportEnabled ?? false,
+      portalSyncEnabled: d.portalSyncEnabled ?? false,
     },
     update: {
       businessName: d.businessName ?? null,
@@ -212,6 +215,7 @@ export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true
       rateCallAnalysis: d.rateCallAnalysis ?? false,
       callTranscription: d.callTranscription ?? false,
       weeklyReportEnabled: d.weeklyReportEnabled ?? false,
+      portalSyncEnabled: d.portalSyncEnabled ?? false,
     },
   });
   revalidatePath(TOOLS_PATH);
@@ -515,6 +519,10 @@ export type LsaLeadDetail = {
   note: string | null;
   callSummary: string | null;
   callCategory: string | null;
+  googleStatusSyncState: string;
+  googleStatusSyncAction: string | null;
+  googleStatusSyncError: string | null;
+  portalSyncEnabled: boolean;
   status: LsaLeadStatus;
   leadCreatedAt: string | null;
   lastMessageAt: string | null;
@@ -542,6 +550,10 @@ export async function getClientLsaLeadDetail(
     where: { leadId },
     orderBy: { sentAt: "asc" },
   });
+  const cfg = await prisma.lsaAutomationConfig.findUnique({
+    where: { lsaCustomerId },
+    select: { portalSyncEnabled: true },
+  });
   return {
     id: lead.id,
     googleLeadId: lead.googleLeadId,
@@ -556,6 +568,10 @@ export async function getClientLsaLeadDetail(
     note: lead.note,
     callSummary: lead.callSummary,
     callCategory: lead.callCategory,
+    googleStatusSyncState: lead.googleStatusSyncState,
+    googleStatusSyncAction: lead.googleStatusSyncAction,
+    googleStatusSyncError: lead.googleStatusSyncError,
+    portalSyncEnabled: cfg?.portalSyncEnabled ?? false,
     status: lead.status,
     leadCreatedAt: lead.leadCreatedAt?.toISOString() ?? null,
     lastMessageAt: lead.lastMessageAt?.toISOString() ?? null,
@@ -926,6 +942,23 @@ export async function sendClientLsaWeeklyReportNow(
   const res = await sendClientWeeklyReport(lsaCustomerId);
   if (!res.ok) return { error: res.reason ?? "Weekly report failed" };
   return { ok: true, sent: res.sent, preview: res.preview, reason: res.reason };
+}
+
+/**
+ * Push a lead's Booked/Archive into the LSA provider dashboard (via the sidecar).
+ * Review-first: only ever called from an operator click. Sets the internal status
+ * too. Returns a friendly error string on any failure.
+ */
+export async function pushLeadStatusToGoogle(
+  lsaCustomerId: string,
+  leadId: string,
+  action: PortalAction
+): Promise<{ ok: true } | { error: string }> {
+  await requireActiveLsaClient(lsaCustomerId);
+  const res = await syncLeadStatus(lsaCustomerId, leadId, action);
+  revalidatePath(TOOLS_PATH);
+  if (!res.ok) return { error: `Google sync failed (${res.code}): ${res.error}` };
+  return { ok: true };
 }
 
 export async function dismissClientLsaProposal(
