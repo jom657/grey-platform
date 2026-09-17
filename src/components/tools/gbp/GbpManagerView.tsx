@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   Star, Search, Sparkles, Send, Trash2, Pencil, MessageSquare, MapPin,
   RefreshCw, Link2, Unlink, Settings2, Wand2, Inbox, ChevronLeft, Info,
+  BarChart3, TrendingUp, TrendingDown, Minus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,11 +21,12 @@ import {
   unlinkGbpLocationAction, suggestGbpMatches, getGbpConfig, updateGbpConfig,
   type GbpClientRow,
 } from "@/actions/gbp";
+import { buildGbpReport } from "@/lib/gbp/report";
 import type { GbpConfigInput, GbpWhatsappNotify } from "@/lib/gbp/config";
 import type { GbpLocation } from "@/lib/gbp/types";
 import type { GbpAutomationConfig, GbpLocationLink, GbpReviewRecord } from "@prisma/client";
 
-type Tab = "reviews" | "locations" | "settings";
+type Tab = "reviews" | "locations" | "settings" | "report";
 const DEFAULT_WA: GbpWhatsappNotify = { enabled: false, onNewReview: false, onNegativeReview: true, onAutoPosted: false };
 
 /* ---------- small helpers ---------- */
@@ -318,7 +320,7 @@ function GbpClientDetail({ client, initialTab, onBack }: {
       </LsaPanel>
 
       <div className="flex items-center gap-1 border-b border-border/50">
-        {([["reviews", "Reviews", MessageSquare], ["locations", "Locations", MapPin], ["settings", "Settings", Settings2]] as const).map(([id, label, Icon]) => (
+        {([["reviews", "Reviews", MessageSquare], ["report", "Report", BarChart3], ["locations", "Locations", MapPin], ["settings", "Settings", Settings2]] as const).map(([id, label, Icon]) => (
           <button key={id} onClick={() => setTab(id)}
             className={`relative inline-flex items-center gap-1.5 px-3.5 py-2.5 text-[12.5px] font-medium transition-colors ${tab === id ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
             <Icon className="h-3.5 w-3.5" />{label}
@@ -328,6 +330,7 @@ function GbpClientDetail({ client, initialTab, onBack }: {
       </div>
 
       {tab === "reviews" && <ReviewsTab records={records} loading={loading} busy={busy} setRecords={setRecords} onSync={sync} />}
+      {tab === "report" && <ReportTab records={records} loading={loading} />}
       {tab === "locations" && <LocationsTab clientId={client.id} links={links} setLinks={setLinks} />}
       {tab === "settings" && config && <SettingsTab clientId={client.id} config={config} setConfig={setConfig} />}
     </div>
@@ -479,6 +482,98 @@ function ReviewsTab({ records, loading, busy, setRecords, onSync }: {
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+/* ---------- Report tab ---------- */
+function Delta({ cur, prior, unit = "" }: { cur: number; prior: number; unit?: string }) {
+  const diff = Math.round((cur - prior) * 10) / 10;
+  if (cur === 0 && prior === 0) return <span className="text-[11px] text-muted-foreground/60">—</span>;
+  const up = diff > 0, flat = diff === 0;
+  const Icon = flat ? Minus : up ? TrendingUp : TrendingDown;
+  const tone = flat ? "text-muted-foreground" : up ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400";
+  return (
+    <span className={`inline-flex items-center gap-0.5 text-[11px] font-semibold tabular-nums ${tone}`}>
+      <Icon className="h-3 w-3" />{diff > 0 ? "+" : ""}{diff}{unit}
+    </span>
+  );
+}
+function ReportStat({ label, value, delta }: { label: string; value: React.ReactNode; delta?: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-border/60 bg-card/40 px-4 py-3">
+      <p className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
+      <div className="mt-1 flex items-baseline justify-between gap-2">
+        <p className="text-[24px] font-bold tabular-nums tracking-tight leading-none">{value}</p>
+        {delta}
+      </div>
+    </div>
+  );
+}
+function ReportTab({ records, loading }: { records: GbpReviewRecord[]; loading: boolean }) {
+  const [windowDays, setWindowDays] = useState(30);
+  const report = useMemo(() => buildGbpReport(records, windowDays), [records, windowDays]);
+  const distMax = Math.max(1, ...([5, 4, 3, 2, 1] as const).map((s) => report.starDistribution[s]));
+  const volMax = Math.max(1, ...report.volumeSeries.map((b) => b.count));
+  const barTone = (s: number) => (s >= 4 ? "bg-emerald-500" : s === 3 ? "bg-amber-500" : "bg-rose-500");
+
+  if (loading) return <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">{[0, 1, 2, 3].map((i) => <div key={i} className="h-20 rounded-xl border border-border/40 bg-card/30 animate-pulse" />)}</div>;
+  if (records.length === 0) return <EmptyPanel icon={BarChart3} title="No data yet" sub="Sync this client's reviews to see their reputation report." />;
+
+  const WINDOWS: [number, string][] = [[30, "30 days"], [90, "90 days"], [3650, "All time"]];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center gap-1.5">
+        {WINDOWS.map(([d, label]) => (
+          <button key={d} onClick={() => setWindowDays(d)}
+            className={`rounded-full px-3 py-1 text-[11.5px] font-medium ring-1 ring-inset transition-colors ${windowDays === d ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/30" : "text-muted-foreground ring-border/50 hover:bg-muted/50"}`}>{label}</button>
+        ))}
+        {windowDays !== 3650 && <span className="ml-1 text-[11px] text-muted-foreground">vs. prior {windowDays} days</span>}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <ReportStat label="Avg rating" value={report.avgRating ? report.avgRating.toFixed(1) : "—"} delta={windowDays !== 3650 && <Delta cur={report.avgRating} prior={report.avgRatingPrior} />} />
+        <ReportStat label="Reviews" value={report.volume} delta={windowDays !== 3650 && <Delta cur={report.volume} prior={report.volumePrior} />} />
+        <ReportStat label="Response rate" value={`${report.responseRate}%`} delta={windowDays !== 3650 && <Delta cur={report.responseRate} prior={report.responseRatePrior} unit="pts" />} />
+        <ReportStat label="Median reply time" value={report.medianTurnaroundHours == null ? "—" : report.medianTurnaroundHours < 48 ? `${report.medianTurnaroundHours}h` : `${Math.round(report.medianTurnaroundHours / 24)}d`} />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Star distribution */}
+        <section className="rounded-2xl border border-border/60 bg-card/40 p-4">
+          <h3 className="text-[13px] font-semibold mb-3 inline-flex items-center gap-2"><Star className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />Rating distribution</h3>
+          <div className="space-y-2">
+            {([5, 4, 3, 2, 1] as const).map((s) => {
+              const count = report.starDistribution[s];
+              return (
+                <div key={s} className="flex items-center gap-2.5">
+                  <span className="inline-flex items-center gap-0.5 w-8 text-[11.5px] font-medium tabular-nums text-muted-foreground">{s}<Star className="h-3 w-3 fill-current" /></span>
+                  <div className="flex-1 h-2.5 rounded-full bg-muted/50 overflow-hidden">
+                    <div className={`h-full rounded-full ${barTone(s)} transition-all`} style={{ width: `${(count / distMax) * 100}%` }} />
+                  </div>
+                  <span className="w-8 text-right text-[11.5px] tabular-nums text-muted-foreground">{count}</span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Volume over time */}
+        <section className="rounded-2xl border border-border/60 bg-card/40 p-4">
+          <h3 className="text-[13px] font-semibold mb-3 inline-flex items-center gap-2"><BarChart3 className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />Review volume</h3>
+          <div className="flex items-end gap-1.5 h-28">
+            {report.volumeSeries.map((b, i) => (
+              <div key={i} className="flex-1 flex flex-col items-center gap-1 min-w-0">
+                <div className="w-full flex items-end justify-center h-full">
+                  <div className="w-full max-w-[28px] rounded-t bg-gradient-to-t from-emerald-500/40 to-emerald-400 transition-all" style={{ height: `${Math.max(b.count ? 8 : 2, (b.count / volMax) * 100)}%` }} title={`${b.count} review${b.count === 1 ? "" : "s"}`} />
+                </div>
+                <span className="text-[9px] text-muted-foreground truncate w-full text-center">{b.label}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
