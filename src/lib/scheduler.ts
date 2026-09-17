@@ -12,6 +12,7 @@ import {
 } from "@/lib/lsa/scheduler";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
+import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
 
 let started = false;
 
@@ -65,6 +66,40 @@ export function startScheduler() {
       if (synced > 0 || failed > 0) console.log(`[scheduler] lsa sync: ${synced} synced, ${failed} failed`);
     } catch (err) {
       console.error("[scheduler] lsa sync crashed:", err);
+    }
+  });
+
+  // GBP Reputation Manager — poll (not push): notificationSetting is owned by
+  // AdviceLocal, so we never touch it. Monitor every 15 min for enabled clients:
+  // sync reviews (batched) + alert new (negatives first). Single-instance caveat.
+  cron.schedule("*/15 * * * *", async () => {
+    try {
+      const { ran, newReviews, alerted } = await tickGbpMonitor();
+      if (ran || newReviews || alerted)
+        console.log(`[scheduler] gbp monitor: ${ran} clients, ${newReviews} new, ${alerted} alerted`);
+    } catch (err) {
+      console.error("[scheduler] gbp monitor crashed:", err);
+    }
+  });
+
+  // GBP auto-draft — every 15 min, pre-draft replies for AUTO_DRAFT/AUTO_POST clients.
+  cron.schedule("3-59/15 * * * *", async () => {
+    try {
+      const { ran, drafted } = await tickGbpAutoDraft();
+      if (ran || drafted) console.log(`[scheduler] gbp auto-draft: ${ran} clients, ${drafted} drafted`);
+    } catch (err) {
+      console.error("[scheduler] gbp auto-draft crashed:", err);
+    }
+  });
+
+  // GBP auto-post — every 15 min, staggered after auto-draft. Posts drafts that
+  // clear the guardrail (>= minStars AND above negative threshold), claim-guarded.
+  cron.schedule("6-59/15 * * * *", async () => {
+    try {
+      const { ran, posted } = await tickGbpAutoPost();
+      if (ran || posted) console.log(`[scheduler] gbp auto-post: ${ran} clients, ${posted} posted`);
+    } catch (err) {
+      console.error("[scheduler] gbp auto-post crashed:", err);
     }
   });
 
