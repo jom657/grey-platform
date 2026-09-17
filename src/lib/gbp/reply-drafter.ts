@@ -9,13 +9,30 @@ import type { GbpReview } from "./types";
  * no API key or the model errors.
  */
 
-export function buildReplyPrompt(review: GbpReview, businessInfo: string | null): string {
+/** Voice inputs for a drafted reply. `businessInfo` accepts the client's brand
+ *  context; `signature` + `replyInstructions` come from the per-client config. */
+export type ReplyDraftOpts = {
+  businessInfo?: string | null;
+  signature?: string | null;
+  replyInstructions?: string | null;
+};
+
+function normOpts(arg: string | ReplyDraftOpts | null | undefined): ReplyDraftOpts {
+  if (arg == null) return {};
+  if (typeof arg === "string") return { businessInfo: arg };
+  return arg;
+}
+
+export function buildReplyPrompt(review: GbpReview, arg?: string | ReplyDraftOpts | null): string {
+  const { businessInfo, signature, replyInstructions } = normOpts(arg);
   return [
     "You write the business owner's public reply to a Google review. Keep it warm, specific, and professional — at most 60 words.",
     "- 4–5 stars: thank them genuinely; reference their comment if it's specific.",
     "- 3 or fewer: acknowledge the concern, apologize briefly, and invite them to continue offline (do NOT argue, do NOT admit fault or legal liability, do NOT offer specific compensation).",
-    "Never invent facts. No hashtags. Sign off naturally without a placeholder name.",
+    "Never invent facts. No hashtags.",
     businessInfo ? `\nBUSINESS INFO:\n${businessInfo}` : "",
+    replyInstructions ? `\nSTYLE RULES:\n${replyInstructions}` : "",
+    signature ? `\nSIGN OFF AS:\n${signature}` : "Sign off naturally without a placeholder name.",
     `\nREVIEW (${review.starRating}/5) from ${review.reviewer}:\n${review.comment || "(no written comment)"}`,
     "\nReturn ONLY the reply text.",
   ].join("\n");
@@ -30,7 +47,7 @@ export function fallbackReply(review: GbpReview): string {
 
 export async function draftReviewReply(
   review: GbpReview,
-  businessInfo: string | null
+  opts?: string | ReplyDraftOpts | null
 ): Promise<string> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return fallbackReply(review);
@@ -39,7 +56,7 @@ export async function draftReviewReply(
     const res = await client.messages.create({
       model: "claude-haiku-4-5-20251001",
       max_tokens: 300,
-      messages: [{ role: "user", content: buildReplyPrompt(review, businessInfo) }],
+      messages: [{ role: "user", content: buildReplyPrompt(review, opts) }],
     });
     const text = res.content.find((b) => b.type === "text")?.text?.trim() ?? "";
     return text || fallbackReply(review);

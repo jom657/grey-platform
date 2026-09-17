@@ -164,3 +164,137 @@ export async function suggestGbpMatches() {
   ]);
   return suggestLocationMatches(unlinked, clients);
 }
+
+// ---------------------------------------------------------------------------
+// Persisted reviews (GbpReviewRecord) — list + draft/post/delete queue.
+// ---------------------------------------------------------------------------
+
+/** Sync a client's reviews from Google into the DB, then return them. */
+export async function syncGbpClientAction(clientAccountId: string) {
+  await requireAdminOrManager();
+  if (!isGbpConfigured()) return { synced: 0, created: 0 };
+  const { syncGbpReviewsForClient } = await import("@/lib/gbp/sync");
+  const res = await syncGbpReviewsForClient(clientAccountId);
+  revalidatePath(GBP_PATH);
+  return res;
+}
+
+/** List persisted review records for a client (newest first). */
+export async function listGbpRecords(clientAccountId: string) {
+  await requireAdminOrManager();
+  return prisma.gbpReviewRecord.findMany({
+    where: { clientAccountId },
+    orderBy: { reviewCreateTime: "desc" },
+  });
+}
+
+/** Rebuild a GbpReview shape from a stored record (for the drafter). */
+function recordToReview(rec: {
+  reviewId: string;
+  locationName: string;
+  reviewer: string;
+  starRating: number;
+  comment: string | null;
+  reviewCreateTime: Date | null;
+}): GbpReview {
+  return {
+    reviewId: rec.reviewId,
+    name: rec.locationName,
+    reviewer: rec.reviewer,
+    starRating: rec.starRating,
+    comment: rec.comment ?? "",
+    createTime: rec.reviewCreateTime?.toISOString() ?? "",
+    reply: null,
+  };
+}
+
+/** Draft an AI reply for a stored review and queue it (replyState=DRAFTED). */
+export async function draftGbpReplyForRecord(
+  reviewId: string
+): Promise<{ text: string } | { error: string }> {
+  await requireAdminOrManager();
+  if (!isGbpConfigured()) return { error: "GBP is not configured" };
+  const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
+  if (!rec) return { error: "Review not found" };
+  const [cfg, account] = await Promise.all([
+    getOrCreateGbpConfig(rec.clientAccountId),
+    prisma.clientAccount.findUnique({
+      where: { id: rec.clientAccountId },
+      select: { aiContext: true },
+    }),
+  ]);
+  try {
+    const text = await draftReviewReply(recordToReview(rec), {
+      businessInfo: account?.aiContext ?? null,
+      signature: cfg.signature,
+      replyInstructions: cfg.replyInstructions,
+    });
+    await prisma.gbpReviewRecord.update({
+      where: { reviewId },
+      data: { draftText: text, replyState: "DRAFTED", draftedAt: new Date() },
+    });
+    revalidatePath(GBP_PATH);
+    return { text };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Draft failed" };
+  }
+}
+
+/** Post a reply for a stored review to Google, then mark it POSTED. */
+export async function postGbpReplyForRecord(
+  reviewId: string,
+  text: string
+): Promise<{ ok: true } | { error: string }> {
+  const { userId } = await requireAdminOrManager();
+  if (!isGbpConfigured()) return { error: "GBP is not configured" };
+  const body = text.trim();
+  if (!body) return { error: "Reply text is required" };
+  const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
+  if (!rec) return { error: "Review not found" };
+  try {
+    await replyToReview(rec.locationName, reviewId, body);
+    await prisma.gbpReviewRecord.update({
+      where: { reviewId },
+      data: {
+        replyState: "POSTED",
+        ownerReplyComment: body,
+        ownerReplyUpdateTime: new Date(),
+        postedAt: new Date(),
+        postedByUserId: userId,
+        autoPosted: false,
+      },
+    });
+    revalidatePath(GBP_PATH);
+    return { ok: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Failed to post reply" };
+  }
+}
+
+/** Delete the owner reply for a stored review on Google, then reset its state. */
+export async function deleteGbpReplyForRecord(
+  reviewId: string
+): Promise<{ ok: true } | { error: string }> {
+  await requireAdminOrManager();
+  if (!isGbpConfigured()) return { error: "GBP is not configured" };
+  const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
+  if (!rec) return { error: "Review not found" };
+  try {
+    await deleteReply(rec.locationName, reviewId);
+    await prisma.gbpReviewRecord.update({
+      where: { reviewId },
+      data: {
+        replyState: "NONE",
+        ownerReplyComment: null,
+        ownerReplyUpdateTime: null,
+        draftText: null,
+        draftedAt: null,
+        postedAt: null,
+      },
+    });
+    revalidatePath(GBP_PATH);
+    return { ok: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Failed to delete reply" };
+  }
+}
