@@ -1,66 +1,43 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition, type ComponentType } from "react";
 import { toast } from "sonner";
 import {
   Star, Search, Sparkles, Send, Trash2, Pencil, MessageSquare, MapPin,
-  RefreshCw, Link2, Unlink, Settings2, Wand2, Building2, ChevronRight, Inbox,
+  RefreshCw, Link2, Unlink, Settings2, Wand2, Inbox, ChevronLeft, Info,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { LsaPanel, StatTile, LeadAvatar } from "@/components/lsa/lsa-ui";
 import {
-  listGbpRecords, syncGbpClientAction,
+  listGbpRecords, syncGbpClientAction, syncAllGbpClients,
+  listGbpClientRows, toggleGbpAutomation,
   draftGbpReplyForRecord, postGbpReplyForRecord, deleteGbpReplyForRecord,
   listGbpLinksAction, listUnlinkedGbpLocations, linkGbpLocationAction,
   unlinkGbpLocationAction, suggestGbpMatches, getGbpConfig, updateGbpConfig,
+  type GbpClientRow,
 } from "@/actions/gbp";
 import type { GbpConfigInput, GbpWhatsappNotify } from "@/lib/gbp/config";
 import type { GbpLocation } from "@/lib/gbp/types";
 import type { GbpAutomationConfig, GbpLocationLink, GbpReviewRecord } from "@prisma/client";
 
-type ClientLite = { id: string; businessName: string };
 type Tab = "reviews" | "locations" | "settings";
+const DEFAULT_WA: GbpWhatsappNotify = { enabled: false, onNewReview: false, onNegativeReview: true, onAutoPosted: false };
 
-/* ---------- small presentation helpers ---------- */
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
-}
-// Deterministic hue from the name → stable per-client avatar tint.
-function hue(name: string): number {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
-  return h;
-}
+/* ---------- small helpers ---------- */
 function ratingTone(n: number) {
-  if (n >= 4) return { text: "text-emerald-500 dark:text-emerald-400", ring: "ring-emerald-500/25", bg: "bg-emerald-500/12", star: "fill-emerald-400 text-emerald-400" };
-  if (n === 3) return { text: "text-amber-500 dark:text-amber-400", ring: "ring-amber-500/25", bg: "bg-amber-500/12", star: "fill-amber-400 text-amber-400" };
-  return { text: "text-rose-500 dark:text-rose-400", ring: "ring-rose-500/25", bg: "bg-rose-500/12", star: "fill-rose-400 text-rose-400" };
+  if (n >= 4) return { star: "fill-emerald-400 text-emerald-400" };
+  if (n === 3) return { star: "fill-amber-400 text-amber-400" };
+  return { star: "fill-rose-400 text-rose-400" };
 }
 function StarRow({ n }: { n: number }) {
   const tone = ratingTone(n);
   return (
     <span className="inline-flex items-center gap-0.5" aria-label={`${n} star${n === 1 ? "" : "s"}`}>
-      {[1, 2, 3, 4, 5].map((i) => (
-        <Star key={i} className={`h-3.5 w-3.5 ${i <= n ? tone.star : "text-muted-foreground/25"}`} />
-      ))}
-    </span>
-  );
-}
-function Avatar({ name, size = 36 }: { name: string; size?: number }) {
-  const h = hue(name);
-  return (
-    <span
-      className="inline-grid place-items-center rounded-xl font-semibold shrink-0 ring-1 ring-inset"
-      style={{
-        width: size, height: size, fontSize: size * 0.34,
-        background: `linear-gradient(140deg, hsl(${h} 60% 45% / 0.28), hsl(${(h + 40) % 360} 60% 40% / 0.14))`,
-        color: `hsl(${h} 70% 72%)`,
-        boxShadow: `inset 0 0 0 1px hsl(${h} 60% 60% / 0.25)`,
-      }}
-    >
-      {initials(name)}
+      {[1, 2, 3, 4, 5].map((i) => <Star key={i} className={`h-3.5 w-3.5 ${i <= n ? tone.star : "text-muted-foreground/25"}`} />)}
     </span>
   );
 }
@@ -69,13 +46,215 @@ function fmtDate(d: Date | string | null): string {
   const dt = new Date(d);
   return Number.isNaN(dt.getTime()) ? "" : dt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
+function InfoHint({ text }: { text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" tabIndex={-1} aria-label="More info" className="inline-flex text-muted-foreground/50 hover:text-muted-foreground transition-colors">
+          <Info className="h-3.5 w-3.5" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-[260px] text-[11.5px] leading-relaxed">{text}</TooltipContent>
+    </Tooltip>
+  );
+}
+function IconAction({ icon: Icon, label, tip, onClick, badge }: {
+  icon: ComponentType<{ className?: string }>; label: string; tip: string; onClick: () => void; badge?: number;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" aria-label={label} onClick={onClick}
+          className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/50 hover:border-border transition-colors">
+          <Icon className="h-4 w-4" />
+          {badge != null && badge > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white tabular-nums">{badge}</span>
+          )}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="text-[11.5px]">{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+function StatusChip({ enabled, locationCount }: { enabled: boolean; locationCount: number }) {
+  const meta = enabled
+    ? { label: "Active", chip: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 ring-emerald-500/25", dot: "bg-emerald-500" }
+    : locationCount > 0
+      ? { label: "Ready", chip: "bg-blue-500/10 text-blue-700 dark:text-blue-300 ring-blue-500/25", dot: "bg-blue-500" }
+      : { label: "Setup needed", chip: "bg-amber-500/12 text-amber-700 dark:text-amber-300 ring-amber-500/25", dot: "bg-amber-500" };
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium leading-none ring-1 ring-inset ${meta.chip}`}>
+      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${meta.dot}`} />
+      {meta.label}
+    </span>
+  );
+}
 
-const DEFAULT_WA: GbpWhatsappNotify = { enabled: false, onNewReview: false, onNegativeReview: true, onAutoPosted: false };
+/* =========================================================================
+   Landing — overview table (mirrors the LSA Auto-Reply page)
+   ========================================================================= */
+export function GbpAutomationView({ rows: initialRows }: { rows: GbpClientRow[] }) {
+  const [rows, setRows] = useState(initialRows);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<GbpClientRow | null>(null);
+  const [detailTab, setDetailTab] = useState<Tab>("reviews");
+  const [pending, startTransition] = useTransition();
 
-export function GbpManagerView({ clients }: { clients: ClientLite[] }) {
-  const [clientQuery, setClientQuery] = useState("");
-  const [selected, setSelected] = useState<ClientLite | null>(null);
-  const [tab, setTab] = useState<Tab>("reviews");
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) => r.businessName.toLowerCase().includes(q) || (r.projectName?.toLowerCase().includes(q) ?? false));
+  }, [rows, query]);
+
+  const stats = useMemo(() => ({
+    total: rows.length,
+    active: rows.filter((r) => r.enabled).length,
+    configured: rows.filter((r) => r.locationCount > 0).length,
+  }), [rows]);
+
+  function refreshRows() {
+    startTransition(async () => setRows(await listGbpClientRows()));
+  }
+  function onToggle(row: GbpClientRow, next: boolean) {
+    startTransition(async () => {
+      const res = await toggleGbpAutomation(row.clientAccountId, next);
+      if ("error" in res) return void toast.error((res as { error: string }).error);
+      setRows((rs) => rs.map((r) => (r.clientAccountId === row.clientAccountId ? { ...r, enabled: next } : r)));
+      toast.success(next ? "Automation enabled" : "Automation disabled");
+    });
+  }
+  function onSyncAll() {
+    startTransition(async () => {
+      const res = await syncAllGbpClients();
+      toast.success(`Synced ${res.clients} client${res.clients === 1 ? "" : "s"} · ${res.synced} reviews${res.created ? ` · ${res.created} new` : ""}`);
+    });
+  }
+  function open(row: GbpClientRow, tab: Tab) { setSelected(row); setDetailTab(tab); }
+
+  if (selected) {
+    return (
+      <GbpClientDetail
+        client={{ id: selected.clientAccountId, businessName: selected.businessName }}
+        initialTab={detailTab}
+        onBack={() => { setSelected(null); refreshRows(); }}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-3 gap-3 sm:max-w-md">
+        <StatTile label="Clients" value={stats.total} />
+        <StatTile label="Active" value={stats.active} accent="text-emerald-600 dark:text-emerald-300" />
+        <StatTile label="Configured" value={stats.configured} />
+      </div>
+
+      <LsaPanel>
+        <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
+              <Star className="h-[17px] w-[17px]" />
+            </div>
+            <div>
+              <h3 className="text-[15px] font-semibold tracking-tight">Business Profile clients</h3>
+              <p className="text-[11px] text-muted-foreground mt-0.5">Enable review monitoring per client and manage AI replies.</p>
+            </div>
+          </div>
+          <Button size="sm" variant="outline" className="gap-1.5 h-8" disabled={pending} onClick={onSyncAll} title="Pull the latest reviews for every client with linked locations">
+            <RefreshCw className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`} />
+            Sync all
+          </Button>
+        </div>
+
+        {rows.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted/60 ring-1 ring-inset ring-border/60"><Star className="h-5 w-5 text-muted-foreground" /></div>
+            <div>
+              <p className="text-sm font-semibold">No clients yet</p>
+              <p className="text-[12px] text-muted-foreground mt-1 max-w-sm">Create clients in the hub, then link their Google Business Profile locations here.</p>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="px-5 pb-3">
+              <div className="relative max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search client or project…" className="h-9 pl-9" />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] border-collapse">
+                <thead>
+                  <tr className="border-b border-border/50 [&>th]:h-10 [&>th]:px-5 [&>th]:text-left [&>th]:text-[11px] [&>th]:font-medium [&>th]:uppercase [&>th]:tracking-[0.08em] [&>th]:text-muted-foreground">
+                    <th>Client</th>
+                    <th>Project</th>
+                    <th><span className="inline-flex items-center gap-1">Status <InfoHint text="Setup needed = no locations linked. Ready = locations linked, monitoring off. Active = automation on." /></span></th>
+                    <th className="!text-center"><span className="inline-flex items-center gap-1">Automation <InfoHint text="Master switch. Link at least one location first, then turn it on." /></span></th>
+                    <th className="!text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.length === 0 ? (
+                    <tr><td colSpan={5} className="px-5 py-12 text-center text-[12.5px] text-muted-foreground">No clients match &ldquo;{query}&rdquo;.</td></tr>
+                  ) : (
+                    filtered.map((row) => (
+                      <tr key={row.clientAccountId} className="group h-[64px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/25">
+                        <td className="px-5">
+                          <button onClick={() => open(row, "reviews")} className="flex items-center gap-3 min-w-0 group/name text-left">
+                            <LeadAvatar id={row.clientAccountId} name={row.businessName} />
+                            <div className="min-w-0">
+                              <div className="text-[13.5px] font-semibold truncate leading-tight group-hover/name:text-emerald-600 dark:group-hover/name:text-emerald-400 transition-colors">{row.businessName}</div>
+                              <div className="text-[11px] text-muted-foreground leading-tight mt-0.5 tabular-nums">
+                                {row.locationCount} location{row.locationCount === 1 ? "" : "s"}
+                                {row.enabled && row.replyMode !== "MANUAL" && <span className="ml-1.5 text-emerald-600/80 dark:text-emerald-400/80">· {row.replyMode === "AUTO_POST" ? "auto-post" : "auto-draft"}</span>}
+                              </div>
+                            </div>
+                          </button>
+                        </td>
+                        <td className="px-5 text-[12.5px] text-muted-foreground truncate max-w-[220px]">{row.projectName ?? "—"}</td>
+                        <td className="px-5"><StatusChip enabled={row.enabled} locationCount={row.locationCount} /></td>
+                        <td className="px-5">
+                          <div className="flex items-center justify-center">
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="inline-flex">
+                                  <Switch checked={row.enabled} disabled={pending || row.locationCount === 0} onCheckedChange={(v) => onToggle(row, v)} aria-label="Toggle automation" />
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent className="max-w-[240px] text-[11.5px] leading-relaxed">
+                                {row.locationCount === 0 ? "Link a location first, then you can turn automation on." : "Turn review monitoring + replies on or off for this client."}
+                              </TooltipContent>
+                            </Tooltip>
+                          </div>
+                        </td>
+                        <td className="px-5">
+                          <div className="flex justify-end gap-1.5">
+                            <IconAction icon={MessageSquare} label="Reviews" tip="View reviews & reply queue" onClick={() => open(row, "reviews")} />
+                            <IconAction icon={MapPin} label="Locations" tip="Link / unlink Google locations" onClick={() => open(row, "locations")} />
+                            <IconAction icon={Settings2} label="Settings" tip="Reply mode, voice, alerts" onClick={() => open(row, "settings")} />
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </LsaPanel>
+    </div>
+  );
+}
+
+/* =========================================================================
+   Detail — one client (reviews / locations / settings)
+   ========================================================================= */
+function GbpClientDetail({ client, initialTab, onBack }: {
+  client: { id: string; businessName: string }; initialTab: Tab; onBack: () => void;
+}) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [records, setRecords] = useState<GbpReviewRecord[]>([]);
   const [links, setLinks] = useState<GbpLocationLink[]>([]);
   const [config, setConfig] = useState<GbpAutomationConfig | null>(null);
@@ -83,168 +262,96 @@ export function GbpManagerView({ clients }: { clients: ClientLite[] }) {
   const [loading, startLoading] = useTransition();
   const [busy, startBusy] = useTransition();
 
-  const filteredClients = useMemo(() => {
-    const q = clientQuery.trim().toLowerCase();
-    return q ? clients.filter((c) => c.businessName.toLowerCase().includes(q)) : clients;
-  }, [clients, clientQuery]);
+  useEffect(() => {
+    startLoading(async () => {
+      const [recs, allLinks, cfg] = await Promise.all([listGbpRecords(client.id), listGbpLinksAction(), getGbpConfig(client.id)]);
+      setRecords(recs); setLinks(allLinks.filter((l) => l.clientAccountId === client.id)); setConfig(cfg); setLoaded(true);
+    });
+  }, [client.id]);
 
   const stats = useMemo(() => {
     const total = records.length;
     const needs = records.filter((r) => r.replyState === "NONE").length;
-    const drafted = records.filter((r) => r.replyState === "DRAFTED").length;
     const replied = records.filter((r) => r.replyState === "POSTED").length;
     const rated = records.filter((r) => r.starRating > 0);
     const avg = rated.length ? rated.reduce((s, r) => s + r.starRating, 0) / rated.length : 0;
-    return { total, needs, drafted, replied, avg, responseRate: total ? Math.round((replied / total) * 100) : 0 };
+    return { total, needs, avg, responseRate: total ? Math.round((replied / total) * 100) : 0 };
   }, [records]);
 
-  function selectClient(c: ClientLite) {
-    setSelected(c);
-    setTab("reviews");
-    setRecords([]); setLinks([]); setConfig(null); setLoaded(false);
-    startLoading(async () => {
-      const [recs, allLinks, cfg] = await Promise.all([listGbpRecords(c.id), listGbpLinksAction(), getGbpConfig(c.id)]);
-      setRecords(recs);
-      setLinks(allLinks.filter((l) => l.clientAccountId === c.id));
-      setConfig(cfg);
-      setLoaded(true);
-    });
-  }
-
   function sync() {
-    if (!selected) return;
     startBusy(async () => {
-      const res = await syncGbpClientAction(selected.id);
+      const res = await syncGbpClientAction(client.id);
       toast.success(`Synced ${res.synced} review${res.synced === 1 ? "" : "s"}${res.created ? `, ${res.created} new` : ""}`);
-      setRecords(await listGbpRecords(selected.id));
+      setRecords(await listGbpRecords(client.id));
     });
   }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[300px_1fr]">
-      {/* Client rail */}
-      <aside className="rounded-2xl border border-border/60 bg-card/40 overflow-hidden self-start backdrop-blur-sm">
-        <div className="p-3 border-b border-border/40">
-          <div className="flex items-center justify-between px-1 pb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Clients</span>
-            <span className="text-[11px] font-semibold tabular-nums text-muted-foreground/70">{filteredClients.length}</span>
-          </div>
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-            <Input value={clientQuery} onChange={(e) => setClientQuery(e.target.value)} placeholder="Search clients…" className="pl-8 h-9 text-[13px]" />
-          </div>
-        </div>
-        <div className="max-h-[68vh] overflow-y-auto p-1.5">
-          {filteredClients.length === 0 ? (
-            <p className="px-4 py-6 text-center text-[12.5px] text-muted-foreground">No clients.</p>
-          ) : (
-            filteredClients.map((c) => {
-              const active = selected?.id === c.id;
-              return (
-                <button key={c.id} onClick={() => selectClient(c)}
-                  className={`group relative w-full text-left flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-all ${active ? "sidebar-active-highlight" : "hover:bg-muted/50 border border-transparent"}`}>
-                  {active && <span className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-[3px] rounded-full bg-emerald-400" />}
-                  <Avatar name={c.businessName} size={30} />
-                  <span className={`min-w-0 flex-1 text-[13px] truncate ${active ? "font-semibold" : "font-medium"}`}>{c.businessName}</span>
-                  <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-opacity ${active ? "opacity-70 text-emerald-400" : "opacity-0 group-hover:opacity-40"}`} />
-                </button>
-              );
-            })
-          )}
-        </div>
-      </aside>
+    <div className="space-y-5">
+      <button onClick={onBack} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-muted-foreground hover:text-foreground transition-colors">
+        <ChevronLeft className="h-4 w-4" />Back to all clients
+      </button>
 
-      {/* Detail */}
-      <section className="min-w-0">
-        {!selected ? (
-          <EmptyPanel icon={Building2} title="Pick a client" sub="Choose a client on the left to monitor their Google reviews, draft replies, and manage automation." />
-        ) : (
-          <div className="space-y-5">
-            {/* Client header card */}
-            <div className="relative overflow-hidden rounded-2xl border border-border/60 bg-card/40 p-4 backdrop-blur-sm">
-              <div className="pointer-events-none absolute -top-16 -right-10 h-40 w-40 rounded-full blur-3xl opacity-40 bg-emerald-500/15" />
-              <div className="relative flex items-start justify-between gap-3 flex-wrap">
-                <div className="flex items-center gap-3 min-w-0">
-                  <Avatar name={selected.businessName} size={44} />
-                  <div className="min-w-0">
-                    <h2 className="text-[16px] font-bold tracking-tight truncate">{selected.businessName}</h2>
-                    <p className="text-[11.5px] text-muted-foreground mt-0.5">
-                      {links.length} location{links.length === 1 ? "" : "s"} linked
-                      {config?.enabled ? " · automation on" : " · automation off"}
-                    </p>
-                  </div>
-                </div>
-                <Button size="sm" variant="outline" className="h-8 gap-1.5 shrink-0" disabled={busy || loading} onClick={sync}>
-                  <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
-                  Sync reviews
-                </Button>
-              </div>
-
-              {/* Stat strip */}
-              {loaded && (
-                <div className="relative mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <Stat label="Reviews" value={stats.total} />
-                  <Stat label="Avg rating" value={stats.avg ? stats.avg.toFixed(1) : "—"} accent={stats.avg >= 4 ? "emerald" : stats.avg >= 3 ? "amber" : stats.avg ? "rose" : "muted"} icon />
-                  <Stat label="Needs reply" value={stats.needs} accent={stats.needs ? "amber" : "muted"} />
-                  <Stat label="Response rate" value={`${stats.responseRate}%`} accent={stats.responseRate >= 80 ? "emerald" : "muted"} />
-                </div>
-              )}
+      <LsaPanel bodyClassName="p-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3 min-w-0">
+            <LeadAvatar id={client.id} name={client.businessName} size={44} />
+            <div className="min-w-0">
+              <h2 className="text-[16px] font-bold tracking-tight truncate">{client.businessName}</h2>
+              <p className="text-[11.5px] text-muted-foreground mt-0.5">
+                {links.length} location{links.length === 1 ? "" : "s"} linked{config?.enabled ? " · automation on" : " · automation off"}
+              </p>
             </div>
-
-            {/* Tabs */}
-            <div className="flex items-center gap-1 border-b border-border/50">
-              {([["reviews", "Reviews", MessageSquare], ["locations", "Locations", MapPin], ["settings", "Settings", Settings2]] as const).map(
-                ([id, label, Icon]) => (
-                  <button key={id} onClick={() => setTab(id)}
-                    className={`relative inline-flex items-center gap-1.5 px-3.5 py-2.5 text-[12.5px] font-medium transition-colors ${tab === id ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
-                    <Icon className="h-3.5 w-3.5" />
-                    {label}
-                    {tab === id && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.6)]" />}
-                  </button>
-                )
-              )}
-            </div>
-
-            {tab === "reviews" && <ReviewsTab records={records} loading={loading} busy={busy} setRecords={setRecords} onSync={sync} />}
-            {tab === "locations" && <LocationsTab clientId={selected.id} links={links} setLinks={setLinks} />}
-            {tab === "settings" && config && <SettingsTab clientId={selected.id} config={config} setConfig={setConfig} />}
+          </div>
+          <Button size="sm" variant="outline" className="h-8 gap-1.5 shrink-0" disabled={busy || loading} onClick={sync}>
+            <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />Sync reviews
+          </Button>
+        </div>
+        {loaded && (
+          <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <StatTile label="Reviews" value={stats.total} />
+            <StatTile label="Avg rating" value={stats.avg ? stats.avg.toFixed(1) : "—"} accent={stats.avg >= 4 ? "text-emerald-600 dark:text-emerald-300" : stats.avg >= 3 ? "text-amber-600 dark:text-amber-300" : stats.avg ? "text-rose-600 dark:text-rose-300" : "text-foreground"} />
+            <StatTile label="Needs reply" value={stats.needs} accent={stats.needs ? "text-amber-600 dark:text-amber-300" : "text-foreground"} />
+            <StatTile label="Response rate" value={`${stats.responseRate}%`} accent={stats.responseRate >= 80 ? "text-emerald-600 dark:text-emerald-300" : "text-foreground"} />
           </div>
         )}
-      </section>
+      </LsaPanel>
+
+      <div className="flex items-center gap-1 border-b border-border/50">
+        {([["reviews", "Reviews", MessageSquare], ["locations", "Locations", MapPin], ["settings", "Settings", Settings2]] as const).map(([id, label, Icon]) => (
+          <button key={id} onClick={() => setTab(id)}
+            className={`relative inline-flex items-center gap-1.5 px-3.5 py-2.5 text-[12.5px] font-medium transition-colors ${tab === id ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+            <Icon className="h-3.5 w-3.5" />{label}
+            {tab === id && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.6)]" />}
+          </button>
+        ))}
+      </div>
+
+      {tab === "reviews" && <ReviewsTab records={records} loading={loading} busy={busy} setRecords={setRecords} onSync={sync} />}
+      {tab === "locations" && <LocationsTab clientId={client.id} links={links} setLinks={setLinks} />}
+      {tab === "settings" && config && <SettingsTab clientId={client.id} config={config} setConfig={setConfig} />}
     </div>
   );
 }
 
-/* ---------- shared bits ---------- */
-function EmptyPanel({ icon: Icon, title, sub, action }: { icon: React.ComponentType<{ className?: string }>; title: string; sub: string; action?: React.ReactNode }) {
+/* ---------- shared ---------- */
+function EmptyPanel({ icon: Icon, title, sub, action }: { icon: ComponentType<{ className?: string }>; title: string; sub: string; action?: React.ReactNode }) {
   return (
     <div className="rounded-2xl border border-dashed border-border/60 bg-card/20 px-6 py-16 text-center">
-      <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-emerald-500/10 ring-1 ring-inset ring-emerald-500/20">
-        <Icon className="h-5 w-5 text-emerald-500 dark:text-emerald-400" />
-      </span>
+      <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-emerald-500/10 ring-1 ring-inset ring-emerald-500/20"><Icon className="h-5 w-5 text-emerald-500 dark:text-emerald-400" /></span>
       <p className="mt-3 text-[14px] font-semibold">{title}</p>
       <p className="mt-1 mx-auto max-w-sm text-[12.5px] text-muted-foreground leading-relaxed">{sub}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }
-
-function Stat({ label, value, accent = "muted", icon }: { label: string; value: string | number; accent?: "emerald" | "amber" | "rose" | "muted"; icon?: boolean }) {
-  const tone = {
-    emerald: "text-emerald-500 dark:text-emerald-400",
-    amber: "text-amber-500 dark:text-amber-400",
-    rose: "text-rose-500 dark:text-rose-400",
-    muted: "text-foreground",
-  }[accent];
-  return (
-    <div className="rounded-xl border border-border/50 bg-background/40 px-3 py-2.5">
-      <p className="text-[10.5px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-[19px] font-bold tabular-nums leading-none inline-flex items-center gap-1 ${tone}`}>
-        {icon && <Star className="h-3.5 w-3.5 fill-current" />}
-        {value}
-      </p>
-    </div>
-  );
+function Pill({ tone, children }: { tone: "emerald" | "amber" | "sky"; children: React.ReactNode }) {
+  const map = {
+    emerald: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/25",
+    amber: "bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-amber-500/25",
+    sky: "bg-sky-500/12 text-sky-600 dark:text-sky-400 ring-sky-500/25",
+  }[tone];
+  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset ${map}`}>{children}</span>;
 }
 
 /* ---------- Reviews tab ---------- */
@@ -275,8 +382,7 @@ function ReviewsTab({ records, loading, busy, setRecords, onSync }: {
     startWork(async () => {
       const res = await draftGbpReplyForRecord(r.reviewId);
       if ("error" in res) return void toast.error(res.error);
-      setDrafts((d) => ({ ...d, [r.reviewId]: res.text }));
-      setOpenEditor((e) => ({ ...e, [r.reviewId]: true }));
+      setDrafts((d) => ({ ...d, [r.reviewId]: res.text })); setOpenEditor((e) => ({ ...e, [r.reviewId]: true }));
       patch(r.reviewId, { replyState: "DRAFTED", draftText: res.text });
     });
   }
@@ -285,8 +391,7 @@ function ReviewsTab({ records, loading, busy, setRecords, onSync }: {
     startWork(async () => {
       const res = await postGbpReplyForRecord(r.reviewId, text);
       if ("error" in res) return void toast.error(res.error);
-      toast.success("Reply posted to Google");
-      setOpenEditor((e) => ({ ...e, [r.reviewId]: false }));
+      toast.success("Reply posted to Google"); setOpenEditor((e) => ({ ...e, [r.reviewId]: false }));
       patch(r.reviewId, { replyState: "POSTED", ownerReplyComment: text });
     });
   }
@@ -294,11 +399,9 @@ function ReviewsTab({ records, loading, busy, setRecords, onSync }: {
     startWork(async () => {
       const res = await deleteGbpReplyForRecord(r.reviewId);
       if ("error" in res) return void toast.error(res.error);
-      toast.success("Reply deleted");
-      patch(r.reviewId, { replyState: "NONE", ownerReplyComment: null, draftText: null });
+      toast.success("Reply deleted"); patch(r.reviewId, { replyState: "NONE", ownerReplyComment: null, draftText: null });
     });
   }
-
   const disabled = busy || work;
   const FILTERS: [typeof filter, string, number][] = [["all", "All", counts.all], ["needs", "Needs reply", counts.needs], ["drafted", "Drafted", counts.drafted]];
 
@@ -308,8 +411,7 @@ function ReviewsTab({ records, loading, busy, setRecords, onSync }: {
         {FILTERS.map(([f, label, count]) => (
           <button key={f} onClick={() => setFilter(f)}
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-medium ring-1 ring-inset transition-colors ${filter === f ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/30" : "text-muted-foreground ring-border/50 hover:bg-muted/50"}`}>
-            {label}
-            <span className={`tabular-nums text-[10.5px] ${filter === f ? "opacity-80" : "opacity-50"}`}>{count}</span>
+            {label}<span className={`tabular-nums text-[10.5px] ${filter === f ? "opacity-80" : "opacity-50"}`}>{count}</span>
           </button>
         ))}
       </div>
@@ -319,8 +421,7 @@ function ReviewsTab({ records, loading, busy, setRecords, onSync }: {
       ) : shown.length === 0 ? (
         <EmptyPanel icon={Inbox} title="No reviews yet"
           sub={records.length === 0 ? "Sync to pull this client's latest Google reviews." : "Nothing matches this filter."}
-          action={records.length === 0 ? <Button size="sm" className="h-8 gap-1.5" disabled={busy} onClick={onSync}><RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />Sync reviews</Button> : undefined}
-        />
+          action={records.length === 0 ? <Button size="sm" className="h-8 gap-1.5" disabled={busy} onClick={onSync}><RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />Sync reviews</Button> : undefined} />
       ) : (
         <div className="space-y-3">
           {shown.map((r) => {
@@ -329,22 +430,13 @@ function ReviewsTab({ records, loading, busy, setRecords, onSync }: {
               <div key={r.reviewId} className="group rounded-2xl border border-border/60 bg-card/40 p-4 transition-colors hover:border-border">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
-                    <Avatar name={r.reviewer} size={38} />
+                    <LeadAvatar id={r.reviewer} name={r.reviewer} size={38} />
                     <div className="min-w-0">
                       <p className="text-[13px] font-semibold truncate">{r.reviewer}</p>
-                      <div className="mt-1 flex items-center gap-2">
-                        <StarRow n={r.starRating} />
-                        <span className="text-[11px] text-muted-foreground tabular-nums">{fmtDate(r.reviewCreateTime)}</span>
-                      </div>
+                      <div className="mt-1 flex items-center gap-2"><StarRow n={r.starRating} /><span className="text-[11px] text-muted-foreground tabular-nums">{fmtDate(r.reviewCreateTime)}</span></div>
                     </div>
                   </div>
-                  {r.replyState === "POSTED" ? (
-                    <Pill tone="emerald">Replied</Pill>
-                  ) : r.replyState === "DRAFTED" ? (
-                    <Pill tone="sky">Drafted</Pill>
-                  ) : (
-                    <Pill tone="amber">Needs reply</Pill>
-                  )}
+                  {r.replyState === "POSTED" ? <Pill tone="emerald">Replied</Pill> : r.replyState === "DRAFTED" ? <Pill tone="sky">Drafted</Pill> : <Pill tone="amber">Needs reply</Pill>}
                 </div>
 
                 {r.comment && (
@@ -358,13 +450,8 @@ function ReviewsTab({ records, loading, busy, setRecords, onSync }: {
                     <p className="text-[10.5px] font-semibold uppercase tracking-wide text-emerald-600/80 dark:text-emerald-400/80">Your reply</p>
                     <p className="mt-1 text-[12.5px] leading-relaxed whitespace-pre-wrap break-words">{r.ownerReplyComment}</p>
                     <div className="mt-2 flex gap-2">
-                      <Button size="sm" variant="outline" className="h-7 gap-1.5" disabled={disabled}
-                        onClick={() => { setDrafts((d) => ({ ...d, [r.reviewId]: r.ownerReplyComment ?? "" })); setOpenEditor((e) => ({ ...e, [r.reviewId]: true })); }}>
-                        <Pencil className="h-3.5 w-3.5" />Edit
-                      </Button>
-                      <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-destructive" disabled={disabled} onClick={() => removeReply(r)}>
-                        <Trash2 className="h-3.5 w-3.5" />Delete
-                      </Button>
+                      <Button size="sm" variant="outline" className="h-7 gap-1.5" disabled={disabled} onClick={() => { setDrafts((d) => ({ ...d, [r.reviewId]: r.ownerReplyComment ?? "" })); setOpenEditor((e) => ({ ...e, [r.reviewId]: true })); }}><Pencil className="h-3.5 w-3.5" />Edit</Button>
+                      <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-destructive" disabled={disabled} onClick={() => removeReply(r)}><Trash2 className="h-3.5 w-3.5" />Delete</Button>
                     </div>
                   </div>
                 )}
@@ -380,14 +467,9 @@ function ReviewsTab({ records, loading, busy, setRecords, onSync }: {
                 ) : (
                   r.replyState !== "POSTED" && (
                     <div className="mt-3 flex gap-2">
-                      <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={disabled} onClick={() => draft(r)}>
-                        <Sparkles className="h-3.5 w-3.5" />{r.replyState === "DRAFTED" ? "Re-draft (AI)" : "Draft reply (AI)"}
-                      </Button>
+                      <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={disabled} onClick={() => draft(r)}><Sparkles className="h-3.5 w-3.5" />{r.replyState === "DRAFTED" ? "Re-draft (AI)" : "Draft reply (AI)"}</Button>
                       {r.replyState === "DRAFTED" && (
-                        <Button size="sm" className="h-8 gap-1.5" disabled={disabled}
-                          onClick={() => { setDrafts((d) => ({ ...d, [r.reviewId]: r.draftText ?? "" })); setOpenEditor((e) => ({ ...e, [r.reviewId]: true })); }}>
-                          <Send className="h-3.5 w-3.5" />Review &amp; post
-                        </Button>
+                        <Button size="sm" className="h-8 gap-1.5" disabled={disabled} onClick={() => { setDrafts((d) => ({ ...d, [r.reviewId]: r.draftText ?? "" })); setOpenEditor((e) => ({ ...e, [r.reviewId]: true })); }}><Send className="h-3.5 w-3.5" />Review &amp; post</Button>
                       )}
                     </div>
                   )
@@ -399,15 +481,6 @@ function ReviewsTab({ records, loading, busy, setRecords, onSync }: {
       )}
     </div>
   );
-}
-
-function Pill({ tone, children }: { tone: "emerald" | "amber" | "sky"; children: React.ReactNode }) {
-  const map = {
-    emerald: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/25",
-    amber: "bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-amber-500/25",
-    sky: "bg-sky-500/12 text-sky-600 dark:text-sky-400 ring-sky-500/25",
-  }[tone];
-  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset ${map}`}>{children}</span>;
 }
 
 /* ---------- Locations tab ---------- */
@@ -422,9 +495,7 @@ function LocationsTab({ clientId, links, setLinks }: {
   function link(loc: GbpLocation) {
     startBusy(async () => {
       const l = await linkGbpLocationAction(loc.name, clientId, loc.title, loc.address);
-      setLinks((ls) => [...ls, l]);
-      setUnlinked((u) => (u ? u.filter((x) => x.name !== loc.name) : u));
-      toast.success(`Linked ${loc.title}`);
+      setLinks((ls) => [...ls, l]); setUnlinked((u) => (u ? u.filter((x) => x.name !== loc.name) : u)); toast.success(`Linked ${loc.title}`);
     });
   }
   function unlink(l: GbpLocationLink) {
@@ -438,14 +509,11 @@ function LocationsTab({ clientId, links, setLinks }: {
       const all = unlinked ?? (await listUnlinkedGbpLocations());
       let n = 0;
       for (const s of mine) {
-        const loc = all.find((l) => l.name === s.locationName);
-        if (!loc) continue;
+        const loc = all.find((l) => l.name === s.locationName); if (!loc) continue;
         const l = await linkGbpLocationAction(loc.name, clientId, loc.title, loc.address);
-        setLinks((ls) => (ls.some((x) => x.locationName === l.locationName) ? ls : [...ls, l]));
-        n++;
+        setLinks((ls) => (ls.some((x) => x.locationName === l.locationName) ? ls : [...ls, l])); n++;
       }
-      setUnlinked(null);
-      toast.success(`Auto-linked ${n} location${n === 1 ? "" : "s"}`);
+      setUnlinked(null); toast.success(`Auto-linked ${n} location${n === 1 ? "" : "s"}`);
     });
   }
   const shownUnlinked = useMemo(() => {
@@ -467,7 +535,7 @@ function LocationsTab({ clientId, links, setLinks }: {
           ) : (
             links.map((l) => (
               <div key={l.locationName} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors">
-                <Avatar name={l.title ?? "?"} size={30} />
+                <LeadAvatar id={l.locationName} name={l.title ?? "?"} size={30} />
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-medium truncate">{l.title ?? l.locationName}</p>
                   {l.address && <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1 truncate"><MapPin className="h-3 w-3 shrink-0" />{l.address}</p>}
@@ -496,7 +564,7 @@ function LocationsTab({ clientId, links, setLinks }: {
               ) : (
                 shownUnlinked.map((loc) => (
                   <div key={loc.name} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors">
-                    <Avatar name={loc.title} size={30} />
+                    <LeadAvatar id={loc.name} name={loc.title} size={30} />
                     <div className="min-w-0 flex-1">
                       <p className="text-[13px] font-medium truncate">{loc.title}</p>
                       {loc.address && <p className="text-[11px] text-muted-foreground truncate">{loc.address}</p>}
@@ -516,11 +584,8 @@ function LocationsTab({ clientId, links, setLinks }: {
 /* ---------- Settings tab ---------- */
 function Toggle({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
   return (
-    <label className="flex items-start gap-3 py-1.5 cursor-pointer group">
-      <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}
-        className={`mt-0.5 relative h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-emerald-500" : "bg-muted-foreground/25"}`}>
-        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-4" : "translate-x-0.5"}`} />
-      </button>
+    <label className="flex items-start gap-3 py-1.5 cursor-pointer">
+      <span className="mt-0.5"><Switch checked={checked} onCheckedChange={onChange} /></span>
       <span className="min-w-0">
         <span className="text-[13px] font-medium">{label}</span>
         {hint && <span className="block text-[11.5px] text-muted-foreground leading-relaxed">{hint}</span>}
@@ -528,7 +593,7 @@ function Toggle({ label, checked, onChange, hint }: { label: string; checked: bo
     </label>
   );
 }
-function SettingsSection({ title, icon: Icon, children }: { title: string; icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
+function SettingsSection({ title, icon: Icon, children }: { title: string; icon: ComponentType<{ className?: string }>; children: React.ReactNode }) {
   return (
     <section className="rounded-2xl border border-border/60 bg-card/40 p-4">
       <h3 className="text-[13px] font-semibold mb-2 inline-flex items-center gap-2"><Icon className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />{title}</h3>
@@ -536,7 +601,6 @@ function SettingsSection({ title, icon: Icon, children }: { title: string; icon:
     </section>
   );
 }
-
 function SettingsTab({ clientId, config, setConfig }: {
   clientId: string; config: GbpAutomationConfig; setConfig: React.Dispatch<React.SetStateAction<GbpAutomationConfig | null>>;
 }) {
@@ -563,9 +627,7 @@ function SettingsTab({ clientId, config, setConfig }: {
           <div className="flex gap-1.5 flex-wrap">
             {([["MANUAL", "Manual"], ["AUTO_DRAFT", "Auto-draft"], ["AUTO_POST", "Auto-post"]] as const).map(([m, label]) => (
               <button key={m} onClick={() => set("replyMode", m)}
-                className={`rounded-lg px-3 py-1.5 text-[11.5px] font-medium ring-1 ring-inset transition-colors ${form.replyMode === m ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/30" : "text-muted-foreground ring-border/50 hover:bg-muted/50"}`}>
-                {label}
-              </button>
+                className={`rounded-lg px-3 py-1.5 text-[11.5px] font-medium ring-1 ring-inset transition-colors ${form.replyMode === m ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/30" : "text-muted-foreground ring-border/50 hover:bg-muted/50"}`}>{label}</button>
             ))}
           </div>
           <div className="mt-3 flex items-center gap-2">
@@ -573,22 +635,14 @@ function SettingsTab({ clientId, config, setConfig }: {
             <Input type="number" min={1} max={5} value={form.autoPostMinStars} onChange={(e) => set("autoPostMinStars", Math.max(1, Math.min(5, Number(e.target.value) || 4)))} className="h-8 w-16 text-[13px]" />
             <span className="text-[12.5px] text-muted-foreground">★</span>
           </div>
-          <p className="mt-2 text-[11.5px] text-amber-600/90 dark:text-amber-400/80 bg-amber-500/[0.07] rounded-lg px-3 py-2 ring-1 ring-inset ring-amber-500/15">
-            Reviews at or below the negative threshold are always held for a manual reply — never auto-posted.
-          </p>
+          <p className="mt-2 text-[11.5px] text-amber-600/90 dark:text-amber-400/80 bg-amber-500/[0.07] rounded-lg px-3 py-2 ring-1 ring-inset ring-amber-500/15">Reviews at or below the negative threshold are always held for a manual reply — never auto-posted.</p>
         </div>
       </SettingsSection>
 
       <SettingsSection title="Reply voice" icon={Sparkles}>
         <div className="space-y-2.5">
-          <div>
-            <label className="text-[12.5px] text-muted-foreground">Signature</label>
-            <Input value={form.signature ?? ""} onChange={(e) => set("signature", e.target.value || null)} placeholder="— The Founders Team" className="mt-1 h-9 text-[13px]" />
-          </div>
-          <div>
-            <label className="text-[12.5px] text-muted-foreground">Style / do &amp; don&apos;t rules</label>
-            <Textarea value={form.replyInstructions ?? ""} onChange={(e) => set("replyInstructions", e.target.value || null)} rows={3} placeholder="Never mention pricing. Keep it friendly and local." className="mt-1 text-[13px]" />
-          </div>
+          <div><label className="text-[12.5px] text-muted-foreground">Signature</label><Input value={form.signature ?? ""} onChange={(e) => set("signature", e.target.value || null)} placeholder="— The Founders Team" className="mt-1 h-9 text-[13px]" /></div>
+          <div><label className="text-[12.5px] text-muted-foreground">Style / do &amp; don&apos;t rules</label><Textarea value={form.replyInstructions ?? ""} onChange={(e) => set("replyInstructions", e.target.value || null)} rows={3} placeholder="Never mention pricing. Keep it friendly and local." className="mt-1 text-[13px]" /></div>
           <p className="text-[11.5px] text-muted-foreground">The client&apos;s Client Brain is also used automatically for brand context.</p>
         </div>
       </SettingsSection>
@@ -616,7 +670,7 @@ function SettingsTab({ clientId, config, setConfig }: {
       </SettingsSection>
 
       <div className="flex justify-end sticky bottom-0 py-2">
-        <Button size="sm" className="h-9 gap-1.5 shadow-lg" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save settings"}</Button>
+        <Button size="sm" className="h-9 gap-1.5 shadow-lg bg-emerald-600 hover:bg-emerald-500 text-white" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save settings"}</Button>
       </div>
     </div>
   );

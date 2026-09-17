@@ -1,19 +1,14 @@
 import { Star } from "lucide-react";
-import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { getGbpConfigured } from "@/actions/gbp";
-import { GbpManagerView } from "@/components/tools/gbp/GbpManagerView";
+import { getGbpConfigured, listGbpClientRows } from "@/actions/gbp";
+import { GbpAutomationView } from "@/components/tools/gbp/GbpManagerView";
 
 export const dynamic = "force-dynamic";
 
-export default async function GbpReviewsPage() {
+export default async function GbpAutomationPage() {
   await requireAdminOrManager();
   const configured = await getGbpConfigured();
-  const clients = await prisma.clientAccount.findMany({
-    where: { status: "ACTIVE" },
-    select: { id: true, businessName: true },
-    orderBy: { businessName: "asc" },
-  });
+  const rows = configured ? await listGbpClientRows() : [];
 
   return (
     <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
@@ -27,17 +22,17 @@ export default async function GbpReviewsPage() {
         </div>
         <div>
           <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight leading-none">
-            GBP Reputation Manager
+            GBP Automation
           </h1>
           <p className="mt-2 max-w-2xl text-[13.5px] text-muted-foreground leading-relaxed">
-            Manage each client&apos;s Google reviews — monitor, draft on-brand AI
-            replies, and post them (you review every reply before it goes live).
+            Monitor each client&apos;s Google reviews and reply with on-brand AI drafts.
+            Turn it on per client, then tune the reply mode, voice, and alerts.
           </p>
         </div>
       </header>
 
       {configured ? (
-        <GbpManagerView clients={clients} />
+        <GbpAutomationView rows={rows} />
       ) : (
         <div className="rounded-2xl border border-dashed border-border/60 px-6 py-10 text-center">
           <p className="text-[14px] font-medium">Google Business Profile isn&apos;t configured</p>

@@ -89,6 +89,56 @@ export async function deleteGbpReply(
 }
 
 // ---------------------------------------------------------------------------
+// Overview table rows (one per active client) + master enable toggle.
+// ---------------------------------------------------------------------------
+
+export type GbpClientRow = {
+  clientAccountId: string;
+  businessName: string;
+  projectName: string | null;
+  locationCount: number;
+  enabled: boolean;
+  monitorEnabled: boolean;
+  replyMode: "MANUAL" | "AUTO_DRAFT" | "AUTO_POST";
+  hasConfig: boolean;
+};
+
+/** One row per active client for the GBP Automation overview table. */
+export async function listGbpClientRows(): Promise<GbpClientRow[]> {
+  await requireAdminOrManager();
+  const clients = await prisma.clientAccount.findMany({
+    where: { status: "ACTIVE" },
+    select: {
+      id: true,
+      businessName: true,
+      project: { select: { name: true } },
+      gbpConfig: { select: { enabled: true, monitorEnabled: true, replyMode: true } },
+      _count: { select: { gbpLocationLinks: true } },
+    },
+    orderBy: { businessName: "asc" },
+  });
+  return clients.map((c) => ({
+    clientAccountId: c.id,
+    businessName: c.businessName,
+    projectName: c.project?.name ?? null,
+    locationCount: c._count.gbpLocationLinks,
+    enabled: c.gbpConfig?.enabled ?? false,
+    monitorEnabled: c.gbpConfig?.monitorEnabled ?? false,
+    replyMode: c.gbpConfig?.replyMode ?? "MANUAL",
+    hasConfig: !!c.gbpConfig,
+  }));
+}
+
+/** Flip the master automation switch for one client (lazily creates config). */
+export async function toggleGbpAutomation(clientAccountId: string, enabled: boolean) {
+  await requireAdminOrManager();
+  await getOrCreateGbpConfig(clientAccountId);
+  const cfg = await prisma.gbpAutomationConfig.update({ where: { clientAccountId }, data: { enabled } });
+  revalidatePath(GBP_PATH);
+  return { ok: true as const, enabled: cfg.enabled };
+}
+
+// ---------------------------------------------------------------------------
 // Per-client automation config (GbpAutomationConfig). All toggles default off.
 // ---------------------------------------------------------------------------
 
@@ -177,6 +227,30 @@ export async function syncGbpClientAction(clientAccountId: string) {
   const res = await syncGbpReviewsForClient(clientAccountId);
   revalidatePath(GBP_PATH);
   return res;
+}
+
+/** Sync reviews for every client that has at least one linked location. */
+export async function syncAllGbpClients(): Promise<{ clients: number; synced: number; created: number }> {
+  await requireAdminOrManager();
+  if (!isGbpConfigured()) return { clients: 0, synced: 0, created: 0 };
+  const { syncGbpReviewsForClient } = await import("@/lib/gbp/sync");
+  const groups = await prisma.gbpLocationLink.findMany({
+    select: { clientAccountId: true },
+    distinct: ["clientAccountId"],
+  });
+  let synced = 0;
+  let created = 0;
+  for (const { clientAccountId } of groups) {
+    try {
+      const r = await syncGbpReviewsForClient(clientAccountId);
+      synced += r.synced;
+      created += r.created;
+    } catch (e) {
+      console.error(`[gbp] sync-all failed for ${clientAccountId}:`, e instanceof Error ? e.message : e);
+    }
+  }
+  revalidatePath(GBP_PATH);
+  return { clients: groups.length, synced, created };
 }
 
 /** List persisted review records for a client (newest first). */
