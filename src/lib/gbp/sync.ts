@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { listReviews } from "./api";
+import { batchGetReviews, groupByAccount } from "./api";
 import type { GbpReview } from "./types";
 
 type SyncReview = GbpReview & { clientAccountId: string };
@@ -39,23 +39,26 @@ export async function syncGbpReviewsForClient(
   clientAccountId: string
 ): Promise<{ synced: number; created: number }> {
   const links = await prisma.gbpLocationLink.findMany({ where: { clientAccountId } });
+  const byAccount = groupByAccount(links.map((l) => l.locationName));
   let synced = 0;
   let created = 0;
-  for (const link of links) {
-    const reviews = await listReviews(link.locationName);
-    for (const r of reviews) {
-      const data = reviewUpsertData({ ...r, clientAccountId });
-      const existing = await prisma.gbpReviewRecord.findUnique({
-        where: { reviewId: r.reviewId },
-        select: { id: true },
-      });
-      await prisma.gbpReviewRecord.upsert({
-        where: { reviewId: r.reviewId },
-        create: { reviewId: r.reviewId, ...data, replyState: r.reply ? "POSTED" : "NONE" },
-        update: data,
-      });
-      synced++;
-      if (!existing) created++;
+  for (const [accountName, locationNames] of byAccount) {
+    const map = await batchGetReviews(accountName, locationNames);
+    for (const reviews of map.values()) {
+      for (const r of reviews) {
+        const data = reviewUpsertData({ ...r, clientAccountId });
+        const existing = await prisma.gbpReviewRecord.findUnique({
+          where: { reviewId: r.reviewId },
+          select: { id: true },
+        });
+        await prisma.gbpReviewRecord.upsert({
+          where: { reviewId: r.reviewId },
+          create: { reviewId: r.reviewId, ...data, replyState: r.reply ? "POSTED" : "NONE" },
+          update: data,
+        });
+        synced++;
+        if (!existing) created++;
+      }
     }
   }
   return { synced, created };
