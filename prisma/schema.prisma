@@ -2173,6 +2173,7 @@ model GbpAutomationConfig {
   notifyWhatsapp    Json? // { enabled, onNewReview, onNegativeReview, onAutoPosted }
   negativeThreshold Int           @default(3)
   timezone          String        @default("America/New_York")
+  monitorBaselineAt DateTime? // set on first monitored sync; older reviews baselined silent (no alert storm)
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
