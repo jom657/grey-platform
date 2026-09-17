@@ -233,6 +233,9 @@ model ClientAccount {
   skillRuns         SkillRun[]
   forumMentions     ForumMention[]
   automationClients AutomationClient[]
+  gbpLocationLinks  GbpLocationLink[]
+  gbpReviews        GbpReviewRecord[]
+  gbpConfig         GbpAutomationConfig?
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -997,29 +1000,29 @@ enum MentionStatus {
 }
 
 model Automation {
-  id            String             @id @default(cuid())
-  key           String             @unique
-  name          String
-  description   String?
-  skillId       String
-  cronExpr      String
-  enabled       Boolean            @default(false)
-  digestChannel String?
-  input         Json?
-  nextRunAt     DateTime?
-  lastRunAt     DateTime?
-  lastRunOk     Boolean?
-  lastRunError  String?
-  createdById   String
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
+  id             String             @id @default(cuid())
+  key            String             @unique
+  name           String
+  description    String?
+  skillId        String
+  cronExpr       String
+  enabled        Boolean            @default(false)
+  digestChannel  String?
+  input          Json?
+  nextRunAt      DateTime?
+  lastRunAt      DateTime?
+  lastRunOk      Boolean?
+  lastRunError   String?
+  createdById    String
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
   // Per-automation Brain injection selection: { "sections": string[] }.
   // Null = default (Core sections only). See buildClientContextFromBrain.
   contextProfile Json?
-  skill         Skill              @relation(fields: [skillId], references: [id])
-  createdBy     User               @relation("AutomationCreator", fields: [createdById], references: [id])
-  clients       AutomationClient[]
-  skillRuns     SkillRun[]
+  skill          Skill              @relation(fields: [skillId], references: [id])
+  createdBy      User               @relation("AutomationCreator", fields: [createdById], references: [id])
+  clients        AutomationClient[]
+  skillRuns      SkillRun[]
 
   @@index([enabled, nextRunAt])
 }
@@ -1998,20 +2001,20 @@ enum LsaMessageSource {
 }
 
 model LsaAutomationConfig {
-  id                 String   @id @default(cuid())
-  lsaCustomerId      String   @unique
-  enabled            Boolean  @default(false)
-  businessName       String?
-  businessInfo       String?  @db.Text
-  replyInstructions  String?  @db.Text
-  initialTemplate    String   @db.Text
-  followups          Json     @default("[]") // [{ delayMinutes: number, template: string }]
-  afterHoursTemplate String?  @db.Text
-  noPhoneTemplate    String?  @db.Text
-  businessHours      Json? // { start: number(0-23), end: number(0-23) }
-  timezone           String   @default("America/New_York")
-  alertsEnabled      Boolean  @default(true)
-  sensitivity        Int      @default(50)
+  id                  String   @id @default(cuid())
+  lsaCustomerId       String   @unique
+  enabled             Boolean  @default(false)
+  businessName        String?
+  businessInfo        String?  @db.Text
+  replyInstructions   String?  @db.Text
+  initialTemplate     String   @db.Text
+  followups           Json     @default("[]") // [{ delayMinutes: number, template: string }]
+  afterHoursTemplate  String?  @db.Text
+  noPhoneTemplate     String?  @db.Text
+  businessHours       Json? // { start: number(0-23), end: number(0-23) }
+  timezone            String   @default("America/New_York")
+  alertsEnabled       Boolean  @default(true)
+  sensitivity         Int      @default(50)
   // WhatsApp lead alerts (used now) — shape:
   // { enabled, onNewLead, onConsumerReply, onAutoReply, onSequenceComplete }
   notifyWhatsapp      Json?
@@ -2022,52 +2025,52 @@ model LsaAutomationConfig {
   rateCallAnalysis    Boolean  @default(false)
   callTranscription   Boolean  @default(false) // auto-transcribe calls (free Whisper), independent of AI analysis
   weeklyReportEnabled Boolean  @default(false) // send a weekly LSA summary to the client's WhatsApp group
-  portalSyncEnabled  Boolean  @default(false) // push Booked/Archive to the LSA dashboard (pilot)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  portalSyncEnabled   Boolean  @default(false) // push Booked/Archive to the LSA dashboard (pilot)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   @@index([enabled])
 }
 
 model LsaLead {
-  id                String        @id @default(cuid())
-  googleLeadId      String        @unique
-  lsaCustomerId     String
-  leadType          String
-  contactName       String?
-  phone             String?
-  categoryId        String?
-  serviceId         String?
-  leadCharged       Boolean?  // Google billed this lead (charge status)
-  creditState       String?   // credit_details.credit_state (dispute progress)
-  googleStatus      String?   // Google's own lead_status (ACTIVE/BOOKED/DECLINED/…), read-only
-  note              String?   @db.Text // local_services_lead.note.description (read-only)
-  callSummary       String?   @db.Text // AI summary of the call transcript
-  callCategory      String?   // WON | LOST | NEEDS_FOLLOWUP | SPAM (from the call)
-  googleStatusSyncState  String    @default("NONE") // NONE | PENDING | SYNCED | FAILED
-  googleStatusSyncAction String?   // BOOKED | ARCHIVE — last action pushed to the portal
+  id                     String        @id @default(cuid())
+  googleLeadId           String        @unique
+  lsaCustomerId          String
+  leadType               String
+  contactName            String?
+  phone                  String?
+  categoryId             String?
+  serviceId              String?
+  leadCharged            Boolean? // Google billed this lead (charge status)
+  creditState            String? // credit_details.credit_state (dispute progress)
+  googleStatus           String? // Google's own lead_status (ACTIVE/BOOKED/DECLINED/…), read-only
+  note                   String?       @db.Text // local_services_lead.note.description (read-only)
+  callSummary            String?       @db.Text // AI summary of the call transcript
+  callCategory           String? // WON | LOST | NEEDS_FOLLOWUP | SPAM (from the call)
+  googleStatusSyncState  String        @default("NONE") // NONE | PENDING | SYNCED | FAILED
+  googleStatusSyncAction String? // BOOKED | ARCHIVE — last action pushed to the portal
   googleStatusSyncedAt   DateTime? // when the portal push last succeeded
-  googleStatusSyncError  String?   @db.Text // last failure reason (for Retry)
-  status            LsaLeadStatus @default(NEW)
-  leadCreatedAt     DateTime?
-  lastMessageAt     DateTime?
-  nextFollowupAt    DateTime?
-  followupIndex     Int           @default(0)
-  sequenceComplete  Boolean       @default(false)
-  firstAutoReplyAt  DateTime?
-  lastSyncedAt      DateTime?
-  lastInboundAt     DateTime?
-  lastReadAt        DateTime?
-  feedbackSubmitted Boolean       @default(false)
-  rating            String?
-  ratingProposal       String?   // AI proposal: "GOOD" | "BAD" (pre-submit)
-  ratingReasonCategory String?   // SPAM | OUT_OF_AREA | WRONG_SERVICE | NOT_SERIOUS | VALID
-  ratingRationale      String?   @db.Text
-  ratingConfidence     Int?      // 0-100 (for the future hybrid auto-submit gate)
-  ratingProposedAt     DateTime?
-  ratingDismissedAt    DateTime?
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  googleStatusSyncError  String?       @db.Text // last failure reason (for Retry)
+  status                 LsaLeadStatus @default(NEW)
+  leadCreatedAt          DateTime?
+  lastMessageAt          DateTime?
+  nextFollowupAt         DateTime?
+  followupIndex          Int           @default(0)
+  sequenceComplete       Boolean       @default(false)
+  firstAutoReplyAt       DateTime?
+  lastSyncedAt           DateTime?
+  lastInboundAt          DateTime?
+  lastReadAt             DateTime?
+  feedbackSubmitted      Boolean       @default(false)
+  rating                 String?
+  ratingProposal         String? // AI proposal: "GOOD" | "BAD" (pre-submit)
+  ratingReasonCategory   String? // SPAM | OUT_OF_AREA | WRONG_SERVICE | NOT_SERIOUS | VALID
+  ratingRationale        String?       @db.Text
+  ratingConfidence       Int? // 0-100 (for the future hybrid auto-submit gate)
+  ratingProposedAt       DateTime?
+  ratingDismissedAt      DateTime?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
 
   messages LsaMessage[]
 
@@ -2076,20 +2079,102 @@ model LsaLead {
 }
 
 model LsaMessage {
-  id                  String              @id @default(cuid())
-  leadId              String
-  direction           LsaMessageDirection
-  source              LsaMessageSource
-  body                String              @db.Text
-  googleConversationId String?
-  callRecordingUrl    String?             // PHONE_CALL: Google recording URL (auth-gated, ephemeral)
-  callDurationMillis  Int?                // PHONE_CALL: call length in ms
-  callRecordingDriveFileId String?        // PHONE_CALL: archived MP3 in the client's Drive ("LSA Recording" folder)
-  sentAt              DateTime            @default(now())
-  createdAt           DateTime            @default(now())
+  id                       String              @id @default(cuid())
+  leadId                   String
+  direction                LsaMessageDirection
+  source                   LsaMessageSource
+  body                     String              @db.Text
+  googleConversationId     String?
+  callRecordingUrl         String? // PHONE_CALL: Google recording URL (auth-gated, ephemeral)
+  callDurationMillis       Int? // PHONE_CALL: call length in ms
+  callRecordingDriveFileId String? // PHONE_CALL: archived MP3 in the client's Drive ("LSA Recording" folder)
+  sentAt                   DateTime            @default(now())
+  createdAt                DateTime            @default(now())
 
   lead LsaLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@unique([googleConversationId])
   @@index([leadId, sentAt])
+}
+
+// ---------------------------------------------------------------------------
+// GBP Reputation Manager — per-client Google Business Profile review management.
+// Anchored on ClientAccount. Mirrors the LSA config/lead pattern. See
+// docs/superpowers/specs/2026-09-17-gbp-reputation-manager-design.md
+// ---------------------------------------------------------------------------
+
+enum GbpReplyMode {
+  MANUAL
+  AUTO_DRAFT
+  AUTO_POST
+}
+
+enum GbpReplyState {
+  NONE
+  DRAFTED
+  POSTED
+}
+
+model GbpLocationLink {
+  id              String        @id @default(cuid())
+  locationName    String        @unique // accounts/{a}/locations/{l}
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  title           String?
+  address         String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([clientAccountId])
+}
+
+model GbpReviewRecord {
+  id                   String        @id @default(cuid())
+  reviewId             String        @unique // Google's review id
+  locationName         String
+  clientAccountId      String
+  clientAccount        ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  reviewer             String
+  starRating           Int
+  comment              String?       @db.Text
+  reviewCreateTime     DateTime?
+  ownerReplyComment    String?       @db.Text
+  ownerReplyUpdateTime DateTime?
+  replyState           GbpReplyState @default(NONE)
+  draftText            String?       @db.Text
+  draftedAt            DateTime?
+  postedAt             DateTime?
+  postedByUserId       String?
+  autoPosted           Boolean       @default(false)
+  alertedAt            DateTime?
+  firstSeenAt          DateTime      @default(now())
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  @@index([clientAccountId, replyState])
+  @@index([clientAccountId, starRating])
+  @@index([clientAccountId, reviewCreateTime])
+}
+
+model GbpAutomationConfig {
+  id                String        @id @default(cuid())
+  clientAccountId   String        @unique
+  clientAccount     ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  enabled           Boolean       @default(false)
+  monitorEnabled    Boolean       @default(false)
+  replyMode         GbpReplyMode  @default(MANUAL)
+  autoPostMinStars  Int           @default(4)
+  signature         String?
+  replyInstructions String?       @db.Text
+  alertsEnabled     Boolean       @default(true)
+  notifyDiscord     Boolean       @default(false)
+  notifyInApp       Boolean       @default(true)
+  notifyEmail       Boolean       @default(false)
+  notifyWhatsapp    Json? // { enabled, onNewReview, onNegativeReview, onAutoPosted }
+  negativeThreshold Int           @default(3)
+  timezone          String        @default("America/New_York")
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([enabled])
 }
