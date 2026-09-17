@@ -27,9 +27,15 @@ export async function listLocations(): Promise<GbpLocation[]> {
   for (const a of acc.accounts ?? []) {
     const mask = "readMask=name,title,storefrontAddress";
     const loc = (await (await authed(`${INFO}/${a.name}/locations?${mask}&pageSize=100`)).json()) as {
-      locations?: unknown[];
+      locations?: { name?: string }[];
     };
-    for (const l of loc.locations ?? []) out.push(parseLocation(l as Parameters<typeof parseLocation>[0]));
+    for (const l of loc.locations ?? []) {
+      // Business Information returns `locations/{id}`; v4 reviews need the full
+      // `accounts/{acct}/locations/{id}` path, so stitch the parent account on.
+      const raw = l as Parameters<typeof parseLocation>[0];
+      const full = raw.name?.startsWith("accounts/") ? raw.name : `${a.name}/${raw.name}`;
+      out.push(parseLocation({ ...raw, name: full }));
+    }
   }
   return out;
 }
