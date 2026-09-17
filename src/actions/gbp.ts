@@ -1,10 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
+import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
 import { listLocations, listReviews, replyToReview, deleteReply } from "@/lib/gbp/api";
 import { draftReviewReply } from "@/lib/gbp/reply-drafter";
+import { getOrCreateGbpConfig, pickGbpConfigPatch, type GbpConfigInput } from "@/lib/gbp/config";
 import type { GbpLocation, GbpReview } from "@/lib/gbp/types";
 
 const GBP_PATH = "/tools/gbp";
@@ -77,4 +80,29 @@ export async function deleteGbpReply(
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Failed to delete reply" };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Per-client automation config (GbpAutomationConfig). All toggles default off.
+// ---------------------------------------------------------------------------
+
+/** Load (or lazily create) the per-client GBP automation config. */
+export async function getGbpConfig(clientAccountId: string) {
+  await requireAdminOrManager();
+  return getOrCreateGbpConfig(clientAccountId);
+}
+
+/** Update whitelisted config fields for one client. */
+export async function updateGbpConfig(clientAccountId: string, patch: Partial<GbpConfigInput>) {
+  await requireAdminOrManager();
+  await getOrCreateGbpConfig(clientAccountId); // ensure the row exists
+  const { notifyWhatsapp, ...rest } = pickGbpConfigPatch(patch);
+  const data: Prisma.GbpAutomationConfigUpdateInput = { ...rest };
+  if (notifyWhatsapp !== undefined) {
+    // A nullable Json column needs Prisma.JsonNull to clear, not raw null.
+    data.notifyWhatsapp = notifyWhatsapp === null ? Prisma.JsonNull : notifyWhatsapp;
+  }
+  const cfg = await prisma.gbpAutomationConfig.update({ where: { clientAccountId }, data });
+  revalidatePath(GBP_PATH);
+  return cfg;
 }
