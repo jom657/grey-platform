@@ -575,6 +575,10 @@ DISCORD_WEBHOOK_MEETING_NOTES="https://discord.com/api/webhooks/..."
 # Discord webhook for new/replied LSA leads. Missing = silent no-op.
 DISCORD_WEBHOOK_LSA_LEADS="https://discord.com/api/webhooks/..."
 
+# Discord webhook for new GBP reviews (Reputation Manager alerts, negatives
+# first). Missing = silent no-op.
+DISCORD_WEBHOOK_GBP_REVIEWS="https://discord.com/api/webhooks/..."
+
 # Reserved for future wiring — not used in v1. The notifier supports
 # these channels but the call sites aren't built yet.
 # DISCORD_WEBHOOK_CLIENT_REQUESTS="..."

@@ -19,6 +19,17 @@ it("prompt includes the review, rating, and business info", () => {
   expect(p).toContain("5/5");
 });
 
+it("injects signature and style instructions from the options object", () => {
+  const p = buildReplyPrompt(positive, {
+    businessInfo: "Roofing co",
+    signature: "— The Founders Team",
+    replyInstructions: "Never mention pricing",
+  });
+  expect(p).toContain("Roofing co");
+  expect(p).toContain("— The Founders Team");
+  expect(p).toContain("Never mention pricing");
+});
+
 it("fallback is warm for high ratings and de-escalating for low", () => {
   expect(fallbackReply(positive)).toMatch(/thank you/i);
   expect(fallbackReply(negative)).toMatch(/make it right|sorry/i);

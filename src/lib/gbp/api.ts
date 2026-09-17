@@ -57,6 +57,46 @@ export async function listReviews(locationName: string): Promise<GbpReview[]> {
   return out;
 }
 
+/** Group full location resource names (`accounts/{a}/locations/{l}`) by parent account. */
+export function groupByAccount(locationNames: string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const n of locationNames) {
+    const acct = n.split("/").slice(0, 2).join("/"); // accounts/{id}
+    out.set(acct, [...(out.get(acct) ?? []), n]);
+  }
+  return out;
+}
+
+/**
+ * Reviews for up to 10 locations per call via v4 batchGetReviews — the efficient
+ * poll path. Returns a map keyed by full location resource name. Chunks of 10
+ * (Google's per-call cap).
+ */
+export async function batchGetReviews(
+  accountName: string,
+  locationNames: string[]
+): Promise<Map<string, GbpReview[]>> {
+  const out = new Map<string, GbpReview[]>();
+  for (let i = 0; i < locationNames.length; i += 10) {
+    const chunk = locationNames.slice(i, i + 10);
+    const res = await authed(`${V4}/${accountName}/locations:batchGetReviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ locationNames: chunk, pageSize: 50, ignoreRatingOnlyReviews: false }),
+    });
+    const json = (await res.json()) as {
+      locationReviews?: { name?: string; review?: unknown }[];
+    };
+    for (const lr of json.locationReviews ?? []) {
+      const locName = lr.name ?? "";
+      if (!lr.review) continue; // rating-only entries with no review body
+      const review = parseReview(lr.review as Parameters<typeof parseReview>[0], locName);
+      out.set(locName, [...(out.get(locName) ?? []), review]);
+    }
+  }
+  return out;
+}
+
 /** Create or overwrite the owner reply on a review. */
 export async function replyToReview(locationName: string, reviewId: string, comment: string): Promise<void> {
   await authed(`${V4}/${locationName}/reviews/${reviewId}/reply`, {

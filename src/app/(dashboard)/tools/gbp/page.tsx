@@ -1,14 +1,14 @@
 import { Star } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { getGbpConfigured, listGbpLocations } from "@/actions/gbp";
-import { GbpReviewsView } from "@/components/tools/gbp/GbpReviewsView";
+import { getGbpConfigured, listGbpClientRows } from "@/actions/gbp";
+import { GbpAutomationView } from "@/components/tools/gbp/GbpManagerView";
 
 export const dynamic = "force-dynamic";
 
-export default async function GbpReviewsPage() {
+export default async function GbpAutomationPage() {
   await requireAdminOrManager();
   const configured = await getGbpConfigured();
-  const locations = configured ? await listGbpLocations() : [];
+  const rows = configured ? await listGbpClientRows() : [];
 
   return (
     <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
@@ -22,17 +22,17 @@ export default async function GbpReviewsPage() {
         </div>
         <div>
           <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight leading-none">
-            GBP Reviews
+            GBP Automation
           </h1>
           <p className="mt-2 max-w-2xl text-[13.5px] text-muted-foreground leading-relaxed">
-            Read each location&apos;s Google reviews and post AI-drafted replies.
-            Every reply is reviewed by you before it goes live.
+            Monitor each client&apos;s Google reviews and reply with on-brand AI drafts.
+            Turn it on per client, then tune the reply mode, voice, and alerts.
           </p>
         </div>
       </header>
 
       {configured ? (
-        <GbpReviewsView initialLocations={locations} />
+        <GbpAutomationView rows={rows} />
       ) : (
         <div className="rounded-2xl border border-dashed border-border/60 px-6 py-10 text-center">
           <p className="text-[14px] font-medium">Google Business Profile isn&apos;t configured</p>
