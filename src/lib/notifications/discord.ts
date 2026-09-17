@@ -5,7 +5,8 @@ export type DiscordChannelKey =
   | "whatsapp-tasks"
   | "forum-mentions"
   | "website-maintenance"
-  | "lsa-leads";
+  | "lsa-leads"
+  | "gbp-reviews";
 
 export interface DiscordEmbedField {
   name: string;
@@ -36,6 +37,7 @@ const ENV_VAR_BY_CHANNEL: Record<DiscordChannelKey, string> = {
   "forum-mentions": "DISCORD_WEBHOOK_FORUM_MENTIONS",
   "website-maintenance": "DISCORD_WEBHOOK_WEBSITE_MAINTENANCE",
   "lsa-leads": "DISCORD_WEBHOOK_LSA_LEADS",
+  "gbp-reviews": "DISCORD_WEBHOOK_GBP_REVIEWS",
 };
 
 // Fire-and-forget Discord webhook post. NEVER throws — Discord failures
