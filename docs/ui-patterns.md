@@ -700,6 +700,29 @@ shadow-[<light-shadow>] dark:shadow-[<dark-shadow>]
 
 ---
 
+## 13.5 Alignment & layout consistency (READ EVERY TIME)
+
+**The #1 recurring complaint. Alignment is not optional polish — it is a correctness requirement. Check every item below before reporting any UI done.**
+
+### One content column — shared left AND right edges
+- Within a single view (page, or a detail/tabbed surface), **every stacked block shares the same horizontal bounds**: header, stat row, tabs, and *every* tab body start at the same left edge and end at the same right edge.
+- **Never mix a full-width sibling with a narrow `max-w-*` sibling in the same column.** A full-width header above a `max-w-2xl` form is the classic misalignment — the right edges don't line up and the page looks broken. Either the whole column is full-width, or wrap the *entire* view (header included) in one shared `max-w-*` wrapper.
+- If a form would be too wide to read at full width, **fill the width with a responsive grid** (`grid gap-4 lg:grid-cols-2 items-start`) rather than shrinking one lonely column. Content reaches the right edge; readability stays.
+
+### Rows line up
+- Cards/tiles in a row: one `grid` with equal `gap`, equal heights (`items-stretch` default). Don't hand-place tiles of different widths.
+- Label ↔ control rows: vertically center (`flex items-center justify-between`); the control column right-aligns consistently across every row in the group.
+- Icon + text: `inline-flex items-center gap-*` so the icon baseline matches the text — never let an icon sit high or low.
+- Numeric columns: right-align + `tabular-nums` so digits line up.
+
+### Action bars never overlap content
+- **Do not use `sticky bottom-0` on a bare button** — it floats on top of the form beneath it. If an action must stick, make it a real bar: solid `bg-background/95 backdrop-blur border-t border-border/60 -mx-* px-* py-3`, so content scrolls *under a surface*, not under a naked button. Otherwise use a normal end-of-form footer row (`flex justify-end pt-2`).
+
+### Consistent width token
+- Page outer wrapper: `max-w-[1440px] p-4 sm:p-6 lg:p-8` (matches the GBP/analytics pages). A drill-in detail inside it inherits that width — don't re-cap it narrower unless the *whole* detail is capped together.
+
+---
+
 ## 14. Verification checklist
 
 Before reporting any UI change as done:
@@ -712,6 +735,7 @@ Before reporting any UI change as done:
 6. ☐ Check truncation — long names/descriptions don't wrap
 7. ☐ Confirm row heights are uniform if it's a table
 8. ☐ Numbers use `tabular-nums` everywhere
+9. ☐ **Alignment (§13.5): all blocks share the same left+right edges; no full-width-vs-narrow mismatch; no `sticky` button overlapping content; rows and tiles line up**
 
 ---
 

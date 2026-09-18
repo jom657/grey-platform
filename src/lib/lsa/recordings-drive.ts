@@ -1,0 +1,61 @@
+import prisma from "@/lib/prisma";
+import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
+import {
+  isDriveConfigured,
+  ensureChildFolder,
+  uploadFileToDrive,
+} from "@/lib/google-drive";
+
+const RECORDINGS_FOLDER_NAME = "LSA Recording";
+
+/**
+ * Resolve the Drive folder where a client's LSA call recordings should be
+ * archived: lsaCustomerId → magnet client → MagnetOS project → the project's
+ * Drive folder → a "LSA Recording" subfolder (find-or-create).
+ *
+ * Returns null (silent skip) when Drive isn't configured, the magnet mapping is
+ * missing, or the project has no Drive folder wired. Comma-aware: the magnet
+ * `clients.lsa_customer_id` column can hold "111,222".
+ */
+export async function resolveLsaRecordingsFolder(
+  lsaCustomerId: string
+): Promise<string | null> {
+  if (!isDriveConfigured() || !isMagnetConfigured()) return null;
+  const id = lsaCustomerId.trim();
+  if (!id) return null;
+
+  const rows = await magnetQuery<{ id: number }>(
+    "SELECT id FROM clients WHERE $1 = ANY(string_to_array(replace(lsa_customer_id, ' ', ''), ',')) AND client_status IS DISTINCT FROM false LIMIT 1",
+    [id]
+  );
+  const magnetClientId = rows[0]?.id;
+  if (magnetClientId == null) return null;
+
+  const project = await prisma.project.findFirst({
+    where: { magnetClientId },
+    select: { googleDriveFolderId: true },
+  });
+  const parentFolderId = project?.googleDriveFolderId;
+  if (!parentFolderId) return null;
+
+  return ensureChildFolder(parentFolderId, RECORDINGS_FOLDER_NAME);
+}
+
+/**
+ * Upload one call-recording MP3 buffer to the given Drive folder. The file is
+ * left PRIVATE (never anyone-viewable) — call audio is customer PII and is
+ * served back to the app only through the authenticated streaming route.
+ * Returns the Drive file id, or null on failure (best-effort archiving).
+ */
+export async function uploadCallRecording(
+  folderId: string,
+  messageId: string,
+  buffer: Buffer
+): Promise<string | null> {
+  const res = await uploadFileToDrive(folderId, {
+    buffer,
+    originalName: `lsa-call-${messageId}.mp3`,
+    mimeType: "audio/mpeg",
+  });
+  return res.success ? (res.fileId ?? null) : null;
+}

@@ -38,12 +38,17 @@ export function buildLeadsQuery(days: number): string {
     "  local_services_lead.lead_status,",
     "  local_services_lead.category_id,",
     "  local_services_lead.service_id,",
-    "  local_services_lead.creation_date_time",
-    // NOTE: local_services_lead.contact_details.* is NOT selectable in the
-    // Google Ads API v22 (UNRECOGNIZED_FIELD) — Google redacts consumer PII
-    // (name/phone) from the reporting/Ads APIs. It's only visible in the LSA
-    // app. So contactName/phone stay null; the conversation text is the
-    // usable content.
+    "  local_services_lead.creation_date_time,",
+    "  local_services_lead.lead_charged,",
+    "  local_services_lead.credit_details.credit_state,",
+    "  local_services_lead.note.description,",
+    // Select the WHOLE contact_details object — the dotted subfields
+    // (contact_details.phone_number, .consumer_name, .email) are NOT
+    // individually selectable (UNRECOGNIZED_FIELD), but the parent message
+    // returns what Google exposes. In practice phoneNumber is populated
+    // (a callable number / Google forwarding line); consumerName/email may
+    // be present on some leads (e.g. after booking).
+    "  local_services_lead.contact_details",
     "FROM local_services_lead",
     `WHERE local_services_lead.creation_date_time BETWEEN '${fmt(from)}' AND '${fmt(to)}'`,
     "ORDER BY local_services_lead.creation_date_time DESC",
@@ -58,7 +63,9 @@ export function buildConversationsQuery(leadResource: string): string {
     "  local_services_lead_conversation.conversation_channel,",
     "  local_services_lead_conversation.participant_type,",
     "  local_services_lead_conversation.event_date_time,",
-    "  local_services_lead_conversation.message_details.text",
+    "  local_services_lead_conversation.message_details.text,",
+    "  local_services_lead_conversation.phone_call_details.call_recording_url,",
+    "  local_services_lead_conversation.phone_call_details.call_duration_millis",
     "FROM local_services_lead_conversation",
     // The FK to the parent lead is `.lead` in v22 (NOT `.local_services_lead`,
     // which is UNRECOGNIZED_FIELD and 400s the query).
@@ -75,6 +82,14 @@ type RawLead = {
   categoryId?: string;
   serviceId?: string;
   creationDateTime?: string;
+  leadCharged?: boolean;
+  creditDetails?: { creditState?: string };
+  note?: { description?: string };
+  contactDetails?: {
+    consumerName?: string;
+    phoneNumber?: string;
+    email?: string;
+  };
 };
 
 export function parseLeadRow(row: unknown): LeadRecord {
@@ -84,12 +99,15 @@ export function parseLeadRow(row: unknown): LeadRecord {
     resourceName: l.resourceName ?? "",
     leadType: l.leadType ?? "",
     leadStatus: l.leadStatus ?? "",
-    // Consumer PII is not exposed by the Ads API — see buildLeadsQuery note.
-    contactName: null,
-    phone: null,
+    // From the whole contact_details object (see buildLeadsQuery note).
+    contactName: l.contactDetails?.consumerName?.trim() || null,
+    phone: l.contactDetails?.phoneNumber?.trim() || null,
     categoryId: l.categoryId ?? null,
     serviceId: l.serviceId ?? null,
     createdAt: l.creationDateTime ?? null,
+    leadCharged: typeof l.leadCharged === "boolean" ? l.leadCharged : null,
+    creditState: l.creditDetails?.creditState ?? null,
+    note: l.note?.description?.trim() || null,
   };
 }
 
@@ -100,11 +118,14 @@ type RawConv = {
   participantType?: string;
   eventDateTime?: string;
   messageDetails?: { text?: string };
+  phoneCallDetails?: { callRecordingUrl?: string; callDurationMillis?: string | number };
 };
 
 export function parseConversationRow(row: unknown): ConversationEntry {
   const c = ((row as { localServicesLeadConversation?: RawConv })?.localServicesLeadConversation ??
     {}) as RawConv;
+  const durRaw = c.phoneCallDetails?.callDurationMillis;
+  const dur = durRaw == null ? null : Number(durRaw);
   return {
     googleConversationId: c.id ?? "",
     leadResourceName: c.lead ?? "",
@@ -112,6 +133,8 @@ export function parseConversationRow(row: unknown): ConversationEntry {
     participantType: c.participantType ?? "",
     eventAt: c.eventDateTime ?? null,
     text: c.messageDetails?.text ?? null,
+    callRecordingUrl: c.phoneCallDetails?.callRecordingUrl ?? null,
+    callDurationMillis: dur != null && Number.isFinite(dur) ? dur : null,
   };
 }
 
@@ -161,6 +184,20 @@ export async function appendLeadConversation(
     console.error(`[lsa-ads] append ${res.status} :: ${t.slice(0, 300)}`);
     throw new Error(`appendLeadConversation ${res.status}: ${t.slice(0, 200)}`);
   }
+}
+
+/**
+ * Download an LSA call recording. The recording URL
+ * (ads.google.com/localservicesads/attachment/…) returns audio/mpeg when
+ * authenticated with the account's OAuth bearer token. Verified live 2026-09-13.
+ */
+export async function downloadRecording(url: string): Promise<Buffer> {
+  const token = await getAccessToken();
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    throw new Error(`downloadRecording ${res.status}`);
+  }
+  return Buffer.from(await res.arrayBuffer());
 }
 
 export async function provideLeadFeedback(

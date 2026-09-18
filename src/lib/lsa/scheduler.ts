@@ -5,6 +5,10 @@ import { draftLeadReply, selectTemplate } from "./reply-drafter";
 import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
+import { notifyLeadEvent } from "./notify";
+import { analyzeLeadsForCustomer } from "./auto-rate-run";
+import { processCallLeadsForCustomer, archivePendingCallsForCustomer } from "./call-intel";
+import { sendClientWeeklyReport } from "./weekly-report";
 
 const BATCH = 50;
 
@@ -56,6 +60,7 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
     try {
       const synced = await syncClientLeads(cfg.lsaCustomerId);
       for (const s of synced) {
+        if (s.lead.leadType !== "MESSAGE") continue; // calls can't be replied to
         if (!needsFirstReply(s.lead, s.hasAdvertiserMessage)) continue;
         const now = new Date();
         const claimed = await prisma.lsaLead.updateMany({
@@ -82,6 +87,12 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
             source: LsaMessageSource.AUTO_REPLY,
             body: reply,
           },
+        });
+        await notifyLeadEvent({
+          config: cfg,
+          lead: s.lead,
+          event: "autoReply",
+          preview: reply,
         });
         const fu = initialFollowupState(parseFollowups(cfg.followups), now);
         await prisma.lsaLead.update({
@@ -168,6 +179,20 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
             body: reply,
           },
         });
+        await notifyLeadEvent({
+          config: cfg,
+          lead,
+          event: "autoReply",
+          preview: reply,
+        });
+      }
+      if (step.sequenceComplete) {
+        await notifyLeadEvent({
+          config: cfg,
+          lead,
+          event: "sequenceComplete",
+          followupCount: steps.length,
+        });
       }
       ran += 1;
     } catch (err) {
@@ -182,4 +207,123 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
     }
   }
   return { ran, failed };
+}
+
+/**
+ * Opt-in Auto-Rate sweep: for enabled + active clients with message analysis on,
+ * judge eligible leads and store proposals for human review (never sends).
+ */
+export async function tickLsaAutoRate(): Promise<{ ran: number; proposed: number }> {
+  const configs = await prisma.lsaAutomationConfig.findMany({
+    where: {
+      autoRateEnabled: true,
+      OR: [{ rateMessageAnalysis: true }, { rateCallAnalysis: true }],
+    },
+    select: { lsaCustomerId: true },
+  });
+  if (configs.length === 0) return { ran: 0, proposed: 0 };
+  const activeIds = await listActiveLsaCustomerIds();
+  let ran = 0;
+  let proposed = 0;
+  for (const cfg of configs) {
+    if (!activeIds.has(cfg.lsaCustomerId)) continue; // cancelled client — skip
+    try {
+      const res = await analyzeLeadsForCustomer(cfg.lsaCustomerId);
+      proposed += res.proposed;
+      ran += 1;
+    } catch (err) {
+      console.error(
+        `[lsa-autorate] tick failed for ${cfg.lsaCustomerId}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+  return { ran, proposed };
+}
+
+/**
+ * Call-intelligence sweep:
+ *  1. For opted-in clients (callTranscription / rateCallAnalysis), download +
+ *     transcribe pending recordings and summarize them (archives via buffer
+ *     reuse). Ratings come from tickLsaAutoRate once a transcript exists.
+ *  2. For EVERY active client, archive any not-yet-saved call recordings to
+ *     Drive — independent of the toggles above — so recordings are saved
+ *     automatically without a manual Reconcile. Idempotent: calls already
+ *     archived in step 1 (or a prior sweep) are skipped by the null-file filter,
+ *     so nothing is downloaded twice.
+ */
+export async function tickLsaCallIntel(): Promise<{
+  ran: number;
+  transcribed: number;
+  archived: number;
+}> {
+  const activeIds = await listActiveLsaCustomerIds();
+  if (activeIds.size === 0) return { ran: 0, transcribed: 0, archived: 0 };
+
+  // Step 1 — transcription/summary for opted-in clients.
+  const configs = await prisma.lsaAutomationConfig.findMany({
+    where: { OR: [{ callTranscription: true }, { rateCallAnalysis: true }] },
+    select: { lsaCustomerId: true },
+  });
+  let ran = 0;
+  let transcribed = 0;
+  for (const cfg of configs) {
+    if (!activeIds.has(cfg.lsaCustomerId)) continue; // cancelled client — skip
+    try {
+      const res = await processCallLeadsForCustomer(cfg.lsaCustomerId);
+      transcribed += res.transcribed;
+      ran += 1;
+    } catch (err) {
+      console.error(
+        `[lsa-callintel] tick failed for ${cfg.lsaCustomerId}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  // Step 2 — auto-archive recordings for every active client (no toggle needed).
+  let archived = 0;
+  for (const id of activeIds) {
+    try {
+      const res = await archivePendingCallsForCustomer(id);
+      archived += res.saved;
+    } catch (err) {
+      console.error(
+        `[lsa-callintel] archive failed for ${id}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  return { ran, transcribed, archived };
+}
+
+/**
+ * Weekly WhatsApp report sweep: for active clients that opted in
+ * (weeklyReportEnabled), post a 7-day LSA summary to their WhatsApp group.
+ * Runs once a week from src/lib/scheduler.ts. Best-effort per client.
+ */
+export async function tickLsaWeeklyReport(): Promise<{ ran: number; sent: number }> {
+  const configs = await prisma.lsaAutomationConfig.findMany({
+    where: { weeklyReportEnabled: true },
+    select: { lsaCustomerId: true },
+  });
+  if (configs.length === 0) return { ran: 0, sent: 0 };
+  const activeIds = await listActiveLsaCustomerIds();
+  let ran = 0;
+  let sent = 0;
+  for (const cfg of configs) {
+    if (!activeIds.has(cfg.lsaCustomerId)) continue; // cancelled client — skip
+    try {
+      const res = await sendClientWeeklyReport(cfg.lsaCustomerId);
+      if (res.sent) sent += 1;
+      ran += 1;
+    } catch (err) {
+      console.error(
+        `[lsa-weekly] tick failed for ${cfg.lsaCustomerId}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+  return { ran, sent };
 }

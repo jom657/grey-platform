@@ -31,6 +31,7 @@ import {
   CreditCard,
   ClipboardList,
   Megaphone,
+  Star,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -273,7 +274,10 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
 
   // Tools — internal automation surfaces, admin/manager only.
   const toolsItems: NavItemDef[] = isAdminOrManager
-    ? [{ title: "LSA Automation", href: "/tools/lsa", icon: Megaphone }]
+    ? [
+        { title: "LSA Automation", href: "/tools/lsa", icon: Megaphone },
+        { title: "GBP Automation", href: "/tools/gbp", icon: Star },
+      ]
     : [];
 
   const settingsItems: NavItemDef[] = [

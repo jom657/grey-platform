@@ -15,8 +15,15 @@ import {
 } from "./ads-api";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { notifyDiscord } from "@/lib/notifications/discord";
+import { notifyLeadEvent } from "./notify";
 
 const WINDOW_DAYS = 3;
+// Manual reconcile looks back a bit further than the crons so charge/credit/
+// Google-status changes that finalize a few days after a lead is created (Google
+// settles charges late) get refreshed on the existing rows — these fields come
+// FREE from the leads query, no per-lead conversation fetch. The 2-/10-min crons
+// stay at WINDOW_DAYS for cheap near-real-time.
+export const RECONCILE_WINDOW_DAYS = 7;
 const CONVO_CAP = 25; // max conversation fetches per client per sync (quota)
 const FRESHNESS_MS = 9 * 60_000;
 
@@ -111,20 +118,35 @@ export type SyncedLead = {
  * (consumer) messages from Google's conversation. Never sends. Returns the
  * persisted rows + conversation facts so the reply pass needn't re-fetch.
  */
-export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead[]> {
+export async function syncClientLeads(
+  lsaCustomerId: string,
+  opts?: { windowDays?: number }
+): Promise<SyncedLead[]> {
   if (!isAdsReplyConfigured()) return [];
   const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
   const alertsOn = !!cfg?.alertsEnabled;
   const now = new Date();
-  const leads = await searchLeads(lsaCustomerId, WINDOW_DAYS);
+  const leads = await searchLeads(lsaCustomerId, opts?.windowDays ?? WINDOW_DAYS);
   const out: SyncedLead[] = [];
   let fetches = 0;
 
   for (const lead of leads) {
-    if (lead.leadType !== "MESSAGE") continue;
+    const isMessage = lead.leadType === "MESSAGE";
     const existing = await prisma.lsaLead.findUnique({ where: { googleLeadId: lead.googleLeadId } });
 
-    const shouldFetch = needsConversationFetch(existing, now) && fetches < CONVO_CAP;
+    // MESSAGE leads: fetch the text conversation on the usual freshness cadence.
+    // PHONE_CALL leads: fetch once to capture the recording (phone_call_details),
+    // then skip — the recording is static, so refetching wastes quota.
+    let callCaptured = false;
+    if (!isMessage && existing) {
+      callCaptured =
+        (await prisma.lsaMessage.count({
+          where: { leadId: existing.id, source: LsaMessageSource.CALL },
+        })) > 0;
+    }
+    const shouldFetch =
+      fetches < CONVO_CAP &&
+      (isMessage ? needsConversationFetch(existing, now) : !callCaptured);
     let convo: ConversationEntry[] = [];
     let hasAdvertiserMessage = false;
     let latestConsumerText: string | null = null;
@@ -154,9 +176,13 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
             phone: lead.phone,
             categoryId: lead.categoryId,
             serviceId: lead.serviceId,
+            leadCharged: lead.leadCharged,
+            creditState: lead.creditState,
+            googleStatus: lead.leadStatus || null,
+            note: lead.note,
             status: LsaLeadStatus.NEW,
             leadCreatedAt: parseAdsDate(lead.createdAt),
-            lastMessageAt: latestInboundAt ?? now,
+            lastMessageAt: latestInboundAt ?? parseAdsDate(lead.createdAt) ?? now,
             lastSyncedAt: shouldFetch ? now : null,
             lastInboundAt: latestInboundAt,
           },
@@ -169,20 +195,50 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
           throw e;
         }
       }
-    } else if (shouldFetch) {
-      // Consumer reply → RESPONDED (never overwrite a human BOOKED/ARCHIVED).
-      const data: Prisma.LsaLeadUpdateInput = { lastSyncedAt: now };
-      if (latestInboundAt) {
-        data.lastInboundAt = latestInboundAt;
-        data.lastMessageAt = latestInboundAt; // real message time, not sync time
+    } else {
+      // Contact-detail backfill is FREE — phone/name come from searchLeads
+      // (the whole contact_details object), not the conversation fetch — so
+      // apply it even when we don't refetch the conversation. Phone is
+      // populated on message + call leads; name appears on some leads.
+      const data: Prisma.LsaLeadUpdateInput = {};
+      if (lead.contactName && lead.contactName !== existing.contactName) {
+        data.contactName = lead.contactName;
       }
+      if (lead.phone && lead.phone !== existing.phone) {
+        data.phone = lead.phone;
+      }
+      if (lead.leadCharged != null && lead.leadCharged !== existing.leadCharged) {
+        data.leadCharged = lead.leadCharged;
+      }
+      if (lead.creditState && lead.creditState !== existing.creditState) {
+        data.creditState = lead.creditState;
+      }
+      if (lead.note && lead.note !== existing.note) {
+        data.note = lead.note;
+      }
+      if (lead.leadStatus && lead.leadStatus !== existing.googleStatus) {
+        data.googleStatus = lead.leadStatus;
+      }
+
+      // Conversation-derived updates only when we actually fetched it.
       let transitionedToResponded = false;
-      if (existing.status === LsaLeadStatus.NEW && consumerReplied) {
-        data.status = LsaLeadStatus.RESPONDED;
-        data.nextFollowupAt = null;
-        transitionedToResponded = true;
+      if (shouldFetch) {
+        data.lastSyncedAt = now;
+        if (latestInboundAt) {
+          data.lastInboundAt = latestInboundAt;
+          data.lastMessageAt = latestInboundAt; // real message time, not sync time
+        }
+        // Consumer reply → RESPONDED (never overwrite a human BOOKED/ARCHIVED).
+        if (existing.status === LsaLeadStatus.NEW && consumerReplied) {
+          data.status = LsaLeadStatus.RESPONDED;
+          data.nextFollowupAt = null;
+          transitionedToResponded = true;
+        }
       }
-      row = await prisma.lsaLead.update({ where: { id: existing.id }, data });
+
+      if (Object.keys(data).length > 0) {
+        row = await prisma.lsaLead.update({ where: { id: existing.id }, data });
+      }
       if (transitionedToResponded && alertsOn) {
         await notifyDiscord("lsa-leads", {
           embeds: [
@@ -194,13 +250,26 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
           ],
         });
       }
+      if (transitionedToResponded && row) {
+        await notifyLeadEvent({
+          config: cfg,
+          lead: row,
+          event: "consumerReply",
+          preview: latestConsumerText,
+        });
+      }
     }
 
     // Inbound (consumer) messages — deduped by googleConversationId.
     if (shouldFetch && row) {
       const rowId = row.id;
       const inbound = convo
-        .filter((e) => e.participantType === "CONSUMER" && e.googleConversationId)
+        .filter(
+          (e) =>
+            e.participantType === "CONSUMER" &&
+            e.googleConversationId &&
+            !e.callRecordingUrl // phone-call events are handled as CALL messages below
+        )
         .map((e) => ({
           leadId: rowId,
           direction: LsaMessageDirection.INBOUND,
@@ -213,6 +282,78 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
       if (inbound.length > 0) {
         await prisma.lsaMessage.createMany({ data: inbound, skipDuplicates: true });
       }
+
+      // Outbound (advertiser) messages — replies made anywhere (our app, the
+      // LSA dashboard, or another tool) so the thread mirrors Google. Our own
+      // app-sent replies exist as OUTBOUND rows with a null googleConversationId;
+      // claim the matching Google event onto them (by body) instead of inserting
+      // a duplicate. Everything else is inserted, deduped by googleConversationId.
+      const advertiser = convo.filter(
+        (e) => e.participantType === "ADVERTISER" && e.googleConversationId
+      );
+      if (advertiser.length > 0) {
+        const localOut = await prisma.lsaMessage.findMany({
+          where: {
+            leadId: rowId,
+            direction: LsaMessageDirection.OUTBOUND,
+            googleConversationId: null,
+          },
+        });
+        const claimed = new Set<string>();
+        const toInsert: Prisma.LsaMessageCreateManyInput[] = [];
+        for (const e of advertiser) {
+          const body = (e.text ?? "").trim();
+          const match = localOut.find((o) => !claimed.has(o.id) && o.body.trim() === body);
+          if (match) {
+            claimed.add(match.id);
+            await prisma.lsaMessage.update({
+              where: { id: match.id },
+              data: {
+                googleConversationId: e.googleConversationId,
+                sentAt: parseAdsDate(e.eventAt) ?? match.sentAt,
+              },
+            });
+          } else {
+            toInsert.push({
+              leadId: rowId,
+              direction: LsaMessageDirection.OUTBOUND,
+              source: LsaMessageSource.MANUAL,
+              body: e.text ?? "",
+              googleConversationId: e.googleConversationId,
+              sentAt: parseAdsDate(e.eventAt) ?? new Date(),
+            });
+          }
+        }
+        if (toInsert.length > 0) {
+          await prisma.lsaMessage.createMany({ data: toInsert, skipDuplicates: true });
+        }
+      }
+
+      // Call recordings (PHONE_CALL) — one row per call event; the transcript is
+      // filled in later by the call-intel pipeline. Deduped by googleConversationId.
+      const callEntries = convo.filter((e) => e.callRecordingUrl && e.googleConversationId);
+      if (callEntries.length > 0) {
+        const callIds = callEntries.map((e) => e.googleConversationId as string);
+        // Self-heal: an older bug stored the call event as an empty LEAD message
+        // (same googleConversationId), which blocked the CALL insert. Remove any
+        // non-CALL row occupying these ids first.
+        await prisma.lsaMessage.deleteMany({
+          where: { googleConversationId: { in: callIds }, source: { not: LsaMessageSource.CALL } },
+        });
+        await prisma.lsaMessage.createMany({
+          data: callEntries.map((e) => ({
+            leadId: rowId,
+            direction: LsaMessageDirection.INBOUND,
+            source: LsaMessageSource.CALL,
+            body: "",
+            googleConversationId: e.googleConversationId,
+            callRecordingUrl: e.callRecordingUrl,
+            callDurationMillis: e.callDurationMillis,
+            sentAt: parseAdsDate(e.eventAt) ?? new Date(),
+          })),
+          skipDuplicates: true,
+        });
+      }
     }
 
     if (created && row && alertsOn) {
@@ -224,6 +365,14 @@ export async function syncClientLeads(lsaCustomerId: string): Promise<SyncedLead
             color: 0x36d399,
           },
         ],
+      });
+    }
+    if (created && row) {
+      await notifyLeadEvent({
+        config: cfg,
+        lead: row,
+        event: "newLead",
+        preview: latestConsumerText,
       });
     }
 

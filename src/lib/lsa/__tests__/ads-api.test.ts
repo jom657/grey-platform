@@ -48,10 +48,19 @@ describe("ads-api pure helpers", () => {
     const parsed = parseLeadRow(row);
     expect(parsed.googleLeadId).toBe("5");
     expect(parsed.leadType).toBe("MESSAGE");
-    // Consumer PII (name/phone) is not exposed by the Ads API — always null.
+    // contact_details (whole object) is parsed — phone is populated by Google;
+    // consumerName appears on some leads.
+    expect(parsed.contactName).toBe("Jane");
+    expect(parsed.phone).toBe("+15551234");
+    expect(parsed.resourceName).toBe("customers/1/localServicesLeads/5");
+  });
+
+  it("parses a lead row with no contact details (nulls)", () => {
+    const parsed = parseLeadRow({
+      localServicesLead: { id: "6", leadType: "MESSAGE" },
+    });
     expect(parsed.contactName).toBeNull();
     expect(parsed.phone).toBeNull();
-    expect(parsed.resourceName).toBe("customers/1/localServicesLeads/5");
   });
 
   it("parses a conversation row", () => {
@@ -70,6 +79,29 @@ describe("ads-api pure helpers", () => {
     expect(parsed.participantType).toBe("CONSUMER");
     expect(parsed.text).toBe("Are you available?");
     expect(parsed.leadResourceName).toBe("customers/1/localServicesLeads/5");
+    expect(parsed.callRecordingUrl).toBeNull();
+    expect(parsed.callDurationMillis).toBeNull();
+  });
+
+  it("parses a phone-call conversation row (recording + duration)", () => {
+    const parsed = parseConversationRow({
+      localServicesLeadConversation: {
+        id: "88",
+        lead: "customers/1/localServicesLeads/6",
+        conversationChannel: "PHONE_CALL",
+        participantType: "CONSUMER",
+        eventDateTime: "2026-09-09 10:31:46",
+        phoneCallDetails: {
+          callRecordingUrl: "https://ads.google.com/localservicesads/attachment/abc",
+          callDurationMillis: "62911",
+        },
+      },
+    });
+    expect(parsed.callRecordingUrl).toBe(
+      "https://ads.google.com/localservicesads/attachment/abc"
+    );
+    expect(parsed.callDurationMillis).toBe(62911);
+    expect(parsed.text).toBeNull();
   });
 
   describe("isAdsReplyConfigured", () => {

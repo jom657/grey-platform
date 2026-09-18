@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import {
   Radio,
@@ -14,6 +21,10 @@ import {
   RefreshCw,
   Sparkles,
   Zap,
+  Star,
+  Info,
+  Search,
+  ChevronRight,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -28,32 +39,188 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   getLsaConfig,
   upsertLsaConfig,
   toggleLsaAutomation,
+  markClientLsaRead,
   listClientLsaLeads,
   getClientLsaLeadThread,
   reconcileClientLsaMessages,
-  markClientLsaRead,
   sendClientLsaReply,
   markClientLsaLead,
   submitClientLsaFeedback,
   reconcileAllActiveLsa,
+  analyzeClientLsaLeads,
+  listClientLsaProposals,
+  submitClientLsaRating,
+  dismissClientLsaProposal,
+  sendClientLsaWeeklyReportNow,
   type LsaAccountView,
   type LsaConfigInput,
+  type AutoRateProposal,
 } from "@/actions/lsa-automation";
+import Link from "next/link";
 import { LsaPanel, StatTile, LeadAvatar } from "@/components/lsa/lsa-ui";
 import { LsaInboxView } from "@/components/lsa/LsaInboxView";
 
 type Followup = { delayMinutes: number; template: string };
 
+/** Small info "?" with a tooltip — used to explain a field or control. */
+function InfoHint({ text }: { text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="More info"
+          className="inline-flex text-muted-foreground/50 hover:text-muted-foreground transition-colors"
+        >
+          <Info className="h-3.5 w-3.5" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-[260px] text-[11.5px] leading-relaxed">
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** Compact icon button for a table row action, with an explanatory tooltip. */
+function IconAction({
+  icon: Icon,
+  label,
+  tip,
+  onClick,
+  badge,
+}: {
+  icon: ComponentType<{ className?: string }>;
+  label: string;
+  tip: string;
+  onClick: () => void;
+  badge?: number;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          onClick={onClick}
+          className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/50 hover:border-border transition-colors"
+        >
+          <Icon className="h-4 w-4" />
+          {badge != null && badge > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-bold leading-none text-white tabular-nums">
+              {badge}
+            </span>
+          )}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="text-[11.5px]">{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** Human description of the Auto-Rate intensity level, shown live under the slider. */
+function intensityDescriptor(s: number): { name: string; desc: string } {
+  if (s <= 20)
+    return {
+      name: "Always positive",
+      desc: "Almost never disputes — only blatant spam is rated BAD.",
+    };
+  if (s <= 40)
+    return {
+      name: "Mostly positive",
+      desc: "Gives leads the benefit of the doubt; rates BAD only when clearly invalid (obvious spam, plainly out of area).",
+    };
+  if (s <= 60)
+    return {
+      name: "Balanced",
+      desc: "Reviews each conversation like a real manager — weighs customer intent, service fit, and location before rating.",
+    };
+  if (s <= 80)
+    return {
+      name: "Mostly negative",
+      desc: "Leans toward disputing. A lead that only sends a first message and doesn't clearly match your service or area is rated BAD.",
+    };
+  return {
+    name: "Always negative",
+    desc: "Aggressively disputes anything that isn't an obvious, in-area, in-service prospect.",
+  };
+}
+
+function IntensityDescription({ value }: { value: number }) {
+  const d = intensityDescriptor(value);
+  return (
+    <div className="mt-2 rounded-lg bg-muted/40 px-3 py-2">
+      <p className="text-[11.5px] font-medium">
+        {d.name} <span className="text-muted-foreground font-normal">(selected)</span>
+      </p>
+      <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">{d.desc}</p>
+    </div>
+  );
+}
+
+/** Plain-language "what this tab does + impact" callout at the top of a tab. */
+function TabIntro({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex gap-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-2.5">
+      <Info className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+      <p className="text-[12px] leading-relaxed text-muted-foreground">{children}</p>
+    </div>
+  );
+}
+
+function ToggleRow({
+  label,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className={`analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-3 py-2.5 ${
+        disabled ? "opacity-50" : ""
+      }`}
+    >
+      <span className="text-[12.5px]">{label}</span>
+      <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} />
+    </div>
+  );
+}
+
 export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) {
   const [rows, setRows] = useState(accounts);
   const [editing, setEditing] = useState<LsaAccountView | null>(null);
+  const [ratingFor, setRatingFor] = useState<LsaAccountView | null>(null);
   const [viewing, setViewing] = useState<LsaAccountView | null>(null);
+  const [query, setQuery] = useState("");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (r) =>
+        r.businessName.toLowerCase().includes(q) ||
+        r.lsaCustomerId.includes(q) ||
+        (r.projectName?.toLowerCase().includes(q) ?? false)
+    );
+  }, [rows, query]);
 
   function onReconcileAll() {
     startTransition(async () => {
@@ -64,6 +231,7 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
       }
       toast.success(
         `Reconciled ${res.clients} client${res.clients === 1 ? "" : "s"} · ${res.leads} leads` +
+          (res.savedRecordings ? ` · ${res.savedRecordings} recording${res.savedRecordings === 1 ? "" : "s"} saved` : "") +
           (res.failed ? ` · ${res.failed} failed` : "")
       );
       router.refresh();
@@ -77,10 +245,10 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
     return { total, active, configured };
   }, [rows]);
 
+  // Messages icon → quick-access modal (peek without leaving the list).
   function openMessages(row: LsaAccountView) {
     setViewing(row);
     if (row.unreadCount > 0) {
-      // Optimistically clear the badge; opening the inbox marks it read.
       setRows((rs) =>
         rs.map((r) => (r.lsaCustomerId === row.lsaCustomerId ? { ...r, unreadCount: 0 } : r))
       );
@@ -160,84 +328,150 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
             </div>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse">
-              <thead>
-                <tr className="border-b border-border/50 [&>th]:h-10 [&>th]:px-5 [&>th]:text-left [&>th]:text-[11px] [&>th]:font-medium [&>th]:uppercase [&>th]:tracking-[0.08em] [&>th]:text-muted-foreground">
-                  <th>Client</th>
-                  <th>Project</th>
-                  <th>Status</th>
-                  <th className="!text-center">Auto-reply</th>
-                  <th className="!text-right">Config</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr
-                    key={row.lsaCustomerId}
-                    className="group h-[64px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/25"
-                  >
-                    <td className="px-5">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <LeadAvatar id={row.lsaCustomerId} name={row.businessName} />
-                        <div className="min-w-0">
-                          <div className="text-[13.5px] font-semibold truncate leading-tight">
-                            {row.businessName}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground tabular-nums leading-tight mt-0.5">
-                            LSA #{row.lsaCustomerId}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 text-[12.5px] text-muted-foreground truncate max-w-[220px]">
-                      {row.projectName ?? "—"}
-                    </td>
-                    <td className="px-5">
-                      <AccountStatusChip enabled={row.enabled} hasConfig={row.hasConfig} />
-                    </td>
-                    <td className="px-5">
-                      <div className="flex items-center justify-center">
-                        <Switch
-                          checked={row.enabled}
-                          disabled={pending || !row.hasConfig}
-                          onCheckedChange={(v) => onToggle(row, v)}
-                          aria-label="Toggle auto-reply"
-                        />
-                      </div>
-                    </td>
-                    <td className="px-5">
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="gap-1.5 h-8"
-                          onClick={() => openMessages(row)}
-                        >
-                          <MessageSquare className="h-3.5 w-3.5" />
-                          Messages
-                          {row.unreadCount > 0 && (
-                            <span className="ml-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[10px] font-bold leading-none text-white tabular-nums">
-                              {row.unreadCount}
-                            </span>
-                          )}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="gap-1.5 h-8"
-                          onClick={() => setEditing(row)}
-                        >
-                          <Settings2 className="h-3.5 w-3.5" />
-                          {row.hasConfig ? "Edit" : "Configure"}
-                        </Button>
-                      </div>
-                    </td>
+          <>
+            {/* Search */}
+            <div className="px-5 pb-3">
+              <div className="relative max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search client, project, or LSA #…"
+                  className="h-9 pl-9"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] border-collapse">
+                <thead>
+                  <tr className="border-b border-border/50 [&>th]:h-10 [&>th]:px-5 [&>th]:text-left [&>th]:text-[11px] [&>th]:font-medium [&>th]:uppercase [&>th]:tracking-[0.08em] [&>th]:text-muted-foreground">
+                    <th>Client</th>
+                    <th>Project</th>
+                    <th>
+                      <span className="inline-flex items-center gap-1">
+                        Status
+                        <InfoHint text="Setup needed = not configured yet. Configured = ready but auto-reply is off. Active = auto-reply is on." />
+                      </span>
+                    </th>
+                    <th className="!text-center">
+                      <span className="inline-flex items-center gap-1">
+                        Auto-reply
+                        <InfoHint text="Turns automatic replies on/off for this client. You must Configure the client first." />
+                      </span>
+                    </th>
+                    <th className="!text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="px-5 py-12 text-center text-[12.5px] text-muted-foreground"
+                      >
+                        No accounts match &ldquo;{query}&rdquo;.
+                      </td>
+                    </tr>
+                  ) : (
+                    filtered.map((row) => (
+                      <tr
+                        key={row.lsaCustomerId}
+                        className="group h-[64px] border-b border-border/30 last:border-0 transition-colors hover:bg-muted/25"
+                      >
+                        <td className="px-5">
+                          <Link
+                            href={`/tools/lsa/${row.lsaCustomerId}`}
+                            className="flex items-center gap-3 min-w-0 group/name"
+                          >
+                            <LeadAvatar id={row.lsaCustomerId} name={row.businessName} />
+                            <div className="min-w-0">
+                              <div className="text-[13.5px] font-semibold truncate leading-tight group-hover/name:text-emerald-600 dark:group-hover/name:text-emerald-400 transition-colors">
+                                {row.businessName}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground tabular-nums leading-tight mt-0.5">
+                                LSA #{row.lsaCustomerId}
+                              </div>
+                            </div>
+                          </Link>
+                        </td>
+                        <td className="px-5 text-[12.5px] text-muted-foreground truncate max-w-[220px]">
+                          {row.projectName ?? "—"}
+                        </td>
+                        <td className="px-5">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="inline-flex cursor-default">
+                                <AccountStatusChip
+                                  enabled={row.enabled}
+                                  hasConfig={row.hasConfig}
+                                />
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-[240px] text-[11.5px] leading-relaxed">
+                              {!row.hasConfig
+                                ? "Not set up yet — click the gear to configure the reply template, then flip Auto-reply on."
+                                : row.enabled
+                                  ? "Auto-reply is ON. New message leads get an instant reply and follow-ups until they respond."
+                                  : "Configured but OFF. Flip the Auto-reply switch to start replying."}
+                            </TooltipContent>
+                          </Tooltip>
+                        </td>
+                        <td className="px-5">
+                          <div className="flex items-center justify-center">
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="inline-flex">
+                                  <Switch
+                                    checked={row.enabled}
+                                    disabled={pending || !row.hasConfig}
+                                    onCheckedChange={(v) => onToggle(row, v)}
+                                    aria-label="Toggle auto-reply"
+                                  />
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent className="max-w-[240px] text-[11.5px] leading-relaxed">
+                                {row.hasConfig
+                                  ? "Turn automatic replies on or off for this client."
+                                  : "Configure this client first, then you can turn auto-reply on."}
+                              </TooltipContent>
+                            </Tooltip>
+                          </div>
+                        </td>
+                        <td className="px-5">
+                          <div className="flex justify-end gap-1.5">
+                            <IconAction
+                              icon={MessageSquare}
+                              label="Messages"
+                              tip="View this client's LSA message threads"
+                              onClick={() => openMessages(row)}
+                              badge={row.unreadCount}
+                            />
+                            <IconAction
+                              icon={Star}
+                              label="Auto-Rate"
+                              tip="Review AI-proposed lead ratings and dispute bad leads for credit"
+                              onClick={() => setRatingFor(row)}
+                            />
+                            <IconAction
+                              icon={Settings2}
+                              label={row.hasConfig ? "Edit" : "Configure"}
+                              tip={
+                                row.hasConfig
+                                  ? "Edit the reply, follow-ups, auto-rate & alerts"
+                                  : "Set up auto-reply for this client"
+                              }
+                              onClick={() => setEditing(row)}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </LsaPanel>
 
@@ -257,22 +491,35 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
         />
       )}
 
+      {ratingFor && (
+        <AutoRateDialog account={ratingFor} onClose={() => setRatingFor(null)} />
+      )}
+
       {viewing && (
         <Dialog open onOpenChange={(o) => !o && setViewing(null)}>
           <DialogContent className="w-[95vw] sm:max-w-[min(1100px,95vw)] max-h-[88vh] overflow-hidden gap-0">
             <DialogHeader className="pb-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
-                  <MessageSquare className="h-[17px] w-[17px]" />
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
+                    <MessageSquare className="h-[17px] w-[17px]" />
+                  </div>
+                  <div className="min-w-0">
+                    <DialogTitle className="text-[16px] tracking-tight truncate">
+                      {viewing.businessName} — messages
+                    </DialogTitle>
+                    <p className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
+                      LSA #{viewing.lsaCustomerId}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <DialogTitle className="text-[16px] tracking-tight truncate">
-                    {viewing.businessName} — messages
-                  </DialogTitle>
-                  <p className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
-                    LSA #{viewing.lsaCustomerId}
-                  </p>
-                </div>
+                <Link
+                  href={`/tools/lsa/${viewing.lsaCustomerId}`}
+                  className="mr-8 inline-flex items-center gap-1 text-[12px] font-medium text-emerald-600 dark:text-emerald-400 hover:gap-1.5 transition-all shrink-0"
+                >
+                  Open full page
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Link>
               </div>
             </DialogHeader>
             <LsaInboxView
@@ -333,7 +580,7 @@ function SectionEyebrow({
   icon: Icon,
   children,
 }: {
-  icon: React.ComponentType<{ className?: string }>;
+  icon: ComponentType<{ className?: string }>;
   children: React.ReactNode;
 }) {
   return (
@@ -366,7 +613,25 @@ function ConfigDialog({
   const [bhEnd, setBhEnd] = useState(17);
   const [alertsEnabled, setAlertsEnabled] = useState(true);
   const [followups, setFollowups] = useState<Followup[]>([]);
+  // Notifications — WhatsApp lead alerts
+  const [waEnabled, setWaEnabled] = useState(false);
+  const [waNewLead, setWaNewLead] = useState(false);
+  const [waConsumerReply, setWaConsumerReply] = useState(false);
+  const [waAutoReply, setWaAutoReply] = useState(false);
+  const [waSequenceComplete, setWaSequenceComplete] = useState(false);
+  // Auto-Rate (persist-only)
+  const [rateInstructions, setRateInstructions] = useState("");
+  const [sensitivity, setSensitivity] = useState(50);
+  const [rateMessageAnalysis, setRateMessageAnalysis] = useState(true);
+  const [rateCallAnalysis, setRateCallAnalysis] = useState(false);
+  const [callTranscription, setCallTranscription] = useState(false);
+  const [autoRateEnabled, setAutoRateEnabled] = useState(false);
+  // Notifications — weekly WhatsApp report
+  const [weeklyReportEnabled, setWeeklyReportEnabled] = useState(false);
+  // Google dashboard sync (pilot) — push Booked/Archive to LSA
+  const [portalSyncEnabled, setPortalSyncEnabled] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [sendingReport, startSendReport] = useTransition();
 
   useEffect(() => {
     startTransition(async () => {
@@ -385,6 +650,20 @@ function ConfigDialog({
         setFollowups(
           Array.isArray(cfg.followups) ? (cfg.followups as Followup[]) : []
         );
+        const nw = (cfg.notifyWhatsapp ?? {}) as Record<string, boolean>;
+        setWaEnabled(!!nw.enabled);
+        setWaNewLead(!!nw.onNewLead);
+        setWaConsumerReply(!!nw.onConsumerReply);
+        setWaAutoReply(!!nw.onAutoReply);
+        setWaSequenceComplete(!!nw.onSequenceComplete);
+        setRateInstructions(cfg.rateInstructions ?? "");
+        setSensitivity(typeof cfg.sensitivity === "number" ? cfg.sensitivity : 50);
+        setRateMessageAnalysis(cfg.rateMessageAnalysis ?? true);
+        setRateCallAnalysis(cfg.rateCallAnalysis ?? false);
+        setCallTranscription(cfg.callTranscription ?? false);
+        setAutoRateEnabled(cfg.autoRateEnabled ?? false);
+        setWeeklyReportEnabled(cfg.weeklyReportEnabled ?? false);
+        setPortalSyncEnabled(cfg.portalSyncEnabled ?? false);
       } else {
         setInitialTemplate(
           "Hi {name}, thanks for reaching out! When's a good time to talk?"
@@ -406,6 +685,20 @@ function ConfigDialog({
       businessHours: { start: clampHour(bhStart), end: clampHour(bhEnd) },
       timezone,
       alertsEnabled,
+      notifyWhatsapp: {
+        enabled: waEnabled,
+        onNewLead: waNewLead,
+        onConsumerReply: waConsumerReply,
+        onAutoReply: waAutoReply,
+        onSequenceComplete: waSequenceComplete,
+      },
+      rateInstructions,
+      rateMessageAnalysis,
+      rateCallAnalysis,
+      callTranscription,
+      autoRateEnabled,
+      weeklyReportEnabled,
+      portalSyncEnabled,
     };
     startTransition(async () => {
       const res = await upsertLsaConfig(input);
@@ -421,7 +714,7 @@ function ConfigDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto gap-0">
+      <DialogContent className="w-[95vw] sm:max-w-[min(900px,95vw)] max-h-[88vh] overflow-y-auto gap-0">
         <DialogHeader className="pb-2">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
@@ -438,7 +731,24 @@ function ConfigDialog({
           </div>
         </DialogHeader>
 
-        <div className="space-y-6 pt-4">
+        <Tabs defaultValue="message" className="pt-4">
+          <TabsList className="grid w-full grid-cols-4">
+            <TabsTrigger value="message">Message Lead</TabsTrigger>
+            <TabsTrigger value="calls">Call Leads</TabsTrigger>
+            <TabsTrigger value="autorate">Auto-Rate</TabsTrigger>
+            <TabsTrigger value="notifications">Notifications</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="message" className="space-y-6 pt-4">
+            <TabIntro>
+              When enabled, we auto-reply to each new Google message lead within
+              ~2 minutes, then send your follow-ups until the lead responds.{" "}
+              <span className="text-foreground/80 font-medium">
+                These messages go to real customers on the client&apos;s behalf
+              </span>{" "}
+              — review the templates carefully. Saving here does <em>not</em> turn
+              it on; flip the Auto-reply switch on the client&apos;s row.
+            </TabIntro>
           {/* Templates */}
           <section className="space-y-3">
             <SectionEyebrow icon={MessageSquareText}>Reply templates</SectionEyebrow>
@@ -562,7 +872,10 @@ function ConfigDialog({
             <SectionEyebrow icon={Clock}>Business hours &amp; timezone</SectionEyebrow>
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <Label className="text-[11.5px]">Opens (hour)</Label>
+                <Label className="text-[11.5px] flex items-center gap-1">
+                  Opens (hour)
+                  <InfoHint text="Hour the business opens (0–23). Before this, the after-hours reply is used instead of the normal one." />
+                </Label>
                 <Input
                   type="number"
                   min={0}
@@ -573,7 +886,10 @@ function ConfigDialog({
                 />
               </div>
               <div>
-                <Label className="text-[11.5px]">Closes (hour)</Label>
+                <Label className="text-[11.5px] flex items-center gap-1">
+                  Closes (hour)
+                  <InfoHint text="Hour the business closes (0–23). At or after this, the after-hours reply is used." />
+                </Label>
                 <Input
                   type="number"
                   min={0}
@@ -584,7 +900,10 @@ function ConfigDialog({
                 />
               </div>
               <div>
-                <Label className="text-[11.5px]">Timezone</Label>
+                <Label className="text-[11.5px] flex items-center gap-1">
+                  Timezone
+                  <InfoHint text="IANA timezone (e.g. America/New_York) the business hours are measured in." />
+                </Label>
                 <Input
                   className="mt-1"
                   value={timezone}
@@ -618,20 +937,229 @@ function ConfigDialog({
             />
           </section>
 
-          {/* Alerts */}
-          <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
-            <div className="flex items-center gap-2.5">
-              <Bell className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          </TabsContent>
+
+          {/* CALL LEADS — transcription (free) + AI analysis, independent toggles */}
+          <TabsContent value="calls" className="space-y-5 pt-4">
+            <TabIntro>
+              Google records LSA phone calls. Transcription runs on your
+              self-hosted Whisper (free); AI analysis (summary + rating) is a
+              separate step. There&apos;s no in-app audio player yet — you get the
+              transcript and summary. You can also transcribe a single call on
+              demand from its lead page.
+            </TabIntro>
+
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
               <div>
-                <p className="text-[13px] font-medium">Lead alerts</p>
+                <p className="text-[13px] font-medium">Call transcription</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Notify the team on new + replied leads.
+                  Automatically transcribe new call recordings (free, self-hosted).
+                  Independent of AI analysis.
                 </p>
               </div>
+              <Switch checked={callTranscription} onCheckedChange={setCallTranscription} />
             </div>
-            <Switch checked={alertsEnabled} onCheckedChange={setAlertsEnabled} />
-          </div>
-        </div>
+
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+              <div>
+                <p className="text-[13px] font-medium">Call lead analysis (AI)</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Once a call has a transcript, use AI to summarize it (Won / Lost /
+                  Needs follow-up / Spam) and propose a rating. Uses the Auto-Rate
+                  business rules + intensity.
+                </p>
+              </div>
+              <Switch checked={rateCallAnalysis} onCheckedChange={setRateCallAnalysis} />
+            </div>
+          </TabsContent>
+
+          {/* AUTO-RATE — message-lead rating + shared rules */}
+          <TabsContent value="autorate" className="space-y-5 pt-4">
+            <TabIntro>
+              The AI reads each message lead and proposes{" "}
+              <span className="text-foreground/80 font-medium">GOOD or BAD</span>.
+              You approve BAD ones to dispute the lead with Google for a billing
+              credit.{" "}
+              <span className="text-foreground/80 font-medium">
+                Nothing is sent to Google until you click Submit
+              </span>{" "}
+              in the Auto-Rate dialog (the star icon on the client&apos;s row).
+            </TabIntro>
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+              <div>
+                <p className="text-[13px] font-medium">Enable Auto-Rate sweep</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Hourly, the AI proposes ratings for new leads. Review + submit
+                  them from the Auto-Rate button. Nothing is sent to Google
+                  automatically.
+                </p>
+              </div>
+              <Switch checked={autoRateEnabled} onCheckedChange={setAutoRateEnabled} />
+            </div>
+
+            <div>
+              <FieldTextarea
+                label="Business info for the rating AI"
+                hint="What the AI needs to know to judge a lead — services, service area, and what to treat as a bad lead. Applies to message-lead ratings."
+                value={rateInstructions}
+                onChange={setRateInstructions}
+                rows={4}
+              />
+              <div className="mt-1.5 rounded-lg border border-dashed border-border/60 px-3 py-2">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">
+                  Examples
+                </p>
+                <ul className="text-[11px] text-muted-foreground space-y-0.5 list-disc pl-4">
+                  <li>We only serve residential customers.</li>
+                  <li>Archive leads outside Austin, Round Rock, and Cedar Park.</li>
+                  <li>We do not offer drain cleaning.</li>
+                  <li>Treat same-day emergency repair requests as high-value leads.</li>
+                </ul>
+              </div>
+            </div>
+
+            <div>
+              <Label className="text-[11.5px]">Rating intensity</Label>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={sensitivity}
+                onChange={(e) => setSensitivity(Number(e.target.value))}
+                className="mt-2 w-full accent-emerald-600"
+              />
+              <div className="mt-1 flex justify-between text-[10.5px] text-muted-foreground">
+                <span>Always positive</span>
+                <span>Balanced</span>
+                <span>Always negative</span>
+              </div>
+              <IntensityDescription value={sensitivity} />
+              <p className="text-[11px] text-muted-foreground mt-2">
+                Note: if a lead&apos;s first message doesn&apos;t match your service
+                type or area, the AI will rate it negatively.
+              </p>
+            </div>
+
+            <ToggleRow
+              label="Message lead analysis"
+              checked={rateMessageAnalysis}
+              onChange={setRateMessageAnalysis}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Call-lead rating uses these same rules + intensity — turn it on under
+              the <span className="font-medium">Call Leads</span> tab.
+            </p>
+          </TabsContent>
+
+          {/* NOTIFICATIONS — WhatsApp wired; Discord team alerts; email/SMS soon */}
+          <TabsContent value="notifications" className="space-y-5 pt-4">
+            <TabIntro>
+              Get pinged when leads come in. WhatsApp alerts post into this
+              client&apos;s linked WhatsApp group; team alerts go to your Discord
+              channel. Alerts never include customer name or phone (Google
+              redacts those).
+            </TabIntro>
+            {/* Team alerts (Discord) */}
+            <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+              <div className="flex items-center gap-2.5">
+                <Bell className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <p className="text-[13px] font-medium">Team alerts (Discord)</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Notify the team on new + replied leads.
+                  </p>
+                </div>
+              </div>
+              <Switch checked={alertsEnabled} onCheckedChange={setAlertsEnabled} />
+            </div>
+
+            {/* WhatsApp lead alerts */}
+            <section className="space-y-3">
+              <SectionEyebrow icon={MessageSquareText}>
+                WhatsApp lead alerts
+              </SectionEyebrow>
+              {!account.projectId && (
+                <p className="text-[11.5px] text-muted-foreground rounded-lg border border-dashed border-border/60 px-3 py-2">
+                  Link a WhatsApp group to this client&apos;s project to enable
+                  alerts. Toggles save now and start firing once a group is linked.
+                </p>
+              )}
+              <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+                <p className="text-[13px] font-medium">Send WhatsApp alerts</p>
+                <Switch checked={waEnabled} onCheckedChange={setWaEnabled} />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <ToggleRow label="New lead" checked={waNewLead} onChange={setWaNewLead} disabled={!waEnabled} />
+                <ToggleRow label="Consumer replies" checked={waConsumerReply} onChange={setWaConsumerReply} disabled={!waEnabled} />
+                <ToggleRow label="Auto-reply sent" checked={waAutoReply} onChange={setWaAutoReply} disabled={!waEnabled} />
+                <ToggleRow label="Lead went cold" checked={waSequenceComplete} onChange={setWaSequenceComplete} disabled={!waEnabled} />
+              </div>
+            </section>
+
+            {/* Weekly WhatsApp report */}
+            <section className="space-y-3">
+              <SectionEyebrow icon={Clock}>Weekly WhatsApp report</SectionEyebrow>
+              <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+                <div className="flex items-center gap-2.5">
+                  <MessageSquareText className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <div>
+                    <p className="text-[13px] font-medium">Send a weekly summary</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Posts a 7-day recap (leads, calls vs messages, charged/credited,
+                      outcomes) to this client&apos;s WhatsApp group every Monday.
+                    </p>
+                  </div>
+                </div>
+                <Switch checked={weeklyReportEnabled} onCheckedChange={setWeeklyReportEnabled} />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-[11.5px] text-muted-foreground">
+                  Send this week&apos;s report right now to preview it.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5"
+                  disabled={sendingReport}
+                  onClick={() =>
+                    startSendReport(async () => {
+                      const res = await sendClientLsaWeeklyReportNow(account.lsaCustomerId);
+                      if ("error" in res) {
+                        toast.error(res.error);
+                        return;
+                      }
+                      if (res.sent) toast.success("Weekly report sent to WhatsApp");
+                      else toast.message(res.reason ?? "Nothing to send", { description: res.preview });
+                    })
+                  }
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${sendingReport ? "animate-spin" : ""}`} />
+                  Send now
+                </Button>
+              </div>
+            </section>
+
+            {/* Google dashboard sync (pilot) */}
+            <section className="space-y-3">
+              <SectionEyebrow icon={Zap}>Google dashboard sync (pilot)</SectionEyebrow>
+              <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
+                <div>
+                  <p className="text-[13px] font-medium">Push Booked / Archive to Google</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Marks leads Booked/Archived in the LSA dashboard. Requires the
+                    automation account to be granted access to this client&apos;s LSA
+                    account.
+                  </p>
+                </div>
+                <Switch checked={portalSyncEnabled} onCheckedChange={setPortalSyncEnabled} />
+              </div>
+            </section>
+
+            <div className="rounded-xl border border-dashed border-border/60 px-4 py-3 text-[12px] text-muted-foreground">
+              Email / SMS alerts — <span className="font-medium">coming soon</span>.
+            </div>
+          </TabsContent>
+        </Tabs>
 
         <DialogFooter className="pt-5">
           <Button variant="outline" onClick={onClose} disabled={pending}>
@@ -680,4 +1208,135 @@ function FieldTextarea({
 function clampHour(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.min(23, Math.max(0, Math.round(n)));
+}
+
+/* ---- Auto-Rate review dialog --------------------------------------- */
+
+function AutoRateDialog({
+  account,
+  onClose,
+}: {
+  account: LsaAccountView;
+  onClose: () => void;
+}) {
+  const [rows, setRows] = useState<AutoRateProposal[]>([]);
+  const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    startTransition(async () => {
+      setRows(await listClientLsaProposals(account.lsaCustomerId));
+    });
+  }, [account.lsaCustomerId]);
+
+  function analyze() {
+    startTransition(async () => {
+      const res = await analyzeClientLsaLeads(account.lsaCustomerId);
+      if ("error" in res) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Analyzed — ${res.proposed} new proposal(s)`);
+      setRows(await listClientLsaProposals(account.lsaCustomerId));
+    });
+  }
+  function submit(leadId: string) {
+    startTransition(async () => {
+      const res = await submitClientLsaRating(account.lsaCustomerId, leadId);
+      if ("error" in res) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Submitted to Google");
+      setRows((rs) => rs.filter((r) => r.leadId !== leadId));
+    });
+  }
+  function dismiss(leadId: string) {
+    startTransition(async () => {
+      const res = await dismissClientLsaProposal(account.lsaCustomerId, leadId);
+      if ("error" in res) {
+        toast.error(res.error);
+        return;
+      }
+      setRows((rs) => rs.filter((r) => r.leadId !== leadId));
+    });
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="w-[95vw] sm:max-w-[min(760px,95vw)] max-h-[88vh] overflow-y-auto gap-0">
+        <DialogHeader className="pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <DialogTitle className="text-[16px] tracking-tight truncate">
+              Auto-Rate — {account.businessName}
+            </DialogTitle>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={analyze}
+              disabled={pending}
+              className="gap-1.5"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {pending ? "Working…" : "Analyze leads"}
+            </Button>
+          </div>
+        </DialogHeader>
+
+        {rows.length === 0 ? (
+          <p className="text-[12.5px] text-muted-foreground rounded-lg border border-dashed border-border/60 px-3 py-8 text-center">
+            No proposals yet. Click &ldquo;Analyze leads&rdquo; to have the AI
+            review this client&apos;s message leads.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {rows.map((r) => (
+              <div
+                key={r.leadId}
+                className="analytics-subcard rounded-xl border border-border/60 p-3"
+              >
+                <div className="flex items-center gap-2 mb-1.5">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
+                      r.proposal === "BAD"
+                        ? "bg-rose-500/12 text-rose-600 dark:text-rose-400 ring-rose-500/25"
+                        : "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/25"
+                    }`}
+                  >
+                    {r.proposal}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {r.reasonCategory} · {r.confidence}% · {r.service ?? "LSA lead"}
+                  </span>
+                </div>
+                {r.preview && (
+                  <p className="text-[12px] text-muted-foreground line-clamp-2 mb-1">
+                    &ldquo;{r.preview}&rdquo;
+                  </p>
+                )}
+                <p className="text-[12.5px] mb-2">{r.rationale}</p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => submit(r.leadId)}
+                    disabled={pending}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white"
+                  >
+                    Submit to Google
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => dismiss(r.leadId)}
+                    disabled={pending}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
 }

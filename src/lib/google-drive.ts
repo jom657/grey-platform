@@ -165,6 +165,47 @@ export async function uploadFileToDrive(
 }
 
 /**
+ * Find-or-create a subfolder by name under a parent folder. Idempotent —
+ * returns the existing folder id when one already exists (dedupes by name).
+ * Returns null when Drive is not configured or the operation fails.
+ */
+export async function ensureChildFolder(
+  parentFolderId: string,
+  name: string
+): Promise<string | null> {
+  const drive = getDriveClient();
+  if (!drive) return null;
+
+  try {
+    const escaped = name.replace(/'/g, "\\'");
+    const existing = await drive.files.list({
+      q: `'${parentFolderId}' in parents and name = '${escaped}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+      fields: "files(id)",
+      pageSize: 1,
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    });
+    const found = existing.data.files?.[0]?.id;
+    if (found) return found;
+
+    const created = await drive.files.create({
+      requestBody: {
+        name,
+        mimeType: "application/vnd.google-apps.folder",
+        parents: [parentFolderId],
+      },
+      fields: "id",
+      supportsAllDrives: true,
+    });
+    return created.data.id ?? null;
+  } catch (error) {
+    const err = error as { message?: string };
+    console.error("Failed to ensure Drive child folder:", err.message);
+    return null;
+  }
+}
+
+/**
  * Delete a file from Google Drive
  */
 export async function deleteFileFromDrive(

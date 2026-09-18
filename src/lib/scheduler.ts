@@ -2,9 +2,17 @@ import cron from "node-cron";
 import { sendDailyDigests, sendWeeklyDigests } from "@/actions/email";
 import { tickScheduledSkills } from "@/lib/agents/skills/scheduler";
 import { tickAutomations } from "@/lib/automations/scheduler";
-import { tickLsaSync, tickLsaReply, tickLsaFollowups } from "@/lib/lsa/scheduler";
+import {
+  tickLsaSync,
+  tickLsaReply,
+  tickLsaFollowups,
+  tickLsaAutoRate,
+  tickLsaCallIntel,
+  tickLsaWeeklyReport,
+} from "@/lib/lsa/scheduler";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
+import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
 
 let started = false;
 
@@ -61,6 +69,40 @@ export function startScheduler() {
     }
   });
 
+  // GBP Reputation Manager — poll (not push): notificationSetting is owned by
+  // AdviceLocal, so we never touch it. Monitor every 15 min for enabled clients:
+  // sync reviews (batched) + alert new (negatives first). Single-instance caveat.
+  cron.schedule("*/15 * * * *", async () => {
+    try {
+      const { ran, newReviews, alerted } = await tickGbpMonitor();
+      if (ran || newReviews || alerted)
+        console.log(`[scheduler] gbp monitor: ${ran} clients, ${newReviews} new, ${alerted} alerted`);
+    } catch (err) {
+      console.error("[scheduler] gbp monitor crashed:", err);
+    }
+  });
+
+  // GBP auto-draft — every 15 min, pre-draft replies for AUTO_DRAFT/AUTO_POST clients.
+  cron.schedule("3-59/15 * * * *", async () => {
+    try {
+      const { ran, drafted } = await tickGbpAutoDraft();
+      if (ran || drafted) console.log(`[scheduler] gbp auto-draft: ${ran} clients, ${drafted} drafted`);
+    } catch (err) {
+      console.error("[scheduler] gbp auto-draft crashed:", err);
+    }
+  });
+
+  // GBP auto-post — every 15 min, staggered after auto-draft. Posts drafts that
+  // clear the guardrail (>= minStars AND above negative threshold), claim-guarded.
+  cron.schedule("6-59/15 * * * *", async () => {
+    try {
+      const { ran, posted } = await tickGbpAutoPost();
+      if (ran || posted) console.log(`[scheduler] gbp auto-post: ${ran} clients, ${posted} posted`);
+    } catch (err) {
+      console.error("[scheduler] gbp auto-post crashed:", err);
+    }
+  });
+
   // LSA follow-ups — every minute. Sends due follow-ups for leads that
   // haven't replied.
   cron.schedule("* * * * *", async () => {
@@ -69,6 +111,47 @@ export function startScheduler() {
       if (ran > 0 || failed > 0) console.log(`[scheduler] lsa follow-ups: ${ran} sent, ${failed} failed`);
     } catch (err) {
       console.error("[scheduler] lsa follow-ups crashed:", err);
+    }
+  });
+
+  // LSA auto-rate sweep — hourly. Opt-in per client (autoRateEnabled). The AI
+  // proposes GOOD/BAD ratings for eligible message leads; nothing is sent to
+  // Google here — proposals await human review + submit.
+  cron.schedule("0 * * * *", async () => {
+    try {
+      const { ran, proposed } = await tickLsaAutoRate();
+      if (ran > 0 || proposed > 0)
+        console.log(`[scheduler] lsa auto-rate: ${ran} clients, ${proposed} proposed`);
+    } catch (err) {
+      console.error("[scheduler] lsa auto-rate crashed:", err);
+    }
+  });
+
+  // LSA call intelligence — hourly, at :30 to offset from the auto-rate sweep.
+  // Opt-in per client (rateCallAnalysis): download + transcribe call recordings
+  // and summarize them. Ratings for calls come from the auto-rate sweep above.
+  cron.schedule("30 * * * *", async () => {
+    try {
+      const { ran, transcribed, archived } = await tickLsaCallIntel();
+      if (ran > 0 || transcribed > 0 || archived > 0)
+        console.log(
+          `[scheduler] lsa call-intel: ${ran} clients, ${transcribed} transcribed, ${archived} recordings archived`
+        );
+    } catch (err) {
+      console.error("[scheduler] lsa call-intel crashed:", err);
+    }
+  });
+
+  // LSA weekly WhatsApp report — Monday 9 AM Manila (UTC+8 = Monday 01:00 UTC).
+  // Opt-in per client (weeklyReportEnabled): posts a 7-day summary to the
+  // client's WhatsApp group.
+  cron.schedule("0 1 * * 1", async () => {
+    try {
+      const { ran, sent } = await tickLsaWeeklyReport();
+      if (ran > 0 || sent > 0)
+        console.log(`[scheduler] lsa weekly report: ${ran} clients, ${sent} sent`);
+    } catch (err) {
+      console.error("[scheduler] lsa weekly report crashed:", err);
     }
   });
 
