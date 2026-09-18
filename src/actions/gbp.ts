@@ -433,6 +433,15 @@ export async function syncAllGbpClients(): Promise<{ clients: number; synced: nu
   await requireAdminOrManager();
   if (!isGbpConfigured()) return { clients: 0, synced: 0, created: 0 };
   const { syncGbpReviewsForClient } = await import("@/lib/gbp/sync");
+  // Warm the location cache once (and fail fast): every per-client sync resolves
+  // its locations off listLocations(), so if the account fetch is broken we bail
+  // here instead of retrying it (and timing out) once per client.
+  try {
+    await listLocations();
+  } catch (e) {
+    console.error("[gbp] sync-all: listLocations failed, aborting:", e instanceof Error ? e.message : e);
+    return { clients: 0, synced: 0, created: 0 };
+  }
   // Every client that has ≥1 GBP location assigned via the id field.
   const clients = await prisma.clientAccount.findMany({
     where: { gbpLocationIds: { not: null } },
