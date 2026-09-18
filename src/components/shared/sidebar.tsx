@@ -276,7 +276,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
   const toolsItems: NavItemDef[] = isAdminOrManager
     ? [
         { title: "LSA Automation", href: "/tools/lsa", icon: Megaphone },
-        { title: "GBP Reviews", href: "/tools/gbp", icon: Star },
+        { title: "GBP Automation", href: "/tools/gbp", icon: Star },
       ]
     : [];
 

@@ -3,17 +3,18 @@
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
 import { listLocations, listReviews, replyToReview, deleteReply } from "@/lib/gbp/api";
 import { draftReviewReply } from "@/lib/gbp/reply-drafter";
 import { getOrCreateGbpConfig, pickGbpConfigPatch, type GbpConfigInput } from "@/lib/gbp/config";
+import { suggestLocationMatches } from "@/lib/gbp/mapping";
 import {
-  listGbpLinks,
-  linkGbpLocation,
-  unlinkGbpLocation,
-  suggestLocationMatches,
-} from "@/lib/gbp/mapping";
+  resolveGbpLinkage,
+  getClientGbpLocations,
+  parseGbpIds,
+} from "@/lib/gbp/linkage";
 import type { GbpLocation, GbpReview } from "@/lib/gbp/types";
 
 const GBP_PATH = "/tools/gbp";
@@ -103,30 +104,168 @@ export type GbpClientRow = {
   hasConfig: boolean;
 };
 
-/** One row per active client for the GBP Automation overview table. */
+/** One row per active client for the GBP Automation overview table. Excludes
+ *  clients disabled in the magnet warehouse (client_status = false), mirroring
+ *  the LSA active-client rule — a cancelled client must drop out of the list. */
 export async function listGbpClientRows(): Promise<GbpClientRow[]> {
   await requireAdminOrManager();
   const clients = await prisma.clientAccount.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: "ACTIVE" }, // hub-archived clients out
     select: {
       id: true,
       businessName: true,
+      magnetClientId: true,
+      gbpLocationIds: true,
       project: { select: { name: true } },
       gbpConfig: { select: { enabled: true, monitorEnabled: true, replyMode: true } },
-      _count: { select: { gbpLocationLinks: true } },
     },
     orderBy: { businessName: "asc" },
   });
-  return clients.map((c) => ({
+
+  // Show only clients that are ACTIVE in the magnet warehouse — the same
+  // "active clients only" rule LSA uses (`client_status IS DISTINCT FROM false`).
+  // A hub client with no magnet link, or one whose magnet row is cancelled, is
+  // not a tracked active client and drops out. When magnet is unconfigured we
+  // fall back to the hub-active list so the page still works.
+  let visible = clients;
+  if (isMagnetConfigured()) {
+    const active = await magnetQuery<{ id: number }>(
+      "SELECT id FROM clients WHERE client_status IS DISTINCT FROM false"
+    );
+    const activeIds = new Set(active.map((r) => r.id));
+    visible = clients.filter((c) => c.magnetClientId != null && activeIds.has(c.magnetClientId));
+  }
+
+  return visible.map((c) => ({
     clientAccountId: c.id,
     businessName: c.businessName,
     projectName: c.project?.name ?? null,
-    locationCount: c._count.gbpLocationLinks,
+    locationCount: parseGbpIds(c.gbpLocationIds).length,
     enabled: c.gbpConfig?.enabled ?? false,
     monitorEnabled: c.gbpConfig?.monitorEnabled ?? false,
     replyMode: c.gbpConfig?.replyMode ?? "MANUAL",
     hasConfig: !!c.gbpConfig,
   }));
+}
+
+/** Cancelled clients (magnet client_status = false) that still have at least one
+ *  linked GBP location — i.e. we can still fetch their reviews even though the
+ *  client is cancelled. Surfaced in the "Cancelled" tab for cleanup/awareness. */
+export async function listGbpCancelledRows(): Promise<GbpClientRow[]> {
+  await requireAdminOrManager();
+  if (!isMagnetConfigured()) return [];
+  const cancelled = await magnetQuery<{ id: number }>(
+    "SELECT id FROM clients WHERE client_status IS NOT DISTINCT FROM false"
+  );
+  const cancelledIds = cancelled.map((r) => r.id);
+  if (cancelledIds.length === 0) return [];
+  const clients = await prisma.clientAccount.findMany({
+    where: { magnetClientId: { in: cancelledIds } },
+    select: {
+      id: true,
+      businessName: true,
+      gbpLocationIds: true,
+      project: { select: { name: true } },
+      gbpConfig: { select: { enabled: true, monitorEnabled: true, replyMode: true } },
+    },
+    orderBy: { businessName: "asc" },
+  });
+  return clients
+    .map((c) => ({ c, count: parseGbpIds(c.gbpLocationIds).length }))
+    .filter(({ count }) => count > 0) // fetchable GBP only
+    .map(({ c, count }) => ({
+      clientAccountId: c.id,
+      businessName: c.businessName,
+      projectName: c.project?.name ?? null,
+      locationCount: count,
+      enabled: c.gbpConfig?.enabled ?? false,
+      monitorEnabled: c.gbpConfig?.monitorEnabled ?? false,
+      replyMode: c.gbpConfig?.replyMode ?? "MANUAL",
+      hasConfig: !!c.gbpConfig,
+    }));
+}
+
+// ---------------------------------------------------------------------------
+// Overview summary — the GBP-location funnel shown at the top of the page.
+// Counts every GBP location in the Google account and buckets it so the parts
+// reconcile: total = active + cancelled + unlinked (single unit, always sums).
+// ---------------------------------------------------------------------------
+
+export type GbpOverviewSummary = {
+  /** Every GBP location in the connected Google account (the "GBP accounts"). */
+  totalLocations: number;
+  /** Locations linked to a client (active + cancelled). */
+  linkedLocations: number;
+  /** Linked to a client that is active (hub-active + magnet-active). */
+  activeLocations: number;
+  /** Linked to a client that is NOT active (cancelled / archived). */
+  cancelledLocations: number;
+  /** Not linked to any client yet. */
+  unlinkedLocations: number;
+  /** Cancelled clients that still have ≥1 linked location (matches the tab). */
+  cancelledClients: number;
+};
+
+const EMPTY_SUMMARY: GbpOverviewSummary = {
+  totalLocations: 0, linkedLocations: 0, activeLocations: 0,
+  cancelledLocations: 0, unlinkedLocations: 0, cancelledClients: 0,
+};
+
+/** Location-level funnel for the overview header. Every location is counted
+ *  once into exactly one bucket, so active + cancelled + unlinked === total. */
+export async function getGbpOverviewSummary(): Promise<GbpOverviewSummary> {
+  await requireAdminOrManager();
+  if (!isGbpConfigured()) return EMPTY_SUMMARY;
+
+  const { locations, ownerByLocation, locationsByClient } = await resolveGbpLinkage();
+  const total = locations.length;
+
+  // Which owning client accounts count as "active" — same rule as the client
+  // list: hub-ACTIVE and (when magnet is configured) magnet client_status active.
+  const ownerIds = [...new Set(ownerByLocation.values())];
+  const accounts = ownerIds.length
+    ? await prisma.clientAccount.findMany({
+        where: { id: { in: ownerIds } },
+        select: { id: true, magnetClientId: true, status: true },
+      })
+    : [];
+
+  let activeMagnet: Set<number> | null = null;
+  if (isMagnetConfigured()) {
+    const active = await magnetQuery<{ id: number }>(
+      "SELECT id FROM clients WHERE client_status IS DISTINCT FROM false"
+    );
+    activeMagnet = new Set(active.map((r) => r.id));
+  }
+  const activeAccountIds = new Set(
+    accounts
+      .filter((a) => a.status === "ACTIVE" && (activeMagnet == null || (a.magnetClientId != null && activeMagnet.has(a.magnetClientId))))
+      .map((a) => a.id)
+  );
+
+  // Bucket each real location exactly once by its owning client's status.
+  let activeLoc = 0;
+  let linked = 0;
+  for (const loc of locations) {
+    const clientId = ownerByLocation.get(loc.name);
+    if (!clientId) continue; // unlinked
+    linked++;
+    if (activeAccountIds.has(clientId)) activeLoc++;
+  }
+  const unlinked = total - linked;
+  const cancelledLoc = linked - activeLoc;
+
+  // Cancelled clients (owning ≥1 location, but not an active account).
+  const cancelledClients = [...locationsByClient.keys()].filter((id) => !activeAccountIds.has(id)).length;
+
+  return {
+    totalLocations: total,
+    linkedLocations: linked,
+    activeLocations: activeLoc,
+    cancelledLocations: cancelledLoc,
+    unlinkedLocations: unlinked,
+    cancelledClients,
+  };
 }
 
 /** Flip the master automation switch for one client (lazily creates config). */
@@ -164,55 +303,115 @@ export async function updateGbpConfig(clientAccountId: string, patch: Partial<Gb
 }
 
 // ---------------------------------------------------------------------------
-// Client <-> location mapping (GbpLocationLink).
+// Client <-> location mapping — driven by ClientAccount.gbpLocationIds (edited
+// on the Clients page). See src/lib/gbp/linkage.ts for the resolver.
 // ---------------------------------------------------------------------------
 
-/** All existing location links. */
-export async function listGbpLinksAction() {
-  await requireAdminOrManager();
-  return listGbpLinks();
-}
-
-/** Locations from GBP that aren't linked to any client yet. */
+/** Locations from GBP not assigned to any client via the GBP id field. */
 export async function listUnlinkedGbpLocations(): Promise<GbpLocation[]> {
   await requireAdminOrManager();
   if (!isGbpConfigured()) return [];
-  const [all, links] = await Promise.all([listLocations(), listGbpLinks()]);
-  const linked = new Set(links.map((l) => l.locationName));
-  return all.filter((l) => !linked.has(l.name));
+  const { locations, ownerByLocation } = await resolveGbpLinkage();
+  return locations.filter((l) => !ownerByLocation.has(l.name));
 }
 
-export async function linkGbpLocationAction(
-  locationName: string,
-  clientAccountId: string,
-  title: string | null,
-  address: string | null
-) {
-  await requireAdminOrManager();
-  const link = await linkGbpLocation(locationName, clientAccountId, title, address);
-  revalidatePath(GBP_PATH);
-  return link;
-}
-
-export async function unlinkGbpLocationAction(locationName: string) {
-  await requireAdminOrManager();
-  await unlinkGbpLocation(locationName);
-  revalidatePath(GBP_PATH);
-  return { ok: true as const };
-}
-
-/** Suggest client links for currently-unlinked locations (fuzzy name match). */
-export async function suggestGbpMatches() {
+/** The GBP locations one client owns (resolved from its id field) — for the
+ *  read-only Locations tab in the client detail view. */
+export async function listClientGbpLocations(clientAccountId: string): Promise<GbpLocation[]> {
   await requireAdminOrManager();
   if (!isGbpConfigured()) return [];
-  const [unlinked, clients] = await Promise.all([
-    listUnlinkedGbpLocations(),
-    prisma.clientAccount.findMany({
-      where: { status: "ACTIVE" },
-      select: { id: true, businessName: true },
-    }),
-  ]);
-  return suggestLocationMatches(unlinked, clients);
+  return getClientGbpLocations(clientAccountId);
+}
+
+// ---------------------------------------------------------------------------
+// Auto-match backfill — seed ClientAccount.gbpLocationIds by fuzzy-matching
+// unassigned GBP locations to clients by business name. Review-then-apply.
+// ---------------------------------------------------------------------------
+
+export type GbpBackfillSuggestion = {
+  locationName: string;
+  locationId: string;
+  title: string;
+  address: string | null;
+  clientAccountId: string;
+  clientBusinessName: string;
+  clientActive: boolean;
+};
+
+/** Confident (single-client) name matches for every currently-unassigned GBP
+ *  location. Matches against ALL clients (active + cancelled) so cancelled
+ *  clients still holding a GBP location surface too. */
+export async function suggestGbpBackfill(): Promise<GbpBackfillSuggestion[]> {
+  await requireAdminOrManager();
+  if (!isGbpConfigured()) return [];
+  const { locations, ownerByLocation } = await resolveGbpLinkage();
+  const unassigned = locations.filter((l) => !ownerByLocation.has(l.name));
+  if (unassigned.length === 0) return [];
+
+  const clients = await prisma.clientAccount.findMany({
+    select: { id: true, businessName: true, magnetClientId: true, status: true },
+  });
+
+  let activeMagnet: Set<number> | null = null;
+  if (isMagnetConfigured()) {
+    const active = await magnetQuery<{ id: number }>(
+      "SELECT id FROM clients WHERE client_status IS DISTINCT FROM false"
+    );
+    activeMagnet = new Set(active.map((r) => r.id));
+  }
+  const isActive = (c: { magnetClientId: number | null; status: string }) =>
+    c.status === "ACTIVE" && (activeMagnet == null || (c.magnetClientId != null && activeMagnet.has(c.magnetClientId)));
+
+  const meta = new Map(clients.map((c) => [c.id, c]));
+  const suggestions = suggestLocationMatches(unassigned, clients.map((c) => ({ id: c.id, businessName: c.businessName })));
+  const locByName = new Map(locations.map((l) => [l.name, l]));
+
+  return suggestions.flatMap((s) => {
+    const loc = locByName.get(s.locationName);
+    const c = meta.get(s.clientAccountId);
+    if (!loc || !c) return [];
+    return [{
+      locationName: loc.name,
+      locationId: loc.name.match(/locations\/([^/]+)/)?.[1] ?? loc.name,
+      title: loc.title,
+      address: loc.address,
+      clientAccountId: c.id,
+      clientBusinessName: c.businessName,
+      clientActive: isActive(c),
+    }];
+  });
+}
+
+/** Append the chosen location ids to each client's gbpLocationIds (deduped). */
+export async function applyGbpBackfill(
+  assignments: { clientAccountId: string; locationId: string }[]
+): Promise<{ applied: number; clients: number }> {
+  await requireAdminOrManager();
+  const byClient = new Map<string, string[]>();
+  for (const a of assignments) {
+    const arr = byClient.get(a.clientAccountId) ?? [];
+    if (!arr.includes(a.locationId)) arr.push(a.locationId);
+    byClient.set(a.clientAccountId, arr);
+  }
+  let applied = 0;
+  for (const [clientAccountId, ids] of byClient) {
+    const client = await prisma.clientAccount.findUnique({
+      where: { id: clientAccountId },
+      select: { gbpLocationIds: true },
+    });
+    const existing = parseGbpIds(client?.gbpLocationIds);
+    const added = ids.filter((id) => !existing.includes(id));
+    if (added.length === 0) continue;
+    const merged = [...existing, ...added];
+    await prisma.clientAccount.update({
+      where: { id: clientAccountId },
+      data: { gbpLocationIds: merged.join(",") },
+    });
+    applied += added.length;
+  }
+  revalidatePath(GBP_PATH);
+  revalidatePath("/analytics/clients");
+  return { applied, clients: byClient.size };
 }
 
 // ---------------------------------------------------------------------------
@@ -234,23 +433,25 @@ export async function syncAllGbpClients(): Promise<{ clients: number; synced: nu
   await requireAdminOrManager();
   if (!isGbpConfigured()) return { clients: 0, synced: 0, created: 0 };
   const { syncGbpReviewsForClient } = await import("@/lib/gbp/sync");
-  const groups = await prisma.gbpLocationLink.findMany({
-    select: { clientAccountId: true },
-    distinct: ["clientAccountId"],
+  // Every client that has ≥1 GBP location assigned via the id field.
+  const clients = await prisma.clientAccount.findMany({
+    where: { gbpLocationIds: { not: null } },
+    select: { id: true, gbpLocationIds: true },
   });
+  const withLocations = clients.filter((c) => parseGbpIds(c.gbpLocationIds).length > 0);
   let synced = 0;
   let created = 0;
-  for (const { clientAccountId } of groups) {
+  for (const { id } of withLocations) {
     try {
-      const r = await syncGbpReviewsForClient(clientAccountId);
+      const r = await syncGbpReviewsForClient(id);
       synced += r.synced;
       created += r.created;
     } catch (e) {
-      console.error(`[gbp] sync-all failed for ${clientAccountId}:`, e instanceof Error ? e.message : e);
+      console.error(`[gbp] sync-all failed for ${id}:`, e instanceof Error ? e.message : e);
     }
   }
   revalidatePath(GBP_PATH);
-  return { clients: groups.length, synced, created };
+  return { clients: withLocations.length, synced, created };
 }
 
 /** List persisted review records for a client (newest first). */

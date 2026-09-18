@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
 import { batchGetReviews, groupByAccount } from "./api";
+import { getClientGbpLocationNames } from "./linkage";
 import type { GbpReview } from "./types";
 
 type SyncReview = GbpReview & { clientAccountId: string };
@@ -38,8 +39,8 @@ export function reviewUpsertData(r: SyncReview) {
 export async function syncGbpReviewsForClient(
   clientAccountId: string
 ): Promise<{ synced: number; created: number }> {
-  const links = await prisma.gbpLocationLink.findMany({ where: { clientAccountId } });
-  const byAccount = groupByAccount(links.map((l) => l.locationName));
+  const locationNames = await getClientGbpLocationNames(clientAccountId);
+  const byAccount = groupByAccount(locationNames);
   let synced = 0;
   let created = 0;
   for (const [accountName, locationNames] of byAccount) {

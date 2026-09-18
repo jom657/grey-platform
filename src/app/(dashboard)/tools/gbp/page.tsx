@@ -1,6 +1,6 @@
 import { Star } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { getGbpConfigured, listGbpClientRows } from "@/actions/gbp";
+import { getGbpConfigured, listGbpClientRows, getGbpOverviewSummary } from "@/actions/gbp";
 import { GbpAutomationView } from "@/components/tools/gbp/GbpManagerView";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,9 @@ export const dynamic = "force-dynamic";
 export default async function GbpAutomationPage() {
   await requireAdminOrManager();
   const configured = await getGbpConfigured();
-  const rows = configured ? await listGbpClientRows() : [];
+  const [rows, summary] = configured
+    ? await Promise.all([listGbpClientRows(), getGbpOverviewSummary()])
+    : [[], { totalLocations: 0, linkedLocations: 0, activeLocations: 0, cancelledLocations: 0, unlinkedLocations: 0, cancelledClients: 0 }];
 
   return (
     <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
@@ -32,7 +34,7 @@ export default async function GbpAutomationPage() {
       </header>
 
       {configured ? (
-        <GbpAutomationView rows={rows} />
+        <GbpAutomationView rows={rows} summary={summary} />
       ) : (
         <div className="rounded-2xl border border-dashed border-border/60 px-6 py-10 text-center">
           <p className="text-[14px] font-medium">Google Business Profile isn&apos;t configured</p>

@@ -192,6 +192,13 @@ model ClientAccount {
   // HighLevel sub-account (CRM).
   ghlLocationId String?
 
+  // Google Business Profile location id(s) this client owns — the basis for the
+  // GBP Automation tool's linked/unlinked + active/cancelled funnel. Multiple
+  // (multi-branch) are stored comma-separated, same pattern as lsaCustomerId. A
+  // token matches a live GBP location by its location id or full resource name
+  // (accounts/{a}/locations/{id}). Hub-only — not a magnet column.
+  gbpLocationIds String?
+
   // Stripe customer for live billing status on the Clients Page. Nullable —
   // set via the hybrid picker (auto-suggest + admin confirm). Derived status
   // is computed on read; nothing else is stored.

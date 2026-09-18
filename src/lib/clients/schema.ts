@@ -31,6 +31,7 @@ export const clientAccountPatchSchema = z.object({
   googleAdsId: optStr(255),
   lsaCustomerId: optStr(255),
   ghlLocationId: optStr(255),
+  gbpLocationIds: optStr(2048),
   // Links & dashboards
   services: optStr(1024),
   clientDrive: optStr(1024),

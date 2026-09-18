@@ -156,6 +156,7 @@ export function ClientEditSheet({
           fbAccountId: c.fbAccountId,
           ghlLocationId: c.ghlLocationId,
           lsaCustomerId: c.lsaCustomerId,
+          gbpLocationIds: c.gbpLocationIds,
           services: c.services,
           clientDrive: c.clientDrive,
           clientSheet: c.clientSheet,
@@ -332,6 +333,16 @@ export function ClientEditSheet({
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   Multiple LSA accounts? Separate IDs with commas (e.g.{" "}
                   <code className="font-mono">1705360921,1234567890</code>).
+                </p>
+              </div>
+              <div className="col-span-2">
+                <TextField name="gbpLocationIds" label="GBP Location ID" full register={register} errors={errors} />
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Google Business Profile location id (from the location&apos;s
+                  URL / Business Profile Manager). This links the client to their
+                  Google reviews in GBP Automation. Multiple branches? Separate
+                  with commas (e.g.{" "}
+                  <code className="font-mono">12345678901234567890,accounts/…/locations/…</code>).
                 </p>
               </div>
             </div>
