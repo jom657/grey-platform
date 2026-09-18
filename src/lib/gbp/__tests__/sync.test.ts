@@ -31,4 +31,16 @@ describe("reviewUpsertData", () => {
     expect(d.comment).toBeNull();
     expect(d.clientAccountId).toBe("c1");
   });
+
+  it("strips NUL bytes Postgres rejects (reviewer, comment, owner reply)", () => {
+    const d = reviewUpsertData({
+      ...base,
+      reviewer: "Jo\u0000hn",
+      comment: "wonder\u0000ful",
+      reply: { comment: "tha\u0000nks", updateTime: "2026-01-02T00:00:00Z" },
+    });
+    expect(d.reviewer).toBe("John");
+    expect(d.comment).toBe("wonderful");
+    expect(d.ownerReplyComment).toBe("thanks");
+  });
 });

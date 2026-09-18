@@ -6,6 +6,15 @@ import type { GbpReview } from "./types";
 type SyncReview = GbpReview & { clientAccountId: string };
 
 /**
+ * Strip NUL bytes (\u0000). Google review text occasionally contains them and
+ * Postgres `text` columns reject them ("invalid byte sequence for encoding
+ * UTF8: 0x00"), which would abort the whole client's sync.
+ */
+function clean<T extends string | null | undefined>(s: T): T {
+  return (typeof s === "string" ? (s.replace(/\u0000/g, "") as T) : s);
+}
+
+/**
  * Build the upsert payload for one review. When Google already shows an owner
  * reply we force replyState=POSTED; otherwise we DON'T set replyState so a
  * locally-DRAFTED reply is preserved by the caller's `update` branch (a draft
@@ -16,11 +25,11 @@ export function reviewUpsertData(r: SyncReview) {
   return {
     locationName: r.name,
     clientAccountId: r.clientAccountId,
-    reviewer: r.reviewer,
+    reviewer: clean(r.reviewer),
     starRating: r.starRating,
-    comment: r.comment || null,
+    comment: clean(r.comment) || null,
     reviewCreateTime: r.createTime ? new Date(r.createTime) : null,
-    ownerReplyComment: r.reply?.comment ?? null,
+    ownerReplyComment: clean(r.reply?.comment) ?? null,
     ownerReplyUpdateTime: r.reply?.updateTime ? new Date(r.reply.updateTime) : null,
     ...(hasReply
       ? {
