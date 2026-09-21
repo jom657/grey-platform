@@ -162,11 +162,6 @@ export function GbpAutomationView({ rows: initialRows, summary: initialSummary }
   const activeShown = rows.filter(matchClient);
   const cancelledShown = (cancelledRows ?? []).filter(matchClient);
   const unlinkedShown = (unlinkedLocs ?? []).filter((l) => !q || l.title.toLowerCase().includes(q) || (l.address ?? "").toLowerCase().includes(q));
-  const TABS: ["active" | "cancelled" | "unlinked", string][] = [
-    ["active", "Active clients"],
-    ["cancelled", "Cancelled clients"],
-    ["unlinked", "Unlinked locations"],
-  ];
   const header = {
     active: {
       title: "Business Profile clients",
@@ -178,18 +173,8 @@ export function GbpAutomationView({ rows: initialRows, summary: initialSummary }
 
   return (
     <div className="space-y-5">
-      <SummaryBand summary={summary} />
-
-      {/* Views are different lists (clients vs locations), so no counts here —
-          the funnel above owns the numbers. */}
-      <div className="flex items-center gap-1.5 flex-wrap">
-        {TABS.map(([v, label]) => (
-          <button key={v} onClick={() => switchView(v)}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium ring-1 ring-inset transition-colors ${view === v ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/30" : "text-muted-foreground ring-border/50 hover:bg-muted/50"}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {/* The band's hero + breakdown cards double as the view switcher. */}
+      <SummaryBand summary={summary} view={view} onSelect={switchView} />
 
       <LsaPanel>
         <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-4">
@@ -203,16 +188,16 @@ export function GbpAutomationView({ rows: initialRows, summary: initialSummary }
             </div>
           </div>
           {view === "active" && (
-            <div className="flex items-center gap-2 shrink-0">
-              <Button size="sm" variant="outline" className="gap-1.5 h-8" disabled={pending} onClick={() => setBackfillOpen(true)} title="Auto-match unassigned GBP locations to clients by name">
-                <Wand2 className="h-3.5 w-3.5" />
-                Suggest matches
-              </Button>
-              <Button size="sm" variant="outline" className="gap-1.5 h-8" disabled={pending} onClick={onSyncAll} title="Pull the latest reviews for every client with linked locations">
-                <RefreshCw className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`} />
-                Sync all
-              </Button>
-            </div>
+            <Button size="sm" variant="outline" className="gap-1.5 h-8 shrink-0" disabled={pending} onClick={onSyncAll} title="Pull the latest reviews for every client with linked locations">
+              <RefreshCw className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`} />
+              Sync all
+            </Button>
+          )}
+          {view === "unlinked" && (
+            <Button size="sm" variant="outline" className="gap-1.5 h-8 shrink-0" disabled={pending} onClick={() => setBackfillOpen(true)} title="Auto-match unassigned GBP locations to clients by name">
+              <Wand2 className="h-3.5 w-3.5" />
+              Suggest matches
+            </Button>
           )}
         </div>
 
@@ -350,7 +335,15 @@ function BackfillDialog({ open, onOpenChange, onApplied }: {
 }
 
 /* ---------- overview summary band (GBP-location funnel) ---------- */
-function SummaryBand({ summary: s }: { summary: GbpOverviewSummary }) {
+function SummaryBand({
+  summary: s,
+  view,
+  onSelect,
+}: {
+  summary: GbpOverviewSummary;
+  view: "active" | "cancelled" | "unlinked";
+  onSelect: (v: "active" | "cancelled" | "unlinked") => void;
+}) {
   const total = s.totalLocations;
   const pct = (n: number) => (total ? (n / total) * 100 : 0);
   const parts = [
@@ -362,8 +355,13 @@ function SummaryBand({ summary: s }: { summary: GbpOverviewSummary }) {
   return (
     <LsaPanel bodyClassName="p-5 sm:p-6">
       <div className="grid gap-6 lg:grid-cols-[minmax(190px,auto)_1fr] lg:gap-10 lg:items-center">
-        {/* Hero — the total GBP account count */}
-        <div className="flex items-center gap-4">
+        {/* Hero — the total GBP account count; click to view active clients */}
+        <button
+          type="button"
+          onClick={() => onSelect("active")}
+          title="View active clients"
+          className="-m-2 flex items-center gap-4 rounded-2xl p-2 text-left transition-colors hover:bg-muted/20"
+        >
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
             <MapPin className="h-7 w-7" />
           </div>
@@ -371,24 +369,38 @@ function SummaryBand({ summary: s }: { summary: GbpOverviewSummary }) {
             <p className="text-[42px] font-bold tabular-nums leading-none tracking-tight">{total}</p>
             <p className="mt-1.5 text-[12px] text-muted-foreground leading-snug">GBP locations in your Google account</p>
           </div>
-        </div>
+        </button>
 
-        {/* Breakdown — these three always add up to the total above */}
+        {/* Breakdown — these three always add up to the total; each switches view */}
         <div className="space-y-3">
           <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted/40 ring-1 ring-inset ring-border/40">
             {parts.map((p) => p.value > 0 && <div key={p.key} className={p.bar} style={{ width: `${pct(p.value)}%` }} title={`${p.label}: ${p.value}`} />)}
           </div>
           <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-            {parts.map((p) => (
-              <div key={p.key} className="analytics-subcard rounded-xl border border-border/60 px-3.5 py-3">
-                <div className="flex items-center gap-1.5">
-                  <span className={`h-2 w-2 rounded-full shrink-0 ${p.dot}`} />
-                  <span className="text-[11px] font-medium text-muted-foreground truncate">{p.label}</span>
-                </div>
-                <p className={`mt-1.5 text-[24px] font-bold tabular-nums leading-none ${p.text}`}>{p.value}</p>
-                <p className="mt-1 text-[10.5px] text-muted-foreground/70 leading-tight">{p.sub}</p>
-              </div>
-            ))}
+            {parts.map((p) => {
+              const selected = view === p.key;
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => onSelect(p.key)}
+                  aria-pressed={selected}
+                  title={`View ${p.label.toLowerCase()}`}
+                  className={`analytics-subcard rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                    selected
+                      ? "border-emerald-500/50 bg-emerald-500/[0.06] ring-1 ring-inset ring-emerald-500/40"
+                      : "border-border/60 hover:border-border hover:bg-muted/20"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className={`h-2 w-2 rounded-full shrink-0 ${p.dot}`} />
+                    <span className="text-[11px] font-medium text-muted-foreground truncate">{p.label}</span>
+                  </div>
+                  <p className={`mt-1.5 text-[24px] font-bold tabular-nums leading-none ${p.text}`}>{p.value}</p>
+                  <p className="mt-1 text-[10.5px] text-muted-foreground/70 leading-tight">{p.sub}</p>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
