@@ -105,6 +105,7 @@ export function GbpAutomationView({ rows: initialRows, summary: initialSummary }
   const [cancelledRows, setCancelledRows] = useState<GbpClientRow[] | null>(null);
   const [unlinkedLocs, setUnlinkedLocs] = useState<GbpLocation[] | null>(null);
   const [view, setView] = useState<"active" | "cancelled" | "unlinked">("active");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "ready" | "setup">("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<GbpClientRow | null>(null);
   const [detailTab, setDetailTab] = useState<Tab>("reviews");
@@ -127,7 +128,7 @@ export function GbpAutomationView({ rows: initialRows, summary: initialSummary }
     });
   }
   function switchView(v: "active" | "cancelled" | "unlinked") {
-    setView(v); setQuery("");
+    setView(v); setQuery(""); setStatusFilter("all");
     if (v === "cancelled" && cancelledRows === null) startViewLoad(async () => setCancelledRows(await listGbpCancelledRows()));
     if (v === "unlinked" && unlinkedLocs === null) startViewLoad(async () => setUnlinkedLocs(await listUnlinkedGbpLocations()));
   }
@@ -159,7 +160,23 @@ export function GbpAutomationView({ rows: initialRows, summary: initialSummary }
 
   const q = query.trim().toLowerCase();
   const matchClient = (r: GbpClientRow) => !q || r.businessName.toLowerCase().includes(q) || (r.projectName?.toLowerCase().includes(q) ?? false);
-  const activeShown = rows.filter(matchClient);
+  const clientStatus = (r: GbpClientRow): "active" | "ready" | "setup" =>
+    r.enabled ? "active" : r.locationCount > 0 ? "ready" : "setup";
+  const statusCounts = {
+    all: rows.length,
+    active: rows.filter((r) => clientStatus(r) === "active").length,
+    ready: rows.filter((r) => clientStatus(r) === "ready").length,
+    setup: rows.filter((r) => clientStatus(r) === "setup").length,
+  };
+  const STATUS_TABS: [typeof statusFilter, string][] = [
+    ["all", "All"],
+    ["setup", "Setup needed"],
+    ["ready", "Ready"],
+    ["active", "Active"],
+  ];
+  const activeShown = rows
+    .filter(matchClient)
+    .filter((r) => statusFilter === "all" || clientStatus(r) === statusFilter);
   const cancelledShown = (cancelledRows ?? []).filter(matchClient);
   const unlinkedShown = (unlinkedLocs ?? []).filter((l) => !q || l.title.toLowerCase().includes(q) || (l.address ?? "").toLowerCase().includes(q));
   const header = {
@@ -175,6 +192,30 @@ export function GbpAutomationView({ rows: initialRows, summary: initialSummary }
     <div className="space-y-5">
       {/* The band's hero + breakdown cards double as the view switcher. */}
       <SummaryBand summary={summary} view={view} onSelect={switchView} />
+
+      {/* Status sub-tabs — filter the active-clients list by automation status. */}
+      {view === "active" && (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="mr-1 text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground/70">
+            Clients
+          </span>
+          {STATUS_TABS.map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setStatusFilter(key)}
+              aria-pressed={statusFilter === key}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium ring-1 ring-inset transition-colors ${
+                statusFilter === key
+                  ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/30"
+                  : "text-muted-foreground ring-border/50 hover:bg-muted/50"
+              }`}
+            >
+              {label}
+              <span className="tabular-nums opacity-70">{statusCounts[key]}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <LsaPanel>
         <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-4">
@@ -347,9 +388,9 @@ function SummaryBand({
   const total = s.totalLocations;
   const pct = (n: number) => (total ? (n / total) * 100 : 0);
   const parts = [
-    { key: "active", label: "Active", sub: "linked to an active client", value: s.activeLocations, dot: "bg-emerald-500", bar: "bg-emerald-500", text: "text-emerald-600 dark:text-emerald-400" },
-    { key: "cancelled", label: "Cancelled", sub: "linked to a cancelled client", value: s.cancelledLocations, dot: "bg-rose-500", bar: "bg-rose-500", text: "text-rose-600 dark:text-rose-400" },
-    { key: "unlinked", label: "Unlinked", sub: "not assigned yet", value: s.unlinkedLocations, dot: "bg-slate-400 dark:bg-slate-500", bar: "bg-slate-300 dark:bg-slate-600", text: "text-foreground" },
+    { key: "active", label: "Linked", sub: "locations on active clients", value: s.activeLocations, dot: "bg-emerald-500", bar: "bg-emerald-500", text: "text-emerald-600 dark:text-emerald-400" },
+    { key: "cancelled", label: "Cancelled", sub: "locations on cancelled clients", value: s.cancelledLocations, dot: "bg-rose-500", bar: "bg-rose-500", text: "text-rose-600 dark:text-rose-400" },
+    { key: "unlinked", label: "Unlinked", sub: "locations not assigned yet", value: s.unlinkedLocations, dot: "bg-slate-400 dark:bg-slate-500", bar: "bg-slate-300 dark:bg-slate-600", text: "text-foreground" },
   ] as const;
 
   return (
