@@ -7,36 +7,61 @@ const INFO = "https://mybusinessbusinessinformation.googleapis.com/v1";
 const V4 = "https://mybusiness.googleapis.com/v4";
 
 const REVIEW_PAGE_CAP = 5;
+const REQUEST_TIMEOUT_MS = 30_000;
 
 async function authed(url: string, init: RequestInit = {}): Promise<Response> {
   const token = await getGbpAccessToken();
-  const res = await fetch(url, {
-    ...init,
-    headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
-    throw new Error(`GBP ${init.method ?? "GET"} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      ...init,
+      signal: ctrl.signal,
+      headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new Error(`GBP ${init.method ?? "GET"} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    }
+    return res;
+  } finally {
+    clearTimeout(timer);
   }
-  return res;
 }
 
-/** All locations under the agency account(s). */
-export async function listLocations(): Promise<GbpLocation[]> {
+// listLocations is the same for every client in a given run and is hit once per
+// client during "Sync all". Cache it briefly so a 40-client sync makes one
+// account-list fetch instead of 40 (also speeds the overview page's calls).
+const LOCATIONS_TTL_MS = 5 * 60_000;
+let locationsCache: { at: number; data: GbpLocation[] } | null = null;
+
+/** All locations under the agency account(s). Cached for a few minutes; pass
+ *  `force` to bypass the cache after linking changes. */
+export async function listLocations(force = false): Promise<GbpLocation[]> {
+  if (!force && locationsCache && Date.now() - locationsCache.at < LOCATIONS_TTL_MS) {
+    return locationsCache.data;
+  }
   const acc = (await (await authed(`${ACCT}/accounts`)).json()) as { accounts?: { name: string }[] };
   const out: GbpLocation[] = [];
   for (const a of acc.accounts ?? []) {
     const mask = "readMask=name,title,storefrontAddress";
-    const loc = (await (await authed(`${INFO}/${a.name}/locations?${mask}&pageSize=100`)).json()) as {
-      locations?: { name?: string }[];
-    };
-    for (const l of loc.locations ?? []) {
-      // Business Information returns `locations/{id}`; v4 reviews need the full
-      // `accounts/{acct}/locations/{id}` path, so stitch the parent account on.
-      const raw = l as Parameters<typeof parseLocation>[0];
-      const full = raw.name?.startsWith("accounts/") ? raw.name : `${a.name}/${raw.name}`;
-      out.push(parseLocation({ ...raw, name: full }));
-    }
+    let pageToken: string | undefined;
+    do {
+      const pt = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";
+      const loc = (await (await authed(`${INFO}/${a.name}/locations?${mask}&pageSize=100${pt}`)).json()) as {
+        locations?: { name?: string }[];
+        nextPageToken?: string;
+      };
+      for (const l of loc.locations ?? []) {
+        // Business Information returns `locations/{id}`; v4 reviews need the full
+        // `accounts/{acct}/locations/{id}` path, so stitch the parent account on.
+        const raw = l as Parameters<typeof parseLocation>[0];
+        const full = raw.name?.startsWith("accounts/") ? raw.name : `${a.name}/${raw.name}`;
+        out.push(parseLocation({ ...raw, name: full }));
+      }
+      pageToken = loc.nextPageToken;
+    } while (pageToken);
   }
+  locationsCache = { at: Date.now(), data: out };
   return out;
 }
 

@@ -1,4 +1,4 @@
-import { buildReplyPrompt, fallbackReply, draftReviewReply } from "@/lib/gbp/reply-drafter";
+import { buildReplyPrompt, fallbackReply, draftReviewReply, stripDashes } from "@/lib/gbp/reply-drafter";
 import type { GbpReview } from "@/lib/gbp/types";
 
 const positive: GbpReview = {
@@ -28,6 +28,23 @@ it("injects signature and style instructions from the options object", () => {
   expect(p).toContain("Roofing co");
   expect(p).toContain("— The Founders Team");
   expect(p).toContain("Never mention pricing");
+});
+
+it("prompt tells the model to sound human and avoid dashes", () => {
+  const p = buildReplyPrompt(positive);
+  expect(p).toMatch(/real person/i);
+  expect(p).toMatch(/do not use dashes/i);
+});
+
+it("stripDashes removes em/en dashes and spaced hyphens, keeps in-word hyphens", () => {
+  expect(stripDashes("Fast, honest, local—that's our promise!")).toBe("Fast, honest, local, that's our promise!");
+  expect(stripDashes("make it right – please reach out")).toBe("make it right, please reach out");
+  expect(stripDashes("call now - we can help")).toBe("call now, we can help");
+  expect(stripDashes("on-brand and top-notch")).toBe("on-brand and top-notch");
+});
+
+it("fallbacks contain no dash punctuation", () => {
+  expect(fallbackReply(negative)).not.toMatch(/[‒–—―]/);
 });
 
 it("fallback is warm for high ratings and de-escalating for low", () => {

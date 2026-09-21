@@ -67,7 +67,7 @@ import {
   type AutoRateProposal,
 } from "@/actions/lsa-automation";
 import Link from "next/link";
-import { LsaPanel, StatTile, LeadAvatar } from "@/components/lsa/lsa-ui";
+import { LsaPanel, LeadAvatar } from "@/components/lsa/lsa-ui";
 import { LsaInboxView } from "@/components/lsa/LsaInboxView";
 
 type Followup = { delayMinutes: number; template: string };
@@ -184,11 +184,13 @@ function ToggleRow({
   checked,
   onChange,
   disabled,
+  hint,
 }: {
   label: string;
   checked: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean;
+  hint?: string;
 }) {
   return (
     <div
@@ -196,9 +198,121 @@ function ToggleRow({
         disabled ? "opacity-50" : ""
       }`}
     >
-      <span className="text-[12.5px]">{label}</span>
+      <span className="flex items-center gap-1.5 text-[12.5px]">
+        {label}
+        {hint && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={`${label} — details`}
+                className="text-muted-foreground/60 transition-colors hover:text-muted-foreground"
+              >
+                <Info className="h-3.5 w-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-[240px] text-left leading-relaxed">
+              {hint}
+            </TooltipContent>
+          </Tooltip>
+        )}
+      </span>
       <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </div>
+  );
+}
+
+type LsaListFilter = "all" | "active" | "ready" | "setup";
+
+/** GBP-style summary band: hero total on the left, a proportion bar + three
+ *  breakdown cards on the right. The three cards are mutually exclusive and add
+ *  up to the total, and each one (plus the hero) filters the accounts table. */
+function LsaSummaryBand({
+  total,
+  active,
+  ready,
+  setup,
+  filter,
+  onFilter,
+}: {
+  total: number;
+  active: number;
+  ready: number;
+  setup: number;
+  filter: LsaListFilter;
+  onFilter: (f: LsaListFilter) => void;
+}) {
+  const pct = (n: number) => (total ? (n / total) * 100 : 0);
+  const parts = [
+    { key: "active", label: "Active", sub: "auto-reply on", value: active, dot: "bg-emerald-500", bar: "bg-emerald-500", text: "text-emerald-600 dark:text-emerald-400" },
+    { key: "ready", label: "Ready", sub: "configured, off", value: ready, dot: "bg-blue-500", bar: "bg-blue-500", text: "text-blue-600 dark:text-blue-400" },
+    { key: "setup", label: "Setup needed", sub: "not configured", value: setup, dot: "bg-amber-500", bar: "bg-amber-500", text: "text-amber-600 dark:text-amber-400" },
+  ] as const;
+
+  return (
+    <LsaPanel bodyClassName="p-5 sm:p-6">
+      <div className="grid gap-6 lg:grid-cols-[minmax(190px,auto)_1fr] lg:gap-10 lg:items-center">
+        {/* Hero — total accounts; click to clear the filter */}
+        <button
+          type="button"
+          onClick={() => onFilter("all")}
+          aria-pressed={filter === "all"}
+          title="Show all accounts"
+          className={`-m-2 flex items-center gap-4 rounded-2xl p-2 text-left transition-colors ${
+            filter === "all" ? "" : "hover:bg-muted/20"
+          }`}
+        >
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25 shrink-0">
+            <Radio className="h-7 w-7" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[42px] font-bold tabular-nums leading-none tracking-tight">{total}</p>
+            <p className="mt-1.5 text-[12px] text-muted-foreground leading-snug">
+              {filter === "all" ? "LSA accounts linked" : "Showing filtered · tap to reset"}
+            </p>
+          </div>
+        </button>
+
+        {/* Breakdown — the three cards always add up to the total */}
+        <div className="space-y-3">
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted/40 ring-1 ring-inset ring-border/40">
+            {parts.map(
+              (p) =>
+                p.value > 0 && (
+                  <div key={p.key} className={p.bar} style={{ width: `${pct(p.value)}%` }} title={`${p.label}: ${p.value}`} />
+                )
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+            {parts.map((p) => {
+              const selected = filter === p.key;
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => onFilter(selected ? "all" : p.key)}
+                  aria-pressed={selected}
+                  title={`Filter: ${p.label}`}
+                  className={`analytics-subcard rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                    selected
+                      ? "border-emerald-500/50 bg-emerald-500/[0.06] ring-1 ring-inset ring-emerald-500/40"
+                      : "border-border/60 hover:border-border hover:bg-muted/20"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className={`h-2 w-2 rounded-full shrink-0 ${p.dot}`} />
+                    <span className="text-[11px] font-medium text-muted-foreground truncate">{p.label}</span>
+                  </div>
+                  <p className={`mt-1.5 text-[24px] font-bold tabular-nums leading-none ${p.text}`}>{p.value}</p>
+                  <p className="mt-1 text-[10.5px] text-muted-foreground/70 leading-tight">{p.sub}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </LsaPanel>
   );
 }
 
@@ -208,19 +322,24 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
   const [ratingFor, setRatingFor] = useState<LsaAccountView | null>(null);
   const [viewing, setViewing] = useState<LsaAccountView | null>(null);
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<LsaListFilter>("all");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (r) =>
+    return rows.filter((r) => {
+      if (filter === "active" && !r.enabled) return false;
+      if (filter === "ready" && !(r.hasConfig && !r.enabled)) return false;
+      if (filter === "setup" && r.hasConfig) return false;
+      if (!q) return true;
+      return (
         r.businessName.toLowerCase().includes(q) ||
         r.lsaCustomerId.includes(q) ||
         (r.projectName?.toLowerCase().includes(q) ?? false)
-    );
-  }, [rows, query]);
+      );
+    });
+  }, [rows, query, filter]);
 
   function onReconcileAll() {
     startTransition(async () => {
@@ -241,8 +360,9 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
   const stats = useMemo(() => {
     const total = rows.length;
     const active = rows.filter((r) => r.enabled).length;
-    const configured = rows.filter((r) => r.hasConfig).length;
-    return { total, active, configured };
+    const ready = rows.filter((r) => r.hasConfig && !r.enabled).length;
+    const setup = rows.filter((r) => !r.hasConfig).length;
+    return { total, active, ready, setup };
   }, [rows]);
 
   // Messages icon → quick-access modal (peek without leaving the list).
@@ -274,16 +394,15 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
 
   return (
     <div className="space-y-5">
-      {/* Summary tiles */}
-      <div className="grid grid-cols-3 gap-3 sm:max-w-md">
-        <StatTile label="Accounts" value={stats.total} />
-        <StatTile
-          label="Active"
-          value={stats.active}
-          accent="text-emerald-600 dark:text-emerald-300"
-        />
-        <StatTile label="Configured" value={stats.configured} />
-      </div>
+      {/* Summary band — click the hero or a card to filter the accounts list */}
+      <LsaSummaryBand
+        total={stats.total}
+        active={stats.active}
+        ready={stats.ready}
+        setup={stats.setup}
+        filter={filter}
+        onFilter={setFilter}
+      />
 
       <LsaPanel>
         {/* Panel header */}
@@ -370,7 +489,15 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
                         colSpan={5}
                         className="px-5 py-12 text-center text-[12.5px] text-muted-foreground"
                       >
-                        No accounts match &ldquo;{query}&rdquo;.
+                        {query
+                          ? `No accounts match “${query}”.`
+                          : filter === "active"
+                            ? "No clients have auto-reply turned on yet."
+                            : filter === "ready"
+                              ? "No configured clients are currently off."
+                              : filter === "setup"
+                                ? "Every client has been configured."
+                                : "No accounts."}
                       </td>
                     </tr>
                   ) : (
@@ -1085,14 +1212,57 @@ function ConfigDialog({
                 </p>
               )}
               <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
-                <p className="text-[13px] font-medium">Send WhatsApp alerts</p>
+                <span className="flex items-center gap-1.5 text-[13px] font-medium">
+                  Send WhatsApp alerts
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-label="Send WhatsApp alerts — details"
+                        className="text-muted-foreground/60 transition-colors hover:text-muted-foreground"
+                      >
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-[260px] text-left leading-relaxed">
+                      Master switch. When on, the events below post into this
+                      client&apos;s linked WhatsApp group. When off, no alerts are
+                      sent regardless of the individual toggles.
+                    </TooltipContent>
+                  </Tooltip>
+                </span>
                 <Switch checked={waEnabled} onCheckedChange={setWaEnabled} />
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
-                <ToggleRow label="New lead" checked={waNewLead} onChange={setWaNewLead} disabled={!waEnabled} />
-                <ToggleRow label="Consumer replies" checked={waConsumerReply} onChange={setWaConsumerReply} disabled={!waEnabled} />
-                <ToggleRow label="Auto-reply sent" checked={waAutoReply} onChange={setWaAutoReply} disabled={!waEnabled} />
-                <ToggleRow label="Lead went cold" checked={waSequenceComplete} onChange={setWaSequenceComplete} disabled={!waEnabled} />
+                <ToggleRow
+                  label="New lead"
+                  checked={waNewLead}
+                  onChange={setWaNewLead}
+                  disabled={!waEnabled}
+                  hint="Posts to the WhatsApp group the moment a brand-new LSA lead is pulled in from Google, with the service and a preview of the message."
+                />
+                <ToggleRow
+                  label="Consumer replies"
+                  checked={waConsumerReply}
+                  onChange={setWaConsumerReply}
+                  disabled={!waEnabled}
+                  hint="Alerts when the customer sends a message back on a lead, with a preview of what they said — so the team can jump in."
+                />
+                <ToggleRow
+                  label="Auto-reply sent"
+                  checked={waAutoReply}
+                  onChange={setWaAutoReply}
+                  disabled={!waEnabled}
+                  hint="Confirms in the group each time the automation sends a reply — the first auto-reply or any follow-up step — including the exact text sent."
+                />
+                <ToggleRow
+                  label="Lead went cold"
+                  checked={waSequenceComplete}
+                  onChange={setWaSequenceComplete}
+                  disabled={!waEnabled}
+                  hint="Fires when the whole follow-up sequence finishes with no reply from the customer, e.g. 'went cold after 3 follow-ups.'"
+                />
               </div>
             </section>
 

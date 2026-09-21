@@ -49,6 +49,29 @@ function PanelHeader({ children }: { children: ReactNode }) {
   );
 }
 
+/** Message body with a See more / See less toggle for long text (call
+ *  transcripts especially) so one long message can't dominate the thread. */
+const CLAMP_CHARS = 420;
+function MessageText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > CLAMP_CHARS;
+  const shown = !long || open ? text : `${text.slice(0, CLAMP_CHARS).trimEnd()}…`;
+  return (
+    <>
+      <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">{shown}</p>
+      {long && (
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="mt-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
+        >
+          {open ? "See less" : "See more"}
+        </button>
+      )}
+    </>
+  );
+}
+
 export function LeadDetailView({
   lsaCustomerId,
   businessName,
@@ -90,6 +113,9 @@ export function LeadDetailView({
   const bad = detail.rating === "BAD";
   const closed = detail.status === "BOOKED" || detail.status === "ARCHIVED";
   const isCall = detail.leadType === "PHONE_CALL";
+  // Lead-status actions (Booked / Archive / Reopen) are disabled for now —
+  // the Google status sync isn't live yet, so don't let users click them.
+  const leadStatusDisabled = true;
   const titleCase = (s: string) =>
     s.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
   const creditLabel = detail.creditState ? titleCase(detail.creditState) : null;
@@ -105,8 +131,27 @@ export function LeadDetailView({
         {businessName} · leads
       </Link>
 
-      <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] items-stretch">
-        {/* ── Left rail: Lead details, then Manage ───────────────── */}
+      {detail.callSummary && (
+        <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-emerald-700 dark:text-emerald-400">
+              <Sparkles className="h-3.5 w-3.5" />
+              Call summary
+            </span>
+            {detail.callCategory && (
+              <span className="inline-flex rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25">
+                {detail.callCategory.replace(/_/g, " ")}
+              </span>
+            )}
+          </div>
+          <p className="mt-1.5 text-[12.5px] leading-relaxed text-foreground/90">
+            {detail.callSummary}
+          </p>
+        </div>
+      )}
+
+      <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-stretch">
+        {/* ── Left rail: Lead details, then Manage (natural height) ─ */}
         <div className="space-y-5">
           <LsaPanel className="flex flex-col overflow-hidden">
             <PanelHeader>Lead details</PanelHeader>
@@ -252,9 +297,7 @@ export function LeadDetailView({
                   Lead status
                 </p>
                 <p className="mt-1 text-[10.5px] text-muted-foreground/70">
-                  {detail.portalSyncEnabled
-                    ? "Booked / Archived also sync to the Google LSA dashboard."
-                    : "Internal only — not sent to Google."}
+                  Coming soon — status updates aren&apos;t available yet.
                 </p>
 
                 {/* Call-only review-first suggestion (WON→Booked, SPAM→Archive) */}
@@ -272,7 +315,7 @@ export function LeadDetailView({
                       <Button
                         size="sm"
                         className="h-7"
-                        disabled={pending}
+                        disabled={pending || leadStatusDisabled}
                         onClick={() =>
                           run(
                             () =>
@@ -297,7 +340,7 @@ export function LeadDetailView({
                     size="sm"
                     variant="outline"
                     className="h-8 w-full justify-start gap-2"
-                    disabled={pending || detail.status === "BOOKED"}
+                    disabled={pending || leadStatusDisabled || detail.status === "BOOKED"}
                     onClick={() =>
                       detail.portalSyncEnabled
                         ? run(
@@ -317,7 +360,7 @@ export function LeadDetailView({
                     size="sm"
                     variant="outline"
                     className="h-8 w-full justify-start gap-2"
-                    disabled={pending || detail.status === "ARCHIVED"}
+                    disabled={pending || leadStatusDisabled || detail.status === "ARCHIVED"}
                     onClick={() =>
                       detail.portalSyncEnabled
                         ? run(
@@ -338,7 +381,7 @@ export function LeadDetailView({
                       size="sm"
                       variant="ghost"
                       className="h-8 w-full justify-start gap-2"
-                      disabled={pending}
+                      disabled={pending || leadStatusDisabled}
                       onClick={() =>
                         run(
                           () => markClientLsaLead(lsaCustomerId, detail.id, "NEW"),
@@ -378,22 +421,6 @@ export function LeadDetailView({
             </div>
           </LsaPanel>
 
-          {detail.callSummary && (
-            <LsaPanel className="flex flex-col overflow-hidden">
-              <PanelHeader>Call summary</PanelHeader>
-              <div className="p-4">
-                {detail.callCategory && (
-                  <span className="inline-flex rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400 ring-1 ring-inset ring-emerald-500/25">
-                    {detail.callCategory.replace(/_/g, " ")}
-                  </span>
-                )}
-                <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
-                  {detail.callSummary}
-                </p>
-              </div>
-            </LsaPanel>
-          )}
-
           {detail.note && (
             <LsaPanel className="flex flex-col overflow-hidden">
               <PanelHeader>Notes</PanelHeader>
@@ -410,8 +437,12 @@ export function LeadDetailView({
         </div>
 
         {/* ── Conversation ───────────────────────────────────────── */}
+        {/* Right pane stretches to the left rail's height; the panel is
+            absolutely filled on desktop so a long transcript scrolls inside
+            it instead of driving the row taller. */}
+        <div className="relative lg:min-h-0">
         <LsaPanel
-          className="min-h-[460px] max-h-[calc(100vh-120px)]"
+          className="min-h-[460px] lg:absolute lg:inset-0 lg:min-h-0"
           bodyClassName="flex flex-col h-full min-h-0"
         >
           <div className="flex items-center gap-2 px-5 py-3.5 border-b border-border/40">
@@ -459,9 +490,7 @@ export function LeadDetailView({
                           />
                         )}
                         {m.body ? (
-                          <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
-                            {m.body}
-                          </p>
+                          <MessageText text={m.body} />
                         ) : m.hasRecordingUrl ? (
                           <div className="flex items-center gap-2">
                             <span className="text-[12.5px] text-muted-foreground italic">
@@ -545,9 +574,7 @@ export function LeadDetailView({
                           : "bg-emerald-500/20 ring-emerald-500/30 rounded-tr-md"
                       }`}
                     >
-                      <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
-                        {m.body}
-                      </p>
+                      <MessageText text={m.body} />
                       <p className="mt-1 text-[10px] text-muted-foreground tabular-nums">
                         {formatMessageDate(m.sentAt)}
                       </p>
@@ -598,6 +625,7 @@ export function LeadDetailView({
             </div>
           )}
         </LsaPanel>
+        </div>
       </div>
     </div>
   );

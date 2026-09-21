@@ -26,10 +26,13 @@ function normOpts(arg: string | ReplyDraftOpts | null | undefined): ReplyDraftOp
 export function buildReplyPrompt(review: GbpReview, arg?: string | ReplyDraftOpts | null): string {
   const { businessInfo, signature, replyInstructions } = normOpts(arg);
   return [
-    "You write the business owner's public reply to a Google review. Keep it warm, specific, and professional — at most 60 words.",
-    "- 4–5 stars: thank them genuinely; reference their comment if it's specific.",
-    "- 3 or fewer: acknowledge the concern, apologize briefly, and invite them to continue offline (do NOT argue, do NOT admit fault or legal liability, do NOT offer specific compensation).",
-    "Never invent facts. No hashtags.",
+    "You are the business owner writing a short public reply to a Google review. Write like a real person talking to a customer, not like marketing copy. Keep it to 2 to 4 short sentences, under 60 words.",
+    "If it is 4 or 5 stars: thank them genuinely, and if their comment mentions something specific (a name, the job, a detail) mention it back naturally.",
+    "If it is 3 stars or fewer: acknowledge the concern, apologize briefly, and invite them to reach out to you directly. Do NOT argue, do NOT admit fault or legal liability, and do NOT offer specific compensation.",
+    "Sound human: use contractions, keep it plain and specific to their review. Vary how sentences open.",
+    "Avoid AI and corporate cliches. Do NOT use phrases like 'we're thrilled', 'means everything to us', 'we're honored', 'we look forward to serving you', 'your satisfaction is our priority', or slogan-style taglines.",
+    "Do NOT use dashes of any kind: no em dashes, no en dashes, and no hyphen used as a pause. Use commas or separate sentences instead.",
+    "Never invent facts. No hashtags, no emojis.",
     businessInfo ? `\nBUSINESS INFO:\n${businessInfo}` : "",
     replyInstructions ? `\nSTYLE RULES:\n${replyInstructions}` : "",
     signature ? `\nSIGN OFF AS:\n${signature}` : "Sign off naturally without a placeholder name.",
@@ -38,11 +41,24 @@ export function buildReplyPrompt(review: GbpReview, arg?: string | ReplyDraftOpt
   ].join("\n");
 }
 
+/** Remove dashes used as punctuation (em/en/figure/horizontal-bar and spaced
+ *  hyphens) so replies never carry the AI-tell dash. In-word hyphens like
+ *  "on-brand" are left intact. */
+export function stripDashes(s: string): string {
+  return s
+    .replace(/\s*[‒–—―]+\s*/g, ", ")
+    .replace(/\s+-\s+/g, ", ")
+    .replace(/\s+([,.!?])/g, "$1")
+    .replace(/,\s*,/g, ",")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function fallbackReply(review: GbpReview): string {
   if (review.starRating >= 4) {
     return `Thank you, ${review.reviewer}! We really appreciate you taking the time to share your experience.`;
   }
-  return `Thank you for the feedback, ${review.reviewer}. We're sorry your experience fell short and we'd like to make it right — please reach out to us directly so we can help.`;
+  return `Thank you for the feedback, ${review.reviewer}. We're sorry your experience fell short and we'd like to make it right. Please reach out to us directly so we can help.`;
 }
 
 export async function draftReviewReply(
@@ -59,7 +75,7 @@ export async function draftReviewReply(
       messages: [{ role: "user", content: buildReplyPrompt(review, opts) }],
     });
     const text = res.content.find((b) => b.type === "text")?.text?.trim() ?? "";
-    return text || fallbackReply(review);
+    return text ? stripDashes(text) : fallbackReply(review);
   } catch {
     return fallbackReply(review);
   }
