@@ -27,8 +27,13 @@ export function leadResourceName(customerId: string, googleLeadId: string): stri
 }
 
 export function buildLeadsQuery(days: number): string {
-  const to = new Date();
-  const from = new Date(to.getTime() - days * 86_400_000);
+  const now = new Date();
+  const from = new Date(now.getTime() - days * 86_400_000);
+  // Google reads `... AND 'YYYY-MM-DD'` as `<= that date 00:00:00`, so a bare
+  // "today" upper bound drops every lead created after midnight today (LSA
+  // auto-reply would then only see a lead the NEXT day). Use tomorrow's date so
+  // the whole current day is in range. Widening is safe — upserts dedupe on id.
+  const to = new Date(now.getTime() + 86_400_000);
   const fmt = (d: Date) => d.toISOString().slice(0, 10); // YYYY-MM-DD
   return [
     "SELECT",

@@ -26,6 +26,16 @@ describe("ads-api pure helpers", () => {
     expect(q).toMatch(/BETWEEN '\d{4}-\d{2}-\d{2}' AND '\d{4}-\d{2}-\d{2}'/);
   });
 
+  it("window includes leads created today (upper bound not truncated to midnight)", () => {
+    // Google reads `... AND 'YYYY-MM-DD'` as `<= that date 00:00:00`, so the
+    // upper bound must be TOMORROW or today's intraday leads are excluded.
+    const q = buildLeadsQuery(3);
+    const today = new Date().toISOString().slice(0, 10);
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    expect(q).toContain(`AND '${tomorrow}'`);
+    expect(q).not.toContain(`AND '${today}'`);
+  });
+
   it("builds a conversations GAQL query scoped to a lead", () => {
     const q = buildConversationsQuery("customers/1/localServicesLeads/5");
     expect(q).toContain("FROM local_services_lead_conversation");
