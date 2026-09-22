@@ -620,7 +620,10 @@ export async function reconcileClientLsaMessages(
 > {
   await requireActiveLsaClient(lsaCustomerId);
   try {
-    const synced = await syncClientLeads(lsaCustomerId, { windowDays: RECONCILE_WINDOW_DAYS });
+    const synced = await syncClientLeads(lsaCustomerId, {
+      windowDays: RECONCILE_WINDOW_DAYS,
+      suppressAlerts: true, // manual backfill — never fire real-time alerts
+    });
     // Also save any not-yet-archived call recordings to the client's Drive so
     // they're playable right after the pull. Best-effort — never fails reconcile.
     const { saved } = await archivePendingCallsForCustomer(lsaCustomerId);
@@ -727,7 +730,7 @@ export async function reconcileProjectLsaLeads(
     let leads = 0;
     let withMessages = 0;
     for (const id of custIds) {
-      const s = await syncClientLeads(id);
+      const s = await syncClientLeads(id, { suppressAlerts: true });
       leads += s.length;
       withMessages += s.filter((x) => x.conversationFetched).length;
     }
@@ -751,7 +754,10 @@ export async function reconcileAllActiveLsa(): Promise<
   let savedRecordings = 0;
   for (const id of ids) {
     try {
-      const s = await syncClientLeads(id, { windowDays: RECONCILE_WINDOW_DAYS });
+      const s = await syncClientLeads(id, {
+        windowDays: RECONCILE_WINDOW_DAYS,
+        suppressAlerts: true,
+      });
       leads += s.length;
       clients += 1;
       // Save recordings per client (best-effort — a Drive miss won't fail the run).

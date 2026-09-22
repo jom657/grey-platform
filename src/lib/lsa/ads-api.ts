@@ -163,6 +163,31 @@ export async function searchLeads(customerId: string, days = 7): Promise<LeadRec
   return rows.map(parseLeadRow);
 }
 
+/**
+ * The Ads account's IANA timezone (e.g. "America/New_York"). Google returns all
+ * lead/conversation datetimes as naive wall-clock strings in THIS zone, so we
+ * need it to anchor them correctly. Cached 24h per account. Returns null on
+ * failure — callers then treat naive datetimes as UTC rather than dropping them.
+ */
+const tzCache = new Map<string, { tz: string; at: number }>();
+const TZ_TTL_MS = 24 * 60 * 60_000;
+export async function getAccountTimeZone(customerId: string): Promise<string | null> {
+  const hit = tzCache.get(customerId);
+  if (hit && Date.now() - hit.at < TZ_TTL_MS) return hit.tz;
+  try {
+    const rows = await adsSearch(customerId, "SELECT customer.time_zone FROM customer");
+    const tz = (rows[0] as { customer?: { timeZone?: string } })?.customer?.timeZone ?? null;
+    if (tz) tzCache.set(customerId, { tz, at: Date.now() });
+    return tz;
+  } catch (e) {
+    console.error(
+      `[lsa-ads] time_zone fetch failed cust=${customerId}:`,
+      e instanceof Error ? e.message : e
+    );
+    return null;
+  }
+}
+
 export async function searchLeadConversations(
   customerId: string,
   leadResource: string

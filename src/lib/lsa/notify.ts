@@ -60,9 +60,14 @@ export async function notifyLeadEvent(params: {
   event: LsaNotifyEvent;
   preview?: string | null;
   followupCount?: number;
+  /** When the event actually happened (lead created / consumer replied). Falls
+   *  back to now. Used so the alert shows the real event time, not send time. */
+  at?: Date | null;
+  /** Timezone to render the timestamp in (the agency display tz). */
+  timeZone?: string | null;
 }): Promise<void> {
   try {
-    const { config, lead, event, preview, followupCount } = params;
+    const { config, lead, event, preview, followupCount, at, timeZone } = params;
     if (!config) return;
     const settings = parseNotifyWhatsapp(config.notifyWhatsapp);
     if (!shouldNotify(settings, event)) return;
@@ -72,9 +77,10 @@ export async function notifyLeadEvent(params: {
 
     const body = formatNotification(event, {
       service: humanizeService(lead.serviceId),
-      at: new Date(),
+      at: at ?? new Date(),
       preview,
       followupCount,
+      timeZone,
     });
     const res = await sendSystemMessageToProject({ projectId, body });
     if (!res.ok && res.code !== "WRONG_PROVIDER") {

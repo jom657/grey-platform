@@ -12,10 +12,18 @@ import {
   searchLeads,
   searchLeadConversations,
   leadResourceName,
+  getAccountTimeZone,
 } from "./ads-api";
+import { zonedNaiveToUtc, LSA_DISPLAY_TZ } from "./tz";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { notifyLeadEvent } from "./notify";
+
+// A "new lead" / "consumer reply" alert only fires when the underlying event is
+// genuinely recent — so a manual reconcile or a catch-up backfill (e.g. right
+// after prod env vars are fixed) never blasts alerts for leads that already came
+// in hours/days ago. Real-time captures (the 2-min cron) still alert normally.
+const ALERT_FRESH_MS = 15 * 60_000;
 
 const WINDOW_DAYS = 3;
 // Manual reconcile looks back a bit further than the crons so charge/credit/
@@ -49,19 +57,28 @@ export function isActiveClient(clientStatus: boolean | null): boolean {
   return clientStatus !== false;
 }
 
-/** Parse a Google Ads datetime ("YYYY-MM-DD HH:MM:SS[.ffffff]") to a Date, or null. */
-export function parseAdsDate(s: string | null | undefined): Date | null {
-  if (!s) return null;
-  const d = new Date(s.replace(" ", "T"));
-  return Number.isNaN(d.getTime()) ? null : d;
+/**
+ * Parse a Google Ads datetime ("YYYY-MM-DD HH:MM:SS[.ffffff]") to a Date.
+ * Google returns these as naive wall-clock strings in the ACCOUNT's timezone,
+ * so callers pass that tz to anchor the instant correctly (no where-it-ran
+ * drift). Omitting tz treats the value as UTC.
+ */
+export function parseAdsDate(
+  s: string | null | undefined,
+  timeZone?: string | null
+): Date | null {
+  return zonedNaiveToUtc(s, timeZone);
 }
 
 /** Newest consumer (inbound) message time in a conversation, or null. */
-export function latestConsumerEventAt(entries: ConversationEntry[]): Date | null {
+export function latestConsumerEventAt(
+  entries: ConversationEntry[],
+  timeZone?: string | null
+): Date | null {
   let max: number | null = null;
   for (const e of entries) {
     if (e.participantType !== "CONSUMER" || !e.eventAt) continue;
-    const d = parseAdsDate(e.eventAt);
+    const d = parseAdsDate(e.eventAt, timeZone);
     if (d) max = max == null ? d.getTime() : Math.max(max, d.getTime());
   }
   return max == null ? null : new Date(max);
@@ -120,12 +137,19 @@ export type SyncedLead = {
  */
 export async function syncClientLeads(
   lsaCustomerId: string,
-  opts?: { windowDays?: number }
+  opts?: { windowDays?: number; suppressAlerts?: boolean }
 ): Promise<SyncedLead[]> {
   if (!isAdsReplyConfigured()) return [];
   const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
   const alertsOn = !!cfg?.alertsEnabled;
+  // Reconcile/backfill callers suppress alerts entirely; the crons leave it off
+  // and rely on the per-event freshness check below.
+  const suppressAlerts = !!opts?.suppressAlerts;
   const now = new Date();
+  // Account timezone anchors Google's naive datetimes to the right instant.
+  const accountTz = await getAccountTimeZone(lsaCustomerId);
+  const fresh = (d: Date | null | undefined) =>
+    !!d && now.getTime() - d.getTime() <= ALERT_FRESH_MS;
   const leads = await searchLeads(lsaCustomerId, opts?.windowDays ?? WINDOW_DAYS);
   const out: SyncedLead[] = [];
   let fetches = 0;
@@ -160,7 +184,7 @@ export async function syncClientLeads(
       const cls = classifyLatestConsumerMessage(convo);
       latestConsumerText = cls.latestConsumerText;
       consumerReplied = cls.hasConsumerReplyAfterAdvertiser;
-      latestInboundAt = latestConsumerEventAt(convo);
+      latestInboundAt = latestConsumerEventAt(convo, accountTz);
     }
 
     let row: LsaLead | null = existing;
@@ -181,8 +205,8 @@ export async function syncClientLeads(
             googleStatus: lead.leadStatus || null,
             note: lead.note,
             status: LsaLeadStatus.NEW,
-            leadCreatedAt: parseAdsDate(lead.createdAt),
-            lastMessageAt: latestInboundAt ?? parseAdsDate(lead.createdAt) ?? now,
+            leadCreatedAt: parseAdsDate(lead.createdAt, accountTz),
+            lastMessageAt: latestInboundAt ?? parseAdsDate(lead.createdAt, accountTz) ?? now,
             lastSyncedAt: shouldFetch ? now : null,
             lastInboundAt: latestInboundAt,
           },
@@ -219,6 +243,12 @@ export async function syncClientLeads(
       if (lead.leadStatus && lead.leadStatus !== existing.googleStatus) {
         data.googleStatus = lead.leadStatus;
       }
+      // Self-heal creation time for rows ingested before the timezone fix
+      // (leadCreatedAt is FREE from searchLeads, no conversation fetch needed).
+      const parsedCreated = parseAdsDate(lead.createdAt, accountTz);
+      if (parsedCreated && existing.leadCreatedAt?.getTime() !== parsedCreated.getTime()) {
+        data.leadCreatedAt = parsedCreated;
+      }
 
       // Conversation-derived updates only when we actually fetched it.
       let transitionedToResponded = false;
@@ -239,7 +269,8 @@ export async function syncClientLeads(
       if (Object.keys(data).length > 0) {
         row = await prisma.lsaLead.update({ where: { id: existing.id }, data });
       }
-      if (transitionedToResponded && alertsOn) {
+      const alertReply = transitionedToResponded && !suppressAlerts && fresh(latestInboundAt);
+      if (alertReply && alertsOn) {
         await notifyDiscord("lsa-leads", {
           embeds: [
             {
@@ -250,12 +281,14 @@ export async function syncClientLeads(
           ],
         });
       }
-      if (transitionedToResponded && row) {
+      if (alertReply && row) {
         await notifyLeadEvent({
           config: cfg,
           lead: row,
           event: "consumerReply",
           preview: latestConsumerText,
+          at: latestInboundAt,
+          timeZone: LSA_DISPLAY_TZ,
         });
       }
     }
@@ -277,7 +310,7 @@ export async function syncClientLeads(
           body: e.text ?? "",
           googleConversationId: e.googleConversationId,
           // Store the REAL message time from Google, not the insert time.
-          sentAt: parseAdsDate(e.eventAt) ?? new Date(),
+          sentAt: parseAdsDate(e.eventAt, accountTz) ?? new Date(),
         }));
       if (inbound.length > 0) {
         await prisma.lsaMessage.createMany({ data: inbound, skipDuplicates: true });
@@ -310,7 +343,7 @@ export async function syncClientLeads(
               where: { id: match.id },
               data: {
                 googleConversationId: e.googleConversationId,
-                sentAt: parseAdsDate(e.eventAt) ?? match.sentAt,
+                sentAt: parseAdsDate(e.eventAt, accountTz) ?? match.sentAt,
               },
             });
           } else {
@@ -320,7 +353,7 @@ export async function syncClientLeads(
               source: LsaMessageSource.MANUAL,
               body: e.text ?? "",
               googleConversationId: e.googleConversationId,
-              sentAt: parseAdsDate(e.eventAt) ?? new Date(),
+              sentAt: parseAdsDate(e.eventAt, accountTz) ?? new Date(),
             });
           }
         }
@@ -349,30 +382,35 @@ export async function syncClientLeads(
             googleConversationId: e.googleConversationId,
             callRecordingUrl: e.callRecordingUrl,
             callDurationMillis: e.callDurationMillis,
-            sentAt: parseAdsDate(e.eventAt) ?? new Date(),
+            sentAt: parseAdsDate(e.eventAt, accountTz) ?? new Date(),
           })),
           skipDuplicates: true,
         });
       }
     }
 
-    if (created && row && alertsOn) {
+    // Alerts fire only for genuinely fresh, real-time captures — never on a
+    // reconcile/backfill of leads that already came in a while ago.
+    const alertNewLead = created && !!row && !suppressAlerts && fresh(row?.leadCreatedAt);
+    if (alertNewLead && alertsOn) {
       await notifyDiscord("lsa-leads", {
         embeds: [
           {
-            title: `New LSA lead: ${row.contactName ?? "Unknown"}`,
+            title: `New LSA lead: ${row!.contactName ?? "Unknown"}`,
             description: latestConsumerText ?? "(no message yet)",
             color: 0x36d399,
           },
         ],
       });
     }
-    if (created && row) {
+    if (alertNewLead) {
       await notifyLeadEvent({
         config: cfg,
-        lead: row,
+        lead: row!,
         event: "newLead",
         preview: latestConsumerText,
+        at: row!.leadCreatedAt,
+        timeZone: LSA_DISPLAY_TZ,
       });
     }
 
