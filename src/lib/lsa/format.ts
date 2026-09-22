@@ -21,11 +21,16 @@ export function humanizeService(
 
 export function truncatePreview(
   text: string | null | undefined,
-  max = 140
+  max = 160
 ): string {
   const t = (text ?? "").trim().replace(/\s+/g, " ");
   if (t.length <= max) return t;
-  return t.slice(0, max) + "…";
+  // Cut at the last word boundary before `max` so the preview never clips
+  // mid-word (…"easing up on my"… instead of …"easing up on m"…).
+  const cut = t.slice(0, max);
+  const lastSpace = cut.lastIndexOf(" ");
+  const base = lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut;
+  return base.replace(/[\s.,;:!?-]+$/, "") + "…";
 }
 
 function serviceLabel(service: string | null): string {
@@ -39,6 +44,7 @@ export function formatNotification(
     at: Date;
     preview?: string | null;
     followupCount?: number;
+    timeZone?: string | null;
   }
 ): string {
   const svc = serviceLabel(args.service);
@@ -48,6 +54,7 @@ export function formatNotification(
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    ...(args.timeZone ? { timeZone: args.timeZone } : {}),
   });
   switch (event) {
     case "newLead":

@@ -28,6 +28,14 @@ describe("truncatePreview", () => {
   it("returns empty string for null", () => {
     expect(truncatePreview(null)).toBe("");
   });
+  it("cuts at a word boundary, not mid-word", () => {
+    const s = "Hello I am interested in training for my three year old husky mixed border collie who has been having a rough time easing up on my other dogs lately";
+    const out = truncatePreview(s, 100);
+    expect(out.endsWith("…")).toBe(true);
+    // the last shown token is a whole word (no dangling partial word)
+    const lastWord = out.replace("…", "").trim().split(" ").pop()!;
+    expect(s.split(" ")).toContain(lastWord);
+  });
 });
 
 describe("formatNotification", () => {
@@ -63,5 +71,14 @@ describe("formatNotification", () => {
     });
     expect(s).toContain("went cold");
     expect(s).toContain("3");
+  });
+  it("renders the timestamp in the given timezone", () => {
+    // 2026-09-10T15:30Z is 11:30 PM in Manila (UTC+8) and 11:30 AM in New York.
+    const manila = formatNotification("newLead", { service: "HVAC", at, timeZone: "Asia/Manila" });
+    const ny = formatNotification("newLead", { service: "HVAC", at, timeZone: "America/New_York" });
+    expect(manila).toContain("11:30");
+    expect(manila).toContain("PM");
+    expect(ny).toContain("11:30");
+    expect(ny).toContain("AM");
   });
 });
