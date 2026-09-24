@@ -6,7 +6,23 @@ import {
   parseLeadRow,
   parseConversationRow,
   isAdsReplyConfigured,
+  normCustomerId,
 } from "@/lib/lsa/ads-api";
+
+describe("normCustomerId", () => {
+  it("strips dashes and spaces so dashed magnet ids don't 400 the API", () => {
+    expect(normCustomerId("439-351-0294")).toBe("4393510294");
+    expect(normCustomerId("550 759 9435")).toBe("5507599435");
+  });
+  it("leaves already-numeric ids unchanged", () => {
+    expect(normCustomerId("9827197233")).toBe("9827197233");
+  });
+  it("is applied when building a lead resource name", () => {
+    expect(leadResourceName("439-351-0294", "5")).toBe(
+      "customers/4393510294/localServicesLeads/5"
+    );
+  });
+});
 
 describe("ads-api pure helpers", () => {
   it("pins v22", () => {
