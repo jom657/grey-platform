@@ -5,7 +5,7 @@ export async function register() {
     // AFTER an awaited WhatsApp auto-connect, so a pending baileys connection
     // starved every automation (LSA, GBP, digests, GHL reconcile) of its timer.
     try {
-      const { startScheduler } = await import("./src/lib/scheduler");
+      const { startScheduler } = await import("@/lib/scheduler");
       startScheduler();
     } catch (err) {
       console.error("[instrumentation] startScheduler failed:", err);
@@ -15,7 +15,7 @@ export async function register() {
     // the rest of boot (it used to be awaited here, ahead of the scheduler).
     const waProvider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
     if (waProvider === "baileys") {
-      void import("./src/lib/whatsapp/connection")
+      void import("@/lib/whatsapp/connection")
         .then(({ autoConnect }) => autoConnect())
         .catch((err) => console.error("[WhatsApp] autoConnect failed:", err));
     } else {
@@ -29,9 +29,7 @@ export async function register() {
     // Redis is optional: when unavailable, the receiver route falls
     // back to inline processing so events don't drop on the floor.
     try {
-      const { startCrmWebhookWorker } = await import(
-        "./src/lib/crm/webhooks/worker"
-      );
+      const { startCrmWebhookWorker } = await import("@/lib/crm/webhooks/worker");
       const crmWorker = startCrmWebhookWorker();
       crmWorker.on("error", (err: NodeJS.ErrnoException) => {
         if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
@@ -50,9 +48,7 @@ export async function register() {
     // Redis optional: completeOnboarding falls back to inline provisioning when
     // the queue can't be reached.
     try {
-      const { startProvisioningWorker } = await import(
-        "./src/lib/provisioning/worker"
-      );
+      const { startProvisioningWorker } = await import("@/lib/provisioning/worker");
       const provWorker = startProvisioningWorker();
       provWorker.on("error", (err: NodeJS.ErrnoException) => {
         if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
@@ -70,14 +66,10 @@ export async function register() {
     if (process.env.AGENTS_MODULE_ENABLED === "true") {
       try {
         const { startIngestionWorker } = await import(
-          "./src/lib/agents/workers/ingestion.worker"
+          "@/lib/agents/workers/ingestion.worker"
         );
-        const { startSkillWorker } = await import(
-          "./src/lib/agents/workers/skill.worker"
-        );
-        const { startMemoryWorker } = await import(
-          "./src/lib/agents/workers/memory.worker"
-        );
+        const { startSkillWorker } = await import("@/lib/agents/workers/skill.worker");
+        const { startMemoryWorker } = await import("@/lib/agents/workers/memory.worker");
         const ingestionWorker = startIngestionWorker();
         const skillWorker = startSkillWorker();
         const memoryWorker = startMemoryWorker();
@@ -93,7 +85,10 @@ export async function register() {
 
         console.log("[agents] BullMQ workers started (Redis optional)");
       } catch (err) {
-        console.warn("[agents] BullMQ workers could not start — sync fallback active:", (err as Error).message);
+        console.warn(
+          "[agents] BullMQ workers could not start — sync fallback active:",
+          (err as Error).message
+        );
       }
     }
   }
