@@ -9,6 +9,9 @@ import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
 import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@/lib/lsa/ads-api";
 import { listActiveLsaCustomerIds, syncClientLeads, RECONCILE_WINDOW_DAYS } from "@/lib/lsa/sync";
+import { missingLsaAdsEnvVars } from "@/lib/lsa/oauth";
+import { tickLsaSync, tickLsaReply } from "@/lib/lsa/scheduler";
+import { getSchedulerHeartbeat, type JobBeat } from "@/lib/scheduler-heartbeat";
 import { notifyWhatsappSchema } from "@/lib/lsa/config-schema";
 import { analyzeLeadsForCustomer } from "@/lib/lsa/auto-rate-run";
 import {
@@ -619,6 +622,12 @@ export async function reconcileClientLsaMessages(
   { ok: true; leads: number; withMessages: number; savedRecordings: number } | { error: string }
 > {
   await requireActiveLsaClient(lsaCustomerId);
+  const missing = missingLsaAdsEnvVars();
+  if (missing.length) {
+    return {
+      error: `LSA API isn't configured in this environment — set these in Railway: ${missing.join(", ")}`,
+    };
+  }
   try {
     const synced = await syncClientLeads(lsaCustomerId, {
       windowDays: RECONCILE_WINDOW_DAYS,
@@ -726,6 +735,12 @@ export async function reconcileProjectLsaLeads(
   projectId: string
 ): Promise<{ ok: true; leads: number; withMessages: number } | { error: string }> {
   const custIds = await requireProjectLsaCustomerIds(projectId);
+  const missing = missingLsaAdsEnvVars();
+  if (missing.length) {
+    return {
+      error: `LSA API isn't configured in this environment — set these in Railway: ${missing.join(", ")}`,
+    };
+  }
   try {
     let leads = 0;
     let withMessages = 0;
@@ -747,6 +762,12 @@ export async function reconcileAllActiveLsa(): Promise<
   | { error: string }
 > {
   await requireAdminOrManager();
+  const missing = missingLsaAdsEnvVars();
+  if (missing.length) {
+    return {
+      error: `LSA API isn't configured in this environment — set these in Railway: ${missing.join(", ")}`,
+    };
+  }
   const ids = [...(await listActiveLsaCustomerIds())];
   let leads = 0;
   let failed = 0;
@@ -978,4 +999,51 @@ export async function dismissClientLsaProposal(
   });
   revalidatePath(TOOLS_PATH);
   return { ok: true };
+}
+
+/**
+ * Admin diagnostics for the LSA scheduler — answers, from the app, whether the
+ * running prod process is configured, whether the cron scheduler booted, and
+ * when each LSA job last fired. Read-only.
+ */
+export async function getLsaSchedulerDiagnostics(): Promise<{
+  configured: boolean;
+  missingEnvVars: string[];
+  scheduler: { startedAt: string | null; jobs: Record<string, JobBeat> };
+  now: string;
+}> {
+  await requireAdminOrManager();
+  return {
+    configured: missingLsaAdsEnvVars().length === 0,
+    missingEnvVars: missingLsaAdsEnvVars(),
+    scheduler: getSchedulerHeartbeat(),
+    now: new Date().toISOString(),
+  };
+}
+
+/**
+ * Run the real auto-fetch cron ticks (sync + reply) once, on demand, so an admin
+ * can test the automatic-ingestion path without waiting for the timer and
+ * WITHOUT using Reconcile (a different code path). Returns per-tick counts, or a
+ * clear error when the env isn't configured.
+ */
+export async function runLsaAutoFetchNow(): Promise<
+  | { ok: true; sync: { synced: number; failed: number }; reply: { ran: number; failed: number } }
+  | { error: string }
+> {
+  await requireAdminOrManager();
+  const missing = missingLsaAdsEnvVars();
+  if (missing.length) {
+    return {
+      error: `LSA API isn't configured in this environment — set these in Railway: ${missing.join(", ")}`,
+    };
+  }
+  try {
+    const sync = await tickLsaSync();
+    const reply = await tickLsaReply();
+    revalidatePath(TOOLS_PATH);
+    return { ok: true, sync, reply };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Auto-fetch failed" };
+  }
 }
