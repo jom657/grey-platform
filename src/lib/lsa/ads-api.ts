@@ -22,8 +22,18 @@ async function adsHeaders(): Promise<Record<string, string>> {
   };
 }
 
+/**
+ * Google Ads customer IDs must be digits only. The magnet `clients` table stores
+ * some `lsa_customer_id` values WITH dashes (e.g. "439-351-0294"), which makes
+ * the request URL malformed and 400s the API. Strip everything non-digit before
+ * any call. (Stored ids keep their original form; only the URL is normalized.)
+ */
+export function normCustomerId(id: string): string {
+  return (id ?? "").replace(/\D/g, "");
+}
+
 export function leadResourceName(customerId: string, googleLeadId: string): string {
-  return `customers/${customerId}/localServicesLeads/${googleLeadId}`;
+  return `customers/${normCustomerId(customerId)}/localServicesLeads/${googleLeadId}`;
 }
 
 export function buildLeadsQuery(days: number): string {
@@ -144,7 +154,7 @@ export function parseConversationRow(row: unknown): ConversationEntry {
 }
 
 async function adsSearch(customerId: string, query: string): Promise<unknown[]> {
-  const res = await fetch(`${BASE}/customers/${customerId}/googleAds:search`, {
+  const res = await fetch(`${BASE}/customers/${normCustomerId(customerId)}/googleAds:search`, {
     method: "POST",
     headers: await adsHeaders(),
     body: JSON.stringify({ query }),
@@ -202,7 +212,7 @@ export async function appendLeadConversation(
   text: string
 ): Promise<void> {
   const res = await fetch(
-    `${BASE}/customers/${customerId}/localServices:appendLeadConversation`,
+    `${BASE}/customers/${normCustomerId(customerId)}/localServices:appendLeadConversation`,
     {
       method: "POST",
       headers: await adsHeaders(),
@@ -252,7 +262,7 @@ export async function provideLeadFeedback(
           },
         };
   const res = await fetch(
-    `${BASE}/customers/${customerId}/localServices:provideLeadFeedback`,
+    `${BASE}/customers/${normCustomerId(customerId)}/localServices:provideLeadFeedback`,
     { method: "POST", headers: await adsHeaders(), body: JSON.stringify(body) }
   );
   if (!res.ok) {
