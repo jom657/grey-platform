@@ -1,19 +1,28 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Boot the cron scheduler FIRST, in its own try/catch. It's synchronous and
+    // must never be blocked by a slow/hanging startup step — previously it ran
+    // AFTER an awaited WhatsApp auto-connect, so a pending baileys connection
+    // starved every automation (LSA, GBP, digests, GHL reconcile) of its timer.
+    try {
+      const { startScheduler } = await import("./src/lib/scheduler");
+      startScheduler();
+    } catch (err) {
+      console.error("[instrumentation] startScheduler failed:", err);
+    }
+
+    // WhatsApp auto-connect — fire-and-forget so a pending connection can't block
+    // the rest of boot (it used to be awaited here, ahead of the scheduler).
     const waProvider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
     if (waProvider === "baileys") {
-      const { autoConnect } = await import("./src/lib/whatsapp/connection");
-      await autoConnect().catch((err) =>
-        console.error("[WhatsApp] autoConnect failed:", err)
-      );
+      void import("./src/lib/whatsapp/connection")
+        .then(({ autoConnect }) => autoConnect())
+        .catch((err) => console.error("[WhatsApp] autoConnect failed:", err));
     } else {
       console.log(
         `[instrumentation] WHATSAPP_PROVIDER=${waProvider} — skipping Baileys auto-connect`
       );
     }
-
-    const { startScheduler } = await import("./src/lib/scheduler");
-    startScheduler();
 
     // CRM webhook worker — always on (independent of AGENTS_MODULE_ENABLED
     // because the integration is admin-facing, not agent-facing).
