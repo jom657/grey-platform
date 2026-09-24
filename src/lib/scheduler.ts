@@ -13,6 +13,7 @@ import {
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
+import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 
 let started = false;
 
@@ -53,8 +54,10 @@ export function startScheduler() {
     try {
       const { ran, failed } = await tickLsaReply();
       if (ran > 0 || failed > 0) console.log(`[scheduler] lsa reply: ${ran} sent, ${failed} failed`);
+      recordBeat("lsa-reply", true, `ran=${ran} failed=${failed}`);
     } catch (err) {
       console.error("[scheduler] lsa reply crashed:", err);
+      recordBeat("lsa-reply", false, err instanceof Error ? err.message : String(err));
     }
   });
 
@@ -64,8 +67,10 @@ export function startScheduler() {
     try {
       const { synced, failed } = await tickLsaSync();
       if (synced > 0 || failed > 0) console.log(`[scheduler] lsa sync: ${synced} synced, ${failed} failed`);
+      recordBeat("lsa-sync", true, `synced=${synced} failed=${failed}`);
     } catch (err) {
       console.error("[scheduler] lsa sync crashed:", err);
+      recordBeat("lsa-sync", false, err instanceof Error ? err.message : String(err));
     }
   });
 
@@ -109,8 +114,10 @@ export function startScheduler() {
     try {
       const { ran, failed } = await tickLsaFollowups();
       if (ran > 0 || failed > 0) console.log(`[scheduler] lsa follow-ups: ${ran} sent, ${failed} failed`);
+      recordBeat("lsa-followups", true, `ran=${ran} failed=${failed}`);
     } catch (err) {
       console.error("[scheduler] lsa follow-ups crashed:", err);
+      recordBeat("lsa-followups", false, err instanceof Error ? err.message : String(err));
     }
   });
 
@@ -278,6 +285,7 @@ export function startScheduler() {
     })();
   }, 60_000);
 
+  markSchedulerStarted();
   console.log(
     "[Scheduler] Cron jobs registered (digests: 9 AM PHT daily / Mon weekly; GHL reconcile: 2 AM PHT / 18:00 UTC; +boot-time catch-up in 60s)"
   );

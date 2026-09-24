@@ -33,6 +33,23 @@ export function isLsaConfigured(): boolean {
   );
 }
 
+/**
+ * Names of the Google Ads env vars required for LSA ingestion + auto-reply that
+ * are missing in THIS environment. Used to turn the silent "0 leads" no-op into
+ * an actionable error (names only — never values). `GOOGLE_ADS_DEVELOPER_TOKEN`
+ * is required for the write/reply path, so it's included here.
+ */
+export function missingLsaAdsEnvVars(): string[] {
+  const required = [
+    "GOOGLE_ADS_CLIENT_ID",
+    "GOOGLE_ADS_CLIENT_SECRET",
+    "GOOGLE_ADS_REFRESH_TOKEN",
+    "GOOGLE_LSA_MANAGER_CUSTOMER_ID",
+    "GOOGLE_ADS_DEVELOPER_TOKEN",
+  ];
+  return required.filter((k) => !process.env[k]);
+}
+
 export async function getAccessToken(): Promise<string> {
   const clientId = process.env.GOOGLE_ADS_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_ADS_CLIENT_SECRET;

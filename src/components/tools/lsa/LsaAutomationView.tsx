@@ -57,6 +57,8 @@ import {
   markClientLsaLead,
   submitClientLsaFeedback,
   reconcileAllActiveLsa,
+  getLsaSchedulerDiagnostics,
+  runLsaAutoFetchNow,
   analyzeClientLsaLeads,
   listClientLsaProposals,
   submitClientLsaRating,
@@ -316,6 +318,107 @@ function LsaSummaryBand({
   );
 }
 
+/** Admin diagnostics: is prod configured, is the cron scheduler firing, and a
+ *  button to run the real auto-fetch tick on demand (not Reconcile). */
+function SchedulerDiagnostics() {
+  const [diag, setDiag] = useState<Awaited<
+    ReturnType<typeof getLsaSchedulerDiagnostics>
+  > | null>(null);
+  const [nowMs, setNowMs] = useState(0); // captured at load, not in render (purity)
+  const [pending, start] = useTransition();
+  const router = useRouter();
+
+  const load = () => {
+    void getLsaSchedulerDiagnostics()
+      .then((d) => {
+        setDiag(d);
+        setNowMs(Date.now());
+      })
+      .catch(() => {});
+  };
+  useEffect(() => {
+    load();
+  }, []);
+
+  function testNow() {
+    start(async () => {
+      const res = await runLsaAutoFetchNow();
+      if ("error" in res) {
+        toast.error(res.error);
+      } else {
+        toast.success(
+          `Auto-fetch ran — sync ${res.sync.synced} synced/${res.sync.failed} failed · reply ${res.reply.ran} sent/${res.reply.failed} failed`
+        );
+        router.refresh();
+      }
+      load();
+    });
+  }
+
+  const ago = (iso: string | null | undefined) => {
+    if (!iso || !nowMs) return "never";
+    const s = Math.round((nowMs - new Date(iso).getTime()) / 1000);
+    if (s < 60) return `${s}s ago`;
+    const m = Math.round(s / 60);
+    if (m < 60) return `${m}m ago`;
+    return `${Math.round(m / 60)}h ago`;
+  };
+
+  const sync = diag?.scheduler.jobs["lsa-sync"];
+  const reply = diag?.scheduler.jobs["lsa-reply"];
+
+  return (
+    <LsaPanel bodyClassName="p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-1.5">
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+            <Radio className="h-3.5 w-3.5" /> Auto-fetch status
+          </p>
+          {diag ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
+              <span
+                className={
+                  diag.configured
+                    ? "font-medium text-emerald-600 dark:text-emerald-400"
+                    : "font-medium text-rose-600 dark:text-rose-400"
+                }
+              >
+                {diag.configured
+                  ? "Configured ✓"
+                  : `Not configured — missing: ${diag.missingEnvVars.join(", ")}`}
+              </span>
+              <span className="text-muted-foreground">
+                Scheduler booted {ago(diag.scheduler.startedAt)}
+              </span>
+              <span className="text-muted-foreground">
+                Last sync tick:{" "}
+                {sync ? `${ago(sync.lastRunAt)} · ${sync.detail ?? ""}${sync.ok ? "" : " ⚠"}` : "none yet"}
+              </span>
+              <span className="text-muted-foreground">
+                Last reply tick:{" "}
+                {reply ? `${ago(reply.lastRunAt)} · ${reply.detail ?? ""}${reply.ok ? "" : " ⚠"}` : "none yet"}
+              </span>
+            </div>
+          ) : (
+            <p className="text-[12px] text-muted-foreground">Loading…</p>
+          )}
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1.5 shrink-0"
+          disabled={pending}
+          onClick={testNow}
+          title="Run the real auto-fetch cron tick now (sync + reply) — not Reconcile"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`} />
+          Test auto-fetch
+        </Button>
+      </div>
+    </LsaPanel>
+  );
+}
+
 export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) {
   const [rows, setRows] = useState(accounts);
   const [editing, setEditing] = useState<LsaAccountView | null>(null);
@@ -403,6 +506,8 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
         filter={filter}
         onFilter={setFilter}
       />
+
+      <SchedulerDiagnostics />
 
       <LsaPanel>
         {/* Panel header */}
