@@ -122,13 +122,16 @@ export function startScheduler() {
   });
 
   // LSA auto-rate sweep — hourly. Opt-in per client (autoRateEnabled). The AI
-  // proposes GOOD/BAD ratings for eligible message leads; nothing is sent to
-  // Google here — proposals await human review + submit.
+  // proposes GOOD/BAD ratings for eligible leads. Proposals await human review
+  // unless the client has autoRateAutoSubmit on, in which case high-confidence
+  // proposals are submitted to Google in the same pass.
   cron.schedule("0 * * * *", async () => {
     try {
-      const { ran, proposed } = await tickLsaAutoRate();
-      if (ran > 0 || proposed > 0)
-        console.log(`[scheduler] lsa auto-rate: ${ran} clients, ${proposed} proposed`);
+      const { ran, proposed, submitted } = await tickLsaAutoRate();
+      if (ran > 0 || proposed > 0 || submitted > 0)
+        console.log(
+          `[scheduler] lsa auto-rate: ${ran} clients, ${proposed} proposed, ${submitted} auto-submitted`
+        );
     } catch (err) {
       console.error("[scheduler] lsa auto-rate crashed:", err);
     }
