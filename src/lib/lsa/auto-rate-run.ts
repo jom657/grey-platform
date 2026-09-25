@@ -2,8 +2,71 @@ import prisma from "@/lib/prisma";
 import { LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import { humanizeService } from "./format";
 import { judgeLead, isEligibleForRating } from "./auto-rate";
+import { provideLeadFeedback, leadResourceName } from "./ads-api";
 
 const DEFAULT_LIMIT = 25;
+
+/** Only proposals at least this confident are submitted to Google unattended.
+ *  BAD ratings dispute the lead for credit, so the floor is deliberately high. */
+export const AUTO_SUBMIT_MIN_CONFIDENCE = 85;
+
+/**
+ * Submit high-confidence rating proposals to Google automatically for a client
+ * with autoRateAutoSubmit on — no human review. Claim-guarded (atomic reserve on
+ * feedbackSubmitted) so overlapping ticks can't double-submit; the claim is
+ * reverted if Google rejects, so a human or the next tick can retry. Never
+ * throws — a single failure can't abort the batch.
+ */
+export async function autoSubmitRatingsForCustomer(
+  lsaCustomerId: string
+): Promise<{ submitted: number; failed: number }> {
+  const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
+  if (!cfg?.autoRateAutoSubmit) return { submitted: 0, failed: 0 };
+
+  const leads = await prisma.lsaLead.findMany({
+    where: {
+      lsaCustomerId,
+      feedbackSubmitted: false,
+      ratingDismissedAt: null,
+      ratingProposal: { in: ["GOOD", "BAD"] },
+      ratingConfidence: { gte: AUTO_SUBMIT_MIN_CONFIDENCE },
+    },
+    take: 50,
+  });
+
+  let submitted = 0;
+  let failed = 0;
+  for (const lead of leads) {
+    const rating = lead.ratingProposal as "GOOD" | "BAD";
+    // Atomically reserve so a concurrent tick can't also submit this lead.
+    const claim = await prisma.lsaLead.updateMany({
+      where: { id: lead.id, feedbackSubmitted: false },
+      data: { feedbackSubmitted: true, rating },
+    });
+    if (claim.count !== 1) continue; // another tick already claimed it
+    try {
+      await provideLeadFeedback(
+        lsaCustomerId,
+        leadResourceName(lsaCustomerId, lead.googleLeadId),
+        rating,
+        lead.ratingRationale ?? undefined
+      );
+      submitted += 1;
+    } catch (err) {
+      // Release the claim so it isn't stuck marked-submitted after a failed send.
+      await prisma.lsaLead.update({
+        where: { id: lead.id },
+        data: { feedbackSubmitted: false, rating: null },
+      });
+      failed += 1;
+      console.error(
+        `[lsa-autorate] auto-submit lead ${lead.id} failed:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+  return { submitted, failed };
+}
 
 /**
  * Judge eligible MESSAGE leads for one LSA account and persist a proposal on

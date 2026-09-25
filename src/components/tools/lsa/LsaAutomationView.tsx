@@ -858,6 +858,7 @@ function ConfigDialog({
   const [rateCallAnalysis, setRateCallAnalysis] = useState(false);
   const [callTranscription, setCallTranscription] = useState(false);
   const [autoRateEnabled, setAutoRateEnabled] = useState(false);
+  const [autoRateAutoSubmit, setAutoRateAutoSubmit] = useState(false);
   // Notifications — weekly WhatsApp report
   const [weeklyReportEnabled, setWeeklyReportEnabled] = useState(false);
   // Google dashboard sync (pilot) — push Booked/Archive to LSA
@@ -894,6 +895,7 @@ function ConfigDialog({
         setRateCallAnalysis(cfg.rateCallAnalysis ?? false);
         setCallTranscription(cfg.callTranscription ?? false);
         setAutoRateEnabled(cfg.autoRateEnabled ?? false);
+        setAutoRateAutoSubmit(cfg.autoRateAutoSubmit ?? false);
         setWeeklyReportEnabled(cfg.weeklyReportEnabled ?? false);
         setPortalSyncEnabled(cfg.portalSyncEnabled ?? false);
       } else {
@@ -929,6 +931,7 @@ function ConfigDialog({
       rateCallAnalysis,
       callTranscription,
       autoRateEnabled,
+      autoRateAutoSubmit,
       weeklyReportEnabled,
       portalSyncEnabled,
     };
@@ -1227,6 +1230,30 @@ function ConfigDialog({
                 </p>
               </div>
               <Switch checked={autoRateEnabled} onCheckedChange={setAutoRateEnabled} />
+            </div>
+
+            <div
+              className={`analytics-subcard flex items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
+                autoRateAutoSubmit
+                  ? "border-amber-500/40 bg-amber-500/[0.06]"
+                  : "border-border/60"
+              } ${!autoRateEnabled ? "opacity-50" : ""}`}
+            >
+              <div>
+                <p className="text-[13px] font-medium">
+                  Auto-submit ratings to Google (no review)
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Fully automatic. High-confidence proposals (≥85%) are submitted
+                  to Google in the hourly sweep — GOOD and BAD. BAD ratings dispute
+                  the lead for credit, so lower-confidence ones still wait for you.
+                </p>
+              </div>
+              <Switch
+                checked={autoRateAutoSubmit}
+                disabled={!autoRateEnabled}
+                onCheckedChange={setAutoRateAutoSubmit}
+              />
             </div>
 
             <div>

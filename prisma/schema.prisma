@@ -2028,6 +2028,10 @@ model LsaAutomationConfig {
   // Auto-Rate — persist-only until the Auto-Rate logic spec ships.
   rateInstructions    String?  @db.Text
   autoRateEnabled     Boolean  @default(false)
+  // Submit AI rating proposals to Google automatically (no human review) when
+  // confidence >= AUTO_SUBMIT_MIN_CONFIDENCE. BAD ratings dispute the lead for
+  // credit, so this is off by default and gated by the confidence floor.
+  autoRateAutoSubmit  Boolean  @default(false)
   rateMessageAnalysis Boolean  @default(true)
   rateCallAnalysis    Boolean  @default(false)
   callTranscription   Boolean  @default(false) // auto-transcribe calls (free Whisper), independent of AI analysis
