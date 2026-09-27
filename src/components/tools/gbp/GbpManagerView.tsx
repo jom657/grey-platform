@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import {
   Star, Search, Sparkles, Send, Trash2, Pencil, MessageSquare, MapPin,
   RefreshCw, Settings2, Inbox, ChevronLeft, Info, ExternalLink, Wand2, Check,
-  BarChart3, TrendingUp, TrendingDown, Minus, Megaphone, ImageIcon, Clock,
+  BarChart3, TrendingUp, TrendingDown, Minus, Megaphone, ImageIcon, Clock, Images,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,11 +29,12 @@ import {
   listGbpPosts, approveGbpPost, editGbpPost, discardGbpPost, regenerateGbpPost,
 } from "@/actions/gbp-posts";
 import { buildGbpReport } from "@/lib/gbp/report";
+import { GbpPhotosTab } from "./GbpPhotosTab";
 import type { GbpConfigInput, GbpWhatsappNotify } from "@/lib/gbp/config";
 import type { GbpLocation } from "@/lib/gbp/types";
 import type { GbpAutomationConfig, GbpReviewRecord, GbpPost } from "@prisma/client";
 
-type Tab = "reviews" | "locations" | "settings" | "report" | "posts";
+type Tab = "reviews" | "locations" | "settings" | "report" | "posts" | "photos";
 const POST_STRATEGIES: [string, string][] = [
   ["PROFILE_ANGLES", "Profile + angles"],
   ["TOPIC_CALENDAR", "Topic calendar"],
@@ -643,7 +644,7 @@ function GbpClientDetail({ client, initialTab, onBack }: {
       </LsaPanel>
 
       <div className="flex items-center gap-1 border-b border-border/50">
-        {([["reviews", "Reviews", MessageSquare], ["posts", "Posts", Megaphone], ["report", "Report", BarChart3], ["locations", "Locations", MapPin], ["settings", "Settings", Settings2]] as const).map(([id, label, Icon]) => (
+        {([["reviews", "Reviews", MessageSquare], ["posts", "Posts", Megaphone], ["photos", "Photos", Images], ["report", "Report", BarChart3], ["locations", "Locations", MapPin], ["settings", "Settings", Settings2]] as const).map(([id, label, Icon]) => (
           <button key={id} onClick={() => setTab(id)}
             className={`relative inline-flex items-center gap-1.5 px-3.5 py-2.5 text-[12.5px] font-medium transition-colors ${tab === id ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
             <Icon className="h-3.5 w-3.5" />{label}
@@ -654,6 +655,7 @@ function GbpClientDetail({ client, initialTab, onBack }: {
 
       {tab === "reviews" && <ReviewsTab records={records} loading={loading} busy={busy} setRecords={setRecords} onSync={sync} />}
       {tab === "posts" && config && <PostsTab clientId={client.id} config={config} setConfig={setConfig} />}
+      {tab === "photos" && <GbpPhotosTab clientId={client.id} />}
       {tab === "report" && <ReportTab records={records} loading={loading} />}
       {tab === "locations" && <LocationsTab locations={locations} loading={loading} />}
       {tab === "settings" && config && <SettingsTab clientId={client.id} config={config} setConfig={setConfig} />}

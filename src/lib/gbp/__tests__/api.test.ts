@@ -79,3 +79,16 @@ it("uploads media via POST /media", async () => {
   expect(b.mediaFormat).toBe("PHOTO");
   expect(b.sourceUrl).toBe("https://drive/img.jpg");
 });
+
+it("lists location media across pages", async () => {
+  (global.fetch as jest.Mock)
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ mediaItems: [{ name: "m1", googleUrl: "g1", thumbnailUrl: "t1" }], nextPageToken: "n" }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ mediaItems: [{ name: "m2", googleUrl: "g2" }] }) });
+  const { listMedia } = await import("@/lib/gbp/api");
+  const out = await listMedia("accounts/1/locations/2");
+  expect(out).toEqual([
+    { name: "m1", googleUrl: "g1", thumbnailUrl: "t1" },
+    { name: "m2", googleUrl: "g2", thumbnailUrl: null },
+  ]);
+  expect((global.fetch as jest.Mock).mock.calls[1][0]).toContain("pageToken=n");
+});

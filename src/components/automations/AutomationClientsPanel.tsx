@@ -13,7 +13,10 @@ import {
   MessageCircleOff,
   Bell,
   BellOff,
+  Settings2,
 } from 'lucide-react'
+import { PhotoSettingsSheet } from './PhotoSettingsSheet'
+import { PHOTO_AUTOMATION_KEY } from '@/lib/photos/constants'
 import { formatDistanceToNow } from 'date-fns'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
@@ -75,13 +78,16 @@ const STATUS_STYLE: Record<string, string> = {
 
 export function AutomationClientsPanel({
   automationId,
+  automationKey,
   perClientChannel = null,
   digestChannel = null,
 }: {
   automationId: string
+  automationKey?: string
   perClientChannel?: PerClientChannel
   digestChannel?: string | null
 }) {
+  const [photoFor, setPhotoFor] = useState<{ id: string; name: string } | null>(null)
   const [rows, setRows] = useState<Row[]>([])
   const [loaded, setLoaded] = useState(false)
   const [runningId, setRunningId] = useState<string | null>(null)
@@ -423,6 +429,23 @@ export function AutomationClientsPanel({
                     </Tooltip>
                   )}
 
+                  {automationKey === PHOTO_AUTOMATION_KEY && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                          onClick={() => setPhotoFor({ id: r.id, name: r.businessName })}
+                          aria-label="Photo settings"
+                        >
+                          <Settings2 className="h-4 w-4" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Photo settings: locations, folder, WordPress, auto-publish</TooltipContent>
+                    </Tooltip>
+                  )}
+
                   <div className="mx-1 h-5 w-px bg-border/60" />
 
                   <Tooltip>
@@ -534,6 +557,16 @@ export function AutomationClientsPanel({
         onOpenChange={(o) => !o && setCtxClient(null)}
         onSaved={load}
       />
+
+      {photoFor && (
+        <PhotoSettingsSheet
+          key={photoFor.id}
+          clientAccountId={photoFor.id}
+          clientName={photoFor.name}
+          open
+          onOpenChange={(o) => !o && setPhotoFor(null)}
+        />
+      )}
     </div>
     </TooltipProvider>
   )

@@ -23,6 +23,15 @@ export function getDriveClient(): drive_v3.Drive | null {
   return google.drive({ version: "v3", auth: oauth2Client });
 }
 
+/** Short-lived OAuth access token for raw Drive fetches (thumbnailLink etc). */
+export async function getDriveAccessToken(): Promise<string | null> {
+  if (!isDriveConfigured()) return null;
+  const o = new google.auth.OAuth2(process.env.GMAIL_CLIENT_ID, process.env.GMAIL_CLIENT_SECRET);
+  o.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN });
+  const { token } = await o.getAccessToken();
+  return token ?? null;
+}
+
 /**
  * Check if Google Drive is configured (uses same credentials as Gmail)
  */

@@ -166,3 +166,24 @@ export async function uploadMedia(locationName: string, sourceUrl: string): Prom
   });
   return ((await res.json()) as { name?: string }).name ?? "";
 }
+
+/** A location's existing photos (for duplicate checks). Max 5 pages of 100. */
+export async function listMedia(
+  locationName: string
+): Promise<{ name: string; googleUrl: string | null; thumbnailUrl: string | null }[]> {
+  const out: { name: string; googleUrl: string | null; thumbnailUrl: string | null }[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < 5; page++) {
+    const qs = new URLSearchParams({ pageSize: "100", ...(pageToken ? { pageToken } : {}) });
+    const res = await authed(`${V4}/${locationName}/media?${qs}`);
+    const j = (await res.json()) as {
+      mediaItems?: { name?: string; googleUrl?: string; thumbnailUrl?: string }[];
+      nextPageToken?: string;
+    };
+    for (const m of j.mediaItems ?? [])
+      if (m.name) out.push({ name: m.name, googleUrl: m.googleUrl ?? null, thumbnailUrl: m.thumbnailUrl ?? null });
+    pageToken = j.nextPageToken;
+    if (!pageToken) break;
+  }
+  return out;
+}

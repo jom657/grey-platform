@@ -244,6 +244,8 @@ model ClientAccount {
   gbpReviews        GbpReviewRecord[]
   gbpConfig         GbpAutomationConfig?
   gbpPosts          GbpPost[]
+  photoAutomationConfig PhotoAutomationConfig?
+  photoCandidates       PhotoCandidate[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -2235,4 +2237,83 @@ model GbpPost {
 
   @@index([clientAccountId, status])
   @@index([clientAccountId, createdAt])
+}
+
+enum PhotoCandidateStatus {
+  PENDING_APPROVAL
+  PUBLISHING
+  PUBLISHED
+  PARTIAL
+  HELD
+  REJECTED_AI
+  REJECTED_TEAM
+  FAILED
+}
+
+enum PhotoRejectReason {
+  IDENTIFYING
+  NOT_WORK
+  LOW_QUALITY
+  DUPLICATE
+}
+
+// Per-client settings for the Photo Optimization automation. Enrollment +
+// cadence live on Automation/AutomationClient; this holds only photo settings.
+model PhotoAutomationConfig {
+  id                String        @id @default(cuid())
+  clientAccountId   String        @unique
+  clientAccount     ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  autoPublish       Boolean       @default(false)
+  maxPerRun         Int           @default(5)
+  photosFolderId    String?
+  optimizedFolderId String?
+  geoPoints         Json? // [{ city, state, lat, lng }]
+  wpSiteUrl         String?
+  wpUsername        String?
+  wpAppPasswordEnc  String? // AES-256-GCM via lib/agents/security/crypto
+  wpGalleryPageId   Int?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
+
+// One row per Drive source photo the automation has judged (picked, held,
+// rejected, failed). Doubles as the Photos table in Tools → GBP.
+model PhotoCandidate {
+  id              String               @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount        @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  sourceFileId    String
+  sourceName      String?
+  status          PhotoCandidateStatus
+  rejectReason    PhotoRejectReason?
+  score           Int?
+  runsHeld        Int                  @default(0)
+  service         String?
+  city            String?
+  state           String?
+  lat             Float?
+  lng             Float?
+  filename        String?
+  optimizedFileId String?
+  altText         String?
+  caption         String?              @db.Text
+  keywords        String?
+  dHash           String?
+  gbpLocationName String?
+  gbpMediaName    String?
+  gbpError        String?
+  wpMediaId       Int?
+  wpUrl           String?
+  wpError         String?
+  error           String?
+  usage           Json? // { servicePage, lsa, social, blogPr, linkBuilding }
+  notes           String?              @db.Text
+  autoPublished   Boolean              @default(false)
+  decidedByUserId String?
+  publishedAt     DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@unique([clientAccountId, sourceFileId])
+  @@index([clientAccountId, status])
 }

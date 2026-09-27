@@ -48,6 +48,7 @@ import {
 import { computeDetailedAnalytics } from "@/lib/magnet/detailed-queries";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { registerGhlTools } from "@/lib/crm/mcp-tools";
+import { registerPhotoTools } from "@/lib/photos/mcp-tools";
 import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
@@ -1243,6 +1244,11 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // Read-only surface, each takes an explicit locationId → per-location OAuth
   // token via crmFetch. See src/lib/crm/mcp-tools.ts.
   registerGhlTools(server);
+
+  // ── Photo Optimization automation ─────────────────────────────────────────
+  // The sidecar agent judges photos; MagnetOS does all file work + publishing.
+  // See src/lib/photos/mcp-tools.ts.
+  registerPhotoTools(server);
 
   return server;
 }
