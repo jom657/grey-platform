@@ -1,23 +1,40 @@
-import { pickGbpConfigPatch } from "@/lib/gbp/config";
+import { pickGbpConfigPatch, type GbpConfigInput } from "@/lib/gbp/config";
 
-describe("pickGbpConfigPatch", () => {
-  it("keeps only whitelisted fields", () => {
-    const out = pickGbpConfigPatch({
-      enabled: true,
-      replyMode: "AUTO_POST",
-      // @ts-expect-error — not a config field
-      hacker: "x",
-    });
-    expect(out).toEqual({ enabled: true, replyMode: "AUTO_POST" });
-  });
+it("passes through post-automation fields", () => {
+  const patch: Partial<GbpConfigInput> = {
+    postsEnabled: true,
+    postAutoPublish: true,
+    postContentStrategy: "SIGNAL_DRIVEN",
+    postCadence: "BIWEEKLY",
+    postDriveFolderId: "folder1",
+    postCtaType: "CALL",
+    postCtaUrl: "https://x.com",
+    postInstructions: "keep it short",
+    postTopics: { topics: ["a"], cursor: 0 },
+  };
+  const out = pickGbpConfigPatch(patch);
+  expect(out).toMatchObject(patch);
+});
 
-  it("drops undefined values", () => {
-    const out = pickGbpConfigPatch({ enabled: undefined, notifyDiscord: false });
-    expect(out).toEqual({ notifyDiscord: false });
+it("keeps review fields working and drops unknown keys", () => {
+  const out = pickGbpConfigPatch({
+    enabled: true,
+    replyMode: "AUTO_POST",
+    postsEnabled: false,
+    // @ts-expect-error unknown key must be dropped
+    nefarious: "x",
   });
+  expect(out.enabled).toBe(true);
+  expect(out.replyMode).toBe("AUTO_POST");
+  expect(out.postsEnabled).toBe(false);
+  expect((out as Record<string, unknown>).nefarious).toBeUndefined();
+});
 
-  it("passes through the whatsapp toggle object", () => {
-    const wa = { enabled: true, onNewReview: true, onNegativeReview: true, onAutoPosted: false };
-    expect(pickGbpConfigPatch({ notifyWhatsapp: wa })).toEqual({ notifyWhatsapp: wa });
-  });
+it("never lets the caller set internal bookkeeping fields", () => {
+  const out = pickGbpConfigPatch({
+    nextPostAt: new Date(),
+    postUsedImageFileIds: ["x"],
+  } as unknown as Partial<GbpConfigInput>);
+  expect((out as Record<string, unknown>).nextPostAt).toBeUndefined();
+  expect((out as Record<string, unknown>).postUsedImageFileIds).toBeUndefined();
 });

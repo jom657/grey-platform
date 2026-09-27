@@ -243,6 +243,7 @@ model ClientAccount {
   gbpLocationLinks  GbpLocationLink[]
   gbpReviews        GbpReviewRecord[]
   gbpConfig         GbpAutomationConfig?
+  gbpPosts          GbpPost[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -2185,8 +2186,53 @@ model GbpAutomationConfig {
   negativeThreshold Int           @default(3)
   timezone          String        @default("America/New_York")
   monitorBaselineAt DateTime? // set on first monitored sync; older reviews baselined silent (no alert storm)
+  // --- Local Posts automation (independent of the review fields above) ---
+  postsEnabled         Boolean   @default(false)
+  postAutoPublish      Boolean   @default(false)
+  postContentStrategy  String    @default("PROFILE_ANGLES") // PROFILE_ANGLES | TOPIC_CALENDAR | SIGNAL_DRIVEN | KB_GROUNDED
+  postCadence          String    @default("WEEKLY") // WEEKLY | TWICE_WEEKLY | BIWEEKLY | MONTHLY
+  nextPostAt           DateTime?
+  postDriveFolderId    String?
+  postCtaType          String    @default("LEARN_MORE")
+  postCtaUrl           String?
+  postInstructions     String?   @db.Text
+  postTopics           Json? // { topics: string[], cursor: number }
+  postUsedImageFileIds Json? // string[] of Drive file ids already used
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
   @@index([enabled])
+}
+
+enum GbpPostState {
+  QUEUED
+  PUBLISHED
+  FAILED
+  DISCARDED
+}
+
+model GbpPost {
+  id                String        @id @default(cuid())
+  clientAccountId   String
+  clientAccount     ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  locationName      String
+  status            GbpPostState  @default(QUEUED)
+  body              String        @db.Text
+  angle             String?
+  contentStrategy   String
+  ctaType           String?
+  ctaUrl            String?
+  imageDriveFileId  String?
+  imageUrl          String?
+  imageSource       String? // DRIVE | MANUAL
+  googlePostName    String? // created v4 localPosts resource name
+  publishedAt       DateTime?
+  publishedByUserId String?
+  autoPublished     Boolean       @default(false)
+  error             String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([clientAccountId, status])
+  @@index([clientAccountId, createdAt])
 }

@@ -13,6 +13,7 @@ import {
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
+import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 
 let started = false;
@@ -105,6 +106,20 @@ export function startScheduler() {
       if (ran || posted) console.log(`[scheduler] gbp auto-post: ${ran} clients, ${posted} posted`);
     } catch (err) {
       console.error("[scheduler] gbp auto-post crashed:", err);
+    }
+  });
+
+  // GBP local posts — every 30 min. Per-client cadence is enforced by nextPostAt
+  // inside the tick; this only decides how often we check for due clients.
+  cron.schedule("9-59/30 * * * *", async () => {
+    try {
+      const { ran, queued, published, failed } = await tickGbpPosts();
+      if (ran || queued || published || failed)
+        console.log(
+          `[scheduler] gbp posts: ${ran} clients, ${queued} queued, ${published} published, ${failed} failed`
+        );
+    } catch (err) {
+      console.error("[scheduler] gbp posts crashed:", err);
     }
   });
 

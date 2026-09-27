@@ -291,11 +291,14 @@ export async function getGbpConfig(clientAccountId: string) {
 export async function updateGbpConfig(clientAccountId: string, patch: Partial<GbpConfigInput>) {
   await requireAdminOrManager();
   await getOrCreateGbpConfig(clientAccountId); // ensure the row exists
-  const { notifyWhatsapp, ...rest } = pickGbpConfigPatch(patch);
+  const { notifyWhatsapp, postTopics, ...rest } = pickGbpConfigPatch(patch);
   const data: Prisma.GbpAutomationConfigUpdateInput = { ...rest };
   if (notifyWhatsapp !== undefined) {
     // A nullable Json column needs Prisma.JsonNull to clear, not raw null.
     data.notifyWhatsapp = notifyWhatsapp === null ? Prisma.JsonNull : notifyWhatsapp;
+  }
+  if (postTopics !== undefined) {
+    data.postTopics = postTopics === null ? Prisma.JsonNull : postTopics;
   }
   const cfg = await prisma.gbpAutomationConfig.update({ where: { clientAccountId }, data });
   revalidatePath(GBP_PATH);

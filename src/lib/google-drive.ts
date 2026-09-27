@@ -2,7 +2,7 @@ import { google, drive_v3 } from "googleapis";
 import { Readable } from "stream";
 
 // Initialize OAuth2 client for Google Drive (reuses Gmail OAuth credentials)
-function getDriveClient(): drive_v3.Drive | null {
+export function getDriveClient(): drive_v3.Drive | null {
   if (
     !process.env.GMAIL_CLIENT_ID ||
     !process.env.GMAIL_CLIENT_SECRET ||

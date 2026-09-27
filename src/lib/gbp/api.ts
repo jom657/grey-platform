@@ -135,3 +135,34 @@ export async function replyToReview(locationName: string, reviewId: string, comm
 export async function deleteReply(locationName: string, reviewId: string): Promise<void> {
   await authed(`${V4}/${locationName}/reviews/${reviewId}/reply`, { method: "DELETE" });
 }
+
+/** Create a STANDARD "What's new" local post. Returns the created resource name. */
+export async function createLocalPost(
+  locationName: string,
+  opts: { summary: string; cta?: { actionType: string; url: string } | null; mediaSourceUrl?: string | null }
+): Promise<string> {
+  const body: Record<string, unknown> = { languageCode: "en", summary: opts.summary, topicType: "STANDARD" };
+  if (opts.cta) body.callToAction = { actionType: opts.cta.actionType, url: opts.cta.url };
+  if (opts.mediaSourceUrl) body.media = [{ mediaFormat: "PHOTO", sourceUrl: opts.mediaSourceUrl }];
+  const res = await authed(`${V4}/${locationName}/localPosts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return ((await res.json()) as { name?: string }).name ?? "";
+}
+
+/** Delete a local post by its full resource name (the localPosts resource path). */
+export async function deleteLocalPost(postName: string): Promise<void> {
+  await authed(`${V4}/${postName}`, { method: "DELETE" });
+}
+
+/** Upload a photo to a location's gallery. Google fetches the (public) sourceUrl. */
+export async function uploadMedia(locationName: string, sourceUrl: string): Promise<string> {
+  const res = await authed(`${V4}/${locationName}/media`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mediaFormat: "PHOTO", sourceUrl, locationAssociation: { category: "ADDITIONAL" } }),
+  });
+  return ((await res.json()) as { name?: string }).name ?? "";
+}

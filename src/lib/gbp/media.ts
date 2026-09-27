@@ -1,0 +1,53 @@
+import { getDriveClient } from "@/lib/google-drive";
+import type { GbpAutomationConfig } from "@prisma/client";
+
+/** Drive's direct-content URL — Google fetches this when creating a post/media. */
+export function driveDirectUrl(fileId: string): string {
+  return `https://drive.google.com/uc?export=view&id=${fileId}`;
+}
+
+function usedIds(config: GbpAutomationConfig): Set<string> {
+  const raw = config.postUsedImageFileIds;
+  return new Set(
+    Array.isArray(raw) ? (raw as unknown[]).filter((x): x is string => typeof x === "string") : []
+  );
+}
+
+/**
+ * Pick the oldest unused image from the client's Drive folder, set it
+ * anyone-with-link viewable, and return its file id + a direct-content URL.
+ * Returns null when there is no folder, no Drive, or no unused image left —
+ * the caller then falls back to the approval queue (never a text-only post).
+ */
+export async function pickPostImage(
+  config: GbpAutomationConfig
+): Promise<{ driveFileId: string; publicUrl: string } | null> {
+  if (!config.postDriveFolderId) return null;
+  const drive = getDriveClient();
+  if (!drive) return null;
+
+  const used = usedIds(config);
+  const res = await drive.files.list({
+    q: `'${config.postDriveFolderId}' in parents and mimeType contains 'image/' and trashed = false`,
+    fields: "files(id, name, createdTime)",
+    orderBy: "createdTime",
+    pageSize: 100,
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
+  });
+  const files = res.data.files ?? [];
+  const pick = files.find((f) => f.id && !used.has(f.id));
+  if (!pick?.id) return null;
+
+  try {
+    await drive.permissions.create({
+      fileId: pick.id,
+      requestBody: { type: "anyone", role: "reader" },
+      supportsAllDrives: true,
+    });
+  } catch {
+    // Best-effort — if the file is already shared Google can still fetch it.
+  }
+
+  return { driveFileId: pick.id, publicUrl: driveDirectUrl(pick.id) };
+}
