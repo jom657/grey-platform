@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { enqueueVaultCollection } from "@/lib/vault/queue";
 import type { MagnetClientRow } from "@/lib/magnet/clients-admin";
 import { getMagnetClient } from "@/lib/magnet/clients-admin";
 import { findMagnetClientByBusinessName } from "@/lib/magnet/queries";
@@ -170,6 +171,7 @@ export async function upsertClientAccountForProject(
     });
     clientAccountId = account.id;
     created = true;
+    void enqueueVaultCollection(account.id);
     await prisma.project.update({
       where: { id: projectId },
       data: {

@@ -6,7 +6,7 @@ import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
 import { notifyLeadEvent } from "./notify";
-import { analyzeLeadsForCustomer } from "./auto-rate-run";
+import { analyzeLeadsForCustomer, autoSubmitRatingsForCustomer } from "./auto-rate-run";
 import { processCallLeadsForCustomer, archivePendingCallsForCustomer } from "./call-intel";
 import { sendClientWeeklyReport } from "./weekly-report";
 
@@ -213,23 +213,33 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
  * Opt-in Auto-Rate sweep: for enabled + active clients with message analysis on,
  * judge eligible leads and store proposals for human review (never sends).
  */
-export async function tickLsaAutoRate(): Promise<{ ran: number; proposed: number }> {
+export async function tickLsaAutoRate(): Promise<{
+  ran: number;
+  proposed: number;
+  submitted: number;
+}> {
   const configs = await prisma.lsaAutomationConfig.findMany({
     where: {
       autoRateEnabled: true,
       OR: [{ rateMessageAnalysis: true }, { rateCallAnalysis: true }],
     },
-    select: { lsaCustomerId: true },
+    select: { lsaCustomerId: true, autoRateAutoSubmit: true },
   });
-  if (configs.length === 0) return { ran: 0, proposed: 0 };
+  if (configs.length === 0) return { ran: 0, proposed: 0, submitted: 0 };
   const activeIds = await listActiveLsaCustomerIds();
   let ran = 0;
   let proposed = 0;
+  let submitted = 0;
   for (const cfg of configs) {
     if (!activeIds.has(cfg.lsaCustomerId)) continue; // cancelled client — skip
     try {
       const res = await analyzeLeadsForCustomer(cfg.lsaCustomerId);
       proposed += res.proposed;
+      // Fully-automatic clients: submit high-confidence proposals to Google.
+      if (cfg.autoRateAutoSubmit) {
+        const sub = await autoSubmitRatingsForCustomer(cfg.lsaCustomerId);
+        submitted += sub.submitted;
+      }
       ran += 1;
     } catch (err) {
       console.error(
@@ -238,7 +248,7 @@ export async function tickLsaAutoRate(): Promise<{ ran: number; proposed: number
       );
     }
   }
-  return { ran, proposed };
+  return { ran, proposed, submitted };
 }
 
 /**

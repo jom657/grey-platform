@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getProjectAccess, ensureOverview } from "@/lib/project-api";
 import { upsertClientAccountForProject } from "@/lib/clients/upsert";
+import { redactCredential, redactSectionDataString } from "@/lib/vault/redact";
 
 interface RouteContext {
   params: Promise<{ projectId: string }>;
@@ -31,7 +32,17 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
     },
   });
 
-  return NextResponse.json({ success: true, data: overview });
+  return NextResponse.json({
+    success: true,
+    // Never return credential passwords — see src/lib/vault/redact.ts.
+    data: overview
+      ? {
+          ...overview,
+          sectionData: redactSectionDataString(overview.sectionData),
+          credentials: overview.credentials.map(redactCredential),
+        }
+      : overview,
+  });
 }
 
 // ---------------------------------------------------------------------------

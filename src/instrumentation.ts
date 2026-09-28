@@ -63,6 +63,21 @@ export async function register() {
       );
     }
 
+    // Vault worker — creates new clients' Vaultwarden collections. Redis optional
+    // (enqueueVaultCollection falls back inline); no-op when the vault isn't configured.
+    try {
+      const { startVaultWorker } = await import("@/lib/vault/worker");
+      const vaultWorker = startVaultWorker();
+      vaultWorker.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
+          console.error("[vault] worker error:", err.message);
+        }
+      });
+      console.log("[vault] BullMQ worker started (Redis optional)");
+    } catch (err) {
+      console.warn("[vault] worker could not start — inline fallback active:", (err as Error).message);
+    }
+
     if (process.env.AGENTS_MODULE_ENABLED === "true") {
       try {
         const { startIngestionWorker } = await import(

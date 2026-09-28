@@ -118,6 +118,7 @@ export function AutomationDetailTabs({
       {tab === 'Clients' && (
         <AutomationClientsPanel
           automationId={automation.id}
+          automationKey={automation.key}
           perClientChannel={isMentions ? 'whatsapp' : automation.digestChannel ? 'discord' : null}
           digestChannel={automation.digestChannel}
         />

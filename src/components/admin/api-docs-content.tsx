@@ -2055,6 +2055,11 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
                 ["ghl_get_conversation_messages", "R", "Messages in one thread"],
                 ["ghl_list_calendar_events", "R", "Calendar appointments in a date window"],
               ]},
+              { category: "Photo Optimization (automation)", tools: [
+                ["photo_run_context", "R", "Client services, locations, per-run limit + new Drive photos to judge"],
+                ["photo_preview", "R", "One candidate photo as an image + near-duplicate check"],
+                ["photo_submit", "W", "Submit picks/held/rejected — MagnetOS optimizes, uploads, publishes or queues"],
+              ]},
             ].map((group) => (
               <div key={group.category}>
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">{group.category}</p>

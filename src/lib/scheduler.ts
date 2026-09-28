@@ -13,6 +13,7 @@ import {
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
+import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 
 let started = false;
@@ -108,6 +109,20 @@ export function startScheduler() {
     }
   });
 
+  // GBP local posts — every 30 min. Per-client cadence is enforced by nextPostAt
+  // inside the tick; this only decides how often we check for due clients.
+  cron.schedule("9-59/30 * * * *", async () => {
+    try {
+      const { ran, queued, published, failed } = await tickGbpPosts();
+      if (ran || queued || published || failed)
+        console.log(
+          `[scheduler] gbp posts: ${ran} clients, ${queued} queued, ${published} published, ${failed} failed`
+        );
+    } catch (err) {
+      console.error("[scheduler] gbp posts crashed:", err);
+    }
+  });
+
   // LSA follow-ups — every minute. Sends due follow-ups for leads that
   // haven't replied.
   cron.schedule("* * * * *", async () => {
@@ -122,13 +137,16 @@ export function startScheduler() {
   });
 
   // LSA auto-rate sweep — hourly. Opt-in per client (autoRateEnabled). The AI
-  // proposes GOOD/BAD ratings for eligible message leads; nothing is sent to
-  // Google here — proposals await human review + submit.
+  // proposes GOOD/BAD ratings for eligible leads. Proposals await human review
+  // unless the client has autoRateAutoSubmit on, in which case high-confidence
+  // proposals are submitted to Google in the same pass.
   cron.schedule("0 * * * *", async () => {
     try {
-      const { ran, proposed } = await tickLsaAutoRate();
-      if (ran > 0 || proposed > 0)
-        console.log(`[scheduler] lsa auto-rate: ${ran} clients, ${proposed} proposed`);
+      const { ran, proposed, submitted } = await tickLsaAutoRate();
+      if (ran > 0 || proposed > 0 || submitted > 0)
+        console.log(
+          `[scheduler] lsa auto-rate: ${ran} clients, ${proposed} proposed, ${submitted} auto-submitted`
+        );
     } catch (err) {
       console.error("[scheduler] lsa auto-rate crashed:", err);
     }
