@@ -169,9 +169,9 @@ function CompanyTab({ status }: { status: Status }) {
       ) : shown.length === 0 ? (
         <Empty icon={KeyRound} title={q ? "No matches" : "No company logins yet"} sub={q ? "Try a different search." : "Save the first tool or company login."} />
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border/60">
+        <div className="overflow-auto rounded-2xl border border-border/60 max-h-[70vh]">
           <table className="w-full min-w-[760px] text-[12.5px]">
-            <thead className="bg-card">
+            <thead className="sticky top-0 z-10 bg-card">
               <tr>
                 <th className={TH}>Name</th>
                 <th className={TH}>Site</th>
@@ -275,9 +275,9 @@ function ClientsTab() {
       ) : rows.length === 0 ? (
         <Empty icon={Users} title="No client logins saved here yet" sub="Save one to put it straight into that client's vault collection." />
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border/60">
+        <div className="overflow-auto rounded-2xl border border-border/60 max-h-[70vh]">
           <table className="w-full min-w-[760px] text-[12.5px]">
-            <thead className="bg-card">
+            <thead className="sticky top-0 z-10 bg-card">
               <tr>
                 <th className={TH}>Client</th>
                 <th className={TH}>Name</th>
@@ -384,7 +384,7 @@ function AuditTab() {
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-border/60 max-h-[70vh]">
           <table className="w-full min-w-[720px] text-[12.5px]">
-            <thead className="sticky top-0 bg-card">
+            <thead className="sticky top-0 z-10 bg-card">
               <tr>
                 <th className={TH}>When</th>
                 <th className={TH}>Who</th>
