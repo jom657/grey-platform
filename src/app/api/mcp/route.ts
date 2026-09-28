@@ -49,6 +49,7 @@ import { computeDetailedAnalytics } from "@/lib/magnet/detailed-queries";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { registerGhlTools } from "@/lib/crm/mcp-tools";
 import { registerPhotoTools } from "@/lib/photos/mcp-tools";
+import { redactSectionDataString } from "@/lib/vault/redact";
 import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
@@ -889,7 +890,8 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         },
       });
       if (!overview) return err("Project overview not found");
-      return ok(overview);
+      // Never hand credential passwords to agents — see src/lib/vault/redact.ts.
+      return ok({ ...overview, sectionData: redactSectionDataString(overview.sectionData) });
     }
   );
 

@@ -78,7 +78,11 @@ export async function GET(request: Request, { params }: RouteContext) {
     ? (sectionData.socialMediaAudit as Array<Record<string, unknown>>)
     : [];
 
-  const rows: AuditRow[] = rawRows.map(normalizeRow);
+  // Passwords are never returned — only whether one is stored (plain or vaulted).
+  const rows = rawRows.map((raw) => {
+    const r = normalizeRow(raw);
+    return { ...r, password: "", passwordSet: r.password.trim() !== "" || typeof raw.vaultItemId === "string" };
+  });
 
   return NextResponse.json({
     success: true,
