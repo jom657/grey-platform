@@ -1,5 +1,5 @@
 import { clientCollectionName, vaultWebUrl, isVaultConfigured } from "@/lib/vault/config";
-import { createLogin, revealClientPassword, listAgencyItems, VaultBridgeError } from "@/lib/vault/bridge";
+import { createLogin, revealClientPassword, listAgencyItems, syncVault, VaultBridgeError } from "@/lib/vault/bridge";
 
 const env = process.env;
 beforeEach(() => {
@@ -62,4 +62,13 @@ it("maps bridge errors", async () => {
 it("refuses to call when not configured", async () => {
   delete process.env.VAULT_BRIDGE_URL;
   await expect(revealClientPassword("i", "Clients/X")).rejects.toMatchObject({ status: 503, code: "NOT_CONFIGURED" });
+});
+
+it("asks the bridge to sync with the chosen token", async () => {
+  const f = jest.spyOn(global, "fetch").mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+  await syncVault("agency");
+  const [url, init] = f.mock.calls[0] as [string, RequestInit];
+  expect(url).toBe("https://bridge.test/sync");
+  expect(init.method).toBe("POST");
+  expect((init.headers as Record<string, string>).Authorization).toBe("Bearer at");
 });

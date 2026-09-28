@@ -68,3 +68,12 @@ export async function listAgencyItems(): Promise<AgencyItem[]> {
 
 export const revealAgencyPassword = (itemId: string) =>
   call<{ password: string; collection: AgencyCollection }>("/agency/reveal", { body: { itemId }, agency: true });
+
+/**
+ * Ask the bridge to refresh its local copy of the vault (items added or moved in
+ * the Vaultwarden web vault only show up after this). Called when someone opens
+ * or refreshes Tools → Vault, or presses Resync.
+ */
+export async function syncVault(token: "client" | "agency" = "client"): Promise<void> {
+  await call("/sync", { method: "POST", body: {}, agency: token === "agency" });
+}

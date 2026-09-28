@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { formatDistanceToNow, format } from "date-fns";
-import { Building2, Users, ScrollText, Plus, Search, Lock, ExternalLink, Loader2, KeyRound, ShieldAlert } from "lucide-react";
+import { Building2, Users, ScrollText, Plus, Search, Lock, ExternalLink, Loader2, KeyRound, ShieldAlert, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -109,10 +109,12 @@ function CompanyTab({ status }: { status: Status }) {
   const [saving, setSaving] = useState(false);
   const [loading, startLoading] = useTransition();
 
-  const load = useCallback(() => {
+  // refresh = ask the bridge to sync with Vaultwarden first, so logins added or
+  // moved in the web vault show up. Done on page open and via Resync.
+  const load = useCallback((refresh = false) => {
     startLoading(async () => {
       try {
-        setRows(await listAgencyCredentials());
+        setRows(await listAgencyCredentials({ refresh }));
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Couldn't load company logins");
         setRows([]);
@@ -120,7 +122,7 @@ function CompanyTab({ status }: { status: Status }) {
     });
   }, []);
   useEffect(() => {
-    if (status.agencyConfigured) load();
+    if (status.agencyConfigured) load(true);
   }, [load, status.agencyConfigured]);
 
   const shown = useMemo(() => {
@@ -145,7 +147,16 @@ function CompanyTab({ status }: { status: Status }) {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, site or username…" className="h-9 pl-9" />
         </div>
-        <Button size="sm" className="h-9 gap-1.5 ml-auto" onClick={() => setSaving(true)}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button size="sm" variant="outline" className="h-9 gap-1.5 ml-auto" disabled={loading} onClick={() => load(true)}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              Resync
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Pull the latest from Vaultwarden (e.g. logins just added in the web vault)</TooltipContent>
+        </Tooltip>
+        <Button size="sm" className="h-9 gap-1.5" onClick={() => setSaving(true)}>
           <Plus className="h-3.5 w-3.5" />
           Save login
         </Button>
@@ -220,7 +231,7 @@ function CompanyTab({ status }: { status: Status }) {
         </div>
       )}
 
-      <SaveLoginDialog open={saving} onOpenChange={setSaving} scopes={["AGENCY_TOOLS", "AGENCY_COMPANY"]} onSaved={load} />
+      <SaveLoginDialog open={saving} onOpenChange={setSaving} scopes={["AGENCY_TOOLS", "AGENCY_COMPANY"]} onSaved={() => load(true)} />
     </div>
   );
 }

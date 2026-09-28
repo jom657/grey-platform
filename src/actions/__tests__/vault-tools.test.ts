@@ -17,6 +17,7 @@ jest.mock("@/lib/vault/bridge", () => {
   return {
     VaultBridgeError,
     listAgencyItems: jest.fn(),
+    syncVault: jest.fn().mockResolvedValue(undefined),
     revealAgencyPassword: jest.fn(),
     createLogin: jest.fn(),
     revealClientPassword: jest.fn(),
@@ -28,7 +29,7 @@ jest.mock("@/lib/vault/rows", () => ({ vaultCredentialRows: jest.fn() }));
 
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import prisma from "@/lib/prisma";
-import { listAgencyItems, revealAgencyPassword, createLogin, VaultBridgeError } from "@/lib/vault/bridge";
+import { listAgencyItems, revealAgencyPassword, createLogin, syncVault, VaultBridgeError } from "@/lib/vault/bridge";
 import { ensureClientVaultCollection } from "@/lib/vault/collections";
 import { recordVaultAudit } from "@/lib/vault/audit";
 import { __resetRevealLimit } from "@/lib/vault/rate-limit";
@@ -134,4 +135,21 @@ it("validates input", async () => {
     ok: false,
     error: "Name and password are required",
   });
+});
+
+it("syncs the vault and bypasses the cache when refreshing, not otherwise", async () => {
+  asTeam("MEMBER");
+  (listAgencyItems as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([item("t", "Agency/Tools")]);
+  expect(await listAgencyCredentials()).toEqual([]);
+  expect(syncVault).not.toHaveBeenCalled();
+  const fresh = await listAgencyCredentials({ refresh: true });
+  expect(syncVault).toHaveBeenCalledWith("agency");
+  expect(fresh.map((r) => r.id)).toEqual(["t"]);
+});
+
+it("still lists (from the bridge copy) if the sync fails", async () => {
+  asTeam("MEMBER");
+  (syncVault as jest.Mock).mockRejectedValueOnce(new Error("rate limited"));
+  (listAgencyItems as jest.Mock).mockResolvedValue([item("t", "Agency/Tools")]);
+  expect((await listAgencyCredentials({ refresh: true })).map((r) => r.id)).toEqual(["t"]);
 });

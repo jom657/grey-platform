@@ -11,6 +11,7 @@ import {
   listAgencyItems,
   revealAgencyPassword,
   createLogin,
+  syncVault,
   VaultBridgeError,
   type AgencyItem,
 } from "@/lib/vault/bridge";
@@ -259,9 +260,22 @@ export async function getVaultStatus() {
   };
 }
 
-export async function listAgencyCredentials(): Promise<AgencyRow[]> {
+/**
+ * Company + Tools logins. `refresh` (page open / Resync button) first asks the
+ * bridge to sync with Vaultwarden so items added in the web vault show up; a
+ * failed sync still lists what the bridge already has.
+ */
+export async function listAgencyCredentials(opts: { refresh?: boolean } = {}): Promise<AgencyRow[]> {
   const { role } = await requireAdminOrManager();
   if (!isAgencyVaultConfigured()) return [];
+  if (opts.refresh) {
+    agencyCache = null;
+    try {
+      await syncVault("agency");
+    } catch (e) {
+      console.warn("[vault] sync before list failed:", e instanceof Error ? e.message : e);
+    }
+  }
   return (await agencyItems()).map((i) => ({
     ...i,
     canReveal: canRevealTier(role, i.collection),

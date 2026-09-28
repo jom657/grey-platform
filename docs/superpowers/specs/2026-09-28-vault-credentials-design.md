@@ -10,6 +10,12 @@ adds logins from MagnetOS; existing Client Details credentials move into the vau
 clients read their own logins in the MagnetOS client portal. MagnetOS never stores
 a password.
 
+> **As built (2026-09-29):** the three-account design below was collapsed to **one
+> service account** (`seo@magnetmarketingseo.com`, org **Admin** because this
+> Vaultwarden has no Manager role). Separation between client and agency access is
+> enforced by the bridge's route checks + the two bearer tokens. Actual setup,
+> ids, and recovery steps: `docs/vault-bridge-setup-runbook.md`.
+
 ## Decisions (2026-09-28)
 
 - **Store:** Vaultwarden is the single source of truth. MagnetOS keeps metadata only.
