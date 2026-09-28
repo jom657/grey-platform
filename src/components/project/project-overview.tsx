@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useState, useTransition, useCallback } from "react";
+import React, { useState, useTransition, useCallback, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,6 +18,8 @@ import {
 } from "lucide-react";
 import type { FullOverview } from "@/actions/overview";
 import { updateSectionData } from "@/actions/overview";
+import { getCredentialUiContext, moveProjectCredentialsToVault } from "@/actions/vault";
+import { CredentialPasswordCell } from "@/components/project/credential-password-cell";
 
 // ============================================================================
 // TYPES
@@ -113,6 +117,11 @@ const STACKED_GROUPS = new Set(["clientDetails"]);
 
 // Tabs where only managers/owners/admins may delete rows
 const CREDENTIAL_TAB_IDS = new Set(["allLogins"]);
+// Every section whose rows can carry a password (mirrors CREDENTIAL_SECTIONS in
+// src/lib/vault/redact.ts). Passwords in these never reach the browser.
+const VAULT_SECTION_IDS = new Set(["allLogins", "socialMediaAudit", "social", "web20"]);
+
+type CredentialUi = { webUrl: string | null; isAdmin: boolean; configured: boolean };
 
 // ── Front Page ────────────────────────────────────────────────────────────────
 const FRONT_PAGE_GROUPS: FieldGroup[] = [
@@ -869,19 +878,26 @@ function TableCell({
 
 function TableTab({
   sectionId,
+  projectId,
   columns,
   defaultRows,
   savedRows,
   onSave,
   canDeleteRow = true,
+  credentialUi,
 }: {
   sectionId: string;
+  projectId: string;
   columns: ColDef[];
   defaultRows: Row[];
   savedRows: Row[] | null;
-  onSave: (rows: Row[]) => Promise<void>;
+  /** Resolves to the stored rows (passwords redacted) or null when the save failed. */
+  onSave: (rows: Row[]) => Promise<Row[] | null>;
   canDeleteRow?: boolean;
+  credentialUi: CredentialUi | null;
 }) {
+  const router = useRouter();
+  const isVaultSection = VAULT_SECTION_IDS.has(sectionId);
   const initRows = useCallback(() => {
     if (savedRows && savedRows.length > 0) return savedRows.map((r) => ({ _id: r._id || genId(), ...r }));
     return withIds(defaultRows);
@@ -909,8 +925,24 @@ function TableTab({
 
   const handleSave = () => {
     startTransition(async () => {
-      await onSave(rows);
+      const stored = await onSave(rows);
+      if (!stored) return; // keep edits on screen so nothing typed is lost
+      // Swap in what the server stored so typed passwords leave memory.
+      setRows(stored.map((r) => ({ ...r, _id: r._id || genId() })));
       setEditingId(null);
+    });
+  };
+
+  const legacyCount = isVaultSection
+    ? rows.filter((r) => r.passwordSet === "1" && !r.vaultItemId).length
+    : 0;
+  const [moving, startMoving] = useTransition();
+  const moveToVault = () => {
+    startMoving(async () => {
+      const res = await moveProjectCredentialsToVault(projectId);
+      if (res.skipped) toast.error(res.skipped);
+      else toast.success(`Moved ${res.moved} password${res.moved === 1 ? "" : "s"} to Vaultwarden`);
+      router.refresh();
     });
   };
 
@@ -918,6 +950,17 @@ function TableTab({
 
   return (
     <div className="space-y-3">
+      {credentialUi?.isAdmin && credentialUi.configured && legacyCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-xs bg-amber-500/[0.08] text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-500/20">
+          <span>
+            {legacyCount} password{legacyCount === 1 ? " is" : "s are"} still stored in MagnetOS. Move {legacyCount === 1 ? "it" : "them"} to Vaultwarden.
+          </span>
+          <Button size="sm" variant="outline" className="h-7" disabled={moving} onClick={moveToVault}>
+            {moving && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
+            Move to vault
+          </Button>
+        </div>
+      )}
       <div className="flex items-center justify-between">
         <span className="text-xs text-muted-foreground">{rows.length} rows</span>
         <div className="flex gap-2">
@@ -952,12 +995,24 @@ function TableTab({
                   className={cn("group border-b border-border/50 hover:bg-muted/20 transition-colors", isEditing && "bg-primary/5")}>
                   {columns.map((col) => (
                     <td key={col.key} className={cn("px-3 py-2 align-top", colWidth(col.width))}>
-                      <TableCell
-                        value={row[col.key] ?? ""}
-                        col={col}
-                        editing={isEditing}
-                        onChange={(v) => updateCell(row._id, col.key, v)}
-                      />
+                      {isVaultSection && col.type === "password" ? (
+                        <CredentialPasswordCell
+                          projectId={projectId}
+                          sectionKey={sectionId}
+                          row={row}
+                          editing={isEditing}
+                          value={row[col.key] ?? ""}
+                          onChange={(v) => updateCell(row._id, col.key, v)}
+                          webUrl={credentialUi?.webUrl ?? null}
+                        />
+                      ) : (
+                        <TableCell
+                          value={row[col.key] ?? ""}
+                          col={col}
+                          editing={isEditing}
+                          onChange={(v) => updateCell(row._id, col.key, v)}
+                        />
+                      )}
                     </td>
                   ))}
                   {/* Sticky hover-reveal actions — always visible at the right edge of the viewport */}
@@ -1092,6 +1147,26 @@ export function ProjectOverview({ projectId, initialOverview, group, canManage }
     await updateSectionData(projectId, sectionKey, data);
   };
 
+  // Credential tables go through the vault; surface failures and hand the
+  // stored (password-free) rows back to the table.
+  const saveRows = async (sectionKey: string, rows: Row[]): Promise<Row[] | null> => {
+    const res = await updateSectionData(projectId, sectionKey, rows);
+    if (!res.success) {
+      toast.error(res.error ?? "Couldn't save");
+      return null;
+    }
+    return (res.rows as Row[] | undefined) ?? rows;
+  };
+
+  const [credentialUi, setCredentialUi] = useState<CredentialUi | null>(null);
+  useEffect(() => {
+    let live = true;
+    getCredentialUiContext().then((c) => live && setCredentialUi(c)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+
   // ── render section content ──────────────────────────────────────────────────
   const renderTab = (tab: TabDef) => {
     const key = tab.id;
@@ -1156,11 +1231,13 @@ export function ProjectOverview({ projectId, initialOverview, group, canManage }
         <TableTab
           key={key}
           sectionId={key}
+          projectId={projectId}
           columns={cols}
           defaultRows={defRows}
           savedRows={savedRows}
-          onSave={(rows) => save(key, rows)}
+          onSave={(rows) => saveRows(key, rows)}
           canDeleteRow={canDeleteRow}
+          credentialUi={credentialUi}
         />
       );
     }

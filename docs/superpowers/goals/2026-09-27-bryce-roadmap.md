@@ -23,8 +23,12 @@ Redesigned 2026-09-28 (spec `specs/2026-09-28-photo-optimization-automation-desi
 - [ ] Enable the automation after the pilot; set `DISCORD_WEBHOOK_PHOTO_OPTIMIZATION` on Railway
 
 ### 3. Credential intake via MagnetOS → Vaultwarden
-- [ ] MagnetOS form to add logins (client + agency/company/tool)
-- [ ] Create-only via `bw` on the sidecar box — never overwrite existing items
+Redesigned 2026-09-28 (spec `specs/2026-09-28-vault-credentials-design.md`): per-client collections, clients read their own in the portal, tiered company page.
+- [x] Plug plaintext password leaks (MCP `get_project_overview`, ext overview + social-media-audit GETs, internal overview GET)
+- [x] MagnetOS side: schema, bridge client, collection-on-create queue, vaulted saves, audited reveal, move-to-vault, Tools → Vault page
+- [ ] vault-bridge service (sidecar repo) + deploy on srv1176248
+- [ ] Vaultwarden setup: Writer / Client Reader / Agency Reader accounts, groups, `Agency/Restricted`
+- [ ] Move all 77 legacy passwords into the vault
 - [ ] Rotate the Fooch Brain password that was posted in Discord and store it here
 
 ### 4. Close-the-loop agent pilot

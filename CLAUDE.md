@@ -404,6 +404,18 @@ Monthly per-client automation (Bryce roadmap #2): picks the best **new** photos 
 - **UI**: per-client **Photo settings** sheet (gear icon) on Automations → Clients; **Tools → GBP → Photos** tab = results table (replaces the old Google Sheet manifest): approve/reject/retry/restore, usage checkboxes, notes, CSV export, plus the per-client enrollment switch (same `AutomationClient` row).
 - **Independent** of GBP Posts (no shared state). Enrollment still needs the client's AI Context (the Automations fan-out skips clients without it).
 
+### Vault Credentials (Vaultwarden)
+Every client + agency login lives in the self-hosted **Vaultwarden** on `srv1176248`; MagnetOS saves, reveals (audited, rate-limited) and migrates them but **never stores or returns a password**. Spec: `docs/superpowers/specs/2026-09-28-vault-credentials-design.md`; plan: `docs/superpowers/plans/2026-09-28-vault-credentials.md`.
+
+- **Where client passwords live:** rows in `ProjectOverview.sectionData` credential sections (`allLogins`, `socialMediaAudit`, `social`, `web20` — `CREDENTIAL_SECTIONS` in `src/lib/vault/redact.ts`). A vaulted row has `password: ""` + `vaultItemId`. `OverviewCredential` (unused table) gets `vaultItemId` the same way.
+- **Redaction everywhere:** `getProjectOverview`, `GET /api/projects/[id]/overview(+/credentials)`, `GET /api/ext/projects/[id]/overview`, `GET .../social-media-audit` and the `get_project_overview` MCP tool all run through `redactSectionDataString` / `redactCredential` → `password: ""` + `passwordSet`. Never add a read path that returns raw `sectionData`.
+- **Save path:** `updateSectionData` (+ the credential routes/actions) → `vaultCredentialRows` (`src/lib/vault/rows.ts`): new/changed passwords → client collection `Clients/<Business>` via the bridge; legacy plaintext moves on the next save; removed rows are only unlinked (audited). Projects without `clientAccountId` can't store passwords ("Link this project to a client first").
+- **Reveal:** `revealRowPassword` / `revealCredentialPassword` / `revealAgencyCredential` / `revealVaultEntry` in `src/actions/vault.ts`. Team → any client; CLIENT → only their linked project; `Agency/Tools` → team; `Agency/Company` → ADMIN/MANAGER; `Agency/Restricted` never reachable. 20 reveals/hour/user (in-memory, single replica). `VaultAudit` row written before every reveal.
+- **Collections:** `ensureClientVaultCollection` (linked by Vaultwarden id in `VaultCollection`). New clients get theirs at creation via the BullMQ `vault` queue (`enqueueVaultCollection`, called from the 5 `clientAccount.create` sites; worker booted in `instrumentation.ts`); existing clients on demand.
+- **UI:** Credentials tab cell (`credential-password-cell.tsx`: 🔒 badge, Reveal 30 s, copy, Open in Vaultwarden for team) + admin "Move to vault" note; **Tools → Vault** (`/tools/vault`, team) with Company / Client logins / Audit (admin) tabs and "Move all to vault".
+- **Bridge:** `vault-bridge/` in the `magnetos-claude-sidecar` repo, deployed on `srv1176248`: three localhost `bw serve` processes (MagnetOS Writer / Client Reader / Agency Reader), two bearer tokens, create + client-update + reveal routes only, no delete. Client lib: `src/lib/vault/bridge.ts`.
+- **Not configured** (`VAULT_BRIDGE_URL`/token unset): writes keep plaintext (legacy), reveal reads legacy values, collection jobs no-op — responses are still redacted.
+
 ### LSA Auto-Reply
 Auto-replies to Google Local Services message leads and follows up until the consumer responds — separate from the read-only LSA reporting above. Writes go through the Google Ads API v22 client (`src/lib/lsa/ads-api.ts`): GAQL reads of `local_services_lead` / `local_services_lead_conversation`, plus `appendLeadConversation` (send) and `provideLeadFeedback` (rate a lead good/bad), all authenticated with `developer-token` + `login-customer-id=<MCC>` headers.
 
@@ -592,6 +604,14 @@ DISCORD_WEBHOOK_GBP_REVIEWS="https://discord.com/api/webhooks/..."
 # these channels but the call sites aren't built yet.
 # DISCORD_WEBHOOK_CLIENT_REQUESTS="..."
 # DISCORD_WEBHOOK_WHATSAPP_TASKS="..."
+
+# Vault (Vaultwarden via vault-bridge on srv1176248). Unset → legacy plaintext
+# writes, reveal reads legacy values, no collections created. Responses are
+# always redacted regardless.
+VAULT_BRIDGE_URL="https://vault-bridge.srv1176248.hstgr.cloud"
+VAULT_BRIDGE_TOKEN="..."          # collections, client logins, client reveal
+VAULT_BRIDGE_AGENCY_TOKEN="..."   # company list + reveal only (different secret)
+VAULTWARDEN_WEB_URL="https://vaultwarden-g3bj.srv1176248.hstgr.cloud"
 
 # Stripe — live billing status on the Clients Page (/analytics/clients).
 # When unset, the Clients Page falls back to manually-entered billing pills

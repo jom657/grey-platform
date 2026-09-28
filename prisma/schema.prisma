@@ -246,6 +246,8 @@ model ClientAccount {
   gbpPosts          GbpPost[]
   photoAutomationConfig PhotoAutomationConfig?
   photoCandidates       PhotoCandidate[]
+  vaultCollection       VaultCollection?
+  vaultEntries          VaultEntry[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -1091,6 +1093,8 @@ model OverviewCredential {
   password   String?
   notes      String?
   position   Int             @default(0)
+  // Set when the password lives in Vaultwarden (password is then null).
+  vaultItemId String?
 }
 
 model OverviewChecklistItem {
@@ -2316,4 +2320,67 @@ model PhotoCandidate {
 
   @@unique([clientAccountId, sourceFileId])
   @@index([clientAccountId, status])
+}
+
+enum VaultScope {
+  CLIENT
+  AGENCY_COMPANY
+  AGENCY_TOOLS
+}
+
+enum VaultAction {
+  CREATE
+  UPDATE
+  REVEAL
+  UNLINK
+  MOVE
+}
+
+// Link between a client and its Vaultwarden collection (by id, so renames in
+// Vaultwarden don't break it). Agency collections are fixed names, not rows here.
+model VaultCollection {
+  id                String        @id @default(cuid())
+  clientAccountId   String        @unique
+  clientAccount     ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  name              String
+  vaultCollectionId String
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
+
+// Logins saved from Tools → Vault (client or agency). Metadata only — never a password.
+model VaultEntry {
+  id              String         @id @default(cuid())
+  scope           VaultScope
+  clientAccountId String?
+  clientAccount   ClientAccount? @relation(fields: [clientAccountId], references: [id], onDelete: SetNull)
+  collectionName  String
+  vaultItemId     String
+  name            String
+  url             String?
+  username        String?
+  createdById     String
+  createdAt       DateTime       @default(now())
+
+  @@index([clientAccountId])
+  @@index([scope])
+}
+
+// Who did what to which vault item. No secret values, ever.
+model VaultAudit {
+  id             String      @id @default(cuid())
+  action         VaultAction
+  vaultItemId    String?
+  collectionName String?
+  userId         String?
+  role           String
+  source         String // ui | api | mcp | system
+  projectId      String?
+  sectionKey     String?
+  rowId          String?
+  vaultEntryId   String?
+  createdAt      DateTime    @default(now())
+
+  @@index([createdAt])
+  @@index([userId, action, createdAt])
 }
