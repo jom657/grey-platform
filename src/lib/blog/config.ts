@@ -1,0 +1,90 @@
+import type { BlogAutomationConfig, BlogCadence, Prisma, SocialChannel } from "@prisma/client";
+import prisma from "@/lib/prisma";
+import { encryptKey, decryptKey } from "@/lib/agents/security/crypto";
+import type { WpCreds } from "@/lib/wordpress/client";
+import { ALL_CHANNELS } from "@/lib/blog/constants";
+
+export class BlogConfigError extends Error {}
+
+const DAY = 86_400_000;
+
+/**
+ * Next due date after `from`. A small grace keeps a weekly cron from slipping a
+ * whole period when a run lands a few minutes after the due time.
+ */
+export function advanceDue(from: Date, cadence: BlogCadence, opts: { graceHours?: number } = {}): Date {
+  const grace = (opts.graceHours ?? 0) * 3_600_000;
+  let next: Date;
+  if (cadence === "WEEKLY") next = new Date(from.getTime() + 7 * DAY);
+  else if (cadence === "BIWEEKLY") next = new Date(from.getTime() + 14 * DAY);
+  else {
+    next = new Date(from);
+    next.setUTCMonth(next.getUTCMonth() + 1);
+  }
+  return new Date(next.getTime() - grace);
+}
+
+export function isDue(nextDueAt: Date | null, now: Date): boolean {
+  return !nextDueAt || nextDueAt.getTime() <= now.getTime();
+}
+
+/** Creates the row on first use, pre-filling WordPress from Photo settings (read-only copy). */
+export async function getOrCreateBlogConfig(clientAccountId: string): Promise<BlogAutomationConfig> {
+  const existing = await prisma.blogAutomationConfig.findUnique({ where: { clientAccountId } });
+  if (existing) return existing;
+  const photo = await prisma.photoAutomationConfig.findUnique({
+    where: { clientAccountId },
+    select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+  });
+  return prisma.blogAutomationConfig.create({
+    data: {
+      clientAccountId,
+      ...(photo?.wpSiteUrl ? { wpSiteUrl: photo.wpSiteUrl } : {}),
+      ...(photo?.wpUsername ? { wpUsername: photo.wpUsername } : {}),
+      ...(photo?.wpAppPasswordEnc ? { wpAppPasswordEnc: photo.wpAppPasswordEnc } : {}),
+    },
+  });
+}
+
+export type BlogConfigInput = {
+  cadence?: BlogCadence;
+  autoPublish?: boolean;
+  channels?: SocialChannel[];
+  wpSiteUrl?: string | null;
+  wpUsername?: string | null;
+  wpAppPassword?: string | null; // undefined = keep, "" / null = clear
+  wpCategoryId?: number | null;
+  makeDueNow?: boolean;
+};
+
+export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomationConfigUpdateInput {
+  const patch: Prisma.BlogAutomationConfigUpdateInput = {};
+  if (input.cadence !== undefined) {
+    if (!["WEEKLY", "BIWEEKLY", "MONTHLY"].includes(input.cadence)) throw new BlogConfigError("Invalid cadence");
+    patch.cadence = input.cadence;
+  }
+  if (input.autoPublish !== undefined) patch.autoPublish = input.autoPublish;
+  if (input.channels !== undefined) {
+    const bad = input.channels.filter((c) => !ALL_CHANNELS.includes(c));
+    if (bad.length) throw new BlogConfigError(`Unknown channel: ${bad.join(", ")}`);
+    patch.channels = [...new Set(input.channels)];
+  }
+  if (input.wpSiteUrl !== undefined) {
+    const v = input.wpSiteUrl?.trim().replace(/\/+$/, "") || null;
+    if (v && !/^https:\/\//.test(v)) throw new BlogConfigError("WordPress URL must start with https://");
+    patch.wpSiteUrl = v;
+  }
+  if (input.wpUsername !== undefined) patch.wpUsername = input.wpUsername?.trim() || null;
+  if (input.wpAppPassword !== undefined)
+    patch.wpAppPasswordEnc = input.wpAppPassword ? encryptKey(input.wpAppPassword.trim()) : null;
+  if (input.wpCategoryId !== undefined) patch.wpCategoryId = input.wpCategoryId || null;
+  if (input.makeDueNow) patch.nextDueAt = null;
+  return patch;
+}
+
+export function getBlogWpCreds(
+  config: Pick<BlogAutomationConfig, "wpSiteUrl" | "wpUsername" | "wpAppPasswordEnc">
+): WpCreds | null {
+  if (!config.wpSiteUrl || !config.wpUsername || !config.wpAppPasswordEnc) return null;
+  return { siteUrl: config.wpSiteUrl, username: config.wpUsername, appPassword: decryptKey(config.wpAppPasswordEnc) };
+}

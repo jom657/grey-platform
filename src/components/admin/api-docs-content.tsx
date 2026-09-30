@@ -2060,6 +2060,10 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
                 ["photo_preview", "R", "One candidate photo as an image + near-duplicate check"],
                 ["photo_submit", "W", "Submit picks/held/rejected — MagnetOS optimizes, uploads, publishes or queues"],
               ]},
+              { category: "Blog & Social (automation)", tools: [
+                ["blog_run_context", "R", "Client site, services, topic (queued or suggested), recent posts, photos, channels"],
+                ["blog_submit", "W", "Submit the blog post + channel texts. MagnetOS validates, stores, publishes or queues"],
+              ]},
             ].map((group) => (
               <div key={group.category}>
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">{group.category}</p>

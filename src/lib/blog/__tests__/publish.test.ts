@@ -1,0 +1,144 @@
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    blogPost: { findUnique: jest.fn(), updateMany: jest.fn(), update: jest.fn().mockResolvedValue({}) },
+    socialPost: { update: jest.fn().mockResolvedValue({}) },
+  },
+}));
+jest.mock("@/lib/blog/config", () => ({ getOrCreateBlogConfig: jest.fn(), getBlogWpCreds: jest.fn() }));
+jest.mock("@/lib/wordpress/client", () => ({ wpUploadMedia: jest.fn(), wpCreatePost: jest.fn(), wpDetectSeoPlugin: jest.fn() }));
+jest.mock("@/lib/photos/drive", () => ({ fetchFullImage: jest.fn().mockResolvedValue(Buffer.from("jpg")) }));
+jest.mock("@/lib/gbp/media", () => ({ driveDirectUrl: (id: string) => `https://drive/${id}` }));
+jest.mock("sharp", () => ({
+  __esModule: true,
+  default: () => ({ rotate: () => ({ jpeg: () => ({ toBuffer: async () => Buffer.from("jpeg") }) }) }),
+}));
+jest.mock("@/lib/blog/channels", () => ({ getConnector: jest.fn() }));
+
+import prisma from "@/lib/prisma";
+import { getOrCreateBlogConfig, getBlogWpCreds } from "@/lib/blog/config";
+import { wpUploadMedia, wpCreatePost, wpDetectSeoPlugin } from "@/lib/wordpress/client";
+import { getConnector } from "@/lib/blog/channels";
+import { publishBlogTargets, publishBlogPostEverywhere, rollupStatus } from "@/lib/blog/publish";
+
+const db = prisma as unknown as {
+  blogPost: { findUnique: jest.Mock; updateMany: jest.Mock; update: jest.Mock };
+  socialPost: { update: jest.Mock };
+};
+const gbp = { channel: "GBP", isConnected: jest.fn(), publish: jest.fn() };
+const post = {
+  id: "b1",
+  clientAccountId: "cla",
+  title: "T",
+  slug: "t",
+  html: "<p>x</p>",
+  metaDescription: "Meta",
+  keyword: "k",
+  imageDriveFileId: "img1",
+  wpPostId: null,
+  wpUrl: null,
+  error: null,
+  warning: null,
+  publishedAt: null,
+  socialPosts: [
+    { id: "s1", channel: "GBP", text: "g", status: "PENDING" },
+    { id: "s2", channel: "FACEBOOK", text: "f", status: "MANUAL" },
+  ],
+};
+const BOTH = { wordpress: true, channels: ["GBP"] as ("GBP" | "FACEBOOK")[] };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  db.blogPost.findUnique.mockResolvedValue(post);
+  db.blogPost.updateMany.mockResolvedValue({ count: 1 });
+  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ wpCategoryId: 3 });
+  (getBlogWpCreds as jest.Mock).mockReturnValue({ siteUrl: "https://acme.com", username: "u", appPassword: "p" });
+  (wpDetectSeoPlugin as jest.Mock).mockResolvedValue("yoast");
+  (wpUploadMedia as jest.Mock).mockResolvedValue({ id: 9, url: "https://acme.com/i.jpg" });
+  (wpCreatePost as jest.Mock).mockResolvedValue({ id: 42, url: "https://acme.com/t/", metaSet: true });
+  (getConnector as jest.Mock).mockImplementation((c: string) => (c === "GBP" ? gbp : null));
+  gbp.publish.mockResolvedValue({ externalId: "gbp/1" });
+});
+
+const finalData = () => db.blogPost.update.mock.calls.at(-1)[0].data;
+
+it("rollupStatus ignores untried targets", () => {
+  expect(rollupStatus("untried", [{ status: "PENDING" }, { status: "MANUAL" }])).toBe("PENDING_APPROVAL");
+  expect(rollupStatus("published", [{ status: "PENDING" }])).toBe("PUBLISHED");
+  expect(rollupStatus("published", [{ status: "FAILED" }])).toBe("PARTIAL");
+  expect(rollupStatus("failed", [{ status: "PENDING" }])).toBe("FAILED");
+  expect(rollupStatus("untried", [{ status: "PUBLISHED" }])).toBe("PUBLISHED");
+});
+
+it("publishes WordPress then GBP with the blog link; manual channels untouched", async () => {
+  expect(await publishBlogTargets("b1", BOTH, { userId: "u1" })).toEqual({ ok: true, status: "PUBLISHED" });
+  expect(wpCreatePost).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ slug: "t", categoryId: 3, featuredMediaId: 9, seo: "yoast" })
+  );
+  expect(db.blogPost.update.mock.calls[0][0].data).toEqual(expect.objectContaining({ wpPostId: 42, wpUrl: "https://acme.com/t/" }));
+  expect(gbp.publish).toHaveBeenCalledWith({ clientAccountId: "cla", text: "g", link: "https://acme.com/t/", imageUrl: "https://drive/img1" });
+  expect(db.socialPost.update).toHaveBeenCalledTimes(1);
+  expect(finalData()).toEqual(expect.objectContaining({ status: "PUBLISHED", approvedById: "u1" }));
+});
+
+it("GBP only: no WordPress call, no link", async () => {
+  expect(await publishBlogTargets("b1", { wordpress: false, channels: ["GBP"] })).toEqual({ ok: true, status: "PUBLISHED" });
+  expect(wpCreatePost).not.toHaveBeenCalled();
+  expect(gbp.publish).toHaveBeenCalledWith(expect.objectContaining({ link: null }));
+});
+
+it("WordPress only leaves GBP pending (not a failure)", async () => {
+  expect(await publishBlogTargets("b1", { wordpress: true, channels: [] })).toEqual({ ok: true, status: "PUBLISHED" });
+  expect(gbp.publish).not.toHaveBeenCalled();
+});
+
+it("a later Post now on GBP uses the existing blog link without re-creating WordPress", async () => {
+  db.blogPost.findUnique.mockResolvedValue({ ...post, wpPostId: 42, wpUrl: "https://acme.com/t/", status: "PUBLISHED" });
+  await publishBlogTargets("b1", { wordpress: false, channels: ["GBP"] });
+  expect(wpCreatePost).not.toHaveBeenCalled();
+  expect(gbp.publish).toHaveBeenCalledWith(expect.objectContaining({ link: "https://acme.com/t/" }));
+});
+
+it("WordPress failure → FAILED and the chosen socials wait", async () => {
+  (wpCreatePost as jest.Mock).mockRejectedValue(new Error("WordPress 401: bad creds"));
+  expect(await publishBlogTargets("b1", BOTH)).toEqual({ ok: true, status: "FAILED" });
+  expect(gbp.publish).not.toHaveBeenCalled();
+  expect(finalData()).toEqual(expect.objectContaining({ status: "FAILED", error: "WordPress 401: bad creds" }));
+});
+
+it("a failing channel makes it PARTIAL", async () => {
+  gbp.publish.mockRejectedValue(new Error("token expired"));
+  expect(await publishBlogTargets("b1", BOTH)).toEqual({ ok: true, status: "PARTIAL" });
+  expect(db.socialPost.update).toHaveBeenCalledWith({ where: { id: "s1" }, data: { status: "FAILED", error: "token expired" } });
+});
+
+it("warns when the SEO meta didn't stick, and publishes without an image if the upload fails", async () => {
+  (wpCreatePost as jest.Mock).mockResolvedValue({ id: 42, url: "https://acme.com/t/", metaSet: false });
+  (wpUploadMedia as jest.Mock).mockRejectedValue(new Error("too big"));
+  await publishBlogTargets("b1", BOTH);
+  expect(wpCreatePost).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ featuredMediaId: null }));
+  expect(finalData().warning).toMatch(/meta description/i);
+  expect(finalData().warning).toMatch(/image/i);
+});
+
+it("refuses a concurrent publish", async () => {
+  db.blogPost.updateMany.mockResolvedValue({ count: 0 });
+  expect(await publishBlogTargets("b1", BOTH)).toEqual({ ok: false, error: "Post is already being published or was rejected" });
+});
+
+it("publishBlogPostEverywhere picks WordPress (when set up) + connected channels", async () => {
+  await publishBlogPostEverywhere("b1", { auto: true });
+  expect(wpCreatePost).toHaveBeenCalled();
+  expect(gbp.publish).toHaveBeenCalled();
+  expect(finalData()).toEqual(expect.objectContaining({ autoPublished: true }));
+  jest.clearAllMocks();
+  db.blogPost.findUnique.mockResolvedValue(post);
+  db.blogPost.updateMany.mockResolvedValue({ count: 1 });
+  (getBlogWpCreds as jest.Mock).mockReturnValue(null);
+  (getConnector as jest.Mock).mockImplementation((c: string) => (c === "GBP" ? gbp : null));
+  gbp.publish.mockResolvedValue({ externalId: "gbp/1" });
+  await publishBlogPostEverywhere("b1");
+  expect(wpCreatePost).not.toHaveBeenCalled();
+  expect(gbp.publish).toHaveBeenCalledWith(expect.objectContaining({ link: null }));
+});

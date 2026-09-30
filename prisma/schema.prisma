@@ -248,6 +248,9 @@ model ClientAccount {
   photoCandidates       PhotoCandidate[]
   vaultCollection       VaultCollection?
   vaultEntries          VaultEntry[]
+  blogConfig            BlogAutomationConfig?
+  blogTopics            BlogTopic[]
+  blogPosts             BlogPost[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -2383,4 +2386,130 @@ model VaultAudit {
 
   @@index([createdAt])
   @@index([userId, action, createdAt])
+}
+
+enum BlogCadence {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum BlogPostStatus {
+  PENDING_APPROVAL
+  PUBLISHING
+  PUBLISHED
+  PARTIAL
+  FAILED
+  REJECTED
+}
+
+enum BlogTopicSource {
+  QUEUED
+  AGENT
+}
+
+enum BlogTopicStatus {
+  QUEUED
+  USED
+}
+
+enum SocialChannel {
+  GBP
+  FACEBOOK
+  INSTAGRAM
+  LINKEDIN
+  X
+  PINTEREST
+}
+
+enum SocialPostStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+  SKIPPED
+  MANUAL
+}
+
+// Blog & Social automation — per-client settings. Independent of the photo
+// automation: its WordPress creds are its own (the UI only pre-fills them).
+model BlogAutomationConfig {
+  id               String          @id @default(cuid())
+  clientAccountId  String          @unique
+  clientAccount    ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  cadence          BlogCadence     @default(MONTHLY)
+  nextDueAt        DateTime? // null = due now; advanced atomically by blog_submit
+  // Set by Tools → Content "Create post": lets one run write a draft even when
+  // not due, without moving nextDueAt. Cleared by blog_submit / after the run.
+  manualRequestedAt DateTime?
+  autoPublish      Boolean         @default(false)
+  channels         SocialChannel[] @default([GBP])
+  wpSiteUrl        String?
+  wpUsername       String?
+  wpAppPasswordEnc String? // AES-256-GCM via lib/agents/security/crypto
+  wpCategoryId     Int?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+}
+
+model BlogTopic {
+  id              String          @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  topic           String
+  keyword         String?
+  notes           String?
+  position        Int
+  status          BlogTopicStatus @default(QUEUED)
+  createdById     String
+  createdAt       DateTime        @default(now())
+
+  @@index([clientAccountId, status, position])
+}
+
+model BlogPost {
+  id               String          @id @default(cuid())
+  clientAccountId  String
+  clientAccount    ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  topicId          String?
+  topicSource      BlogTopicSource
+  topic            String
+  keyword          String
+  title            String
+  slug             String
+  metaDescription  String
+  html             String          @db.Text
+  imageSource      String? // "PHOTO" | "AI" | null
+  imageDriveFileId String?
+  imagePrompt      String?
+  status           BlogPostStatus  @default(PENDING_APPROVAL)
+  wpPostId         Int?
+  wpUrl            String?
+  error            String?
+  warning          String?
+  note             String?
+  approvedById     String?
+  autoPublished    Boolean         @default(false)
+  manual           Boolean         @default(false) // created by "Create post" (always a draft)
+  publishedAt      DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  socialPosts      SocialPost[]
+
+  @@index([clientAccountId, createdAt])
+  @@index([status])
+}
+
+model SocialPost {
+  id          String           @id @default(cuid())
+  blogPostId  String
+  blogPost    BlogPost         @relation(fields: [blogPostId], references: [id], onDelete: Cascade)
+  channel     SocialChannel
+  text        String           @db.Text
+  status      SocialPostStatus @default(PENDING)
+  externalId  String?
+  url         String?
+  error       String?
+  publishedAt DateTime?
+
+  @@unique([blogPostId, channel])
 }

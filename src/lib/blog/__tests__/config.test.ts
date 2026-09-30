@@ -1,0 +1,88 @@
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    blogAutomationConfig: { findUnique: jest.fn(), create: jest.fn() },
+    photoAutomationConfig: { findUnique: jest.fn() },
+  },
+}));
+jest.mock("@/lib/agents/security/crypto", () => ({
+  encryptKey: (s: string) => `enc(${s})`,
+  decryptKey: (s: string) => s.replace(/^enc\((.*)\)$/, "$1"),
+}));
+
+import prisma from "@/lib/prisma";
+import { advanceDue, isDue, buildBlogConfigPatch, BlogConfigError, getBlogWpCreds, getOrCreateBlogConfig } from "@/lib/blog/config";
+
+const db = prisma as unknown as {
+  blogAutomationConfig: { findUnique: jest.Mock; create: jest.Mock };
+  photoAutomationConfig: { findUnique: jest.Mock };
+};
+
+describe("advanceDue", () => {
+  const d = new Date("2026-10-05T18:00:00Z");
+  it("adds 7 / 14 days and one calendar month", () => {
+    expect(advanceDue(d, "WEEKLY").toISOString()).toBe("2026-10-12T18:00:00.000Z");
+    expect(advanceDue(d, "BIWEEKLY").toISOString()).toBe("2026-10-19T18:00:00.000Z");
+    expect(advanceDue(d, "MONTHLY").toISOString()).toBe("2026-11-05T18:00:00.000Z");
+  });
+  it("subtracts a grace so a weekly cron never drifts a week late", () => {
+    expect(advanceDue(d, "WEEKLY", { graceHours: 12 }).toISOString()).toBe("2026-10-12T06:00:00.000Z");
+  });
+});
+
+it("isDue: null or past is due", () => {
+  const now = new Date("2026-10-05T00:00:00Z");
+  expect(isDue(null, now)).toBe(true);
+  expect(isDue(new Date("2026-10-04T00:00:00Z"), now)).toBe(true);
+  expect(isDue(new Date("2026-10-06T00:00:00Z"), now)).toBe(false);
+});
+
+describe("buildBlogConfigPatch", () => {
+  it("validates url, channels, and encrypts the password", () => {
+    const p = buildBlogConfigPatch({
+      cadence: "WEEKLY",
+      autoPublish: true,
+      channels: ["GBP", "FACEBOOK"],
+      wpSiteUrl: "https://acme.com/",
+      wpUsername: " bob ",
+      wpAppPassword: "abcd efgh",
+      wpCategoryId: 7,
+    });
+    expect(p).toEqual({
+      cadence: "WEEKLY",
+      autoPublish: true,
+      channels: ["GBP", "FACEBOOK"],
+      wpSiteUrl: "https://acme.com",
+      wpUsername: "bob",
+      wpAppPasswordEnc: "enc(abcd efgh)",
+      wpCategoryId: 7,
+    });
+  });
+  it("rejects http and unknown channels", () => {
+    expect(() => buildBlogConfigPatch({ wpSiteUrl: "http://x.com" })).toThrow(BlogConfigError);
+    expect(() => buildBlogConfigPatch({ channels: ["MYSPACE" as never] })).toThrow(BlogConfigError);
+  });
+  it("clears the due date on makeDueNow", () => {
+    expect(buildBlogConfigPatch({ makeDueNow: true })).toEqual({ nextDueAt: null });
+  });
+});
+
+it("getBlogWpCreds needs all three fields", () => {
+  expect(getBlogWpCreds({ wpSiteUrl: "https://a.com", wpUsername: "u", wpAppPasswordEnc: null })).toBeNull();
+  expect(getBlogWpCreds({ wpSiteUrl: "https://a.com", wpUsername: "u", wpAppPasswordEnc: "enc(p)" })).toEqual({
+    siteUrl: "https://a.com",
+    username: "u",
+    appPassword: "p",
+  });
+});
+
+it("getOrCreateBlogConfig pre-fills WordPress from Photo settings once", async () => {
+  db.blogAutomationConfig.findUnique.mockResolvedValue(null);
+  db.photoAutomationConfig.findUnique.mockResolvedValue({ wpSiteUrl: "https://a.com", wpUsername: "u", wpAppPasswordEnc: "enc(p)" });
+  db.blogAutomationConfig.create.mockImplementation(({ data }) => Promise.resolve({ id: "b1", ...data }));
+  const c = await getOrCreateBlogConfig("cla");
+  expect(db.blogAutomationConfig.create).toHaveBeenCalledWith({
+    data: { clientAccountId: "cla", wpSiteUrl: "https://a.com", wpUsername: "u", wpAppPasswordEnc: "enc(p)" },
+  });
+  expect(c.id).toBe("b1");
+});

@@ -1,0 +1,25 @@
+import { isGbpConfigured } from "@/lib/gbp/oauth";
+import { createLocalPost } from "@/lib/gbp/api";
+import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
+import type { ChannelConnector } from "./types";
+
+// Publishes straight through the GBP API and records only in SocialPost —
+// never touches the GBP Posts automation's GbpPost queue.
+export const gbpConnector: ChannelConnector = {
+  channel: "GBP",
+  async isConnected(clientAccountId) {
+    if (!isGbpConfigured()) return false;
+    return (await getClientGbpLocationNames(clientAccountId)).length > 0;
+  },
+  async publish({ clientAccountId, text, link, imageUrl }) {
+    if (!isGbpConfigured()) throw new Error("GBP is not configured in MagnetOS");
+    const [location] = await getClientGbpLocationNames(clientAccountId);
+    if (!location) throw new Error("No GBP location linked to this client (Tools → GBP)");
+    const name = await createLocalPost(location, {
+      summary: text,
+      cta: link ? { actionType: "LEARN_MORE", url: link } : null,
+      mediaSourceUrl: imageUrl ?? null,
+    });
+    return { externalId: name };
+  },
+};
