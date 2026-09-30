@@ -24,6 +24,16 @@ export type GbpConfigInput = {
   notifyWhatsapp: GbpWhatsappNotify | null;
   negativeThreshold: number;
   timezone: string;
+  // --- Local Posts automation (independent of the review fields above) ---
+  postsEnabled: boolean;
+  postAutoPublish: boolean;
+  postContentStrategy: string; // PROFILE_ANGLES | TOPIC_CALENDAR | SIGNAL_DRIVEN | KB_GROUNDED
+  postCadence: string; // WEEKLY | TWICE_WEEKLY | BIWEEKLY | MONTHLY
+  postDriveFolderId: string | null;
+  postCtaType: string;
+  postCtaUrl: string | null;
+  postInstructions: string | null;
+  postTopics: { topics: string[]; cursor: number } | null;
 };
 
 const FIELDS: (keyof GbpConfigInput)[] = [
@@ -40,6 +50,15 @@ const FIELDS: (keyof GbpConfigInput)[] = [
   "notifyWhatsapp",
   "negativeThreshold",
   "timezone",
+  "postsEnabled",
+  "postAutoPublish",
+  "postContentStrategy",
+  "postCadence",
+  "postDriveFolderId",
+  "postCtaType",
+  "postCtaUrl",
+  "postInstructions",
+  "postTopics",
 ];
 
 /** Keep only whitelisted, defined fields — never trust a raw client patch. */

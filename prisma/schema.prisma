@@ -243,6 +243,14 @@ model ClientAccount {
   gbpLocationLinks  GbpLocationLink[]
   gbpReviews        GbpReviewRecord[]
   gbpConfig         GbpAutomationConfig?
+  gbpPosts          GbpPost[]
+  photoAutomationConfig PhotoAutomationConfig?
+  photoCandidates       PhotoCandidate[]
+  vaultCollection       VaultCollection?
+  vaultEntries          VaultEntry[]
+  blogConfig            BlogAutomationConfig?
+  blogTopics            BlogTopic[]
+  blogPosts             BlogPost[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -1088,6 +1096,8 @@ model OverviewCredential {
   password   String?
   notes      String?
   position   Int             @default(0)
+  // Set when the password lives in Vaultwarden (password is then null).
+  vaultItemId String?
 }
 
 model OverviewChecklistItem {
@@ -2185,8 +2195,321 @@ model GbpAutomationConfig {
   negativeThreshold Int           @default(3)
   timezone          String        @default("America/New_York")
   monitorBaselineAt DateTime? // set on first monitored sync; older reviews baselined silent (no alert storm)
+  // --- Local Posts automation (independent of the review fields above) ---
+  postsEnabled         Boolean   @default(false)
+  postAutoPublish      Boolean   @default(false)
+  postContentStrategy  String    @default("PROFILE_ANGLES") // PROFILE_ANGLES | TOPIC_CALENDAR | SIGNAL_DRIVEN | KB_GROUNDED
+  postCadence          String    @default("WEEKLY") // WEEKLY | TWICE_WEEKLY | BIWEEKLY | MONTHLY
+  nextPostAt           DateTime?
+  postDriveFolderId    String?
+  postCtaType          String    @default("LEARN_MORE")
+  postCtaUrl           String?
+  postInstructions     String?   @db.Text
+  postTopics           Json? // { topics: string[], cursor: number }
+  postUsedImageFileIds Json? // string[] of Drive file ids already used
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
   @@index([enabled])
+}
+
+enum GbpPostState {
+  QUEUED
+  PUBLISHED
+  FAILED
+  DISCARDED
+}
+
+model GbpPost {
+  id                String        @id @default(cuid())
+  clientAccountId   String
+  clientAccount     ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  locationName      String
+  status            GbpPostState  @default(QUEUED)
+  body              String        @db.Text
+  angle             String?
+  contentStrategy   String
+  ctaType           String?
+  ctaUrl            String?
+  imageDriveFileId  String?
+  imageUrl          String?
+  imageSource       String? // DRIVE | MANUAL
+  googlePostName    String? // created v4 localPosts resource name
+  publishedAt       DateTime?
+  publishedByUserId String?
+  autoPublished     Boolean       @default(false)
+  error             String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([clientAccountId, status])
+  @@index([clientAccountId, createdAt])
+}
+
+enum PhotoCandidateStatus {
+  PENDING_APPROVAL
+  PUBLISHING
+  PUBLISHED
+  PARTIAL
+  HELD
+  REJECTED_AI
+  REJECTED_TEAM
+  FAILED
+}
+
+enum PhotoRejectReason {
+  IDENTIFYING
+  NOT_WORK
+  LOW_QUALITY
+  DUPLICATE
+}
+
+// Per-client settings for the Photo Optimization automation. Enrollment +
+// cadence live on Automation/AutomationClient; this holds only photo settings.
+model PhotoAutomationConfig {
+  id                String        @id @default(cuid())
+  clientAccountId   String        @unique
+  clientAccount     ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  autoPublish       Boolean       @default(false)
+  maxPerRun         Int           @default(5)
+  photosFolderId    String?
+  optimizedFolderId String?
+  geoPoints         Json? // [{ city, state, lat, lng }]
+  wpSiteUrl         String?
+  wpUsername        String?
+  wpAppPasswordEnc  String? // AES-256-GCM via lib/agents/security/crypto
+  wpGalleryPageId   Int?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
+
+// One row per Drive source photo the automation has judged (picked, held,
+// rejected, failed). Doubles as the Photos table in Tools → GBP.
+model PhotoCandidate {
+  id              String               @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount        @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  sourceFileId    String
+  sourceName      String?
+  status          PhotoCandidateStatus
+  rejectReason    PhotoRejectReason?
+  score           Int?
+  runsHeld        Int                  @default(0)
+  service         String?
+  city            String?
+  state           String?
+  lat             Float?
+  lng             Float?
+  filename        String?
+  optimizedFileId String?
+  altText         String?
+  caption         String?              @db.Text
+  keywords        String?
+  dHash           String?
+  gbpLocationName String?
+  gbpMediaName    String?
+  gbpError        String?
+  wpMediaId       Int?
+  wpUrl           String?
+  wpError         String?
+  error           String?
+  usage           Json? // { servicePage, lsa, social, blogPr, linkBuilding }
+  notes           String?              @db.Text
+  autoPublished   Boolean              @default(false)
+  decidedByUserId String?
+  publishedAt     DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@unique([clientAccountId, sourceFileId])
+  @@index([clientAccountId, status])
+}
+
+enum VaultScope {
+  CLIENT
+  AGENCY_COMPANY
+  AGENCY_TOOLS
+}
+
+enum VaultAction {
+  CREATE
+  UPDATE
+  REVEAL
+  UNLINK
+  MOVE
+}
+
+// Link between a client and its Vaultwarden collection (by id, so renames in
+// Vaultwarden don't break it). Agency collections are fixed names, not rows here.
+model VaultCollection {
+  id                String        @id @default(cuid())
+  clientAccountId   String        @unique
+  clientAccount     ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  name              String
+  vaultCollectionId String
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
+
+// Logins saved from Tools → Vault (client or agency). Metadata only — never a password.
+model VaultEntry {
+  id              String         @id @default(cuid())
+  scope           VaultScope
+  clientAccountId String?
+  clientAccount   ClientAccount? @relation(fields: [clientAccountId], references: [id], onDelete: SetNull)
+  collectionName  String
+  vaultItemId     String
+  name            String
+  url             String?
+  username        String?
+  createdById     String
+  createdAt       DateTime       @default(now())
+
+  @@index([clientAccountId])
+  @@index([scope])
+}
+
+// Who did what to which vault item. No secret values, ever.
+model VaultAudit {
+  id             String      @id @default(cuid())
+  action         VaultAction
+  vaultItemId    String?
+  collectionName String?
+  userId         String?
+  role           String
+  source         String // ui | api | mcp | system
+  projectId      String?
+  sectionKey     String?
+  rowId          String?
+  vaultEntryId   String?
+  createdAt      DateTime    @default(now())
+
+  @@index([createdAt])
+  @@index([userId, action, createdAt])
+}
+
+enum BlogCadence {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum BlogPostStatus {
+  PENDING_APPROVAL
+  PUBLISHING
+  PUBLISHED
+  PARTIAL
+  FAILED
+  REJECTED
+}
+
+enum BlogTopicSource {
+  QUEUED
+  AGENT
+}
+
+enum BlogTopicStatus {
+  QUEUED
+  USED
+}
+
+enum SocialChannel {
+  GBP
+  FACEBOOK
+  INSTAGRAM
+  LINKEDIN
+  X
+  PINTEREST
+}
+
+enum SocialPostStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+  SKIPPED
+  MANUAL
+}
+
+// Blog & Social automation — per-client settings. Independent of the photo
+// automation: its WordPress creds are its own (the UI only pre-fills them).
+model BlogAutomationConfig {
+  id               String          @id @default(cuid())
+  clientAccountId  String          @unique
+  clientAccount    ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  cadence          BlogCadence     @default(MONTHLY)
+  nextDueAt        DateTime? // null = due now; advanced atomically by blog_submit
+  // Set by Tools → Content "Create post": lets one run write a draft even when
+  // not due, without moving nextDueAt. Cleared by blog_submit / after the run.
+  manualRequestedAt DateTime?
+  autoPublish      Boolean         @default(false)
+  channels         SocialChannel[] @default([GBP])
+  wpSiteUrl        String?
+  wpUsername       String?
+  wpAppPasswordEnc String? // AES-256-GCM via lib/agents/security/crypto
+  wpCategoryId     Int?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+}
+
+model BlogTopic {
+  id              String          @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  topic           String
+  keyword         String?
+  notes           String?
+  position        Int
+  status          BlogTopicStatus @default(QUEUED)
+  createdById     String
+  createdAt       DateTime        @default(now())
+
+  @@index([clientAccountId, status, position])
+}
+
+model BlogPost {
+  id               String          @id @default(cuid())
+  clientAccountId  String
+  clientAccount    ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  topicId          String?
+  topicSource      BlogTopicSource
+  topic            String
+  keyword          String
+  title            String
+  slug             String
+  metaDescription  String
+  html             String          @db.Text
+  imageSource      String? // "PHOTO" | "AI" | null
+  imageDriveFileId String?
+  imagePrompt      String?
+  status           BlogPostStatus  @default(PENDING_APPROVAL)
+  wpPostId         Int?
+  wpUrl            String?
+  error            String?
+  warning          String?
+  note             String?
+  approvedById     String?
+  autoPublished    Boolean         @default(false)
+  manual           Boolean         @default(false) // created by "Create post" (always a draft)
+  publishedAt      DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  socialPosts      SocialPost[]
+
+  @@index([clientAccountId, createdAt])
+  @@index([status])
+}
+
+model SocialPost {
+  id          String           @id @default(cuid())
+  blogPostId  String
+  blogPost    BlogPost         @relation(fields: [blogPostId], references: [id], onDelete: Cascade)
+  channel     SocialChannel
+  text        String           @db.Text
+  status      SocialPostStatus @default(PENDING)
+  externalId  String?
+  url         String?
+  error       String?
+  publishedAt DateTime?
+
+  @@unique([blogPostId, channel])
 }

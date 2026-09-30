@@ -4,6 +4,11 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { upsertClientAccountForProject } from "@/lib/clients/upsert";
+import { CREDENTIAL_SECTIONS, redactCredential, redactSectionData, redactSectionDataString, type CredRow } from "@/lib/vault/redact";
+import { vaultCredentialRows, vaultSingleCredential, VaultSaveError } from "@/lib/vault/rows";
+import { VaultBridgeError } from "@/lib/vault/bridge";
+import { isVaultConfigured } from "@/lib/vault/config";
+import { recordVaultAudit } from "@/lib/vault/audit";
 import type {
   ProjectOverview,
   OverviewCredential,
@@ -13,13 +18,17 @@ import type {
 } from "@prisma/client";
 
 export type FullOverview = ProjectOverview & {
-  credentials: OverviewCredential[];
+  credentials: (Omit<OverviewCredential, "password"> & { passwordSet: boolean })[];
   checklist: OverviewChecklistItem[];
   links: OverviewLink[];
   files: (OverviewFile & { uploadedBy: { name: string | null; email: string } })[];
 };
 
 type ActionResult = { success: boolean; error?: string };
+type RedactedCredential = Omit<OverviewCredential, "password"> & { passwordSet: boolean };
+
+const vaultErrorMessage = (e: unknown) =>
+  e instanceof VaultSaveError || e instanceof VaultBridgeError ? e.message : null;
 
 // ---------------------------------------------------------------------------
 // Access helpers
@@ -38,6 +47,7 @@ async function ensureProjectAccess(projectId: string, userId: string) {
       select: {
         id: true,
         ownerId: true,
+        clientAccountId: true,
         clientUsers: { where: { id: userId }, select: { id: true } },
       },
     }),
@@ -53,7 +63,7 @@ async function ensureProjectAccess(projectId: string, userId: string) {
 
   if (isClient && !isLinkedClient) throw new Error("Forbidden");
 
-  return project;
+  return { ...project, role: user?.role ?? "MEMBER" };
 }
 
 async function ensureOrCreateOverview(projectId: string) {
@@ -93,7 +103,14 @@ export async function getProjectOverview(projectId: string): Promise<FullOvervie
       },
     });
 
-    return overview as FullOverview | null;
+    if (!overview) return null;
+    // Passwords never reach the browser — the Credentials table reveals them on
+    // demand via revealRowPassword (audited, rate-limited).
+    return {
+      ...overview,
+      sectionData: redactSectionDataString(overview.sectionData),
+      credentials: overview.credentials.map(redactCredential),
+    } as FullOverview;
   } catch {
     return null;
   }
@@ -144,7 +161,7 @@ export async function addCredential(
     password?: string;
     notes?: string;
   }
-): Promise<ActionResult & { credential?: OverviewCredential }> {
+): Promise<ActionResult & { credential?: RedactedCredential }> {
   try {
     const userId = await getSessionUser();
     const overview = await prisma.projectOverview.findUnique({
@@ -152,7 +169,7 @@ export async function addCredential(
       select: { projectId: true },
     });
     if (!overview) return { success: false, error: "Overview not found" };
-    await ensureProjectAccess(overview.projectId, userId);
+    const project = await ensureProjectAccess(overview.projectId, userId);
 
     const max = await prisma.overviewCredential.aggregate({
       where: { overviewId },
@@ -160,14 +177,28 @@ export async function addCredential(
     });
     const position = (max._max.position ?? -1) + 1;
 
+    // Passwords go to the client's Vaultwarden collection, never this table.
+    let vaultItemId: string | null = null;
+    if (data.password && isVaultConfigured()) {
+      vaultItemId = await vaultSingleCredential({
+        projectId: overview.projectId,
+        clientAccountId: project.clientAccountId,
+        name: data.label,
+        url: data.url,
+        username: data.username,
+        password: data.password,
+        actor: { userId, role: project.role, source: "ui" },
+      });
+    }
+
     const credential = await prisma.overviewCredential.create({
-      data: { overviewId, position, ...data },
+      data: { overviewId, position, ...data, ...(vaultItemId ? { password: null, vaultItemId } : {}) },
     });
 
     revalidatePath(`/projects/${overview.projectId}`);
-    return { success: true, credential };
+    return { success: true, credential: redactCredential(credential) };
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : "Failed to add" };
+    return { success: false, error: vaultErrorMessage(e) ?? (e instanceof Error ? e.message : "Failed to add") };
   }
 }
 
@@ -189,14 +220,30 @@ export async function updateCredential(
       include: { overview: { select: { projectId: true } } },
     });
     if (!cred) return { success: false, error: "Not found" };
-    await ensureProjectAccess(cred.overview.projectId, userId);
+    const project = await ensureProjectAccess(cred.overview.projectId, userId);
 
-    await prisma.overviewCredential.update({ where: { id: credentialId }, data });
+    const patch: Record<string, unknown> = { ...data };
+    if (data.password && isVaultConfigured()) {
+      patch.vaultItemId = await vaultSingleCredential({
+        projectId: cred.overview.projectId,
+        clientAccountId: project.clientAccountId,
+        name: data.label ?? cred.label,
+        url: data.url ?? cred.url,
+        username: data.username ?? cred.username,
+        password: data.password,
+        vaultItemId: cred.vaultItemId,
+        actor: { userId, role: project.role, source: "ui" },
+      });
+      patch.password = null;
+    } else if (cred.vaultItemId) {
+      delete patch.password; // an empty password field keeps the vaulted one
+    }
+    await prisma.overviewCredential.update({ where: { id: credentialId }, data: patch });
 
     revalidatePath(`/projects/${cred.overview.projectId}`);
     return { success: true };
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : "Failed to update" };
+    return { success: false, error: vaultErrorMessage(e) ?? (e instanceof Error ? e.message : "Failed to update") };
   }
 }
 
@@ -208,8 +255,15 @@ export async function deleteCredential(credentialId: string): Promise<ActionResu
       include: { overview: { select: { projectId: true } } },
     });
     if (!cred) return { success: false, error: "Not found" };
-    await ensureProjectAccess(cred.overview.projectId, userId);
+    const project = await ensureProjectAccess(cred.overview.projectId, userId);
 
+    // The vault item stays in Vaultwarden; we only drop MagnetOS's link to it.
+    if (cred.vaultItemId) {
+      await recordVaultAudit({
+        action: "UNLINK", vaultItemId: cred.vaultItemId, projectId: cred.overview.projectId,
+        rowId: credentialId, userId, role: project.role, source: "ui",
+      });
+    }
     await prisma.overviewCredential.delete({ where: { id: credentialId } });
 
     revalidatePath(`/projects/${cred.overview.projectId}`);
@@ -382,10 +436,10 @@ export async function updateSectionData(
   projectId: string,
   sectionKey: string,
   data: unknown
-): Promise<ActionResult> {
+): Promise<ActionResult & { rows?: CredRow[] }> {
   try {
     const userId = await getSessionUser();
-    await ensureProjectAccess(projectId, userId);
+    const project = await ensureProjectAccess(projectId, userId);
 
     const existing = await prisma.projectOverview.findUnique({
       where: { projectId },
@@ -395,6 +449,27 @@ export async function updateSectionData(
     const current = existing?.sectionData
       ? (JSON.parse(existing.sectionData) as Record<string, unknown>)
       : {};
+
+    // Credential tables: passwords go to the client's Vaultwarden collection and
+    // the stored row keeps only `vaultItemId` (see src/lib/vault/rows.ts).
+    const isCredentials = CREDENTIAL_SECTIONS.has(sectionKey) && Array.isArray(data);
+    if (isCredentials) {
+      const prevRows = Array.isArray(current[sectionKey]) ? (current[sectionKey] as CredRow[]) : [];
+      try {
+        data = await vaultCredentialRows({
+          projectId,
+          clientAccountId: project.clientAccountId,
+          sectionKey,
+          incoming: data as CredRow[],
+          existing: prevRows,
+          actor: { userId, role: project.role, source: "ui" },
+        });
+      } catch (e) {
+        const message = vaultErrorMessage(e);
+        if (message) return { success: false, error: message };
+        throw e;
+      }
+    }
 
     const merged = { ...current, [sectionKey]: data };
 
@@ -418,6 +493,9 @@ export async function updateSectionData(
     }
 
     revalidatePath(`/projects/${projectId}`);
+    if (isCredentials) {
+      return { success: true, rows: redactSectionData({ [sectionKey]: data })[sectionKey] as CredRow[] };
+    }
     return { success: true };
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : "Failed to update" };

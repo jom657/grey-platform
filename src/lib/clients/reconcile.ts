@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { enqueueVaultCollection } from "@/lib/vault/queue";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { listAllClients, type MagnetClientRow } from "@/lib/magnet/clients-admin";
 import {
@@ -176,6 +177,7 @@ export async function reconcileClientAccounts(
 
       if (!dryRun) {
         const account = await prisma.clientAccount.create({ data });
+        void enqueueVaultCollection(account.id);
         await prisma.project.update({
           where: { id: project.id },
           data: {
@@ -224,6 +226,7 @@ export async function reconcileClientAccounts(
       ) as Prisma.ClientAccountUncheckedCreateInput;
       if (!dryRun) {
         const account = await prisma.clientAccount.create({ data });
+        void enqueueVaultCollection(account.id);
         accountByMagnetId.set(r.id, { id: account.id, businessName });
       }
       usedMagnetIds.add(r.id);

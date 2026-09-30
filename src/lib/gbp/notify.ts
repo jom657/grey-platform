@@ -1,4 +1,4 @@
-import type { GbpAutomationConfig, GbpReviewRecord } from "@prisma/client";
+import type { GbpAutomationConfig, GbpReviewRecord, GbpPost } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { sendSystemMessageToProject } from "@/lib/whatsapp/agent-send";
@@ -86,5 +86,70 @@ export async function notifyGbpReview(params: {
     }
   } catch (err) {
     console.error("[gbp-notify] unexpected error:", err instanceof Error ? err.message : err);
+  }
+}
+
+/**
+ * Best-effort multi-channel alert for one GBP local-post event. Never throws.
+ * Reuses the same per-client channel gates as review alerts. WhatsApp fires only
+ * on `published` (gated by the onAutoPosted toggle) to avoid queue-noise spam.
+ */
+export async function notifyGbpPost(params: {
+  config: GbpAutomationConfig;
+  post: GbpPost;
+  kind: "awaitingApproval" | "published" | "failed";
+}): Promise<void> {
+  try {
+    const { config, post, kind } = params;
+    if (!config.alertsEnabled) return;
+
+    const preview = post.body.length > 140 ? `${post.body.slice(0, 140)}…` : post.body;
+    const subject =
+      kind === "awaitingApproval"
+        ? "New GBP post awaiting approval"
+        : kind === "published"
+          ? "GBP post published"
+          : "GBP post failed";
+    const body = kind === "failed" && post.error ? `${preview}\n\nError: ${post.error}` : preview;
+
+    const project = await prisma.project.findFirst({
+      where: { clientAccountId: config.clientAccountId },
+      select: { id: true, ownerId: true, members: { select: { id: true } } },
+    });
+
+    if (config.notifyInApp && project) {
+      const userIds = new Set<string>([project.ownerId, ...project.members.map((m) => m.id)]);
+      await prisma.notification.createMany({
+        data: [...userIds].map((userId) => ({
+          userId,
+          type: "CUSTOM" as const,
+          title: subject,
+          message: body,
+          linkUrl: "/tools/gbp",
+        })),
+      });
+    }
+
+    if (config.notifyDiscord) {
+      await notifyDiscord("gbp-reviews", {
+        embeds: [
+          {
+            title: subject,
+            description: body,
+            color: kind === "failed" ? 0xef4444 : kind === "published" ? 0x10b981 : 0x3b82f6,
+          },
+        ],
+      });
+    }
+
+    const wa = parseGbpWhatsapp(config.notifyWhatsapp);
+    if (wa.enabled && wa.onAutoPosted && kind === "published" && project) {
+      const res = await sendSystemMessageToProject({ projectId: project.id, body: `${subject}\n\n${body}` });
+      if (!res.ok && res.code !== "WRONG_PROVIDER") {
+        console.error(`[gbp-notify] whatsapp post send failed (${res.code}): ${res.error}`);
+      }
+    }
+  } catch (err) {
+    console.error("[gbp-notify] post notify error:", err instanceof Error ? err.message : err);
   }
 }

@@ -8,6 +8,7 @@ import type {
   BillingStatus,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { enqueueVaultCollection } from "@/lib/vault/queue";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import {
   clientAccountPatchSchema,
@@ -193,6 +194,8 @@ export async function createClientAccount(
   await requireAdminOrManager();
   const parsed = clientAccountCreateSchema.parse(input);
   const created = await prisma.clientAccount.create({ data: parsed });
+  // New clients get their Vaultwarden collection right away (best-effort, async).
+  void enqueueVaultCollection(created.id);
   // Push down to the magnet warehouse so analytics can resolve it.
   await syncClientAccountToMagnet(created);
   revalidatePath("/analytics/clients");
