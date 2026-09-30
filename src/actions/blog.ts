@@ -1,0 +1,354 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { BlogPostStatus, SocialChannel } from "@prisma/client";
+import prisma from "@/lib/prisma";
+import { requireAdminOrManager } from "@/lib/agents/auth";
+import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
+import {
+  getOrCreateBlogConfig,
+  buildBlogConfigPatch,
+  getBlogWpCreds,
+  BlogConfigError,
+  type BlogConfigInput,
+} from "@/lib/blog/config";
+import { publishBlogTargets, type PublishTargets } from "@/lib/blog/publish";
+import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
+import { BLOG_AUTOMATION_KEY, BLOG_LIMITS, CHANNEL_LIMITS } from "@/lib/blog/constants";
+
+type ActionResult = { ok: true } | { ok: false; error: string };
+const CONTENT_PATH = "/tools/content";
+// House copy rule: no em/en dashes in anything we publish.
+const clean = (s: string) => s.replace(/\s*[–—]\s*/g, ", ").trim();
+const fail = (e: unknown): ActionResult => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
+
+/** Blog settings sheet (Automations → Blog & Social → Clients). Never returns the WP password. */
+export async function getBlogSettings(clientAccountId: string) {
+  await requireAdminOrManager();
+  const [c, topics] = await Promise.all([
+    getOrCreateBlogConfig(clientAccountId),
+    prisma.blogTopic.findMany({
+      where: { clientAccountId, status: "QUEUED" },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      select: { id: true, topic: true, keyword: true, notes: true, position: true },
+    }),
+  ]);
+  return {
+    cadence: c.cadence,
+    autoPublish: c.autoPublish,
+    channels: c.channels,
+    wpSiteUrl: c.wpSiteUrl,
+    wpUsername: c.wpUsername,
+    hasWpPassword: !!c.wpAppPasswordEnc,
+    wpCategoryId: c.wpCategoryId,
+    nextDueAt: c.nextDueAt,
+    topics,
+  };
+}
+
+export async function updateBlogSettings(clientAccountId: string, input: BlogConfigInput): Promise<ActionResult> {
+  await requireAdminOrManager();
+  try {
+    await getOrCreateBlogConfig(clientAccountId);
+    await prisma.blogAutomationConfig.update({ where: { clientAccountId }, data: buildBlogConfigPatch(input) });
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof BlogConfigError) return { ok: false, error: e.message };
+    return fail(e);
+  }
+}
+
+/** Test typed (or saved) WordPress creds and return the site's categories for the picker. */
+export async function testBlogWordPress(
+  clientAccountId: string,
+  draft: { url?: string; user?: string; password?: string } = {}
+): Promise<{ ok: true; user: string; categories: { id: number; name: string }[] } | { ok: false; error: string }> {
+  await requireAdminOrManager();
+  const saved = getBlogWpCreds(await getOrCreateBlogConfig(clientAccountId));
+  const creds = {
+    siteUrl: draft.url?.trim().replace(/\/+$/, "") || saved?.siteUrl || "",
+    username: draft.user?.trim() || saved?.username || "",
+    appPassword: draft.password?.trim() || saved?.appPassword || "",
+  };
+  if (!creds.siteUrl || !creds.username || !creds.appPassword)
+    return { ok: false, error: "Enter the site URL, username and app password" };
+  if (!/^https:\/\//.test(creds.siteUrl)) return { ok: false, error: "WordPress URL must start with https://" };
+  const t = await wpTestConnection(creds);
+  if (!t.ok) return t;
+  const categories = await wpListCategories(creds).catch(() => []);
+  return { ok: true, user: t.user, categories };
+}
+
+export async function addBlogTopic(
+  clientAccountId: string,
+  input: { topic: string; keyword?: string; notes?: string }
+): Promise<ActionResult> {
+  const { userId } = await requireAdminOrManager();
+  const topic = clean(input.topic);
+  if (!topic) return { ok: false, error: "Enter a topic" };
+  const agg = await prisma.blogTopic.aggregate({ where: { clientAccountId, status: "QUEUED" }, _max: { position: true } });
+  await prisma.blogTopic.create({
+    data: {
+      clientAccountId,
+      topic,
+      keyword: input.keyword?.trim() || null,
+      notes: input.notes?.trim() || null,
+      position: (agg._max.position ?? 0) + 1,
+      createdById: userId,
+    },
+  });
+  return { ok: true };
+}
+
+export async function moveBlogTopic(topicId: string, direction: "up" | "down"): Promise<ActionResult> {
+  await requireAdminOrManager();
+  const t = await prisma.blogTopic.findUnique({ where: { id: topicId } });
+  if (!t) return { ok: false, error: "Topic not found" };
+  const neighbor = await prisma.blogTopic.findFirst({
+    where: {
+      clientAccountId: t.clientAccountId,
+      status: "QUEUED",
+      position: direction === "up" ? { lt: t.position } : { gt: t.position },
+    },
+    orderBy: { position: direction === "up" ? "desc" : "asc" },
+  });
+  if (!neighbor) return { ok: true };
+  await prisma.$transaction([
+    prisma.blogTopic.update({ where: { id: t.id }, data: { position: neighbor.position } }),
+    prisma.blogTopic.update({ where: { id: neighbor.id }, data: { position: t.position } }),
+  ]);
+  return { ok: true };
+}
+
+export async function deleteBlogTopic(topicId: string): Promise<ActionResult> {
+  await requireAdminOrManager();
+  await prisma.blogTopic.deleteMany({ where: { id: topicId, status: "QUEUED" } });
+  return { ok: true };
+}
+
+/** Tools → Content table rows, newest first. */
+export async function listBlogPosts(filter: { clientAccountId?: string; status?: BlogPostStatus } = {}) {
+  await requireAdminOrManager();
+  return prisma.blogPost.findMany({
+    where: {
+      ...(filter.clientAccountId ? { clientAccountId: filter.clientAccountId } : {}),
+      ...(filter.status ? { status: filter.status } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    take: 300,
+    select: {
+      id: true,
+      clientAccountId: true,
+      title: true,
+      topic: true,
+      topicSource: true,
+      keyword: true,
+      imageSource: true,
+      imageDriveFileId: true,
+      status: true,
+      warning: true,
+      error: true,
+      wpUrl: true,
+      autoPublished: true,
+      manual: true,
+      createdAt: true,
+      publishedAt: true,
+      clientAccount: { select: { businessName: true } },
+      socialPosts: { select: { id: true, channel: true, status: true } },
+    },
+  });
+}
+
+export async function getBlogPost(id: string) {
+  await requireAdminOrManager();
+  const post = await prisma.blogPost.findUnique({
+    where: { id },
+    include: { socialPosts: { orderBy: { channel: "asc" } }, clientAccount: { select: { businessName: true } } },
+  });
+  if (!post) return null;
+  const config = await prisma.blogAutomationConfig.findUnique({
+    where: { clientAccountId: post.clientAccountId },
+    select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+  });
+  return { ...post, wordpressConfigured: !!config && !!getBlogWpCreds(config) };
+}
+
+export async function updateBlogDraft(
+  id: string,
+  patch: { title?: string; metaDescription?: string; social?: Partial<Record<SocialChannel, string>> }
+): Promise<ActionResult> {
+  await requireAdminOrManager();
+  const post = await prisma.blogPost.findUnique({
+    where: { id },
+    include: { socialPosts: { select: { id: true, channel: true, status: true } } },
+  });
+  if (!post) return { ok: false, error: "Post not found" };
+  if (post.status === "PUBLISHING" || post.status === "REJECTED") return { ok: false, error: "This post can't be edited right now" };
+  // Title / meta are editable until the post is on WordPress; each social text until that channel is posted.
+  if ((patch.title !== undefined || patch.metaDescription !== undefined) && post.wpPostId)
+    return { ok: false, error: "The blog is already on WordPress, edit it there" };
+
+  const data: { title?: string; metaDescription?: string } = {};
+  if (patch.title !== undefined) {
+    const t = clean(patch.title);
+    if (!t || t.length > BLOG_LIMITS.titleMax) return { ok: false, error: `Title must be 1-${BLOG_LIMITS.titleMax} characters` };
+    data.title = t;
+  }
+  if (patch.metaDescription !== undefined) {
+    const m = clean(patch.metaDescription);
+    if (m.length < BLOG_LIMITS.metaMin || m.length > BLOG_LIMITS.metaMax)
+      return { ok: false, error: `Meta description must be ${BLOG_LIMITS.metaMin}-${BLOG_LIMITS.metaMax} characters` };
+    data.metaDescription = m;
+  }
+  const socialUpdates: { id: string; text: string }[] = [];
+  for (const [ch, raw] of Object.entries(patch.social ?? {}) as [SocialChannel, string][]) {
+    const row = post.socialPosts.find((s) => s.channel === ch);
+    if (!row) continue;
+    if (row.status === "PUBLISHED") return { ok: false, error: `${ch} is already posted` };
+    const text = clean(raw);
+    if (!text) return { ok: false, error: `${ch} text can't be empty` };
+    if (text.length > CHANNEL_LIMITS[ch]) return { ok: false, error: `${ch} text must be at most ${CHANNEL_LIMITS[ch]} characters` };
+    socialUpdates.push({ id: row.id, text });
+  }
+  if (Object.keys(data).length) await prisma.blogPost.update({ where: { id }, data });
+  for (const s of socialUpdates) await prisma.socialPost.update({ where: { id: s.id }, data: { text: s.text } });
+  revalidatePath(CONTENT_PATH);
+  return { ok: true };
+}
+
+/** "Publish now" / per-item "Post now": publish to exactly the chosen targets. */
+export async function publishBlogPostTo(id: string, targets: PublishTargets) {
+  const { userId } = await requireAdminOrManager();
+  if (!targets.wordpress && targets.channels.length === 0)
+    return { ok: false as const, error: "Choose at least one place to publish" };
+  const r = await publishBlogTargets(id, targets, { userId });
+  revalidatePath(CONTENT_PATH);
+  return r;
+}
+
+export async function rejectBlogPost(id: string, note: string): Promise<ActionResult> {
+  const { userId } = await requireAdminOrManager();
+  const post = await prisma.blogPost.findUnique({
+    where: { id },
+    select: { id: true, status: true, topicId: true, wpPostId: true, socialPosts: { select: { status: true } } },
+  });
+  if (!post) return { ok: false, error: "Post not found" };
+  const live = !!post.wpPostId || post.socialPosts.some((s) => s.status === "PUBLISHED");
+  if (live || post.status === "PUBLISHING" || post.status === "REJECTED")
+    return { ok: false, error: "Only posts that haven't been published anywhere can be rejected" };
+  await prisma.blogPost.update({ where: { id }, data: { status: "REJECTED", note: note.trim() || null, approvedById: userId } });
+  if (post.topicId) await prisma.blogTopic.update({ where: { id: post.topicId }, data: { status: "QUEUED" } });
+  revalidatePath(CONTENT_PATH);
+  return { ok: true };
+}
+
+/**
+ * Tools → Content "Create post": write a draft for one client right now. Sets a
+ * short-lived manual flag (server-side, so only MagnetOS can let a run skip the
+ * schedule), optionally puts the typed topic at the top of the queue, then runs
+ * the automation's skill for that client and waits (2-5 min). The draft never
+ * auto-publishes and doesn't move the client's schedule.
+ */
+export async function createBlogPostNow(
+  clientAccountId: string,
+  topic?: { topic?: string; keyword?: string }
+): Promise<{ ok: boolean; message: string; blogPostId?: string }> {
+  const { userId } = await requireAdminOrManager();
+  const automation = await prisma.automation.findUnique({
+    where: { key: BLOG_AUTOMATION_KEY },
+    select: { id: true, skillId: true, input: true, skill: { select: { name: true } } },
+  });
+  if (!automation) return { ok: false, message: "The Blog & Social automation isn't set up yet" };
+  const client = await prisma.clientAccount.findUnique({
+    where: { id: clientAccountId },
+    select: { businessName: true, aiContext: true, status: true, website: true },
+  });
+  if (!client) return { ok: false, message: "Client not found" };
+  if (client.status !== "ACTIVE") return { ok: false, message: "This client is cancelled" };
+  if (!client.aiContext?.trim()) return { ok: false, message: "This client has no AI Context to write from" };
+  if (!client.website?.trim()) return { ok: false, message: "Add the client's website on the Clients page first" };
+
+  const config = await getOrCreateBlogConfig(clientAccountId);
+  const t = clean(topic?.topic ?? "");
+  if (t) {
+    const agg = await prisma.blogTopic.aggregate({ where: { clientAccountId, status: "QUEUED" }, _min: { position: true } });
+    await prisma.blogTopic.create({
+      data: {
+        clientAccountId,
+        topic: t,
+        keyword: topic?.keyword?.trim() || null,
+        notes: null,
+        position: (agg._min.position ?? 1) - 1,
+        createdById: userId,
+      },
+    });
+  }
+  await prisma.blogAutomationConfig.update({ where: { id: config.id }, data: { manualRequestedAt: new Date() } });
+
+  try {
+    // Dynamic import keeps the heavy executor chain out of this module's load path.
+    const { runClientOnce } = await import("@/lib/automations/scheduler");
+    const startedAt = new Date();
+    const r = await runClientOnce({
+      skillId: automation.skillId,
+      skillName: automation.skill.name,
+      baseInput: (automation.input ?? {}) as Record<string, unknown>,
+      clientAccountId,
+      clientName: client.businessName,
+      automationId: automation.id,
+    });
+    revalidatePath(CONTENT_PATH);
+    // Success = a draft was actually stored. A run can "complete" while the agent
+    // explains it couldn't do the job (e.g. the blog_* tools weren't available).
+    const created = await prisma.blogPost.findFirst({
+      where: { clientAccountId, manual: true, createdAt: { gte: startedAt } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (created) return { ok: true, message: r.summary, blogPostId: created.id };
+    const message = /^fetch failed$|ECONNREFUSED/i.test(r.summary)
+      ? `Couldn't reach the Claude Code sidecar at ${process.env.CLAUDE_SIDECAR_URL ?? "(CLAUDE_SIDECAR_URL unset)"}. Is it running?`
+      : `No draft was saved. Agent said: ${r.summary.slice(0, 300)}`;
+    return { ok: false, message };
+  } finally {
+    // blog_submit clears it on success; clear it here too if the run died first.
+    await prisma.blogAutomationConfig.update({ where: { id: config.id }, data: { manualRequestedAt: null } });
+  }
+}
+
+/**
+ * Tools → Content client list: every ACTIVE client (magnet `client_status IS
+ * DISTINCT FROM false`, hub-active fallback when magnet is unconfigured — same
+ * rule as GBP / LSA), plus clients that already have blog posts. `scheduled`
+ * = enrolled + enabled in the Blog & Social automation (gets posts on its own).
+ */
+export async function listBlogClients(): Promise<{ id: string; businessName: string; scheduled: boolean }[]> {
+  await requireAdminOrManager();
+  const [clients, enrolled, withPosts] = await Promise.all([
+    prisma.clientAccount.findMany({
+      where: { status: "ACTIVE" },
+      select: { id: true, businessName: true, magnetClientId: true },
+      orderBy: { businessName: "asc" },
+    }),
+    prisma.automationClient.findMany({
+      where: { automation: { key: BLOG_AUTOMATION_KEY }, enabled: true },
+      select: { clientAccountId: true },
+    }),
+    prisma.blogPost.findMany({ distinct: ["clientAccountId"], select: { clientAccountId: true } }),
+  ]);
+  let activeMagnet: Set<number> | null = null;
+  if (isMagnetConfigured()) {
+    const rows = await magnetQuery<{ id: number }>("SELECT id FROM clients WHERE client_status IS DISTINCT FROM false");
+    activeMagnet = new Set(rows.map((r) => r.id));
+  }
+  const scheduled = new Set(enrolled.map((e) => e.clientAccountId));
+  const hasPosts = new Set(withPosts.map((p) => p.clientAccountId));
+  return clients
+    .filter(
+      (c) =>
+        hasPosts.has(c.id) ||
+        activeMagnet == null ||
+        (c.magnetClientId != null && activeMagnet.has(c.magnetClientId))
+    )
+    .map((c) => ({ id: c.id, businessName: c.businessName, scheduled: scheduled.has(c.id) }));
+}

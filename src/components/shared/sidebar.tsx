@@ -23,6 +23,7 @@ import {
   Workflow,
   ListTodo,
   KeyRound,
+  Newspaper,
   HelpCircle,
   Shield,
   Globe,
@@ -280,6 +281,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
       ? [
           { title: "LSA Automation", href: "/tools/lsa", icon: Megaphone },
           { title: "GBP Automation", href: "/tools/gbp", icon: Star },
+          { title: "Content", href: "/tools/content", icon: Newspaper },
         ]
       : []),
     ...(isTeam ? [{ title: "Vault", href: "/tools/vault", icon: KeyRound }] : []),

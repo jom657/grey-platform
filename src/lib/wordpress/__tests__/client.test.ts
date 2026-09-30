@@ -1,4 +1,12 @@
-import { insertImageIntoFirstGallery, wpUploadMedia, wpAddToGallery } from "@/lib/wordpress/client";
+import {
+  insertImageIntoFirstGallery,
+  wpUploadMedia,
+  wpAddToGallery,
+  wpCreatePost,
+  wpDetectSeoPlugin,
+  wpSlugTaken,
+  wpListPosts,
+} from "@/lib/wordpress/client";
 
 const GALLERY = `<!-- wp:paragraph --><p>Hi</p><!-- /wp:paragraph -->
 <!-- wp:gallery {"linkTo":"none"} -->
@@ -50,5 +58,70 @@ describe("wordpress", () => {
     });
     expect(f).toHaveBeenCalledTimes(1);
     f.mockRestore();
+  });
+});
+
+describe("blog helpers", () => {
+  const creds = { siteUrl: "https://acme.com", username: "u", appPassword: "p" };
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("wpCreatePost sends a published post with SEO meta and reports whether meta stuck", async () => {
+    const f = jest
+      .spyOn(global, "fetch")
+      .mockResolvedValue(json({ id: 42, link: "https://acme.com/spring-ac/", meta: { _yoast_wpseo_metadesc: "Meta" } }));
+    const out = await wpCreatePost(creds, {
+      title: "T",
+      slug: "spring-ac",
+      html: "<p>x</p>",
+      excerpt: "Meta",
+      categoryId: 3,
+      featuredMediaId: 9,
+      seo: "yoast",
+    });
+    expect(out).toEqual({ id: 42, url: "https://acme.com/spring-ac/", metaSet: true });
+    const [url, init] = f.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://acme.com/wp-json/wp/v2/posts");
+    expect(JSON.parse(init.body as string)).toEqual({
+      status: "publish",
+      title: "T",
+      slug: "spring-ac",
+      content: "<p>x</p>",
+      excerpt: "Meta",
+      categories: [3],
+      featured_media: 9,
+      meta: { _yoast_wpseo_metadesc: "Meta" },
+    });
+  });
+
+  it("wpCreatePost reports metaSet=false when WordPress drops the meta key", async () => {
+    jest.spyOn(global, "fetch").mockResolvedValue(json({ id: 1, link: "https://acme.com/a/", meta: {} }));
+    const out = await wpCreatePost(creds, { title: "T", slug: "a", html: "", excerpt: "M", seo: "rankmath" });
+    expect(out.metaSet).toBe(false);
+  });
+
+  it("wpCreatePost without an SEO plugin counts the excerpt as the meta", async () => {
+    jest.spyOn(global, "fetch").mockResolvedValue(json({ id: 1, link: "https://acme.com/a/" }));
+    expect((await wpCreatePost(creds, { title: "T", slug: "a", html: "", excerpt: "M", seo: null })).metaSet).toBe(true);
+  });
+
+  it("wpDetectSeoPlugin reads the REST namespaces", async () => {
+    jest.spyOn(global, "fetch").mockResolvedValue(json({ namespaces: ["wp/v2", "yoast/v1"] }));
+    expect(await wpDetectSeoPlugin(creds)).toBe("yoast");
+  });
+
+  it("wpSlugTaken checks any status", async () => {
+    const f = jest.spyOn(global, "fetch").mockResolvedValue(json([{ id: 1 }]));
+    expect(await wpSlugTaken(creds, "a b")).toBe(true);
+    expect((f.mock.calls[0] as [string])[0]).toBe(
+      "https://acme.com/wp-json/wp/v2/posts?slug=a%20b&status=publish,draft,pending,private,future&context=edit"
+    );
+  });
+
+  it("wpListPosts maps title + link", async () => {
+    jest
+      .spyOn(global, "fetch")
+      .mockResolvedValue(json([{ id: 1, slug: "a", link: "https://acme.com/a/", title: { rendered: "A &amp; B" } }]));
+    expect(await wpListPosts(creds, 5)).toEqual([{ id: 1, slug: "a", url: "https://acme.com/a/", title: "A & B" }]);
   });
 });
