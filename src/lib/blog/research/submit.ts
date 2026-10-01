@@ -7,6 +7,8 @@ import { fetchOrganicTop10 } from "@/lib/blog/research/serp";
 import { mcpScraperExtras } from "@/lib/serp/providers/mcp-scraper";
 import { fetchQueryPositions } from "@/lib/blog/topics";
 import { isDataForSeoConfigured } from "@/lib/dataforseo/client";
+import { BLOG_AUTOMATION_KEY } from "@/lib/blog/constants";
+import { createTopicsFromRows, pickKeyword } from "@/lib/blog/research/queue";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import {
   scoreSerp,
@@ -39,17 +41,36 @@ async function mapLimit<T, R>(items: T[], fn: (t: T) => Promise<R>): Promise<R[]
   return out;
 }
 
+/** Auto-created topics are attributed to the Blog & Social automation's owner (else the first admin). */
+async function automationOwnerId(): Promise<string> {
+  const a = await prisma.automation.findUnique({ where: { key: BLOG_AUTOMATION_KEY }, select: { createdById: true } });
+  if (a?.createdById) return a.createdById;
+  const admin = await prisma.user.findFirst({ where: { role: "ADMIN" }, select: { id: true } });
+  if (!admin) throw new BlogSubmitError("No admin user to own the auto-picked topics");
+  return admin.id;
+}
+
 export async function submitKeywordResearch(input: {
   clientAccountId: string;
   candidates: ResearchCandidate[];
   notes?: string | null;
-}): Promise<{ headline: string; researchId: string; table: string; summary: ResearchSummary }> {
+}): Promise<{
+  headline: string;
+  researchId: string;
+  table: string;
+  summary: ResearchSummary;
+  picked: { keyword: string; workingTitle: string; tier: string; score: number; angle: string | null } | null;
+}> {
   const ctx = await buildBlogContext(input.clientAccountId);
   if (ctx.blocked) throw new BlogSubmitError(ctx.blocked);
   if (ctx.mode !== "RESEARCH" || !ctx.research)
     throw new BlogSubmitError("This run is for writing (an approved keyword is queued). Use blog_submit.");
-  if (!isDataForSeoConfigured()) throw new BlogSubmitError("DataForSEO isn't configured (DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD)");
   const research = ctx.research;
+  const auto = research.autoPick;
+  // A blog run never stops for missing scoring (skill: fall back to web search);
+  // standalone research has nothing to offer without it.
+  const scoring = isDataForSeoConfigured();
+  if (!scoring && !auto) throw new BlogSubmitError("DataForSEO isn't configured (DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD)");
 
   const seen = new Set<string>();
   const candidates = (input.candidates ?? [])
@@ -69,11 +90,13 @@ export async function submitKeywordResearch(input: {
   }
   if (problems.length) throw new BlogSubmitError(problems.join("; "));
 
-  const pending = await prisma.blogKeywordResearch.findFirst({
-    where: { clientAccountId: input.clientAccountId, status: "PENDING_APPROVAL" },
-    select: { id: true },
-  });
-  if (pending) throw new BlogSubmitError("A keyword list is already waiting for approval for this client");
+  if (!auto) {
+    const pending = await prisma.blogKeywordResearch.findFirst({
+      where: { clientAccountId: input.clientAccountId, status: "PENDING_APPROVAL" },
+      select: { id: true },
+    });
+    if (pending) throw new BlogSubmitError("A keyword list is already waiting for approval for this client");
+  }
 
   const client = await prisma.clientAccount.findUnique({
     where: { id: input.clientAccountId },
@@ -86,7 +109,9 @@ export async function submitKeywordResearch(input: {
   let locationUsed = research.location ?? "United States";
   const rows: ResearchRow[] = await mapLimit(candidates, async (c): Promise<ResearchRow> => {
     const [serp, extras] = await Promise.all([
-      fetchOrganicTop10(c.keyword, research.location).catch((e) => ({ error: msg(e) })),
+      scoring
+        ? fetchOrganicTop10(c.keyword, research.location).catch((e) => ({ error: msg(e) }))
+        : Promise.resolve({ error: "DataForSEO not configured" }),
       mcpScraperExtras(c.keyword),
     ]);
     const base = {
@@ -109,6 +134,9 @@ export async function submitKeywordResearch(input: {
 
   const summary = summarizeResearch(rows);
   const table = formatResearchTable(rows);
+  // Auto (blog run): the run picks its own keyword (blog-pipeline Step 2); the
+  // list is stored already approved so nothing waits on the team.
+  const picked = auto ? pickKeyword(rows) : null;
   const created = await prisma.blogKeywordResearch.create({
     data: {
       clientAccountId: input.clientAccountId,
@@ -117,19 +145,34 @@ export async function submitKeywordResearch(input: {
       rows,
       summary,
       notes: input.notes?.trim() || null,
+      ...(auto
+        ? { status: "APPROVED" as const, decidedAt: new Date(), steps: { auto: true, picked: picked?.keyword ?? null } }
+        : {}),
     },
     select: { id: true },
   });
-  await prisma.blogAutomationConfig.updateMany({
-    where: { clientAccountId: input.clientAccountId },
-    data: { manualRequestedAt: null, manualMode: null, manualSeedTopic: null },
-  });
+  if (auto) {
+    await createTopicsFromRows({
+      clientAccountId: input.clientAccountId,
+      researchId: created.id,
+      rows,
+      createdById: await automationOwnerId(),
+      first: picked,
+    });
+  } else {
+    await prisma.blogAutomationConfig.updateMany({
+      where: { clientAccountId: input.clientAccountId },
+      data: { manualRequestedAt: null, manualMode: null, manualSeedTopic: null },
+    });
+  }
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   await notifyDiscord("blog-syndication", {
     embeds: [
       {
-        title: `Keyword research · ${ctx.clientName}`,
+        title: auto
+          ? `Keyword research (blog run) · ${ctx.clientName} → ${picked?.keyword ?? "no keyword"}`
+          : `Keyword research · ${ctx.clientName}`,
         description: [
           "```",
           table.slice(0, 3400),
@@ -137,16 +180,24 @@ export async function submitKeywordResearch(input: {
           `**${summary.tier1} Tier 1** · ${summary.tier2} Tier 2 · ${summary.skip} skip`,
           summary.top3.length ? `Publish first: ${summary.top3.join(", ")}` : "No Tier 1 keywords",
           ...summary.patterns.map((p) => `• ${p}`),
-          `Approve in MagnetOS: ${appUrl}/tools/content?tab=keywords`,
+          auto
+            ? `Writing about: ${picked?.keyword ?? "—"}. The rest are in the tracker: ${appUrl}/tools/content?tab=tracker`
+            : `Approve in MagnetOS: ${appUrl}/tools/content?tab=keywords`,
         ].join("\n"),
       },
     ],
   });
 
+  if (auto && !picked) throw new BlogSubmitError("None of the candidates could be used: send 10-15 new ones");
   return {
-    headline: `RESEARCH: ${summary.tier1} Tier 1 keywords awaiting approval for ${ctx.clientName}`,
+    headline: auto
+      ? `PICKED "${picked!.keyword}" (${picked!.skipped ? "unscored" : `${picked!.tier.replace("_", " ")}, score ${picked!.score}`}). Now call blog_run_context again and WRITE about it.`
+      : `RESEARCH: ${summary.tier1} Tier 1 keywords awaiting approval for ${ctx.clientName}`,
     researchId: created.id,
     table,
     summary,
+    picked: picked
+      ? { keyword: picked.keyword, workingTitle: picked.workingTitle, tier: picked.tier, score: picked.score, angle: picked.angle }
+      : null,
   };
 }

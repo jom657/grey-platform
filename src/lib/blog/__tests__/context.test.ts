@@ -109,6 +109,7 @@ it("researches when nothing is queued (scheduled, due)", async () => {
   expect(c.mode).toBe("RESEARCH");
   expect(c.topic).toBeNull();
   expect(c.research).toEqual({
+    autoPick: true,
     seedTopic: null,
     location: "Tampa,Florida,United States",
     gscQueries: [{ query: "ac repair tampa", impressions: 120, position: 8.2 }],
@@ -126,8 +127,17 @@ it("uses the location override from Blog settings", async () => {
   expect((await buildBlogContext("cla", now)).research?.location).toBe("Brandon,Florida,United States");
 });
 
-it("waits while a keyword list is awaiting approval", async () => {
+it("a list awaiting approval doesn't stop a blog run: it researches + auto-picks", async () => {
   db.blogKeywordResearch.findFirst.mockResolvedValueOnce({ status: "PENDING_APPROVAL", rejectNote: null });
+  const c = await buildBlogContext("cla", now);
+  expect(c.blocked).toBeNull();
+  expect(c.mode).toBe("RESEARCH");
+  expect(c.research?.autoPick).toBe(true);
+});
+
+it("standalone research waits while a list is awaiting approval", async () => {
+  db.blogKeywordResearch.findFirst.mockResolvedValueOnce({ status: "PENDING_APPROVAL", rejectNote: null });
+  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, manualRequestedAt: new Date(now.getTime() - 1000), manualMode: "RESEARCH" });
   expect((await buildBlogContext("cla", now)).blocked).toBe("AWAITING_KEYWORD_APPROVAL");
 });
 
@@ -144,9 +154,12 @@ it("writes from the oldest queued topic with its research", async () => {
   expect(c.photos).toEqual([{ driveFileId: "f1", name: "acme_ac-repair_tampa-fl_01.jpg" }]);
 });
 
-it("a manual Create post with an empty queue asks for research first", async () => {
+it("a manual Create post with an empty queue researches + auto-picks instead of stopping", async () => {
   (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, manualRequestedAt: new Date(now.getTime() - 1000), manualMode: "WRITE" });
-  expect((await buildBlogContext("cla", now)).blocked).toBe("NO_APPROVED_KEYWORD");
+  const c = await buildBlogContext("cla", now);
+  expect(c.blocked).toBeNull();
+  expect(c.mode).toBe("RESEARCH");
+  expect(c.research?.autoPick).toBe(true);
 });
 
 it("a manual research run uses the seed topic even when a topic is queued", async () => {
@@ -160,6 +173,7 @@ it("a manual research run uses the seed topic even when a topic is queued", asyn
   });
   const c = await buildBlogContext("cla", now);
   expect(c.mode).toBe("RESEARCH");
+  expect(c.research?.autoPick).toBe(false);
   expect(c.research?.seedTopic).toBe("duct cleaning");
 });
 

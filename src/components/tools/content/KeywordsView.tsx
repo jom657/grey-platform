@@ -133,7 +133,8 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
     (a, b) => b.score - a.score,
   );
   const summary = run.summary as ResearchSummary;
-  const steps = run.steps as { task?: string } | null;
+  const steps = run.steps as { task?: string; auto?: boolean; picked?: string | null } | null;
+  const status = steps?.auto ? { label: "Blog run (auto-picked)", cls: TONE.SKY } : STATUS[run.status];
   const pending = run.status === "PENDING_APPROVAL";
   const [picked, setPicked] = useState<Set<string>>(
     () => new Set(rows.filter((r) => r.tier !== "SKIP").map((r) => r.keyword)),
@@ -171,9 +172,7 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
         <p className="text-[14px] font-semibold">
           {run.clientAccount.businessName}
         </p>
-        <Chip className={STATUS[run.status].cls}>
-          {STATUS[run.status].label}
-        </Chip>
+        <Chip className={status.cls}>{status.label}</Chip>
         <p className="text-[12px] text-muted-foreground">
           {formatDistanceToNow(new Date(run.createdAt), { addSuffix: true })} ·{" "}
           {run.location}
@@ -188,8 +187,14 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
         </p>
       </header>
 
-      {(summary.top3.length > 0 || summary.patterns.length > 0) && (
+      {(summary.top3.length > 0 || summary.patterns.length > 0 || steps?.auto) && (
         <div className="space-y-1 border-b border-border/60 px-4 py-3 text-[12.5px]">
+          {steps?.auto && (
+            <p>
+              Written about: <span className="font-medium">{steps.picked ?? "nothing usable"}</span>
+              <span className="text-muted-foreground"> · the other keywords were added to the tracker</span>
+            </p>
+          )}
           {summary.top3.length > 0 && (
             <p className="flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />

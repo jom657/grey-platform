@@ -28,6 +28,12 @@ export type WriteTopic = {
 };
 
 export type ResearchInputs = {
+  /**
+   * true = a blog run with nothing queued (blog-pipeline Step 2): MagnetOS picks
+   * the keyword from the scores and the run goes on to WRITE. false = standalone
+   * "Research keywords": the list waits for the team's APPROVE.
+   */
+  autoPick: boolean;
   seedTopic: string | null;
   location: string | null;
   gscQueries: { query: string; impressions: number; position: number }[];
@@ -36,7 +42,7 @@ export type ResearchInputs = {
 };
 
 export type BlogContext = {
-  /** "NOT_DUE" | "AWAITING_KEYWORD_APPROVAL" | "NO_APPROVED_KEYWORD" (stop quietly) or a setup problem. */
+  /** "NOT_DUE" | "AWAITING_KEYWORD_APPROVAL" (standalone research only) (stop quietly) or a setup problem. */
   blocked: string | null;
   mode: BlogMode | null;
   clientName: string;
@@ -162,16 +168,15 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
     wpPublicList(siteUrl, "pages").catch(() => []),
   ]);
 
-  const pending = lastResearch?.status === "PENDING_APPROVAL";
-  const manualMode = base.manual ? (config.manualMode === "RESEARCH" ? "RESEARCH" : "WRITE") : null;
+  // Standalone "Research keywords" → a list for approval. A blog run (scheduled
+  // or Create post) writes from the queue, or researches + auto-picks first and
+  // then writes: it never waits for an approval.
+  const standalone = base.manual && config.manualMode === "RESEARCH";
   let mode: BlogMode;
-  if (manualMode === "RESEARCH") {
-    if (pending) return block("AWAITING_KEYWORD_APPROVAL");
+  if (standalone) {
+    if (lastResearch?.status === "PENDING_APPROVAL") return block("AWAITING_KEYWORD_APPROVAL");
     mode = "RESEARCH";
-  } else if (queued) mode = "WRITE";
-  else if (manualMode === "WRITE") return block("NO_APPROVED_KEYWORD");
-  else if (pending) return block("AWAITING_KEYWORD_APPROVAL");
-  else mode = "RESEARCH";
+  } else mode = queued ? "WRITE" : "RESEARCH";
 
   const seen = new Set<string>();
   const recentPosts = [
@@ -207,6 +212,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
         ? await fetchStrikingQueries(client.magnetClientId).catch(() => [])
         : [];
     research = {
+      autoPick: !standalone,
       seedTopic: base.manual ? config.manualSeedTopic ?? null : null,
       location: config.location ?? locationNameFor(base.areas[0]),
       gscQueries: gscQueries.slice(0, 15),
