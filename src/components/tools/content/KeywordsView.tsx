@@ -3,7 +3,15 @@
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
-import { Search, Check, X, Sparkles, Loader2, RefreshCw } from "lucide-react";
+import {
+  Search,
+  Check,
+  X,
+  Sparkles,
+  Loader2,
+  RefreshCw,
+  ChevronRight,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
@@ -133,8 +141,14 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
     (a, b) => b.score - a.score,
   );
   const summary = run.summary as ResearchSummary;
-  const steps = run.steps as { task?: string; auto?: boolean; picked?: string | null } | null;
-  const status = steps?.auto ? { label: "Blog run (auto-picked)", cls: TONE.SKY } : STATUS[run.status];
+  const steps = run.steps as {
+    task?: string;
+    auto?: boolean;
+    picked?: string | null;
+  } | null;
+  const status = steps?.auto
+    ? { label: "Blog run (auto-picked)", cls: TONE.SKY }
+    : STATUS[run.status];
   const pending = run.status === "PENDING_APPROVAL";
   const [picked, setPicked] = useState<Set<string>>(
     () => new Set(rows.filter((r) => r.tier !== "SKIP").map((r) => r.keyword)),
@@ -142,6 +156,7 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const [busy, start] = useTransition();
+  const [expanded, setExpanded] = useState(false);
 
   const toggle = (k: string, on: boolean) =>
     setPicked((s) => {
@@ -168,7 +183,17 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border/60 bg-card">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/60 px-4 py-3">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left transition-colors hover:bg-muted/30 ${
+          expanded ? "border-b border-border/60" : ""
+        }`}
+      >
+        <ChevronRight
+          className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-90" : ""}`}
+        />
         <p className="text-[14px] font-semibold">
           {run.clientAccount.businessName}
         </p>
@@ -185,174 +210,194 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
           {" · "}
           {summary.tier2} Tier 2 · {summary.skip} skip
         </p>
-      </header>
+      </button>
 
-      {(summary.top3.length > 0 || summary.patterns.length > 0 || steps?.auto) && (
-        <div className="space-y-1 border-b border-border/60 px-4 py-3 text-[12.5px]">
-          {steps?.auto && (
-            <p>
-              Written about: <span className="font-medium">{steps.picked ?? "nothing usable"}</span>
-              <span className="text-muted-foreground"> · the other keywords were added to the tracker</span>
-            </p>
+      {expanded && (
+        <>
+          {(summary.top3.length > 0 ||
+            summary.patterns.length > 0 ||
+            steps?.auto) && (
+            <div className="space-y-1 border-b border-border/60 px-4 py-3 text-[12.5px]">
+              {steps?.auto && (
+                <p>
+                  Written about:{" "}
+                  <span className="font-medium">
+                    {steps.picked ?? "nothing usable"}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · the other keywords were added to the tracker
+                  </span>
+                </p>
+              )}
+              {summary.top3.length > 0 && (
+                <p className="flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+                  Publish first:{" "}
+                  <span className="font-medium">{summary.top3.join(", ")}</span>
+                </p>
+              )}
+              {summary.patterns.map((p) => (
+                <p key={p} className="pl-5 text-muted-foreground">
+                  {p}
+                </p>
+              ))}
+            </div>
           )}
-          {summary.top3.length > 0 && (
-            <p className="flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
-              Publish first:{" "}
-              <span className="font-medium">{summary.top3.join(", ")}</span>
-            </p>
-          )}
-          {summary.patterns.map((p) => (
-            <p key={p} className="pl-5 text-muted-foreground">
-              {p}
-            </p>
-          ))}
-        </div>
-      )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] text-[12.5px]">
-          <thead>
-            <tr>
-              {pending && <th className={`${TH} w-10 pl-4`} />}
-              <th className={`${TH} ${pending ? "" : "pl-4"}`}>Keyword</th>
-              <th className={`${TH} text-right`}>Score</th>
-              <th className={TH}>Signals</th>
-              <th className={TH}>Angle</th>
-              <th className={`${TH} text-right`}>Rank</th>
-              <th className={TH}>AI Overview</th>
-              <th className={`${TH} pr-4`}>Tier</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.keyword} className="border-t border-border/50">
-                {pending && (
-                  <td className={`${TD} pl-4`}>
-                    <Checkbox
-                      disabled={r.tier === "SKIP"}
-                      checked={picked.has(r.keyword)}
-                      onCheckedChange={(v) => toggle(r.keyword, v === true)}
-                      aria-label={`Approve ${r.keyword}`}
-                    />
-                  </td>
-                )}
-                <td className={`${TD} max-w-[360px] ${pending ? "" : "pl-4"}`}>
-                  <p className="font-medium">{r.keyword}</p>
-                  <p className="text-[11.5px] text-muted-foreground">
-                    {r.workingTitle}
-                  </p>
-                  {r.skipped && (
-                    <p className="text-[11.5px] text-rose-600 dark:text-rose-400">
-                      {r.skipped}
-                    </p>
-                  )}
-                </td>
-                <td className={`${TD} text-right font-semibold tabular-nums`}>
-                  {r.score}
-                </td>
-                <td
-                  className={`${TD} whitespace-nowrap font-mono text-[11.5px] text-muted-foreground`}
-                >
-                  {signalsLabel(r.signals)}
-                </td>
-                <td className={`${TD} whitespace-nowrap`}>{r.angle ?? "—"}</td>
-                <td
-                  className={`${TD} text-right tabular-nums text-muted-foreground`}
-                >
-                  {r.currentRank ?? "—"}
-                </td>
-                <td className={`${TD} text-muted-foreground`}>
-                  {r.aiOverview?.detected ? "Yes" : "—"}
-                </td>
-                <td className={`${TD} pr-4`}>
-                  <Chip className={TIER[r.tier].cls}>{TIER[r.tier].label}</Chip>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {run.notes && (
-        <p className="whitespace-pre-wrap border-t border-border/60 px-4 py-3 text-[12px] text-muted-foreground">
-          {run.notes}
-        </p>
-      )}
-      {run.status === "REJECTED" && run.rejectNote && (
-        <p className="border-t border-border/60 px-4 py-3 text-[12px]">
-          Rejected: {run.rejectNote}
-        </p>
-      )}
-      {steps?.task && (
-        <p className="border-t border-border/60 px-4 py-3 text-[12px] text-muted-foreground">
-          Task: {steps.task}
-        </p>
-      )}
-
-      {pending && (
-        <footer className="space-y-3 border-t border-border/60 bg-card/60 px-4 py-3">
-          {rejecting && (
-            <Textarea
-              rows={2}
-              placeholder="What should the next research focus on?"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          )}
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <p className="mr-auto text-[12px] text-muted-foreground">
-              Tier 1 keywords go to the writing queue. Tier 2 are kept in the
-              tracker as entity stack ideas.
-            </p>
-            {rejecting ? (
-              <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setRejecting(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  disabled={busy}
-                  onClick={reject}
-                  className="gap-1.5"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  Reject list
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setRejecting(true)}
-                >
-                  Reject
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={busy || picked.size === 0}
-                  onClick={approve}
-                  className="gap-1.5"
-                >
-                  {busy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Check className="h-3.5 w-3.5" />
-                  )}
-                  Approve {picked.size}
-                </Button>
-              </>
-            )}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-[12.5px]">
+              <thead>
+                <tr>
+                  {pending && <th className={`${TH} w-10 pl-4`} />}
+                  <th className={`${TH} ${pending ? "" : "pl-4"}`}>Keyword</th>
+                  <th className={`${TH} text-right`}>Score</th>
+                  <th className={TH}>Signals</th>
+                  <th className={TH}>Angle</th>
+                  <th className={`${TH} text-right`}>Rank</th>
+                  <th className={TH}>AI Overview</th>
+                  <th className={`${TH} pr-4`}>Tier</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.keyword} className="border-t border-border/50">
+                    {pending && (
+                      <td className={`${TD} pl-4`}>
+                        <Checkbox
+                          disabled={r.tier === "SKIP"}
+                          checked={picked.has(r.keyword)}
+                          onCheckedChange={(v) => toggle(r.keyword, v === true)}
+                          aria-label={`Approve ${r.keyword}`}
+                        />
+                      </td>
+                    )}
+                    <td
+                      className={`${TD} max-w-[360px] ${pending ? "" : "pl-4"}`}
+                    >
+                      <p className="font-medium">{r.keyword}</p>
+                      <p className="text-[11.5px] text-muted-foreground">
+                        {r.workingTitle}
+                      </p>
+                      {r.skipped && (
+                        <p className="text-[11.5px] text-rose-600 dark:text-rose-400">
+                          {r.skipped}
+                        </p>
+                      )}
+                    </td>
+                    <td
+                      className={`${TD} text-right font-semibold tabular-nums`}
+                    >
+                      {r.score}
+                    </td>
+                    <td
+                      className={`${TD} whitespace-nowrap font-mono text-[11.5px] text-muted-foreground`}
+                    >
+                      {signalsLabel(r.signals)}
+                    </td>
+                    <td className={`${TD} whitespace-nowrap`}>
+                      {r.angle ?? "—"}
+                    </td>
+                    <td
+                      className={`${TD} text-right tabular-nums text-muted-foreground`}
+                    >
+                      {r.currentRank ?? "—"}
+                    </td>
+                    <td className={`${TD} text-muted-foreground`}>
+                      {r.aiOverview?.detected ? "Yes" : "—"}
+                    </td>
+                    <td className={`${TD} pr-4`}>
+                      <Chip className={TIER[r.tier].cls}>
+                        {TIER[r.tier].label}
+                      </Chip>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </footer>
+
+          {run.notes && (
+            <p className="whitespace-pre-wrap border-t border-border/60 px-4 py-3 text-[12px] text-muted-foreground">
+              {run.notes}
+            </p>
+          )}
+          {run.status === "REJECTED" && run.rejectNote && (
+            <p className="border-t border-border/60 px-4 py-3 text-[12px]">
+              Rejected: {run.rejectNote}
+            </p>
+          )}
+          {steps?.task && (
+            <p className="border-t border-border/60 px-4 py-3 text-[12px] text-muted-foreground">
+              Task: {steps.task}
+            </p>
+          )}
+
+          {pending && (
+            <footer className="space-y-3 border-t border-border/60 bg-card/60 px-4 py-3">
+              {rejecting && (
+                <Textarea
+                  rows={2}
+                  placeholder="What should the next research focus on?"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              )}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <p className="mr-auto text-[12px] text-muted-foreground">
+                  Tier 1 keywords go to the writing queue. Tier 2 are kept in
+                  the tracker as entity stack ideas.
+                </p>
+                {rejecting ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setRejecting(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={busy}
+                      onClick={reject}
+                      className="gap-1.5"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Reject list
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setRejecting(true)}
+                    >
+                      Reject
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={busy || picked.size === 0}
+                      onClick={approve}
+                      className="gap-1.5"
+                    >
+                      {busy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5" />
+                      )}
+                      Approve {picked.size}
+                    </Button>
+                  </>
+                )}
+              </div>
+            </footer>
+          )}
+        </>
       )}
     </section>
   );
