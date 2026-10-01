@@ -1,5 +1,6 @@
 jest.mock("@/lib/blog/context", () => ({ buildBlogContext: jest.fn() }));
 jest.mock("@/lib/blog/submit", () => ({ submitBlogPost: jest.fn() }));
+jest.mock("@/lib/blog/research/submit", () => ({ submitKeywordResearch: jest.fn() }));
 
 import { buildBlogContext } from "@/lib/blog/context";
 import { submitBlogPost } from "@/lib/blog/submit";
@@ -10,8 +11,8 @@ const tools: Record<string, Handler> = {};
 const server = { tool: (name: string, _d: string, _s: unknown, h: Handler) => (tools[name] = h) };
 registerBlogTools(server as never);
 
-it("registers both tools", () => {
-  expect(Object.keys(tools).sort()).toEqual(["blog_run_context", "blog_submit"]);
+it("registers the three tools", () => {
+  expect(Object.keys(tools).sort()).toEqual(["blog_research_submit", "blog_run_context", "blog_submit"]);
 });
 
 it("blog_run_context returns the context JSON", async () => {

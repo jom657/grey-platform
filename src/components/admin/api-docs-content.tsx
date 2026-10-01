@@ -2061,8 +2061,9 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
                 ["photo_submit", "W", "Submit picks/held/rejected — MagnetOS optimizes, uploads, publishes or queues"],
               ]},
               { category: "Blog & Social (automation)", tools: [
-                ["blog_run_context", "R", "Client site, services, topic (queued or suggested), recent posts, photos, channels"],
-                ["blog_submit", "W", "Submit the blog post + channel texts. MagnetOS validates, stores, publishes or queues"],
+                ["blog_run_context", "R", "Run mode (RESEARCH / WRITE), client site, location, approved topic + research, site pages, recent posts, photos"],
+                ["blog_research_submit", "W", "Submit 10-15 candidate keywords. MagnetOS scores SERP weakness (Tier 1/2/Skip + angle) for team approval"],
+                ["blog_submit", "W", "Submit the blog post written from an approved keyword. MagnetOS validates, stores, publishes or queues"],
               ]},
             ].map((group) => (
               <div key={group.category}>

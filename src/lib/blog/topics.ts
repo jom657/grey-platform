@@ -57,6 +57,25 @@ export function serviceCityIdeas(services: string[], areas: string[], covered: s
   return out;
 }
 
+/** kw-weakness-finder "Current Rank": the client's 90-day GSC average position for each exact query. */
+export async function fetchQueryPositions(magnetClientId: number, keywords: string[]): Promise<Map<string, number>> {
+  const qs = [...new Set(keywords.map((k) => k.trim().toLowerCase()).filter(Boolean))];
+  if (qs.length === 0) return new Map();
+  const rows = await magnetQuery<{ query: string; position: string | number | null }>(
+    `SELECT lower(query) AS query,
+            SUM(position * impressions)::float / NULLIF(SUM(impressions), 0) AS position
+       FROM google_search_console
+      WHERE id_client = $1
+        AND date >= CURRENT_DATE - INTERVAL '90 days'
+        AND lower(query) = ANY($2)
+      GROUP BY lower(query)`,
+    [magnetClientId, qs]
+  );
+  return new Map(
+    rows.filter((r) => r.position !== null).map((r) => [r.query, Math.round(Number(r.position) * 10) / 10])
+  );
+}
+
 /** Up to 5 uncovered striking-distance queries; topped up with service × city ideas when fewer than 3. */
 export async function suggestTopics(opts: {
   magnetClientId: number | null;

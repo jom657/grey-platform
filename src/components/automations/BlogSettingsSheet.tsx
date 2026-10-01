@@ -19,7 +19,7 @@ import {
   moveBlogTopic,
   deleteBlogTopic,
 } from '@/actions/blog'
-import { ALL_CHANNELS, CHANNEL_LABELS, CONNECTED_CHANNELS } from '@/lib/blog/constants'
+import { ALL_CHANNELS, CHANNEL_LABELS, CONNECTED_CHANNELS, SOCIAL_ENABLED } from '@/lib/blog/constants'
 
 type Settings = Awaited<ReturnType<typeof getBlogSettings>>
 
@@ -191,6 +191,7 @@ export function BlogSettingsSheet({
               </div>
             </section>
 
+            {SOCIAL_ENABLED && (
             <section className="space-y-2 border-t border-border/60 pt-4">
               <Label>Social channels</Label>
               <p className="text-[12px] text-muted-foreground">
@@ -211,6 +212,7 @@ export function BlogSettingsSheet({
                 ))}
               </div>
             </section>
+            )}
 
             <section className="space-y-2 border-t border-border/60 pt-4">
               <Label>WordPress</Label>

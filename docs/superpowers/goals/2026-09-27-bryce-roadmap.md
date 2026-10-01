@@ -43,6 +43,12 @@ Redesigned 2026-09-28 (spec `specs/2026-09-28-vault-credentials-design.md`): per
 - [x] Spec + plan (`specs/2026-09-30-blog-social-automation-design.md`, `plans/2026-09-30-blog-social-automation.md`)
 - [x] Built: models + migration `20260930000000_blog_social` (applied), topics, context, validation, publish, GBP connector, MCP tools, actions, Blog settings sheet, Tools → Content
 - [x] Seeded the disabled automation + skill (2026-09-30)
+- [x] 2026-10-01: aligned to the agency's Claude Code skills (blog-pipeline, kw-weakness-finder, keyword-research-local, shorts-titles-captions). Spec `specs/2026-10-01-blog-pipeline-alignment-design.md`. Social paused.
+- [x] Stage 0 keyword research built (`plans/2026-10-01-blog-pipeline-stage0-keyword-research.md`, migration `20261001010000_blog_keyword_research`)
+- [x] 2026-10-01: MagnetOS is the blog tracker (no SEO sheet): Tools → Content → Tracker + project Blog tab (read-only for clients); Tier 2 parked
+- [ ] Pilot Stage 0: Research keywords → approve → tracker + task → Create post
+- [ ] Part 1 plan: Drive Doc draft, team review → send to client, approve / request changes, 7-day timer
+- [ ] Part 2 plan: publish + on-page (SEO bridge plugin), reciprocal links, IndexNow, sheet + task close-out (needs the wp-blog-template skill file)
 - [ ] Browser check (light + dark): Blog settings sheet, Tools → Content
 - [ ] Pilot: enroll one client → Blog settings → Make due now → Run now → approve → check WordPress + GBP
 - [ ] `DISCORD_WEBHOOK_BLOG_SYNDICATION` on Railway; enable the automation

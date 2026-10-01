@@ -14,6 +14,7 @@ import {
 } from "@/lib/blog/config";
 import { publishBlogTargets, type PublishTargets } from "@/lib/blog/publish";
 import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
+import { runBlogSkillFor, sidecarMessage } from "@/lib/blog/run";
 import { BLOG_AUTOMATION_KEY, BLOG_LIMITS, CHANNEL_LIMITS } from "@/lib/blog/constants";
 
 type ActionResult = { ok: true } | { ok: false; error: string };
@@ -254,11 +255,6 @@ export async function createBlogPostNow(
   topic?: { topic?: string; keyword?: string }
 ): Promise<{ ok: boolean; message: string; blogPostId?: string }> {
   const { userId } = await requireAdminOrManager();
-  const automation = await prisma.automation.findUnique({
-    where: { key: BLOG_AUTOMATION_KEY },
-    select: { id: true, skillId: true, input: true, skill: { select: { name: true } } },
-  });
-  if (!automation) return { ok: false, message: "The Blog & Social automation isn't set up yet" };
   const client = await prisma.clientAccount.findUnique({
     where: { id: clientAccountId },
     select: { businessName: true, aiContext: true, status: true, website: true },
@@ -283,36 +279,31 @@ export async function createBlogPostNow(
       },
     });
   }
-  await prisma.blogAutomationConfig.update({ where: { id: config.id }, data: { manualRequestedAt: new Date() } });
+  await prisma.blogAutomationConfig.update({
+    where: { id: config.id },
+    data: { manualRequestedAt: new Date(), manualMode: "WRITE" },
+  });
 
   try {
-    // Dynamic import keeps the heavy executor chain out of this module's load path.
-    const { runClientOnce } = await import("@/lib/automations/scheduler");
-    const startedAt = new Date();
-    const r = await runClientOnce({
-      skillId: automation.skillId,
-      skillName: automation.skill.name,
-      baseInput: (automation.input ?? {}) as Record<string, unknown>,
-      clientAccountId,
-      clientName: client.businessName,
-      automationId: automation.id,
-    });
+    const r = await runBlogSkillFor(clientAccountId, client.businessName);
     revalidatePath(CONTENT_PATH);
     // Success = a draft was actually stored. A run can "complete" while the agent
-    // explains it couldn't do the job (e.g. the blog_* tools weren't available).
+    // explains it couldn't do the job (e.g. no approved keyword, tools unavailable).
     const created = await prisma.blogPost.findFirst({
-      where: { clientAccountId, manual: true, createdAt: { gte: startedAt } },
+      where: { clientAccountId, manual: true, createdAt: { gte: r.startedAt } },
       orderBy: { createdAt: "desc" },
       select: { id: true },
     });
     if (created) return { ok: true, message: r.summary, blogPostId: created.id };
-    const message = /^fetch failed$|ECONNREFUSED/i.test(r.summary)
-      ? `Couldn't reach the Claude Code sidecar at ${process.env.CLAUDE_SIDECAR_URL ?? "(CLAUDE_SIDECAR_URL unset)"}. Is it running?`
-      : `No draft was saved. Agent said: ${r.summary.slice(0, 300)}`;
-    return { ok: false, message };
+    if (/NO_APPROVED_KEYWORD/.test(r.summary))
+      return { ok: false, message: "No approved keyword for this client yet. Research keywords first, or type a topic." };
+    return { ok: false, message: sidecarMessage(r.summary, "No draft was saved.") };
   } finally {
     // blog_submit clears it on success; clear it here too if the run died first.
-    await prisma.blogAutomationConfig.update({ where: { id: config.id }, data: { manualRequestedAt: null } });
+    await prisma.blogAutomationConfig.update({
+      where: { id: config.id },
+      data: { manualRequestedAt: null, manualMode: null },
+    });
   }
 }
 

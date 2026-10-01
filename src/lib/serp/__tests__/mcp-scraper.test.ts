@@ -1,4 +1,20 @@
-import { parseMcpScraperResponse, isDegradedResponse } from '../providers/mcp-scraper'
+import { parseMcpScraperResponse, isDegradedResponse, parseMcpScraperExtras } from '../providers/mcp-scraper'
+
+describe('parseMcpScraperExtras', () => {
+  it('reads PAA questions and the AI Overview citations', () => {
+    const out = parseMcpScraperExtras({
+      result: {
+        flat: [{ question: 'How long does a tankless heater last?' }, 'Why is my tankless heater cold?', { question: 'How long does a tankless heater last?' }],
+        aiOverview: { detected: true, citations: [{ url: 'https://reddit.com/r/x' }, 'https://a.com/'] },
+      },
+    })
+    expect(out.paa).toEqual(['How long does a tankless heater last?', 'Why is my tankless heater cold?'])
+    expect(out.aiOverview).toEqual({ detected: true, citations: ['https://reddit.com/r/x', 'https://a.com/'] })
+  })
+  it('is empty when fields are missing', () => {
+    expect(parseMcpScraperExtras({})).toEqual({ paa: [], aiOverview: null })
+  })
+})
 
 // mcpscraper /harvest/sync nests the SERP under `result.organicResults`.
 const wrap = (organicResults: unknown, diagnostics?: unknown) => ({
