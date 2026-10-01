@@ -73,3 +73,57 @@ export async function mcpScraperSearch(query: string, gl = 'us'): Promise<SerpRe
   }
   return []
 }
+
+export type SerpExtras = { paa: string[]; aiOverview: { detected: boolean; citations: string[] } | null }
+
+const textOf = (v: unknown, keys: string[]): string | null => {
+  if (typeof v === 'string') return v
+  for (const k of keys) {
+    const x = (v as Record<string, unknown> | null)?.[k]
+    if (typeof x === 'string') return x
+  }
+  return null
+}
+
+// kw-weakness-finder "Live data via MCP Scraper": result.flat[] = People Also Ask,
+// result.aiOverview = { detected, citations[] }. Shapes vary, so read defensively.
+export function parseMcpScraperExtras(json: unknown): SerpExtras {
+  const res = (json as { result?: { flat?: unknown; aiOverview?: unknown } })?.result ?? {}
+  const flat = Array.isArray(res.flat) ? res.flat : []
+  const paa = [
+    ...new Set(
+      flat
+        .map((f) => textOf(f, ['question', 'title'])?.trim())
+        .filter((q): q is string => !!q),
+    ),
+  ].slice(0, 10)
+  const ai = res.aiOverview as { detected?: unknown; citations?: unknown } | undefined
+  const aiOverview = ai
+    ? {
+        detected: ai.detected === true,
+        citations: (Array.isArray(ai.citations) ? ai.citations : [])
+          .map((c) => textOf(c, ['url', 'domain']))
+          .filter((c): c is string => !!c)
+          .slice(0, 10),
+      }
+    : null
+  return { paa, aiOverview }
+}
+
+/** People Also Ask + AI Overview for one query. null when MCP_SCRAPER_KEY is unset or the call fails (optional data). */
+export async function mcpScraperExtras(query: string, gl = 'us'): Promise<SerpExtras | null> {
+  const key = process.env.MCP_SCRAPER_KEY
+  if (!key) return null
+  try {
+    const res = await fetch('https://mcpscraper.dev/harvest/sync', {
+      method: 'POST',
+      headers: { 'x-api-key': key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, gl, maxQuestions: 30 }),
+      signal: AbortSignal.timeout(120_000),
+    })
+    if (!res.ok) return null
+    return parseMcpScraperExtras(await res.json())
+  } catch {
+    return null
+  }
+}

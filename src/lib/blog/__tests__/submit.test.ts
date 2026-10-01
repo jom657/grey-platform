@@ -39,8 +39,13 @@ const input = {
   keyword: "ac repair tampa",
   title: "AC Repair in Tampa",
   slug: "ac-repair-tampa",
-  metaDescription: "Is your AC blowing warm air in Tampa? Five signs you need repair and what to do next.",
-  html: `<h2>A</h2>${para(450)}<p><a href="https://acme.com/a/">a</a> <a href="https://acme.com/b/">b</a></p><h2>B</h2>${para(400)}`,
+  metaDescription:
+    "Is your AC blowing warm air in Tampa? Here are five signs you need repair, what causes each one, and what to do about it next.",
+  html:
+    `<p><strong>Short answer:</strong> Call a pro.</p><h2>A</h2>${para(450)}` +
+    `<p><a href="https://acme.com/a/">a</a> <a href="/b/">b</a></p><h2>B</h2>${para(400)}` +
+    `<h2>FAQ</h2><h3>One?</h3><p>x</p><h3>Two?</h3><p>x</p><h3>Three?</h3><p>x</p>`,
+  notes: "Checked /a/.",
   social: { GBP: "New post", FACEBOOK: "Hello neighbors" },
   image: { driveFileId: "f1" } as { driveFileId: string } | { generate: string } | null,
 };
@@ -49,8 +54,26 @@ const ctx = {
   manual: false,
   domain: "acme.com",
   autoPublish: false,
-  topic: { source: "QUEUED", id: "t1", topic: "AC repair signs", keyword: null, notes: null },
+  mode: "WRITE",
+  topic: {
+    id: "t1",
+    source: "RESEARCH",
+    topic: "AC repair signs",
+    keyword: "ac repair tampa",
+    notes: null,
+    angle: "problem-solution",
+    serpScore: 72,
+    currentRank: null,
+    paa: [],
+    aiOverview: null,
+  },
   photos: [{ driveFileId: "f1", name: "x.jpg" }],
+  sitePages: [
+    { title: "A", url: "https://acme.com/a/" },
+    { title: "B", url: "https://www.acme.com/b/" },
+    { title: "Contact", url: "https://acme.com/contact/" },
+  ],
+  recentPosts: [],
   channels: [
     { channel: "GBP", maxChars: 1500 },
     { channel: "FACEBOOK", maxChars: 3000 },
@@ -67,6 +90,11 @@ beforeEach(() => {
   db.blogPost.create.mockResolvedValue({ id: "b1" });
 });
 
+it("refuses outside WRITE mode", async () => {
+  (buildBlogContext as jest.Mock).mockResolvedValueOnce({ ...ctx, mode: "RESEARCH", topic: null });
+  await expect(submitBlogPost(input, now)).rejects.toThrow(/blog_research_submit/);
+});
+
 it("claims the due period, stores the post + channels, marks the topic used", async () => {
   const out = await submitBlogPost(input, now);
   expect(db.blogAutomationConfig.updateMany).toHaveBeenCalledWith({
@@ -78,7 +106,7 @@ it("claims the due period, stores the post + channels, marks the topic used", as
     expect.objectContaining({
       clientAccountId: "cla",
       topicId: "t1",
-      topicSource: "QUEUED",
+      topicSource: "RESEARCH",
       topic: "AC repair signs",
       imageSource: "PHOTO",
       imageDriveFileId: "f1",

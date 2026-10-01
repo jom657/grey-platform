@@ -1,13 +1,25 @@
 import { Newspaper } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { listBlogPosts, listBlogClients } from "@/actions/blog";
+import { listKeywordResearch } from "@/actions/blog-research";
+import { getBlogTracker } from "@/actions/blog-tracker";
 import { BlogPostsView } from "@/components/tools/content/BlogPostsView";
+import { KeywordsView } from "@/components/tools/content/KeywordsView";
+import { ContentTabs, type ContentTab } from "@/components/tools/content/ContentTabs";
+import { TrackerView } from "@/components/tools/content/TrackerView";
 
 export const dynamic = "force-dynamic";
 
-export default async function ContentPage() {
+export default async function ContentPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   await requireAdminOrManager();
-  const [posts, clients] = await Promise.all([listBlogPosts(), listBlogClients()]);
+  const [{ tab }, posts, clients, research, tracker] = await Promise.all([
+    searchParams,
+    listBlogPosts(),
+    listBlogClients(),
+    listKeywordResearch(),
+    getBlogTracker(),
+  ]);
+  const initialTab: ContentTab = tab === "keywords" || tab === "posts" ? tab : "tracker";
 
   return (
     <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
@@ -22,13 +34,19 @@ export default async function ContentPage() {
         <div>
           <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight leading-none">Content</h1>
           <p className="mt-2 max-w-2xl text-[13.5px] text-muted-foreground leading-relaxed">
-            Blog posts written by the Blog &amp; Social automation, and the social posts made from them. Approve, edit, retry or
-            copy from here.
+            Every client&apos;s blog pipeline: research and approve keywords, review and publish the posts written from them, and
+            track each one from idea to published.
           </p>
         </div>
       </header>
 
-      <BlogPostsView initialPosts={posts} clients={clients} />
+      <ContentTabs
+        initialTab={initialTab}
+        pendingKeywords={research.filter((r) => r.status === "PENDING_APPROVAL").length}
+        tracker={<TrackerView initialRows={tracker} clients={clients} />}
+        keywords={<KeywordsView initialRuns={research} clients={clients} />}
+        posts={<BlogPostsView initialPosts={posts} clients={clients} />}
+      />
     </div>
   );
 }

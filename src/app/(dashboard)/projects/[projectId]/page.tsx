@@ -192,6 +192,7 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
         ghlLocationId={project.ghlLocation?.locationId ?? null}
         ghlLocationName={project.ghlLocation?.name ?? null}
         isClientUser={isLinkedClient}
+        blogEnabled={!!project.clientAccountId}
         setup={setup}
         services={services}
         clientCancelled={clientCancelled}
