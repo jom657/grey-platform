@@ -4,13 +4,20 @@ jest.mock("@/lib/prisma", () => ({
     clientAccount: { findUnique: jest.fn() },
     blogKeywordResearch: { findFirst: jest.fn(), create: jest.fn() },
     blogAutomationConfig: { updateMany: jest.fn() },
+    automation: { findUnique: jest.fn() },
+    user: { findFirst: jest.fn() },
   },
+}));
+jest.mock("@/lib/blog/research/queue", () => ({
+  ...jest.requireActual("@/lib/blog/research/queue"),
+  createTopicsFromRows: jest.fn(),
 }));
 jest.mock("@/lib/blog/context", () => ({ buildBlogContext: jest.fn() }));
 jest.mock("@/lib/blog/research/serp", () => ({ fetchOrganicTop10: jest.fn() }));
 jest.mock("@/lib/serp/providers/mcp-scraper", () => ({ mcpScraperExtras: jest.fn() }));
 jest.mock("@/lib/blog/topics", () => ({ fetchQueryPositions: jest.fn() }));
-jest.mock("@/lib/dataforseo/client", () => ({ isDataForSeoConfigured: () => true }));
+const dfsConfigured = jest.fn(() => true);
+jest.mock("@/lib/dataforseo/client", () => ({ isDataForSeoConfigured: () => dfsConfigured() }));
 jest.mock("@/lib/notifications/discord", () => ({ notifyDiscord: jest.fn() }));
 
 import prisma from "@/lib/prisma";
@@ -20,6 +27,7 @@ import { mcpScraperExtras } from "@/lib/serp/providers/mcp-scraper";
 import { fetchQueryPositions } from "@/lib/blog/topics";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { submitKeywordResearch } from "@/lib/blog/research/submit";
+import { createTopicsFromRows } from "@/lib/blog/research/queue";
 import { BlogSubmitError } from "@/lib/blog/validate";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
@@ -28,12 +36,14 @@ const ctx = {
   mode: "RESEARCH",
   manual: true,
   clientName: "Acme Air",
-  research: { seedTopic: null, location: "Tampa,Florida,United States", gscQueries: [], publishedKeywords: [], rejectNote: null },
+  research: { autoPick: false, seedTopic: null, location: "Tampa,Florida,United States", gscQueries: [], publishedKeywords: [], rejectNote: null },
 };
 const cands = Array.from({ length: 10 }, (_, i) => ({ keyword: `ac repair topic ${i} tampa`, workingTitle: `AC Repair Topic ${i} in Tampa` }));
 
 beforeEach(() => {
   jest.clearAllMocks();
+  dfsConfigured.mockReturnValue(true);
+  db.automation.findUnique.mockResolvedValue({ createdById: "owner1" });
   (buildBlogContext as jest.Mock).mockResolvedValue(ctx);
   db.clientAccount.findUnique.mockResolvedValue({ magnetClientId: 7 });
   db.blogKeywordResearch.findFirst.mockResolvedValue(null);
@@ -90,4 +100,56 @@ it("marks a keyword skipped when its SERP call errors, instead of failing the ru
   await submitKeywordResearch({ clientAccountId: "cla", candidates: cands });
   const first = db.blogKeywordResearch.create.mock.calls[0][0].data.rows[0];
   expect(first).toMatchObject({ tier: "SKIP", skipped: "SERP error: DataForSEO HTTP 500" });
+});
+
+describe("blog run (autoPick)", () => {
+  const autoCtx = { ...ctx, research: { ...ctx.research, autoPick: true } };
+
+  it("stores the list approved, queues the top keyword first, keeps the manual flag for the write", async () => {
+    (buildBlogContext as jest.Mock).mockResolvedValue(autoCtx);
+    (fetchOrganicTop10 as jest.Mock).mockImplementation(async (kw: string) => ({
+      location: "Tampa,Florida,United States",
+      rows: kw.includes("topic 3")
+        ? [
+            { position: 1, domain: "reddit.com", title: "x", url: "https://reddit.com/a" },
+            { position: 2, domain: "quora.com", title: "y", url: "https://quora.com/b" },
+            { position: 3, domain: "reddit.com", title: "z", url: "https://reddit.com/c" },
+          ]
+        : [{ position: 1, domain: "homedepot.com", title: kw, url: "https://homedepot.com/a" }],
+    }));
+    const out = await submitKeywordResearch({ clientAccountId: "cla", candidates: cands });
+    expect(out.picked).toMatchObject({ keyword: "ac repair topic 3 tampa", tier: "TIER_1" });
+    expect(out.headline).toMatch(/^PICKED "ac repair topic 3 tampa".*WRITE/);
+    expect(db.blogKeywordResearch.create.mock.calls[0][0].data).toMatchObject({
+      status: "APPROVED",
+      steps: { auto: true, picked: "ac repair topic 3 tampa" },
+    });
+    expect((createTopicsFromRows as jest.Mock).mock.calls[0][0]).toMatchObject({
+      clientAccountId: "cla",
+      researchId: "r1",
+      createdById: "owner1",
+      first: expect.objectContaining({ keyword: "ac repair topic 3 tampa" }),
+    });
+    expect(db.blogAutomationConfig.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("ignores a list awaiting approval", async () => {
+    (buildBlogContext as jest.Mock).mockResolvedValue(autoCtx);
+    db.blogKeywordResearch.findFirst.mockResolvedValue({ id: "old" });
+    await expect(submitKeywordResearch({ clientAccountId: "cla", candidates: cands })).resolves.toBeTruthy();
+  });
+
+  it("without DataForSEO, picks the agent's first candidate (unscored) instead of stopping", async () => {
+    (buildBlogContext as jest.Mock).mockResolvedValue(autoCtx);
+    dfsConfigured.mockReturnValue(false);
+    const out = await submitKeywordResearch({ clientAccountId: "cla", candidates: cands });
+    expect(fetchOrganicTop10).not.toHaveBeenCalled();
+    expect(out.picked?.keyword).toBe("ac repair topic 0 tampa");
+    expect(out.headline).toMatch(/unscored/);
+  });
+
+  it("standalone research still needs DataForSEO", async () => {
+    dfsConfigured.mockReturnValue(false);
+    await expect(submitKeywordResearch({ clientAccountId: "cla", candidates: cands })).rejects.toThrow(/DataForSEO/);
+  });
 });

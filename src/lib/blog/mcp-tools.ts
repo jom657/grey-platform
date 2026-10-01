@@ -17,7 +17,7 @@ const CHANNEL_TEXT = z.string().optional();
 export function registerBlogTools(server: McpServer) {
   server.tool(
     "blog_run_context",
-    "Blog & Social: tells you the run's mode. RESEARCH = propose keywords (client services, areas, location, GSC near-ranking queries, published keywords, last rejection note, site pages) then call blog_research_submit. WRITE = the approved topic (keyword, angle, SERP score, People Also Ask, AI Overview), site pages (internal links must use these or recentPosts), recent posts, phone, photos, then blog_submit. 'blocked' = NOT_DUE / AWAITING_KEYWORD_APPROVAL / NO_APPROVED_KEYWORD (stop) or a setup problem.",
+    "Blog & Social: tells you the run's mode. RESEARCH = propose keywords (client services, areas, location, GSC near-ranking queries, published keywords, last rejection note, site pages) then call blog_research_submit. WRITE = the approved topic (keyword, angle, SERP score, People Also Ask, AI Overview), site pages (internal links must use these or recentPosts), recent posts, phone, photos, then blog_submit. 'blocked' = NOT_DUE / AWAITING_KEYWORD_APPROVAL (stop) or a setup problem.",
     { clientAccountId: CLIENT },
     async ({ clientAccountId }) => {
       try {
@@ -30,7 +30,7 @@ export function registerBlogTools(server: McpServer) {
 
   server.tool(
     "blog_research_submit",
-    "Blog & Social, RESEARCH mode (kw-weakness-finder): send 10-15 long-tail candidate keywords, each with a real working headline. MagnetOS scores each against the live Google top 10 (forums/social/directories/weak titles/small sites), assigns Tier 1/Tier 2/Skip + content angle, stores the table for the team to APPROVE, and returns it.",
+    "Blog & Social, RESEARCH mode (kw-weakness-finder): send 10-15 long-tail candidate keywords, best first, each with a real working headline. MagnetOS scores each against the live Google top 10 (forums/social/directories/weak titles/small sites) and assigns Tier 1/Tier 2/Skip + content angle. When research.autoPick is true (a blog run) it picks the keyword, queues it and returns `picked`: call blog_run_context again and WRITE. Otherwise the list waits for the team's APPROVE.",
     {
       clientAccountId: CLIENT,
       candidates: z
@@ -41,7 +41,7 @@ export function registerBlogTools(server: McpServer) {
     async (args) => {
       try {
         const r = await submitKeywordResearch(args as { clientAccountId: string; candidates: ResearchCandidate[]; notes?: string });
-        return ok({ headline: r.headline, table: r.table, summary: r.summary });
+        return ok({ headline: r.headline, picked: r.picked, table: r.table, summary: r.summary });
       } catch (e) {
         return errOf(e);
       }

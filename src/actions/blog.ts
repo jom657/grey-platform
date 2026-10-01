@@ -288,15 +288,13 @@ export async function createBlogPostNow(
     const r = await runBlogSkillFor(clientAccountId, client.businessName);
     revalidatePath(CONTENT_PATH);
     // Success = a draft was actually stored. A run can "complete" while the agent
-    // explains it couldn't do the job (e.g. no approved keyword, tools unavailable).
+    // explains it couldn't do the job (e.g. the blog_* tools weren't available).
     const created = await prisma.blogPost.findFirst({
       where: { clientAccountId, manual: true, createdAt: { gte: r.startedAt } },
       orderBy: { createdAt: "desc" },
       select: { id: true },
     });
     if (created) return { ok: true, message: r.summary, blogPostId: created.id };
-    if (/NO_APPROVED_KEYWORD/.test(r.summary))
-      return { ok: false, message: "No approved keyword for this client yet. Research keywords first, or type a topic." };
     return { ok: false, message: sidecarMessage(r.summary, "No draft was saved.") };
   } finally {
     // blog_submit clears it on success; clear it here too if the run died first.

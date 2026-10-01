@@ -4,7 +4,8 @@
 import prisma from "@/lib/prisma";
 import { createBoardTask } from "@/lib/blog/board";
 import { notifyDiscord } from "@/lib/notifications/discord";
-import { signalsLabel, type ResearchRow, type ResearchSummary } from "@/lib/blog/research/score";
+import type { ResearchRow, ResearchSummary } from "@/lib/blog/research/score";
+import { createTopicsFromRows } from "@/lib/blog/research/queue";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -25,33 +26,8 @@ export async function approveResearch(id: string, keywords: string[], userId: st
   const tier1 = rows.filter((r) => r.tier === "TIER_1");
   const tier2 = rows.filter((r) => r.tier === "TIER_2");
 
-  const agg = await prisma.blogTopic.aggregate({
-    where: { clientAccountId: research.clientAccountId, status: "QUEUED" },
-    _max: { position: true },
-  });
-  let position = (agg._max.position ?? -1) + 1;
-  // Tier 1 first (they get the queue positions), then Tier 2 parked.
-  for (const r of [...tier1, ...tier2]) {
-    await prisma.blogTopic.create({
-      data: {
-        clientAccountId: research.clientAccountId,
-        source: "RESEARCH",
-        status: r.tier === "TIER_1" ? "QUEUED" : "PARKED",
-        topic: r.workingTitle,
-        keyword: r.keyword,
-        notes: `${r.serpTop.slice(0, 3).map((s) => s.domain).join(", ") || "Weak SERP"} (${signalsLabel(r.signals)})`,
-        angle: r.angle,
-        serpScore: r.score,
-        currentRank: r.currentRank,
-        paa: r.paa,
-        aiOverview: r.aiOverview ?? undefined,
-        researchId: research.id,
-        position: position++,
-        createdById: userId,
-      },
-      select: { id: true },
-    });
-  }
+  // Tier 1 → queue (in order), Tier 2 → parked.
+  await createTopicsFromRows({ clientAccountId: research.clientAccountId, researchId: research.id, rows, createdById: userId });
 
   const client = await prisma.clientAccount.findUnique({
     where: { id: research.clientAccountId },

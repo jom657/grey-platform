@@ -47,8 +47,8 @@ export function CreatePostDialog({
         <DialogHeader>
           <DialogTitle>Create a blog post</DialogTitle>
           <DialogDescription>
-            The agent writes a blog post from the client&apos;s next approved keyword (Keywords tab), or from a topic you type. It&apos;s
-            saved as a draft for review.
+            The agent writes a blog post from the topic you type, or the client&apos;s next queued keyword. With none queued it
+            researches keywords first and picks the best one. It&apos;s saved as a draft for review.
           </DialogDescription>
         </DialogHeader>
 
@@ -70,7 +70,7 @@ export function CreatePostDialog({
             <Label htmlFor="cp-topic">Topic (optional)</Label>
             <Input
               id="cp-topic"
-              placeholder="Leave blank to use the next approved keyword"
+              placeholder="Leave blank: next queued keyword, or research one"
               value={topic}
               disabled={writing}
               onChange={(e) => setTopic(e.target.value)}
@@ -91,7 +91,7 @@ export function CreatePostDialog({
           {writing && (
             <p className="flex items-center gap-2 rounded-lg bg-primary/8 px-3 py-2 text-[12.5px] text-primary ring-1 ring-inset ring-primary/20">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Writing the post. This usually takes 2 to 5 minutes, keep this open.
+              Writing the post. This takes 2 to 5 minutes, up to 10 when it researches keywords first. Keep this open.
             </p>
           )}
         </div>
