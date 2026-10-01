@@ -15,6 +15,7 @@ import {
   FileText,
   Share2,
   ImageOff,
+  UserCheck,
   NotebookPen,
   ChevronDown,
 } from "lucide-react";
@@ -24,24 +25,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { getBlogPost, updateBlogDraft, publishBlogPostTo, rejectBlogPost } from "@/actions/blog";
+import { getBlogPost, updateBlogDraft, publishBlogPostTo, rejectBlogPost, shareBlogPostWithClient } from "@/actions/blog";
 import { BLOG_LIMITS, CHANNEL_LABELS, CHANNEL_LIMITS, CONNECTED_CHANNELS } from "@/lib/blog/constants";
-import { Chip, POST_STATUS, SOCIAL_STATUS, driveThumb, postStatusLabel } from "./shared";
+import { ARTICLE, Chip, POST_STATUS, SOCIAL_STATUS, driveThumb, postStatusLabel } from "./shared";
 
 type Post = NonNullable<Awaited<ReturnType<typeof getBlogPost>>>;
 type Targets = { wordpress: boolean; channels: SocialChannel[] };
 type Tab = "blog" | "social";
 
-// Rendered article body. The HTML was sanitized to a small tag allowlist
-// (src/lib/blog/validate.ts) before it was stored, so rendering it is safe.
-const ARTICLE =
-  "text-[13.5px] leading-relaxed text-foreground/90 [&>*:first-child]:mt-0 [&_h2]:mt-5 [&_h2]:text-[16px] [&_h2]:font-semibold [&_h2]:text-foreground " +
-  "[&_h3]:mt-4 [&_h3]:text-[14px] [&_h3]:font-semibold [&_h3]:text-foreground [&_p]:mt-2 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:pl-5 " +
-  "[&_ol]:mt-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mt-1 [&_a]:text-primary [&_a]:underline [&_blockquote]:mt-3 " +
-  "[&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground " +
-  "[&_table]:mt-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-[12.5px] [&_th]:border [&_th]:border-border/60 " +
-  "[&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold [&_td]:border [&_td]:border-border/60 " +
-  "[&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top";
 
 function Counter({ n, max, min }: { n: number; max: number; min?: number }) {
   const bad = n > max || (min !== undefined && n < min);
@@ -159,6 +150,16 @@ export function BlogPostPanel({
   const chosenCount = (chosen.wordpress ? 1 : 0) + chosen.channels.length;
   const socialWithoutLink = !post.wpUrl && !chosen.wordpress && chosen.channels.length > 0;
   const showFooter = !locked && (anyOpen || !live || dirty);
+  const canShare = !live && (post.status === "PENDING_APPROVAL" || post.status === "CHANGES_REQUESTED");
+  const when = (d: Date | null) => (d ? new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+  const clientLine =
+    post.status === "CLIENT_REVIEW"
+      ? `Shared with the client ${when(post.sharedWithClientAt)}, waiting for their approval`
+      : post.status === "APPROVED"
+        ? `Client approved ${when(post.clientDecisionAt)}. Ready to publish`
+        : post.status === "CHANGES_REQUESTED"
+          ? `Client asked for changes ${when(post.clientDecisionAt)}: ${post.clientFeedback ?? ""}`
+          : null;
 
   const saveDraft = async () => {
     const patch: Parameters<typeof updateBlogDraft>[1] = {
@@ -228,8 +229,21 @@ export function BlogPostPanel({
               </a>
             )}
           </SheetDescription>
-          {(post.error || post.warning || post.note) && (
+          {(post.error || post.warning || post.note || clientLine) && (
             <div className="space-y-1 pt-2 text-[12px]">
+              {clientLine && (
+                <p
+                  className={`flex items-start gap-1.5 ${
+                    post.status === "CHANGES_REQUESTED"
+                      ? "text-rose-700 dark:text-rose-300"
+                      : post.status === "APPROVED"
+                        ? "text-emerald-700 dark:text-emerald-300"
+                        : "text-sky-700 dark:text-sky-300"
+                  }`}
+                >
+                  <UserCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {clientLine}
+                </p>
+              )}
               {post.error && (
                 <p className="flex items-start gap-1.5 text-rose-700 dark:text-rose-300">
                   <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Website: {post.error}
@@ -462,6 +476,19 @@ export function BlogPostPanel({
                   {!live && (
                     <Button variant="outline" size="sm" className="gap-1" disabled={busy} onClick={() => setRejecting(true)}>
                       <X className="h-3.5 w-3.5" /> Reject
+                    </Button>
+                  )}
+                  {canShare && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1"
+                      disabled={busy || dirty}
+                      title={dirty ? "Save your changes first" : "Show this draft to the client in their project's Blog tab"}
+                      onClick={() => run(() => shareBlogPostWithClient(id), () => "Shared with the client")}
+                    >
+                      <UserCheck className="h-3.5 w-3.5" />
+                      {post.status === "CHANGES_REQUESTED" ? "Share again" : "Share with client"}
                     </Button>
                   )}
                   {anyOpen && (

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Loader2, Newspaper, ArrowUpRight, Search } from "lucide-react";
 import { getProjectBlog, type ProjectBlogData } from "@/actions/blog-tracker";
 import { listKeywordResearch } from "@/actions/blog-research";
-import { TrackerTable, ClientTrackerTable } from "@/components/tools/content/TrackerTable";
+import { TrackerTable } from "@/components/tools/content/TrackerTable";
+import { ClientBlogView } from "./ClientBlogView";
 import { KeywordsView } from "@/components/tools/content/KeywordsView";
 import { BlogPostPanel } from "@/components/tools/content/BlogPostPanel";
 
@@ -67,20 +68,21 @@ export function ProjectBlogTab({ projectId }: { projectId: string }) {
 
   if (data.view === "client")
     return (
-      <div className="space-y-4 px-3 py-5 md:px-6 md:py-6">
-        <div>
-          <h2 className="text-[16px] font-semibold tracking-tight">Blog posts</h2>
-          <p className="mt-1 text-[13px] text-muted-foreground">
-            The articles planned and published on your website, with a link once each one is live.
-          </p>
-        </div>
-        <ClientTrackerTable rows={data.rows} />
-      </div>
+      <ClientBlogView
+        projectId={projectId}
+        rows={data.rows}
+        drafts={data.drafts}
+        keywordLists={data.keywordLists}
+        canPostNow={data.canPostNow}
+        onChanged={() => void load()}
+      />
     );
 
   const counts = {
     published: data.rows.filter((r) => r.status === "PUBLISHED").length,
-    inProgress: data.rows.filter((r) => r.status === "DRAFT" || r.status === "FAILED").length,
+    inProgress: data.rows.filter((r) =>
+      ["DRAFT", "FAILED", "WITH_CLIENT", "CHANGES_REQUESTED", "APPROVED"].includes(r.status)
+    ).length,
     planned: data.rows.filter((r) => r.status === "IDEA_TIER_1" || r.status === "QUEUED").length,
   };
 
@@ -103,7 +105,7 @@ export function ProjectBlogTab({ projectId }: { projectId: string }) {
             href="/tools/content"
             className="inline-flex items-center gap-1 text-[12px] text-primary underline-offset-2 hover:underline"
           >
-            Create posts and change Blog settings in Tools → Content
+            {data.canEditSettings ? "Create posts and change Blog settings in Tools → Content" : "Create posts in Tools → Content"}
             <ArrowUpRight className="h-3 w-3" />
           </Link>
         )}

@@ -3,7 +3,17 @@
 // post written from it, plus posts that predate keyword research.
 import type { BlogPostStatus, BlogTopicSource, BlogTopicStatus } from "@prisma/client";
 
-export type TrackerStatus = "DRAFT" | "FAILED" | "QUEUED" | "IDEA_TIER_1" | "IDEA_TIER_2" | "PUBLISHED" | "REJECTED";
+export type TrackerStatus =
+  | "DRAFT"
+  | "WITH_CLIENT"
+  | "CHANGES_REQUESTED"
+  | "APPROVED"
+  | "FAILED"
+  | "QUEUED"
+  | "IDEA_TIER_1"
+  | "IDEA_TIER_2"
+  | "PUBLISHED"
+  | "REJECTED";
 
 export type TrackerTopic = {
   id: string;
@@ -52,16 +62,21 @@ export type TrackerRow = {
   blogPostId: string | null;
 };
 
+export type ClientStatus = "Planned" | "In progress" | "Needs your approval" | "Changes requested" | "Approved" | "Published";
+
 export type ClientTrackerRow = {
   key: string;
   title: string;
-  status: "Planned" | "In review" | "Published";
+  status: ClientStatus;
   liveUrl: string | null;
   publishedAt: Date | null;
 };
 
 export const TRACKER_STATUS_LABEL: Record<TrackerStatus, string> = {
-  DRAFT: "Draft, awaiting approval",
+  DRAFT: "Draft, team review",
+  WITH_CLIENT: "With client",
+  CHANGES_REQUESTED: "Changes requested",
+  APPROVED: "Client approved",
   FAILED: "Publish failed",
   QUEUED: "Queued",
   IDEA_TIER_1: "Idea (Tier 1)",
@@ -71,7 +86,10 @@ export const TRACKER_STATUS_LABEL: Record<TrackerStatus, string> = {
 };
 
 const ORDER: Record<TrackerStatus, number> = {
+  CHANGES_REQUESTED: 0,
   DRAFT: 0,
+  WITH_CLIENT: 0,
+  APPROVED: 0,
   FAILED: 1,
   QUEUED: 2,
   IDEA_TIER_1: 2,
@@ -84,6 +102,9 @@ function postStatus(s: BlogPostStatus): TrackerStatus {
   if (s === "PUBLISHED" || s === "PARTIAL") return "PUBLISHED";
   if (s === "FAILED") return "FAILED";
   if (s === "REJECTED") return "REJECTED";
+  if (s === "CLIENT_REVIEW") return "WITH_CLIENT";
+  if (s === "CHANGES_REQUESTED") return "CHANGES_REQUESTED";
+  if (s === "APPROVED") return "APPROVED";
   return "DRAFT"; // PENDING_APPROVAL, PUBLISHING
 }
 
@@ -154,20 +175,32 @@ export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): 
   );
 }
 
-/** What a CLIENT user sees: their planned, in-review and published posts. No scores, signals, notes or drafts. */
+const CLIENT_STATUS: Record<TrackerStatus, ClientStatus | null> = {
+  QUEUED: "Planned",
+  IDEA_TIER_1: "Planned",
+  IDEA_TIER_2: null,
+  DRAFT: "In progress", // team review: the draft isn't shared yet
+  FAILED: "In progress",
+  WITH_CLIENT: "Needs your approval",
+  CHANGES_REQUESTED: "Changes requested",
+  APPROVED: "Approved",
+  PUBLISHED: "Published",
+  REJECTED: null,
+};
+
+/** What a CLIENT user sees: no scores, signals, notes, Tier 2 ideas or rejected drafts. */
 export function clientTrackerRows(rows: TrackerRow[]): ClientTrackerRow[] {
-  return rows
-    .filter((r) => r.status !== "IDEA_TIER_2" && r.status !== "REJECTED")
-    .map((r) => ({
-      key: r.key,
-      title: r.title,
-      status:
-        r.status === "PUBLISHED"
-          ? ("Published" as const)
-          : r.status === "DRAFT" || r.status === "FAILED"
-            ? ("In review" as const)
-            : ("Planned" as const),
-      liveUrl: r.status === "PUBLISHED" ? r.liveUrl : null,
-      publishedAt: r.status === "PUBLISHED" ? r.publishedAt : null,
-    }));
+  return rows.flatMap((r) => {
+    const status = CLIENT_STATUS[r.status];
+    if (!status) return [];
+    return [
+      {
+        key: r.key,
+        title: r.title,
+        status,
+        liveUrl: r.status === "PUBLISHED" ? r.liveUrl : null,
+        publishedAt: r.status === "PUBLISHED" ? r.publishedAt : null,
+      },
+    ];
+  });
 }

@@ -15,6 +15,7 @@ import {
 import { publishBlogTargets, type PublishTargets } from "@/lib/blog/publish";
 import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
 import { runBlogSkillFor, sidecarMessage } from "@/lib/blog/run";
+import { notifyClientOfShare } from "@/lib/blog/notify";
 import { BLOG_AUTOMATION_KEY, BLOG_LIMITS, CHANNEL_LIMITS } from "@/lib/blog/constants";
 
 type ActionResult = { ok: true } | { ok: false; error: string };
@@ -22,6 +23,13 @@ const CONTENT_PATH = "/tools/content";
 // House copy rule: no em/en dashes in anything we publish.
 const clean = (s: string) => s.replace(/\s*[–—]\s*/g, ", ").trim();
 const fail = (e: unknown): ActionResult => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
+
+/** Blog settings hold the client's WordPress login: admins + managers only (members run posts, not settings). */
+async function requireSettingsAccess() {
+  const s = await requireAdminOrManager();
+  if (s.role !== "ADMIN" && s.role !== "MANAGER") throw new Error("Only admins and managers can change Blog settings");
+  return s;
+}
 
 /** Blog settings sheet (Automations → Blog & Social → Clients). Never returns the WP password. */
 export async function getBlogSettings(clientAccountId: string) {
@@ -48,7 +56,7 @@ export async function getBlogSettings(clientAccountId: string) {
 }
 
 export async function updateBlogSettings(clientAccountId: string, input: BlogConfigInput): Promise<ActionResult> {
-  await requireAdminOrManager();
+  await requireSettingsAccess();
   try {
     await getOrCreateBlogConfig(clientAccountId);
     await prisma.blogAutomationConfig.update({ where: { clientAccountId }, data: buildBlogConfigPatch(input) });
@@ -64,7 +72,7 @@ export async function testBlogWordPress(
   clientAccountId: string,
   draft: { url?: string; user?: string; password?: string } = {}
 ): Promise<{ ok: true; user: string; categories: { id: number; name: string }[] } | { ok: false; error: string }> {
-  await requireAdminOrManager();
+  await requireSettingsAccess();
   const saved = getBlogWpCreds(await getOrCreateBlogConfig(clientAccountId));
   const creds = {
     siteUrl: draft.url?.trim().replace(/\/+$/, "") || saved?.siteUrl || "",
@@ -340,4 +348,37 @@ export async function listBlogClients(): Promise<{ id: string; businessName: str
         (c.magnetClientId != null && activeMagnet.has(c.magnetClientId))
     )
     .map((c) => ({ id: c.id, businessName: c.businessName, scheduled: scheduled.has(c.id) }));
+}
+
+/**
+ * Team → "Share with client" (blog-pipeline Step 7, tag the client): the draft
+ * shows up in the client's project → Blog tab for Approve / Post now / Request
+ * changes. Only drafts that aren't live; re-sharing after changes clears the note.
+ */
+export async function shareBlogPostWithClient(id: string): Promise<ActionResult> {
+  await requireAdminOrManager();
+  const post = await prisma.blogPost.findUnique({
+    where: { id },
+    select: { id: true, title: true, clientAccountId: true, wpPostId: true, status: true },
+  });
+  if (!post) return { ok: false, error: "Post not found" };
+  if (post.wpPostId) return { ok: false, error: "This post is already on the website" };
+  const portalUsers = await prisma.user.count({
+    where: { clientOf: { some: { clientAccountId: post.clientAccountId } } },
+  });
+  if (portalUsers === 0) return { ok: false, error: "This client has no portal users yet, so there's no one to share with" };
+  const r = await prisma.blogPost.updateMany({
+    where: { id, status: { in: ["PENDING_APPROVAL", "CHANGES_REQUESTED"] } },
+    data: {
+      status: "CLIENT_REVIEW",
+      sharedWithClientAt: new Date(),
+      clientDecision: null,
+      clientDecisionAt: null,
+      clientDecidedById: null,
+    },
+  });
+  if (r.count !== 1) return { ok: false, error: "Only drafts in team review (or with changes requested) can be shared" };
+  await notifyClientOfShare(post);
+  revalidatePath(CONTENT_PATH);
+  return { ok: true };
 }

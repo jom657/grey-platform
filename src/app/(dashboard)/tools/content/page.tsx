@@ -11,7 +11,8 @@ import { TrackerView } from "@/components/tools/content/TrackerView";
 export const dynamic = "force-dynamic";
 
 export default async function ContentPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  await requireAdminOrManager();
+  const { role } = await requireAdminOrManager(); // any team role (blocks CLIENT)
+  const canEditSettings = role === "ADMIN" || role === "MANAGER";
   const [{ tab }, posts, clients, research, tracker] = await Promise.all([
     searchParams,
     listBlogPosts(),
@@ -45,7 +46,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
         pendingKeywords={research.filter((r) => r.status === "PENDING_APPROVAL").length}
         tracker={<TrackerView initialRows={tracker} clients={clients} />}
         keywords={<KeywordsView initialRuns={research} clients={clients} />}
-        posts={<BlogPostsView initialPosts={posts} clients={clients} />}
+        posts={<BlogPostsView initialPosts={posts} clients={clients} canEditSettings={canEditSettings} />}
       />
     </div>
   );

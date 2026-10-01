@@ -24,9 +24,12 @@ const TD = "p-2.5 align-middle";
 export function BlogPostsView({
   initialPosts,
   clients,
+  canEditSettings,
 }: {
   initialPosts: Row[];
   clients: ClientOpt[];
+  /** Blog settings hold WordPress logins: admins + managers only. */
+  canEditSettings: boolean;
 }) {
   const [rows, setRows] = useState<Row[]>(initialPosts);
   const [client, setClient] = useState<string>(ALL);
@@ -62,16 +65,18 @@ export function BlogPostsView({
           allLabel="All clients"
           className="h-9 w-56"
         />
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 gap-1.5"
-          title={selectedClient ? `Blog settings for ${selectedClient.businessName}` : "Blog settings for a client"}
-          onClick={() => (selectedClient ? setSettingsFor(selectedClient) : setPicking(true))}
-        >
-          <Settings2 className="h-3.5 w-3.5" />
-          Blog settings
-        </Button>
+        {canEditSettings && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1.5"
+            title={selectedClient ? `Blog settings for ${selectedClient.businessName}` : "Blog settings for a client"}
+            onClick={() => (selectedClient ? setSettingsFor(selectedClient) : setPicking(true))}
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            Blog settings
+          </Button>
+        )}
         <Select
           value={status}
           onValueChange={(v) => {

@@ -9,6 +9,9 @@ const TH = "p-2.5 text-left text-[10.5px] font-semibold uppercase tracking-wide 
 const TD = "p-2.5 align-top";
 const STATUS_CLS: Record<TrackerStatus, string> = {
   DRAFT: TONE.AMBER,
+  WITH_CLIENT: TONE.SKY,
+  CHANGES_REQUESTED: TONE.ROSE,
+  APPROVED: TONE.EMERALD,
   FAILED: TONE.ROSE,
   QUEUED: TONE.SKY,
   IDEA_TIER_1: TONE.PRIMARY,
@@ -17,8 +20,11 @@ const STATUS_CLS: Record<TrackerStatus, string> = {
   REJECTED: TONE.MUTED,
 };
 const CLIENT_CLS: Record<ClientTrackerRow["status"], string> = {
-  Planned: TONE.SKY,
-  "In review": TONE.AMBER,
+  Planned: TONE.MUTED,
+  "In progress": TONE.SKY,
+  "Needs your approval": TONE.AMBER,
+  "Changes requested": TONE.ROSE,
+  Approved: TONE.EMERALD,
   Published: TONE.EMERALD,
 };
 

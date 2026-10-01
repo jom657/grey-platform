@@ -18,6 +18,9 @@ export const TONE = { AMBER, EMERALD, ROSE, PRIMARY, MUTED, SKY } as const;
 
 export const POST_STATUS: Record<BlogPostStatus, { label: string; cls: string }> = {
   PENDING_APPROVAL: { label: "Awaiting approval", cls: AMBER },
+  CLIENT_REVIEW: { label: "With client", cls: SKY },
+  CHANGES_REQUESTED: { label: "Changes requested", cls: ROSE },
+  APPROVED: { label: "Client approved", cls: EMERALD },
   PUBLISHING: { label: "Publishing", cls: PRIMARY },
   PUBLISHED: { label: "Published", cls: EMERALD },
   PARTIAL: { label: "Partly published", cls: AMBER },
@@ -53,3 +56,14 @@ export const driveThumb = (id: string, w = 800) => `https://drive.google.com/thu
 /** A "Create post" draft reads as "Draft"; a scheduled post waiting for review as "Awaiting approval". */
 export const postStatusLabel = (status: BlogPostStatus, manual: boolean) =>
   status === "PENDING_APPROVAL" && manual ? "Draft" : POST_STATUS[status].label;
+
+// Rendered article body. The HTML was sanitized to a small tag allowlist
+// (src/lib/blog/validate.ts) before it was stored, so rendering it is safe.
+export const ARTICLE =
+  "text-[13.5px] leading-relaxed text-foreground/90 [&>*:first-child]:mt-0 [&_h2]:mt-5 [&_h2]:text-[16px] [&_h2]:font-semibold [&_h2]:text-foreground " +
+  "[&_h3]:mt-4 [&_h3]:text-[14px] [&_h3]:font-semibold [&_h3]:text-foreground [&_p]:mt-2 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:pl-5 " +
+  "[&_ol]:mt-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mt-1 [&_a]:text-primary [&_a]:underline [&_blockquote]:mt-3 " +
+  "[&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground " +
+  "[&_table]:mt-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-[12.5px] [&_th]:border [&_th]:border-border/60 " +
+  "[&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold [&_td]:border [&_td]:border-border/60 " +
+  "[&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top";

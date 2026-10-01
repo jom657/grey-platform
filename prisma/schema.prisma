@@ -2396,7 +2396,10 @@ enum BlogCadence {
 }
 
 enum BlogPostStatus {
-  PENDING_APPROVAL
+  PENDING_APPROVAL // team review (not visible to the client)
+  CLIENT_REVIEW // shared with the client (project → Blog tab): approve / post now / request changes
+  CHANGES_REQUESTED // the client asked for edits; team edits, then shares again
+  APPROVED // the client approved; the team publishes
   PUBLISHING
   PUBLISHED
   PARTIAL
@@ -2531,6 +2534,11 @@ model BlogPost {
   warning          String?
   note             String?
   reviewNotes      String?         @db.Text // the writer's notes for the reviewer (never published)
+  sharedWithClientAt DateTime? // blog-pipeline Step 7 "tag the client"
+  clientDecision     String? // "APPROVED" | "CHANGES_REQUESTED" | "POSTED"
+  clientDecisionAt   DateTime?
+  clientDecidedById  String?
+  clientFeedback     String?   @db.Text
   approvedById     String?
   autoPublished    Boolean         @default(false)
   manual           Boolean         @default(false) // created by "Create post" (always a draft)

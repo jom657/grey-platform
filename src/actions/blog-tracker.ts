@@ -4,6 +4,8 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { countWords } from "@/lib/blog/validate";
+import { getBlogWpCreds } from "@/lib/blog/config";
+import type { ResearchRow } from "@/lib/blog/research/score";
 import { buildTrackerRows, clientTrackerRows, type TrackerRow, type ClientTrackerRow } from "@/lib/blog/tracker";
 
 async function loadTrackerRows(clientAccountId?: string): Promise<TrackerRow[]> {
@@ -60,10 +62,42 @@ export async function getBlogTracker(clientAccountId?: string): Promise<TrackerR
   return loadTrackerRows(clientAccountId);
 }
 
+/** A draft the team shared with the client (project → Blog tab). */
+export type ClientDraft = {
+  id: string;
+  title: string;
+  metaDescription: string;
+  html: string;
+  status: "CLIENT_REVIEW" | "CHANGES_REQUESTED" | "APPROVED";
+  clientFeedback: string | null;
+  sharedWithClientAt: Date | null;
+};
+
+/** A keyword list waiting for approval, without scores or SERP signals. */
+export type ClientKeywordList = {
+  id: string;
+  createdAt: Date;
+  keywords: { keyword: string; workingTitle: string; angle: string | null; tier: "TIER_1" | "TIER_2" }[];
+};
+
 export type ProjectBlogData =
   | { view: "none" }
-  | { view: "client"; clientName: string; rows: ClientTrackerRow[] }
-  | { view: "team"; canManage: boolean; clientAccountId: string; clientName: string; rows: TrackerRow[] };
+  | {
+      view: "client";
+      clientName: string;
+      rows: ClientTrackerRow[];
+      drafts: ClientDraft[];
+      keywordLists: ClientKeywordList[];
+      canPostNow: boolean;
+    }
+  | {
+      view: "team";
+      canManage: boolean;
+      canEditSettings: boolean;
+      clientAccountId: string;
+      clientName: string;
+      rows: TrackerRow[];
+    };
 
 /**
  * Project page → Blog tab. Team roles see the full tracker (ADMIN/MANAGER can
@@ -89,13 +123,53 @@ export async function getProjectBlog(projectId: string): Promise<ProjectBlogData
 
   if (user.role === "CLIENT") {
     if (project.clientUsers.length === 0 || project.clientAccount.status === "ARCHIVED") throw new Error("Forbidden");
-    const rows = await loadTrackerRows(project.clientAccountId);
-    return { view: "client", clientName: project.clientAccount.businessName, rows: clientTrackerRows(rows) };
+    const clientAccountId = project.clientAccountId;
+    const [rows, drafts, lists, config] = await Promise.all([
+      loadTrackerRows(clientAccountId),
+      prisma.blogPost.findMany({
+        where: { clientAccountId, status: { in: ["CLIENT_REVIEW", "CHANGES_REQUESTED", "APPROVED"] } },
+        orderBy: { sharedWithClientAt: "desc" },
+        select: {
+          id: true,
+          title: true,
+          metaDescription: true,
+          html: true,
+          status: true,
+          clientFeedback: true,
+          sharedWithClientAt: true,
+        },
+      }),
+      prisma.blogKeywordResearch.findMany({
+        where: { clientAccountId, status: "PENDING_APPROVAL" },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, createdAt: true, rows: true },
+      }),
+      prisma.blogAutomationConfig.findUnique({
+        where: { clientAccountId },
+        select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+      }),
+    ]);
+    return {
+      view: "client",
+      clientName: project.clientAccount.businessName,
+      rows: clientTrackerRows(rows),
+      drafts: drafts as ClientDraft[],
+      keywordLists: lists.map((l) => ({
+        id: l.id,
+        createdAt: l.createdAt,
+        keywords: (l.rows as ResearchRow[])
+          .filter((r) => r.tier !== "SKIP")
+          .sort((a, b) => b.score - a.score)
+          .map((r) => ({ keyword: r.keyword, workingTitle: r.workingTitle, angle: r.angle, tier: r.tier as "TIER_1" | "TIER_2" })),
+      })),
+      canPostNow: !!config && !!getBlogWpCreds(config),
+    };
   }
 
   return {
     view: "team",
-    canManage: user.role === "ADMIN" || user.role === "MANAGER",
+    canManage: true, // every team role runs research / posts (server actions block CLIENT)
+    canEditSettings: user.role === "ADMIN" || user.role === "MANAGER",
     clientAccountId: project.clientAccountId,
     clientName: project.clientAccount.businessName,
     rows: await loadTrackerRows(project.clientAccountId),
