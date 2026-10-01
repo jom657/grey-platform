@@ -14,6 +14,7 @@ const ROSE = "bg-rose-500/12 text-rose-700 dark:text-rose-300 ring-rose-500/25";
 const PRIMARY = "bg-primary/12 text-primary ring-primary/25";
 const MUTED = "bg-muted text-muted-foreground ring-border/60";
 const SKY = "bg-sky-500/12 text-sky-700 dark:text-sky-300 ring-sky-500/25";
+export const TONE = { AMBER, EMERALD, ROSE, PRIMARY, MUTED, SKY } as const;
 
 export const POST_STATUS: Record<BlogPostStatus, { label: string; cls: string }> = {
   PENDING_APPROVAL: { label: "Awaiting approval", cls: AMBER },
@@ -35,6 +36,7 @@ export const SOCIAL_STATUS: Record<SocialPostStatus, { label: string; cls: strin
 export const TOPIC_SOURCE = {
   QUEUED: { label: "Queued", cls: SKY },
   AGENT: { label: "Agent", cls: PRIMARY },
+  RESEARCH: { label: "Researched", cls: EMERALD },
 } as const;
 
 export const SHORT_CHANNEL = {

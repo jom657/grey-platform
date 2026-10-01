@@ -251,6 +251,7 @@ model ClientAccount {
   blogConfig            BlogAutomationConfig?
   blogTopics            BlogTopic[]
   blogPosts             BlogPost[]
+  blogKeywordResearch   BlogKeywordResearch[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -2406,11 +2407,19 @@ enum BlogPostStatus {
 enum BlogTopicSource {
   QUEUED
   AGENT
+  RESEARCH
+}
+
+enum BlogResearchStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
 }
 
 enum BlogTopicStatus {
   QUEUED
   USED
+  PARKED // approved Tier 2 keyword (entity stack idea): tracked, never written as a blog post
 }
 
 enum SocialChannel {
@@ -2447,6 +2456,11 @@ model BlogAutomationConfig {
   wpUsername       String?
   wpAppPasswordEnc String? // AES-256-GCM via lib/agents/security/crypto
   wpCategoryId     Int?
+  seoSheetId         String? // client's main SEO sheet (kw-weakness-finder Step 8 / blog-pipeline)
+  location           String? // DataForSEO location_name override, e.g. "Tampa,Florida,United States"
+  manualMode         String? // "RESEARCH" | "WRITE" for the pending manual run
+  manualSeedTopic    String?
+  researchRemindedAt DateTime?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 }
@@ -2458,12 +2472,41 @@ model BlogTopic {
   topic           String
   keyword         String?
   notes           String?
+  source          BlogTopicSource @default(QUEUED)
+  angle           String?
+  serpScore       Int?
+  currentRank     Float?
+  paa             Json?
+  aiOverview      Json?
+  researchId      String?
+  sheetRow        Int?
   position        Int
   status          BlogTopicStatus @default(QUEUED)
   createdById     String
   createdAt       DateTime        @default(now())
 
   @@index([clientAccountId, status, position])
+}
+
+// kw-weakness-finder run: scored keyword table awaiting the team's APPROVE.
+model BlogKeywordResearch {
+  id              String             @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount      @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  status          BlogResearchStatus @default(PENDING_APPROVAL)
+  seedTopic       String?
+  location        String
+  rows            Json // ResearchRow[]
+  summary         Json // ResearchSummary
+  notes           String?            @db.Text
+  rejectNote      String?
+  decidedById     String?
+  decidedAt       DateTime?
+  steps           Json? // { sheet, task } results after approval
+  createdAt       DateTime           @default(now())
+
+  @@index([clientAccountId, createdAt])
+  @@index([status])
 }
 
 model BlogPost {
@@ -2487,6 +2530,7 @@ model BlogPost {
   error            String?
   warning          String?
   note             String?
+  reviewNotes      String?         @db.Text // the writer's notes for the reviewer (never published)
   approvedById     String?
   autoPublished    Boolean         @default(false)
   manual           Boolean         @default(false) // created by "Create post" (always a draft)

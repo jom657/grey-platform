@@ -13,6 +13,7 @@ import { BlogPostPanel } from "./BlogPostPanel";
 import { CreatePostDialog } from "./CreatePostDialog";
 import { BlogSettingsSheet } from "@/components/automations/BlogSettingsSheet";
 import { Chip, POST_STATUS, SOCIAL_STATUS, TOPIC_SOURCE, SHORT_CHANNEL, postStatusLabel } from "./shared";
+import { ClientSelect } from "./ClientSelect";
 
 type Row = Awaited<ReturnType<typeof listBlogPosts>>[number];
 type ClientOpt = { id: string; businessName: string; scheduled: boolean };
@@ -51,26 +52,16 @@ export function BlogPostsView({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Select
+        <ClientSelect
           value={client}
-          onValueChange={(v) => {
+          onChange={(v) => {
             setClient(v);
             refetch(v, status);
           }}
-        >
-          <SelectTrigger className="h-9 w-56">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>All clients</SelectItem>
-            {clients.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.businessName}
-                {c.scheduled && <span className="ml-1.5 text-[11px] text-muted-foreground">· scheduled</span>}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          clients={clients}
+          allLabel="All clients"
+          className="h-9 w-56"
+        />
         <Button
           variant="outline"
           size="sm"
@@ -193,18 +184,12 @@ export function BlogPostsView({
             <DialogTitle>Blog settings</DialogTitle>
             <DialogDescription>Which client?</DialogDescription>
           </DialogHeader>
-          <Select value={pickId} onValueChange={setPickId}>
-            <SelectTrigger className="h-9">
-              <SelectValue placeholder="Choose a client" />
-            </SelectTrigger>
-            <SelectContent>
-              {clients.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.businessName}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <ClientSelect
+            value={pickId}
+            onChange={setPickId}
+            clients={clients}
+            className="h-9"
+          />
           <DialogFooter>
             <Button variant="ghost" onClick={() => setPicking(false)}>
               Cancel

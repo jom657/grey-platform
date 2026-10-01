@@ -1,7 +1,15 @@
 jest.mock("@/lib/magnet/db", () => ({ magnetQuery: jest.fn(), isMagnetConfigured: jest.fn(() => true) }));
 
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
-import { isCovered, serviceCityIdeas, suggestTopics } from "@/lib/blog/topics";
+import { isCovered, serviceCityIdeas, suggestTopics, fetchQueryPositions } from "@/lib/blog/topics";
+
+it("returns 90-day GSC average positions for exact queries", async () => {
+  (magnetQuery as jest.Mock).mockResolvedValueOnce([{ query: "roof leak mesa", position: "7.46" }]);
+  const m = await fetchQueryPositions(7, ["Roof Leak Mesa", "other"]);
+  expect(m.get("roof leak mesa")).toBe(7.5);
+  expect(m.has("other")).toBe(false);
+  expect((magnetQuery as jest.Mock).mock.calls.at(-1)[1]).toEqual([7, ["roof leak mesa", "other"]]);
+});
 
 it("isCovered matches when every significant keyword word is in one covered string", () => {
   const covered = ["AC Repair in Tampa: 5 Signs", "spring-furnace-tune-up"];

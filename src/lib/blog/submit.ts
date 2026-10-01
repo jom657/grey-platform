@@ -66,16 +66,27 @@ async function generateFeatured(clientAccountId: string, prompt: string, slug: s
 export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
   const ctx = await buildBlogContext(input.clientAccountId, now);
   if (ctx.blocked) throw new BlogSubmitError(ctx.blocked);
+  if (ctx.mode !== "WRITE" || !ctx.topic)
+    throw new BlogSubmitError("This run is keyword research: call blog_research_submit, not blog_submit");
+  const queued = ctx.topic;
+  if (input.topicId && queued.id !== input.topicId)
+    throw new BlogSubmitError("topicId doesn't match the approved topic from blog_run_context");
   const channels = ctx.channels.map((c) => c.channel);
-  const v = validateDraft(input, { domain: ctx.domain!, channels });
+  // Only when the site's page list was readable; otherwise any on-domain link is accepted.
+  const knownPaths = (ctx.sitePages.length ? [...ctx.sitePages, ...ctx.recentPosts] : [])
+    .map((p) => {
+      try {
+        return new URL(p.url).pathname;
+      } catch {
+        return null;
+      }
+    })
+    .filter((p): p is string => !!p);
+  const v = validateDraft(input, { domain: ctx.domain!, channels, knownPaths });
 
   const photoId = input.image && "driveFileId" in input.image ? input.image.driveFileId : null;
   if (photoId && !ctx.photos.some((p) => p.driveFileId === photoId))
     throw new BlogSubmitError("image.driveFileId is not one of this client's photos (use one from blog_run_context, or { generate })");
-
-  const queued = ctx.topic.source === "QUEUED" ? ctx.topic : null;
-  if (input.topicId && (!queued || queued.id !== input.topicId))
-    throw new BlogSubmitError("topicId doesn't match the queued topic from blog_run_context");
 
   // Claim once. A manual "Create post" run consumes its request flag and leaves
   // the schedule alone; a scheduled run advances nextDueAt (one post per period).
@@ -124,9 +135,9 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
     const row = await prisma.blogPost.create({
       data: {
         clientAccountId: input.clientAccountId,
-        topicId: queued?.id ?? null,
-        topicSource: queued ? "QUEUED" : "AGENT",
-        topic: queued?.topic ?? v.keyword,
+        topicId: queued.id,
+        topicSource: queued.source,
+        topic: queued.topic,
         keyword: v.keyword,
         title: v.title,
         slug,
@@ -136,13 +147,13 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
         imageDriveFileId,
         imagePrompt,
         warning,
+        reviewNotes: v.notes,
         manual,
         socialPosts: { create: socialCreate },
       },
     });
     blogPostId = row.id;
-    if (queued)
-      await prisma.blogTopic.updateMany({ where: { id: queued.id, clientAccountId: input.clientAccountId }, data: { status: "USED" } });
+    await prisma.blogTopic.updateMany({ where: { id: queued.id, clientAccountId: input.clientAccountId }, data: { status: "USED" } });
   } catch (e) {
     await prisma.blogAutomationConfig.update({ where: { id: config.id }, data: restore });
     throw e;

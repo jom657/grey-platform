@@ -121,6 +121,27 @@ export async function wpListPosts(
   return rows.map((r) => ({ id: r.id, slug: r.slug, url: r.link, title: decodeEntities(r.title?.rendered ?? "") }));
 }
 
+/**
+ * Published pages or posts from the site's PUBLIC REST API (no login needed), up
+ * to 300. Lets the blog agent link to real URLs and spot a service page that
+ * already owns a keyword. Non-WordPress sites just return [].
+ */
+export async function wpPublicList(siteUrl: string, type: "pages" | "posts"): Promise<{ title: string; url: string }[]> {
+  const base = siteUrl.replace(/\/+$/, "");
+  const out: { title: string; url: string }[] = [];
+  for (let page = 1; page <= 3; page++) {
+    const res = await fetch(`${base}/wp-json/wp/v2/${type}?per_page=100&page=${page}&_fields=link,title`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) break;
+    const rows = (await res.json()) as { link?: string; title?: { rendered?: string } }[];
+    if (!Array.isArray(rows)) break;
+    for (const r of rows) if (r.link) out.push({ url: r.link, title: decodeEntities(r.title?.rendered ?? "") });
+    if (rows.length < 100) break;
+  }
+  return out;
+}
+
 export async function wpSlugTaken(creds: WpCreds, slug: string): Promise<boolean> {
   const res = await wpFetch(
     creds,

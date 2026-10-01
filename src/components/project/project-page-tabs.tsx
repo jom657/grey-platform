@@ -11,6 +11,7 @@ import { ActivityFeed } from "@/components/activity/activity-feed";
 import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
 import { ProjectCrmTab } from "./project-crm/ProjectCrmTab";
 import { ProjectLsaTab } from "./project-lsa/ProjectLsaTab";
+import { ProjectBlogTab } from "./project-blog/ProjectBlogTab";
 import { ClientRequestForm } from "./project-requests/ClientRequestForm";
 import { ApprovalsTab } from "./project-approvals/ApprovalsTab";
 import { ProjectFormsTab } from "./project-forms-tab";
@@ -24,10 +25,10 @@ import type {
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
 import type { OnboardingCounts, ServicePlanItem } from "@/actions/onboarding";
-import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2, ListChecks, ClipboardList, Megaphone } from "lucide-react";
+import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2, ListChecks, ClipboardList, Megaphone, Newspaper } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "forms" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals" | "lsa";
+type Tab = "boards" | "forms" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals" | "lsa" | "blog";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -83,6 +84,9 @@ interface ProjectPageTabsProps {
    *  auto-created "Client Requests" subproject which now lives inside the
    *  regular Board tab. */
   isClientUser: boolean;
+  /** True when the project is linked to a client (ClientAccount): shows the
+   *  "Blog" tab (blog tracker; read-only for CLIENT users). */
+  blogEnabled: boolean;
   /** CLIENT onboarding tallies — drives the "Finish setup" header pill. Null
    *  for team viewers (no onboarding to finish on their behalf). */
   setup: OnboardingCounts | null;
@@ -114,6 +118,7 @@ export function ProjectPageTabs({
   ghlLocationName,
   lsaLinked,
   isClientUser,
+  blogEnabled,
   clientCancelled = false,
   clientName = null,
   setup,
@@ -135,6 +140,7 @@ export function ProjectPageTabs({
     "crm",
     "approvals",
     "lsa",
+    "blog",
   ];
   const initialTab = ((): Tab => {
     const raw = searchParams.get("tab");
@@ -356,6 +362,9 @@ export function ProjectPageTabs({
               ...(lsaLinked
                 ? [{ id: "lsa" as Tab, label: "LSA", Icon: Megaphone }]
                 : []),
+              ...(blogEnabled
+                ? [{ id: "blog" as Tab, label: "Blog", Icon: Newspaper }]
+                : []),
               { id: "activity",     label: "Activity",       Icon: Activity   },
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
           ).map(({ id, label, Icon }) => {
@@ -421,6 +430,7 @@ export function ProjectPageTabs({
           />
         )}
         {tab === "lsa" && lsaLinked && <ProjectLsaTab projectId={projectId} />}
+        {tab === "blog" && blogEnabled && <ProjectBlogTab projectId={projectId} />}
         {tab === "approvals" && (
           <ApprovalsTab
             projectId={projectId}

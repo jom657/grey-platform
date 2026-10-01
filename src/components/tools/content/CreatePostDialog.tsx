@@ -7,8 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createBlogPostNow } from "@/actions/blog";
+import { ClientSelect } from "./ClientSelect";
 
 // "Create post": the agent writes one draft for the chosen client right now.
 // Nothing is published; the post lands in the table for the user to send.
@@ -47,25 +47,21 @@ export function CreatePostDialog({
         <DialogHeader>
           <DialogTitle>Create a blog post</DialogTitle>
           <DialogDescription>
-            The agent writes a blog post and its social posts now. It&apos;s saved as a draft, then you choose where it goes.
+            The agent writes a blog post from the topic you type, or the client&apos;s next queued keyword. With none queued it
+            researches keywords first and picks the best one. It&apos;s saved as a draft for review.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3">
           <div className="space-y-1.5">
             <Label>Client</Label>
-            <Select value={client} onValueChange={setClient} disabled={writing}>
-              <SelectTrigger className="h-9">
-                <SelectValue placeholder="Choose a client" />
-              </SelectTrigger>
-              <SelectContent>
-                {clients.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.businessName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <ClientSelect
+              value={client}
+              onChange={setClient}
+              clients={clients}
+              disabled={writing}
+              className="h-9"
+            />
             {clients.length === 0 && (
               <p className="text-[12px] text-muted-foreground">Add clients in Automations → Blog &amp; Social first.</p>
             )}
@@ -74,7 +70,7 @@ export function CreatePostDialog({
             <Label htmlFor="cp-topic">Topic (optional)</Label>
             <Input
               id="cp-topic"
-              placeholder="Leave blank and the agent picks one"
+              placeholder="Leave blank: next queued keyword, or research one"
               value={topic}
               disabled={writing}
               onChange={(e) => setTopic(e.target.value)}
@@ -95,7 +91,7 @@ export function CreatePostDialog({
           {writing && (
             <p className="flex items-center gap-2 rounded-lg bg-primary/8 px-3 py-2 text-[12.5px] text-primary ring-1 ring-inset ring-primary/20">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Writing the post. This usually takes 2 to 5 minutes, keep this open.
+              Writing the post. This takes 2 to 5 minutes, up to 10 when it researches keywords first. Keep this open.
             </p>
           )}
         </div>

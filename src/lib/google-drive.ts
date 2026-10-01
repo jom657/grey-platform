@@ -1,26 +1,18 @@
 import { google, drive_v3 } from "googleapis";
 import { Readable } from "stream";
 
+/** OAuth2 client for Google APIs (reuses the Gmail OAuth credentials). null = not configured. */
+export function getGoogleOAuthClient() {
+  if (!process.env.GMAIL_CLIENT_ID || !process.env.GMAIL_CLIENT_SECRET || !process.env.GMAIL_REFRESH_TOKEN) return null;
+  const oauth2Client = new google.auth.OAuth2(process.env.GMAIL_CLIENT_ID, process.env.GMAIL_CLIENT_SECRET);
+  oauth2Client.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN });
+  return oauth2Client;
+}
+
 // Initialize OAuth2 client for Google Drive (reuses Gmail OAuth credentials)
 export function getDriveClient(): drive_v3.Drive | null {
-  if (
-    !process.env.GMAIL_CLIENT_ID ||
-    !process.env.GMAIL_CLIENT_SECRET ||
-    !process.env.GMAIL_REFRESH_TOKEN
-  ) {
-    return null;
-  }
-
-  const oauth2Client = new google.auth.OAuth2(
-    process.env.GMAIL_CLIENT_ID,
-    process.env.GMAIL_CLIENT_SECRET
-  );
-
-  oauth2Client.setCredentials({
-    refresh_token: process.env.GMAIL_REFRESH_TOKEN,
-  });
-
-  return google.drive({ version: "v3", auth: oauth2Client });
+  const auth = getGoogleOAuthClient();
+  return auth ? google.drive({ version: "v3", auth }) : null;
 }
 
 /** Short-lived OAuth access token for raw Drive fetches (thumbnailLink etc). */

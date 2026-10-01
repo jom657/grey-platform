@@ -3,6 +3,7 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     clientAccount: { findUnique: jest.fn() },
     blogTopic: { findFirst: jest.fn() },
+    blogKeywordResearch: { findFirst: jest.fn() },
     blogPost: { findMany: jest.fn() },
     photoAutomationConfig: { findUnique: jest.fn() },
   },
@@ -12,14 +13,15 @@ jest.mock("@/lib/blog/config", () => ({
   getOrCreateBlogConfig: jest.fn(),
 }));
 jest.mock("@/lib/agents/security/crypto", () => ({ decryptKey: (s: string) => s, encryptKey: (s: string) => s }));
-jest.mock("@/lib/wordpress/client", () => ({ wpListPosts: jest.fn() }));
-jest.mock("@/lib/blog/topics", () => ({ suggestTopics: jest.fn() }));
+jest.mock("@/lib/wordpress/client", () => ({ wpListPosts: jest.fn(), wpPublicList: jest.fn() }));
+jest.mock("@/lib/blog/topics", () => ({ fetchStrikingQueries: jest.fn() }));
+jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured: () => true, magnetQuery: jest.fn() }));
 jest.mock("@/lib/photos/drive", () => ({ listImagesRecursive: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { getOrCreateBlogConfig } from "@/lib/blog/config";
-import { wpListPosts } from "@/lib/wordpress/client";
-import { suggestTopics } from "@/lib/blog/topics";
+import { wpListPosts, wpPublicList } from "@/lib/wordpress/client";
+import { fetchStrikingQueries } from "@/lib/blog/topics";
 import { listImagesRecursive } from "@/lib/photos/drive";
 import { buildBlogContext, siteDomain } from "@/lib/blog/context";
 
@@ -34,6 +36,18 @@ const cfg = {
   wpUsername: "u",
   wpAppPasswordEnc: "x",
 };
+const queuedTopic = {
+  id: "t1",
+  source: "RESEARCH",
+  topic: "Why Your AC Breaker Keeps Tripping",
+  keyword: "ac breaker keeps tripping",
+  notes: "forum:2",
+  angle: "problem-solution",
+  serpScore: 72,
+  currentRank: 14.2,
+  paa: ["Why?"],
+  aiOverview: null,
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -42,13 +56,18 @@ beforeEach(() => {
     website: "https://www.acme.com/",
     services: "AC Repair, Duct Cleaning",
     serviceArea: "Tampa, FL; Brandon, FL",
+    phone: " 813-555-0100 ",
     magnetClientId: 7,
   });
+  (wpPublicList as jest.Mock).mockImplementation(async (_site: string, type: string) =>
+    type === "pages" ? [{ title: "AC Repair", url: "https://acme.com/ac-repair/" }] : [{ title: "Pub", url: "https://acme.com/pub/" }]
+  );
   (getOrCreateBlogConfig as jest.Mock).mockResolvedValue(cfg);
   db.blogTopic.findFirst.mockResolvedValue(null);
-  db.blogPost.findMany.mockResolvedValue([{ title: "Old", wpUrl: "https://acme.com/old/" }]);
+  db.blogKeywordResearch.findFirst.mockResolvedValue(null);
+  db.blogPost.findMany.mockResolvedValue([{ title: "Old", wpUrl: "https://acme.com/old/", keyword: "old kw" }]);
   (wpListPosts as jest.Mock).mockResolvedValue([{ title: "Hello", url: "https://acme.com/hello/", slug: "hello", id: 1 }]);
-  (suggestTopics as jest.Mock).mockResolvedValue([{ keyword: "ac repair tampa", impressions: 0, position: 0, source: "SERVICE_CITY" }]);
+  (fetchStrikingQueries as jest.Mock).mockResolvedValue([{ query: "ac repair tampa", impressions: 120, position: 8.2 }]);
   db.photoAutomationConfig.findUnique.mockResolvedValue({ optimizedFolderId: "opt" });
   (listImagesRecursive as jest.Mock).mockResolvedValue([{ id: "f1", name: "acme_ac-repair_tampa-fl_01.jpg" }]);
 });
@@ -64,48 +83,101 @@ it("returns NOT_DUE when nextDueAt is in the future", async () => {
   expect((await buildBlogContext("cla", now)).blocked).toBe("NOT_DUE");
 });
 
-it("works without WordPress (posts stay in MagnetOS, no WP post list)", async () => {
+it("works without WordPress (public post list instead)", async () => {
   (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, wpAppPasswordEnc: null });
   const c = await buildBlogContext("cla", now);
   expect(c.blocked).toBeNull();
   expect(c.wordpressConfigured).toBe(false);
   expect(wpListPosts).not.toHaveBeenCalled();
+  expect(wpPublicList).toHaveBeenCalledWith("https://acme.com", "posts");
+  expect(c.recentPosts[0]).toEqual({ title: "Pub", url: "https://acme.com/pub/" });
 });
 
-it("a fresh manual request bypasses NOT_DUE; a stale one doesn't", async () => {
-  const future = new Date("2026-10-20T00:00:00Z");
-  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, nextDueAt: future, manualRequestedAt: new Date(now.getTime() - 60_000) });
-  const c = await buildBlogContext("cla", now);
-  expect(c.blocked).toBeNull();
-  expect(c.manual).toBe(true);
-  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, nextDueAt: future, manualRequestedAt: new Date(now.getTime() - 2 * 3_600_000) });
+it("a stale manual request doesn't bypass NOT_DUE", async () => {
+  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({
+    ...cfg,
+    nextDueAt: new Date("2026-10-20T00:00:00Z"),
+    manualRequestedAt: new Date(now.getTime() - 2 * 3_600_000),
+    manualMode: "WRITE",
+  });
   expect((await buildBlogContext("cla", now)).blocked).toBe("NOT_DUE");
 });
 
-it("builds the full context with agent suggestions", async () => {
+it("researches when nothing is queued (scheduled, due)", async () => {
   const c = await buildBlogContext("cla", now);
   expect(c.blocked).toBeNull();
-  expect(c.domain).toBe("acme.com");
-  expect(c.services).toEqual(["AC Repair", "Duct Cleaning"]);
-  expect(c.areas).toEqual(["Tampa, FL", "Brandon, FL"]);
-  expect(c.topic).toEqual({
-    source: "AGENT",
-    suggestions: [{ keyword: "ac repair tampa", impressions: 0, position: 0, source: "SERVICE_CITY" }],
+  expect(c.mode).toBe("RESEARCH");
+  expect(c.topic).toBeNull();
+  expect(c.research).toEqual({
+    autoPick: true,
+    seedTopic: null,
+    location: "Tampa,Florida,United States",
+    gscQueries: [{ query: "ac repair tampa", impressions: 120, position: 8.2 }],
+    publishedKeywords: ["old kw"],
+    rejectNote: null,
   });
+  expect(c.phone).toBe("813-555-0100");
+  expect(c.sitePages).toEqual([{ title: "AC Repair", url: "https://acme.com/ac-repair/" }]);
+  expect(c.channels).toEqual([]); // social paused
+  expect(c.photos).toEqual([]); // only needed for writing
+});
+
+it("uses the location override from Blog settings", async () => {
+  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, location: "Brandon,Florida,United States" });
+  expect((await buildBlogContext("cla", now)).research?.location).toBe("Brandon,Florida,United States");
+});
+
+it("a list awaiting approval doesn't stop a blog run: it researches + auto-picks", async () => {
+  db.blogKeywordResearch.findFirst.mockResolvedValueOnce({ status: "PENDING_APPROVAL", rejectNote: null });
+  const c = await buildBlogContext("cla", now);
+  expect(c.blocked).toBeNull();
+  expect(c.mode).toBe("RESEARCH");
+  expect(c.research?.autoPick).toBe(true);
+});
+
+it("standalone research waits while a list is awaiting approval", async () => {
+  db.blogKeywordResearch.findFirst.mockResolvedValueOnce({ status: "PENDING_APPROVAL", rejectNote: null });
+  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, manualRequestedAt: new Date(now.getTime() - 1000), manualMode: "RESEARCH" });
+  expect((await buildBlogContext("cla", now)).blocked).toBe("AWAITING_KEYWORD_APPROVAL");
+});
+
+it("writes from the oldest queued topic with its research", async () => {
+  db.blogTopic.findFirst.mockResolvedValue(queuedTopic);
+  const c = await buildBlogContext("cla", now);
+  expect(c.mode).toBe("WRITE");
+  expect(c.topic).toMatchObject({ id: "t1", source: "RESEARCH", angle: "problem-solution", serpScore: 72, paa: ["Why?"] });
+  expect(c.research).toBeNull();
   expect(c.recentPosts).toEqual([
     { title: "Hello", url: "https://acme.com/hello/" },
     { title: "Old", url: "https://acme.com/old/" },
   ]);
   expect(c.photos).toEqual([{ driveFileId: "f1", name: "acme_ac-repair_tampa-fl_01.jpg" }]);
-  expect(c.channels).toEqual([
-    { channel: "GBP", maxChars: 1500 },
-    { channel: "X", maxChars: 280 },
-  ]);
 });
 
-it("uses the oldest queued topic first", async () => {
-  db.blogTopic.findFirst.mockResolvedValue({ id: "t1", topic: "Spring tune-ups", keyword: "ac tune up", notes: null });
+it("a manual Create post with an empty queue researches + auto-picks instead of stopping", async () => {
+  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, manualRequestedAt: new Date(now.getTime() - 1000), manualMode: "WRITE" });
   const c = await buildBlogContext("cla", now);
-  expect(c.topic).toEqual({ source: "QUEUED", id: "t1", topic: "Spring tune-ups", keyword: "ac tune up", notes: null });
-  expect(suggestTopics).not.toHaveBeenCalled();
+  expect(c.blocked).toBeNull();
+  expect(c.mode).toBe("RESEARCH");
+  expect(c.research?.autoPick).toBe(true);
+});
+
+it("a manual research run uses the seed topic even when a topic is queued", async () => {
+  db.blogTopic.findFirst.mockResolvedValue(queuedTopic);
+  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({
+    ...cfg,
+    nextDueAt: new Date("2026-12-01T00:00:00Z"),
+    manualRequestedAt: new Date(now.getTime() - 1000),
+    manualMode: "RESEARCH",
+    manualSeedTopic: "duct cleaning",
+  });
+  const c = await buildBlogContext("cla", now);
+  expect(c.mode).toBe("RESEARCH");
+  expect(c.research?.autoPick).toBe(false);
+  expect(c.research?.seedTopic).toBe("duct cleaning");
+});
+
+it("passes the last rejection note to the next research run", async () => {
+  db.blogKeywordResearch.findFirst.mockResolvedValueOnce({ status: "REJECTED", rejectNote: "Focus on commercial" });
+  expect((await buildBlogContext("cla", now)).research?.rejectNote).toBe("Focus on commercial");
 });
