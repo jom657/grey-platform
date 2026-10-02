@@ -56,6 +56,17 @@ async function publishChannel(
  * click + auto-publish) can't double post; wpPostId is saved the moment
  * WordPress answers, so WordPress is never created twice.
  */
+/** Statuses a post can be published from (team review, any client stage, retries). */
+const PUBLISHABLE: BlogPostStatus[] = [
+  "PENDING_APPROVAL",
+  "CLIENT_REVIEW",
+  "CHANGES_REQUESTED",
+  "APPROVED",
+  "PARTIAL",
+  "FAILED",
+  "PUBLISHED",
+];
+
 export async function publishBlogTargets(
   id: string,
   targets: PublishTargets,
@@ -65,7 +76,7 @@ export async function publishBlogTargets(
   if (!post) return { ok: false, error: "Post not found" };
 
   const claim = await prisma.blogPost.updateMany({
-    where: { id, status: { in: ["PENDING_APPROVAL", "PARTIAL", "FAILED", "PUBLISHED"] } },
+    where: { id, status: { in: PUBLISHABLE } },
     data: { status: "PUBLISHING" },
   });
   if (claim.count !== 1) return { ok: false, error: "Post is already being published or was rejected" };
@@ -125,7 +136,9 @@ export async function publishBlogTargets(
     finals.push({ status: await publishChannel(s, { clientAccountId: post.clientAccountId, link: wpUrl, imageUrl }) });
   }
 
-  const status = rollupStatus(wpState, finals);
+  // Nothing went out (e.g. no target chosen): keep the post where it was in review.
+  const rolled = rollupStatus(wpState, finals);
+  const status = rolled === "PENDING_APPROVAL" ? post.status : rolled;
   const anyLive = wpState === "published" || finals.some((f) => f.status === "PUBLISHED");
   await prisma.blogPost.update({
     where: { id },

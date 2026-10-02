@@ -111,7 +111,7 @@ export function parseMcpScraperExtras(json: unknown): SerpExtras {
 }
 
 /** People Also Ask + AI Overview for one query. null when MCP_SCRAPER_KEY is unset or the call fails (optional data). */
-export async function mcpScraperExtras(query: string, gl = 'us'): Promise<SerpExtras | null> {
+export async function mcpScraperExtras(query: string, gl = 'us', timeoutMs = 45_000): Promise<SerpExtras | null> {
   const key = process.env.MCP_SCRAPER_KEY
   if (!key) return null
   try {
@@ -119,7 +119,8 @@ export async function mcpScraperExtras(query: string, gl = 'us'): Promise<SerpEx
       method: 'POST',
       headers: { 'x-api-key': key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, gl, maxQuestions: 30 }),
-      signal: AbortSignal.timeout(120_000),
+      // Optional extras: never let a slow scrape hold up the blog run.
+      signal: AbortSignal.timeout(timeoutMs),
     })
     if (!res.ok) return null
     return parseMcpScraperExtras(await res.json())

@@ -25,7 +25,7 @@ export type ResearchCandidate = { keyword: string; workingTitle: string };
 const clean = (s: string) => s.replace(/\s*[–—]\s*/g, ", ").replace(/\s+/g, " ").trim();
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const NO_SIGNALS = { forum: 0, social: 0, directory: 0, weakTitle: 0, nonAuth: 0 };
-const CONCURRENCY = 3;
+const CONCURRENCY = 5; // 10-15 live SERP lookups must fit inside one sidecar run
 
 async function mapLimit<T, R>(items: T[], fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
