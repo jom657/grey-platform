@@ -16,6 +16,7 @@ import {
   Share2,
   ImageOff,
   UserCheck,
+  Download,
   NotebookPen,
   ChevronDown,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { getBlogPost, updateBlogDraft, publishBlogPostTo, rejectBlogPost, shareBlogPostWithClient } from "@/actions/blog";
 import { BLOG_LIMITS, CHANNEL_LABELS, CHANNEL_LIMITS, CONNECTED_CHANNELS } from "@/lib/blog/constants";
 import { ARTICLE, Chip, POST_STATUS, SOCIAL_STATUS, driveThumb, postStatusLabel } from "./shared";
@@ -228,6 +230,32 @@ export function BlogPostPanel({
                 View on website <ExternalLink className="h-3 w-3" />
               </a>
             )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                {(
+                  [
+                    ["docx", "Word (.docx)", "Article + SEO block, no notes"],
+                    ["md", "Markdown (.md)", "SEO block, reviewer notes, article"],
+                    ["html", "HTML (.html)", "The exact WordPress body"],
+                  ] as const
+                ).map(([fmt, label, hint]) => (
+                  <DropdownMenuItem key={fmt} asChild>
+                    <a href={`/api/blog/posts/${id}/download?format=${fmt}`} download className="flex flex-col items-start gap-0">
+                      <span className="text-[13px]">{label}</span>
+                      <span className="text-[11px] text-muted-foreground">{hint}</span>
+                    </a>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </SheetDescription>
           {(post.error || post.warning || post.note || clientLine) && (
             <div className="space-y-1 pt-2 text-[12px]">

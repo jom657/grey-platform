@@ -129,9 +129,12 @@ export async function moveBlogTopic(topicId: string, direction: "up" | "down"): 
   return { ok: true };
 }
 
+/** Remove a topic that hasn't been written yet (queued or Tier 2 idea). Used topics stay. */
 export async function deleteBlogTopic(topicId: string): Promise<ActionResult> {
   await requireAdminOrManager();
-  await prisma.blogTopic.deleteMany({ where: { id: topicId, status: "QUEUED" } });
+  const { count } = await prisma.blogTopic.deleteMany({ where: { id: topicId, status: { in: ["QUEUED", "PARKED"] } } });
+  if (count === 0) return { ok: false, error: "This topic is already being written, so it can't be removed" };
+  revalidatePath(CONTENT_PATH);
   return { ok: true };
 }
 

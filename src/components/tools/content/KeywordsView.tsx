@@ -11,6 +11,7 @@ import {
   Loader2,
   RefreshCw,
   ChevronRight,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,6 +28,7 @@ import {
 } from "@/lib/blog/research/score";
 import { Chip, TONE } from "./shared";
 import { ResearchDialog } from "./ResearchDialog";
+import { downloadCsv, fileSlug } from "./csv";
 import { ClientSelect } from "./ClientSelect";
 
 type Run = Awaited<ReturnType<typeof listKeywordResearch>>[number];
@@ -158,6 +160,48 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
   const [busy, start] = useTransition();
   const [expanded, setExpanded] = useState(false);
 
+  // kw-weakness-finder table → CSV (one row per candidate, signals split out).
+  const downloadRun = () =>
+    downloadCsv(
+      `keyword-research-${fileSlug(run.clientAccount.businessName)}-${new Date(run.createdAt).toISOString().slice(0, 10)}.csv`,
+      [
+        [
+          "Keyword",
+          "Working title",
+          "SERP score",
+          "Tier",
+          "Content angle",
+          "Forums",
+          "Social",
+          "Directories",
+          "Weak titles",
+          "Small sites",
+          "Current rank",
+          "AI Overview",
+          "People also ask",
+          "Top results",
+          "Skipped",
+        ],
+        ...rows.map((r) => [
+          r.keyword,
+          r.workingTitle,
+          r.score,
+          TIER[r.tier].label,
+          r.angle,
+          r.signals.forum,
+          r.signals.social,
+          r.signals.directory,
+          r.signals.weakTitle,
+          r.signals.nonAuth,
+          r.currentRank,
+          r.aiOverview?.detected ? "Yes" : "",
+          r.paa.join(" | "),
+          r.serpTop.map((t) => t.domain).join(" | "),
+          r.skipped ?? "",
+        ]),
+      ],
+    );
+
   const toggle = (k: string, on: boolean) =>
     setPicked((s) => {
       const n = new Set(s);
@@ -214,10 +258,8 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
 
       {expanded && (
         <>
-          {(summary.top3.length > 0 ||
-            summary.patterns.length > 0 ||
-            steps?.auto) && (
-            <div className="space-y-1 border-b border-border/60 px-4 py-3 text-[12.5px]">
+          <div className="flex items-start gap-4 border-b border-border/60 px-4 py-3 text-[12.5px]">
+            <div className="min-w-0 flex-1 space-y-1">
               {steps?.auto && (
                 <p>
                   Written about:{" "}
@@ -243,7 +285,14 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
                 </p>
               ))}
             </div>
-          )}
+            <button
+              type="button"
+              onClick={downloadRun}
+              className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-muted-foreground hover:text-foreground"
+            >
+              <Download className="h-3.5 w-3.5" /> CSV
+            </button>
+          </div>
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-[12.5px]">

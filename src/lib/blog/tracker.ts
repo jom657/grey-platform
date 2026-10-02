@@ -60,6 +60,8 @@ export type TrackerRow = {
   wordCount: number | null;
   notes: string | null;
   blogPostId: string | null;
+  /** Set on topics with no post yet (queued / ideas): the team can remove them. */
+  removableTopicId: string | null;
 };
 
 export type ClientStatus = "Planned" | "In progress" | "Needs your approval" | "Changes requested" | "Approved" | "Published";
@@ -143,6 +145,7 @@ export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): 
       wordCount: p ? p.wordCount : null,
       notes: t.notes,
       blogPostId: p?.id ?? null,
+      removableTopicId: !p && t.status !== "USED" ? t.id : null,
     };
   });
 
@@ -163,6 +166,7 @@ export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): 
       wordCount: p.wordCount,
       notes: null,
       blogPostId: p.id,
+      removableTopicId: null,
     });
   }
 
