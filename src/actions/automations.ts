@@ -7,6 +7,7 @@ import { computeNextRun, isValidCronExpr } from '@/lib/agents/skills/scheduler'
 import { ensureClientRequestsSubproject } from '@/lib/client-tickets/ensure-subproject'
 import { sendSystemMessageToProject } from '@/lib/whatsapp/agent-send'
 import { formatLeadDigest } from '@/lib/automations/lead-digest'
+import { BLOG_AUTOMATION_KEY } from '@/lib/blog/constants'
 import { Prisma } from '@prisma/client'
 import type { MentionStatus } from '@prisma/client'
 
@@ -54,8 +55,12 @@ export async function updateAutomationInstructions(automationId: string, promptT
   await requireAdminOrManager()
   const automation = await prisma.automation.findUniqueOrThrow({
     where: { id: automationId },
-    select: { skillId: true },
+    select: { skillId: true, key: true },
   })
+  // Blog & Social's process is code-owned (seeded); its editable part is the house rules.
+  if (automation.key === BLOG_AUTOMATION_KEY) {
+    return { ok: false, error: 'Blog & Social instructions are managed by MagnetOS. Edit the House rules instead.' }
+  }
   await prisma.skill.update({
     where: { id: automation.skillId },
     data: { promptTemplate },

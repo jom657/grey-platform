@@ -17,6 +17,11 @@ jest.mock("@/lib/wordpress/client", () => ({ wpListPosts: jest.fn(), wpPublicLis
 jest.mock("@/lib/blog/topics", () => ({ fetchStrikingQueries: jest.fn() }));
 jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured: () => true, magnetQuery: jest.fn() }));
 jest.mock("@/lib/photos/drive", () => ({ listImagesRecursive: jest.fn() }));
+jest.mock("@/lib/photos/context", () => ({ resolvePhotosFolder: jest.fn(async () => "raw") }));
+jest.mock("@/lib/youtube/channel", () => ({
+  isYoutubeConfigured: () => true,
+  listChannelVideos: jest.fn(async () => [{ youtubeId: "dQw4w9WgXcQ", title: "AC tune-up", publishedAt: "2026-09-01" }]),
+}));
 
 import prisma from "@/lib/prisma";
 import { getOrCreateBlogConfig } from "@/lib/blog/config";
@@ -69,7 +74,15 @@ beforeEach(() => {
   (wpListPosts as jest.Mock).mockResolvedValue([{ title: "Hello", url: "https://acme.com/hello/", slug: "hello", id: 1 }]);
   (fetchStrikingQueries as jest.Mock).mockResolvedValue([{ query: "ac repair tampa", impressions: 120, position: 8.2 }]);
   db.photoAutomationConfig.findUnique.mockResolvedValue({ optimizedFolderId: "opt" });
-  (listImagesRecursive as jest.Mock).mockResolvedValue([{ id: "f1", name: "acme_ac-repair_tampa-fl_01.jpg" }]);
+  (listImagesRecursive as jest.Mock).mockImplementation(async (root: string) =>
+    root === "opt"
+      ? [{ id: "f1", name: "acme_ac-repair_tampa-fl_01.jpg", createdTime: "2026-01-01", folderPath: "" }]
+      : [
+          { id: "f1", name: "dup.jpg", createdTime: "2026-01-01", folderPath: "" },
+          { id: "c1", name: "IMG_1.jpg", createdTime: "2026-02-01", folderPath: "Jobs" },
+          { id: "c2", name: "IMG_2.jpg", createdTime: "2026-03-01", folderPath: "Jobs" },
+        ]
+  );
 });
 
 it("siteDomain strips scheme, www and path", () => {
@@ -151,7 +164,20 @@ it("writes from the oldest queued topic with its research", async () => {
     { title: "Hello", url: "https://acme.com/hello/" },
     { title: "Old", url: "https://acme.com/old/" },
   ]);
-  expect(c.photos).toEqual([{ driveFileId: "f1", name: "acme_ac-repair_tampa-fl_01.jpg" }]);
+  // Optimized first, then the client's own folder (newest first, minus duplicates).
+  expect(c.photos).toEqual([
+    { driveFileId: "f1", name: "acme_ac-repair_tampa-fl_01.jpg", source: "optimized", folder: "" },
+    { driveFileId: "c2", name: "IMG_2.jpg", source: "client", folder: "Jobs" },
+    { driveFileId: "c1", name: "IMG_1.jpg", source: "client", folder: "Jobs" },
+  ]);
+  expect(c.videos).toEqual([]); // no YouTube channel in Blog settings
+});
+
+it("lists the client's YouTube videos when a channel is set", async () => {
+  db.blogTopic.findFirst.mockResolvedValue(queuedTopic);
+  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, youtubeChannel: "@acme" });
+  const c = await buildBlogContext("cla", now);
+  expect(c.videos).toEqual([{ youtubeId: "dQw4w9WgXcQ", title: "AC tune-up", publishedAt: "2026-09-01" }]);
 });
 
 it("a manual Create post with an empty queue researches + auto-picks instead of stopping", async () => {

@@ -1,4 +1,4 @@
-import type { BlogCadence, SocialChannel } from "@prisma/client";
+import type { BlogCadence, PhotoAutomationConfig, SocialChannel } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getOrCreateBlogConfig, getBlogWpCreds, isDue } from "@/lib/blog/config";
 import { wpListPosts, wpPublicList } from "@/lib/wordpress/client";
@@ -7,9 +7,12 @@ import { locationNameFor } from "@/lib/blog/research/serp";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { parseServices } from "@/lib/photos/config";
 import { listImagesRecursive } from "@/lib/photos/drive";
+import { resolvePhotosFolder } from "@/lib/photos/context";
+import { listChannelVideos, isYoutubeConfigured } from "@/lib/youtube/channel";
 import { CHANNEL_LIMITS, SOCIAL_ENABLED } from "@/lib/blog/constants";
 
 export const MAX_PHOTOS = 12;
+export const MAX_CLIENT_PHOTOS = 20;
 
 /** RESEARCH = propose keywords (kw-weakness-finder); WRITE = write from an approved topic (blog-pipeline Part 1). */
 export type BlogMode = "RESEARCH" | "WRITE";
@@ -62,7 +65,14 @@ export type BlogContext = {
   recentPosts: { title: string; url: string }[];
   /** Published pages (service pages, contact…) from the site's public API. Internal links must point here or to recentPosts. */
   sitePages: { title: string; url: string }[];
-  photos: { driveFileId: string; name: string }[];
+  /**
+   * Photos for the featured image and the body. "optimized" = already vetted by
+   * Photo Optimization (prefer these); "client" = the client's own photo folder,
+   * NOT vetted: check it with blog_photo_preview before using it.
+   */
+  photos: { driveFileId: string; name: string; source: "optimized" | "client"; folder: string }[];
+  /** The client's latest YouTube uploads (Blog settings → YouTube channel), for an embed. */
+  videos: { youtubeId: string; title: string; publishedAt: string }[];
   channels: { channel: SocialChannel; maxChars: number }[];
 };
 
@@ -123,6 +133,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
     recentPosts: [],
     sitePages: [],
     photos: [],
+    videos: [],
     channels: SOCIAL_ENABLED ? config.channels.map((channel) => ({ channel, maxChars: CHANNEL_LIMITS[channel] })) : [],
   };
   const block = (reason: string): BlogContext => ({ ...base, blocked: reason });
@@ -164,7 +175,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
       take: 50,
       select: { title: true, wpUrl: true, keyword: true },
     }),
-    prisma.photoAutomationConfig.findUnique({ where: { clientAccountId }, select: { optimizedFolderId: true } }),
+    prisma.photoAutomationConfig.findUnique({ where: { clientAccountId } }),
     wpPublicList(siteUrl, "pages").catch(() => []),
   ]);
 
@@ -221,13 +232,36 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
     };
   }
 
-  // Read-only: the Photo Optimization automation owns this folder.
-  const photos =
-    mode === "WRITE" && photoCfg?.optimizedFolderId
-      ? (await listImagesRecursive(photoCfg.optimizedFolderId, null, 0).catch(() => []))
-          .slice(0, MAX_PHOTOS)
-          .map((f) => ({ driveFileId: f.id, name: f.name }))
-      : [];
+  const [photos, videos] = mode === "WRITE" ? await Promise.all([blogPhotos(clientAccountId, photoCfg), blogVideos(config.youtubeChannel)]) : [[], []];
 
-  return { ...base, mode, topic, research, recentPosts, sitePages, photos };
+  return { ...base, mode, topic, research, recentPosts, sitePages, photos, videos };
+}
+
+/**
+ * Read-only: the Photo Optimization folders are owned by that automation. The
+ * optimized photos come first (vetted, renamed, geotagged); then the newest
+ * photos from the client's own folder (not vetted).
+ */
+export async function blogPhotos(clientAccountId: string, photoCfg: PhotoAutomationConfig | null): Promise<BlogContext["photos"]> {
+  const optimized = photoCfg?.optimizedFolderId
+    ? (await listImagesRecursive(photoCfg.optimizedFolderId, null, 0).catch(() => []))
+        .slice(0, MAX_PHOTOS)
+        .map((f) => ({ driveFileId: f.id, name: f.name, source: "optimized" as const, folder: f.folderPath }))
+    : [];
+  const root = photoCfg
+    ? await resolvePhotosFolder(clientAccountId, photoCfg).catch(() => null)
+    : null;
+  const own = root
+    ? (await listImagesRecursive(root, photoCfg?.optimizedFolderId ?? null, 2).catch(() => []))
+        .sort((a, b) => b.createdTime.localeCompare(a.createdTime))
+        .slice(0, MAX_CLIENT_PHOTOS)
+        .map((f) => ({ driveFileId: f.id, name: f.name, source: "client" as const, folder: f.folderPath }))
+    : [];
+  const seen = new Set(optimized.map((p) => p.driveFileId));
+  return [...optimized, ...own.filter((p) => !seen.has(p.driveFileId))];
+}
+
+async function blogVideos(channel: string | null): Promise<BlogContext["videos"]> {
+  if (!channel || !isYoutubeConfigured()) return [];
+  return listChannelVideos(channel, 50).catch(() => []);
 }

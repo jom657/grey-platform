@@ -1,7 +1,9 @@
-import type { SocialChannel } from "@prisma/client";
+import { Prisma, type SocialChannel } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { buildBlogContext } from "@/lib/blog/context";
-import { validateDraft, BlogSubmitError, type SubmitDraft } from "@/lib/blog/validate";
+import { validateDraft, sanitizeBlogHtml, BlogSubmitError, type SubmitDraft } from "@/lib/blog/validate";
+import { validateMedia, type MediaInput, type MediaItem } from "@/lib/blog/media";
+import { normalizeHex } from "@/lib/blog/color";
 import { advanceDue, getOrCreateBlogConfig, getBlogWpCreds } from "@/lib/blog/config";
 import { getConnector } from "@/lib/blog/channels";
 import { publishBlogPostEverywhere } from "@/lib/blog/publish";
@@ -13,6 +15,8 @@ export type BlogSubmitInput = SubmitDraft & {
   clientAccountId: string;
   topicId?: string | null;
   image: { driveFileId: string } | { generate: string } | null;
+  /** In-body media, placed with <p>[media:N]</p> markers (N = position in this list, from 1). */
+  media?: MediaInput[] | null;
 };
 
 const GRACE_HOURS = 12; // weekly cron + grace → a due date never slips a whole period
@@ -57,6 +61,56 @@ async function generateFeatured(clientAccountId: string, prompt: string, slug: s
   return up.fileId;
 }
 
+/** Brand color for graphics: the first color on the project's Overview (brandColors JSON). */
+async function brandHexFor(clientAccountId: string): Promise<{ projectId: string | null; hex: string | null }> {
+  const c = await prisma.clientAccount.findUnique({
+    where: { id: clientAccountId },
+    select: { project: { select: { id: true, overview: { select: { brandColors: true } } } } },
+  });
+  let hex: string | null = null;
+  try {
+    const list = JSON.parse(c?.project?.overview?.brandColors ?? "[]");
+    if (Array.isArray(list)) hex = list.map((x) => normalizeHex(String(x))).find(Boolean) ?? null;
+  } catch {
+    /* not JSON: no brand color */
+  }
+  return { projectId: c?.project?.id ?? null, hex };
+}
+
+/** Renders each graphic to a JPEG in the project's AI-images folder. Failed graphics are dropped (marker removed at render). */
+async function renderGraphics(
+  clientAccountId: string,
+  items: MediaItem[],
+  slug: string,
+  businessName: string
+): Promise<{ items: MediaItem[]; warnings: string[] }> {
+  if (!items.some((m) => m.kind === "graphic")) return { items, warnings: [] };
+  const warnings: string[] = [];
+  const brand = await brandHexFor(clientAccountId);
+  const { renderGraphic } = await import("@/lib/blog/graphics");
+  const out: MediaItem[] = [];
+  for (const m of items) {
+    if (m.kind !== "graphic") {
+      out.push(m);
+      continue;
+    }
+    try {
+      if (!brand.projectId) throw new Error("no project linked to this client");
+      const bytes = await renderGraphic(m.spec, { brandHex: brand.hex, businessName });
+      const up = await uploadGeneratedImageToDrive({
+        projectId: brand.projectId,
+        bytes,
+        mimeType: "image/jpeg",
+        filename: `${slug}-graphic-${m.n}.jpg`,
+      });
+      out.push({ ...m, driveFileId: up.fileId });
+    } catch (e) {
+      warnings.push(`Graphic "${m.spec.title}" left out (${msg(e)})`);
+    }
+  }
+  return { items: out, warnings };
+}
+
 /**
  * Store one run's blog post. Order: build context → validate (nothing consumed
  * yet) → claim the due period atomically (one post per client per period) →
@@ -82,11 +136,25 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
       }
     })
     .filter((p): p is string => !!p);
-  const v = validateDraft(input, { domain: ctx.domain!, channels, knownPaths });
-
+  // Draft + media problems are reported together so the agent fixes them in one retry.
+  const problems: string[] = [];
+  let v: ReturnType<typeof validateDraft> | null = null;
+  try {
+    v = validateDraft(input, { domain: ctx.domain!, channels, knownPaths });
+  } catch (e) {
+    if (!(e instanceof BlogSubmitError)) throw e;
+    problems.push(e.message);
+  }
+  const photoIds = new Set(ctx.photos.map((p) => p.driveFileId));
+  const mediaCheck = validateMedia(sanitizeBlogHtml(input.html ?? ""), input.media, {
+    photoIds,
+    videoIds: new Set(ctx.videos.map((x) => x.youtubeId)),
+  });
+  problems.push(...mediaCheck.problems);
   const photoId = input.image && "driveFileId" in input.image ? input.image.driveFileId : null;
-  if (photoId && !ctx.photos.some((p) => p.driveFileId === photoId))
-    throw new BlogSubmitError("image.driveFileId is not one of this client's photos (use one from blog_run_context, or { generate })");
+  if (photoId && !photoIds.has(photoId))
+    problems.push("image.driveFileId is not one of this client's photos (use one from blog_run_context, or { generate })");
+  if (problems.length || !v) throw new BlogSubmitError(problems.join("; "));
 
   // Claim once. A manual "Create post" run consumes its request flag and leaves
   // the schedule alone; a scheduled run advances nextDueAt (one post per period).
@@ -126,6 +194,11 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
       }
     }
 
+    // Graphics are drawn now (so the preview can show them); a failed one is
+    // dropped with a warning and never blocks the post.
+    const media = await renderGraphics(input.clientAccountId, mediaCheck.items, slug, ctx.clientName);
+    if (media.warnings.length) warning = [warning, ...media.warnings].filter(Boolean).join("; ");
+
     const socialCreate = channels.map((channel: SocialChannel) => ({
       channel,
       text: v.social[channel]!,
@@ -146,6 +219,7 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
         imageSource,
         imageDriveFileId,
         imagePrompt,
+        media: media.items.length ? (media.items as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         warning,
         reviewNotes: v.notes,
         manual,

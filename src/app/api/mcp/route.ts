@@ -1256,7 +1256,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── Blog & Social automation ──────────────────────────────────────────────
   // The sidecar agent writes; MagnetOS validates, stores and publishes.
   // See src/lib/blog/mcp-tools.ts.
-  registerBlogTools(server);
+  registerBlogTools(server, apiKey);
 
   return server;
 }

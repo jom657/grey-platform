@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { encryptKey, decryptKey } from "@/lib/agents/security/crypto";
 import type { WpCreds } from "@/lib/wordpress/client";
 import { ALL_CHANNELS } from "@/lib/blog/constants";
+import { parseChannelInput } from "@/lib/youtube/channel";
 
 export class BlogConfigError extends Error {}
 
@@ -54,6 +55,7 @@ export type BlogConfigInput = {
   wpUsername?: string | null;
   wpAppPassword?: string | null; // undefined = keep, "" / null = clear
   wpCategoryId?: number | null;
+  youtubeChannel?: string | null;
   makeDueNow?: boolean;
 };
 
@@ -78,6 +80,11 @@ export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomat
   if (input.wpAppPassword !== undefined)
     patch.wpAppPasswordEnc = input.wpAppPassword ? encryptKey(input.wpAppPassword.trim()) : null;
   if (input.wpCategoryId !== undefined) patch.wpCategoryId = input.wpCategoryId || null;
+  if (input.youtubeChannel !== undefined) {
+    const v = input.youtubeChannel?.trim() || null;
+    if (v && !parseChannelInput(v)) throw new BlogConfigError("YouTube channel must be a youtube.com channel link, an @handle or a UC… channel id");
+    patch.youtubeChannel = v;
+  }
   if (input.makeDueNow) patch.nextDueAt = null;
   return patch;
 }

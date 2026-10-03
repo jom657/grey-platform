@@ -30,6 +30,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { getBlogPost, updateBlogDraft, publishBlogPostTo, rejectBlogPost, shareBlogPostWithClient } from "@/actions/blog";
 import { BLOG_LIMITS, CHANNEL_LABELS, CHANNEL_LIMITS, CONNECTED_CHANNELS } from "@/lib/blog/constants";
 import { ARTICLE, Chip, POST_STATUS, SOCIAL_STATUS, driveThumb, postStatusLabel } from "./shared";
+import { BlogVideoCard } from "./BlogVideoCard";
 
 type Post = NonNullable<Awaited<ReturnType<typeof getBlogPost>>>;
 type Targets = { wordpress: boolean; channels: SocialChannel[] };
@@ -388,9 +389,18 @@ export function BlogPostPanel({
                 </details>
               )}
 
+              <BlogVideoCard postId={post.id} postOnWordPress={!!post.wpPostId} disabled={post.status === "REJECTED"} />
+
               <div className="space-y-2 border-t border-border/60 pt-4">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Article</p>
-                <article className={ARTICLE} dangerouslySetInnerHTML={{ __html: post.html }} />
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Article
+                  {post.mediaCount > 0 && (
+                    <span className="ml-1.5 font-normal normal-case tracking-normal">
+                      · {post.mediaCount} {post.mediaCount === 1 ? "image or video" : "images and videos"} in the body
+                    </span>
+                  )}
+                </p>
+                <article className={ARTICLE} dangerouslySetInnerHTML={{ __html: post.previewHtml }} />
                 {!post.wpPostId && (
                   <p className="pt-2 text-[12px] text-muted-foreground">
                     The article can&apos;t be edited here. Edit it in WordPress after posting, or reject with a note and it will be
