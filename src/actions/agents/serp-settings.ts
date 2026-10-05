@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 
-const PROVIDERS = ['MCP_SCRAPER'] as const
+const PROVIDERS = ['DATAFORSEO', 'MCP_SCRAPER'] as const
 
 export async function getSerpProviderSetting(): Promise<string> {
   await requireAdminOrManager()

@@ -18,7 +18,8 @@ import { setSerpProviderSetting } from '@/actions/agents/serp-settings'
 // Providers the serp_search MCP tool actually routes to
 // (src/lib/serp/providers/*). Adding one here means adding an adapter there.
 const SERP_PROVIDERS: Array<{ value: string; label: string }> = [
-  { value: 'MCP_SCRAPER', label: 'MCP Scraper (default)' },
+  { value: 'DATAFORSEO', label: 'DataForSEO (default)' },
+  { value: 'MCP_SCRAPER', label: 'MCP Scraper' },
 ]
 
 export function SerpProviderForm({ defaultProvider }: { defaultProvider: string }) {
@@ -60,8 +61,9 @@ export function SerpProviderForm({ defaultProvider }: { defaultProvider: string 
             <h2 className="text-[16px] font-semibold tracking-tight">Search provider</h2>
             <p className="text-[12px] text-muted-foreground mt-1">
               Used by the <code>serp_search</code> MCP tool (e.g. the Forum Mentions Finder)
-              when a caller doesn&apos;t override it. The provider&apos;s API key lives in its
-              env var (<code>MCP_SCRAPER_KEY</code>).
+              when a caller doesn&apos;t override it. Each provider&apos;s credentials live in
+              its env vars (<code>DATAFORSEO_LOGIN</code>/<code>DATAFORSEO_PASSWORD</code>,
+              <code>MCP_SCRAPER_KEY</code>).
             </p>
           </div>
         </div>
