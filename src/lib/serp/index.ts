@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma'
 import type { SerpResult } from './types'
 import { mcpScraperSearch } from './providers/mcp-scraper'
+import { dataForSeoSerpSearch } from './providers/dataforseo'
 
 export type { SerpResult } from './types'
 
@@ -22,6 +23,8 @@ export async function serpSearch(
 ): Promise<SerpResult[]> {
   const provider = opts.provider ?? (await getSerpProvider())
   switch (provider) {
+    case 'DATAFORSEO':
+      return dataForSeoSerpSearch(query, opts.gl ?? 'us')
     case 'MCP_SCRAPER':
       return mcpScraperSearch(query, opts.gl ?? 'us')
     default:

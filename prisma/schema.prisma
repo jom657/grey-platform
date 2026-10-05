@@ -979,7 +979,7 @@ model SystemSettings {
   aiImagesDriveParentFolderId String?
   // System-wide default SERP provider used by the serp_search MCP tool when a
   // caller doesn't override it. Admin-editable at /agents/settings.
-  defaultSerpProvider         String     @default("MCP_SCRAPER")
+  defaultSerpProvider         String     @default("DATAFORSEO")
 }
 
 enum ScheduledScope {
