@@ -16,6 +16,8 @@ import { publishBlogTargets, type PublishTargets } from "@/lib/blog/publish";
 import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
 import { runBlogSkillFor, sidecarMessage } from "@/lib/blog/run";
 import { notifyClientOfShare } from "@/lib/blog/notify";
+import { parseMedia, previewBlogHtml } from "@/lib/blog/media";
+import { isYoutubeConfigured, listChannelVideos } from "@/lib/youtube/channel";
 import { BLOG_AUTOMATION_KEY, BLOG_LIMITS, CHANNEL_LIMITS } from "@/lib/blog/constants";
 
 type ActionResult = { ok: true } | { ok: false; error: string };
@@ -50,9 +52,25 @@ export async function getBlogSettings(clientAccountId: string) {
     wpUsername: c.wpUsername,
     hasWpPassword: !!c.wpAppPasswordEnc,
     wpCategoryId: c.wpCategoryId,
+    youtubeChannel: c.youtubeChannel,
+    youtubeConfigured: isYoutubeConfigured(),
     nextDueAt: c.nextDueAt,
     topics,
   };
+}
+
+/** Blog settings → YouTube channel → Check: how many videos the writer will see. */
+export async function testBlogYoutube(
+  channel: string
+): Promise<{ ok: true; count: number; latest: string | null } | { ok: false; error: string }> {
+  await requireAdminOrManager();
+  if (!isYoutubeConfigured()) return { ok: false, error: "YOUTUBE_API_KEY isn't set on the server" };
+  try {
+    const videos = await listChannelVideos(channel, 50);
+    return { ok: true, count: videos.length, latest: videos[0]?.title ?? null };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 export async function updateBlogSettings(clientAccountId: string, input: BlogConfigInput): Promise<ActionResult> {
@@ -182,7 +200,12 @@ export async function getBlogPost(id: string) {
     where: { clientAccountId: post.clientAccountId },
     select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
   });
-  return { ...post, wordpressConfigured: !!config && !!getBlogWpCreds(config) };
+  return {
+    ...post,
+    previewHtml: previewBlogHtml(post),
+    mediaCount: parseMedia(post.media).length,
+    wordpressConfigured: !!config && !!getBlogWpCreds(config),
+  };
 }
 
 export async function updateBlogDraft(

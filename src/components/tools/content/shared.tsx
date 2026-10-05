@@ -66,4 +66,6 @@ export const ARTICLE =
   "[&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground " +
   "[&_table]:mt-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-[12.5px] [&_th]:border [&_th]:border-border/60 " +
   "[&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold [&_td]:border [&_td]:border-border/60 " +
-  "[&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top";
+  "[&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top " +
+  "[&_figure]:mt-4 [&_figure]:overflow-hidden [&_figure]:rounded-lg [&_figure]:border [&_figure]:border-border/60 " +
+  "[&_figcaption]:px-3 [&_figcaption]:py-1.5 [&_figcaption]:text-[12px] [&_figcaption]:text-muted-foreground";

@@ -11,7 +11,10 @@ jest.mock("@/lib/photos/drive", () => ({ fetchFullImage: jest.fn().mockResolvedV
 jest.mock("@/lib/gbp/media", () => ({ driveDirectUrl: (id: string) => `https://drive/${id}` }));
 jest.mock("sharp", () => ({
   __esModule: true,
-  default: () => ({ rotate: () => ({ jpeg: () => ({ toBuffer: async () => Buffer.from("jpeg") }) }) }),
+  default: () => {
+    const jpeg = () => ({ toBuffer: async () => Buffer.from("jpeg") });
+    return { rotate: () => ({ jpeg, resize: () => ({ jpeg }) }) };
+  },
 }));
 jest.mock("@/lib/blog/channels", () => ({ getConnector: jest.fn() }));
 
@@ -61,6 +64,31 @@ beforeEach(() => {
 });
 
 const finalData = () => db.blogPost.update.mock.calls.at(-1)[0].data;
+
+it("uploads body images once, swaps the markers, and drops an image that fails", async () => {
+  const media = [
+    { n: 1, kind: "photo", driveFileId: "p1", alt: "Install in Mesa", caption: null },
+    { n: 2, kind: "graphic", spec: { template: "steps", title: "T" }, alt: "Steps", caption: null, driveFileId: "g1" },
+    { n: 3, kind: "photo", driveFileId: "p3", alt: "Already up", caption: null, wpMediaId: 5, wpUrl: "https://acme.com/old.jpg" },
+  ];
+  db.blogPost.findUnique.mockResolvedValue({
+    ...post,
+    imageDriveFileId: null,
+    html: "<p>a</p><p>[media:1]</p><p>[media:2]</p><p>[media:3]</p>",
+    media,
+  });
+  (wpUploadMedia as jest.Mock)
+    .mockResolvedValueOnce({ id: 11, url: "https://acme.com/1.jpg" })
+    .mockRejectedValueOnce(new Error("413 too large"));
+  await publishBlogTargets("b1", { wordpress: true, channels: [] });
+  expect(wpUploadMedia).toHaveBeenCalledTimes(2); // item 3 was uploaded on an earlier try
+  const html = (wpCreatePost as jest.Mock).mock.calls[0][1].html as string;
+  expect(html).toContain('<img src="https://acme.com/1.jpg" alt="Install in Mesa" class="wp-image-11" />');
+  expect(html).toContain('src="https://acme.com/old.jpg"');
+  expect(html).not.toContain("[media:");
+  expect(db.blogPost.update.mock.calls[0][0].data.media[0]).toMatchObject({ wpMediaId: 11 });
+  expect(finalData().warning).toMatch(/Body image "Steps" not uploaded \(413 too large\)/);
+});
 
 it("rollupStatus ignores untried targets", () => {
   expect(rollupStatus("untried", [{ status: "PENDING" }, { status: "MANUAL" }])).toBe("PENDING_APPROVAL");

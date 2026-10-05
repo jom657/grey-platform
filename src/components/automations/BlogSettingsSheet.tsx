@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import type { BlogCadence, SocialChannel } from '@prisma/client'
-import { Loader2, Plus, Trash2, PlugZap, ChevronUp, ChevronDown, CalendarClock } from 'lucide-react'
+import { Loader2, Plus, Trash2, PlugZap, ChevronUp, ChevronDown, CalendarClock, PlaySquare } from 'lucide-react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
@@ -18,6 +18,7 @@ import {
   addBlogTopic,
   moveBlogTopic,
   deleteBlogTopic,
+  testBlogYoutube,
 } from '@/actions/blog'
 import { ALL_CHANNELS, CHANNEL_LABELS, CONNECTED_CHANNELS, SOCIAL_ENABLED } from '@/lib/blog/constants'
 
@@ -58,6 +59,7 @@ export function BlogSettingsSheet({
   const [saving, startSaving] = useTransition()
   const [testing, startTesting] = useTransition()
   const [busy, startBusy] = useTransition()
+  const [checkingYt, startCheckingYt] = useTransition()
 
   const apply = useCallback((r: Settings) => {
     setS(r)
@@ -84,6 +86,7 @@ export function BlogSettingsSheet({
         wpUsername: wp.user || null,
         ...(wp.password ? { wpAppPassword: wp.password } : {}),
         wpCategoryId: s.wpCategoryId,
+        youtubeChannel: s.youtubeChannel?.trim() || null,
       })
       if (!res.ok) return void toast.error(res.error)
       toast.success('Blog settings saved')
@@ -97,6 +100,17 @@ export function BlogSettingsSheet({
       if (!r.ok) return void toast.error(r.error)
       setCategories(r.categories)
       toast.success(`Connected as ${r.user}`)
+    })
+  }
+
+  function checkYoutube() {
+    if (!s?.youtubeChannel) return
+    startCheckingYt(async () => {
+      const r = await testBlogYoutube(s.youtubeChannel!)
+      if (!r.ok) return void toast.error(r.error)
+      toast.success(
+        r.count ? `Found ${r.count} videos. Latest: "${r.latest}"` : 'Channel found, but it has no public videos yet',
+      )
     })
   }
 
@@ -257,6 +271,34 @@ export function BlogSettingsSheet({
               </div>
               <p className="text-[12px] text-muted-foreground">
                 Test the connection to load the site&apos;s categories. Pre-filled from Photo settings when set there.
+              </p>
+            </section>
+
+            <section className="space-y-2 border-t border-border/60 pt-4">
+              <Label htmlFor="blog-yt">YouTube channel</Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="blog-yt"
+                  placeholder="https://youtube.com/@clientname"
+                  value={s.youtubeChannel ?? ''}
+                  onChange={(e) => setS({ ...s, youtubeChannel: e.target.value })}
+                  className="h-8"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 shrink-0 gap-1.5"
+                  disabled={checkingYt || !s.youtubeChannel?.trim() || !s.youtubeConfigured}
+                  onClick={checkYoutube}
+                >
+                  {checkingYt ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlaySquare className="h-3.5 w-3.5" />}
+                  Check
+                </Button>
+              </div>
+              <p className="text-[12px] text-muted-foreground">
+                {s.youtubeConfigured
+                  ? "The writer can embed one of this client's own videos when it fits the post. Leave empty for no videos."
+                  : 'Video embeds need YOUTUBE_API_KEY on the server (YouTube Data API v3). Until then this is saved but not used.'}
               </p>
             </section>
 

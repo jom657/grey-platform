@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { countWords } from "@/lib/blog/validate";
+import { previewBlogHtml } from "@/lib/blog/media";
 import { getBlogWpCreds } from "@/lib/blog/config";
 import type { ResearchRow } from "@/lib/blog/research/score";
 import { buildTrackerRows, clientTrackerRows, type TrackerRow, type ClientTrackerRow } from "@/lib/blog/tracker";
@@ -134,6 +135,7 @@ export async function getProjectBlog(projectId: string): Promise<ProjectBlogData
           title: true,
           metaDescription: true,
           html: true,
+          media: true,
           status: true,
           clientFeedback: true,
           sharedWithClientAt: true,
@@ -153,7 +155,7 @@ export async function getProjectBlog(projectId: string): Promise<ProjectBlogData
       view: "client",
       clientName: project.clientAccount.businessName,
       rows: clientTrackerRows(rows),
-      drafts: drafts as ClientDraft[],
+      drafts: drafts.map(({ media, ...d }) => ({ ...d, html: previewBlogHtml({ id: d.id, html: d.html, media }) })) as ClientDraft[],
       keywordLists: lists.map((l) => ({
         id: l.id,
         createdAt: l.createdAt,

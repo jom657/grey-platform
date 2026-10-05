@@ -37,12 +37,6 @@ export async function executeClaudeCodeSkill(
   if (!skill.claudeCodeSkillName) throw new Error('CLAUDE_CODE skill has no claudeCodeSkillName')
   if (!skill.promptTemplate) throw new Error('CLAUDE_CODE skill has no promptTemplate')
 
-  const url = process.env.CLAUDE_SIDECAR_URL
-  const token = process.env.CLAUDE_SIDECAR_TOKEN
-  if (!url || !token) {
-    throw new Error('Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)')
-  }
-
   const filled = fillTemplate(skill.promptTemplate, input)
   const profile = (run.automation?.contextProfile ?? null) as ContextProfile | null
   const brainCtx = buildClientContextFromBrain(run.clientAccount?.brain, profile)
@@ -50,10 +44,33 @@ export async function executeClaudeCodeSkill(
   const ctx = brainCtx || run.clientAccount?.aiContext?.trim() || ''
   const prompt = ctx ? `# Client context\n\n${ctx}\n\n---\n\n${filled}` : filled
 
+  return runSidecarPrompt({
+    runId: run.id,
+    skillName: skill.claudeCodeSkillName,
+    prompt,
+    onFrame: (frame) => broadcastRunEvent(run.id, frame),
+  })
+}
+
+/**
+ * One `claude -p` call on the sidecar: POST /run, read the SSE stream, return the
+ * `done` frame's result (an `error` frame throws). Team-facing only (Max subscription).
+ */
+export async function runSidecarPrompt(opts: {
+  runId: string
+  skillName: string
+  prompt: string
+  onFrame?: (frame: object) => void
+}): Promise<string> {
+  const url = process.env.CLAUDE_SIDECAR_URL
+  const token = process.env.CLAUDE_SIDECAR_TOKEN
+  if (!url || !token) {
+    throw new Error('Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)')
+  }
   const res = await fetch(`${url.replace(/\/$/, '')}/run`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ runId: run.id, skillName: skill.claudeCodeSkillName, prompt }),
+    body: JSON.stringify({ runId: opts.runId, skillName: opts.skillName, prompt: opts.prompt }),
   })
   if (!res.ok || !res.body) {
     throw new Error(`Sidecar responded ${res.status} ${res.statusText}`)
@@ -72,7 +89,7 @@ export async function executeClaudeCodeSkill(
     const parsed = parseSseFrames(buffer)
     buffer = parsed.rest
     for (const frame of parsed.frames) {
-      broadcastRunEvent(run.id, frame)
+      opts.onFrame?.(frame)
       const rec = frame as { type?: string; result?: unknown; message?: unknown }
       if (rec.type === 'done' && typeof rec.result === 'string') result = rec.result
       if (rec.type === 'error') {
