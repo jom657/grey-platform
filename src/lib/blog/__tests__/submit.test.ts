@@ -20,6 +20,7 @@ jest.mock("@/lib/blog/publish", () => ({ publishBlogPostEverywhere: jest.fn() })
 jest.mock("@/lib/blog/channels", () => ({ getConnector: (c: string) => (c === "GBP" ? { channel: "GBP" } : null) }));
 jest.mock("@/lib/agents/image-gen", () => ({ generateImage: jest.fn() }));
 jest.mock("@/lib/agents/image-gen/drive-storage", () => ({ uploadGeneratedImageToDrive: jest.fn() }));
+jest.mock("@/lib/blog/graphics", () => ({ renderGraphic: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { buildBlogContext } from "@/lib/blog/context";
@@ -29,6 +30,8 @@ import { publishBlogPostEverywhere as publishBlogPost } from "@/lib/blog/publish
 import { generateImage } from "@/lib/agents/image-gen";
 import { uploadGeneratedImageToDrive } from "@/lib/agents/image-gen/drive-storage";
 import { submitBlogPost } from "@/lib/blog/submit";
+import { renderGraphic } from "@/lib/blog/graphics";
+import { Prisma } from "@prisma/client";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const now = new Date("2026-10-05T18:00:00Z");
@@ -67,7 +70,12 @@ const ctx = {
     paa: [],
     aiOverview: null,
   },
-  photos: [{ driveFileId: "f1", name: "x.jpg" }],
+  photos: [
+    { driveFileId: "f1", name: "x.jpg", source: "optimized", folder: "" },
+    { driveFileId: "f2", name: "job.jpg", source: "client", folder: "2026" },
+  ],
+  videos: [{ youtubeId: "dQw4w9WgXcQ", title: "How we fix AC", publishedAt: "" }],
+  clientName: "Acme Air",
   sitePages: [
     { title: "A", url: "https://acme.com/a/" },
     { title: "B", url: "https://www.acme.com/b/" },
@@ -88,6 +96,51 @@ beforeEach(() => {
   db.blogPost.findFirst.mockResolvedValue(null);
   (wpSlugTaken as jest.Mock).mockResolvedValue(false);
   db.blogPost.create.mockResolvedValue({ id: "b1" });
+});
+
+it("stores in-body media: photo + video as given, graphics rendered to Drive", async () => {
+  db.clientAccount.findUnique.mockResolvedValue({ project: { id: "pr1", overview: { brandColors: '["#0e7490"]' } } });
+  (renderGraphic as jest.Mock).mockResolvedValue(Buffer.from("jpg"));
+  (uploadGeneratedImageToDrive as jest.Mock).mockResolvedValue({ fileId: "g-file" });
+  const html = input.html.replace("<h2>B</h2>", "<p>[media:1]</p><h2>B</h2><p>[media:2]</p><p>[media:3]</p>");
+  await submitBlogPost(
+    {
+      ...input,
+      html,
+      media: [
+        { kind: "photo", driveFileId: "f2", alt: "Technician fixing an AC in Tampa" },
+        { kind: "graphic", template: "checklist", title: "Signs your AC needs repair", items: ["Warm air", "Noise", "Leaks"], alt: "AC warning signs" },
+        { kind: "video", youtubeId: "dQw4w9WgXcQ" },
+      ],
+    },
+    now
+  );
+  expect(renderGraphic).toHaveBeenCalledWith(expect.objectContaining({ template: "checklist" }), { brandHex: "#0e7490", businessName: "Acme Air" });
+  const { media } = db.blogPost.create.mock.calls[0][0].data;
+  expect(media).toEqual([
+    expect.objectContaining({ n: 1, kind: "photo", driveFileId: "f2" }),
+    expect.objectContaining({ n: 2, kind: "graphic", driveFileId: "g-file" }),
+    expect.objectContaining({ n: 3, kind: "video", youtubeId: "dQw4w9WgXcQ", title: "Video" }),
+  ]);
+});
+
+it("reports media problems together with draft problems, before claiming the period", async () => {
+  await expect(
+    submitBlogPost({ ...input, title: "x".repeat(80), media: [{ kind: "photo", driveFileId: "zzz", alt: "Some photo" }] }, now)
+  ).rejects.toThrow(/title must be.*media\[1\]\.driveFileId is not one of this client's photos/);
+  expect(db.blogAutomationConfig.updateMany).not.toHaveBeenCalled();
+});
+
+it("a failed graphic is left out with a warning, never blocking the post", async () => {
+  db.clientAccount.findUnique.mockResolvedValue({ project: { id: "pr1", overview: null } });
+  (renderGraphic as jest.Mock).mockRejectedValue(new Error("satori boom"));
+  const html = input.html.replace("<h2>B</h2>", "<p>[media:1]</p><h2>B</h2>");
+  const out = await submitBlogPost(
+    { ...input, html, media: [{ kind: "graphic", template: "steps", title: "How to reset", items: ["a", "b", "c"], alt: "Reset steps" }] },
+    now
+  );
+  expect(db.blogPost.create.mock.calls[0][0].data.media).toEqual(Prisma.DbNull);
+  expect(out.headline).toMatch(/Graphic "How to reset" left out \(satori boom\)/);
 });
 
 it("refuses outside WRITE mode", async () => {

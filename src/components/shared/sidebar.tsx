@@ -273,18 +273,23 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     { title: "Documentation", href: "/agents/help", icon: HelpCircle },
   ];
 
-  // Tools — internal automation surfaces are admin/manager only; the Vault is
-  // for the whole team (reveal tiers are enforced server-side).
+  // Tools — internal automation surfaces are admin/manager only; Content (blog
+  // pipeline) and the Vault are for the whole team (Blog settings + reveal tiers
+  // are enforced server-side).
   const isTeam = isAdminOrManager || userRole === "MEMBER";
   const toolsItems: NavItemDef[] = [
     ...(isAdminOrManager
       ? [
           { title: "LSA Automation", href: "/tools/lsa", icon: Megaphone },
           { title: "GBP Automation", href: "/tools/gbp", icon: Star },
-          { title: "Content", href: "/tools/content", icon: Newspaper },
         ]
       : []),
-    ...(isTeam ? [{ title: "Vault", href: "/tools/vault", icon: KeyRound }] : []),
+    ...(isTeam
+      ? [
+          { title: "Content", href: "/tools/content", icon: Newspaper },
+          { title: "Vault", href: "/tools/vault", icon: KeyRound },
+        ]
+      : []),
   ];
 
   const settingsItems: NavItemDef[] = [

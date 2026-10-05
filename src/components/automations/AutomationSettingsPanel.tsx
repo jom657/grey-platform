@@ -27,9 +27,12 @@ import {
 } from '@/components/ui/alert-dialog'
 import { updateAutomationSettings, updateAutomationInstructions } from '@/actions/automations'
 import { BRAIN_SECTIONS, CREDENTIALS_KEY } from '@/lib/clients/brain'
+import { BLOG_AUTOMATION_KEY } from '@/lib/blog/constants'
+import { BlogHouseRulesCard } from './BlogHouseRulesCard'
 
 type Automation = {
   id: string
+  key: string
   cronExpr: string
   digestChannel: string | null
   input: unknown
@@ -58,6 +61,7 @@ const PRESETS = [
 const SERP_PROVIDERS = [{ value: 'MCP_SCRAPER', label: 'MCP Scraper (default)' }]
 const TOKENS = ['{{clientName}}', '{{clientAccountId}}']
 const TOOLS = ['list_forum_mentions', 'serp_search', 'log_forum_mention']
+const BLOG_TOOLS = ['blog_run_context', 'blog_research_submit', 'blog_photo_preview', 'blog_submit']
 
 function readProvider(input: unknown): string {
   if (input && typeof input === 'object' && 'serpProvider' in input) {
@@ -154,13 +158,24 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
       toast[res.ok ? 'success' : 'error'](res.ok ? 'Instructions saved' : 'Failed')
     })
 
+  // Blog & Social: the process is code-owned (re-seeded with each release), so it's
+  // read-only here; the team's own rules go in the House rules card instead.
+  const isBlog = automation.key === BLOG_AUTOMATION_KEY
+  const tools = isBlog ? BLOG_TOOLS : TOOLS
+
   return (
     <div className="space-y-5">
+      {isBlog && <BlogHouseRulesCard />}
+
       {/* Instructions — the editable logic */}
       <SectionCard
         icon={FileCode2}
-        title="Instructions"
-        description="The full logic the agent follows for each enrolled client — this is what the automation does."
+        title={isBlog ? 'Process (managed by MagnetOS)' : 'Instructions'}
+        description={
+          isBlog
+            ? 'The fixed steps every run follows: research, writing structure, tool calls. Read-only; it updates with MagnetOS releases. Put your own rules in House rules above.'
+            : 'The full logic the agent follows for each enrolled client — this is what the automation does.'
+        }
       >
         <div className="mb-3 space-y-2 rounded-lg border border-border/50 bg-muted/25 p-3 text-[11px] text-muted-foreground">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -187,7 +202,7 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium text-foreground/70">Tools</span>
-            {TOOLS.map((t) => (
+            {tools.map((t) => (
               <code
                 key={t}
                 className="rounded bg-background/60 px-1.5 py-0.5 font-mono text-foreground/80 ring-1 ring-inset ring-border/50"
@@ -200,16 +215,19 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
         <Textarea
           value={instructions}
           onChange={(e) => setInstructions(e.target.value)}
-          rows={16}
-          className="font-mono text-xs leading-relaxed"
+          readOnly={isBlog}
+          rows={isBlog ? 10 : 16}
+          className={`font-mono text-xs leading-relaxed ${isBlog ? 'bg-muted/30 text-muted-foreground' : ''}`}
           placeholder="Describe, step by step, what the agent should do…"
         />
-        <div className="mt-3 flex justify-end">
-          <Button size="sm" onClick={saveInstructions} disabled={pendingInstr} className="gap-1.5">
-            <Wand2 className="h-3.5 w-3.5" />
-            {pendingInstr ? 'Saving…' : 'Save instructions'}
-          </Button>
-        </div>
+        {!isBlog && (
+          <div className="mt-3 flex justify-end">
+            <Button size="sm" onClick={saveInstructions} disabled={pendingInstr} className="gap-1.5">
+              <Wand2 className="h-3.5 w-3.5" />
+              {pendingInstr ? 'Saving…' : 'Save instructions'}
+            </Button>
+          </div>
+        )}
       </SectionCard>
 
       {/* Client context injection */}

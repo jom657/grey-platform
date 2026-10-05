@@ -79,3 +79,19 @@ it("client view hides Tier 2, rejected rows and every internal column", () => {
     { key: "t3", title: "p3 post", status: "Published", liveUrl: "https://acme.com/p3/", publishedAt: new Date("2026-10-03T00:00:00Z") },
   ]);
 });
+
+it("maps the client review stages for team and client", () => {
+  const rows = buildTrackerRows(
+    [topic("a", { status: "USED" }), topic("b", { status: "USED" }), topic("c", { status: "USED" }), topic("d", { status: "USED" })],
+    [
+      post("pa", { topicId: "a", status: "PENDING_APPROVAL" }),
+      post("pb", { topicId: "b", status: "CLIENT_REVIEW" }),
+      post("pc", { topicId: "c", status: "CHANGES_REQUESTED" }),
+      post("pd", { topicId: "d", status: "APPROVED" }),
+    ]
+  );
+  const byKey = Object.fromEntries(rows.map((r) => [r.key, r.status]));
+  expect(byKey).toEqual({ a: "DRAFT", b: "WITH_CLIENT", c: "CHANGES_REQUESTED", d: "APPROVED" });
+  const client = Object.fromEntries(clientTrackerRows(rows).map((r) => [r.key, r.status]));
+  expect(client).toEqual({ a: "In progress", b: "Needs your approval", c: "Changes requested", d: "Approved" });
+});

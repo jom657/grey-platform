@@ -1,14 +1,31 @@
 "use client";
 
+import { useState } from "react";
 import { format } from "date-fns";
-import { ExternalLink, ListChecks } from "lucide-react";
+import { toast } from "sonner";
+import { deleteBlogTopic } from "@/actions/blog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { ExternalLink, ListChecks, Loader2, Trash2 } from "lucide-react";
 import { TRACKER_STATUS_LABEL, type TrackerRow, type TrackerStatus, type ClientTrackerRow } from "@/lib/blog/tracker";
 import { Chip, TONE } from "./shared";
+import { downloadCsv, fileSlug, today } from "./csv";
 
 const TH = "p-2.5 text-left text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap";
 const TD = "p-2.5 align-top";
 const STATUS_CLS: Record<TrackerStatus, string> = {
   DRAFT: TONE.AMBER,
+  WITH_CLIENT: TONE.SKY,
+  CHANGES_REQUESTED: TONE.ROSE,
+  APPROVED: TONE.EMERALD,
   FAILED: TONE.ROSE,
   QUEUED: TONE.SKY,
   IDEA_TIER_1: TONE.PRIMARY,
@@ -17,8 +34,11 @@ const STATUS_CLS: Record<TrackerStatus, string> = {
   REJECTED: TONE.MUTED,
 };
 const CLIENT_CLS: Record<ClientTrackerRow["status"], string> = {
-  Planned: TONE.SKY,
-  "In review": TONE.AMBER,
+  Planned: TONE.MUTED,
+  "In progress": TONE.SKY,
+  "Needs your approval": TONE.AMBER,
+  "Changes requested": TONE.ROSE,
+  Approved: TONE.EMERALD,
   Published: TONE.EMERALD,
 };
 
@@ -47,6 +67,59 @@ function LiveLink({ url }: { url: string | null }) {
   );
 }
 
+/** Removes a not-yet-written topic, then calls `after` (refetch). Errors go to a toast. */
+export async function removeTrackerTopic(topicId: string, after: () => void) {
+  const res = await deleteBlogTopic(topicId);
+  if (res.ok) toast.success("Topic removed");
+  else toast.error(res.error);
+  after();
+}
+
+/** Trash button that asks for confirmation in a dialog before removing the topic. */
+function RemoveButton({ title, onRemove }: { title: string; onRemove: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (busy) return <Loader2 className="ml-auto h-3.5 w-3.5 animate-spin text-muted-foreground" />;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(true);
+        }}
+        title="Remove this topic"
+        aria-label="Remove this topic"
+        className="ml-auto grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this topic?</AlertDialogTitle>
+            <AlertDialogDescription>
+              &ldquo;{title}&rdquo; will be taken out of the queue and won&apos;t be written. This can&apos;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={async () => {
+                setBusy(true);
+                await onRemove().finally(() => setBusy(false));
+              }}
+            >
+              Remove topic
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
 function Empty({ text }: { text: string }) {
   return (
     <div className="rounded-2xl border border-dashed border-border/60 bg-card/20 px-6 py-14 text-center">
@@ -59,15 +132,20 @@ function Empty({ text }: { text: string }) {
   );
 }
 
-/** Team tracker: the Blogs-tab columns. Rows with a post open it when `onOpen` is given. */
+/**
+ * Team tracker: the Blogs-tab columns. Rows with a post open it when `onOpen` is
+ * given; topics not written yet get a remove button when `onRemove` is given.
+ */
 export function TrackerTable({
   rows,
   showClient,
   onOpen,
+  onRemove,
 }: {
   rows: TrackerRow[];
   showClient?: boolean;
   onOpen?: (blogPostId: string) => void;
+  onRemove?: (topicId: string) => Promise<void>;
 }) {
   if (rows.length === 0)
     return <Empty text="Approved keywords and the posts written from them show up here, from idea to published." />;
@@ -86,6 +164,7 @@ export function TrackerTable({
             <th className={TH}>Published</th>
             <th className={`${TH} text-right`}>Words</th>
             <th className={TH}>Notes</th>
+            {onRemove && <th className={TH} aria-label="Actions" />}
           </tr>
         </thead>
         <tbody>
@@ -116,6 +195,11 @@ export function TrackerTable({
                   {r.wordCount != null ? r.wordCount.toLocaleString() : "—"}
                 </td>
                 <td className={`${TD} max-w-[260px] text-[11.5px] text-muted-foreground`}>{r.notes ?? ""}</td>
+                {onRemove && (
+                  <td className={`${TD} w-px text-right`}>
+                    {r.removableTopicId && <RemoveButton title={r.title} onRemove={() => onRemove(r.removableTopicId!)} />}
+                  </td>
+                )}
               </tr>
             );
           })}
@@ -156,4 +240,36 @@ export function ClientTrackerTable({ rows }: { rows: ClientTrackerRow[] }) {
       </table>
     </div>
   );
+}
+
+/** Tracker → CSV with the Blogs-tab columns (kw-weakness-finder Step 8), plus Client. */
+export function downloadTrackerCsv(rows: TrackerRow[], name: string) {
+  downloadCsv(`blog-tracker-${fileSlug(name)}-${today()}.csv`, [
+    [
+      "Client",
+      "Title / Topic",
+      "Target Keyword",
+      "Content Angle",
+      "SERP Score",
+      "Current Rank",
+      "Status",
+      "Live URL",
+      "Published Date",
+      "Word Count",
+      "Notes",
+    ],
+    ...rows.map((r) => [
+      r.clientName,
+      r.title,
+      r.keyword,
+      r.angle,
+      r.serpScore,
+      r.currentRank,
+      TRACKER_STATUS_LABEL[r.status],
+      r.liveUrl,
+      r.publishedAt ? format(new Date(r.publishedAt), "yyyy-MM-dd") : "",
+      r.wordCount,
+      r.notes,
+    ]),
+  ]);
 }

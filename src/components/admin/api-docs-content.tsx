@@ -1982,7 +1982,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (45)</p>
+          <p className="text-sm font-medium mb-2">Available tools (48)</p>
           <p className="text-xs text-muted-foreground mb-3">
             <span className="inline-flex items-center gap-1"><span className="text-[10px] font-semibold rounded px-1 py-0.5 bg-muted text-muted-foreground ring-1 ring-inset ring-border/50">R</span> read-only</span>
             {" · "}
@@ -2064,6 +2064,9 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
                 ["blog_run_context", "R", "Run mode (RESEARCH / WRITE), client site, location, approved topic + research, site pages, recent posts, photos"],
                 ["blog_research_submit", "W", "Submit 10-15 candidate keywords. MagnetOS scores SERP weakness (Tier 1/2/Skip + angle) for team approval"],
                 ["blog_submit", "W", "Submit the blog post written from an approved keyword. MagnetOS validates, stores, publishes or queues"],
+                ["blog_photo_preview", "R", "Look at one of the client's blog photos (optimized or the client's own folder) before using it"],
+                ["blog_rules_get", "R", "The team's house rules for the blog writer + recent version history"],
+                ["blog_rules_update", "W", "Replace the house rules with a new full version (saved as a restorable version)"],
               ]},
             ].map((group) => (
               <div key={group.category}>

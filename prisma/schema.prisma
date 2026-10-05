@@ -2396,7 +2396,10 @@ enum BlogCadence {
 }
 
 enum BlogPostStatus {
-  PENDING_APPROVAL
+  PENDING_APPROVAL // team review (not visible to the client)
+  CLIENT_REVIEW // shared with the client (project → Blog tab): approve / post now / request changes
+  CHANGES_REQUESTED // the client asked for edits; team edits, then shares again
+  APPROVED // the client approved; the team publishes
   PUBLISHING
   PUBLISHED
   PARTIAL
@@ -2461,6 +2464,7 @@ model BlogAutomationConfig {
   manualMode         String? // "RESEARCH" | "WRITE" for the pending manual run
   manualSeedTopic    String?
   researchRemindedAt DateTime?
+  youtubeChannel     String? // client's YouTube channel (URL, @handle or UC… id): videos the writer can embed
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 }
@@ -2486,6 +2490,22 @@ model BlogTopic {
   createdAt       DateTime        @default(now())
 
   @@index([clientAccountId, status, position])
+}
+
+// House rules for an automation (e.g. "blog-social"): the team lead's own rules,
+// given to the agent on every run on top of the code-owned process. One row per
+// save; the newest row is the current rules (an empty body = no rules).
+model AutomationRuleVersion {
+  id            String   @id @default(cuid())
+  automationKey String
+  body          String   @db.Text
+  source        String // UI | AI | MCP | RESTORE
+  note          String?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+
+  @@index([automationKey, createdAt])
 }
 
 // kw-weakness-finder run: scored keyword table awaiting the team's APPROVE.
@@ -2524,6 +2544,9 @@ model BlogPost {
   imageSource      String? // "PHOTO" | "AI" | null
   imageDriveFileId String?
   imagePrompt      String?
+  // In-body media (src/lib/blog/media.ts): [{ n, kind: photo|graphic|video, ... , wpMediaId?, wpUrl? }].
+  // html holds <p>[media:N]</p> markers; MagnetOS renders them (preview, WordPress, downloads).
+  media            Json?
   status           BlogPostStatus  @default(PENDING_APPROVAL)
   wpPostId         Int?
   wpUrl            String?
@@ -2531,6 +2554,11 @@ model BlogPost {
   warning          String?
   note             String?
   reviewNotes      String?         @db.Text // the writer's notes for the reviewer (never published)
+  sharedWithClientAt DateTime? // blog-pipeline Step 7 "tag the client"
+  clientDecision     String? // "APPROVED" | "CHANGES_REQUESTED" | "POSTED"
+  clientDecisionAt   DateTime?
+  clientDecidedById  String?
+  clientFeedback     String?   @db.Text
   approvedById     String?
   autoPublished    Boolean         @default(false)
   manual           Boolean         @default(false) // created by "Create post" (always a draft)
@@ -2538,9 +2566,43 @@ model BlogPost {
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   socialPosts      SocialPost[]
+  video            BlogVideo?
 
   @@index([clientAccountId, createdAt])
   @@index([status])
+}
+
+// A short 9:16 video for a blog post, made by the client-video-pack skill on the
+// sidecar (src/lib/blog/video/). The agent downloads the photos and uploads the
+// result through job-scoped URLs (tokenHash, expires); MagnetOS delivers it to the
+// client's Drive "Media/Edited Videos" and embeds it when the post is published.
+model BlogVideo {
+  id               String    @id @default(cuid())
+  blogPostId       String    @unique
+  blogPost         BlogPost  @relation(fields: [blogPostId], references: [id], onDelete: Cascade)
+  clientAccountId  String
+  status           String // RENDERING | READY | FAILED
+  template         String?
+  tokenHash        String?
+  tokenExpiresAt   DateTime?
+  photoIds         Json // Drive file ids this job may download
+  driveFileId      String?
+  driveUrl         String?
+  thumbDriveFileId String?
+  title            String?
+  caption          String?   @db.Text
+  hashtags         Json?
+  notes            String?   @db.Text
+  error            String?   @db.Text
+  wpMediaId        Int?
+  wpUrl            String?
+  posterWpUrl      String?
+  requestedById    String?
+  startedAt        DateTime  @default(now())
+  finishedAt       DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  @@index([clientAccountId])
 }
 
 model SocialPost {

@@ -52,11 +52,12 @@ export async function wpUploadMedia(
   creds: WpCreds,
   bytes: Buffer,
   filename: string,
-  meta: { altText: string; caption: string; title: string }
+  meta: { altText: string; caption: string; title: string },
+  contentType = "image/jpeg"
 ): Promise<{ id: number; url: string }> {
   const res = await wpFetch(creds, "/media", {
     method: "POST",
-    headers: { "Content-Type": "image/jpeg", "Content-Disposition": `attachment; filename="${filename}"` },
+    headers: { "Content-Type": contentType, "Content-Disposition": `attachment; filename="${filename}"` },
     body: new Uint8Array(bytes),
   });
   const j = (await res.json()) as { id: number; source_url: string };

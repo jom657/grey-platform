@@ -1,8 +1,11 @@
 import sharp from "sharp";
-import type { BlogPostStatus, SocialChannel, SocialPostStatus } from "@prisma/client";
+import { Prisma, type BlogPostStatus, type BlogVideo, type SocialChannel, type SocialPostStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getOrCreateBlogConfig, getBlogWpCreds } from "@/lib/blog/config";
-import { wpUploadMedia, wpCreatePost, wpDetectSeoPlugin } from "@/lib/wordpress/client";
+import { wpUploadMedia, wpCreatePost, wpDetectSeoPlugin, type WpCreds } from "@/lib/wordpress/client";
+import { parseMedia, renderBlogHtml, type MediaItem } from "@/lib/blog/media";
+import { videoBlockHtml, insertVideoBlock } from "@/lib/blog/video/embed";
+import { downloadFile } from "@/lib/blog/video/drive";
 import { fetchFullImage } from "@/lib/photos/drive";
 import { driveDirectUrl } from "@/lib/gbp/media";
 import { getConnector } from "@/lib/blog/channels";
@@ -27,6 +30,70 @@ export function rollupStatus(
   if (ok === 0 && bad === 0) return "PENDING_APPROVAL";
   if (bad > 0) return ok > 0 ? "PARTIAL" : "FAILED";
   return "PUBLISHED";
+}
+
+/**
+ * Uploads the body photos + graphics to the WordPress media library (resized to
+ * 2048px JPEG; sharp drops all camera metadata, so no customer GPS/EXIF leaks).
+ * Each upload is saved on the post at once, so a retry never uploads twice. A
+ * failed image is left out of the body with a warning.
+ */
+async function uploadBodyMedia(
+  postId: string,
+  creds: WpCreds,
+  slug: string,
+  items: MediaItem[],
+  warnings: string[]
+): Promise<MediaItem[]> {
+  const out = [...items];
+  for (let i = 0; i < out.length; i++) {
+    const m = out[i];
+    if (m.kind === "video" || m.wpUrl || !m.driveFileId) continue;
+    try {
+      const bytes = await sharp(await fetchFullImage(m.driveFileId))
+        .rotate()
+        .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 85, mozjpeg: true })
+        .toBuffer();
+      const up = await wpUploadMedia(creds, bytes, `${slug}-${m.n}.jpg`, { altText: m.alt, caption: m.caption ?? "", title: m.alt });
+      out[i] = { ...m, wpMediaId: up.id, wpUrl: up.url };
+      await prisma.blogPost.update({ where: { id: postId }, data: { media: out as unknown as Prisma.InputJsonValue } });
+    } catch (e) {
+      warnings.push(`Body image "${m.alt}" not uploaded (${msg(e)})`);
+    }
+  }
+  return out;
+}
+
+/**
+ * The post's READY video → the client's WordPress media library (MP4 + poster),
+ * saved on the job at once so a retry never uploads twice. Returns the video
+ * block for the body, or null (no video, or the upload failed: warning only).
+ */
+async function uploadBlogVideo(video: BlogVideo | null, creds: WpCreds, slug: string, warnings: string[]): Promise<string | null> {
+  if (!video || video.status !== "READY" || !video.driveFileId) return null;
+  const title = video.title ?? "Video";
+  try {
+    let { wpUrl, posterWpUrl } = video;
+    if (!wpUrl) {
+      const up = await wpUploadMedia(creds, await downloadFile(video.driveFileId), `${slug}-video.mp4`, { altText: title, caption: "", title }, "video/mp4");
+      wpUrl = up.url;
+      await prisma.blogVideo.update({ where: { id: video.id }, data: { wpMediaId: up.id, wpUrl } });
+    }
+    if (!posterWpUrl && video.thumbDriveFileId) {
+      try {
+        const bytes = await sharp(await fetchFullImage(video.thumbDriveFileId)).rotate().jpeg({ quality: 85 }).toBuffer();
+        posterWpUrl = (await wpUploadMedia(creds, bytes, `${slug}-video-poster.jpg`, { altText: title, caption: "", title })).url;
+        await prisma.blogVideo.update({ where: { id: video.id }, data: { posterWpUrl } });
+      } catch (e) {
+        warnings.push(`Video poster not uploaded (${msg(e)})`);
+      }
+    }
+    return videoBlockHtml({ url: wpUrl, posterUrl: posterWpUrl, title });
+  } catch (e) {
+    warnings.push(`Video not uploaded, the post went out without it (${msg(e)})`);
+    return null;
+  }
 }
 
 async function publishChannel(
@@ -56,16 +123,27 @@ async function publishChannel(
  * click + auto-publish) can't double post; wpPostId is saved the moment
  * WordPress answers, so WordPress is never created twice.
  */
+/** Statuses a post can be published from (team review, any client stage, retries). */
+const PUBLISHABLE: BlogPostStatus[] = [
+  "PENDING_APPROVAL",
+  "CLIENT_REVIEW",
+  "CHANGES_REQUESTED",
+  "APPROVED",
+  "PARTIAL",
+  "FAILED",
+  "PUBLISHED",
+];
+
 export async function publishBlogTargets(
   id: string,
   targets: PublishTargets,
   opts: { userId?: string; auto?: boolean } = {}
 ): Promise<PublishResult> {
-  const post = await prisma.blogPost.findUnique({ where: { id }, include: { socialPosts: true } });
+  const post = await prisma.blogPost.findUnique({ where: { id }, include: { socialPosts: true, video: true } });
   if (!post) return { ok: false, error: "Post not found" };
 
   const claim = await prisma.blogPost.updateMany({
-    where: { id, status: { in: ["PENDING_APPROVAL", "PARTIAL", "FAILED", "PUBLISHED"] } },
+    where: { id, status: { in: PUBLISHABLE } },
     data: { status: "PUBLISHING" },
   });
   if (claim.count !== 1) return { ok: false, error: "Post is already being published or was rejected" };
@@ -92,11 +170,15 @@ export async function publishBlogTargets(
           warnings.push(`Featured image not uploaded (${msg(e)})`);
         }
       }
+      const media = await uploadBodyMedia(id, creds, post.slug, parseMedia(post.media), warnings);
+      let html = renderBlogHtml(post.html, media, { mode: "wordpress" });
+      const videoBlock = await uploadBlogVideo(post.video, creds, post.slug, warnings);
+      if (videoBlock) html = insertVideoBlock(html, videoBlock);
       const seo = await wpDetectSeoPlugin(creds).catch(() => null);
       const wp = await wpCreatePost(creds, {
         title: post.title,
         slug: post.slug,
-        html: post.html,
+        html,
         excerpt: post.metaDescription,
         categoryId: config.wpCategoryId,
         featuredMediaId,
@@ -125,7 +207,9 @@ export async function publishBlogTargets(
     finals.push({ status: await publishChannel(s, { clientAccountId: post.clientAccountId, link: wpUrl, imageUrl }) });
   }
 
-  const status = rollupStatus(wpState, finals);
+  // Nothing went out (e.g. no target chosen): keep the post where it was in review.
+  const rolled = rollupStatus(wpState, finals);
+  const status = rolled === "PENDING_APPROVAL" ? post.status : rolled;
   const anyLive = wpState === "published" || finals.some((f) => f.status === "PUBLISHED");
   await prisma.blogPost.update({
     where: { id },
