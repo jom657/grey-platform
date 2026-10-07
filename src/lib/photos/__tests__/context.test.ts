@@ -14,6 +14,7 @@ jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocationNames: jest.fn().moc
 jest.mock("@/lib/photos/config", () => ({
   ...jest.requireActual("@/lib/photos/config"),
   getOrCreatePhotoConfig: jest.fn(),
+  geocodeCity: jest.fn(),
 }));
 jest.mock("@/lib/photos/drive", () => ({
   findChildFolder: jest.fn().mockResolvedValue("projPhotos"),
@@ -22,7 +23,7 @@ jest.mock("@/lib/photos/drive", () => ({
 }));
 
 import prisma from "@/lib/prisma";
-import { getOrCreatePhotoConfig } from "@/lib/photos/config";
+import { geocodeCity, getOrCreatePhotoConfig } from "@/lib/photos/config";
 import { listImagesRecursive } from "@/lib/photos/drive";
 import { buildRunContext } from "@/lib/photos/context";
 
@@ -72,11 +73,50 @@ it("returns new candidates, keeps held ones with their score, drops processed", 
   );
 });
 
-it("blocks when there are no locations", async () => {
+it("blocks when there are no locations and no service area", async () => {
   (getOrCreatePhotoConfig as jest.Mock).mockResolvedValue({ ...cfg, geoPoints: [] });
   const ctx = await buildRunContext("cla_1");
   expect(ctx.blocked).toMatch(/locations/i);
+  expect(geocodeCity).not.toHaveBeenCalled();
   expect(listImagesRecursive).not.toHaveBeenCalled();
+});
+
+it("fills locations from the service area and saves them to Photo settings", async () => {
+  (getOrCreatePhotoConfig as jest.Mock).mockResolvedValue({ ...cfg, geoPoints: [] });
+  db.clientAccount.findUnique.mockResolvedValue({
+    businessName: "Rise Up Garage Doors",
+    services: "Garage Door Installation",
+    serviceArea: "Plano",
+    address: "1 Main St, Plano, TX 75024",
+    clientDrive: null,
+    project: { googleDriveFolderId: "root" },
+  });
+  (geocodeCity as jest.Mock).mockResolvedValue({ lat: 33, lng: -96.7 });
+  (listImagesRecursive as jest.Mock).mockResolvedValue([]);
+  db.photoCandidate.findMany.mockResolvedValue([]);
+  const ctx = await buildRunContext("cla_1");
+  expect(ctx.blocked).toBeNull();
+  expect(ctx.geoPoints).toEqual([{ city: "Plano", state: "TX", lat: 33, lng: -96.7 }]);
+  expect(ctx.locationsNote).toMatch(/service area/);
+  expect(db.photoAutomationConfig.update).toHaveBeenCalledWith({
+    where: { id: "c" },
+    data: { geoPoints: [{ city: "Plano", state: "TX", lat: 33, lng: -96.7 }] },
+  });
+});
+
+it("blocks with the service area quoted when no city in it can be used", async () => {
+  (getOrCreatePhotoConfig as jest.Mock).mockResolvedValue({ ...cfg, geoPoints: [] });
+  db.clientAccount.findUnique.mockResolvedValue({
+    businessName: "X",
+    services: "Roofing",
+    serviceArea: "Springfield metro",
+    address: null,
+    clientDrive: null,
+    project: { googleDriveFolderId: "root" },
+  });
+  const ctx = await buildRunContext("cla_1");
+  expect(ctx.blocked).toMatch(/Springfield metro/);
+  expect(db.photoAutomationConfig.update).not.toHaveBeenCalled();
 });
 
 it("blocks when the client has no services", async () => {

@@ -2,7 +2,8 @@ import type { PhotoAutomationConfig } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { isDriveConfigured, extractFolderIdFromUrl } from "@/lib/google-drive";
 import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
-import { getOrCreatePhotoConfig, parseGeoPoints, parseServices, type GeoPoint } from "@/lib/photos/config";
+import { geocodeCity, getOrCreatePhotoConfig, parseGeoPoints, parseServices, type GeoPoint } from "@/lib/photos/config";
+import { geocodeServiceArea, parseServiceArea, stateFromAddress } from "@/lib/photos/service-area";
 import { findChildFolder, ensureChildFolder, listImagesRecursive } from "@/lib/photos/drive";
 import { slugify } from "@/lib/photos/naming";
 
@@ -23,6 +24,8 @@ export type RunContext = {
   clientSlug: string;
   services: string[];
   geoPoints: GeoPoint[];
+  /** Set when this run filled the locations from the client's service area. */
+  locationsNote: string | null;
   maxPerRun: number;
   autoPublish: boolean;
   photosFolderId: string | null;
@@ -34,8 +37,36 @@ export type RunContext = {
 async function loadClient(clientAccountId: string) {
   return prisma.clientAccount.findUnique({
     where: { id: clientAccountId },
-    select: { businessName: true, services: true, clientDrive: true, project: { select: { googleDriveFolderId: true } } },
+    select: {
+      businessName: true,
+      services: true,
+      serviceArea: true,
+      address: true,
+      clientDrive: true,
+      project: { select: { googleDriveFolderId: true } },
+    },
   });
+}
+
+/**
+ * No locations in Photo settings → take them from the client's service area
+ * (Clients page), geocode, and save them to Photo settings so it happens once
+ * and the team can edit them there afterwards.
+ */
+async function locationsFromServiceArea(
+  config: PhotoAutomationConfig,
+  client: { serviceArea: string | null; address: string | null }
+): Promise<{ points: GeoPoint[]; note: string | null }> {
+  const cities = parseServiceArea(client.serviceArea, stateFromAddress(client.address));
+  if (cities.length === 0) return { points: [], note: null };
+  const { points, skipped } = await geocodeServiceArea(cities, geocodeCity);
+  if (points.length > 0) {
+    await prisma.photoAutomationConfig.update({ where: { id: config.id }, data: { geoPoints: points } });
+  }
+  const note =
+    `Locations taken from the client's service area and saved to Photo settings` +
+    (skipped.length ? ` (couldn't find: ${skipped.join("; ")})` : "");
+  return { points, note };
 }
 
 /** Configured folder → "Project Photos" under the project folder → the project folder → the client's Drive link. */
@@ -61,6 +92,7 @@ export async function buildRunContext(clientAccountId: string): Promise<RunConte
     clientSlug: slugify(client?.businessName ?? ""),
     services: parseServices(client?.services),
     geoPoints: parseGeoPoints(config.geoPoints),
+    locationsNote: null,
     maxPerRun: config.maxPerRun,
     autoPublish: config.autoPublish,
     photosFolderId: null,
@@ -73,8 +105,17 @@ export async function buildRunContext(clientAccountId: string): Promise<RunConte
   if (!client) return block("Client not found");
   if (!isDriveConfigured()) return block("Google Drive is not configured in MagnetOS");
   if (base.services.length === 0) return block("No services on the client record (Clients page → services)");
+  if (base.geoPoints.length === 0) {
+    const { points, note } = await locationsFromServiceArea(config, client);
+    base.geoPoints = points;
+    base.locationsNote = note;
+  }
   if (base.geoPoints.length === 0)
-    return block("No locations set (Automations → Photo Optimization → Clients → Photo settings)");
+    return block(
+      client.serviceArea?.trim()
+        ? `No usable cities in the client's service area ("${client.serviceArea.trim().slice(0, 120)}"). Add "City, ST" entries on the Clients page or in Photo settings.`
+        : "No locations set. Add the service area on the Clients page, or cities in Automations → Photo Optimization → Clients → Photo settings"
+    );
   const [gbpLocationName] = await getClientGbpLocationNames(clientAccountId);
   if (!gbpLocationName) return block("No GBP location linked to this client (Tools → GBP)");
   const photosFolderId = await resolvePhotosFolder(clientAccountId, config);
