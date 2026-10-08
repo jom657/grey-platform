@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { postToDocx, postToHtmlDocument, postToMarkdown } from "@/lib/blog/export";
 import { parseMedia, renderBlogHtml } from "@/lib/blog/media";
+import { renderDesignedPost } from "@/lib/blog/template/post";
 
 // GET /api/blog/posts/[id]/download?format=docx|md|html — team only (CLIENT users get 403).
 
@@ -31,6 +32,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       metaDescription: true,
       html: true,
       media: true,
+      doc: true,
+      clientAccountId: true,
       reviewNotes: true,
       topicId: true,
       clientAccount: { select: { businessName: true } },
@@ -41,9 +44,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     ? await prisma.blogTopic.findUnique({ where: { id: post.topicId }, select: { angle: true, serpScore: true } })
     : null;
   const media = parseMedia(post.media);
-  // HTML download: once published, the body exactly as on WordPress; before that, placeholders.
+  // HTML download of a template post: the paste-ready designed body (as build.py outputs it;
+  // body images appear once they're uploaded at publish). Otherwise: once published, the
+  // body exactly as on WordPress; before that, placeholders.
+  const designed =
+    format === "html" ? await renderDesignedPost({ id, clientAccountId: post.clientAccountId, doc: post.doc, media: post.media }, "wordpress").catch(() => null) : null;
   const published = media.some((m) => m.kind !== "video" && m.wpUrl);
-  const html = renderBlogHtml(post.html, media, published && format === "html" ? { mode: "wordpress" } : { mode: "text" });
+  const html =
+    designed?.html ?? renderBlogHtml(post.html, media, published && format === "html" ? { mode: "wordpress" } : { mode: "text" });
   const data = {
     ...post,
     html,

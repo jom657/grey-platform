@@ -12,6 +12,7 @@ import type { ClientTrackerRow } from "@/lib/blog/tracker";
 import { clientDecideBlogPost, clientApproveKeywords, clientRejectKeywords } from "@/actions/blog-client";
 import { ClientTrackerTable } from "@/components/tools/content/TrackerTable";
 import { ARTICLE, Chip, TONE } from "@/components/tools/content/shared";
+import { DesignedPreview } from "@/components/tools/content/DesignedPreview";
 
 type Result = { ok: true; message?: string } | { ok: false; error: string };
 
@@ -85,7 +86,11 @@ function DraftCard({
       </button>
       {open && (
         <div className="max-h-[60vh] overflow-y-auto border-t border-border/60 px-5 py-4">
-          <article className={ARTICLE} dangerouslySetInnerHTML={{ __html: draft.html }} />
+          {draft.designed ? (
+            <DesignedPreview html={draft.html} />
+          ) : (
+            <article className={ARTICLE} dangerouslySetInnerHTML={{ __html: draft.html }} />
+          )}
         </div>
       )}
 

@@ -31,6 +31,7 @@ import { getBlogPost, updateBlogDraft, publishBlogPostTo, rejectBlogPost, shareB
 import { BLOG_LIMITS, CHANNEL_LABELS, CHANNEL_LIMITS, CONNECTED_CHANNELS } from "@/lib/blog/constants";
 import { ARTICLE, Chip, POST_STATUS, SOCIAL_STATUS, driveThumb, postStatusLabel } from "./shared";
 import { BlogVideoCard } from "./BlogVideoCard";
+import { DesignedPreview } from "./DesignedPreview";
 
 type Post = NonNullable<Awaited<ReturnType<typeof getBlogPost>>>;
 type Targets = { wordpress: boolean; channels: SocialChannel[] };
@@ -400,7 +401,18 @@ export function BlogPostPanel({
                     </span>
                   )}
                 </p>
-                <article className={ARTICLE} dangerouslySetInnerHTML={{ __html: post.previewHtml }} />
+                {post.designWarning && (
+                  <p className="flex items-start gap-1.5 text-[12px] text-amber-700 dark:text-amber-300">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    {post.designWarning}
+                  </p>
+                )}
+                {post.designed ? (
+                  // The agency blog template, as the client's site will show it (it's built for a white page).
+                  <DesignedPreview html={post.previewHtml} />
+                ) : (
+                  <article className={ARTICLE} dangerouslySetInnerHTML={{ __html: post.previewHtml }} />
+                )}
                 {!post.wpPostId && (
                   <p className="pt-2 text-[12px] text-muted-foreground">
                     The article can&apos;t be edited here. Edit it in WordPress after posting, or reject with a note and it will be

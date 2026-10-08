@@ -1,4 +1,5 @@
-import type { BlogAutomationConfig, BlogCadence, Prisma, SocialChannel } from "@prisma/client";
+import { Prisma, type BlogAutomationConfig, type BlogCadence, type SocialChannel } from "@prisma/client";
+import { buildPalette, parseDesign, PaletteError, type BlogDesign } from "@/lib/blog/template/brand";
 import prisma from "@/lib/prisma";
 import { encryptKey, decryptKey } from "@/lib/agents/security/crypto";
 import type { WpCreds } from "@/lib/wordpress/client";
@@ -56,6 +57,8 @@ export type BlogConfigInput = {
   wpAppPassword?: string | null; // undefined = keep, "" / null = clear
   wpCategoryId?: number | null;
   youtubeChannel?: string | null;
+  /** wp-blog-template design; null = back to the defaults (Overview colours / navy + blue). */
+  design?: BlogDesign | null;
   makeDueNow?: boolean;
 };
 
@@ -84,6 +87,20 @@ export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomat
     const v = input.youtubeChannel?.trim() || null;
     if (v && !parseChannelInput(v)) throw new BlogConfigError("YouTube channel must be a youtube.com channel link, an @handle or a UC… channel id");
     patch.youtubeChannel = v;
+  }
+  if (input.design !== undefined) {
+    if (input.design === null) patch.design = Prisma.DbNull;
+    else {
+      const d = parseDesign({ ...input.design, source: input.design.source ?? "manual" });
+      if (!d) throw new BlogConfigError("Brand colours must be 6-digit hex values, e.g. #231129");
+      try {
+        buildPalette(d);
+      } catch (e) {
+        throw new BlogConfigError(e instanceof PaletteError ? e.message : String(e));
+      }
+      if (d.quoteUrl && !/^https:\/\//.test(d.quoteUrl)) throw new BlogConfigError("The contact / estimate page must be an https:// URL");
+      patch.design = d as unknown as Prisma.InputJsonValue;
+    }
   }
   if (input.makeDueNow) patch.nextDueAt = null;
   return patch;

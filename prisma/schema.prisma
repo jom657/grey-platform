@@ -2465,6 +2465,9 @@ model BlogAutomationConfig {
   manualSeedTopic    String?
   researchRemindedAt DateTime?
   youtubeChannel     String? // client's YouTube channel (URL, @handle or UC… id): videos the writer can embed
+  // wp-blog-template design for this client (src/lib/blog/template/brand.ts): brand colors,
+  // wrapper class, CTA micro lines, trust pills, button labels, language. Null = defaults.
+  design             Json?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 }
@@ -2547,6 +2550,10 @@ model BlogPost {
   // In-body media (src/lib/blog/media.ts): [{ n, kind: photo|graphic|video, ... , wpMediaId?, wpUrl? }].
   // html holds <p>[media:N]</p> markers; MagnetOS renders them (preview, WordPress, downloads).
   media            Json?
+  // The agency wp-blog-template config the writer filled (src/lib/blog/doc.ts). When set,
+  // MagnetOS renders the designed body from it (template/render.ts); `html` is then the plain
+  // semantic version used for word counts, checks and Markdown/Word downloads.
+  doc              Json?
   status           BlogPostStatus  @default(PENDING_APPROVAL)
   wpPostId         Int?
   wpUrl            String?

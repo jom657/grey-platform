@@ -6,6 +6,12 @@ jest.mock("@/lib/prisma", () => ({
     blogKeywordResearch: { findFirst: jest.fn() },
     blogPost: { findMany: jest.fn() },
     photoAutomationConfig: { findUnique: jest.fn() },
+    gbpReviewRecord: {
+      findMany: jest.fn(async () => [
+        { reviewId: "r1", reviewer: "Josephine Miller", comment: "They flushed our water heater and the smell was gone the same day. Friendly and honest.", reviewCreateTime: new Date("2026-09-01") },
+        { reviewId: "r2", reviewer: "Sam", comment: "Great!", reviewCreateTime: null },
+      ]),
+    },
   },
 }));
 jest.mock("@/lib/blog/config", () => ({
@@ -13,7 +19,11 @@ jest.mock("@/lib/blog/config", () => ({
   getOrCreateBlogConfig: jest.fn(),
 }));
 jest.mock("@/lib/agents/security/crypto", () => ({ decryptKey: (s: string) => s, encryptKey: (s: string) => s }));
-jest.mock("@/lib/wordpress/client", () => ({ wpListPosts: jest.fn(), wpPublicList: jest.fn() }));
+jest.mock("@/lib/wordpress/client", () => ({
+  wpListPosts: jest.fn(),
+  wpPublicList: jest.fn(),
+  wpRecentPostCards: jest.fn(async () => [{ title: "Hello", url: "https://acme.com/hello/", image: "https://acme.com/h.jpg" }]),
+}));
 jest.mock("@/lib/blog/topics", () => ({ fetchStrikingQueries: jest.fn() }));
 jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured: () => true, magnetQuery: jest.fn() }));
 jest.mock("@/lib/photos/drive", () => ({ listImagesRecursive: jest.fn() }));
@@ -103,7 +113,7 @@ it("works without WordPress (public post list instead)", async () => {
   expect(c.wordpressConfigured).toBe(false);
   expect(wpListPosts).not.toHaveBeenCalled();
   expect(wpPublicList).toHaveBeenCalledWith("https://acme.com", "posts");
-  expect(c.recentPosts[0]).toEqual({ title: "Pub", url: "https://acme.com/pub/" });
+  expect(c.recentPosts[0]).toEqual({ title: "Pub", url: "https://acme.com/pub/", image: null });
 });
 
 it("a stale manual request doesn't bypass NOT_DUE", async () => {
@@ -161,8 +171,8 @@ it("writes from the oldest queued topic with its research", async () => {
   expect(c.topic).toMatchObject({ id: "t1", source: "RESEARCH", angle: "problem-solution", serpScore: 72, paa: ["Why?"] });
   expect(c.research).toBeNull();
   expect(c.recentPosts).toEqual([
-    { title: "Hello", url: "https://acme.com/hello/" },
-    { title: "Old", url: "https://acme.com/old/" },
+    { title: "Hello", url: "https://acme.com/hello/", image: "https://acme.com/h.jpg" },
+    { title: "Old", url: "https://acme.com/old/", image: null },
   ]);
   // Optimized first, then the client's own folder (newest first, minus duplicates).
   expect(c.photos).toEqual([
@@ -171,6 +181,12 @@ it("writes from the oldest queued topic with its research", async () => {
     { driveFileId: "c1", name: "IMG_1.jpg", source: "client", folder: "Jobs" },
   ]);
   expect(c.videos).toEqual([]); // no YouTube channel in Blog settings
+  // Real 5-star reviews with enough text, first name + last initial.
+  expect(c.reviews).toEqual([
+    { id: "r1", name: "Josephine M.", text: expect.stringContaining("flushed our water heater"), date: "2026-09-01" },
+  ]);
+  // The site's posts carry their featured image for the Related Reading cards.
+  expect(c.recentPosts.find((x) => x.title === "Hello")).toMatchObject({ image: "https://acme.com/h.jpg" });
 });
 
 it("lists the client's YouTube videos when a channel is set", async () => {

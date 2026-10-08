@@ -18,13 +18,15 @@ export type BlogVideoView = {
   driveUrl: string | null;
   hasThumbnail: boolean;
   onWordPress: boolean;
+  /** The live blog post, once published: goes into the video's YouTube description. */
+  blogUrl: string | null;
   startedAt: Date;
   finishedAt: Date | null;
 };
 
 export async function getBlogVideo(postId: string): Promise<BlogVideoView | null> {
   await requireAdminOrManager();
-  const v = await prisma.blogVideo.findUnique({ where: { blogPostId: postId } });
+  const v = await prisma.blogVideo.findUnique({ where: { blogPostId: postId }, include: { blogPost: { select: { wpUrl: true } } } });
   if (!v) return null;
   const stale = isStale(v);
   return {
@@ -38,6 +40,7 @@ export async function getBlogVideo(postId: string): Promise<BlogVideoView | null
     driveUrl: v.driveUrl,
     hasThumbnail: !!v.thumbDriveFileId,
     onWordPress: !!v.wpUrl,
+    blogUrl: v.blogPost.wpUrl,
     startedAt: v.startedAt,
     finishedAt: v.finishedAt,
   };

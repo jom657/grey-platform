@@ -21,6 +21,8 @@ import {
   testBlogYoutube,
 } from '@/actions/blog'
 import { ALL_CHANNELS, CHANNEL_LABELS, CONNECTED_CHANNELS, SOCIAL_ENABLED } from '@/lib/blog/constants'
+import type { BlogDesign } from '@/lib/blog/template/brand'
+import { BlogDesignSection } from './BlogDesignSection'
 
 type Settings = Awaited<ReturnType<typeof getBlogSettings>>
 
@@ -60,6 +62,8 @@ export function BlogSettingsSheet({
   const [testing, startTesting] = useTransition()
   const [busy, startBusy] = useTransition()
   const [checkingYt, startCheckingYt] = useTransition()
+  const [designDraft, setDesignDraft] = useState<BlogDesign | null>(null)
+  const onDesignChange = useCallback((d: BlogDesign | null) => setDesignDraft(d), [])
 
   const apply = useCallback((r: Settings) => {
     setS(r)
@@ -87,9 +91,11 @@ export function BlogSettingsSheet({
         ...(wp.password ? { wpAppPassword: wp.password } : {}),
         wpCategoryId: s.wpCategoryId,
         youtubeChannel: s.youtubeChannel?.trim() || null,
+        ...(designDraft ? { design: designDraft } : {}),
       })
       if (!res.ok) return void toast.error(res.error)
       toast.success('Blog settings saved')
+      setDesignDraft(null)
       await load()
     })
   }
@@ -273,6 +279,14 @@ export function BlogSettingsSheet({
                 Test the connection to load the site&apos;s categories. Pre-filled from Photo settings when set there.
               </p>
             </section>
+
+            <BlogDesignSection
+              key={`${clientAccountId}:${JSON.stringify(s.design)}`}
+              clientAccountId={clientAccountId}
+              saved={s.design}
+              fallback={s.designFallback}
+              onChange={onDesignChange}
+            />
 
             <section className="space-y-2 border-t border-border/60 pt-4">
               <Label htmlFor="blog-yt">YouTube channel</Label>

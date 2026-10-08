@@ -9,7 +9,8 @@ export type SubmitDraft = {
   title: string;
   slug: string;
   metaDescription: string;
-  html: string;
+  /** Legacy raw-HTML body. Template posts send `doc` instead and MagnetOS derives this. */
+  html?: string;
   social: Partial<Record<SocialChannel, string>>;
   /** For the reviewer only, never published: cannibalization checks, facts used + sources, claims avoided, open items. */
   notes?: string | null;
@@ -86,8 +87,18 @@ const hashtagsOf = (s: string) => s.match(/#[\p{L}\p{N}_]+/gu) ?? [];
  */
 export function validateDraft(
   draft: SubmitDraft,
-  opts: { domain: string; channels: SocialChannel[]; knownPaths?: string[] }
+  opts: {
+    domain: string;
+    channels: SocialChannel[];
+    knownPaths?: string[];
+    /**
+     * false = a template post (BlogPost.doc): the body was checked by validateDoc, so
+     * skip the legacy HTML rules (Short answer opener, FAQ, link counts).
+     */
+    bodyChecks?: boolean;
+  }
 ) {
+  const bodyChecks = opts.bodyChecks !== false;
   const problems: string[] = [];
   const L = BLOG_LIMITS;
 
@@ -105,6 +116,22 @@ export function validateDraft(
   if (!slug) problems.push("slug is empty");
 
   const html = sanitizeBlogHtml((draft.html ?? "").replace(/\s*[–—]\s*/g, ", "));
+  if (bodyChecks) checkLegacyBody(html, opts, problems);
+
+  const banned = bannedWordsIn(`${title} ${metaDescription}${bodyChecks ? ` ${textOf(html)}` : ""}`);
+  if (banned.length) problems.push(`remove AI buzzwords from the post: ${banned.join(", ")}`);
+  const social: Partial<Record<SocialChannel, string>> = {};
+  validateSocial(draft, opts.channels, problems, social);
+
+  const notes = (draft.notes ?? "").trim().slice(0, 6000) || null;
+
+  if (problems.length) throw new BlogSubmitError(problems.join("; "));
+  return { keyword, title, slug, metaDescription, html, social, notes };
+}
+
+/** The original raw-HTML body rules (posts written before the template). */
+function checkLegacyBody(html: string, opts: { domain: string; knownPaths?: string[] }, problems: string[]) {
+  const L = BLOG_LIMITS;
   const words = countWords(html);
   if (words < L.wordsMin || words > L.wordsMax) problems.push(`body must be ${L.wordsMin}-${L.wordsMax} words (got ${words})`);
   if (!/^<p>\s*<strong>\s*short answer:?\s*<\/strong>/i.test(html))
@@ -130,14 +157,17 @@ export function validateDraft(
   }
   if (internal < L.minInternalLinks)
     problems.push(`body needs at least ${L.minInternalLinks} internal links to ${opts.domain} (got ${internal})`);
+}
 
-  const banned = bannedWordsIn(`${title} ${metaDescription} ${textOf(html)}`);
-  if (banned.length) problems.push(`remove AI buzzwords from the post: ${banned.join(", ")}`);
-
-  const social: Partial<Record<SocialChannel, string>> = {};
+function validateSocial(
+  draft: SubmitDraft,
+  channels: SocialChannel[],
+  problems: string[],
+  social: Partial<Record<SocialChannel, string>>
+) {
   for (const [ch, raw] of Object.entries(draft.social ?? {}) as [SocialChannel, string | undefined][]) {
     if (raw === undefined || raw === null) continue;
-    if (!opts.channels.includes(ch)) {
+    if (!channels.includes(ch)) {
       problems.push(`${ch} is not enabled for this client`);
       continue;
     }
@@ -160,10 +190,5 @@ export function validateDraft(
     if (bw.length) problems.push(`${ch} text uses AI buzzwords: ${bw.join(", ")}`);
     social[ch] = text;
   }
-  for (const ch of opts.channels) if (social[ch] === undefined && !problems.some((p) => p.startsWith(`${ch} `))) problems.push(`missing ${ch} text`);
-
-  const notes = (draft.notes ?? "").trim().slice(0, 6000) || null;
-
-  if (problems.length) throw new BlogSubmitError(problems.join("; "));
-  return { keyword, title, slug, metaDescription, html, social, notes };
+  for (const ch of channels) if (social[ch] === undefined && !problems.some((p) => p.startsWith(`${ch} `))) problems.push(`missing ${ch} text`);
 }
