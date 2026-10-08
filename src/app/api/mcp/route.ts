@@ -54,6 +54,7 @@ import { redactSectionDataString } from "@/lib/vault/redact";
 import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
+import { applyClientAccountPatch } from "@/lib/clients/update";
 import { runSiteHealthCheck } from "@/lib/pagespeed/api";
 import type {
   AnalyticsWindow,
@@ -166,6 +167,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         take: Math.min(limit, 50),
         select: {
           id: true, name: true, description: true, createdAt: true,
+          clientAccountId: true,
           owner: { select: { id: true, name: true, email: true } },
           _count: { select: { subprojects: true, members: true } },
         },
@@ -184,7 +186,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         where: { id: projectId },
         select: {
           id: true, name: true, description: true, createdAt: true,
-          ghlLocationId: true,
+          ghlLocationId: true, clientAccountId: true,
           owner: { select: { id: true, name: true, email: true } },
           members: { select: { id: true, name: true, email: true } },
           departments: { select: { id: true, name: true } },
@@ -1222,6 +1224,47 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         return ok(await getClientAccountForAutomation(clientAccountId));
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
+      }
+    }
+  );
+
+  // ── update_client_details ────────────────────────────────────────────────────
+  server.tool(
+    "update_client_details",
+    "Update a client's contact details on their client record (ClientAccount): contact name, email, phone, address, service area, website, Google Drive link. Only the fields you pass change; pass null to clear one. Syncs to the analytics warehouse and the project's Client Details tab. Find the clientAccountId via search_projects or get_project.",
+    {
+      clientAccountId: z.string().describe("ClientAccount id (from search_projects / get_project)"),
+      contactName: z.string().max(255).nullable().optional(),
+      contactEmail: z.string().email().max(320).nullable().optional(),
+      phone: z.string().max(64).nullable().optional(),
+      address: z.string().max(1024).nullable().optional(),
+      serviceArea: z.string().max(1024).nullable().optional(),
+      website: z.string().max(2048).nullable().optional(),
+      clientDrive: z.string().max(1024).nullable().optional().describe("Client's Google Drive folder link"),
+    },
+    async ({ clientAccountId, ...fields }) => {
+      const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+      if (Object.keys(patch).length === 0) return err("Pass at least one field to update");
+      const exists = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { id: true } });
+      if (!exists) return err("Client account not found");
+      try {
+        const updated = await applyClientAccountPatch(clientAccountId, patch);
+        console.info(`[MCP] update_client_details ${clientAccountId} by key ${apiKey?.id ?? "?"}: ${Object.keys(patch).join(", ")}`);
+        return ok({
+          clientAccountId: updated.id,
+          businessName: updated.businessName,
+          contactName: updated.contactName,
+          contactEmail: updated.contactEmail,
+          phone: updated.phone,
+          address: updated.address,
+          serviceArea: updated.serviceArea,
+          website: updated.website,
+          clientDrive: updated.clientDrive,
+          updated: Object.keys(patch),
+        });
+      } catch (e) {
+        console.error("[MCP] update_client_details error:", e);
+        return err("Failed to update client details");
       }
     }
   );
