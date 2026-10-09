@@ -76,6 +76,7 @@ model User {
   approvalBoardsAssigned ApprovalBoard[]             @relation("ApprovalBoardAssignees")
   approvalBoardsCreated  ApprovalBoard[]             @relation("ApprovalBoardCreator")
   approvalItemsDecided   ApprovalItem[]              @relation("ApprovalItemDecider")
+  museKeysCreated        MuseKey[]                   @relation("MuseKeyCreator")
 }
 
 model Project {
@@ -147,6 +148,7 @@ model Project {
   ghlLocation        GhlLocation?               @relation("GhlLocationProjects", fields: [ghlLocationId], references: [locationId], onDelete: SetNull)
   approvalBoards     ApprovalBoard[]
   onboarding         ProjectOnboarding?
+  museKeys           MuseKey[]
 
   @@index([magnetClientId])
   @@index([clientAccountId])
@@ -2465,6 +2467,9 @@ model BlogAutomationConfig {
   manualSeedTopic    String?
   researchRemindedAt DateTime?
   youtubeChannel     String? // client's YouTube channel (URL, @handle or UC… id): videos the writer can embed
+  // wp-blog-template design for this client (src/lib/blog/template/brand.ts): brand colors,
+  // wrapper class, CTA micro lines, trust pills, button labels, language. Null = defaults.
+  design             Json?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 }
@@ -2547,6 +2552,10 @@ model BlogPost {
   // In-body media (src/lib/blog/media.ts): [{ n, kind: photo|graphic|video, ... , wpMediaId?, wpUrl? }].
   // html holds <p>[media:N]</p> markers; MagnetOS renders them (preview, WordPress, downloads).
   media            Json?
+  // The agency wp-blog-template config the writer filled (src/lib/blog/doc.ts). When set,
+  // MagnetOS renders the designed body from it (template/render.ts); `html` is then the plain
+  // semantic version used for word counts, checks and Markdown/Word downloads.
+  doc              Json?
   status           BlogPostStatus  @default(PENDING_APPROVAL)
   wpPostId         Int?
   wpUrl            String?
@@ -2618,4 +2627,45 @@ model SocialPost {
   publishedAt DateTime?
 
   @@unique([blogPostId, channel])
+}
+
+// Muse connector: per-client keys for a client's Muse (Meta personal agent).
+// One key = one project. Token stored only as sha256 hex. See
+// docs/superpowers/specs/2026-10-08-muse-connector-design.md.
+model MuseKey {
+  id          String    @id @default(cuid())
+  projectId   String
+  name        String
+  tokenHash   String    @unique
+  tokenPrefix String
+  createdById String
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  lastUsedIp  String?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User    @relation("MuseKeyCreator", fields: [createdById], references: [id])
+
+  @@index([projectId])
+}
+
+// One row per Muse API call (incl. 401/429). Writes keep their response body
+// so a repeated Idempotency-Key replays instead of acting twice.
+model MuseAuditLog {
+  id             String   @id @default(cuid())
+  keyId          String?
+  projectId      String?
+  method         String
+  path           String
+  status         Int
+  ip             String?
+  durationMs     Int
+  idempotencyKey String?
+  responseBody   String?  @db.Text
+  createdAt      DateTime @default(now())
+
+  @@unique([keyId, idempotencyKey])
+  @@index([projectId, createdAt])
 }

@@ -52,6 +52,14 @@ export function BlogVideoCard({ postId, postOnWordPress, disabled }: { postId: s
     void navigator.clipboard.writeText([video.title, video.caption, video.hashtags.join(" ")].filter(Boolean).join("\n\n"));
     toast.success("Caption copied");
   };
+  // YouTube allows links in the description (Instagram / TikTok captions don't): point viewers to the full post.
+  const copyYoutube = () => {
+    if (!video?.blogUrl) return;
+    void navigator.clipboard.writeText(
+      [video.caption, `Read the full guide: ${video.blogUrl}`, video.hashtags.join(" ")].filter(Boolean).join("\n\n")
+    );
+    toast.success("YouTube description copied, with the link to the blog post");
+  };
 
   const canMake = !postOnWordPress && !disabled;
   const picker = (
@@ -151,6 +159,11 @@ export function BlogVideoCard({ postId, postOnWordPress, disabled }: { postId: s
               <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-[12px]" onClick={copyCaption}>
                 <Copy className="h-3 w-3" /> Copy caption
               </Button>
+              {video.blogUrl && (
+                <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-[12px]" onClick={copyYoutube}>
+                  <Copy className="h-3 w-3" /> Copy YouTube description
+                </Button>
+              )}
               {!video.onWordPress && canMake && (
                 <>
                   <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-[12px]" disabled={busy} onClick={make}>

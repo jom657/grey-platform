@@ -124,12 +124,37 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
       title: z.string().describe("At most 60 characters"),
       slug: z.string(),
       metaDescription: z.string().describe("120-160 characters"),
+      doc: z
+        .object({
+          promise: z.string().describe("The article's promise as a heading (intro panel), 10-100 chars"),
+          dek: z.string().describe("Intro panel copy: 2-6 sentences. Relatable scene, reassurance, what this post covers"),
+          blocks: z
+            .array(
+              z
+                .object({
+                  type: z.enum(["section", "h3", "prose", "list", "table", "callout", "steps", "faq", "review", "media", "also_read"]),
+                })
+                .passthrough()
+            )
+            .describe(
+              "The body in order. Shapes: section {heading, paragraphs[]} (an H2; the last one is \"Bottom Line\") · h3 {heading} · " +
+                "prose {paragraphs[]} (copy continuing after an image/list, never an empty heading) · list {items[], ordered?} · " +
+                "table {head[], rows[][], note?} · callout {kind: \"key\" (dark, max 1) | \"note\" (max 3), label, html} · " +
+                "steps {heading, items[{title, body}]} · faq {heading?, items[{q, a}]} (optional, 3-6) · review {reviewId} (from context.reviews, max 2) · " +
+                "media {n} (media[n-1]) · also_read {url} (from recentPosts, exactly 3). Inline HTML allowed: strong, em, a[href], br."
+            ),
+          disclaimer: z.string().describe("Written to this topic: the specific risk, when to stop, who to call. Not boilerplate"),
+          cta: z.object({ headline: z.string().describe("Closing panel headline, 5-60 chars"), body: z.string().describe("One or two sentences") }),
+          relatedServices: z.array(z.string()).optional().describe("Up to 4 service page URLs from sitePages"),
+          relatedPosts: z.array(z.string()).optional().describe("Up to 6 post URLs from recentPosts for the Related Reading cards"),
+        })
+        .optional()
+        .describe("The post as the agency blog template config. MagnetOS renders the design in the client's brand colours."),
       html: z
         .string()
+        .optional()
         .describe(
-          "800-2200 words; opens with <p><strong>Short answer:</strong> ...</p>; at least 3 h2; an FAQ of at least 3 h3 questions; " +
-            "tags h2/h3/p/ul/ol/li/strong/em/a/blockquote/table/thead/tbody/tr/th/td only; at least 2 links to real pages on the client's site. " +
-            "Place each media item with its own paragraph <p>[media:N]</p> (N = its position in `media`, from 1)"
+          "LEGACY, do not use: send `doc` instead. (Old raw-HTML body: Short answer opener, 3+ h2, FAQ, <p>[media:N]</p> markers.)"
         ),
       media: z
         .array(
@@ -163,7 +188,9 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
           ])
         )
         .optional()
-        .describe("In-body media, at most 4 photos + graphics and 1 video. Each one must be placed with a [media:N] marker."),
+        .describe(
+          "In-body media, at most 4 photos + graphics and 1 video. Each one is placed once with a { type: \"media\", n } block in doc.blocks (n = its position here, from 1)."
+        ),
       image: z
         .union([
           z.object({ driveFileId: z.string() }),

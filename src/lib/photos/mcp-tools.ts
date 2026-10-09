@@ -30,6 +30,7 @@ export function registerPhotoTools(server: McpServer) {
           clientName: c.clientName,
           services: c.services,
           locations: c.geoPoints.map((g) => `${g.city}, ${g.state}`),
+          ...(c.locationsNote ? { locationsNote: c.locationsNote } : {}),
           maxPerRun: c.maxPerRun,
           autoPublish: c.autoPublish,
           candidates: c.candidates,

@@ -3,6 +3,8 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     blogPost: { findUnique: jest.fn(), updateMany: jest.fn(), update: jest.fn().mockResolvedValue({}) },
     socialPost: { update: jest.fn().mockResolvedValue({}) },
+    blogAutomationConfig: { findUnique: jest.fn() },
+    clientAccount: { findUnique: jest.fn() },
   },
 }));
 jest.mock("@/lib/blog/config", () => ({ getOrCreateBlogConfig: jest.fn(), getBlogWpCreds: jest.fn() }));
@@ -23,10 +25,12 @@ import { getOrCreateBlogConfig, getBlogWpCreds } from "@/lib/blog/config";
 import { wpUploadMedia, wpCreatePost, wpDetectSeoPlugin } from "@/lib/wordpress/client";
 import { getConnector } from "@/lib/blog/channels";
 import { publishBlogTargets, publishBlogPostEverywhere, rollupStatus } from "@/lib/blog/publish";
+import { SULFUR_CTX, SULFUR_DOC } from "./fixtures/sulfur-doc";
 
 const db = prisma as unknown as {
   blogPost: { findUnique: jest.Mock; updateMany: jest.Mock; update: jest.Mock };
   socialPost: { update: jest.Mock };
+  clientAccount: { findUnique: jest.Mock };
 };
 const gbp = { channel: "GBP", isConnected: jest.fn(), publish: jest.fn() };
 const post = {
@@ -88,6 +92,21 @@ it("uploads body images once, swaps the markers, and drops an image that fails",
   expect(html).not.toContain("[media:");
   expect(db.blogPost.update.mock.calls[0][0].data.media[0]).toMatchObject({ wpMediaId: 11 });
   expect(finalData().warning).toMatch(/Body image "Steps" not uploaded \(413 too large\)/);
+});
+
+it("a template post goes to WordPress as ONE Custom HTML block with the designed body", async () => {
+  const { validateDoc } = jest.requireActual("@/lib/blog/doc");
+  const { doc } = validateDoc(SULFUR_DOC, SULFUR_CTX);
+  db.blogPost.findUnique.mockResolvedValue({ ...post, imageDriveFileId: null, doc, media: [{ n: 1, kind: "photo", driveFileId: "p1", alt: "Heaters", caption: null }] });
+  db.clientAccount.findUnique.mockResolvedValue({ website: "https://callbelieveplumbing.com", phone: "208-690-4948", serviceArea: "Sandpoint; Hayden", project: null });
+  (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ wpCategoryId: 3, design: { accent: "#FFC30C", dark: "#231129" } });
+  await publishBlogTargets("b1", { wordpress: true, channels: [] });
+  const html = (wpCreatePost as jest.Mock).mock.calls[0][1].html as string;
+  expect(html.startsWith('<!-- wp:html -->\n<div class="mm-post"')).toBe(true);
+  expect(html.endsWith("</div>\n<!-- /wp:html -->")).toBe(true);
+  expect(html).toContain('href="tel:+12086904948">Call (208) 690-4948</a>');
+  expect(html).toContain('<img src="https://acme.com/i.jpg"'); // the uploaded body photo
+  expect(html).toContain("Serving Sandpoint and Hayden");
 });
 
 it("rollupStatus ignores untried targets", () => {

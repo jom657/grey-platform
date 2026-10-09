@@ -23,12 +23,14 @@ import {
   Sparkles,
   Star,
   User,
+  Bot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ConnectionDots } from "./ConnectionDots";
 import { ProjectInlinePicker } from "./ProjectInlinePicker";
 import { StripeCustomerPicker } from "./StripeCustomerPicker";
+import { MuseConnectorDialog } from "@/components/project/muse-connector-card";
 import {
   BillingPill,
   BILLING_STYLE,
@@ -134,7 +136,7 @@ export function ClientsTable({
               <th className="font-medium px-3 py-2.5 hidden md:table-cell">Billing</th>
               <th className="font-medium px-3 py-2.5 hidden lg:table-cell text-center">Integrations</th>
               <th className="font-medium px-3 py-2.5 hidden sm:table-cell">Project</th>
-              <th className="font-medium px-4 py-2.5 text-right w-[130px]">Actions</th>
+              <th className="font-medium px-4 py-2.5 text-right w-[160px]">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -176,6 +178,7 @@ function ClientRow({
 }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
+  const [museOpen, setMuseOpen] = useState(false);
   const detailId = `client-detail-${c.id}`;
 
   const website = normUrl(c.website);
@@ -337,6 +340,19 @@ function ClientRow({
               >
                 <BarChart3 className="h-3.5 w-3.5" />
               </IconBtn>
+            )}
+            {c.linkedProject && (
+              <IconBtn title="MagBot connector" onClick={() => setMuseOpen(true)}>
+                <Bot className="h-3.5 w-3.5" />
+              </IconBtn>
+            )}
+            {c.linkedProject && museOpen && (
+              <MuseConnectorDialog
+                projectId={c.linkedProject.id}
+                title={c.businessName}
+                open={museOpen}
+                onOpenChange={setMuseOpen}
+              />
             )}
             <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
               <Sparkles className="h-3.5 w-3.5" />

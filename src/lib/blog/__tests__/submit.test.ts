@@ -31,6 +31,7 @@ import { generateImage } from "@/lib/agents/image-gen";
 import { uploadGeneratedImageToDrive } from "@/lib/agents/image-gen/drive-storage";
 import { submitBlogPost } from "@/lib/blog/submit";
 import { renderGraphic } from "@/lib/blog/graphics";
+import { SULFUR_CTX, SULFUR_DOC } from "./fixtures/sulfur-doc";
 import { Prisma } from "@prisma/client";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
@@ -141,6 +142,35 @@ it("a failed graphic is left out with a warning, never blocking the post", async
   );
   expect(db.blogPost.create.mock.calls[0][0].data.media).toEqual(Prisma.DbNull);
   expect(out.headline).toMatch(/Graphic "How to reset" left out \(satori boom\)/);
+});
+
+it("a template post (doc): checks the config, stores it resolved, and derives the semantic html", async () => {
+  (buildBlogContext as jest.Mock).mockResolvedValueOnce({
+    ...ctx,
+    domain: SULFUR_CTX.domain,
+    sitePages: SULFUR_CTX.sitePages,
+    recentPosts: SULFUR_CTX.recentPosts,
+    reviews: [{ ...SULFUR_CTX.reviews[0], date: null }],
+  });
+  const { html: _drop, ...noHtml } = input;
+  void _drop;
+  await submitBlogPost(
+    { ...noHtml, doc: SULFUR_DOC, media: [{ kind: "photo", driveFileId: "f2", alt: "Tank water heaters side by side" }], image: null },
+    now
+  );
+  const data = db.blogPost.create.mock.calls[0][0].data;
+  expect(data.doc.resolved.reviews.rev1.name).toBe("Josephine M.");
+  expect(data.html).toContain("<p>[media:1]</p>");
+  expect(data.html).toContain("<h2>Bottom Line</h2>");
+  expect(data.media).toEqual([expect.objectContaining({ n: 1, kind: "photo", driveFileId: "f2" })]);
+});
+
+it("a template post with problems reports doc + draft problems together, before claiming", async () => {
+  (buildBlogContext as jest.Mock).mockResolvedValueOnce({ ...ctx, ...SULFUR_CTX, reviews: [] });
+  await expect(submitBlogPost({ ...input, title: "x".repeat(70), doc: { ...SULFUR_DOC, blocks: [] } }, now)).rejects.toThrow(
+    /doc: doc\.blocks is empty.*title must be/
+  );
+  expect(db.blogAutomationConfig.updateMany).not.toHaveBeenCalled();
 });
 
 it("refuses outside WRITE mode", async () => {

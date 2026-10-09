@@ -29,6 +29,7 @@ import NextLink from "next/link";
 import { ProjectMembersSettings } from "@/components/project/project-members-settings";
 import { ProjectIntegrationsPanel } from "@/components/project/project-integrations-panel";
 import { ProjectServicesPanel } from "@/components/project/project-services-panel";
+import { MuseConnectorCard } from "@/components/project/muse-connector-card";
 
 interface ProjectSettingsPageProps {
   params: Promise<{ projectId: string }>;
@@ -200,6 +201,9 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
 
         {/* Integrations — Drive, HighLevel, WhatsApp */}
         <ProjectIntegrationsPanel projectId={projectId} />
+
+        {/* Muse connector — per-client keys for the client's Muse (admin/manager only) */}
+        <MuseConnectorCard projectId={projectId} />
 
         {/* Members */}
         <ProjectMembersSettings projectId={projectId} ownerId={project.ownerId} />

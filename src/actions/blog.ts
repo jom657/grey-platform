@@ -17,6 +17,10 @@ import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
 import { runBlogSkillFor, sidecarMessage } from "@/lib/blog/run";
 import { notifyClientOfShare } from "@/lib/blog/notify";
 import { parseMedia, previewBlogHtml } from "@/lib/blog/media";
+import { renderDesignedPost, designFromBrandColors } from "@/lib/blog/template/post";
+import { buildPalette, DEFAULT_DESIGN, parseDesign, type BlogDesign, type Palette } from "@/lib/blog/template/brand";
+import { detectSiteBrand } from "@/lib/blog/template/detect";
+import { siteSetupCss } from "@/lib/blog/template/site-css";
 import { isYoutubeConfigured, listChannelVideos } from "@/lib/youtube/channel";
 import { BLOG_AUTOMATION_KEY, BLOG_LIMITS, CHANNEL_LIMITS } from "@/lib/blog/constants";
 
@@ -54,9 +58,48 @@ export async function getBlogSettings(clientAccountId: string) {
     wpCategoryId: c.wpCategoryId,
     youtubeChannel: c.youtubeChannel,
     youtubeConfigured: isYoutubeConfigured(),
+    design: parseDesign(c.design),
+    designFallback: await designFallbackFor(clientAccountId),
     nextDueAt: c.nextDueAt,
     topics,
   };
+}
+
+/** What posts use when no design is saved: the project Overview's colours, else the defaults. */
+async function designFallbackFor(clientAccountId: string): Promise<BlogDesign> {
+  const c = await prisma.clientAccount.findUnique({
+    where: { id: clientAccountId },
+    select: { project: { select: { overview: { select: { brandColors: true } } } } },
+  });
+  return designFromBrandColors(c?.project?.overview?.brandColors) ?? DEFAULT_DESIGN;
+}
+
+/** Blog settings → Design → Detect from site: brand colours from the client's own website. */
+export async function detectBlogBrand(
+  clientAccountId: string
+): Promise<{ ok: true; accent: string | null; dark: string | null; found: { name: string; hex: string }[] } | { ok: false; error: string }> {
+  await requireSettingsAccess();
+  const c = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { website: true } });
+  if (!c?.website) return { ok: false, error: "No website on the client record (Clients page)" };
+  try {
+    const r = await detectSiteBrand(c.website);
+    if (!r.accent && !r.dark) return { ok: false, error: "No brand colours found on the site. Enter them by hand (the site's button and header colours)." };
+    return { ok: true, ...r };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Blog settings → Design: the derived palette for the live preview (or why it fails contrast). */
+export async function previewBlogPalette(
+  design: BlogDesign
+): Promise<{ ok: true; palette: Palette; siteCss: string } | { ok: false; error: string }> {
+  await requireAdminOrManager();
+  try {
+    return { ok: true, palette: buildPalette(design), siteCss: siteSetupCss(design.wrapperClass) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 /** Blog settings → YouTube channel → Check: how many videos the writer will see. */
@@ -200,9 +243,12 @@ export async function getBlogPost(id: string) {
     where: { clientAccountId: post.clientAccountId },
     select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
   });
+  const designed = await renderDesignedPost(post, "preview").catch(() => null);
   return {
     ...post,
-    previewHtml: previewBlogHtml(post),
+    previewHtml: designed?.html ?? previewBlogHtml(post),
+    designed: !!designed,
+    designWarning: designed?.warning ?? null,
     mediaCount: parseMedia(post.media).length,
     wordpressConfigured: !!config && !!getBlogWpCreds(config),
   };

@@ -29,7 +29,7 @@ import {
   listGbpPosts, approveGbpPost, editGbpPost, discardGbpPost, regenerateGbpPost,
 } from "@/actions/gbp-posts";
 import { buildGbpReport } from "@/lib/gbp/report";
-import { GbpPhotosTab } from "./GbpPhotosTab";
+import Link from "next/link";
 import type { GbpConfigInput, GbpWhatsappNotify } from "@/lib/gbp/config";
 import type { GbpLocation } from "@/lib/gbp/types";
 import type { GbpAutomationConfig, GbpReviewRecord, GbpPost } from "@prisma/client";
@@ -655,7 +655,18 @@ function GbpClientDetail({ client, initialTab, onBack }: {
 
       {tab === "reviews" && <ReviewsTab records={records} loading={loading} busy={busy} setRecords={setRecords} onSync={sync} />}
       {tab === "posts" && config && <PostsTab clientId={client.id} config={config} setConfig={setConfig} />}
-      {tab === "photos" && <GbpPhotosTab clientId={client.id} />}
+      {tab === "photos" && (
+        <EmptyPanel
+          icon={Images}
+          title="Photos moved to Tools → Photos"
+          sub="Approve, publish and run Photo Optimization for this client on its own page."
+          action={
+            <Button asChild size="sm" className="h-8 gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white">
+              <Link href={`/tools/photos?client=${client.id}`}>Open Photos</Link>
+            </Button>
+          }
+        />
+      )}
       {tab === "report" && <ReportTab records={records} loading={loading} />}
       {tab === "locations" && <LocationsTab locations={locations} loading={loading} />}
       {tab === "settings" && config && <SettingsTab clientId={client.id} config={config} setConfig={setConfig} />}

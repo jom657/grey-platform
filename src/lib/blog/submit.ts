@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { buildBlogContext } from "@/lib/blog/context";
 import { validateDraft, sanitizeBlogHtml, BlogSubmitError, type SubmitDraft } from "@/lib/blog/validate";
 import { validateMedia, type MediaInput, type MediaItem } from "@/lib/blog/media";
+import { validateDoc, docToSemanticHtml, type ResolvedDoc } from "@/lib/blog/doc";
 import { normalizeHex } from "@/lib/blog/color";
 import { advanceDue, getOrCreateBlogConfig, getBlogWpCreds } from "@/lib/blog/config";
 import { getConnector } from "@/lib/blog/channels";
@@ -15,8 +16,10 @@ export type BlogSubmitInput = SubmitDraft & {
   clientAccountId: string;
   topicId?: string | null;
   image: { driveFileId: string } | { generate: string } | null;
-  /** In-body media, placed with <p>[media:N]</p> markers (N = position in this list, from 1). */
+  /** In-body media, placed with { type: "media", n } blocks (or legacy <p>[media:N]</p> markers). N = position in this list, from 1. */
   media?: MediaInput[] | null;
+  /** The post as the agency blog template config (src/lib/blog/doc.ts). Replaces `html`. */
+  doc?: unknown;
 };
 
 const GRACE_HOURS = 12; // weekly cron + grace → a due date never slips a whole period
@@ -136,17 +139,32 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
       }
     })
     .filter((p): p is string => !!p);
-  // Draft + media problems are reported together so the agent fixes them in one retry.
+  // Draft + doc + media problems are reported together so the agent fixes them in one retry.
   const problems: string[] = [];
+  // Template post: the writer filled the wp-blog-template config. Its plain semantic
+  // version becomes `html` (word counts, media markers, downloads).
+  let doc: ResolvedDoc | null = null;
+  let html = input.html ?? "";
+  if (input.doc !== undefined && input.doc !== null) {
+    const d = validateDoc(input.doc, {
+      domain: ctx.domain!,
+      sitePages: ctx.sitePages,
+      recentPosts: ctx.recentPosts,
+      reviews: ctx.reviews,
+    });
+    problems.push(...d.problems.map((x) => `doc: ${x}`));
+    doc = d.doc;
+    if (doc) html = docToSemanticHtml(doc);
+  } else if (!input.html) problems.push("send the post as `doc` (the blog template config)");
   let v: ReturnType<typeof validateDraft> | null = null;
   try {
-    v = validateDraft(input, { domain: ctx.domain!, channels, knownPaths });
+    v = validateDraft({ ...input, html }, { domain: ctx.domain!, channels, knownPaths, bodyChecks: !doc });
   } catch (e) {
     if (!(e instanceof BlogSubmitError)) throw e;
     problems.push(e.message);
   }
   const photoIds = new Set(ctx.photos.map((p) => p.driveFileId));
-  const mediaCheck = validateMedia(sanitizeBlogHtml(input.html ?? ""), input.media, {
+  const mediaCheck = validateMedia(sanitizeBlogHtml(html), input.media, {
     photoIds,
     videoIds: new Set(ctx.videos.map((x) => x.youtubeId)),
   });
@@ -220,6 +238,7 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
         imageDriveFileId,
         imagePrompt,
         media: media.items.length ? (media.items as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+        doc: doc ? (doc as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         warning,
         reviewNotes: v.notes,
         manual,

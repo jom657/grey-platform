@@ -122,6 +122,35 @@ export async function wpListPosts(
   return rows.map((r) => ({ id: r.id, slug: r.slug, url: r.link, title: decodeEntities(r.title?.rendered ?? "") }));
 }
 
+type EmbeddedMedia = { source_url?: string; media_details?: { sizes?: Record<string, { source_url?: string }> } };
+
+/**
+ * The site's latest posts with their featured image (public REST API, no login),
+ * for the blog template's "Related Reading" cards. Non-WordPress sites return [].
+ */
+export async function wpRecentPostCards(siteUrl: string, n = 30): Promise<{ title: string; url: string; image: string | null }[]> {
+  const base = siteUrl.replace(/\/+$/, "");
+  const res = await fetch(
+    `${base}/wp-json/wp/v2/posts?per_page=${n}&orderby=date&order=desc&_embed=wp:featuredmedia&_fields=link,title,_links,_embedded`,
+    { signal: AbortSignal.timeout(15_000) }
+  );
+  if (!res.ok) return [];
+  const rows = (await res.json()) as {
+    link?: string;
+    title?: { rendered?: string };
+    _embedded?: { "wp:featuredmedia"?: EmbeddedMedia[] };
+  }[];
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((r) => r.link)
+    .map((r) => {
+      const m = r._embedded?.["wp:featuredmedia"]?.[0];
+      const sizes = m?.media_details?.sizes ?? {};
+      const image = sizes.medium_large?.source_url ?? sizes.large?.source_url ?? sizes.medium?.source_url ?? m?.source_url ?? null;
+      return { url: r.link!, title: decodeEntities(r.title?.rendered ?? ""), image };
+    });
+}
+
 /**
  * Published pages or posts from the site's PUBLIC REST API (no login needed), up
  * to 300. Lets the blog agent link to real URLs and spot a service page that

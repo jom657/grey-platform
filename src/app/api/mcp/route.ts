@@ -54,6 +54,13 @@ import { redactSectionDataString } from "@/lib/vault/redact";
 import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
+import { applyClientAccountPatch } from "@/lib/clients/update";
+import {
+  BrainApiError,
+  SECTION_MAX_CHARS,
+  readClientAiContext,
+  updateClientAiContextSections,
+} from "@/lib/clients/brain-api";
 import { runSiteHealthCheck } from "@/lib/pagespeed/api";
 import type {
   AnalyticsWindow,
@@ -166,6 +173,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         take: Math.min(limit, 50),
         select: {
           id: true, name: true, description: true, createdAt: true,
+          clientAccountId: true,
           owner: { select: { id: true, name: true, email: true } },
           _count: { select: { subprojects: true, members: true } },
         },
@@ -184,7 +192,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         where: { id: projectId },
         select: {
           id: true, name: true, description: true, createdAt: true,
-          ghlLocationId: true,
+          ghlLocationId: true, clientAccountId: true,
           owner: { select: { id: true, name: true, email: true } },
           members: { select: { id: true, name: true, email: true } },
           departments: { select: { id: true, name: true } },
@@ -1222,6 +1230,99 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         return ok(await getClientAccountForAutomation(clientAccountId));
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
+      }
+    }
+  );
+
+  // ── update_client_details ────────────────────────────────────────────────────
+  server.tool(
+    "update_client_details",
+    "Update a client's contact details on their client record (ClientAccount): contact name, email, phone, address, service area, website, Google Drive link. Only the fields you pass change; pass null to clear one. Syncs to the analytics warehouse and the project's Client Details tab. Find the clientAccountId via search_projects or get_project.",
+    {
+      clientAccountId: z.string().describe("ClientAccount id (from search_projects / get_project)"),
+      contactName: z.string().max(255).nullable().optional(),
+      contactEmail: z.string().email().max(320).nullable().optional(),
+      phone: z.string().max(64).nullable().optional(),
+      address: z.string().max(1024).nullable().optional(),
+      serviceArea: z.string().max(1024).nullable().optional(),
+      website: z.string().max(2048).nullable().optional(),
+      clientDrive: z.string().max(1024).nullable().optional().describe("Client's Google Drive folder link"),
+    },
+    async ({ clientAccountId, ...fields }) => {
+      const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+      if (Object.keys(patch).length === 0) return err("Pass at least one field to update");
+      const exists = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { id: true } });
+      if (!exists) return err("Client account not found");
+      try {
+        const updated = await applyClientAccountPatch(clientAccountId, patch);
+        console.info(`[MCP] update_client_details ${clientAccountId} by key ${apiKey?.id ?? "?"}: ${Object.keys(patch).join(", ")}`);
+        return ok({
+          clientAccountId: updated.id,
+          businessName: updated.businessName,
+          contactName: updated.contactName,
+          contactEmail: updated.contactEmail,
+          phone: updated.phone,
+          address: updated.address,
+          serviceArea: updated.serviceArea,
+          website: updated.website,
+          clientDrive: updated.clientDrive,
+          updated: Object.keys(patch),
+        });
+      } catch (e) {
+        console.error("[MCP] update_client_details error:", e);
+        return err("Failed to update client details");
+      }
+    }
+  );
+
+  // ── get_client_ai_context ────────────────────────────────────────────────────
+  server.tool(
+    "get_client_ai_context",
+    "Read a client's AI Context (the Client Brain on Project Management → Clients): the 9 fixed sections (businessSnapshot, voiceTone, services, audience, dosDonts, differentiators, competitors, reportingPrefs, keyLinks), custom sections, imported text, and updatedAt. This context is injected into every Claude Code automation run for the client. Credentials are never returned. Find the clientAccountId via search_projects or get_project.",
+    { clientAccountId: z.string().describe("ClientAccount id (from search_projects / get_project)") },
+    async ({ clientAccountId }) => {
+      try {
+        return ok(await readClientAiContext(clientAccountId));
+      } catch (e) {
+        if (e instanceof BrainApiError) return err(e.message);
+        console.error("[MCP] get_client_ai_context error:", e);
+        return err("Failed to read AI context");
+      }
+    }
+  );
+
+  // ── update_client_ai_context ─────────────────────────────────────────────────
+  server.tool(
+    "update_client_ai_context",
+    "Update a client's AI Context (Client Brain) one section at a time. Each edit targets a fixed section key (e.g. voiceTone) or label (e.g. \"Voice & tone\"), or a custom section label (a new label creates a custom section). mode \"append\" adds to the end of the section (prefer this for new facts); \"replace\" overwrites it (empty content clears it). Max 8000 chars per section. Credentials and imported text can't be changed. Call get_client_ai_context first and pass its updatedAt as expectedUpdatedAt so you never overwrite a teammate's newer edit.",
+    {
+      clientAccountId: z.string().describe("ClientAccount id (from search_projects / get_project)"),
+      edits: z
+        .array(
+          z.object({
+            section: z.string().min(1).describe("Section key, fixed label, or custom section label"),
+            mode: z.enum(["replace", "append"]),
+            content: z.string().max(SECTION_MAX_CHARS),
+          })
+        )
+        .min(1)
+        .max(20),
+      expectedUpdatedAt: z
+        .string()
+        .optional()
+        .describe("updatedAt from get_client_ai_context (\"\" if it was null). Rejects the write if the context changed since."),
+    },
+    async ({ clientAccountId, edits, expectedUpdatedAt }) => {
+      try {
+        const result = await updateClientAiContextSections(clientAccountId, edits, { expectedUpdatedAt });
+        console.info(
+          `[MCP] update_client_ai_context ${clientAccountId} by ${apiKey?.createdBy.name ?? apiKey?.id ?? "?"}: ${edits.map((e) => `${e.mode}:${e.section}`).join(", ")}`
+        );
+        return ok(result);
+      } catch (e) {
+        if (e instanceof BrainApiError) return err(e.message);
+        console.error("[MCP] update_client_ai_context error:", e);
+        return err("Failed to update AI context");
       }
     }
   );

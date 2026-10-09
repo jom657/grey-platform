@@ -10,12 +10,9 @@ import type {
 import prisma from "@/lib/prisma";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import {
-  clientAccountPatchSchema,
-  clientAccountCreateSchema,
-} from "@/lib/clients/schema";
+import { clientAccountCreateSchema } from "@/lib/clients/schema";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
-import { syncClientAccountToProjectOverview } from "@/lib/clients/upsert";
+import { applyClientAccountPatch } from "@/lib/clients/update";
 import {
   clientBrainSchema,
   renderBrainToMarkdown,
@@ -208,17 +205,7 @@ export async function updateClientAccount(
   patch: unknown
 ): Promise<ClientAccountWithProject> {
   await requireAdminOrManager();
-  const parsed = clientAccountPatchSchema.parse(patch);
-  // businessName is required (non-nullable) — never clear it on update.
-  const { businessName, ...rest } = parsed;
-  const data: Prisma.ClientAccountUpdateInput = {
-    ...rest,
-    ...(businessName ? { businessName } : {}),
-  };
-  const updated = await prisma.clientAccount.update({ where: { id }, data });
-  await syncClientAccountToMagnet(updated);
-  // Mirror identity/contact back into the linked project's Client Details tab.
-  await syncClientAccountToProjectOverview(id).catch(() => {});
+  await applyClientAccountPatch(id, patch);
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");
   const result = await returnWithProject(id);

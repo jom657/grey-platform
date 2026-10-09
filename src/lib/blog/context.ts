@@ -1,7 +1,7 @@
 import type { BlogCadence, PhotoAutomationConfig, SocialChannel } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getOrCreateBlogConfig, getBlogWpCreds, isDue } from "@/lib/blog/config";
-import { wpListPosts, wpPublicList } from "@/lib/wordpress/client";
+import { wpListPosts, wpPublicList, wpRecentPostCards } from "@/lib/wordpress/client";
 import { fetchStrikingQueries } from "@/lib/blog/topics";
 import { locationNameFor } from "@/lib/blog/research/serp";
 import { isMagnetConfigured } from "@/lib/magnet/db";
@@ -13,6 +13,7 @@ import { CHANNEL_LIMITS, SOCIAL_ENABLED } from "@/lib/blog/constants";
 
 export const MAX_PHOTOS = 12;
 export const MAX_CLIENT_PHOTOS = 20;
+export const MAX_REVIEWS = 30;
 
 /** RESEARCH = propose keywords (kw-weakness-finder); WRITE = write from an approved topic (blog-pipeline Part 1). */
 export type BlogMode = "RESEARCH" | "WRITE";
@@ -62,7 +63,13 @@ export type BlogContext = {
   phone: string | null;
   topic: WriteTopic | null;
   research: ResearchInputs | null;
-  recentPosts: { title: string; url: string }[];
+  /** Existing posts (WordPress + our own). `image` = the featured image, for the template's Related Reading cards. */
+  recentPosts: { title: string; url: string; image?: string | null }[];
+  /**
+   * Real 5-star Google reviews with text (WRITE mode), for the template's review cards.
+   * Quote verbatim (trim with "..." only), only in the section they are genuinely about.
+   */
+  reviews: { id: string; name: string; text: string; date: string | null }[];
   /** Published pages (service pages, contact…) from the site's public API. Internal links must point here or to recentPosts. */
   sitePages: { title: string; url: string }[];
   /**
@@ -131,6 +138,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
     topic: null,
     research: null,
     recentPosts: [],
+    reviews: [],
     sitePages: [],
     photos: [],
     videos: [],
@@ -232,9 +240,65 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
     };
   }
 
-  const [photos, videos] = mode === "WRITE" ? await Promise.all([blogPhotos(clientAccountId, photoCfg), blogVideos(config.youtubeChannel)]) : [[], []];
+  const [photos, videos, reviews, cards] =
+    mode === "WRITE"
+      ? await Promise.all([
+          blogPhotos(clientAccountId, photoCfg),
+          blogVideos(config.youtubeChannel),
+          blogReviews(clientAccountId),
+          wpRecentPostCards(siteUrl).catch(() => []),
+        ])
+      : [[], [], [], []];
+  const imageByPath = new Map(cards.map((c) => [pathKey(c.url), c.image]));
+  for (const c of cards) {
+    if (!seen.has(c.title.toLowerCase()) && c.title) {
+      seen.add(c.title.toLowerCase());
+      recentPosts.push({ title: c.title, url: c.url });
+    }
+  }
+  const withImages = recentPosts.map((p) => ({ ...p, image: p.url ? imageByPath.get(pathKey(p.url)) ?? null : null }));
 
-  return { ...base, mode, topic, research, recentPosts, sitePages, photos, videos };
+  return { ...base, mode, topic, research, recentPosts: withImages, reviews, sitePages, photos, videos };
+}
+
+const pathKey = (url: string) => {
+  try {
+    return new URL(url).pathname.replace(/\/+$/, "").toLowerCase();
+  } catch {
+    return url;
+  }
+};
+
+/** "Josephine Miller" → "Josephine M." (first name + last initial, the house rule for review cards). */
+export function reviewerName(full: string): string {
+  const parts = full.trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return parts[0] ?? "A customer";
+  return `${parts[0]} ${parts.at(-1)!.charAt(0).toUpperCase()}.`;
+}
+
+/** The latest 5-star Google reviews with real text (60+ characters), newest first. */
+async function blogReviews(clientAccountId: string): Promise<BlogContext["reviews"]> {
+  let rows: { reviewId: string; reviewer: string; comment: string | null; reviewCreateTime: Date | null }[] = [];
+  try {
+    rows = await prisma.gbpReviewRecord.findMany({
+      where: { clientAccountId, starRating: 5, comment: { not: null } },
+      orderBy: { reviewCreateTime: "desc" },
+      take: 60,
+      select: { reviewId: true, reviewer: true, comment: true, reviewCreateTime: true },
+    });
+  } catch {
+    return []; // reviews are optional
+  }
+  return rows
+    .map((r) => ({
+      id: r.reviewId,
+      name: reviewerName(r.reviewer),
+      // Google appends "(Translated by Google)" blocks; keep the reviewer's own words only.
+      text: (r.comment ?? "").split(/\n\n\(Translated by Google\)|\(Original\)/)[0].trim(),
+      date: r.reviewCreateTime ? r.reviewCreateTime.toISOString().slice(0, 10) : null,
+    }))
+    .filter((r) => r.text.length >= 60)
+    .slice(0, MAX_REVIEWS);
 }
 
 /**

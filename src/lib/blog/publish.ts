@@ -6,6 +6,8 @@ import { wpUploadMedia, wpCreatePost, wpDetectSeoPlugin, type WpCreds } from "@/
 import { parseMedia, renderBlogHtml, type MediaItem } from "@/lib/blog/media";
 import { videoBlockHtml, insertVideoBlock } from "@/lib/blog/video/embed";
 import { downloadFile } from "@/lib/blog/video/drive";
+import { renderDesignedPost } from "@/lib/blog/template/post";
+import { asWordPressHtmlBlock } from "@/lib/blog/template/render";
 import { fetchFullImage } from "@/lib/photos/drive";
 import { driveDirectUrl } from "@/lib/gbp/media";
 import { getConnector } from "@/lib/blog/channels";
@@ -171,9 +173,17 @@ export async function publishBlogTargets(
         }
       }
       const media = await uploadBodyMedia(id, creds, post.slug, parseMedia(post.media), warnings);
-      let html = renderBlogHtml(post.html, media, { mode: "wordpress" });
       const videoBlock = await uploadBlogVideo(post.video, creds, post.slug, warnings);
-      if (videoBlock) html = insertVideoBlock(html, videoBlock);
+      // Template post: the agency layout, as ONE Custom HTML block (no wpautop damage).
+      const designed = await renderDesignedPost(post, "wordpress", { media, afterFirstSection: videoBlock, config });
+      let html: string;
+      if (designed) {
+        if (designed.warning) warnings.push(designed.warning);
+        html = asWordPressHtmlBlock(designed.html);
+      } else {
+        html = renderBlogHtml(post.html, media, { mode: "wordpress" });
+        if (videoBlock) html = insertVideoBlock(html, videoBlock);
+      }
       const seo = await wpDetectSeoPlugin(creds).catch(() => null);
       const wp = await wpCreatePost(creds, {
         title: post.title,

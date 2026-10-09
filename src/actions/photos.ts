@@ -17,8 +17,19 @@ import {
 import { resolvePhotosFolder } from "@/lib/photos/context";
 import { wpTestConnection } from "@/lib/wordpress/client";
 import { PHOTO_AUTOMATION_KEY } from "@/lib/photos/constants";
+import { isMagnetConfigured, magnetQuery } from "@/lib/magnet/db";
+import { isGbpConfigured } from "@/lib/gbp/oauth";
+import { resolveGbpLinkage, getClientGbpLocationNames } from "@/lib/gbp/linkage";
+import { photoSetupChecklist, type PhotoChecklist } from "@/lib/photos/checklist";
+import { runAutomationClientNow } from "@/actions/automations";
 
 const GBP_PATH = "/tools/gbp";
+const PHOTOS_PATH = "/tools/photos";
+/** Every page that shows photo data. */
+function revalidatePhotos() {
+  revalidatePath(PHOTOS_PATH);
+  revalidatePath(GBP_PATH);
+}
 type ActionResult = { ok: true } | { ok: false; error: string };
 const clean = (s: string) => s.replace(/\s*[–—]\s*/g, ", ").trim();
 
@@ -28,7 +39,16 @@ export async function listPhotoCandidates(clientAccountId: string) {
   return prisma.photoCandidate.findMany({ where: { clientAccountId }, orderBy: { createdAt: "desc" }, take: 500 });
 }
 
-/** Status strip for Tools → GBP → Photos: enrollment, publish mode, last + next run. */
+type RunRow = { queuedAt: Date; status: string; output: unknown; error: string | null };
+function runText(run: RunRow): string {
+  const result = (run.output as { result?: unknown } | null)?.result;
+  return typeof result === "string" ? result : run.error ?? "";
+}
+function runSummary(run: RunRow) {
+  return { at: run.queuedAt, ok: run.status === "COMPLETED", headline: runText(run).split("\n")[0]?.trim() ?? "" };
+}
+
+/** Status strip for Tools → Photos: enrollment, publish mode, last + next run. */
 export async function getPhotoPanelState(clientAccountId: string) {
   await requireAdminOrManager();
   const automation = await prisma.automation.findUnique({
@@ -52,15 +72,13 @@ export async function getPhotoPanelState(clientAccountId: string) {
       : null,
     prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { aiContext: true } }),
   ]);
-  const result = (run?.output as { result?: unknown } | null)?.result;
-  const text = typeof result === "string" ? result : run?.error ?? "";
   return {
     automation,
     enrolled: enrollment?.enabled ?? false,
     // The Automations fan-out skips clients without AI Context — surface it so the toggle isn't misleading.
     hasContext: !!client?.aiContext?.trim(),
     autoPublish: config.autoPublish,
-    lastRun: run ? { at: run.queuedAt, ok: run.status === "COMPLETED", headline: text.split("\n")[0]?.trim() ?? "" } : null,
+    lastRun: run ? runSummary(run) : null,
   };
 }
 
@@ -74,7 +92,7 @@ export async function setPhotoEnrollment(clientAccountId: string, enabled: boole
     create: { automationId: automation.id, clientAccountId, enabled },
     update: { enabled },
   });
-  revalidatePath(GBP_PATH);
+  revalidatePhotos();
   revalidatePath("/automations");
   return { ok: true };
 }
@@ -86,7 +104,7 @@ export async function approvePhotos(ids: string[]) {
     const r = await publishPhotoCandidate(id, { userId });
     results.push({ id, status: r.ok ? r.status : `ERROR: ${r.error}` });
   }
-  revalidatePath(GBP_PATH);
+  revalidatePhotos();
   return { ok: true as const, results };
 }
 
@@ -97,7 +115,7 @@ export async function rejectPhoto(id: string): Promise<ActionResult> {
     data: { status: "REJECTED_TEAM", decidedByUserId: userId },
   });
   if (res.count !== 1) return { ok: false, error: "Photo is not awaiting approval" };
-  revalidatePath(GBP_PATH);
+  revalidatePhotos();
   return { ok: true };
 }
 
@@ -108,11 +126,11 @@ export async function retryPhoto(id: string): Promise<ActionResult> {
   if (c.status === "FAILED" && !c.optimizedFileId) {
     // Never got optimized — drop the row so the next run reconsiders the source.
     await prisma.photoCandidate.delete({ where: { id } });
-    revalidatePath(GBP_PATH);
+    revalidatePhotos();
     return { ok: true };
   }
   const r = await publishPhotoCandidate(id, { userId });
-  revalidatePath(GBP_PATH);
+  revalidatePhotos();
   return r.ok ? { ok: true } : { ok: false, error: r.error };
 }
 
@@ -123,7 +141,7 @@ export async function restorePhoto(id: string): Promise<ActionResult> {
   if (!c || (c.status !== "REJECTED_AI" && c.status !== "REJECTED_TEAM"))
     return { ok: false, error: "Only rejected photos can be restored" };
   await prisma.photoCandidate.delete({ where: { id } });
-  revalidatePath(GBP_PATH);
+  revalidatePhotos();
   return { ok: true };
 }
 
@@ -149,7 +167,7 @@ export async function updatePhoto(
   if (patch.notes !== undefined) data.notes = patch.notes.trim() || null;
   if (patch.usage) data.usage = { ...((c.usage as Record<string, boolean> | null) ?? {}), ...patch.usage };
   await prisma.photoCandidate.update({ where: { id }, data });
-  revalidatePath(GBP_PATH);
+  revalidatePhotos();
   return { ok: true };
 }
 
@@ -182,7 +200,7 @@ export async function updatePhotoSettings(clientAccountId: string, input: PhotoC
     throw e;
   }
   revalidatePath("/automations");
-  revalidatePath(GBP_PATH);
+  revalidatePhotos();
   return { ok: true };
 }
 
@@ -194,4 +212,159 @@ export async function testPhotoWordPress(
   const creds = getWpCreds(config);
   if (!creds) return { ok: false, error: "Save the WordPress URL, username and application password first" };
   return wpTestConnection(creds, config.wpGalleryPageId);
+}
+
+export type PhotoRunSummary = { at: Date; ok: boolean; headline: string };
+export type PhotoClientRow = {
+  id: string;
+  businessName: string;
+  enrolled: boolean;
+  checklist: PhotoChecklist;
+  lastRun: PhotoRunSummary | null;
+  pending: number;
+};
+
+const CHECKLIST_CLIENT_SELECT = {
+  aiContext: true,
+  services: true,
+  serviceArea: true,
+  address: true,
+  clientDrive: true,
+  project: { select: { googleDriveFolderId: true } },
+  photoAutomationConfig: {
+    select: { geoPoints: true, photosFolderId: true, wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+  },
+} as const;
+
+type ChecklistClient = {
+  aiContext: string | null;
+  services: string | null;
+  serviceArea: string | null;
+  address: string | null;
+  clientDrive: string | null;
+  project: { googleDriveFolderId: string | null } | null;
+  photoAutomationConfig: {
+    geoPoints: unknown;
+    photosFolderId: string | null;
+    wpSiteUrl: string | null;
+    wpUsername: string | null;
+    wpAppPasswordEnc: string | null;
+  } | null;
+};
+
+function checklistFor(c: ChecklistClient, gbpLinked: boolean | null): PhotoChecklist {
+  const cfg = c.photoAutomationConfig;
+  return photoSetupChecklist({
+    aiContext: c.aiContext,
+    services: c.services,
+    serviceArea: c.serviceArea,
+    address: c.address,
+    geoPoints: cfg?.geoPoints ?? [],
+    photosFolderId: cfg?.photosFolderId ?? null,
+    projectDriveFolderId: c.project?.googleDriveFolderId ?? null,
+    clientDrive: c.clientDrive,
+    gbpLinked,
+    wpConfigured: !!cfg && !!getWpCreds(cfg),
+  });
+}
+
+/** Tools → Photos overview: one row per active client (magnet client_status), batched. */
+export async function listPhotoClients(): Promise<{ automationId: string | null; rows: PhotoClientRow[] }> {
+  await requireAdminOrManager();
+  const automation = await prisma.automation.findUnique({ where: { key: PHOTO_AUTOMATION_KEY }, select: { id: true } });
+  const [clients, enrollments, pendingGroups, runs, linkage, activeMagnet] = await Promise.all([
+    prisma.clientAccount.findMany({
+      where: { status: "ACTIVE" },
+      select: { id: true, businessName: true, magnetClientId: true, ...CHECKLIST_CLIENT_SELECT },
+      orderBy: { businessName: "asc" },
+    }),
+    automation
+      ? prisma.automationClient.findMany({ where: { automationId: automation.id }, select: { clientAccountId: true, enabled: true } })
+      : [],
+    prisma.photoCandidate.groupBy({
+      by: ["clientAccountId", "status"],
+      where: { status: "PENDING_APPROVAL" },
+      _count: { _all: true },
+    }),
+    automation
+      ? prisma.skillRun.findMany({
+          where: { automationId: automation.id },
+          orderBy: { queuedAt: "desc" },
+          distinct: ["clientAccountId"],
+          select: { clientAccountId: true, queuedAt: true, status: true, output: true, error: true },
+        })
+      : [],
+    isGbpConfigured() ? resolveGbpLinkage().catch(() => null) : null,
+    isMagnetConfigured()
+      ? magnetQuery<{ id: number }>("SELECT id FROM clients WHERE client_status IS DISTINCT FROM false").then(
+          (r) => new Set(r.map((x) => x.id))
+        )
+      : null,
+  ]);
+
+  const enrolled = new Set(enrollments.filter((e) => e.enabled).map((e) => e.clientAccountId));
+  const pending = new Map<string, number>();
+  for (const g of pendingGroups) {
+    if (g.status === "PENDING_APPROVAL") pending.set(g.clientAccountId, g._count._all);
+  }
+  const lastRun = new Map(
+    runs.filter((r) => r.clientAccountId).map((r) => [r.clientAccountId as string, runSummary(r)] as const)
+  );
+
+  // Active clients only, same rule as LSA / GBP: magnet client_status active and
+  // linked to magnet. Hub-ACTIVE alone counts only when magnet isn't configured.
+  const rows = clients
+    .filter((c) => activeMagnet == null || (c.magnetClientId != null && activeMagnet.has(c.magnetClientId)))
+    .map((c) => ({
+      id: c.id,
+      businessName: c.businessName,
+      enrolled: enrolled.has(c.id),
+      checklist: checklistFor(c, linkage ? (linkage.locationsByClient.get(c.id)?.length ?? 0) > 0 : null),
+      lastRun: lastRun.get(c.id) ?? null,
+      pending: pending.get(c.id) ?? 0,
+    }));
+  return { automationId: automation?.id ?? null, rows };
+}
+
+/** Same checklist for one client (detail view). */
+export async function getPhotoClientChecklist(clientAccountId: string): Promise<PhotoChecklist> {
+  await requireAdminOrManager();
+  const c = await prisma.clientAccount.findUniqueOrThrow({ where: { id: clientAccountId }, select: CHECKLIST_CLIENT_SELECT });
+  const gbpLinked = isGbpConfigured()
+    ? await getClientGbpLocationNames(clientAccountId)
+        .then((n) => n.length > 0)
+        .catch(() => null)
+    : null;
+  return checklistFor(c, gbpLinked);
+}
+
+/** The client's last 10 photo runs, newest first, with the full result text. */
+export async function listPhotoRuns(clientAccountId: string) {
+  await requireAdminOrManager();
+  const automation = await prisma.automation.findUnique({ where: { key: PHOTO_AUTOMATION_KEY }, select: { id: true } });
+  if (!automation) return [];
+  const runs = await prisma.skillRun.findMany({
+    where: { automationId: automation.id, clientAccountId },
+    orderBy: { queuedAt: "desc" },
+    take: 10,
+    select: { id: true, queuedAt: true, status: true, output: true, error: true, durationMs: true },
+  });
+  return runs.map((r) => ({
+    id: r.id,
+    at: r.queuedAt,
+    status: r.status as string,
+    ok: r.status === "COMPLETED",
+    text: runText(r),
+    durationMs: r.durationMs,
+  }));
+}
+
+/** Run now for one client. Same path as the Automations page (respects auto-publish). */
+export async function runPhotoClientNow(clientAccountId: string): Promise<{ ok: boolean; message: string }> {
+  await requireAdminOrManager();
+  const automation = await prisma.automation.findUnique({ where: { key: PHOTO_AUTOMATION_KEY }, select: { id: true } });
+  if (!automation) return { ok: false, message: "The Photo Optimization automation isn't set up yet." };
+  const res = await runAutomationClientNow(automation.id, clientAccountId);
+  revalidatePhotos();
+  return res;
 }

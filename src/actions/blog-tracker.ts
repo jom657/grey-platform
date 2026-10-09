@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { countWords } from "@/lib/blog/validate";
 import { previewBlogHtml } from "@/lib/blog/media";
+import { renderDesignedPost } from "@/lib/blog/template/post";
 import { getBlogWpCreds } from "@/lib/blog/config";
 import type { ResearchRow } from "@/lib/blog/research/score";
 import { buildTrackerRows, clientTrackerRows, type TrackerRow, type ClientTrackerRow } from "@/lib/blog/tracker";
@@ -69,6 +70,8 @@ export type ClientDraft = {
   title: string;
   metaDescription: string;
   html: string;
+  /** html is the agency blog template (show it on a white page). */
+  designed: boolean;
   status: "CLIENT_REVIEW" | "CHANGES_REQUESTED" | "APPROVED";
   clientFeedback: string | null;
   sharedWithClientAt: Date | null;
@@ -136,6 +139,7 @@ export async function getProjectBlog(projectId: string): Promise<ProjectBlogData
           metaDescription: true,
           html: true,
           media: true,
+          doc: true,
           status: true,
           clientFeedback: true,
           sharedWithClientAt: true,
@@ -155,7 +159,12 @@ export async function getProjectBlog(projectId: string): Promise<ProjectBlogData
       view: "client",
       clientName: project.clientAccount.businessName,
       rows: clientTrackerRows(rows),
-      drafts: drafts.map(({ media, ...d }) => ({ ...d, html: previewBlogHtml({ id: d.id, html: d.html, media }) })) as ClientDraft[],
+      drafts: (await Promise.all(
+        drafts.map(async ({ media, doc, ...d }) => {
+          const designed = await renderDesignedPost({ id: d.id, clientAccountId, doc, media }, "preview").catch(() => null);
+          return { ...d, designed: !!designed, html: designed?.html ?? previewBlogHtml({ id: d.id, html: d.html, media }) };
+        })
+      )) as ClientDraft[],
       keywordLists: lists.map((l) => ({
         id: l.id,
         createdAt: l.createdAt,

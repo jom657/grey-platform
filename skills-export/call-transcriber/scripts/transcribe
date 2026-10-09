@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Runs transcribe.py with the venv created by setup.sh. Pass-through args.
+set -euo pipefail
+VENV="${TRANSCRIBER_VENV:-$HOME/.local/share/call-transcriber/venv}"
+if [ ! -x "$VENV/bin/python" ]; then
+  echo "Transcriber not installed. Run: bash $(dirname "$0")/setup.sh" >&2
+  exit 2
+fi
+exec "$VENV/bin/python" "$(dirname "$0")/transcribe.py" "$@"
