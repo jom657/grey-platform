@@ -1,23 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import Link from "next/link";
 import { toast } from "sonner";
-import { format, formatDistanceToNow } from "date-fns";
-import { Check, X, RotateCcw, Undo2, Download, ExternalLink, Loader2, Images } from "lucide-react";
+import { format } from "date-fns";
+import { Check, X, RotateCcw, Undo2, Download, Loader2, Images } from "lucide-react";
 import type { PhotoCandidate } from "@prisma/client";
-import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { LsaPanel } from "@/components/lsa/lsa-ui";
 import {
-  listPhotoCandidates, getPhotoPanelState, setPhotoEnrollment, approvePhotos,
-  rejectPhoto, retryPhoto, restorePhoto, updatePhoto,
+  listPhotoCandidates, approvePhotos, rejectPhoto, retryPhoto, restorePhoto, updatePhoto,
 } from "@/actions/photos";
 
-type Panel = Awaited<ReturnType<typeof getPhotoPanelState>>;
 type Filter = "pending" | "published" | "held" | "rejected" | "all";
 type UsageKey = "servicePage" | "lsa" | "social" | "blogPr" | "linkBuilding";
 
@@ -56,29 +50,24 @@ const viewUrl = (c: PhotoCandidate) => `https://drive.google.com/file/d/${fileId
 const issueOf = (c: PhotoCandidate) =>
   (c.rejectReason ? REASON[c.rejectReason] : null) ?? c.error ?? ([c.gbpError, c.wpError].filter(Boolean).join(" · ") || null);
 
-/* Results of the Photo Optimization automation for one client. Configuration
-   lives on the Automations page; only the per-client on/off switch is here. */
-export function GbpPhotosTab({ clientId }: { clientId: string }) {
+/* Photo Optimization results for one client: approve, reject, retry, restore,
+   usage + notes, CSV. Shown on Tools → Photos. */
+export function PhotoResultsTable({ clientId, enrolled, reloadKey }: { clientId: string; enrolled: boolean; reloadKey: number }) {
   const [rows, setRows] = useState<PhotoCandidate[] | null>(null);
-  const [panel, setPanel] = useState<Panel | null>(null);
   const [filter, setFilter] = useState<Filter>("pending");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, startBusy] = useTransition();
 
   const reload = useCallback(async () => {
-    const [r, p] = await Promise.all([listPhotoCandidates(clientId), getPhotoPanelState(clientId)]);
-    setRows(r);
-    setPanel(p);
+    setRows(await listPhotoCandidates(clientId));
     setSelected(new Set());
   }, [clientId]);
 
   useEffect(() => {
     let live = true;
-    Promise.all([listPhotoCandidates(clientId), getPhotoPanelState(clientId)]).then(([r, p]) => {
-      if (live) { setRows(r); setPanel(p); }
-    });
+    listPhotoCandidates(clientId).then((r) => { if (live) setRows(r); });
     return () => { live = false; };
-  }, [clientId]);
+  }, [clientId, reloadKey]);
 
   const counts = useMemo(() => {
     const c: Record<Filter, number> = { pending: 0, published: 0, held: 0, rejected: 0, all: 0 };
@@ -133,54 +122,12 @@ export function GbpPhotosTab({ clientId }: { clientId: string }) {
     URL.revokeObjectURL(a.href);
   }
 
-  if (!rows || !panel) {
+  if (!rows) {
     return <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
   }
 
-  const switchDisabled = busy || !panel.automation || (!panel.enrolled && !panel.hasContext);
-  const switchHint = !panel.automation
-    ? "The Photo Optimization automation isn't set up yet."
-    : !panel.hasContext && !panel.enrolled
-      ? "Add this client's AI Context first (Clients page → Brain)."
-      : panel.enrolled ? "Runs on the automation's schedule. Click to turn off for this client." : "Turn on monthly photo optimization for this client.";
-
   return (
     <div className="space-y-4">
-      <LsaPanel bodyClassName="p-4">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <label className="inline-flex items-center gap-2.5 cursor-pointer">
-                <Switch
-                  checked={panel.enrolled}
-                  disabled={switchDisabled}
-                  onCheckedChange={(v) => act(() => setPhotoEnrollment(clientId, v), v ? "Photo automation on for this client" : "Photo automation off for this client")}
-                />
-                <span className="text-[13px] font-semibold">Photo automation {panel.enrolled ? "on" : "off"}</span>
-              </label>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-[260px]">{switchHint}</TooltipContent>
-          </Tooltip>
-          <span className="text-[12.5px] text-muted-foreground">{panel.autoPublish ? "Auto-publish" : "Approval required"}</span>
-          <span className="text-[12.5px] text-muted-foreground min-w-0">
-            {panel.lastRun ? (
-              <>
-                Last run {formatDistanceToNow(new Date(panel.lastRun.at), { addSuffix: true })}
-                {panel.lastRun.headline && (
-                  <>: <span className={panel.lastRun.ok ? "text-foreground" : "text-rose-600 dark:text-rose-300"}>{panel.lastRun.headline}</span></>
-                )}
-              </>
-            ) : "Not run yet"}
-          </span>
-          {panel.automation?.enabled && panel.automation.nextRunAt && (
-            <span className="text-[12.5px] text-muted-foreground">Next run {format(new Date(panel.automation.nextRunAt), "MMM d")}</span>
-          )}
-          <Link href="/automations/photo-optimization" className="ml-auto inline-flex items-center gap-1 text-[12.5px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline">
-            Manage in Automations <ExternalLink className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-      </LsaPanel>
-
       <div className="flex flex-wrap items-center gap-1.5">
         {FILTERS.map(([f, label]) => (
           <button key={f} onClick={() => { setFilter(f); setSelected(new Set()); }}
@@ -207,8 +154,8 @@ export function GbpPhotosTab({ clientId }: { clientId: string }) {
           </span>
           <p className="mt-3 text-[14px] font-semibold">{filter === "pending" ? "Nothing waiting for approval" : "No photos here yet"}</p>
           <p className="mt-1 mx-auto max-w-sm text-[12.5px] text-muted-foreground leading-relaxed">
-            {panel.enrolled
-              ? "New picks appear after the next run. Use Run now on the Automations page to test it."
+            {enrolled
+              ? "New picks appear after the next run. Use Run now above to test it."
               : "Turn the photo automation on for this client to start."}
           </p>
         </div>
