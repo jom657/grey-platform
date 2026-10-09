@@ -55,6 +55,12 @@ import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
 import { applyClientAccountPatch } from "@/lib/clients/update";
+import {
+  BrainApiError,
+  SECTION_MAX_CHARS,
+  readClientAiContext,
+  updateClientAiContextSections,
+} from "@/lib/clients/brain-api";
 import { runSiteHealthCheck } from "@/lib/pagespeed/api";
 import type {
   AnalyticsWindow,
@@ -1265,6 +1271,58 @@ async function buildServer(apiKey?: ApiKeyDetails) {
       } catch (e) {
         console.error("[MCP] update_client_details error:", e);
         return err("Failed to update client details");
+      }
+    }
+  );
+
+  // ── get_client_ai_context ────────────────────────────────────────────────────
+  server.tool(
+    "get_client_ai_context",
+    "Read a client's AI Context (the Client Brain on Project Management → Clients): the 9 fixed sections (businessSnapshot, voiceTone, services, audience, dosDonts, differentiators, competitors, reportingPrefs, keyLinks), custom sections, imported text, and updatedAt. This context is injected into every Claude Code automation run for the client. Credentials are never returned. Find the clientAccountId via search_projects or get_project.",
+    { clientAccountId: z.string().describe("ClientAccount id (from search_projects / get_project)") },
+    async ({ clientAccountId }) => {
+      try {
+        return ok(await readClientAiContext(clientAccountId));
+      } catch (e) {
+        if (e instanceof BrainApiError) return err(e.message);
+        console.error("[MCP] get_client_ai_context error:", e);
+        return err("Failed to read AI context");
+      }
+    }
+  );
+
+  // ── update_client_ai_context ─────────────────────────────────────────────────
+  server.tool(
+    "update_client_ai_context",
+    "Update a client's AI Context (Client Brain) one section at a time. Each edit targets a fixed section key (e.g. voiceTone) or label (e.g. \"Voice & tone\"), or a custom section label (a new label creates a custom section). mode \"append\" adds to the end of the section (prefer this for new facts); \"replace\" overwrites it (empty content clears it). Max 8000 chars per section. Credentials and imported text can't be changed. Call get_client_ai_context first and pass its updatedAt as expectedUpdatedAt so you never overwrite a teammate's newer edit.",
+    {
+      clientAccountId: z.string().describe("ClientAccount id (from search_projects / get_project)"),
+      edits: z
+        .array(
+          z.object({
+            section: z.string().min(1).describe("Section key, fixed label, or custom section label"),
+            mode: z.enum(["replace", "append"]),
+            content: z.string().max(SECTION_MAX_CHARS),
+          })
+        )
+        .min(1)
+        .max(20),
+      expectedUpdatedAt: z
+        .string()
+        .optional()
+        .describe("updatedAt from get_client_ai_context (\"\" if it was null). Rejects the write if the context changed since."),
+    },
+    async ({ clientAccountId, edits, expectedUpdatedAt }) => {
+      try {
+        const result = await updateClientAiContextSections(clientAccountId, edits, { expectedUpdatedAt });
+        console.info(
+          `[MCP] update_client_ai_context ${clientAccountId} by ${apiKey?.createdBy.name ?? apiKey?.id ?? "?"}: ${edits.map((e) => `${e.mode}:${e.section}`).join(", ")}`
+        );
+        return ok(result);
+      } catch (e) {
+        if (e instanceof BrainApiError) return err(e.message);
+        console.error("[MCP] update_client_ai_context error:", e);
+        return err("Failed to update AI context");
       }
     }
   );

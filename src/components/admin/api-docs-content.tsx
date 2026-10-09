@@ -1982,7 +1982,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (55)</p>
+          <p className="text-sm font-medium mb-2">Available tools (57)</p>
           <p className="text-xs text-muted-foreground mb-3">
             <span className="inline-flex items-center gap-1"><span className="text-[10px] font-semibold rounded px-1 py-0.5 bg-muted text-muted-foreground ring-1 ring-inset ring-border/50">R</span> read-only</span>
             {" · "}
@@ -2043,6 +2043,8 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
               { category: "Client accounts & site health", tools: [
                 ["get_client_account", "R", "Resolve a clientAccountId → business name, website, projectId, Drive"],
                 ["update_client_details", "W", "Update a client's contact name, email, phone, address, service area, website, Drive link"],
+                ["get_client_ai_context", "R", "Read a client's AI Context (Client Brain) sections + updatedAt; credentials never returned"],
+                ["update_client_ai_context", "W", "Append to / replace AI Context sections (fixed or custom); optimistic check via expectedUpdatedAt"],
                 ["get_site_health", "R", "PageSpeed / Core Web Vitals for a URL (mobile/desktop)"],
               ]},
               { category: "HighLevel CRM (ghl_*) — read-only, take a locationId", tools: [
