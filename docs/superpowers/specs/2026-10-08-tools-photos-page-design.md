@@ -21,7 +21,7 @@ Photo Optimization can only be managed from `/automations/photo-optimization`, w
 
 ### 1. Overview (all clients)
 
-New action `listPhotoClients()` in `src/actions/photos.ts`. It returns one row per `ClientAccount` with `status: "ACTIVE"`, filtered to magnet-active clients (`client_status IS DISTINCT FROM false`, same pattern as `listBlogClients`). Clients that are already enrolled or already have `PhotoCandidate` rows always stay in the list. Each row:
+New action `listPhotoClients()` in `src/actions/photos.ts`. It returns one row per `ClientAccount` with `status: "ACTIVE"`, filtered to magnet-active clients with a magnet link (`client_status IS DISTINCT FROM false`, same rule as LSA / GBP). No exceptions for enrolled clients or clients with photos. All hub-active clients show only when the magnet DB isn't configured. Each row:
 
 - `enrolled` (AutomationClient for `photo-optimization`)
 - `checklist` from the pure helper `photoSetupChecklist()` (below)

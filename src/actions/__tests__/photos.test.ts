@@ -41,7 +41,7 @@ import {
   listPhotoClients,
   runPhotoClientNow,
 } from "@/actions/photos";
-import { magnetQuery } from "@/lib/magnet/db";
+import { isMagnetConfigured, magnetQuery } from "@/lib/magnet/db";
 import { resolveGbpLinkage } from "@/lib/gbp/linkage";
 import { runAutomationClientNow } from "@/actions/automations";
 
@@ -152,20 +152,38 @@ const client = (id: string, magnetClientId: number | null, extra: Record<string,
 describe("listPhotoClients", () => {
   beforeEach(() => {
     db.automation.findUnique.mockResolvedValue({ id: "auto1" });
-    db.clientAccount.findMany.mockResolvedValue([client("a", 1), client("b", 2), client("c", 3), client("d", null)]);
-    (magnetQuery as jest.Mock).mockResolvedValue([{ id: 1 }]); // only magnet client 1 is active
-    db.automationClient.findMany.mockResolvedValue([{ clientAccountId: "b", enabled: true }]);
-    db.photoCandidate.groupBy.mockResolvedValue([{ clientAccountId: "c", status: "PENDING_APPROVAL", _count: { _all: 2 } }]);
+    db.clientAccount.findMany.mockResolvedValue([
+      client("a", 1),
+      client("b", 2),
+      client("c", 3),
+      client("d", null), // no magnet link
+      client("e", 5), // cancelled in magnet, but enrolled with pending photos
+    ]);
+    (magnetQuery as jest.Mock).mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    db.automationClient.findMany.mockResolvedValue([
+      { clientAccountId: "b", enabled: true },
+      { clientAccountId: "e", enabled: true },
+    ]);
+    db.photoCandidate.groupBy.mockResolvedValue([
+      { clientAccountId: "c", status: "PENDING_APPROVAL", _count: { _all: 2 } },
+      { clientAccountId: "e", status: "PENDING_APPROVAL", _count: { _all: 4 } },
+    ]);
     db.skillRun.findMany.mockResolvedValue([
       { clientAccountId: "a", queuedAt: new Date("2026-10-01"), status: "COMPLETED", output: { result: "Picked 3\nmore" }, error: null },
     ]);
     (resolveGbpLinkage as jest.Mock).mockResolvedValue({ locationsByClient: new Map([["a", ["loc/1"]]]) });
   });
 
-  it("keeps magnet-active clients plus enrolled ones and ones with photos", async () => {
+  it("shows only magnet-active clients, even if others are enrolled or have photos", async () => {
     const res = await listPhotoClients();
     expect(res.automationId).toBe("auto1");
-    expect(res.rows.map((r) => r.id)).toEqual(["a", "b", "c"]); // d: no magnet link, not enrolled, no photos
+    expect(res.rows.map((r) => r.id)).toEqual(["a", "b", "c"]); // d: no magnet link; e: cancelled
+  });
+
+  it("falls back to hub-active clients when magnet isn't configured", async () => {
+    (isMagnetConfigured as jest.Mock).mockReturnValueOnce(false);
+    const res = await listPhotoClients();
+    expect(res.rows.map((r) => r.id)).toEqual(["a", "b", "c", "d", "e"]);
   });
 
   it("fills enrollment, pending count, last run and the GBP item", async () => {

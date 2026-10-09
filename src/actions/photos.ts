@@ -268,7 +268,7 @@ function checklistFor(c: ChecklistClient, gbpLinked: boolean | null): PhotoCheck
   });
 }
 
-/** Tools → Photos overview: one row per active client, batched (no per-client queries). */
+/** Tools → Photos overview: one row per active client (magnet client_status), batched. */
 export async function listPhotoClients(): Promise<{ automationId: string | null; rows: PhotoClientRow[] }> {
   await requireAdminOrManager();
   const automation = await prisma.automation.findUnique({ where: { key: PHOTO_AUTOMATION_KEY }, select: { id: true } });
@@ -281,7 +281,11 @@ export async function listPhotoClients(): Promise<{ automationId: string | null;
     automation
       ? prisma.automationClient.findMany({ where: { automationId: automation.id }, select: { clientAccountId: true, enabled: true } })
       : [],
-    prisma.photoCandidate.groupBy({ by: ["clientAccountId", "status"], _count: { _all: true } }),
+    prisma.photoCandidate.groupBy({
+      by: ["clientAccountId", "status"],
+      where: { status: "PENDING_APPROVAL" },
+      _count: { _all: true },
+    }),
     automation
       ? prisma.skillRun.findMany({
           where: { automationId: automation.id },
@@ -292,14 +296,13 @@ export async function listPhotoClients(): Promise<{ automationId: string | null;
       : [],
     isGbpConfigured() ? resolveGbpLinkage().catch(() => null) : null,
     isMagnetConfigured()
-      ? magnetQuery<{ id: number }>("SELECT id FROM clients WHERE client_status IS DISTINCT FROM false")
-          .then((r) => new Set(r.map((x) => x.id)))
-          .catch(() => null)
+      ? magnetQuery<{ id: number }>("SELECT id FROM clients WHERE client_status IS DISTINCT FROM false").then(
+          (r) => new Set(r.map((x) => x.id))
+        )
       : null,
   ]);
 
   const enrolled = new Set(enrollments.filter((e) => e.enabled).map((e) => e.clientAccountId));
-  const hasPhotos = new Set(pendingGroups.map((g) => g.clientAccountId));
   const pending = new Map<string, number>();
   for (const g of pendingGroups) {
     if (g.status === "PENDING_APPROVAL") pending.set(g.clientAccountId, g._count._all);
@@ -308,14 +311,10 @@ export async function listPhotoClients(): Promise<{ automationId: string | null;
     runs.filter((r) => r.clientAccountId).map((r) => [r.clientAccountId as string, runSummary(r)] as const)
   );
 
+  // Active clients only, same rule as LSA / GBP: magnet client_status active and
+  // linked to magnet. Hub-ACTIVE alone counts only when magnet isn't configured.
   const rows = clients
-    .filter(
-      (c) =>
-        enrolled.has(c.id) ||
-        hasPhotos.has(c.id) ||
-        activeMagnet == null ||
-        (c.magnetClientId != null && activeMagnet.has(c.magnetClientId))
-    )
+    .filter((c) => activeMagnet == null || (c.magnetClientId != null && activeMagnet.has(c.magnetClientId)))
     .map((c) => ({
       id: c.id,
       businessName: c.businessName,
