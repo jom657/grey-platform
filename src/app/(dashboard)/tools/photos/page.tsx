@@ -1,0 +1,39 @@
+import { Images } from "lucide-react";
+import { requireAdminOrManager } from "@/lib/agents/auth";
+import { listPhotoClients } from "@/actions/photos";
+import { PhotosToolView } from "@/components/tools/photos/PhotosToolView";
+
+export const dynamic = "force-dynamic";
+
+export default async function PhotosPage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
+  const { role } = await requireAdminOrManager(); // any team role (blocks CLIENT)
+  const [{ client }, { automationId, rows }] = await Promise.all([searchParams, listPhotoClients()]);
+  const initialClientId = client && rows.some((r) => r.id === client) ? client : null;
+
+  return (
+    <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
+      <header className="space-y-3">
+        <div className="flex items-center gap-2.5">
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-600 dark:text-emerald-400">
+            <Images className="h-3.5 w-3.5" />
+            Tools · Photos
+          </p>
+          <div className="flex-1 h-px bg-gradient-to-r from-emerald-500/40 via-border/60 to-transparent" />
+        </div>
+        <div>
+          <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight leading-none">Photos</h1>
+          <p className="mt-2 max-w-2xl text-[13.5px] text-muted-foreground leading-relaxed">
+            Photo Optimization for every client: check the setup, run it, and approve the photos it picks for GBP and the website.
+          </p>
+        </div>
+      </header>
+
+      <PhotosToolView
+        initialRows={rows}
+        automationReady={!!automationId}
+        initialClientId={initialClientId}
+        canManageSchedule={role === "ADMIN" || role === "MANAGER"}
+      />
+    </div>
+  );
+}

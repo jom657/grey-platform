@@ -23,6 +23,7 @@ import {
   Workflow,
   ListTodo,
   KeyRound,
+  Images,
   Newspaper,
   HelpCircle,
   Shield,
@@ -273,9 +274,8 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     { title: "Documentation", href: "/agents/help", icon: HelpCircle },
   ];
 
-  // Tools — internal automation surfaces are admin/manager only; Content (blog
-  // pipeline) and the Vault are for the whole team (Blog settings + reveal tiers
-  // are enforced server-side).
+  // Tools — LSA/GBP are admin/manager only; Content, Photos and the Vault are
+  // for the whole team (Blog settings + reveal tiers are enforced server-side).
   const isTeam = isAdminOrManager || userRole === "MEMBER";
   const toolsItems: NavItemDef[] = [
     ...(isAdminOrManager
@@ -287,6 +287,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     ...(isTeam
       ? [
           { title: "Content", href: "/tools/content", icon: Newspaper },
+          { title: "Photos", href: "/tools/photos", icon: Images },
           { title: "Vault", href: "/tools/vault", icon: KeyRound },
         ]
       : []),
