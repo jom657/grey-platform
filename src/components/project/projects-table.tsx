@@ -67,6 +67,7 @@ import {
   ArrowUpDown,
   Wand2,
   Plug,
+  Bot,
 } from "lucide-react";
 import {
   deleteProject,
@@ -88,6 +89,7 @@ import { cn } from "@/lib/utils";
 import { ProjectLinkChips } from "./project-link-chips";
 import { ManageClientsDialog } from "./manage-clients-dialog";
 import { ProjectIntegrationsDialog } from "./project-integrations-dialog";
+import { MuseConnectorDialog } from "./muse-connector-card";
 import {
   getDepartmentsWithUsers,
   assignDepartmentsToProject,
@@ -1067,6 +1069,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
   const [assignTarget, setAssignTarget] = useState<ProjectRow | null>(null);
   const [manageClientsTarget, setManageClientsTarget] = useState<ProjectRow | null>(null);
   const [integrationsTarget, setIntegrationsTarget] = useState<ProjectRow | null>(null);
+  const [museTarget, setMuseTarget] = useState<ProjectRow | null>(null);
 
   // Filter state
   const [search, setSearch] = useState("");
@@ -1505,6 +1508,14 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                                 Setup integrations
                               </DropdownMenuItem>
                             )}
+                            {canManage && (
+                              <DropdownMenuItem
+                                onClick={() => setMuseTarget(project)}
+                              >
+                                <Bot className="mr-2 h-4 w-4" />
+                                MagBot connector
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem
                               onClick={() => handleCopy(project.id)}
                               disabled={isCopying}
@@ -1559,6 +1570,16 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
           projectName={integrationsTarget.name}
           open={!!integrationsTarget}
           onOpenChange={(open) => !open && setIntegrationsTarget(null)}
+        />
+      )}
+
+      {/* MagBot (Muse) connector keys */}
+      {museTarget && (
+        <MuseConnectorDialog
+          projectId={museTarget.id}
+          title={museTarget.name}
+          open={!!museTarget}
+          onOpenChange={(open) => !open && setMuseTarget(null)}
         />
       )}
 
