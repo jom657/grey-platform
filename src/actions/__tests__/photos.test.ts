@@ -5,14 +5,18 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    photoCandidate: { findUnique: jest.fn(), updateMany: jest.fn(), update: jest.fn(), delete: jest.fn(), findMany: jest.fn() },
+    photoCandidate: { findUnique: jest.fn(), updateMany: jest.fn(), update: jest.fn(), delete: jest.fn(), findMany: jest.fn(), groupBy: jest.fn() },
     automation: { findUnique: jest.fn() },
-    automationClient: { upsert: jest.fn(), findUnique: jest.fn() },
+    automationClient: { upsert: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
     photoAutomationConfig: { update: jest.fn() },
-    skillRun: { findFirst: jest.fn() },
-    clientAccount: { findUnique: jest.fn() },
+    skillRun: { findFirst: jest.fn(), findMany: jest.fn() },
+    clientAccount: { findUnique: jest.fn(), findMany: jest.fn() },
   },
 }));
+jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured: jest.fn(() => true), magnetQuery: jest.fn() }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn(() => true) }));
+jest.mock("@/lib/gbp/linkage", () => ({ resolveGbpLinkage: jest.fn(), getClientGbpLocationNames: jest.fn() }));
+jest.mock("@/actions/automations", () => ({ runAutomationClientNow: jest.fn() }));
 jest.mock("@/lib/photos/publish", () => ({
   publishPhotoCandidate: jest.fn().mockResolvedValue({ ok: true, status: "PUBLISHED" }),
 }));
@@ -34,7 +38,12 @@ import {
   setPhotoEnrollment,
   getPhotoPanelState,
   updatePhotoSettings,
+  listPhotoClients,
+  runPhotoClientNow,
 } from "@/actions/photos";
+import { magnetQuery } from "@/lib/magnet/db";
+import { resolveGbpLinkage } from "@/lib/gbp/linkage";
+import { runAutomationClientNow } from "@/actions/automations";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 beforeEach(() => jest.clearAllMocks());
@@ -117,5 +126,76 @@ it("surfaces config validation errors", async () => {
   expect(await updatePhotoSettings("cla", { maxPerRun: 50 })).toEqual({
     ok: false,
     error: "Max photos per run must be between 1 and 10",
+  });
+});
+
+const client = (id: string, magnetClientId: number | null, extra: Record<string, unknown> = {}) => ({
+  id,
+  businessName: id.toUpperCase(),
+  magnetClientId,
+  aiContext: "ctx",
+  services: "Roofing",
+  serviceArea: null,
+  address: null,
+  clientDrive: null,
+  project: { googleDriveFolderId: "root" },
+  photoAutomationConfig: {
+    geoPoints: [{ city: "Plano", state: "TX", lat: 1, lng: 2 }],
+    photosFolderId: null,
+    wpSiteUrl: null,
+    wpUsername: null,
+    wpAppPasswordEnc: null,
+  },
+  ...extra,
+});
+
+describe("listPhotoClients", () => {
+  beforeEach(() => {
+    db.automation.findUnique.mockResolvedValue({ id: "auto1" });
+    db.clientAccount.findMany.mockResolvedValue([client("a", 1), client("b", 2), client("c", 3), client("d", null)]);
+    (magnetQuery as jest.Mock).mockResolvedValue([{ id: 1 }]); // only magnet client 1 is active
+    db.automationClient.findMany.mockResolvedValue([{ clientAccountId: "b", enabled: true }]);
+    db.photoCandidate.groupBy.mockResolvedValue([{ clientAccountId: "c", status: "PENDING_APPROVAL", _count: { _all: 2 } }]);
+    db.skillRun.findMany.mockResolvedValue([
+      { clientAccountId: "a", queuedAt: new Date("2026-10-01"), status: "COMPLETED", output: { result: "Picked 3\nmore" }, error: null },
+    ]);
+    (resolveGbpLinkage as jest.Mock).mockResolvedValue({ locationsByClient: new Map([["a", ["loc/1"]]]) });
+  });
+
+  it("keeps magnet-active clients plus enrolled ones and ones with photos", async () => {
+    const res = await listPhotoClients();
+    expect(res.automationId).toBe("auto1");
+    expect(res.rows.map((r) => r.id)).toEqual(["a", "b", "c"]); // d: no magnet link, not enrolled, no photos
+  });
+
+  it("fills enrollment, pending count, last run and the GBP item", async () => {
+    const { rows } = await listPhotoClients();
+    const [a, b, c] = rows;
+    expect(a.lastRun).toEqual({ at: new Date("2026-10-01"), ok: true, headline: "Picked 3" });
+    expect(a.checklist.items.find((i) => i.key === "gbp")?.state).toBe("ok");
+    expect(b.enrolled).toBe(true);
+    expect(b.checklist.items.find((i) => i.key === "gbp")?.state).toBe("missing");
+    expect(c.pending).toBe(2);
+  });
+
+  it("works before the automation is seeded", async () => {
+    db.automation.findUnique.mockResolvedValue(null);
+    const res = await listPhotoClients();
+    expect(res.automationId).toBeNull();
+    expect(res.rows.every((r) => !r.enrolled && r.lastRun === null)).toBe(true);
+  });
+});
+
+describe("runPhotoClientNow", () => {
+  it("delegates to the automation's Run now", async () => {
+    db.automation.findUnique.mockResolvedValue({ id: "auto1" });
+    (runAutomationClientNow as jest.Mock).mockResolvedValue({ ok: true, message: "done" });
+    expect(await runPhotoClientNow("a")).toEqual({ ok: true, message: "done" });
+    expect(runAutomationClientNow).toHaveBeenCalledWith("auto1", "a");
+  });
+
+  it("refuses when the automation isn't seeded", async () => {
+    db.automation.findUnique.mockResolvedValue(null);
+    expect((await runPhotoClientNow("a")).ok).toBe(false);
   });
 });
