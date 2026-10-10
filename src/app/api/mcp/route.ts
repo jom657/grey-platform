@@ -8,6 +8,7 @@ import {
   sendViaAgentKey,
   listClientsWithWhatsapp,
 } from "@/lib/whatsapp/agent-send";
+import { readViaAgentKey } from "@/lib/whatsapp/agent-read";
 import { listFilesInFolder } from "@/lib/google-drive";
 import { Priority } from "@prisma/client";
 import {
@@ -1163,6 +1164,26 @@ async function buildServer(apiKey?: ApiKeyDetails) {
       if (!apiKey) return err("Unauthorized");
       const clients = await listClientsWithWhatsapp();
       return ok(clients);
+    }
+  );
+
+  // ── read_whatsapp_messages ───────────────────────────────────────────────
+  server.tool(
+    "read_whatsapp_messages",
+    "Read messages from a client's linked WhatsApp group (MagnetOS's own log of the group: client messages plus the team's sends). Provide clientId OR projectId (same rules as send_whatsapp_message). Returns the newest `limit` messages matching the filters, oldest first, with sender, text, media info and any task created from the message. Page back by passing the returned nextBefore as `before`. Read-only.",
+    {
+      clientId: z.string().optional().describe("Client ID from list_clients_with_whatsapp (either this or projectId required)"),
+      projectId: z.string().optional().describe("Project ID (either this or clientId required)"),
+      since: z.string().optional().describe("Only messages at or after this ISO date/datetime, e.g. 2026-10-01"),
+      before: z.string().optional().describe("Only messages before this ISO datetime (use nextBefore to page)"),
+      search: z.string().max(200).optional().describe("Case-insensitive text to look for in the message"),
+      limit: z.number().int().min(1).max(200).optional().describe("Max messages to return (default 50, max 200)"),
+    },
+    async (input) => {
+      if (!apiKey) return err("Unauthorized");
+      const result = await readViaAgentKey(input);
+      if (result.ok) return ok(result);
+      return err(result.error);
     }
   );
 
