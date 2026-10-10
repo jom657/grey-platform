@@ -1982,7 +1982,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (58)</p>
+          <p className="text-sm font-medium mb-2">Available tools (59)</p>
           <p className="text-xs text-muted-foreground mb-3">
             <span className="inline-flex items-center gap-1"><span className="text-[10px] font-semibold rounded px-1 py-0.5 bg-muted text-muted-foreground ring-1 ring-inset ring-border/50">R</span> read-only</span>
             {" · "}
@@ -2034,6 +2034,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
               { category: "WhatsApp", tools: [
                 ["send_whatsapp_message", "W", "Send a text to a client's WhatsApp group (rate-limited)"],
                 ["list_clients_with_whatsapp", "R", "List clients whose project has a WhatsApp group"],
+                ["read_whatsapp_messages", "R", "Read a client's WhatsApp group messages (filters + paging)"],
               ]},
               { category: "SEO — SERP & forum mentions", tools: [
                 ["serp_search", "R", "Run a Google SERP query → organic results"],
