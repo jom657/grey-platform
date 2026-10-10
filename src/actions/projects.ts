@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { ProjectStatus, ProjectKind } from "@prisma/client";
+import { ProjectKind } from "@prisma/client";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { sendEmail, getAppUrl } from "@/lib/email";
@@ -18,6 +18,7 @@ import { assignClientToProject } from "@/lib/onboarding/assign-client";
 import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 import type { ServiceSelection } from "@/lib/onboarding/catalog";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
+import { isProjectStatus, setProjectStatus } from "@/lib/projects/status";
 
 export interface ProjectState {
   error?: string;
@@ -923,23 +924,12 @@ export async function updateProjectStatus(
     return { error: "Only Admins and Managers can update project status" };
   }
 
-  const validStatuses: string[] = ["ONBOARDING", "IN_PROGRESS", "IN_REVIEW", "COMPLETED", "CANCELED"];
-  if (!validStatuses.includes(status)) {
+  if (!isProjectStatus(status)) {
     return { error: "Invalid status" };
   }
 
   try {
-    await prisma.project.update({
-      where: { id: projectId },
-      data: {
-        status: status as ProjectStatus,
-        // Record when completed; clear when un-completing
-        endedAt: status === "COMPLETED" ? new Date() : null,
-      },
-    });
-
-    revalidatePath("/projects");
-    revalidatePath(`/projects/${projectId}`);
+    await setProjectStatus(projectId, status);
     return { success: true };
   } catch {
     return { error: "Failed to update project status" };

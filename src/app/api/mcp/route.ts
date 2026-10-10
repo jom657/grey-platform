@@ -55,6 +55,7 @@ import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
 import { applyClientAccountPatch } from "@/lib/clients/update";
+import { PROJECT_STATUSES, setProjectStatus } from "@/lib/projects/status";
 import {
   BrainApiError,
   SECTION_MAX_CHARS,
@@ -1271,6 +1272,30 @@ async function buildServer(apiKey?: ApiKeyDetails) {
       } catch (e) {
         console.error("[MCP] update_client_details error:", e);
         return err("Failed to update client details");
+      }
+    }
+  );
+
+  // ── set_project_status ───────────────────────────────────────────────────────
+  server.tool(
+    "set_project_status",
+    "Change a project's status (same as the status dropdown on Projects). Use CANCELED to cancel a project; set it back to IN_PROGRESS (or another status) to restore it. COMPLETED stamps the end date; any other status clears it. Only the status changes — tasks, client links and the client record are untouched. Confirm the project with the user before cancelling. Find the projectId via search_projects.",
+    {
+      projectId: z.string().describe("Project id (from search_projects / get_project)"),
+      status: z.enum(PROJECT_STATUSES),
+    },
+    async ({ projectId, status }) => {
+      const exists = await prisma.project.findUnique({ where: { id: projectId }, select: { status: true } });
+      if (!exists) return err("Project not found");
+      try {
+        const updated = await setProjectStatus(projectId, status);
+        console.info(
+          `[MCP] set_project_status ${projectId} ${exists.status} → ${status} by ${apiKey?.createdBy.name ?? apiKey?.id ?? "?"}`
+        );
+        return ok({ ...updated, previousStatus: exists.status });
+      } catch (e) {
+        console.error("[MCP] set_project_status error:", e);
+        return err("Failed to update project status");
       }
     }
   );
