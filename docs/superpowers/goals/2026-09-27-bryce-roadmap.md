@@ -33,7 +33,7 @@ Redesigned 2026-09-28 (spec `specs/2026-09-28-vault-credentials-design.md`): per
 - [ ] Rotate the Fooch Brain password that was posted in Discord and store it here
 
 ### 4. Close-the-loop agent pilot
-- [ ] Apply the missing `CLAUDE_CODE` skill migration (enum value + `claudeCodeSkillName`)
+- [x] `CLAUDE_CODE` skill migration (enum value + `claudeCodeSkillName`): `20260728141522_claude_code_and_client_ai_context`, applied
 - [ ] Email intake task → sidecar agent run → result posted back as task comment
 - [ ] Minor-oversight gate (approval before anything client-facing)
 
