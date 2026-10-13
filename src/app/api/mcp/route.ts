@@ -52,6 +52,7 @@ import { registerGhlTools } from "@/lib/crm/mcp-tools";
 import { registerPhotoTools } from "@/lib/photos/mcp-tools";
 import { registerBlogTools } from "@/lib/blog/mcp-tools";
 import { redactSectionDataString } from "@/lib/vault/redact";
+import { registerVaultTools } from "@/lib/vault/mcp-tools";
 import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
@@ -1404,6 +1405,12 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // The sidecar agent writes; MagnetOS validates, stores and publishes.
   // See src/lib/blog/mcp-tools.ts.
   registerBlogTools(server, apiKey);
+
+  // ── Vault (client credentials) ────────────────────────────────────────────
+  // Write-only: store/update a client's logins per project. No reveal tool, so
+  // the "never return a password on an agent path" guarantee holds.
+  // See src/lib/vault/mcp-tools.ts.
+  registerVaultTools(server, apiKey);
 
   return server;
 }
