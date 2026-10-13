@@ -1982,7 +1982,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (59)</p>
+          <p className="text-sm font-medium mb-2">Available tools (61)</p>
           <p className="text-xs text-muted-foreground mb-3">
             <span className="inline-flex items-center gap-1"><span className="text-[10px] font-semibold rounded px-1 py-0.5 bg-muted text-muted-foreground ring-1 ring-inset ring-border/50">R</span> read-only</span>
             {" · "}
@@ -2072,6 +2072,10 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
                 ["blog_photo_preview", "R", "Look at one of the client's blog photos (optimized or the client's own folder) before using it"],
                 ["blog_rules_get", "R", "The team's house rules for the blog writer + recent version history"],
                 ["blog_rules_update", "W", "Replace the house rules with a new full version (saved as a restorable version)"],
+              ]},
+              { category: "Vault (client credentials) — write-only, never returns a password", tools: [
+                ["vault_list_client_logins", "R", "List a project's client logins — label, url, username, passwordSet (never a password)"],
+                ["vault_put_client_login", "W", "Store/update one client login; password goes to Vaultwarden, never readable back"],
               ]},
             ].map((group) => (
               <div key={group.category}>
