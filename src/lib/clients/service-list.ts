@@ -14,8 +14,8 @@ export { parseServiceLines, SERVICE_LIST_MAX } from "@/lib/clients/brain";
 /**
  * "Services we perform": the jobs a client does (Water Heater Replacement),
  * kept as a list in the Client Brain. Filled ONCE: from the onboarding form when
- * it has clean answers, otherwise when someone clicks Find with AI (website,
- * then AI) or types them in. Runs read it and never look it up again.
+ * it has clean answers, otherwise when someone clicks Find with AI (Claude on the
+ * sidecar reads the website) or types them in. Runs read it and never look it up again.
  */
 
 export type ServiceListSource = NonNullable<ClientBrain["serviceListSource"]>;
@@ -73,9 +73,52 @@ export async function servicesFromOnboarding(projectId: string | null | undefine
   return parseServiceLines(await onboardingServiceText(projectId));
 }
 
+const withScheme = (url: string | null) => {
+  const u = url?.trim();
+  return u ? (/^https?:\/\//i.test(u) ? u : `https://${u}`) : null;
+};
+
+const sidecarConfigured = () => !!(process.env.CLAUDE_SIDECAR_URL && process.env.CLAUDE_SIDECAR_TOKEN);
+
+/** `{"source": "website" | "ai", "services": [...]}` from the sidecar's reply, or null. */
+export function parseSidecarServices(out: string): { source: "website" | "ai"; services: string[] } | null {
+  const text = out.replace(/```[a-z]*/gi, "");
+  try {
+    const obj = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as { source?: unknown; services?: unknown };
+    const list = Array.isArray(obj.services) ? obj.services.filter((x): x is string => typeof x === "string") : [];
+    const services = parseServiceLines(list.join("\n"));
+    return services.length ? { source: obj.source === "website" ? "website" : "ai", services } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The one-off `claude -p` prompt: read the website, else list typical services. */
+export function buildServicesPrompt(c: { businessName: string; website: string | null; formText: string; about: string }): string {
+  return [
+    `Find the services that the local business "${c.businessName}" performs for its customers.`,
+    "You are headless: nobody can answer questions. Do not ask anything, do not edit files, do not call MagnetOS tools.",
+    "",
+    c.website
+      ? `1. Read their website ${c.website}: the home page, the services menu and the service pages it links to. List the services they say they offer (source "website").`
+      : "1. They have no website on file; skip to step 2.",
+    '2. Only if the website gives nothing usable, list the typical services a business like this performs, based on the details below (source "ai").',
+    "",
+    "Rules for each service:",
+    '- One job the business does for customers, 2 to 6 words, Title Case, e.g. "Stamped Concrete Patios", "Water Heater Replacement".',
+    '- Specific work, not marketing words (no "Quality Service", "Free Estimates", "24/7"), no city names, no brand names.',
+    "- Never list marketing or SEO agency services (SEO, Omni Channel SEO, GMB packages, Google Ads, Web Design) unless that is their own trade.",
+    "- 8 to 15 items, no duplicates.",
+    "",
+    'Reply with ONLY this JSON, nothing else: {"source": "website" or "ai", "services": ["...", "..."]}',
+    ...(c.formText ? [`\nOnboarding answers:\n${c.formText}`] : []),
+    ...(c.about ? [`\nWhat we know about the business (AI Context):\n${c.about}`] : []),
+  ].join("\n");
+}
+
 async function websiteText(url: string | null): Promise<string> {
-  if (!url?.trim()) return "";
-  const href = /^https?:\/\//i.test(url) ? url.trim() : `https://${url.trim()}`;
+  const href = withScheme(url);
+  if (!href) return "";
   try {
     const { extractUrl } = await import("@/lib/agents/ingestion/extractors/url");
     return (await extractUrl(href)).slice(0, 12000);
@@ -84,7 +127,7 @@ async function websiteText(url: string | null): Promise<string> {
   }
 }
 
-/** One call to the System Default LLM; returns a JSON string array or []. */
+/** Fallback when no sidecar is configured: one System Default LLM call → string array or []. */
 async function askForServices(system: string, user: string): Promise<string[]> {
   const { getSystemDefaultLLM } = await import("@/lib/agents/system-defaults");
   const { getProvider } = await import("@/lib/agents/providers");
@@ -117,8 +160,10 @@ const RULES = [
 ].join("\n");
 
 /**
- * Find with AI (team-triggered, once): onboarding form → website → AI from the
- * business details. Saves the first non-empty result to the Brain.
+ * Find with AI (team-triggered, once): the onboarding form first (free); then one
+ * `claude -p` on the sidecar that reads the website itself and falls back to
+ * typical services for the business (Max subscription, team-facing only). The
+ * System Default LLM is used only when no sidecar is configured. Saves the result.
  */
 export async function findServicesWithAi(clientAccountId: string): Promise<{ services: string[]; source: ServiceListSource }> {
   const client = await prisma.clientAccount.findUnique({
@@ -131,6 +176,22 @@ export async function findServicesWithAi(clientAccountId: string): Promise<{ ser
   if (fromForm.length) return { services: await saveServiceList(clientAccountId, fromForm, "onboarding"), source: "onboarding" };
 
   const formText = await onboardingServiceText(client.project?.id);
+  const brain = parseBrain(client);
+  const about = [brain.core.businessSnapshot, brain.core.services, brain.legacy].filter(Boolean).join("\n\n").slice(0, 6000);
+
+  if (sidecarConfigured()) {
+    const { runSidecarPrompt } = await import("@/lib/agents/skills/sidecar");
+    const { randomUUID } = await import("node:crypto");
+    const out = await runSidecarPrompt({
+      runId: `client-services-${randomUUID()}`,
+      skillName: "client-services",
+      prompt: buildServicesPrompt({ businessName: client.businessName, website: withScheme(client.website), formText, about }),
+    });
+    const found = parseSidecarServices(out);
+    if (!found) throw new Error("Claude couldn't find services for this client. Enter them manually.");
+    return { services: await saveServiceList(clientAccountId, found.services, found.source), source: found.source };
+  }
+
   const site = await websiteText(client.website);
   if (site || formText) {
     const found = await askForServices(
@@ -141,9 +202,6 @@ export async function findServicesWithAi(clientAccountId: string): Promise<{ ser
     );
     if (found.length) return { services: await saveServiceList(clientAccountId, found, "website"), source: "website" };
   }
-
-  const brain = parseBrain(client);
-  const about = [brain.core.businessSnapshot, brain.core.services, brain.legacy].filter(Boolean).join("\n\n").slice(0, 6000);
   const guessed = await askForServices(
     `You list the typical services a local business of this kind performs.\n${RULES}`,
     [`Business: ${client.businessName}`, client.website && `Website: ${client.website}`, about && `What we know:\n${about}`]
