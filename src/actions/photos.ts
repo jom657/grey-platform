@@ -22,6 +22,7 @@ import { isGbpConfigured } from "@/lib/gbp/oauth";
 import { resolveGbpLinkage, getClientGbpLocationNames } from "@/lib/gbp/linkage";
 import { photoSetupChecklist, type PhotoChecklist } from "@/lib/photos/checklist";
 import { runAutomationClientNow } from "@/actions/automations";
+import { findServicesWithAi, parseServiceLines, readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/clients/service-list";
 
 const GBP_PATH = "/tools/gbp";
 const PHOTOS_PATH = "/tools/photos";
@@ -226,11 +227,11 @@ export type PhotoClientRow = {
 
 const CHECKLIST_CLIENT_SELECT = {
   aiContext: true,
-  services: true,
+  brain: true,
   serviceArea: true,
   address: true,
   clientDrive: true,
-  project: { select: { googleDriveFolderId: true } },
+  project: { select: { id: true, googleDriveFolderId: true } },
   photoAutomationConfig: {
     select: { geoPoints: true, photosFolderId: true, wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
   },
@@ -238,11 +239,11 @@ const CHECKLIST_CLIENT_SELECT = {
 
 type ChecklistClient = {
   aiContext: string | null;
-  services: string | null;
+  brain: unknown;
   serviceArea: string | null;
   address: string | null;
   clientDrive: string | null;
-  project: { googleDriveFolderId: string | null } | null;
+  project: { id: string; googleDriveFolderId: string | null } | null;
   photoAutomationConfig: {
     geoPoints: unknown;
     photosFolderId: string | null;
@@ -252,11 +253,12 @@ type ChecklistClient = {
   } | null;
 };
 
-function checklistFor(c: ChecklistClient, gbpLinked: boolean | null): PhotoChecklist {
+function checklistFor(c: ChecklistClient, gbpLinked: boolean | null, onboardingServices?: number): PhotoChecklist {
   const cfg = c.photoAutomationConfig;
   return photoSetupChecklist({
     aiContext: c.aiContext,
-    services: c.services,
+    serviceList: readServiceList(c),
+    onboardingServices,
     serviceArea: c.serviceArea,
     address: c.address,
     geoPoints: cfg?.geoPoints ?? [],
@@ -335,7 +337,8 @@ export async function getPhotoClientChecklist(clientAccountId: string): Promise<
         .then((n) => n.length > 0)
         .catch(() => null)
     : null;
-  return checklistFor(c, gbpLinked);
+  const onboarding = readServiceList(c).length ? undefined : (await servicesFromOnboarding(c.project?.id)).length;
+  return checklistFor(c, gbpLinked, onboarding);
 }
 
 /** The client's last 10 photo runs, newest first, with the full result text. */
@@ -367,4 +370,37 @@ export async function runPhotoClientNow(clientAccountId: string): Promise<{ ok: 
   const res = await runAutomationClientNow(automation.id, clientAccountId);
   revalidatePhotos();
   return res;
+}
+
+/** The client's "Services we perform" list (AI Context) for the Tools → Photos notice. */
+export async function getClientServiceList(clientAccountId: string) {
+  await requireAdminOrManager();
+  const c = await prisma.clientAccount.findUniqueOrThrow({ where: { id: clientAccountId }, select: { brain: true, aiContext: true } });
+  return readServiceList(c);
+}
+
+/** Find with AI: onboarding form → website → AI. Saves to AI Context once. */
+export async function findClientServicesWithAi(
+  clientAccountId: string
+): Promise<{ ok: true; services: string[]; source: string } | { ok: false; error: string }> {
+  await requireAdminOrManager();
+  try {
+    const r = await findServicesWithAi(clientAccountId);
+    revalidatePhotos();
+    return { ok: true, ...r };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Typed by the team: one service per line (commas also work). */
+export async function saveClientServiceList(
+  clientAccountId: string,
+  text: string
+): Promise<{ ok: true; services: string[] } | { ok: false; error: string }> {
+  await requireAdminOrManager();
+  if (parseServiceLines(text).length === 0) return { ok: false, error: "Enter at least one service, one per line." };
+  const services = await saveServiceList(clientAccountId, parseServiceLines(text), "manual");
+  revalidatePhotos();
+  return { ok: true, services };
 }

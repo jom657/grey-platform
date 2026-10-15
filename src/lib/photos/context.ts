@@ -2,7 +2,8 @@ import type { PhotoAutomationConfig } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { isDriveConfigured, extractFolderIdFromUrl } from "@/lib/google-drive";
 import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
-import { geocodeCity, getOrCreatePhotoConfig, parseGeoPoints, parseServices, type GeoPoint } from "@/lib/photos/config";
+import { geocodeCity, getOrCreatePhotoConfig, parseGeoPoints, type GeoPoint } from "@/lib/photos/config";
+import { readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/clients/service-list";
 import { geocodeServiceArea, parseServiceArea, stateFromAddress } from "@/lib/photos/service-area";
 import { findChildFolder, ensureChildFolder, listImagesRecursive } from "@/lib/photos/drive";
 import { slugify } from "@/lib/photos/naming";
@@ -22,8 +23,11 @@ export type RunContext = {
   blocked: string | null;
   clientName: string;
   clientSlug: string;
+  /** The jobs the client performs (AI Context → Services we perform), not agency packages. */
   services: string[];
   geoPoints: GeoPoint[];
+  /** City for photos whose folder / filename names none: the business address city, else the first location. */
+  defaultCity: string | null;
   /** Set when this run filled the locations from the client's service area. */
   locationsNote: string | null;
   maxPerRun: number;
@@ -39,14 +43,30 @@ async function loadClient(clientAccountId: string) {
     where: { id: clientAccountId },
     select: {
       businessName: true,
-      services: true,
+      brain: true,
+      aiContext: true,
       serviceArea: true,
       address: true,
       clientDrive: true,
-      project: { select: { googleDriveFolderId: true } },
+      project: { select: { id: true, googleDriveFolderId: true } },
     },
   });
 }
+
+/** "1 Main St, Plano, TX 75024" → "plano" (the part before the state). */
+function addressCity(address: string | null): string | null {
+  const parts = (address ?? "").split(",").map((p) => p.trim()).filter(Boolean);
+  return parts.length >= 2 ? parts[parts.length - 2].toLowerCase() : null;
+}
+
+export function pickDefaultCity(points: GeoPoint[], address: string | null): string | null {
+  const city = addressCity(address);
+  const match = city ? points.find((p) => p.city.toLowerCase() === city) : undefined;
+  return (match ?? points[0])?.city ?? null;
+}
+
+export const NO_SERVICES_BLOCK =
+  "No services for this client yet (not in the onboarding form or AI Context). Open Tools → Photos for this client and use Find with AI or enter them.";
 
 /**
  * No locations in Photo settings → take them from the client's service area
@@ -90,8 +110,9 @@ export async function buildRunContext(clientAccountId: string): Promise<RunConte
     blocked: null,
     clientName: client?.businessName ?? "",
     clientSlug: slugify(client?.businessName ?? ""),
-    services: parseServices(client?.services),
+    services: client ? readServiceList(client) : [],
     geoPoints: parseGeoPoints(config.geoPoints),
+    defaultCity: null,
     locationsNote: null,
     maxPerRun: config.maxPerRun,
     autoPublish: config.autoPublish,
@@ -104,7 +125,13 @@ export async function buildRunContext(clientAccountId: string): Promise<RunConte
 
   if (!client) return block("Client not found");
   if (!isDriveConfigured()) return block("Google Drive is not configured in MagnetOS");
-  if (base.services.length === 0) return block("No services on the client record (Clients page → services)");
+  if (base.services.length === 0) {
+    // Once: clean answers in the onboarding form are saved to AI Context. AI is
+    // never called from a run; the team triggers it from Tools → Photos.
+    const fromForm = await servicesFromOnboarding(client.project?.id);
+    if (fromForm.length) base.services = await saveServiceList(clientAccountId, fromForm, "onboarding");
+  }
+  if (base.services.length === 0) return block(NO_SERVICES_BLOCK);
   if (base.geoPoints.length === 0) {
     const { points, note } = await locationsFromServiceArea(config, client);
     base.geoPoints = points;
@@ -116,6 +143,7 @@ export async function buildRunContext(clientAccountId: string): Promise<RunConte
         ? `No usable cities in the client's service area ("${client.serviceArea.trim().slice(0, 120)}"). Add "City, ST" entries on the Clients page or in Photo settings.`
         : "No locations set. Add the service area on the Clients page, or cities in Automations → Photo Optimization → Clients → Photo settings"
     );
+  base.defaultCity = pickDefaultCity(base.geoPoints, client.address);
   const [gbpLocationName] = await getClientGbpLocationNames(clientAccountId);
   if (!gbpLocationName) return block("No GBP location linked to this client (Tools → GBP)");
   const photosFolderId = await resolvePhotosFolder(clientAccountId, config);
