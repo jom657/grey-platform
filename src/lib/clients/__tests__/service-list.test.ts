@@ -9,13 +9,17 @@ jest.mock("@/lib/agents/system-defaults", () => ({
 }));
 const chat = jest.fn();
 jest.mock("@/lib/agents/providers", () => ({ getProvider: jest.fn(async () => ({ chat })) }));
+const runSidecarPrompt = jest.fn();
+jest.mock("@/lib/agents/skills/sidecar", () => ({ runSidecarPrompt: (...a: unknown[]) => runSidecarPrompt(...a) }));
 
 import prisma from "@/lib/prisma";
 import { getProjectFormsData } from "@/lib/onboarding/forms";
 import { extractUrl } from "@/lib/agents/ingestion/extractors/url";
 import { renderBrainToMarkdown } from "@/lib/clients/brain";
 import {
+  buildServicesPrompt,
   findServicesWithAi,
+  parseSidecarServices,
   parseServiceLines,
   readServiceList,
   saveServiceList,
@@ -27,8 +31,15 @@ const forms = (fields: Record<string, unknown>) => ({
   groups: [{ steps: [{ fields: Object.entries(fields).map(([key, value]) => ({ key, label: key, type: "text", value })) }] }],
 });
 
+const ENV = { ...process.env };
+afterEach(() => {
+  process.env = { ...ENV };
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
+  delete process.env.CLAUDE_SIDECAR_URL;
+  delete process.env.CLAUDE_SIDECAR_TOKEN;
   db.clientAccount.findUnique.mockResolvedValue({
     businessName: "Believe Plumbing",
     website: "believeplumbing.com",
@@ -80,7 +91,57 @@ it("takes services only from the service questions of the onboarding form", asyn
   expect(await servicesFromOnboarding(null)).toEqual([]);
 });
 
-describe("findServicesWithAi", () => {
+describe("sidecar reply", () => {
+  it("parses the JSON object, even in a code fence with prose around it", () => {
+    expect(parseSidecarServices('Here you go:\n```json\n{"source": "website", "services": ["stamped concrete patios", "Driveways"]}\n```')).toEqual({
+      source: "website",
+      services: ["Stamped Concrete Patios", "Driveways"],
+    });
+    expect(parseSidecarServices('{"source":"x","services":["Retaining Walls"]}')?.source).toBe("ai");
+    expect(parseSidecarServices("no json")).toBeNull();
+    expect(parseSidecarServices('{"source":"website","services":[]}')).toBeNull();
+  });
+  it("prompt names the site and the business details, and asks for JSON only", () => {
+    const p = buildServicesPrompt({ businessName: "Blue Ridge", website: "https://br.com", formText: "", about: "Concrete crew in Black Mountain" });
+    expect(p).toContain("https://br.com");
+    expect(p).toContain("Concrete crew in Black Mountain");
+    expect(p).toContain("Reply with ONLY this JSON");
+    expect(p).not.toContain("Onboarding answers");
+  });
+});
+
+describe("findServicesWithAi via the sidecar", () => {
+  beforeEach(() => {
+    process.env.CLAUDE_SIDECAR_URL = "https://sidecar";
+    process.env.CLAUDE_SIDECAR_TOKEN = "t";
+    (getProjectFormsData as jest.Mock).mockResolvedValue(forms({}));
+  });
+
+  it("asks Claude once, saves with its source, never calls the System Default LLM", async () => {
+    runSidecarPrompt.mockResolvedValue('{"source":"website","services":["Stamped Concrete Patios","Concrete Driveways"]}');
+    const r = await findServicesWithAi("cla");
+    expect(r).toEqual({ services: ["Stamped Concrete Patios", "Concrete Driveways"], source: "website" });
+    expect(runSidecarPrompt).toHaveBeenCalledTimes(1);
+    expect(runSidecarPrompt.mock.calls[0][0].prompt).toContain("https://believeplumbing.com");
+    expect(chat).not.toHaveBeenCalled();
+    expect(extractUrl).not.toHaveBeenCalled();
+    expect(db.clientAccount.update.mock.calls[0][0].data.brain.serviceListSource).toBe("website");
+  });
+
+  it("still uses the onboarding form first, without Claude", async () => {
+    (getProjectFormsData as jest.Mock).mockResolvedValue(forms({ webServices: "Repiping\nLeak Repair" }));
+    expect((await findServicesWithAi("cla")).source).toBe("onboarding");
+    expect(runSidecarPrompt).not.toHaveBeenCalled();
+  });
+
+  it("explains when Claude returns nothing usable", async () => {
+    runSidecarPrompt.mockResolvedValue("I could not open the site.");
+    await expect(findServicesWithAi("cla")).rejects.toThrow(/Enter them manually/);
+    expect(db.clientAccount.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("findServicesWithAi without a sidecar (System Default LLM fallback)", () => {
   it("uses the onboarding form first, with no AI call", async () => {
     (getProjectFormsData as jest.Mock).mockResolvedValue(forms({ webServices: "Repiping\nLeak Repair" }));
     const r = await findServicesWithAi("cla");

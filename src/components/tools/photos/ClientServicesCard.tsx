@@ -112,7 +112,7 @@ export function ClientServicesCard({ clientId, onSaved }: { clientId: string; on
           <div className="flex flex-wrap gap-2 pl-7">
             <Button size="sm" className="h-8 gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white" onClick={findWithAi} disabled={finding}>
               {finding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-              {finding ? "Reading the website…" : "Find with AI"}
+              {finding ? "Reading the website, up to a minute…" : "Find with AI"}
             </Button>
             <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={startEdit} disabled={finding}>
               <Pencil className="h-3.5 w-3.5" />
