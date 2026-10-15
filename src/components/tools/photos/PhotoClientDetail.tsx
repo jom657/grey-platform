@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { format, formatDistanceToNow } from "date-fns";
@@ -14,7 +14,7 @@ import {
   getPhotoPanelState,
   getPhotoClientChecklist,
   listPhotoRuns,
-  runPhotoClientNow,
+  startPhotoRun,
   setPhotoEnrollment,
 } from "@/actions/photos";
 import type { PhotoChecklist } from "@/lib/photos/checklist";
@@ -49,24 +49,53 @@ export function PhotoClientDetail({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, startBusy] = useTransition();
-  const [running, startRunning] = useTransition();
+  const [starting, startStarting] = useTransition();
+
+  // Was a run in progress at the last refresh? When a refresh finds it done,
+  // say so and reload the photos it produced.
+  const wasRunning = useRef(false);
 
   const load = useCallback(async () => {
-    const [p, c, r] = await Promise.all([getPhotoPanelState(clientId), getPhotoClientChecklist(clientId), listPhotoRuns(clientId)]);
-    setPanel(p);
-    setChecklist(c);
-    setRuns(r);
-  }, [clientId]);
+    try {
+      const [p, c, r] = await Promise.all([getPhotoPanelState(clientId), getPhotoClientChecklist(clientId), listPhotoRuns(clientId)]);
+      const running = !!p.lastRun?.running;
+      if (wasRunning.current && !running && p.lastRun) {
+        const line = p.lastRun.headline || (p.lastRun.ok ? "Run finished" : "Run failed");
+        if (p.lastRun.ok) toast.success(line);
+        else toast.error(line);
+        setReloadKey((k) => k + 1);
+        onChanged();
+      }
+      wasRunning.current = running;
+      setPanel(p);
+      setChecklist(c);
+      setRuns(r);
+    } catch {
+      toast.error("Couldn't refresh this client. Reload the page if it keeps happening.");
+    }
+  }, [clientId, onChanged]);
+
+  // A run takes 5 to 15 minutes and continues on the server; while one is in
+  // progress, check every 15 s.
+  const inProgress = !!panel?.lastRun?.running;
+  useEffect(() => {
+    if (!inProgress) return;
+    const t = setInterval(load, 15_000);
+    return () => clearInterval(t);
+  }, [inProgress, load]);
 
   // Mounted with key={clientId}, so state starts empty for each client.
   useEffect(() => {
     let live = true;
-    Promise.all([getPhotoPanelState(clientId), getPhotoClientChecklist(clientId), listPhotoRuns(clientId)]).then(([p, c, r]) => {
-      if (!live) return;
-      setPanel(p);
-      setChecklist(c);
-      setRuns(r);
-    });
+    Promise.all([getPhotoPanelState(clientId), getPhotoClientChecklist(clientId), listPhotoRuns(clientId)])
+      .then(([p, c, r]) => {
+        if (!live) return;
+        wasRunning.current = !!p.lastRun?.running;
+        setPanel(p);
+        setChecklist(c);
+        setRuns(r);
+      })
+      .catch(() => live && toast.error("Couldn't load this client. Reload the page."));
     return () => {
       live = false;
     };
@@ -74,22 +103,28 @@ export function PhotoClientDetail({
 
   function toggle(v: boolean) {
     startBusy(async () => {
-      const res = await setPhotoEnrollment(clientId, v);
-      if (res.ok) toast.success(v ? "Photo automation on for this client" : "Photo automation off for this client");
-      else toast.error(res.error);
+      try {
+        const res = await setPhotoEnrollment(clientId, v);
+        if (res.ok) toast.success(v ? "Photo automation on for this client" : "Photo automation off for this client");
+        else toast.error(res.error);
+      } catch {
+        toast.error("Couldn't change the switch. Try again.");
+      }
       await load();
       onChanged();
     });
   }
 
   function runNow() {
-    startRunning(async () => {
-      const res = await runPhotoClientNow(clientId);
-      const line = res.message.split("\n")[0] || (res.ok ? "Run finished" : "Run failed");
-      if (res.ok) toast.success(line);
-      else toast.error(line);
+    startStarting(async () => {
+      try {
+        const res = await startPhotoRun(clientId);
+        if (res.ok) toast.success(res.message);
+        else toast.error(res.message);
+      } catch {
+        toast.error("Couldn't start the run. Try again.");
+      }
       await load();
-      setReloadKey((k) => k + 1);
       onChanged();
     });
   }
@@ -155,12 +190,16 @@ export function PhotoClientDetail({
                 <Button
                   size="sm"
                   className="h-8 gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white"
-                  disabled={running || !!runHint}
-                  title={runHint}
+                  disabled={starting || inProgress || !!runHint}
+                  title={runHint ?? (inProgress ? "A run is in progress. This page updates when it's done." : undefined)}
                   onClick={runNow}
                 >
-                  {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-                  {running ? "Running, usually 2 to 5 min" : "Run now"}
+                  {starting || inProgress ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                  {inProgress && panel?.lastRun
+                    ? `Running, started ${formatDistanceToNow(new Date(panel.lastRun.at), { addSuffix: true })}`
+                    : starting
+                      ? "Starting…"
+                      : "Run now"}
                 </Button>
               </div>
             </div>
@@ -198,13 +237,15 @@ export function PhotoClientDetail({
                 className="block w-full p-3 text-left hover:bg-muted/30"
               >
                 <div className="flex items-center gap-2.5 text-[12.5px]">
-                  {r.ok ? (
+                  {r.running ? (
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-600 dark:text-sky-300" />
+                  ) : r.ok ? (
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   ) : (
                     <XCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-300" />
                   )}
                   <span className="tabular-nums text-muted-foreground whitespace-nowrap">{format(new Date(r.at), "MMM d, h:mm a")}</span>
-                  <span className="min-w-0 truncate">{r.text.split("\n")[0] || r.status}</span>
+                  <span className="min-w-0 truncate">{r.running ? "Running…" : r.text.split("\n")[0] || r.status}</span>
                   {r.durationMs != null && (
                     <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{Math.round(r.durationMs / 1000)}s</span>
                   )}

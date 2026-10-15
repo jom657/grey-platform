@@ -16,7 +16,10 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured: jest.fn(() => true), magnetQuery: jest.fn() }));
 jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn(() => true) }));
 jest.mock("@/lib/gbp/linkage", () => ({ resolveGbpLinkage: jest.fn(), getClientGbpLocationNames: jest.fn() }));
-jest.mock("@/actions/automations", () => ({ runAutomationClientNow: jest.fn() }));
+jest.mock("@/lib/automations/run-client", () => ({
+  checkClientRunnable: jest.fn().mockResolvedValue({ ok: true, businessName: "A" }),
+  runAutomationForClient: jest.fn(),
+}));
 jest.mock("@/lib/photos/publish", () => ({
   publishPhotoCandidate: jest.fn().mockResolvedValue({ ok: true, status: "PUBLISHED" }),
 }));
@@ -39,11 +42,11 @@ import {
   getPhotoPanelState,
   updatePhotoSettings,
   listPhotoClients,
-  runPhotoClientNow,
+  startPhotoRun,
 } from "@/actions/photos";
 import { isMagnetConfigured, magnetQuery } from "@/lib/magnet/db";
 import { resolveGbpLinkage } from "@/lib/gbp/linkage";
-import { runAutomationClientNow } from "@/actions/automations";
+import { checkClientRunnable, runAutomationForClient } from "@/lib/automations/run-client";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 beforeEach(() => jest.clearAllMocks());
@@ -109,6 +112,7 @@ it("builds the panel state with the last run headline", async () => {
   expect(s.enrolled).toBe(true);
   expect(s.autoPublish).toBe(true);
   expect(s.lastRun).toEqual({
+    running: false,
     at: new Date("2026-09-01"),
     ok: true,
     headline: "OK — 5 picked (awaiting approval) · 3 rejected · 1 held",
@@ -119,7 +123,7 @@ it("uses the error as the headline for a failed run", async () => {
   db.automation.findUnique.mockResolvedValue({ id: "auto1", enabled: true, nextRunAt: null });
   db.automationClient.findUnique.mockResolvedValue(null);
   db.skillRun.findFirst.mockResolvedValue({ queuedAt: new Date("2026-09-01"), status: "FAILED", output: null, error: "timed out" });
-  expect((await getPhotoPanelState("cla")).lastRun).toEqual({ at: new Date("2026-09-01"), ok: false, headline: "timed out" });
+  expect((await getPhotoPanelState("cla")).lastRun).toEqual({ at: new Date("2026-09-01"), ok: false, running: false, headline: "timed out" });
 });
 
 it("surfaces config validation errors", async () => {
@@ -189,7 +193,7 @@ describe("listPhotoClients", () => {
   it("fills enrollment, pending count, last run and the GBP item", async () => {
     const { rows } = await listPhotoClients();
     const [a, b, c] = rows;
-    expect(a.lastRun).toEqual({ at: new Date("2026-10-01"), ok: true, headline: "Picked 3" });
+    expect(a.lastRun).toEqual({ at: new Date("2026-10-01"), ok: true, running: false, headline: "Picked 3" });
     expect(a.checklist.items.find((i) => i.key === "gbp")?.state).toBe("ok");
     expect(b.enrolled).toBe(true);
     expect(b.checklist.items.find((i) => i.key === "gbp")?.state).toBe("missing");
@@ -204,16 +208,57 @@ describe("listPhotoClients", () => {
   });
 });
 
-describe("runPhotoClientNow", () => {
-  it("delegates to the automation's Run now", async () => {
+it("treats a completed but BLOCKED run as not ok", async () => {
+  db.automation.findUnique.mockResolvedValue({ id: "auto1", enabled: true, nextRunAt: null });
+  db.automationClient.findUnique.mockResolvedValue(null);
+  db.skillRun.findFirst.mockResolvedValue({
+    queuedAt: new Date("2026-09-01"),
+    status: "COMPLETED",
+    output: { result: "BLOCKED — No GBP location linked" },
+    error: null,
+  });
+  expect((await getPhotoPanelState("cla")).lastRun).toMatchObject({ ok: false, running: false });
+});
+
+describe("startPhotoRun", () => {
+  beforeEach(() => {
     db.automation.findUnique.mockResolvedValue({ id: "auto1" });
-    (runAutomationClientNow as jest.Mock).mockResolvedValue({ ok: true, message: "done" });
-    expect(await runPhotoClientNow("a")).toEqual({ ok: true, message: "done" });
-    expect(runAutomationClientNow).toHaveBeenCalledWith("auto1", "a");
+    db.skillRun.findFirst.mockResolvedValue(null);
+  });
+
+  it("starts the run in the background and returns at once", async () => {
+    let finish!: (v: unknown) => void;
+    (runAutomationForClient as jest.Mock).mockReturnValue(new Promise((r) => (finish = r)));
+    const res = await startPhotoRun("a");
+    expect(res.ok).toBe(true);
+    expect(runAutomationForClient).toHaveBeenCalledWith("auto1", "a");
+    finish({ ok: true, message: "done" }); // still pending when we returned
+  });
+
+  it("refuses a second run while one is in progress", async () => {
+    db.skillRun.findFirst.mockResolvedValue({ id: "run1" });
+    const res = await startPhotoRun("a");
+    expect(res).toEqual({ ok: false, message: "A run is already in progress for this client." });
+    expect(runAutomationForClient).not.toHaveBeenCalled();
+  });
+
+  it("refuses clients that can't run, without starting anything", async () => {
+    (checkClientRunnable as jest.Mock).mockResolvedValueOnce({ ok: false, message: "This client has no AI Context to run against." });
+    expect((await startPhotoRun("a")).message).toMatch(/AI Context/);
+    expect(runAutomationForClient).not.toHaveBeenCalled();
   });
 
   it("refuses when the automation isn't seeded", async () => {
     db.automation.findUnique.mockResolvedValue(null);
-    expect((await runPhotoClientNow("a")).ok).toBe(false);
+    expect((await startPhotoRun("a")).ok).toBe(false);
+  });
+
+  it("logs instead of crashing when the background run fails", async () => {
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    (runAutomationForClient as jest.Mock).mockRejectedValue(new Error("sidecar down"));
+    await startPhotoRun("a");
+    await new Promise((r) => setImmediate(r));
+    expect(spy).toHaveBeenCalledWith("[photos] background run failed", "a", expect.any(Error));
+    spy.mockRestore();
   });
 });

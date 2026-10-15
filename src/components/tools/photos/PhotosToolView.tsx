@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { PhotoSettingsSheet } from "@/components/automations/PhotoSettingsSheet";
-import { listPhotoClients, runPhotoClientNow, setPhotoEnrollment, type PhotoClientRow } from "@/actions/photos";
+import { listPhotoClients, setPhotoEnrollment, startPhotoRun, type PhotoClientRow } from "@/actions/photos";
 import { ChecklistChips } from "./ChecklistChips";
 import { PhotoClientDetail } from "./PhotoClientDetail";
 
@@ -40,7 +40,7 @@ export function PhotosToolView({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [settingsFor, setSettingsFor] = useState<PhotoClientRow | null>(null);
-  const [runningId, setRunningId] = useState<string | null>(null);
+  const [startingId, setStartingId] = useState<string | null>(null);
   const [busy, startBusy] = useTransition();
 
   const clients = useMemo(() => rows.map((r) => ({ id: r.id, businessName: r.businessName })), [rows]);
@@ -57,30 +57,48 @@ export function PhotosToolView({
     );
   }, [rows, query, filter]);
 
-  async function refresh() {
-    setRows((await listPhotoClients()).rows);
-  }
+  const refresh = useCallback(async () => {
+    try {
+      setRows((await listPhotoClients()).rows);
+    } catch {
+      toast.error("Couldn't refresh the list. Reload the page if it keeps happening.");
+    }
+  }, []);
+
+  // Runs continue on the server for 5 to 15 minutes; refresh while any is going.
+  const anyRunning = rows.some((r) => r.lastRun?.running);
+  useEffect(() => {
+    if (!anyRunning || clientId) return;
+    const t = setInterval(refresh, 20_000);
+    return () => clearInterval(t);
+  }, [anyRunning, clientId, refresh]);
+
   function open(id: string | null) {
     setClientId(id);
     router.replace(id ? `${pathname}?client=${id}` : pathname, { scroll: false });
   }
   function toggle(r: PhotoClientRow, v: boolean) {
     startBusy(async () => {
-      const res = await setPhotoEnrollment(r.id, v);
-      if (!res.ok) toast.error(res.error);
+      try {
+        const res = await setPhotoEnrollment(r.id, v);
+        if (!res.ok) toast.error(res.error);
+      } catch {
+        toast.error("Couldn't change the switch. Try again.");
+      }
       await refresh();
     });
   }
   async function runNow(r: PhotoClientRow) {
-    setRunningId(r.id);
+    setStartingId(r.id);
     try {
-      const res = await runPhotoClientNow(r.id);
-      const line = `${r.businessName}: ${res.message.split("\n")[0] || (res.ok ? "done" : "failed")}`;
-      if (res.ok) toast.success(line);
-      else toast.error(line);
-      await refresh();
+      const res = await startPhotoRun(r.id);
+      if (res.ok) toast.success(`${r.businessName}: ${res.message}`);
+      else toast.error(`${r.businessName}: ${res.message}`);
+    } catch {
+      toast.error(`${r.businessName}: couldn't start the run. Try again.`);
     } finally {
-      setRunningId(null);
+      setStartingId(null);
+      await refresh();
     }
   }
 
@@ -167,8 +185,12 @@ export function PhotosToolView({
                     {r.lastRun ? (
                       <>
                         <span className="text-muted-foreground">{formatDistanceToNow(new Date(r.lastRun.at), { addSuffix: true })}</span>
-                        {r.lastRun.headline && (
-                          <p className={`line-clamp-2 ${r.lastRun.ok ? "" : "text-rose-600 dark:text-rose-300"}`}>{r.lastRun.headline}</p>
+                        {r.lastRun.running ? (
+                          <p className="text-sky-600 dark:text-sky-300">Running…</p>
+                        ) : (
+                          r.lastRun.headline && (
+                            <p className={`line-clamp-2 ${r.lastRun.ok ? "" : "text-rose-600 dark:text-rose-300"}`}>{r.lastRun.headline}</p>
+                          )
                         )}
                       </>
                     ) : (
@@ -192,11 +214,15 @@ export function PhotosToolView({
                       size="sm"
                       variant="outline"
                       className="h-8 gap-1.5"
-                      disabled={!automationReady || runningId !== null || !hasContext(r)}
+                      disabled={!automationReady || startingId !== null || !!r.lastRun?.running || !hasContext(r)}
                       onClick={() => runNow(r)}
                     >
-                      {runningId === r.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-                      {runningId === r.id ? "Running…" : "Run now"}
+                      {startingId === r.id || r.lastRun?.running ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" />
+                      )}
+                      {r.lastRun?.running ? "Running…" : startingId === r.id ? "Starting…" : "Run now"}
                     </Button>
                   </td>
                 </tr>
