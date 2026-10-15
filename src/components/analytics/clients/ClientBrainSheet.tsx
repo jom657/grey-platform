@@ -28,6 +28,7 @@ import {
   BRAIN_SECTIONS,
   computeCompleteness,
   emptyBrain,
+  parseServiceLines,
   type ClientBrain,
 } from '@/lib/clients/brain'
 
@@ -54,6 +55,8 @@ export function ClientBrainSheet({
   const [distributing, setDistributing] = useState(false)
   const [fillEmptyOnly, setFillEmptyOnly] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  // "Services we perform" is a list; edited as one service per line.
+  const [serviceText, setServiceText] = useState('')
 
   useEffect(() => {
     if (!open || !clientId) return
@@ -63,6 +66,7 @@ export function ClientBrainSheet({
       .then((r) => {
         if (!active) return
         setBrain(r.brain)
+        setServiceText((r.brain.serviceList ?? []).join('\n'))
         setAdvanced(r.advancedSummary)
         // Land on Sections when there's already structured content; otherwise
         // start naive users on the paste-and-distribute flow.
@@ -151,7 +155,12 @@ export function ClientBrainSheet({
   const save = async () => {
     if (!clientId) return
     setSaving(true)
-    const res = await updateClientBrain(clientId, brain)
+    const list = parseServiceLines(serviceText)
+    const changed = list.join('\n') !== (brain.serviceList ?? []).join('\n')
+    const next: ClientBrain = changed
+      ? { ...brain, serviceList: list.length ? list : undefined, serviceListSource: list.length ? 'manual' : undefined }
+      : brain
+    const res = await updateClientBrain(clientId, next)
     setSaving(false)
     if ('error' in res) {
       toast.error(res.error)
@@ -279,6 +288,23 @@ export function ClientBrainSheet({
                   ))}
                 </section>
               ))}
+
+              {/* Services we perform — the list photo runs (and other tools) name work with */}
+              <section className="space-y-1.5">
+                <label className="text-[13px] font-medium text-foreground">Services we perform</label>
+                <p className="text-[11px] text-muted-foreground">
+                  The jobs this client does, one per line (e.g. Water Heater Replacement). Not the packages they buy from us.
+                  {brain.serviceListSource && brain.serviceListSource !== 'manual' && (
+                    <> Filled {brain.serviceListSource === 'onboarding' ? 'from the onboarding form' : brain.serviceListSource === 'website' ? "from the client's website" : 'by AI'}.</>
+                  )}
+                </p>
+                <textarea
+                  value={serviceText}
+                  onChange={(e) => setServiceText(e.target.value)}
+                  placeholder={'Whole House Water Filter Installation\nWater Heater Replacement\nDrain Cleaning'}
+                  className="min-h-[110px] w-full resize-y rounded-md border border-border/60 bg-background p-2.5 text-[13px] leading-relaxed"
+                />
+              </section>
 
               {/* Credentials — dedicated sensitive field, excluded from AI by default */}
               <section className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3">

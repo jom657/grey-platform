@@ -26,6 +26,11 @@ export interface ClientBrain {
   legacy?: string
   updatedAt?: string
   sourceHints?: string[]
+  // The jobs the client performs ("Water Heater Replacement"), as a clean list.
+  // Not the agency packages they buy (ClientAccount.services). Filled once by
+  // src/lib/clients/service-list.ts (onboarding form → website → AI, or by hand).
+  serviceList?: string[]
+  serviceListSource?: 'onboarding' | 'website' | 'ai' | 'manual'
 }
 
 const section = z.string().max(8000).optional()
@@ -51,6 +56,8 @@ export const clientBrainSchema = z.object({
   legacy: z.string().max(32768).optional(),
   updatedAt: z.string().optional(),
   sourceHints: z.array(z.string()).optional(),
+  serviceList: z.array(z.string().max(80)).max(25).optional(),
+  serviceListSource: z.enum(['onboarding', 'website', 'ai', 'manual']).optional(),
 }) satisfies z.ZodType<ClientBrain>
 
 /** Ordered section metadata — the single source of truth for the editor,
@@ -111,9 +118,17 @@ export function renderBrainToMarkdown(brain: ClientBrain): string {
   for (const s of collectSections(brain)) {
     if (s.content) parts.push(`## ${s.label}\n\n${s.content}`)
   }
+  const list = renderServiceList(brain)
+  if (list) parts.push(list)
   const legacy = (brain.legacy ?? '').trim()
   if (legacy) parts.push(`## Imported context\n\n${legacy}`)
   return parts.join('\n\n').trim()
+}
+
+/** "## Services we perform" + one bullet per service; "" when the list is empty. */
+export function renderServiceList(brain: ClientBrain): string {
+  const items = (brain.serviceList ?? []).map((s) => s.trim()).filter(Boolean)
+  return items.length ? `## Services we perform\n\n${items.map((s) => `- ${s}`).join('\n')}` : ''
 }
 
 export function migrateAiContextToBrain(aiContext: string | null): ClientBrain {
@@ -139,9 +154,50 @@ export function renderBrainSections(brain: ClientBrain, sectionKeys: string[]): 
     if (!want.has(s.key)) continue
     if (s.content) parts.push(`## ${s.label}\n\n${s.content}`)
   }
+  // The structured list travels with the "services" section.
+  if (want.has('services')) {
+    const list = renderServiceList(brain)
+    if (list) parts.push(list)
+  }
   if (want.has(CREDENTIALS_KEY)) {
     const c = (brain.credentials ?? '').trim()
     if (c) parts.push(`## Credentials\n\n${c}`)
   }
   return parts.join('\n\n').trim()
+}
+
+/** Max entries in serviceList (matches the schema cap with headroom). */
+export const SERVICE_LIST_MAX = 20
+const MAX_WORDS = 8
+const MAX_CHARS = 70
+
+const SMALL_WORDS = new Set(['and', 'or', 'of', 'for', 'the', 'a', 'an', 'in', 'on', 'to', 'with'])
+// "water heater replacement" → "Water Heater Replacement"; existing capitals (UV, HVAC) are kept.
+const titleCase = (s: string) =>
+  s.replace(/[A-Za-z][\w']*/g, (w: string, i: number) =>
+    i > 0 && SMALL_WORDS.has(w.toLowerCase()) ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1)
+  )
+
+/**
+ * Text → service names: split on new lines, commas, semicolons, bullets and
+ * numbering; trim, dedupe (case-insensitive), cap. Entries that read like
+ * sentences (too long) are dropped, so a prose answer yields nothing.
+ */
+export function parseServiceLines(text: string): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const raw of text.split(/[\n,;•|]+|\s+\/\s+/)) {
+    const s = raw
+      .replace(/^\s*(?:[-*–—]|\d+[.)])\s*/, '')
+      .replace(/[.!:]+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (s.length < 3 || s.length > MAX_CHARS || s.split(' ').length > MAX_WORDS) continue
+    const key = s.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(titleCase(s))
+    if (out.length >= SERVICE_LIST_MAX) break
+  }
+  return out
 }
