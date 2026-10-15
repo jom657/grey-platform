@@ -4,7 +4,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { buildRunContext } from "@/lib/photos/context";
+import { buildRunContext, type RunContext } from "@/lib/photos/context";
 import { fetchPreview } from "@/lib/photos/drive";
 import { dHash } from "@/lib/photos/image";
 import { findDuplicate } from "@/lib/photos/compare";
@@ -16,6 +16,20 @@ const errOf = (e: unknown) => err(e instanceof Error ? e.message : String(e));
 const CLIENT = z.string().describe("ClientAccount id (the run's clientAccountId)");
 const SCORE = z.number().int().min(1).max(10);
 
+// photo_preview runs once or twice per candidate. Rebuilding the context each time
+// re-walks every Drive folder, so previews reuse the run's context for a while.
+// (photo_submit always builds fresh, so stale data can't be stored.)
+const PREVIEW_CTX_TTL_MS = 10 * 60_000;
+const previewCtx = new Map<string, { at: number; ctx: RunContext }>();
+
+export async function contextForPreview(clientAccountId: string, now = Date.now()): Promise<RunContext> {
+  const hit = previewCtx.get(clientAccountId);
+  if (hit && now - hit.at < PREVIEW_CTX_TTL_MS) return hit.ctx;
+  const ctx = await buildRunContext(clientAccountId);
+  previewCtx.set(clientAccountId, { at: now, ctx });
+  return ctx;
+}
+
 /** Registers the `photo_*` tools. Called once from `buildServer()` in `src/app/api/mcp/route.ts`. */
 export function registerPhotoTools(server: McpServer) {
   server.tool(
@@ -25,6 +39,7 @@ export function registerPhotoTools(server: McpServer) {
     async ({ clientAccountId }) => {
       try {
         const c = await buildRunContext(clientAccountId);
+        previewCtx.set(clientAccountId, { at: Date.now(), ctx: c });
         return ok({
           blocked: c.blocked,
           clientName: c.clientName,
@@ -52,7 +67,7 @@ export function registerPhotoTools(server: McpServer) {
     },
     async ({ clientAccountId, sourceFileId, size = 1024 }) => {
       try {
-        const ctx = await buildRunContext(clientAccountId);
+        const ctx = await contextForPreview(clientAccountId);
         if (ctx.blocked) return err(ctx.blocked);
         if (!ctx.candidates.some((c) => c.sourceFileId === sourceFileId)) return err("Not a current candidate for this client");
         const img = await fetchPreview(sourceFileId, size);

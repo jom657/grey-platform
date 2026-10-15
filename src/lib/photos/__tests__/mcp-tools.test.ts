@@ -10,7 +10,7 @@ jest.mock("@/lib/photos/submit", () => {
 import { buildRunContext } from "@/lib/photos/context";
 import { fetchPreview } from "@/lib/photos/drive";
 import { submitPhotoBatch, PhotoSubmitError } from "@/lib/photos/submit";
-import { registerPhotoTools } from "@/lib/photos/mcp-tools";
+import { contextForPreview, registerPhotoTools } from "@/lib/photos/mcp-tools";
 
 type Result = { content: { type: string; text?: string; data?: string; mimeType?: string }[]; isError?: boolean };
 type Handler = (args: Record<string, unknown>) => Promise<Result>;
@@ -38,7 +38,7 @@ it("photo_run_context hides internal folder/location ids", async () => {
 
 it("photo_preview returns an image block plus duplicate info", async () => {
   (buildRunContext as jest.Mock).mockResolvedValue({ blocked: null, gbpLocationName: "loc", candidates: [{ sourceFileId: "f1" }] });
-  const res = await handlers.photo_preview({ clientAccountId: "cla", sourceFileId: "f1", size: 2048 });
+  const res = await handlers.photo_preview({ clientAccountId: "cla-preview", sourceFileId: "f1", size: 2048 });
   expect(fetchPreview).toHaveBeenCalledWith("f1", 2048);
   expect(res.content[0]).toEqual({ type: "image", data: Buffer.from("jpeg").toString("base64"), mimeType: "image/jpeg" });
   expect(JSON.parse(res.content[1].text!)).toEqual({ dHash: "abcd", duplicateOf: { kind: "gbp", distance: 3 } });
@@ -46,7 +46,7 @@ it("photo_preview returns an image block plus duplicate info", async () => {
 
 it("photo_preview refuses files that aren't current candidates", async () => {
   (buildRunContext as jest.Mock).mockResolvedValue({ blocked: null, gbpLocationName: "loc", candidates: [] });
-  const res = await handlers.photo_preview({ clientAccountId: "cla", sourceFileId: "nope" });
+  const res = await handlers.photo_preview({ clientAccountId: "cla-refuse", sourceFileId: "nope" });
   expect(res.isError).toBe(true);
   expect(fetchPreview).not.toHaveBeenCalled();
 });
@@ -56,4 +56,31 @@ it("photo_submit maps validation errors to tool errors", async () => {
   const res = await handlers.photo_submit({ clientAccountId: "cla", picked: [], held: [], rejected: [] });
   expect(res.isError).toBe(true);
   expect(res.content[0].text).toContain("Austin");
+});
+
+it("previews reuse the run's context instead of re-walking Drive each time", async () => {
+  (buildRunContext as jest.Mock).mockResolvedValue({ blocked: null, gbpLocationName: "loc", candidates: [{ sourceFileId: "f1" }] });
+  await handlers.photo_preview({ clientAccountId: "cla-cache", sourceFileId: "f1" });
+  await handlers.photo_preview({ clientAccountId: "cla-cache", sourceFileId: "f1", size: 2048 });
+  expect(buildRunContext).toHaveBeenCalledTimes(1);
+});
+
+it("photo_run_context refreshes the cached context", async () => {
+  (buildRunContext as jest.Mock).mockResolvedValue({
+    blocked: null, clientName: "X", clientSlug: "x", services: [], geoPoints: [], maxPerRun: 5, autoPublish: false,
+    gbpLocationName: "loc", candidates: [{ sourceFileId: "new" }],
+  });
+  await handlers.photo_run_context({ clientAccountId: "cla-refresh" });
+  const res = await handlers.photo_preview({ clientAccountId: "cla-refresh", sourceFileId: "new" });
+  expect(res.isError).toBeUndefined();
+  expect(buildRunContext).toHaveBeenCalledTimes(1);
+});
+
+it("the cached context expires after 10 minutes", async () => {
+  (buildRunContext as jest.Mock).mockResolvedValue({ blocked: null, candidates: [] });
+  await contextForPreview("cla-ttl", 0);
+  await contextForPreview("cla-ttl", 9 * 60_000);
+  expect(buildRunContext).toHaveBeenCalledTimes(1);
+  await contextForPreview("cla-ttl", 11 * 60_000);
+  expect(buildRunContext).toHaveBeenCalledTimes(2);
 });
