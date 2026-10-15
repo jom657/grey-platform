@@ -21,7 +21,7 @@ import { isMagnetConfigured, magnetQuery } from "@/lib/magnet/db";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
 import { resolveGbpLinkage, getClientGbpLocationNames } from "@/lib/gbp/linkage";
 import { photoSetupChecklist, type PhotoChecklist } from "@/lib/photos/checklist";
-import { runAutomationClientNow } from "@/actions/automations";
+import { ACTIVE_RUN_WINDOW_MS, startAutomationForClient } from "@/lib/automations/run-client";
 import { findServicesWithAi, parseServiceLines, readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/clients/service-list";
 
 const GBP_PATH = "/tools/gbp";
@@ -45,8 +45,12 @@ function runText(run: RunRow): string {
   const result = (run.output as { result?: unknown } | null)?.result;
   return typeof result === "string" ? result : run.error ?? "";
 }
+/** A run that "completed" but stopped on a setup problem (BLOCKED — …) isn't a success. */
+const runOk = (run: RunRow) => run.status === "COMPLETED" && !/^BLOCKED\b/.test(runText(run).trim());
+const isRunning = (run: RunRow) =>
+  (run.status === "QUEUED" || run.status === "RUNNING") && Date.now() - run.queuedAt.getTime() < ACTIVE_RUN_WINDOW_MS;
 function runSummary(run: RunRow) {
-  return { at: run.queuedAt, ok: run.status === "COMPLETED", headline: runText(run).split("\n")[0]?.trim() ?? "" };
+  return { at: run.queuedAt, ok: runOk(run), running: isRunning(run), headline: runText(run).split("\n")[0]?.trim() ?? "" };
 }
 
 /** Status strip for Tools → Photos: enrollment, publish mode, last + next run. */
@@ -215,7 +219,7 @@ export async function testPhotoWordPress(
   return wpTestConnection(creds, config.wpGalleryPageId);
 }
 
-export type PhotoRunSummary = { at: Date; ok: boolean; headline: string };
+export type PhotoRunSummary = { at: Date; ok: boolean; running: boolean; headline: string };
 export type PhotoClientRow = {
   id: string;
   businessName: string;
@@ -356,20 +360,25 @@ export async function listPhotoRuns(clientAccountId: string) {
     id: r.id,
     at: r.queuedAt,
     status: r.status as string,
-    ok: r.status === "COMPLETED",
+    ok: runOk(r),
+    running: isRunning(r),
     text: runText(r),
     durationMs: r.durationMs,
   }));
 }
 
-/** Run now for one client. Same path as the Automations page (respects auto-publish). */
-export async function runPhotoClientNow(clientAccountId: string): Promise<{ ok: boolean; message: string }> {
+/**
+ * Run now for one client: starts the run and returns at once. A photo run takes
+ * 5 to 15 minutes, far longer than an HTTP request can stay open, so the page
+ * polls the run history instead of waiting. Same path as the Automations page
+ * (respects auto-publish). One run per client at a time.
+ */
+export async function startPhotoRun(clientAccountId: string): Promise<{ ok: boolean; message: string }> {
   await requireAdminOrManager();
   const automation = await prisma.automation.findUnique({ where: { key: PHOTO_AUTOMATION_KEY }, select: { id: true } });
   if (!automation) return { ok: false, message: "The Photo Optimization automation isn't set up yet." };
-  const res = await runAutomationClientNow(automation.id, clientAccountId);
-  revalidatePhotos();
-  return res;
+  const res = await startAutomationForClient(automation.id, clientAccountId);
+  return res.ok ? { ok: true, message: "Run started. It usually takes 5 to 15 minutes; this page updates when it's done." } : res;
 }
 
 /** The client's "Services we perform" list (AI Context) for the Tools → Photos notice. */

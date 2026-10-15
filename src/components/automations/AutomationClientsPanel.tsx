@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, useTransition, useCallback } from 'react'
+import { useEffect, useMemo, useRef, useState, useTransition, useCallback } from 'react'
 import { toast } from 'sonner'
 import {
   Play,
@@ -35,7 +35,7 @@ import {
   setAutomationClientEnrollment,
   setClientWhatsappDigest,
   setClientDiscordDigest,
-  runAutomationClientNow,
+  startAutomationClientRun,
   listClientRuns,
 } from '@/actions/automations'
 
@@ -49,6 +49,7 @@ type Row = {
   hasWhatsapp: boolean
   whatsappGroupName: string | null
   cancelled: boolean
+  runningSince: Date | null
 }
 
 // Which per-client notify toggle this automation surfaces: WhatsApp (Forum
@@ -93,7 +94,7 @@ export function AutomationClientsPanel({
   const [blogFor, setBlogFor] = useState<{ id: string; name: string } | null>(null)
   const [rows, setRows] = useState<Row[]>([])
   const [loaded, setLoaded] = useState(false)
-  const [runningId, setRunningId] = useState<string | null>(null)
+  const [startingId, setStartingId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [ctxClient, setCtxClient] = useState<{ id: string; businessName: string } | null>(null)
@@ -194,22 +195,65 @@ export function AutomationClientsPanel({
       )
     })
 
-  const runNow = async (clientAccountId: string, businessName: string) => {
-    setRunningId(clientAccountId)
+  // Runs take minutes and continue on the server. While any is in progress,
+  // refresh every 15 s; when one finishes, show its result and open its logs.
+  const runningIds = useRef<Set<string>>(new Set())
+  const refreshRuns = useCallback(async () => {
+    let next: Row[]
     try {
-      const res = await runAutomationClientNow(automationId, clientAccountId)
-      if (!res.ok) {
-        toast.error(res.message ?? 'Run failed')
-      } else {
-        toast.success(`${businessName}: ${res.message}`)
+      next = await listAutomationClients(automationId)
+    } catch {
+      return
+    }
+    setRows(next)
+    const nowRunning = new Set(next.filter((r) => r.runningSince).map((r) => r.id))
+    for (const id of runningIds.current) {
+      if (nowRunning.has(id)) continue
+      const name = next.find((r) => r.id === id)?.businessName ?? 'Client'
+      try {
+        const [latest] = await listClientRuns(automationId, id)
+        const result = (latest?.output as { result?: unknown } | null)?.result
+        const text = (typeof result === 'string' ? result : (latest?.error ?? '')).split('\n')[0].trim()
+        const ok = latest?.status === 'COMPLETED' && !/^BLOCKED\b/.test(text)
+        if (ok) toast.success(`${name}: ${text || 'run finished'}`)
+        else toast.error(`${name}: ${text || 'run failed'}`)
+      } catch {
+        /* the logs panel still shows the outcome */
       }
+      setOpenLogsId(id)
+      void fetchLogs(id)
+    }
+    runningIds.current = nowRunning
+  }, [automationId, fetchLogs])
+
+  const anyRunning = rows.some((r) => r.runningSince)
+  useEffect(() => {
+    runningIds.current = new Set(rows.filter((r) => r.runningSince).map((r) => r.id))
+  }, [rows])
+  useEffect(() => {
+    if (!anyRunning) return
+    const t = setInterval(refreshRuns, 15_000)
+    return () => clearInterval(t)
+  }, [anyRunning, refreshRuns])
+
+  const runNow = async (clientAccountId: string, businessName: string) => {
+    setStartingId(clientAccountId)
+    try {
+      const res = await startAutomationClientRun(automationId, clientAccountId)
+      if (!res.ok) toast.error(`${businessName}: ${res.message}`)
+      else toast.success(`${businessName}: ${res.message}`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Run failed')
+      toast.error(err instanceof Error ? err.message : "Couldn't start the run")
     } finally {
-      setRunningId(null)
-      // Always surface the outcome in the logs panel.
+      setStartingId(null)
+      // Show the run (and "Running…") in the logs panel right away.
       setOpenLogsId(clientAccountId)
       await fetchLogs(clientAccountId)
+      try {
+        setRows(await listAutomationClients(automationId))
+      } catch {
+        /* next refresh picks it up */
+      }
     }
   }
 
@@ -335,10 +379,10 @@ export function AutomationClientsPanel({
                         size="icon"
                         variant="ghost"
                         className="h-8 w-8 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-30"
-                        disabled={!r.hasContext || runningId !== null}
+                        disabled={!r.hasContext || startingId !== null || !!r.runningSince}
                         onClick={() => runNow(r.id, r.businessName)}
                       >
-                        {runningId === r.id ? (
+                        {startingId === r.id || r.runningSince ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
                         ) : (
                           <Play className="h-4 w-4" />
@@ -346,9 +390,11 @@ export function AutomationClientsPanel({
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {runningId === r.id
-                        ? 'Running…'
-                        : r.hasContext
+                      {r.runningSince
+                        ? `Running since ${new Date(r.runningSince).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. This list updates when it's done.`
+                        : startingId === r.id
+                          ? 'Starting…'
+                          : r.hasContext
                           ? 'Run scan now for this client'
                           : 'Add AI context first to run'}
                     </TooltipContent>

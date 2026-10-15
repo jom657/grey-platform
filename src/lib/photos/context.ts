@@ -8,7 +8,9 @@ import { geocodeServiceArea, parseServiceArea, stateFromAddress } from "@/lib/ph
 import { findChildFolder, ensureChildFolder, listImagesRecursive } from "@/lib/photos/drive";
 import { slugify } from "@/lib/photos/naming";
 
-export const MAX_CANDIDATES = 40;
+// Photos judged per run. Each is previewed (sometimes twice), so this bounds the run
+// time well under the sidecar's 15-minute limit; the rest wait for the next run.
+export const MAX_CANDIDATES = 15;
 export const OPTIMIZED_FOLDER_NAME = "Optimized Photos";
 
 export type RunCandidate = {
