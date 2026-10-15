@@ -450,44 +450,10 @@ export async function sendClientMentionsToWhatsapp(clientAccountId: string) {
 // enrollment + enabled + schedule. Used by the "Run" button on the Clients tab.
 export async function runAutomationClientNow(automationId: string, clientAccountId: string) {
   await requireAdminOrManager()
-  const automation = await prisma.automation.findUniqueOrThrow({
-    where: { id: automationId },
-    select: { skillId: true, input: true, skill: { select: { name: true } } },
-  })
-  const client = await prisma.clientAccount.findUniqueOrThrow({
-    where: { id: clientAccountId },
-    select: { businessName: true, aiContext: true, status: true },
-  })
-  // Cancelled (ARCHIVED) clients are excluded from runs everywhere — the
-  // scheduled fan-out filters them out, and this guards the manual "Run now"
-  // path too so a stale/forced call can never run an archived client.
-  if (client.status !== 'ACTIVE') {
-    return { ok: false, message: 'This client is cancelled and is excluded from automation runs.' }
-  }
-  if (!client.aiContext || !client.aiContext.trim()) {
-    return { ok: false, message: 'This client has no AI Context to run against.' }
-  }
-  // Dynamic import keeps the heavy executor chain out of this module's load path.
-  const { runClientOnce } = await import('@/lib/automations/scheduler')
-  const r = await runClientOnce({
-    skillId: automation.skillId,
-    skillName: automation.skill.name,
-    baseInput: (automation.input ?? {}) as Record<string, unknown>,
-    clientAccountId,
-    clientName: client.businessName,
-    automationId,
-  })
-  // Same per-client Discord digest as the scheduled run — opt-in per client via
-  // the Clients tab toggle, so "Run now" and the schedule behave identically.
-  const { maybeSendClientDiscordDigest } = await import('@/lib/automations/discord-digest')
-  await maybeSendClientDiscordDigest({
-    automationId,
-    clientAccountId,
-    clientName: client.businessName,
-    summary: r.summary,
-  })
+  const { runAutomationForClient } = await import('@/lib/automations/run-client')
+  const r = await runAutomationForClient(automationId, clientAccountId)
   revalidatePath('/automations')
-  return { ok: r.ok, message: r.summary }
+  return r
 }
 
 export async function setMentionStatus(mentionId: string, status: MentionStatus) {
