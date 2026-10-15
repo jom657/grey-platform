@@ -139,6 +139,8 @@ export async function listAutomationClients(automationId: string) {
     select: { clientAccountId: true, enabled: true, whatsappDigest: true, discordDigest: true },
   })
   const enrolledIds = enrollments.map((e) => e.clientAccountId)
+  const { activeRunsByClient } = await import('@/lib/automations/run-client')
+  const running = await activeRunsByClient(automationId)
   const clients = await prisma.clientAccount.findMany({
     where: { OR: [{ status: 'ACTIVE' }, { id: { in: enrolledIds } }] },
     select: {
@@ -167,6 +169,8 @@ export async function listAutomationClients(automationId: string) {
       whatsappGroupName: waGroup?.name ?? null,
       // Cancelled clients never run — surfaced in a separate excluded section.
       cancelled: c.status === 'ARCHIVED',
+      // Set while a run for this client is in progress (started from any page or the schedule).
+      runningSince: running.get(c.id) ?? null,
     }
   })
 }
@@ -448,12 +452,12 @@ export async function sendClientMentionsToWhatsapp(clientAccountId: string) {
 
 // Manually run the automation's skill for ONE client, right now — ignores
 // enrollment + enabled + schedule. Used by the "Run" button on the Clients tab.
-export async function runAutomationClientNow(automationId: string, clientAccountId: string) {
+// Starts the run and returns at once (runs take minutes); the tab polls
+// listAutomationClients / listClientRuns until it's done.
+export async function startAutomationClientRun(automationId: string, clientAccountId: string) {
   await requireAdminOrManager()
-  const { runAutomationForClient } = await import('@/lib/automations/run-client')
-  const r = await runAutomationForClient(automationId, clientAccountId)
-  revalidatePath('/automations')
-  return r
+  const { startAutomationForClient } = await import('@/lib/automations/run-client')
+  return startAutomationForClient(automationId, clientAccountId)
 }
 
 export async function setMentionStatus(mentionId: string, status: MentionStatus) {
