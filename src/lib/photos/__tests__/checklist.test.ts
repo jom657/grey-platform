@@ -2,7 +2,7 @@ import { photoSetupChecklist, type PhotoChecklistInput } from "@/lib/photos/chec
 
 const full: PhotoChecklistInput = {
   aiContext: "Garage door company in Plano",
-  services: "Garage Door Repair",
+  serviceList: ["Garage Door Repair"],
   serviceArea: null,
   address: null,
   geoPoints: [{ city: "Plano", state: "TX", lat: 33, lng: -96.7 }],
@@ -22,10 +22,16 @@ it("is ready when every required item is set", () => {
 
 it("flags each missing required item", () => {
   expect(state({ ...full, aiContext: "  " }, "aiContext")).toBe("missing");
-  expect(state({ ...full, services: "" }, "services")).toBe("missing");
+  expect(state({ ...full, serviceList: [] }, "services")).toBe("missing");
   expect(state({ ...full, photosFolderId: null }, "drive")).toBe("missing");
   expect(state({ ...full, gbpLinked: false }, "gbp")).toBe("missing");
   expect(photoSetupChecklist({ ...full, gbpLinked: false }).ready).toBe(false);
+});
+
+it("counts onboarding-form services as filled on the next run", () => {
+  const i = { ...full, serviceList: [], onboardingServices: 3 };
+  expect(state(i, "services")).toBe("fallback");
+  expect(photoSetupChecklist(i).ready).toBe(true);
 });
 
 it("accepts any Drive source", () => {

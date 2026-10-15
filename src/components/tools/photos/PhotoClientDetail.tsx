@@ -20,6 +20,7 @@ import {
 import type { PhotoChecklist } from "@/lib/photos/checklist";
 import { ChecklistChips } from "./ChecklistChips";
 import { PhotoResultsTable } from "./PhotoResultsTable";
+import { ClientServicesCard } from "./ClientServicesCard";
 
 type Panel = Awaited<ReturnType<typeof getPhotoPanelState>>;
 type Run = Awaited<ReturnType<typeof listPhotoRuns>>[number];
@@ -172,6 +173,14 @@ export function PhotoClientDetail({
           </>
         )}
       </LsaPanel>
+
+      <ClientServicesCard
+        clientId={clientId}
+        onSaved={() => {
+          load();
+          onChanged();
+        }}
+      />
 
       <PhotoResultsTable clientId={clientId} enrolled={panel?.enrolled ?? false} reloadKey={reloadKey} />
 

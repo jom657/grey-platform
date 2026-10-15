@@ -20,7 +20,7 @@ const SCORE = z.number().int().min(1).max(10);
 export function registerPhotoTools(server: McpServer) {
   server.tool(
     "photo_run_context",
-    "Photo Optimization: the client's services, locations, per-run limit, and the NEW Drive photos to judge this run (held photos include their earlier score). 'blocked' explains why a run can't proceed.",
+    "Photo Optimization: the client's services (the jobs they perform), locations + defaultCity, per-run limit, and the NEW Drive photos to judge this run (held photos include their earlier score). 'blocked' explains why a run can't proceed.",
     { clientAccountId: CLIENT },
     async ({ clientAccountId }) => {
       try {
@@ -30,6 +30,7 @@ export function registerPhotoTools(server: McpServer) {
           clientName: c.clientName,
           services: c.services,
           locations: c.geoPoints.map((g) => `${g.city}, ${g.state}`),
+          defaultCity: c.defaultCity,
           ...(c.locationsNote ? { locationsNote: c.locationsNote } : {}),
           maxPerRun: c.maxPerRun,
           autoPublish: c.autoPublish,
@@ -78,8 +79,8 @@ export function registerPhotoTools(server: McpServer) {
         z.object({
           sourceFileId: z.string(),
           score: SCORE,
-          service: z.string().describe("Exactly one of the context's services"),
-          city: z.string().describe("City name from the context's locations"),
+          service: z.string().describe("Exactly one of the context's services: the job this photo shows"),
+          city: z.string().describe("City from the context's locations: the one in the folder/filename, else defaultCity"),
           altText: z.string(),
           caption: z.string(),
           keywords: z.string(),

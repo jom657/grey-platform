@@ -1,4 +1,4 @@
-import { parseGeoPoints, parseServices } from "@/lib/photos/config";
+import { parseGeoPoints } from "@/lib/photos/config";
 import { parseServiceArea, stateFromAddress } from "@/lib/photos/service-area";
 
 export type ChecklistState = "ok" | "fallback" | "missing" | "unknown";
@@ -12,7 +12,10 @@ export type ChecklistItem = {
 export type PhotoChecklist = { items: ChecklistItem[]; ready: boolean };
 export type PhotoChecklistInput = {
   aiContext: string | null;
-  services: string | null;
+  /** AI Context → Services we perform. */
+  serviceList: string[];
+  /** Clean services found in the onboarding form (undefined = not checked). */
+  onboardingServices?: number;
   serviceArea: string | null;
   address: string | null;
   geoPoints: unknown;
@@ -43,8 +46,13 @@ export function photoSetupChecklist(i: PhotoChecklistInput): PhotoChecklist {
       key: "services",
       label: "Services",
       required: true,
-      state: parseServices(i.services).length > 0 ? "ok" : "missing",
-      hint: "Clients page → services. Used to name and describe photos.",
+      state: i.serviceList.length > 0 ? "ok" : (i.onboardingServices ?? 0) > 0 ? "fallback" : "missing",
+      hint:
+        i.serviceList.length > 0
+          ? `${i.serviceList.length} services in AI Context. Used to name and describe photos.`
+          : (i.onboardingServices ?? 0) > 0
+            ? "Will be taken from the onboarding form on the next run."
+            : "No services yet. Open the client and use Find with AI, or enter them.",
     },
     {
       key: "locations",
