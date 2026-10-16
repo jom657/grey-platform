@@ -72,7 +72,7 @@ it("optimizes, names, stores picks as pending; stores held + rejected", async ()
     clientAccountId: "cla",
     picked: [pick("a", 9), pick("b", 8)],
     held: [{ sourceFileId: "c", score: 6 }],
-    rejected: [{ sourceFileId: "d", reason: "IDENTIFYING" }],
+    rejected: [{ sourceFileId: "d", reason: "IDENTIFYING", note: "House number 28 — above the garage" }],
   });
   expect(out.headline).toBe("OK — 2 picked (awaiting approval) · 1 rejected · 1 held");
   expect(creates().find((c) => c.sourceFileId === "a")).toEqual(
@@ -90,8 +90,9 @@ it("optimizes, names, stores picks as pending; stores held + rejected", async ()
   expect(creates().find((c) => c.sourceFileId === "b")?.filename).toBe("rise-up_garage-door-installation_plano-tx_02.jpg");
   expect(creates().find((c) => c.sourceFileId === "c")).toEqual(expect.objectContaining({ status: "HELD", runsHeld: 1 }));
   expect(creates().find((c) => c.sourceFileId === "d")).toEqual(
-    expect.objectContaining({ status: "REJECTED_AI", rejectReason: "IDENTIFYING" })
+    expect.objectContaining({ status: "REJECTED_AI", rejectReason: "IDENTIFYING", rejectNote: "House number 28, above the garage" })
   );
+  expect(creates().find((c) => c.sourceFileId === "a")?.rejectNote).toBeNull();
   expect(publishPhotoCandidate).not.toHaveBeenCalled();
 });
 

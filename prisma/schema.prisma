@@ -2296,6 +2296,8 @@ model PhotoCandidate {
   sourceName      String?
   status          PhotoCandidateStatus
   rejectReason    PhotoRejectReason?
+  /// The judge's one-line "why" for a reject (e.g. "handwritten label on the electrical panel").
+  rejectNote      String?
   score           Int?
   runsHeld        Int                  @default(0)
   service         String?

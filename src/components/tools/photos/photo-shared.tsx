@@ -1,6 +1,6 @@
 "use client";
 
-import { Globe, MapPin, RotateCcw, Undo2, Check, X } from "lucide-react";
+import { Globe, MapPin, RotateCcw, Undo2, Check, X, ShieldCheck } from "lucide-react";
 import type { PhotoCandidate } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 
@@ -60,7 +60,9 @@ export const imageUrl = (c: PhotoCandidate, width: number) => `https://drive.goo
 export const viewUrl = (c: PhotoCandidate) => `https://drive.google.com/file/d/${fileId(c)}/view`;
 export const photoName = (c: PhotoCandidate) => c.filename ?? c.sourceName ?? c.sourceFileId;
 export const issueOf = (c: PhotoCandidate) =>
-  (c.rejectReason ? REASON[c.rejectReason] : null) ?? c.error ?? ([c.gbpError, c.wpError].filter(Boolean).join(" · ") || null);
+  (c.rejectReason ? [REASON[c.rejectReason], c.rejectNote].filter(Boolean).join(": ") : null) ??
+  c.error ??
+  ([c.gbpError, c.wpError].filter(Boolean).join(" · ") || null);
 export const usageOf = (c: PhotoCandidate) => (c.usage as Record<string, boolean> | null) ?? {};
 export const keywordsOf = (c: PhotoCandidate) =>
   (c.keywords ?? "")
@@ -75,6 +77,8 @@ export type PhotoHandlers = {
   reject: (id: string) => void;
   retry: (id: string) => void;
   restore: (id: string) => void;
+  /** Open the Approve anyway dialog for a rejected photo. */
+  approveAnyway: (c: PhotoCandidate) => void;
   setUsage: (r: PhotoCandidate, key: UsageKey, value: boolean) => void;
   saveText: (r: PhotoCandidate, field: TextField, value: string) => void;
   preview: (id: string) => void;
@@ -221,21 +225,38 @@ export function RowActions({ c, h, labels }: { c: PhotoCandidate; h: PhotoHandle
   }
   if (c.status === "REJECTED_AI" || c.status === "REJECTED_TEAM") {
     return (
-      <Button
-        size={size}
-        variant="outline"
-        className={cls}
-        disabled={h.busy}
-        title="Restore: reconsidered on the next run"
-        aria-label="Restore"
-        onClick={(e) => {
-          e.stopPropagation();
-          h.restore(c.id);
-        }}
-      >
-        <Undo2 className="h-4 w-4" />
-        {labels && "Restore"}
-      </Button>
+      <div className="flex items-center gap-1">
+        <Button
+          size={size}
+          variant="outline"
+          className={`${cls} text-emerald-700 dark:text-emerald-300`}
+          disabled={h.busy}
+          title="Approve anyway: you choose the service and city, then it's processed and published"
+          aria-label="Approve anyway"
+          onClick={(e) => {
+            e.stopPropagation();
+            h.approveAnyway(c);
+          }}
+        >
+          <ShieldCheck className="h-4 w-4" />
+          {labels && "Approve anyway"}
+        </Button>
+        <Button
+          size={size}
+          variant="outline"
+          className={cls}
+          disabled={h.busy}
+          title="Restore: reconsidered on the next run"
+          aria-label="Restore"
+          onClick={(e) => {
+            e.stopPropagation();
+            h.restore(c.id);
+          }}
+        >
+          <Undo2 className="h-4 w-4" />
+          {labels && "Restore"}
+        </Button>
+      </div>
     );
   }
   return null;
