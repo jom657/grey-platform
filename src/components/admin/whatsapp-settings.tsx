@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Wifi, WifiOff, Loader2, RefreshCw, Cloud, Copy } from "lucide-react";
+import { Wifi, WifiOff, Loader2, RefreshCw, Cloud, Copy, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -15,7 +15,9 @@ import {
   saveWhapiToken,
   getWhapiSetupStatus,
   getWhapiPairingQrAction,
+  reconcileWhatsappMessages,
 } from "@/actions/whatsapp";
+import type { ReconcileResult } from "@/lib/whatsapp/reconcile";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -37,6 +39,8 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
   const [setup, setSetup] = useState<WhapiSetup>(null);
   const [tokenInput, setTokenInput] = useState("");
   const [whapiQr, setWhapiQr] = useState<string | null>(null);
+  const [isReconciling, startReconcile] = useTransition();
+  const [reconcileResult, setReconcileResult] = useState<ReconcileResult | null>(null);
 
   const refreshSetup = () => {
     void getWhapiSetupStatus().then(setSetup);
@@ -125,6 +129,28 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
         }
       } else {
         toast.error(result.error ?? "Failed to fetch QR");
+      }
+    });
+  };
+
+  const handleReconcile = () => {
+    startReconcile(async () => {
+      const res = await reconcileWhatsappMessages();
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setReconcileResult(res.result);
+      refreshSetup();
+      const failed = res.result.groups.filter((g) => g.error).length;
+      const summary =
+        res.result.recovered === 0
+          ? "No missed messages found"
+          : `Recovered ${res.result.recovered} message${res.result.recovered === 1 ? "" : "s"}`;
+      if (failed > 0) {
+        toast.warning(`${summary}. ${failed} group${failed === 1 ? "" : "s"} failed.`);
+      } else {
+        toast.success(summary);
       }
     });
   };
@@ -320,6 +346,66 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
                     devices.
                   </p>
                 </div>
+              )}
+            </div>
+
+            {/* Reconcile missed messages */}
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Missed messages
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Pulls each linked group&apos;s history from Whapi since the
+                newest message MagnetOS has, and adds anything the webhook
+                missed. Missed /task replies and 📌 pins create their tasks.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-2"
+                  onClick={handleReconcile}
+                  disabled={
+                    isReconciling ||
+                    !setup.hasToken ||
+                    setup.providerEnv !== "whapi" ||
+                    setup.linkedGroupCount === 0
+                  }
+                >
+                  {isReconciling ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <History className="h-3.5 w-3.5" />
+                  )}
+                  {isReconciling
+                    ? "Reconciling…"
+                    : `Reconcile ${setup.linkedGroupCount} group${setup.linkedGroupCount === 1 ? "" : "s"}`}
+                </Button>
+                {setup.lastReconciledAt && (
+                  <span className="text-xs text-muted-foreground">
+                    Last run {new Date(setup.lastReconciledAt).toLocaleString()}
+                  </span>
+                )}
+              </div>
+              {reconcileResult && reconcileResult.groups.some((g) => g.recovered > 0 || g.error) && (
+                <ul className="mt-2 space-y-1 rounded-md border border-border/60 p-3 text-xs">
+                  {reconcileResult.groups
+                    .filter((g) => g.recovered > 0 || g.error)
+                    .map((g) => (
+                      <li key={g.groupId} className="flex items-baseline justify-between gap-3">
+                        <span className="truncate">{g.name}</span>
+                        {g.error ? (
+                          <span className="shrink-0 text-destructive" title={g.error}>
+                            Failed
+                          </span>
+                        ) : (
+                          <span className="shrink-0 tabular-nums text-emerald-500">
+                            +{g.recovered} recovered
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                </ul>
               )}
             </div>
 

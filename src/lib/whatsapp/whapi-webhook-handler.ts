@@ -10,7 +10,7 @@ interface WhapiMedia {
   caption?: string;
 }
 
-interface WhapiMessage {
+export interface WhapiMessage {
   id: string;
   from_me?: boolean;
   chat_id: string; // group JID, ends with @g.us
@@ -37,9 +37,18 @@ interface WhapiMessage {
     target?: string;
   };
   context?: { quoted_id?: string; quoted_content?: { body?: string } };
+  /**
+   * Reactions attached to the message. Only present on history reads
+   * (GET /messages/list), where reactions come folded onto their target
+   * instead of as separate `action` messages.
+   */
+  reactions?: Array<{ emoji?: string }>;
   timestamp: number; // unix seconds
   type: string; // "text", "image", "document", "action" (reactions), ...
 }
+
+/** What happened to one message: newly stored, already stored, or ignored. */
+export type WhapiMessageOutcome = "stored" | "duplicate" | "skipped";
 
 interface WhapiEvent {
   event?: string;
@@ -103,13 +112,20 @@ function mapWhapiStatus(
   return null;
 }
 
-async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
-  if (!m.chat_id.endsWith("@g.us")) return; // group-only
+/**
+ * Store one Whapi message and run its triggers (/task, 📌). Safe to call
+ * twice for the same message: the second call is a no-op, which is what
+ * lets the reconcile replay history through this same path.
+ */
+export async function handleIncomingMessage(
+  m: WhapiMessage
+): Promise<WhapiMessageOutcome> {
+  if (!m.chat_id.endsWith("@g.us")) return "skipped"; // group-only
 
   const group = await prisma.whatsappGroup.findUnique({
     where: { waGroupId: m.chat_id },
   });
-  if (!group) return; // not linked to any project
+  if (!group) return "skipped"; // not linked to any project
 
   // ── 📌 reaction → create task ─────────────────────────────────────────
   // Whapi sends reactions as `type=action` with the details under `action`:
@@ -125,52 +141,20 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
     console.log(
       `[whapi-webhook] reaction received emoji=${reactionEmoji} target=${reactionTargetId}`
     );
-    // Accept both pushpin variants — 📌 (U+1F4CC) and 📍 (U+1F4CD).
-    // They look nearly identical on many keyboards and users reach for
-    // whichever surfaces first; both should create a task.
-    if (reactionEmoji !== "📌" && reactionEmoji !== "📍") {
+    if (!isPinEmoji(reactionEmoji)) {
       console.log(
         `[whapi-webhook] reaction skipped — only 📌 or 📍 triggers task creation, got "${reactionEmoji}"`
       );
-      return;
+      return "skipped";
     }
-    const target = await prisma.whatsappMessage.findUnique({
-      where: { waMessageId: reactionTargetId },
-    });
-    if (!target) {
-      console.warn(
-        `[whapi-webhook] reaction target not in DB (waMessageId=${reactionTargetId}). ` +
-          `The message was likely received before the webhook was wired up. ` +
-          `React to a newer message to test, or pin via the chat panel.`
-      );
-      return;
-    }
-    if (target.isTaskCreated) {
-      console.log(
-        `[whapi-webhook] reaction target already has a task (taskId=${target.taskId}) — skipping duplicate`
-      );
-      return;
-    }
-    console.log(
-      `[whapi-webhook] creating task from pinned message id=${target.id} project=${group.projectId}`
-    );
-    await createTaskFromMessage(
-      group.projectId,
-      group.id,
-      target.id,
-      target.content,
-      target.timestamp,
-      m.chat_id,
-      group.defaultSubprojectId ?? null
-    );
-    console.log(`[whapi-webhook] task creation complete for message ${target.id}`);
-    return; // reactions are never stored as messages themselves
+    await createTaskForPinnedMessage(group, reactionTargetId);
+    return "skipped"; // reactions are never stored as messages themselves
   }
 
   // Some Whapi tiers send non-📌 reactions through the same `action` path.
   // Bail here so reaction events never fall through into text-message
   // handling (which would create a stray empty row).
-  if (m.action?.type === "reaction" || m.reaction) return;
+  if (m.action?.type === "reaction" || m.reaction) return "skipped";
 
   // Detect message kind: text, image, or document. Anything else is
   // skipped in v1 (audio, video, voice, stickers — future scope).
@@ -200,7 +184,22 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
   }
 
   // For pure-text messages with empty body, skip.
-  if (!mediaType && !body) return;
+  if (!mediaType && !body) return "skipped";
+
+  // History reads fold 📌 reactions onto the message itself. A pin whose
+  // own webhook was missed still becomes a task once the message is stored.
+  const hasPin = (m.reactions ?? []).some((r) => isPinEmoji(r.emoji));
+
+  // Already stored (webhook retry, composer echo, or a reconcile overlap):
+  // don't re-broadcast, re-archive or re-run /task, which would duplicate.
+  const existing = await prisma.whatsappMessage.findUnique({
+    where: { waMessageId: m.id },
+    select: { id: true },
+  });
+  if (existing) {
+    if (hasPin) await createTaskForPinnedMessage(group, m.id);
+    return "duplicate";
+  }
 
   // from_me=true means the business number sent this. Two sources:
   //  (a) MagnetOS composer → already stored locally by send actions,
@@ -281,9 +280,56 @@ async function handleIncomingMessage(m: WhapiMessage): Promise<void> {
         );
       }
     }
+
+    if (hasPin) await createTaskForPinnedMessage(group, m.id);
+    return "stored";
   } catch (err: unknown) {
     // Unique-constraint on waMessageId → duplicate, safe to ignore.
     const code = (err as { code?: string }).code;
     if (code !== "P2002") throw err;
+    return "duplicate";
   }
+}
+
+// Accept both pushpin variants — 📌 (U+1F4CC) and 📍 (U+1F4CD). They look
+// nearly identical on many keyboards and users reach for whichever surfaces
+// first; both should create a task.
+function isPinEmoji(emoji: string | undefined): boolean {
+  return emoji === "📌" || emoji === "📍";
+}
+
+async function createTaskForPinnedMessage(
+  group: { id: string; projectId: string; waGroupId: string; defaultSubprojectId: string | null },
+  waMessageId: string
+): Promise<void> {
+  const target = await prisma.whatsappMessage.findUnique({
+    where: { waMessageId },
+  });
+  if (!target) {
+    console.warn(
+      `[whapi-webhook] reaction target not in DB (waMessageId=${waMessageId}). ` +
+        `The message was likely received before the webhook was wired up. ` +
+        `React to a newer message to test, or pin via the chat panel.`
+    );
+    return;
+  }
+  if (target.isTaskCreated) {
+    console.log(
+      `[whapi-webhook] reaction target already has a task (taskId=${target.taskId}) — skipping duplicate`
+    );
+    return;
+  }
+  console.log(
+    `[whapi-webhook] creating task from pinned message id=${target.id} project=${group.projectId}`
+  );
+  await createTaskFromMessage(
+    group.projectId,
+    group.id,
+    target.id,
+    target.content,
+    target.timestamp,
+    group.waGroupId,
+    group.defaultSubprojectId ?? null
+  );
+  console.log(`[whapi-webhook] task creation complete for message ${target.id}`);
 }
