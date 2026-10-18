@@ -20,7 +20,8 @@ import {
   type ResearchSummary,
 } from "@/lib/blog/research/score";
 
-export type ResearchCandidate = { keyword: string; workingTitle: string };
+/** `service` = the client's own service (blog_run_context.services) the keyword supports. */
+export type ResearchCandidate = { keyword: string; workingTitle: string; service: string };
 
 const clean = (s: string) => s.replace(/\s*[–—]\s*/g, ", ").replace(/\s+/g, " ").trim();
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -72,9 +73,16 @@ export async function submitKeywordResearch(input: {
   const scoring = isDataForSeoConfigured();
   if (!scoring && !auto) throw new BlogSubmitError("DataForSEO isn't configured (DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD)");
 
+  // Relevance: every keyword must support one of the client's own services, so
+  // research can't drift into topics the business doesn't do.
+  const services = new Map(ctx.services.map((s) => [s.toLowerCase(), s]));
   const seen = new Set<string>();
   const candidates = (input.candidates ?? [])
-    .map((c) => ({ keyword: clean(c.keyword ?? "").toLowerCase(), workingTitle: clean(c.workingTitle ?? "") }))
+    .map((c) => ({
+      keyword: clean(c.keyword ?? "").toLowerCase(),
+      workingTitle: clean(c.workingTitle ?? ""),
+      service: clean(c.service ?? ""),
+    }))
     .filter((c) => {
       if (!c.keyword || seen.has(c.keyword)) return false;
       seen.add(c.keyword);
@@ -87,6 +95,10 @@ export async function submitKeywordResearch(input: {
     if (c.keyword.length > 100) problems.push(`"${c.keyword.slice(0, 40)}…" is too long`);
     if (c.workingTitle.length < 10 || c.workingTitle.length > 90)
       problems.push(`working title for "${c.keyword}" must be 10-90 characters`);
+    if (!services.has(c.service.toLowerCase()))
+      problems.push(
+        `"${c.keyword}": service ${c.service ? `"${c.service}" is not` : "is missing, it must be"} one of the client's services (${ctx.services.join(", ")}); drop keywords that fit none`
+      );
   }
   if (problems.length) throw new BlogSubmitError(problems.join("; "));
 
@@ -117,6 +129,7 @@ export async function submitKeywordResearch(input: {
     const base = {
       keyword: c.keyword,
       workingTitle: c.workingTitle,
+      service: services.get(c.service.toLowerCase())!,
       currentRank: positions.get(c.keyword) ?? null,
       paa: extras?.paa ?? [],
       aiOverview: extras?.aiOverview ?? null,

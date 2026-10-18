@@ -28,6 +28,11 @@ jest.mock("@/lib/blog/topics", () => ({ fetchStrikingQueries: jest.fn() }));
 jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured: () => true, magnetQuery: jest.fn() }));
 jest.mock("@/lib/photos/drive", () => ({ listImagesRecursive: jest.fn() }));
 jest.mock("@/lib/photos/context", () => ({ resolvePhotosFolder: jest.fn(async () => "raw") }));
+jest.mock("@/lib/clients/service-list", () => ({
+  readServiceList: jest.fn(() => ["AC Repair", "Duct Cleaning"]),
+  saveServiceList: jest.fn(async (_id: string, s: string[]) => s),
+  servicesFromOnboarding: jest.fn(async () => []),
+}));
 jest.mock("@/lib/youtube/channel", () => ({
   isYoutubeConfigured: () => true,
   listChannelVideos: jest.fn(async () => [{ youtubeId: "dQw4w9WgXcQ", title: "AC tune-up", publishedAt: "2026-09-01" }]),
@@ -38,7 +43,8 @@ import { getOrCreateBlogConfig } from "@/lib/blog/config";
 import { wpListPosts, wpPublicList } from "@/lib/wordpress/client";
 import { fetchStrikingQueries } from "@/lib/blog/topics";
 import { listImagesRecursive } from "@/lib/photos/drive";
-import { buildBlogContext, siteDomain } from "@/lib/blog/context";
+import { buildBlogContext, siteDomain, BLOG_NO_SERVICES_BLOCK } from "@/lib/blog/context";
+import { readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/clients/service-list";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const now = new Date("2026-10-05T18:00:00Z");
@@ -69,7 +75,9 @@ beforeEach(() => {
   db.clientAccount.findUnique.mockResolvedValue({
     businessName: "Acme Air",
     website: "https://www.acme.com/",
-    services: "AC Repair, Duct Cleaning",
+    brain: null,
+    aiContext: "x",
+    project: { id: "p1" },
     serviceArea: "Tampa, FL; Brandon, FL",
     phone: " 813-555-0100 ",
     magnetClientId: 7,
@@ -99,6 +107,57 @@ it("siteDomain strips scheme, www and path", () => {
   expect(siteDomain("https://www.acme.com/about")).toBe("acme.com");
   expect(siteDomain("acme.com")).toBe("acme.com");
   expect(siteDomain(null)).toBeNull();
+});
+
+describe("services (the client's own, never our packages)", () => {
+  it("uses the Client Brain's Services we perform list", async () => {
+    expect((await buildBlogContext("cla", now)).services).toEqual(["AC Repair", "Duct Cleaning"]);
+    expect(servicesFromOnboarding).not.toHaveBeenCalled();
+  });
+
+  it("fills an empty list once from the onboarding form", async () => {
+    (readServiceList as jest.Mock).mockReturnValueOnce([]);
+    (servicesFromOnboarding as jest.Mock).mockResolvedValueOnce(["Drain Cleaning"]);
+    const c = await buildBlogContext("cla", now);
+    expect(saveServiceList).toHaveBeenCalledWith("cla", ["Drain Cleaning"], "onboarding");
+    expect(c.blocked).toBeNull();
+    expect(c.services).toEqual(["Drain Cleaning"]);
+  });
+
+  it("stops with Find with AI guidance when there is still no list", async () => {
+    (readServiceList as jest.Mock).mockReturnValueOnce([]);
+    expect((await buildBlogContext("cla", now)).blocked).toBe(BLOG_NO_SERVICES_BLOCK);
+  });
+});
+
+describe("Approve topics before writing", () => {
+  const gated = { ...cfg, approveTopicsFirst: true };
+
+  it("with nothing queued, researches for approval instead of auto-picking", async () => {
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue(gated);
+    const c = await buildBlogContext("cla", now);
+    expect(c.mode).toBe("RESEARCH");
+    expect(c.research?.autoPick).toBe(false);
+  });
+
+  it("stops quietly while a list waits for approval", async () => {
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue(gated);
+    db.blogKeywordResearch.findFirst.mockResolvedValueOnce({ status: "PENDING_APPROVAL", rejectNote: null });
+    expect((await buildBlogContext("cla", now)).blocked).toBe("AWAITING_KEYWORD_APPROVAL");
+  });
+
+  it("still writes an approved queued topic", async () => {
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue(gated);
+    db.blogTopic.findFirst.mockResolvedValueOnce(queuedTopic);
+    db.blogKeywordResearch.findFirst.mockResolvedValueOnce({ status: "PENDING_APPROVAL", rejectNote: null });
+    expect((await buildBlogContext("cla", now)).mode).toBe("WRITE");
+  });
+
+  it("off (default): nothing queued → research that auto-picks", async () => {
+    const c = await buildBlogContext("cla", now);
+    expect(c.mode).toBe("RESEARCH");
+    expect(c.research?.autoPick).toBe(true);
+  });
 });
 
 it("returns NOT_DUE when nextDueAt is in the future", async () => {

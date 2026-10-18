@@ -51,6 +51,7 @@ export async function getBlogSettings(clientAccountId: string) {
   return {
     cadence: c.cadence,
     autoPublish: c.autoPublish,
+    approveTopicsFirst: c.approveTopicsFirst,
     channels: c.channels,
     wpSiteUrl: c.wpSiteUrl,
     wpUsername: c.wpUsername,
@@ -346,6 +347,21 @@ export async function createBlogPostNow(
 
   const config = await getOrCreateBlogConfig(clientAccountId);
   const t = clean(topic?.topic ?? "");
+  // Topics approved first: with nothing queued the run could only research and
+  // stop, so say what to do instead of waiting minutes for no draft.
+  if (!t && config.approveTopicsFirst) {
+    const [queued, pending] = await Promise.all([
+      prisma.blogTopic.count({ where: { clientAccountId, status: "QUEUED" } }),
+      prisma.blogKeywordResearch.count({ where: { clientAccountId, status: "PENDING_APPROVAL" } }),
+    ]);
+    if (!queued)
+      return {
+        ok: false,
+        message: pending
+          ? "A keyword list is waiting for approval on the Keywords tab. Approve it, then Create post again, or type a topic."
+          : "This client approves topics before writing and nothing is queued. Use Research keywords on the Keywords tab and approve the list, or type a topic.",
+      };
+  }
   if (t) {
     const agg = await prisma.blogTopic.aggregate({ where: { clientAccountId, status: "QUEUED" }, _min: { position: true } });
     await prisma.blogTopic.create({

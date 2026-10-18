@@ -168,6 +168,7 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
         [
           "Keyword",
           "Working title",
+          "Service",
           "SERP score",
           "Tier",
           "Content angle",
@@ -185,6 +186,7 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
         ...rows.map((r) => [
           r.keyword,
           r.workingTitle,
+          r.service ?? "",
           r.score,
           TIER[r.tier].label,
           r.angle,
@@ -295,11 +297,12 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-[12.5px]">
+            <table className="w-full min-w-[940px] text-[12.5px]">
               <thead>
                 <tr>
                   {pending && <th className={`${TH} w-10 pl-4`} />}
                   <th className={`${TH} ${pending ? "" : "pl-4"}`}>Keyword</th>
+                  <th className={TH}>Service</th>
                   <th className={`${TH} text-right`}>Score</th>
                   <th className={TH}>Signals</th>
                   <th className={TH}>Angle</th>
@@ -333,6 +336,9 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
                           {r.skipped}
                         </p>
                       )}
+                    </td>
+                    <td className={`${TD} max-w-[180px] text-muted-foreground`}>
+                      {r.service ?? "—"}
                     </td>
                     <td
                       className={`${TD} text-right font-semibold tabular-nums`}

@@ -7,9 +7,10 @@ import { signalsLabel, type ResearchRow } from "@/lib/blog/research/score";
 export const UNSCORED_NOTE = "Picked without DataForSEO scoring";
 
 const notesFor = (r: ResearchRow) =>
-  r.skipped
+  (r.service ? `Service: ${r.service}. ` : "") +
+  (r.skipped
     ? `${UNSCORED_NOTE} (${r.skipped})`
-    : `${r.serpTop.slice(0, 3).map((s) => s.domain).join(", ") || "Weak SERP"} (${signalsLabel(r.signals)})`;
+    : `${r.serpTop.slice(0, 3).map((s) => s.domain).join(", ") || "Weak SERP"} (${signalsLabel(r.signals)})`);
 
 /**
  * The keyword a blog run writes about when nothing is queued (blog-pipeline

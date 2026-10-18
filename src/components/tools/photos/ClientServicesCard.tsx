@@ -15,25 +15,43 @@ const SOURCE: Record<string, string> = {
 
 /**
  * "Services we perform" for one client (AI Context). Empty → an attention card
- * with Find with AI / Enter manually. Filled → the list with an Edit link.
- * Photos are named and described with these; they're looked up only once.
+ * with Find with AI / Enter manually. Filled → the list with an Edit link (or
+ * nothing, with `hideWhenFilled`). Photos are named with these and blog keywords
+ * must fit one; they're looked up only once. `onList` reports the list as loaded/saved.
  */
-export function ClientServicesCard({ clientId, onSaved }: { clientId: string; onSaved: () => void }) {
-  const [services, setServices] = useState<string[] | null>(null);
+export function ClientServicesCard({
+  clientId,
+  onSaved,
+  hideWhenFilled,
+  onList,
+}: {
+  clientId: string;
+  onSaved?: () => void;
+  hideWhenFilled?: boolean;
+  onList?: (services: string[]) => void;
+}) {
+  const [services, setList] = useState<string[] | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [finding, startFinding] = useTransition();
   const [saving, startSaving] = useTransition();
 
+  const setServices = (s: string[]) => {
+    setList(s);
+    onList?.(s);
+  };
+
   useEffect(() => {
     let live = true;
     getClientServiceList(clientId).then((s) => {
-      if (live) setServices(s);
+      if (!live) return;
+      setList(s);
+      onList?.(s);
     });
     return () => {
       live = false;
     };
-  }, [clientId]);
+  }, [clientId, onList]);
 
   function findWithAi() {
     startFinding(async () => {
@@ -41,8 +59,10 @@ export function ClientServicesCard({ clientId, onSaved }: { clientId: string; on
         const res = await findClientServicesWithAi(clientId);
         if (!res.ok) return void toast.error(res.error);
         setServices(res.services);
-        toast.success(`${res.services.length} services saved to AI Context, ${SOURCE[res.source] ?? res.source}. Check them below.`);
-        onSaved();
+        toast.success(
+          `${res.services.length} services saved to AI Context, ${SOURCE[res.source] ?? res.source}.${hideWhenFilled ? "" : " Check them below."}`
+        );
+        onSaved?.();
       } catch {
         toast.error("Couldn't reach the server. Try again.");
       }
@@ -57,7 +77,7 @@ export function ClientServicesCard({ clientId, onSaved }: { clientId: string; on
         setServices(res.services);
         setEditing(false);
         toast.success("Services saved to AI Context");
-        onSaved();
+        onSaved?.();
       } catch {
         toast.error("Couldn't save. Try again.");
       }
@@ -101,8 +121,9 @@ export function ClientServicesCard({ clientId, onSaved }: { clientId: string; on
           <div className="min-w-0">
             <p className="text-[13px] font-semibold">No services for this client yet</p>
             <p className="mt-0.5 text-[12.5px] text-muted-foreground leading-relaxed">
-              We checked the onboarding form and AI Context. Photos are named and described with the jobs this client does
-              (like &ldquo;Water Heater Replacement&rdquo;), so runs stop until there&apos;s a list. This is done once.
+              We checked the onboarding form and AI Context. Photos are named after the jobs this client does (like
+              &ldquo;Water Heater Replacement&rdquo;) and blog keywords must fit one, so runs stop until there&apos;s a list.
+              This is done once.
             </p>
           </div>
         </div>
@@ -124,12 +145,14 @@ export function ClientServicesCard({ clientId, onSaved }: { clientId: string; on
     );
   }
 
+  if (hideWhenFilled && !editing) return null;
+
   return (
     <div className="rounded-2xl border border-border/60 p-3 space-y-2">
       <div className="flex items-center gap-2">
         <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
         <p className="text-[12px] font-semibold">Services we perform</p>
-        <span className="text-[11px] text-muted-foreground">AI Context · used to name and describe photos</span>
+        <span className="text-[11px] text-muted-foreground">AI Context · names photos, scopes blog keywords</span>
         {!editing && (
           <button type="button" onClick={startEdit} className="ml-auto inline-flex items-center gap-1 text-[12px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline">
             <Pencil className="h-3 w-3" />

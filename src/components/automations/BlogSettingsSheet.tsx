@@ -85,6 +85,7 @@ export function BlogSettingsSheet({
       const res = await updateBlogSettings(clientAccountId, {
         cadence: s.cadence,
         autoPublish: s.autoPublish,
+        approveTopicsFirst: s.approveTopicsFirst,
         channels: s.channels,
         wpSiteUrl: wp.url || null,
         wpUsername: wp.user || null,
@@ -199,7 +200,21 @@ export function BlogSettingsSheet({
               </div>
             </section>
 
-            <section className="border-t border-border/60 pt-4">
+            <section className="space-y-4 border-t border-border/60 pt-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <Label htmlFor="blog-approve-topics">Approve topics before writing</Label>
+                  <p className="mt-1 text-[12px] text-muted-foreground">
+                    On: when nothing is queued, a run researches keywords and stops. Nothing is written until someone approves
+                    the list in Tools → Content → Keywords. Off: the run picks the best keyword itself and writes.
+                  </p>
+                </div>
+                <Switch
+                  id="blog-approve-topics"
+                  checked={s.approveTopicsFirst}
+                  onCheckedChange={(v) => setS({ ...s, approveTopicsFirst: v })}
+                />
+              </div>
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <Label htmlFor="blog-auto">Auto-publish</Label>

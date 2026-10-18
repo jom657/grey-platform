@@ -7,7 +7,7 @@ import { createHash, randomBytes } from "crypto";
 import { Prisma, type BlogVideo } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { blogPhotos } from "@/lib/blog/context";
-import { parseServices } from "@/lib/photos/config";
+import { readServiceList } from "@/lib/clients/service-list";
 import { normalizeHex } from "@/lib/blog/color";
 import { buildVideoPrompt, suggestTemplate, VIDEO_TEMPLATES, type VideoTemplate } from "@/lib/blog/video/prompt";
 import { lintVideoMeta, videoFileName, type VideoMeta } from "@/lib/blog/video/lint";
@@ -63,7 +63,8 @@ export async function startBlogVideo(postId: string, opts: { userId: string; tem
           businessName: true,
           website: true,
           phone: true,
-          services: true,
+          brain: true,
+          aiContext: true,
           serviceArea: true,
           project: { select: { overview: { select: { brandColors: true } } } },
         },
@@ -130,7 +131,7 @@ export async function startBlogVideo(postId: string, opts: { userId: string; tem
       name: post.clientAccount.businessName,
       website: post.clientAccount.website,
       phone: post.clientAccount.phone?.trim() || null,
-      services: parseServices(post.clientAccount.services),
+      services: readServiceList(post.clientAccount),
       areas: (post.clientAccount.serviceArea ?? "").split(/[\n;|]+/).map((s) => s.trim()).filter(Boolean),
       brandColors,
     },

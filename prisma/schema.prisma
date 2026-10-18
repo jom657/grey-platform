@@ -2472,6 +2472,9 @@ model BlogAutomationConfig {
   // wp-blog-template design for this client (src/lib/blog/template/brand.ts): brand colors,
   // wrapper class, CTA micro lines, trust pills, button labels, language. Null = defaults.
   design             Json?
+  // On: with nothing queued, a blog run researches and stops; the list waits for
+  // the team's approval instead of the run auto-picking a keyword and writing.
+  approveTopicsFirst Boolean       @default(false)
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 }

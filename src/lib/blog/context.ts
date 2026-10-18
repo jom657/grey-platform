@@ -5,7 +5,7 @@ import { wpListPosts, wpPublicList, wpRecentPostCards } from "@/lib/wordpress/cl
 import { fetchStrikingQueries } from "@/lib/blog/topics";
 import { locationNameFor } from "@/lib/blog/research/serp";
 import { isMagnetConfigured } from "@/lib/magnet/db";
-import { parseServices } from "@/lib/photos/config";
+import { readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/clients/service-list";
 import { listImagesRecursive } from "@/lib/photos/drive";
 import { resolvePhotosFolder } from "@/lib/photos/context";
 import { listChannelVideos, isYoutubeConfigured } from "@/lib/youtube/channel";
@@ -35,7 +35,8 @@ export type ResearchInputs = {
   /**
    * true = a blog run with nothing queued (blog-pipeline Step 2): MagnetOS picks
    * the keyword from the scores and the run goes on to WRITE. false = standalone
-   * "Research keywords": the list waits for the team's APPROVE.
+   * "Research keywords", or a client with "Approve topics before writing" on: the
+   * list waits for the team's APPROVE.
    */
   autoPick: boolean;
   seedTopic: string | null;
@@ -46,12 +47,13 @@ export type ResearchInputs = {
 };
 
 export type BlogContext = {
-  /** "NOT_DUE" | "AWAITING_KEYWORD_APPROVAL" (standalone research only) (stop quietly) or a setup problem. */
+  /** "NOT_DUE" | "AWAITING_KEYWORD_APPROVAL" (stop quietly) or a setup problem. */
   blocked: string | null;
   mode: BlogMode | null;
   clientName: string;
   website: string | null;
   domain: string | null;
+  /** The client's own services ("Services we perform" in the Client Brain), never our packages. */
   services: string[];
   areas: string[];
   cadence: BlogCadence;
@@ -107,18 +109,31 @@ const splitAreas = (raw: string | null | undefined) =>
 
 const asList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
+export const BLOG_NO_SERVICES_BLOCK =
+  "No services for this client yet (not in the onboarding form or AI Context). In Tools → Content → Create post, pick the client and use Find with AI or enter them.";
+
 /**
  * Everything one run needs, and which mode it's in. Scheduled: not due → NOT_DUE;
  * an approved topic is queued → WRITE; a keyword list awaits approval →
- * AWAITING_KEYWORD_APPROVAL; otherwise RESEARCH. Research never consumes the
- * cadence period. Optional data (GSC, post lists, photos) comes back empty
- * instead of failing the run.
+ * AWAITING_KEYWORD_APPROVAL; otherwise RESEARCH, which auto-picks and writes
+ * unless the client has "Approve topics before writing" on. Research never
+ * consumes the cadence period. Optional data (GSC, post lists, photos) comes
+ * back empty instead of failing the run.
  */
 export async function buildBlogContext(clientAccountId: string, now = new Date()): Promise<BlogContext> {
   const [client, config] = await Promise.all([
     prisma.clientAccount.findUnique({
       where: { id: clientAccountId },
-      select: { businessName: true, website: true, phone: true, services: true, serviceArea: true, magnetClientId: true },
+      select: {
+        businessName: true,
+        website: true,
+        phone: true,
+        serviceArea: true,
+        magnetClientId: true,
+        brain: true,
+        aiContext: true,
+        project: { select: { id: true } },
+      },
     }),
     getOrCreateBlogConfig(clientAccountId),
   ]);
@@ -128,7 +143,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
     clientName: client?.businessName ?? "",
     website: client?.website ?? null,
     domain: siteDomain(client?.website),
-    services: parseServices(client?.services),
+    services: client ? readServiceList(client) : [],
     areas: splitAreas(client?.serviceArea),
     cadence: config.cadence,
     autoPublish: config.autoPublish,
@@ -151,7 +166,13 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
   // WordPress is optional: without it the post is kept in MagnetOS.
   const creds = getBlogWpCreds(config);
   if (!base.domain) return block("No website on the client record (Clients page)");
-  if (base.services.length === 0) return block("No services on the client record (Clients page → services)");
+  if (base.services.length === 0) {
+    // Same as Photos: clean onboarding answers are saved once; AI is never called
+    // from a run (the team uses Find with AI).
+    const fromForm = await servicesFromOnboarding(client.project?.id);
+    if (fromForm.length) base.services = await saveServiceList(clientAccountId, fromForm, "onboarding");
+  }
+  if (base.services.length === 0) return block(BLOG_NO_SERVICES_BLOCK);
 
   const siteUrl = `https://${base.domain}`; // redirects (www, http) are followed
   const [queued, lastResearch, wpPosts, ownPosts, photoCfg, sitePages] = await Promise.all([
@@ -188,11 +209,13 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
   ]);
 
   // Standalone "Research keywords" → a list for approval. A blog run (scheduled
-  // or Create post) writes from the queue, or researches + auto-picks first and
-  // then writes: it never waits for an approval.
+  // or Create post) writes from the queue; with nothing queued it researches and
+  // auto-picks, then writes, unless the client wants topics approved first: then
+  // the list waits for approval and nothing is written until it's approved.
   const standalone = base.manual && config.manualMode === "RESEARCH";
+  const approveFirst = standalone || (!queued && config.approveTopicsFirst);
   let mode: BlogMode;
-  if (standalone) {
+  if (approveFirst) {
     if (lastResearch?.status === "PENDING_APPROVAL") return block("AWAITING_KEYWORD_APPROVAL");
     mode = "RESEARCH";
   } else mode = queued ? "WRITE" : "RESEARCH";
@@ -231,7 +254,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
         ? await fetchStrikingQueries(client.magnetClientId).catch(() => [])
         : [];
     research = {
-      autoPick: !standalone,
+      autoPick: !approveFirst,
       seedTopic: base.manual ? config.manualSeedTopic ?? null : null,
       location: config.location ?? locationNameFor(base.areas[0]),
       gscQueries: gscQueries.slice(0, 15),

@@ -51,6 +51,7 @@ export async function getOrCreateBlogConfig(clientAccountId: string): Promise<Bl
 export type BlogConfigInput = {
   cadence?: BlogCadence;
   autoPublish?: boolean;
+  approveTopicsFirst?: boolean;
   channels?: SocialChannel[];
   wpSiteUrl?: string | null;
   wpUsername?: string | null;
@@ -69,6 +70,7 @@ export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomat
     patch.cadence = input.cadence;
   }
   if (input.autoPublish !== undefined) patch.autoPublish = input.autoPublish;
+  if (input.approveTopicsFirst !== undefined) patch.approveTopicsFirst = input.approveTopicsFirst;
   if (input.channels !== undefined) {
     const bad = input.channels.filter((c) => !ALL_CHANNELS.includes(c));
     if (bad.length) throw new BlogConfigError(`Unknown channel: ${bad.join(", ")}`);
