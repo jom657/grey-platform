@@ -1,0 +1,79 @@
+import { buildEditorPrompt, digestThread, type EditorPromptInput } from "@/lib/video-editor/prompt";
+
+const base: EditorPromptInput = {
+  projectId: "p1",
+  runId: "r1",
+  kind: "EDIT",
+  appUrl: "https://app.magnetos.io/",
+  token: "tok123",
+  title: "Roof promo",
+  preset: { name: "Match a reference video", workflow: "showreel_match", instructions: "Copy the pacing." },
+  settings: { aspectRatio: "9:16", targetSeconds: 30, style: "glass-popout", captionStyle: null, music: true },
+  projectInstructions: "Use the drone shot first.",
+  referenceUrl: "https://youtu.be/abc",
+  allowPaid: false,
+  clientContext: null,
+  nextVersion: 3,
+  latestBackupUrl: null,
+  sources: [
+    { driveFileId: "f1", name: "a.jpg", mimeType: "image/jpeg", sizeBytes: 10, kind: "IMAGE", folder: "" },
+    { driveFileId: "f2", name: "b.mp4", mimeType: "video/mp4", sizeBytes: 10, kind: "VIDEO", folder: "Roof" },
+  ],
+  thread: [{ role: "USER", content: "Start the video." }],
+  message: "Make the intro shorter.",
+};
+
+it("lays out the sections in priority order", () => {
+  const p = buildEditorPrompt(base);
+  const heads = ["MagnetOS video editor job p1, run r1", "PROCESS", "PRESET", "SETTINGS", "PROJECT INSTRUCTIONS", "REFERENCE", "SOURCES", "THREAD", "THIS TURN", "DELIVER"];
+  const idx = heads.map((h) => p.indexOf(h));
+  expect(idx.every((i) => i >= 0)).toBe(true);
+  expect([...idx].sort((a, b) => a - b)).toEqual(idx);
+  expect(p).toContain("Work only in video-projects/p1/");
+  expect(p.trim().split("\n").pop()).toContain("OK <one-line summary>");
+});
+
+it("states whether paid services are allowed", () => {
+  expect(buildEditorPrompt(base)).toContain("Paid services: NOT allowed");
+  expect(buildEditorPrompt({ ...base, allowPaid: true })).toContain("Paid services: allowed");
+});
+
+it("names the kit skill for the preset's workflow", () => {
+  expect(buildEditorPrompt(base)).toContain("Start from the motion-showreel skill");
+});
+
+it("gives every source a token-scoped URL", () => {
+  const p = buildEditorPrompt(base);
+  expect(p).toContain("01. [IMAGE] a.jpg");
+  expect(p).toContain("02. [VIDEO · Roof] b.mp4");
+  expect(p).toContain("https://app.magnetos.io/api/video/runs/r1/sources/f1?t=tok123");
+  expect(p).toContain("https://app.magnetos.io/api/video/runs/r1/upload-url?t=tok123");
+  expect(p).toContain("https://app.magnetos.io/api/video/runs/r1/version?t=tok123");
+  expect(p).toContain("version number 3");
+});
+
+it("final runs make no creative changes", () => {
+  const p = buildEditorPrompt({ ...base, kind: "FINAL", message: "Render final." });
+  expect(p).toContain("no creative changes");
+  expect(p).toContain("kind: final");
+});
+
+it("omits client and restore sections when empty, adds them when set", () => {
+  const p = buildEditorPrompt(base);
+  expect(p).not.toContain("CLIENT\n");
+  expect(p).not.toContain("RESTORE");
+  const q = buildEditorPrompt({ ...base, clientContext: "Brand: blue", latestBackupUrl: "https://x/backup?t=tok123" });
+  expect(q).toContain("CLIENT\nBrand: blue");
+  expect(q).toContain("RESTORE");
+});
+
+it("keeps the last 10 messages verbatim and summarizes older ones", () => {
+  const msgs = Array.from({ length: 14 }, (_, i) => ({ role: i % 2 ? "ASSISTANT" : "USER", content: i === 0 ? "x".repeat(500) : `m${i}` }));
+  const d = digestThread(msgs);
+  expect(d).toContain("Earlier (summarized):");
+  expect(d).toContain(`USER: ${"x".repeat(200)}…`);
+  expect(d).not.toContain("x".repeat(201));
+  for (let i = 4; i < 14; i++) expect(d).toContain(`: m${i}\n`.trim());
+  const verbatim = d.split("Recent:")[1];
+  expect(verbatim).not.toContain("m3");
+});

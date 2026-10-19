@@ -96,11 +96,17 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
 
   server.tool(
     "blog_research_submit",
-    "Blog & Social, RESEARCH mode (kw-weakness-finder): send 10-15 long-tail candidate keywords, best first, each with a real working headline. MagnetOS scores each against the live Google top 10 (forums/social/directories/weak titles/small sites) and assigns Tier 1/Tier 2/Skip + content angle. When research.autoPick is true (a blog run) it picks the keyword, queues it and returns `picked`: call blog_run_context again and WRITE. Otherwise the list waits for the team's APPROVE.",
+    "Blog & Social, RESEARCH mode (kw-weakness-finder): send 10-15 long-tail candidate keywords, best first, each with a real working headline and the client service it supports (one of blog_run_context.services, exactly; keywords that fit none are refused). MagnetOS scores each against the live Google top 10 (forums/social/directories/weak titles/small sites) and assigns Tier 1/Tier 2/Skip + content angle. When research.autoPick is true (a blog run) it picks the keyword, queues it and returns `picked`: call blog_run_context again and WRITE. Otherwise the list waits for the team's APPROVE: stop.",
     {
       clientAccountId: CLIENT,
       candidates: z
-        .array(z.object({ keyword: z.string(), workingTitle: z.string().describe("A real headline, 10-90 characters") }))
+        .array(
+          z.object({
+            keyword: z.string(),
+            workingTitle: z.string().describe("A real headline, 10-90 characters"),
+            service: z.string().describe("One of blog_run_context.services, spelled as listed"),
+          })
+        )
         .describe("10-15 distinct long-tail keywords"),
       notes: z.string().optional().describe("How you chose the candidates (sources, what you excluded and why)"),
     },

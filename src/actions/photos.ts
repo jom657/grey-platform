@@ -413,3 +413,30 @@ export async function saveClientServiceList(
   revalidatePhotos();
   return { ok: true, services };
 }
+
+/** Services + locations for the Approve anyway dialog. */
+export async function getPhotoOverrideOptions(clientAccountId: string) {
+  await requireAdminOrManager();
+  const { overrideOptions } = await import("@/lib/photos/override");
+  return overrideOptions(clientAccountId);
+}
+
+/** Team overrides a reject: process the photo like a pick, then publish it. */
+export async function approvePhotoAnyway(
+  id: string,
+  input: { service: string; city: string; altText: string; caption: string; keywords: string }
+): Promise<{ ok: true; status: string } | { ok: false; error: string }> {
+  const { userId } = await requireAdminOrManager();
+  const { approveRejectedPhoto } = await import("@/lib/photos/override");
+  const { PhotoSubmitError } = await import("@/lib/photos/submit");
+  try {
+    const res = await approveRejectedPhoto(id, input, userId);
+    revalidatePhotos();
+    return res.ok ? { ok: true, status: res.status } : { ok: false, error: res.error };
+  } catch (e) {
+    revalidatePhotos();
+    if (e instanceof PhotoSubmitError) return { ok: false, error: e.message };
+    console.error("[photos] approve anyway failed", id, e);
+    return { ok: false, error: "Couldn't process this photo. Try again." };
+  }
+}

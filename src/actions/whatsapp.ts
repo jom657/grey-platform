@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import { rejectIfClient } from "@/lib/role-guards";
 import { connect, disconnect, getStatus } from "@/lib/whatsapp/connection";
 import { getProvider } from "@/lib/whatsapp/provider";
+import type { ReconcileResult } from "@/lib/whatsapp/reconcile";
 import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 import { revalidatePath } from "next/cache";
 
@@ -397,6 +398,10 @@ export async function getWhapiSetupStatus() {
   const row = await prisma.whatsappConnection.findUnique({
     where: { id: "default" },
   });
+  const lastSync = await prisma.whatsappGroup.aggregate({
+    _max: { syncedAt: true },
+    _count: { _all: true },
+  });
   return {
     hasToken: !!row?.whapiTokenEnc,
     webhookSecretConfigured: !!process.env.WHAPI_WEBHOOK_SECRET,
@@ -404,7 +409,32 @@ export async function getWhapiSetupStatus() {
     providerEnv: (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase(),
     phoneNumber: row?.phoneNumber ?? null,
     status: row?.status ?? "DISCONNECTED",
+    linkedGroupCount: lastSync._count._all,
+    lastReconciledAt: lastSync._max.syncedAt?.toISOString() ?? null,
   };
+}
+
+// ── Reconcile missed messages ─────────────────────────────────────────────
+
+export async function reconcileWhatsappMessages(): Promise<
+  | { ok: true; result: ReconcileResult }
+  | { ok: false; error: string }
+> {
+  const admin = await requireAdmin();
+  if (!admin) return { ok: false, error: "Unauthorized" };
+
+  if ((process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase() !== "whapi") {
+    return { ok: false, error: "Reconcile needs the Whapi provider (WHATSAPP_PROVIDER=whapi)." };
+  }
+
+  try {
+    const { reconcileWhatsappGroups } = await import("@/lib/whatsapp/reconcile");
+    const result = await reconcileWhatsappGroups();
+    revalidatePath("/admin/whatsapp");
+    return { ok: true, result };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Reconcile failed" };
+  }
 }
 
 export async function getWhapiPairingQrAction(): Promise<{

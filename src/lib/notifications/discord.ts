@@ -8,7 +8,8 @@ export type DiscordChannelKey =
   | "lsa-leads"
   | "gbp-reviews"
   | "photo-optimization"
-  | "blog-syndication";
+  | "blog-syndication"
+  | "video-editor";
 
 export interface DiscordEmbedField {
   name: string;
@@ -42,6 +43,7 @@ const ENV_VAR_BY_CHANNEL: Record<DiscordChannelKey, string> = {
   "gbp-reviews": "DISCORD_WEBHOOK_GBP_REVIEWS",
   "photo-optimization": "DISCORD_WEBHOOK_PHOTO_OPTIMIZATION",
   "blog-syndication": "DISCORD_WEBHOOK_BLOG_SYNDICATION",
+  "video-editor": "DISCORD_WEBHOOK_VIDEO_EDITOR",
 };
 
 // Fire-and-forget Discord webhook post. NEVER throws — Discord failures

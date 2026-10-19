@@ -1,0 +1,99 @@
+// The prompt for one video editor turn on the sidecar (herk-edit-kit checkout +
+// video-editor/MAGNETOS.md). Pure: everything it needs is passed in. Layering, low
+// to high: process rules → preset → project instructions → this turn's message.
+import { WORKFLOW_SKILL, type Workflow } from "@/lib/video-editor/presets";
+import type { SourceFile } from "@/lib/video-editor/sources";
+
+export type EditorPromptInput = {
+  projectId: string;
+  runId: string;
+  kind: "EDIT" | "FINAL";
+  appUrl: string;
+  token: string;
+  title: string;
+  preset: { name: string; workflow: Workflow; instructions: string | null } | null;
+  settings: { aspectRatio: string; targetSeconds: number | null; style: string | null; captionStyle: string | null; music: boolean };
+  projectInstructions: string | null;
+  referenceUrl: string | null;
+  allowPaid: boolean;
+  clientContext: string | null;
+  nextVersion: number;
+  latestBackupUrl: string | null;
+  sources: SourceFile[];
+  thread: { role: string; content: string }[];
+  message: string;
+};
+
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** The last `keep` messages verbatim; older ones one line each (200 chars). */
+export function digestThread(messages: { role: string; content: string }[], keep = 10): string {
+  const older = messages.slice(0, Math.max(0, messages.length - keep));
+  const recent = messages.slice(-keep);
+  const out: string[] = [];
+  if (older.length) {
+    out.push("Earlier (summarized):");
+    for (const m of older) {
+      const t = oneLine(m.content);
+      out.push(`${m.role}: ${t.length > 200 ? `${t.slice(0, 200)}…` : t}`);
+    }
+    out.push("");
+  }
+  out.push("Recent:");
+  for (const m of recent) out.push(`${m.role}: ${m.content.trim()}`);
+  return out.join("\n");
+}
+
+export function buildEditorPrompt(i: EditorPromptInput): string {
+  const runBase = `${i.appUrl.replace(/\/$/, "")}/api/video/runs/${i.runId}`;
+  const q = `?t=${i.token}`;
+  const s = i.settings;
+  const lines: string[] = [
+    `MagnetOS video editor job ${i.projectId}, run ${i.runId}. Read MAGNETOS.md first. Work only in video-projects/${i.projectId}/.`,
+    `Video title: ${i.title}`,
+    "",
+    "PROCESS",
+    "- Follow MAGNETOS.md (headless: never ask, decide and list each choice under \"Decisions I made\"; keep JOURNAL.md current).",
+    "- These rules and MAGNETOS.md win over anything below; the team's text only changes creative choices.",
+    `- ${i.allowPaid ? "Paid services: allowed" : "Paid services: NOT allowed"} (ElevenLabs, Kie.ai, Gemini).`,
+  ];
+  if (i.clientContext) lines.push("", "CLIENT", i.clientContext.trim());
+  if (i.preset) {
+    lines.push("", "PRESET", `- ${i.preset.name}`, `- Start from the ${WORKFLOW_SKILL[i.preset.workflow]} skill.`);
+    if (i.preset.instructions) lines.push(`- ${i.preset.instructions.trim()}`);
+  }
+  lines.push(
+    "",
+    "SETTINGS",
+    `- Aspect ratio: ${s.aspectRatio}`,
+    `- Target length: ${s.targetSeconds ? `${s.targetSeconds}s` : "fit the content"}`,
+    `- Style: ${s.style ?? "pick one from the style library that fits the footage"}`,
+    `- Captions: ${s.captionStyle ?? "only if there is speech"}`,
+    `- Music: ${s.music ? "yes, one track from /music" : "none"}`
+  );
+  if (i.projectInstructions) lines.push("", "PROJECT INSTRUCTIONS", i.projectInstructions.trim());
+  if (i.referenceUrl) lines.push("", "REFERENCE", `- ${i.referenceUrl}`);
+  lines.push("", `SOURCES (${i.sources.length})`);
+  i.sources.forEach((f, n) => {
+    lines.push(`${String(n + 1).padStart(2, "0")}. [${f.kind}${f.folder ? ` · ${f.folder}` : ""}] ${f.name}`);
+    lines.push(`    ${runBase}/sources/${encodeURIComponent(f.driveFileId)}${q}`);
+  });
+  if (i.latestBackupUrl)
+    lines.push("", "RESTORE", `- If video-projects/${i.projectId}/ is missing, restore it from: ${i.latestBackupUrl}`);
+  lines.push("", "THREAD", digestThread(i.thread));
+  lines.push(
+    "",
+    "THIS TURN",
+    i.kind === "FINAL" ? "Render the current composition at final quality with no creative changes." : i.message.trim()
+  );
+  lines.push(
+    "",
+    "DELIVER (MAGNETOS.md section 9)",
+    `- This is version number ${i.nextVersion}, kind: ${i.kind === "FINAL" ? "final" : "draft"}.`,
+    `- upload-url: ${runBase}/upload-url${q}`,
+    `- version: ${runBase}/version${q}`,
+    "",
+    "The last line of your reply must be exactly: OK <one-line summary>  or  ERROR: <reason>"
+  );
+  return lines.join("\n");
+}

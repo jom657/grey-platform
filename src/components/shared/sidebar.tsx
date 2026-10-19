@@ -24,6 +24,7 @@ import {
   ListTodo,
   KeyRound,
   Images,
+  Clapperboard,
   Newspaper,
   HelpCircle,
   Shield,
@@ -288,6 +289,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
       ? [
           { title: "Content", href: "/tools/content", icon: Newspaper },
           { title: "Photos", href: "/tools/photos", icon: Images },
+          { title: "Video editor", href: "/tools/video", icon: Clapperboard },
           { title: "Vault", href: "/tools/vault", icon: KeyRound },
         ]
       : []),

@@ -20,7 +20,7 @@ export type SubmitInput = {
     keywords: string;
   }[];
   held: { sourceFileId: string; score: number }[];
-  rejected: { sourceFileId: string; reason: PhotoRejectReason }[];
+  rejected: { sourceFileId: string; reason: PhotoRejectReason; note?: string }[];
 };
 
 // House copy rule: no em/en dashes in anything we publish.
@@ -28,6 +28,15 @@ const clean = (s: string) => s.replace(/\s*[–—]\s*/g, ", ").trim();
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type RowData = Omit<Prisma.PhotoCandidateUncheckedCreateInput, "clientAccountId" | "sourceFileId">;
+
+/** Names already taken: our own rows and anything in the Optimized folder (numbering continues after them). */
+export async function existingPhotoNames(clientAccountId: string, optimizedFolderId: string | null): Promise<string[]> {
+  const [rows, files] = await Promise.all([
+    prisma.photoCandidate.findMany({ where: { clientAccountId, filename: { not: null } }, select: { filename: true } }),
+    optimizedFolderId ? listImagesRecursive(optimizedFolderId, null, 0) : Promise.resolve([]),
+  ]);
+  return [...rows.map((r) => r.filename!), ...files.map((f) => f.name)];
+}
 
 /**
  * Apply one run's decisions: validate against the client's lists, optimize +
@@ -69,18 +78,10 @@ export async function submitPhotoBatch(input: SubmitInput) {
     }
   }
 
-  // Numbering continues from our own rows and anything already in the Optimized folder.
-  const [rows, files] = await Promise.all([
-    prisma.photoCandidate.findMany({
-      where: { clientAccountId: input.clientAccountId, filename: { not: null } },
-      select: { filename: true },
-    }),
-    ready.length && ctx.optimizedFolderId ? listImagesRecursive(ctx.optimizedFolderId, null, 0) : Promise.resolve([]),
-  ]);
   const names = allocateFilenames(
     ready.map((r) => ({ key: r.sourceFileId, service: r.service, city: r.geo.city, state: r.geo.state })),
     ctx.clientSlug,
-    [...rows.map((r) => r.filename!), ...files.map((f) => f.name)]
+    ready.length ? await existingPhotoNames(input.clientAccountId, ctx.optimizedFolderId) : []
   );
 
   const upsert = (sourceFileId: string, data: RowData) =>
@@ -98,6 +99,7 @@ export async function submitPhotoBatch(input: SubmitInput) {
       const row = await upsert(r.sourceFileId, {
         status: "PENDING_APPROVAL",
         rejectReason: null,
+        rejectNote: null,
         score: r.score,
         service: r.service,
         city: r.geo.city,
@@ -119,10 +121,16 @@ export async function submitPhotoBatch(input: SubmitInput) {
     }
   }
   for (const f of failed) await upsert(f.sourceFileId, { status: "FAILED", error: f.error });
-  for (const id of dupes) await upsert(id, { status: "REJECTED_AI", rejectReason: "DUPLICATE" });
+  for (const id of dupes)
+    await upsert(id, { status: "REJECTED_AI", rejectReason: "DUPLICATE", rejectNote: "Near-identical to a better photo picked this run" });
 
   const rejected = input.rejected.filter((r) => current.has(r.sourceFileId));
-  for (const r of rejected) await upsert(r.sourceFileId, { status: "REJECTED_AI", rejectReason: r.reason });
+  for (const r of rejected)
+    await upsert(r.sourceFileId, {
+      status: "REJECTED_AI",
+      rejectReason: r.reason,
+      rejectNote: r.note?.trim() ? clean(r.note).slice(0, 160) : null,
+    });
 
   const held = input.held.filter((h) => current.has(h.sourceFileId));
   for (const h of held) {

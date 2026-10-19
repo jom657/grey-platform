@@ -13,6 +13,7 @@ import { FILTERS, STATUS, USAGE, inFilter, usageOf, viewUrl, type Filter, type P
 import { PhotoTableView } from "./PhotoTableView";
 import { PhotoGridView } from "./PhotoGridView";
 import { PhotoPreviewDialog } from "./PhotoPreviewDialog";
+import { ApproveAnywayDialog } from "./ApproveAnywayDialog";
 
 type View = "table" | "grid";
 const VIEW_KEY = "photos-results-view";
@@ -33,6 +34,7 @@ export function PhotoResultsTable({ clientId, enrolled, reloadKey }: { clientId:
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [view, setView] = useState<View>(readView);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [overrideFor, setOverrideFor] = useState<PhotoCandidate | null>(null);
   const [busy, startBusy] = useTransition();
   const isMobile = useIsMobile();
   const shownView: View = isMobile ? "grid" : view;
@@ -94,6 +96,7 @@ export function PhotoResultsTable({ clientId, enrolled, reloadKey }: { clientId:
     reject: (id) => act(() => rejectPhoto(id), "Photo rejected"),
     retry: (id) => act(() => retryPhoto(id), "Retried"),
     restore: (id) => act(() => restorePhoto(id), "Restored for the next run"),
+    approveAnyway: (c) => setOverrideFor(c),
     setUsage(r: PhotoCandidate, key: UsageKey, value: boolean) {
       const usage = { ...usageOf(r), [key]: value };
       setRows((rs) => rs?.map((x) => (x.id === r.id ? { ...x, usage } : x)) ?? null);
@@ -212,6 +215,18 @@ export function PhotoResultsTable({ clientId, enrolled, reloadKey }: { clientId:
       ) : (
         <PhotoTableView rows={shown} selectable={selectable} selected={selected} onSelect={setSelected} h={handlers} />
       )}
+
+      <ApproveAnywayDialog
+        key={overrideFor?.id ?? "none"}
+        photo={overrideFor}
+        clientId={clientId}
+        onClose={() => setOverrideFor(null)}
+        onDone={() => {
+          setOverrideFor(null);
+          setPreviewIndex(null);
+          void reload();
+        }}
+      />
 
       <PhotoPreviewDialog rows={shown} index={previewAt} onIndex={setPreviewIndex} onClose={() => setPreviewIndex(null)} h={handlers} />
     </div>

@@ -3,7 +3,7 @@ import { render } from "@react-email/components";
 import type { ReactElement } from "react";
 
 // Initialize OAuth2 client
-function getGmailClient() {
+export function getGmailClient() {
   if (
     !process.env.GMAIL_CLIENT_ID ||
     !process.env.GMAIL_CLIENT_SECRET ||
@@ -34,7 +34,7 @@ export interface GmailAttachment {
 // like em-dashes, smart quotes, and accented letters get sent as raw UTF-8
 // bytes which mail clients render as mojibake (Ã¢Â€Â") and which spam
 // filters flag.
-function encodeHeaderValue(s: string): string {
+export function encodeHeaderValue(s: string): string {
   // eslint-disable-next-line no-control-regex
   if (/^[\x00-\x7F]*$/.test(s)) return s;
   return `=?UTF-8?B?${Buffer.from(s, "utf8").toString("base64")}?=`;
@@ -42,7 +42,7 @@ function encodeHeaderValue(s: string): string {
 
 // Encode a "Display Name <email>" address. The display name half may contain
 // non-ASCII; the email half is always ASCII.
-function encodeAddress(displayName: string, email: string): string {
+export function encodeAddress(displayName: string, email: string): string {
   return `${encodeHeaderValue(displayName)} <${email}>`;
 }
 

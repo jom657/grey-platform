@@ -2,27 +2,42 @@ import { scoreSerp, tierOf, angleOf, signalsLabel, summarizeResearch, formatRese
 
 const r = (domain: string, title: string, i = 1) => ({ position: i, domain, title, url: `https://${domain}/x` });
 
-it("scores forum/social/directory once per result, weak titles and small sites (kw-weakness-finder rubric)", () => {
+// Best possible top 10: 30 points a result (forum 20 + weak title 10), top 3 doubled → 390.
+const pct = (earned: number) => Math.round((earned / 390) * 100);
+
+it("scores forum/social/directory once per result, weak titles and small sites, top 3 doubled", () => {
   const out = scoreSerp("tankless water heater repair sandpoint", [
-    r("reddit.com", "Tankless water heater repair in Sandpoint?"), // forum 20, title ok
-    r("diy.stackexchange.com", "Water heater not heating"), // forum 20 + weak title 10
-    r("yelp.com", "Top 10 Tankless Water Heater Repair near Sandpoint"), // social 15 (yelp counted once)
+    r("reddit.com", "Tankless water heater repair in Sandpoint?"), // #1 forum 20, title ok → ×2
+    r("diy.stackexchange.com", "Water heater not heating"), // #2 forum 20 + weak 10 → ×2
+    r("yelp.com", "Top 10 Tankless Water Heater Repair near Sandpoint"), // #3 social 15 (yelp once) → ×2
     r("angi.com", "Water heater pros"), // directory 10 + weak 10
     r("smallplumber.com", "Tankless Water Heater Repair Sandpoint ID"), // small site 5
     r("homedepot.com", "Tankless water heaters"), // authority: weak 10 only
   ]);
   expect(out.signals).toEqual({ forum: 2, social: 1, directory: 1, weakTitle: 3, nonAuth: 1 });
-  expect(out.score).toBe(Math.min(100, 20 + 20 + 10 + 15 + 10 + 10 + 5 + 10));
+  expect(out.score).toBe(pct(20 * 2 + 30 * 2 + 15 * 2 + 20 + 5 + 10));
+  expect(out.score).toBe(42);
 });
 
-it("adds up below the cap", () => {
-  const out = scoreSerp("roof leak mesa", [r("reddit.com", "Roof leak in Mesa"), r("smallroofer.com", "Gutters")]);
-  expect(out.score).toBe(20 + 5 + 10);
+it("scores a strong local results page low (no more 100 for everything)", () => {
+  const serp = Array.from({ length: 10 }, (_, i) =>
+    r(`plumber${i}.com`, "Tankless Water Heater Repair in Sandpoint, ID", i + 1)
+  );
+  const out = scoreSerp("tankless water heater repair sandpoint", serp);
+  expect(out.score).toBe(pct(5 * 13));
+  expect(out.score).toBeLessThan(30);
 });
 
-it("caps the composite at 100", () => {
+it("reaches 100 only when every result is a forum with a weak title", () => {
   const serp = Array.from({ length: 10 }, (_, i) => r("reddit.com", "unrelated", i + 1));
   expect(scoreSerp("roof leak mesa", serp).score).toBe(100);
+});
+
+it("counts a title as weak only when it misses more than a third of the keyword", () => {
+  // "repair" missing: 1 of 5 words → not weak
+  expect(scoreSerp("tankless water heater repair sandpoint", [r("x.org", "Tankless Water Heaters in Sandpoint")]).signals.weakTitle).toBe(0);
+  // 2 of 5 missing → weak
+  expect(scoreSerp("tankless water heater repair sandpoint", [r("x.org", "Tankless water heaters")]).signals.weakTitle).toBe(1);
 });
 
 it("treats plurals as the same word for the title check", () => {

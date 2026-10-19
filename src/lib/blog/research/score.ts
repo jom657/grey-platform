@@ -7,6 +7,8 @@ export type Angle = "cost guide" | "how-to" | "comparison" | "local service" | "
 export type ResearchRow = {
   keyword: string;
   workingTitle: string;
+  /** The client's service this keyword supports (absent on lists made before the relevance check). */
+  service?: string;
   score: number;
   signals: Signals;
   tier: Tier;
@@ -32,6 +34,11 @@ export const AUTHORITY_DOMAINS = [
 ];
 
 const POINTS = { forum: 20, social: 15, directory: 10, weakTitle: 10, nonAuth: 5 } as const;
+/** A result's best: forum + weak title. */
+const MAX_PER_RESULT = POINTS.forum + POINTS.weakTitle;
+/** Positions 1-3 count double: a weak top 3 is the real opening. */
+const weightAt = (i: number) => (i < 3 ? 2 : 1);
+const MAX_WEIGHT = Array.from({ length: 10 }, (_, i) => weightAt(i)).reduce((a, b) => a + b, 0);
 const STOP = new Set(["a", "an", "the", "and", "or", "for", "in", "on", "of", "to", "my", "your", "is", "do", "does", "near", "me", "with", "at"]);
 
 const onList = (domain: string, list: string[]) => {
@@ -49,28 +56,41 @@ const words = (s: string) =>
     .filter((w) => w && !STOP.has(w))
     .map(norm);
 
-/** Weak = the title doesn't contain every significant word of the keyword (plural-insensitive). */
+/**
+ * Weak = the title misses more than a third of the keyword's significant words
+ * (plural-insensitive). Requiring every word made nearly every long-tail title weak.
+ */
 function isWeakTitle(keyword: string, title: string): boolean {
+  const want = words(keyword);
   const have = new Set(words(title));
-  return !words(keyword).every((w) => have.has(w));
+  const missing = want.filter((w) => !have.has(w)).length;
+  return missing * 3 > want.length;
 }
 
+/**
+ * 0-100: each result earns its site signal (forum / social / directory / small
+ * site, at most one) plus the weak-title points, top 3 weighted double, as a share
+ * of the best possible top 10. A plain sum capped at 100 put every keyword at 100.
+ */
 export function scoreSerp(keyword: string, serp: SerpRow[]): { score: number; signals: Signals } {
   const signals: Signals = { forum: 0, social: 0, directory: 0, weakTitle: 0, nonAuth: 0 };
-  for (const r of serp.slice(0, 10)) {
-    if (onList(r.domain, FORUM_DOMAINS)) signals.forum += 1;
-    else if (onList(r.domain, SOCIAL_DOMAINS)) signals.social += 1;
-    else if (onList(r.domain, DIRECTORY_DOMAINS)) signals.directory += 1;
-    else if (!isAuthority(r.domain)) signals.nonAuth += 1;
-    if (isWeakTitle(keyword, r.title)) signals.weakTitle += 1;
-  }
-  const raw =
-    signals.forum * POINTS.forum +
-    signals.social * POINTS.social +
-    signals.directory * POINTS.directory +
-    signals.weakTitle * POINTS.weakTitle +
-    signals.nonAuth * POINTS.nonAuth;
-  return { score: Math.min(100, raw), signals };
+  let earned = 0;
+  serp.slice(0, 10).forEach((r, i) => {
+    const site: keyof Signals | null = onList(r.domain, FORUM_DOMAINS)
+      ? "forum"
+      : onList(r.domain, SOCIAL_DOMAINS)
+        ? "social"
+        : onList(r.domain, DIRECTORY_DOMAINS)
+          ? "directory"
+          : isAuthority(r.domain)
+            ? null
+            : "nonAuth";
+    const weak = isWeakTitle(keyword, r.title);
+    if (site) signals[site] += 1;
+    if (weak) signals.weakTitle += 1;
+    earned += ((site ? POINTS[site] : 0) + (weak ? POINTS.weakTitle : 0)) * weightAt(i);
+  });
+  return { score: Math.round((earned / (MAX_PER_RESULT * MAX_WEIGHT)) * 100), signals };
 }
 
 export function tierOf(score: number): Tier {

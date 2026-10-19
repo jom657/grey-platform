@@ -133,6 +133,14 @@ POST behavior.
 5. **Phase 4 (later)** — cross-run reply threading; unlinked-project
    warnings; second routine for Outlook; etc.
 
+## Reply drafts (MagnetOS side)
+
+Every email task this routine creates (and every follow-up it posts to one) gets
+an agent-drafted reply in MagnetOS: the task's **Reply** tab, team only. Someone
+reviews, edits and clicks Send; MagnetOS sends it from info@ inside the same
+Gmail thread. Meeting-notes posts (`notifyChannel: "meeting-notes"`) never get
+drafts. Nothing in this routine's prompt needs to change.
+
 ## Observability
 
 - Cowork stores each run's summary JSON — scroll back to audit.
