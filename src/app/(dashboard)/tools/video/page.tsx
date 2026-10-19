@@ -3,6 +3,7 @@ import { Clapperboard } from "lucide-react";
 import { rejectIfClient } from "@/lib/role-guards";
 import { listVideoProjects } from "@/actions/video-editor";
 import { listVideoPresets } from "@/actions/video-presets";
+import { getVideoEditorSettings } from "@/actions/video-editor-settings";
 import { listBlogClients } from "@/actions/blog";
 import { VideoEditorView, type VideoEditorTab } from "@/components/tools/video/VideoEditorView";
 
@@ -12,13 +13,14 @@ export default async function VideoEditorPage({ searchParams }: { searchParams: 
   const s = await rejectIfClient(); // team only (sidecar runs bill to the Max subscription)
   if (!s.ok) redirect("/dashboard");
   const canCurate = s.role === "ADMIN" || s.role === "MANAGER";
-  const [{ tab }, list, presets, clients] = await Promise.all([
+  const [{ tab }, list, presets, clients, settings] = await Promise.all([
     searchParams,
     listVideoProjects(),
     listVideoPresets({ includeDisabled: canCurate }),
     listBlogClients(),
+    getVideoEditorSettings(),
   ]);
-  if (!list.ok || !presets.ok) redirect("/dashboard");
+  if (!list.ok || !presets.ok || !settings.ok) redirect("/dashboard");
   const initialTab: VideoEditorTab = tab === "presets" || (tab === "settings" && s.role === "ADMIN") ? tab : "projects";
 
   return (
@@ -35,7 +37,7 @@ export default async function VideoEditorPage({ searchParams }: { searchParams: 
           <h1 className="text-[28px] font-bold leading-none tracking-tight sm:text-[32px]">Video editor</h1>
           <p className="mt-2 max-w-2xl text-[13.5px] leading-relaxed text-muted-foreground">
             Point Claude at footage in Drive, pick a preset, and keep asking for changes until the video is right. Finished
-            versions land next to the source in Drive.
+            versions are saved in the results folder in Drive.
           </p>
         </div>
       </header>
@@ -44,6 +46,7 @@ export default async function VideoEditorPage({ searchParams }: { searchParams: 
         initialTab={initialTab}
         projects={list.projects}
         usage={list.usage}
+        resultsFolderId={settings.driveFolderId}
         presets={presets.presets.map((p) => ({ ...p, createdAt: p.createdAt.toISOString(), updatedAt: p.updatedAt.toISOString() }))}
         clients={clients.map((c) => ({ id: c.id, name: c.businessName }))}
         canCurate={canCurate}

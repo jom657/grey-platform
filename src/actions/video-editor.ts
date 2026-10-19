@@ -68,7 +68,7 @@ export async function createVideoProject(input: {
     const websiteOnly = preset?.workflow === "website_to_video" && !!referenceUrl;
     if (!files.length && !websiteOnly) return { ok: false, error: "Pick at least one file" };
 
-    const outputDriveFolderId = await ensureOutputFolder(resolved.firstFolderId, title);
+    const outputDriveFolderId = await ensureOutputFolder(title);
     const st = input.settings;
     const project = await prisma.videoProject.create({
       data: {

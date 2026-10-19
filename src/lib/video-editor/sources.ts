@@ -1,8 +1,8 @@
 // Video editor sources: the team pastes Drive links (folders or files); we list the
-// media the agency Google account can read, apply the caps, and pick where finished
-// versions go (next to the source when writable, else VIDEO_EDITOR_DRIVE_ROOT).
+// media the agency Google account can read, apply the caps, and create each project's
+// folder in the admin-set results folder (else VIDEO_EDITOR_DRIVE_ROOT).
 import { getDriveClient } from "@/lib/google-drive";
-import { ensureChildFolder } from "@/lib/photos/drive";
+import { getEditorSettings } from "@/lib/video-editor/limits";
 
 export type SourceKind = "VIDEO" | "IMAGE" | "AUDIO";
 export type SourceFile = { driveFileId: string; name: string; mimeType: string; sizeBytes: number; kind: SourceKind; folder: string };
@@ -15,7 +15,6 @@ export type ResolveResult = {
 
 const FOLDER = "application/vnd.google-apps.folder";
 const COMMON = { supportsAllDrives: true, includeItemsFromAllDrives: true } as const;
-export const OUTPUT_FOLDER_NAME = "Edited by MagnetOS";
 
 const limits = () => ({
   maxFiles: Number(process.env.VIDEO_EDITOR_MAX_FILES ?? 200),
@@ -120,16 +119,13 @@ async function createFolder(parentId: string, name: string): Promise<string> {
   return res.data.id;
 }
 
-/** `<source folder>/Edited by MagnetOS/<title>/`, else `VIDEO_EDITOR_DRIVE_ROOT/<title>/`. */
-export async function ensureOutputFolder(firstFolderId: string | null, title: string): Promise<string> {
-  if (firstFolderId) {
-    try {
-      return await createFolder(await ensureChildFolder(firstFolderId, OUTPUT_FOLDER_NAME), title);
-    } catch {
-      /* not writable: fall back */
-    }
-  }
-  const root = process.env.VIDEO_EDITOR_DRIVE_ROOT;
-  if (!root) throw new Error("Set VIDEO_EDITOR_DRIVE_ROOT (a Drive folder for edited videos when the source folder isn't writable)");
+/**
+ * `<results folder>/<title>/`: the admin's results folder (Video editor → Settings),
+ * else VIDEO_EDITOR_DRIVE_ROOT. Source folders are never written to.
+ */
+export async function ensureOutputFolder(title: string): Promise<string> {
+  const { driveFolderId } = await getEditorSettings();
+  const root = driveFolderId || process.env.VIDEO_EDITOR_DRIVE_ROOT;
+  if (!root) throw new Error("Set a results folder in Video editor → Settings (a Drive folder where edited videos are saved)");
   return createFolder(root, title);
 }

@@ -1030,6 +1030,9 @@ model SystemSettings {
   // all users). Automations share the Max subscription and come first.
   videoEditorEnabled          Boolean    @default(true)
   videoEditorDailyRunCap      Int        @default(20)
+  // Drive folder every edited video is saved under (<folder>/<title>/). Set by an
+  // admin in Video editor → Settings; VIDEO_EDITOR_DRIVE_ROOT is the fallback.
+  videoEditorDriveFolderId    String?
 }
 
 enum ScheduledScope {
