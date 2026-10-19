@@ -6,6 +6,7 @@
 import { createHash, randomBytes } from "crypto";
 import { Prisma, type BlogVideo } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { publicAppUrl } from "@/lib/app-url";
 import { blogPhotos } from "@/lib/blog/context";
 import { readServiceList } from "@/lib/clients/service-list";
 import { normalizeHex } from "@/lib/blog/color";
@@ -17,7 +18,11 @@ export const VIDEO_SKILL = "client-video-pack";
 export const MIN_PHOTOS = 3;
 export const MAX_JOB_PHOTOS = 20;
 const TOKEN_TTL_MS = 3 * 60 * 60 * 1000;
-/** A RENDERING job older than this is treated as failed (the server restarted, or the run died). */
+/**
+ * A job rendering longer than this (since the sidecar's `dequeued` frame) is treated as
+ * failed (the server restarted, or the run died). A job still queued behind another
+ * video is only stale once its link would have expired (TOKEN_TTL_MS since creation).
+ */
 export const STALE_MS = 45 * 60 * 1000;
 export const MAX_VIDEO_BYTES = 150 * 1024 * 1024;
 
@@ -26,18 +31,31 @@ export const hashToken = (t: string) => createHash("sha256").update(t).digest("h
 
 export class VideoJobError extends Error {}
 
-export function isStale(v: Pick<BlogVideo, "status" | "startedAt">, now = new Date()): boolean {
-  return v.status === "RENDERING" && now.getTime() - new Date(v.startedAt).getTime() > STALE_MS;
+export function isStale(
+  v: Pick<BlogVideo, "status" | "startedAt"> & { renderStartedAt?: Date | null },
+  now = new Date()
+): boolean {
+  if (v.status !== "RENDERING") return false;
+  if (v.renderStartedAt) return now.getTime() - new Date(v.renderStartedAt).getTime() > STALE_MS;
+  return now.getTime() - new Date(v.startedAt).getTime() > TOKEN_TTL_MS;
+}
+
+/** The sidecar started this job's render (after any queue wait): start the clocks over. */
+export async function markRenderStarted(jobId: string) {
+  const now = new Date();
+  await prisma.blogVideo.update({
+    where: { id: jobId },
+    data: { renderStartedAt: now, tokenExpiresAt: new Date(now.getTime() + TOKEN_TTL_MS) },
+  });
 }
 
 /** The public MagnetOS URL the sidecar uses to reach the job routes. */
 function appUrl(): string {
-  const u = process.env.NEXT_PUBLIC_APP_URL ?? "";
-  if (!/^https:\/\//.test(u) || /localhost|127\.0\.0\.1/.test(u))
-    throw new VideoJobError(
-      "Videos need a public MagnetOS URL the sidecar can reach (NEXT_PUBLIC_APP_URL is not https or is localhost). Run this from staging or production."
-    );
-  return u;
+  try {
+    return publicAppUrl();
+  } catch (e) {
+    throw new VideoJobError(msg(e));
+  }
 }
 
 /**
@@ -111,6 +129,7 @@ export async function startBlogVideo(postId: string, opts: { userId: string; tem
     posterWpUrl: null,
     requestedById: opts.userId,
     startedAt: new Date(),
+    renderStartedAt: null,
     finishedAt: null,
   };
   const job = await prisma.blogVideo.upsert({ where: { blogPostId: postId }, create: { blogPostId: postId, ...data }, update: data });
