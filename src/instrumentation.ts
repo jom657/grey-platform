@@ -63,6 +63,21 @@ export async function register() {
       );
     }
 
+    // Email reply drafts — one sidecar draft at a time. Redis optional
+    // (enqueueDraft falls back to an in-process one-at-a-time chain).
+    try {
+      const { startEmailReplyWorker } = await import("@/lib/email-replies/worker");
+      const replyWorker = startEmailReplyWorker();
+      replyWorker.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
+          console.error("[email-reply] worker error:", err.message);
+        }
+      });
+      console.log("[email-reply] BullMQ worker started (Redis optional)");
+    } catch (err) {
+      console.warn("[email-reply] worker could not start — inline fallback active:", (err as Error).message);
+    }
+
     // Vault worker — creates new clients' Vaultwarden collections. Redis optional
     // (enqueueVaultCollection falls back inline); no-op when the vault isn't configured.
     try {

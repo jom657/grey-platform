@@ -327,6 +327,9 @@ model Task {
   sourceMessageId        String?
   sourceFromEmail        String?
   sourceUrl              String?
+  // "email" | "meeting-notes" (which inbox routine posted it). Only "email"
+  // tasks get reply drafts. Null for older tasks and every other task type.
+  sourceKind             String?
   columnId               String
   projectId              String
   subprojectId           String
@@ -345,6 +348,7 @@ model Task {
   links                TaskLink[]
   subtasks             Subtask[]
   comments             Comment[]
+  emailReplies         EmailReply[]
   notifications        Notification[]
   reminders            Reminder[]
   attachments          Attachment[]
@@ -402,6 +406,43 @@ model Comment {
 
   task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   author User @relation(fields: [authorId], references: [id])
+}
+
+enum EmailReplyStatus {
+  DRAFTING
+  READY
+  SENDING
+  SENT
+  DISCARDED
+  SUPERSEDED
+  FAILED
+}
+
+// A reply to an email task's Gmail thread: an agent draft the team edits and
+// sends from MagnetOS (src/lib/email-replies/). Never a Comment: the Client
+// Requests board is client-visible. One DRAFTING/READY row per task at a time.
+model EmailReply {
+  id                 String           @id @default(cuid())
+  taskId             String
+  task               Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  threadId           String
+  status             EmailReplyStatus @default(DRAFTING)
+  to                 String[]
+  cc                 String[]
+  subject            String           @default("")
+  body               String           @default("")
+  flags              Json?
+  note               String? // the team's "Draft again" instruction
+  error              String?
+  inReplyToMessageId String? // RFC Message-ID of the client message this answers
+  sentMessageId      String? // Gmail message id after sending
+  createdById        String?
+  sentById           String?
+  sentAt             DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@index([taskId, createdAt])
 }
 
 model Attachment {
