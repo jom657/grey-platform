@@ -36,9 +36,22 @@ const ctx = {
   mode: "RESEARCH",
   manual: true,
   clientName: "Acme Air",
+  services: ["AC Repair", "Duct Cleaning"],
   research: { autoPick: false, seedTopic: null, location: "Tampa,Florida,United States", gscQueries: [], publishedKeywords: [], rejectNote: null },
 };
-const cands = Array.from({ length: 10 }, (_, i) => ({ keyword: `ac repair topic ${i} tampa`, workingTitle: `AC Repair Topic ${i} in Tampa` }));
+const cands = Array.from({ length: 10 }, (_, i) => ({
+  keyword: `ac repair topic ${i} tampa`,
+  workingTitle: `AC Repair Topic ${i} in Tampa`,
+  service: "AC Repair",
+}));
+// A weak top 10: two forums + yelp on top, then small sites, every title off-topic
+// → (30·2 + 30·2 + 25·2 + 7·15) / 390 = 71, Tier 1.
+const weakSerp = [
+  { position: 1, domain: "reddit.com", title: "x", url: "https://reddit.com/a" },
+  { position: 2, domain: "quora.com", title: "y", url: "https://quora.com/b" },
+  { position: 3, domain: "yelp.com", title: "z", url: "https://yelp.com/c" },
+  ...Array.from({ length: 7 }, (_, i) => ({ position: i + 4, domain: `small${i}.com`, title: "w", url: `https://small${i}.com/` })),
+];
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -48,14 +61,7 @@ beforeEach(() => {
   db.clientAccount.findUnique.mockResolvedValue({ magnetClientId: 7 });
   db.blogKeywordResearch.findFirst.mockResolvedValue(null);
   db.blogKeywordResearch.create.mockResolvedValue({ id: "r1" });
-  (fetchOrganicTop10 as jest.Mock).mockResolvedValue({
-    location: "Tampa,Florida,United States",
-    rows: [
-      { position: 1, domain: "reddit.com", title: "x", url: "https://reddit.com/a" },
-      { position: 2, domain: "quora.com", title: "y", url: "https://quora.com/b" },
-      { position: 3, domain: "yelp.com", title: "z", url: "https://yelp.com/c" },
-    ],
-  });
+  (fetchOrganicTop10 as jest.Mock).mockResolvedValue({ location: "Tampa,Florida,United States", rows: weakSerp });
   (mcpScraperExtras as jest.Mock).mockResolvedValue({ paa: ["Q?"], aiOverview: { detected: true, citations: [] } });
   (fetchQueryPositions as jest.Mock).mockResolvedValue(new Map([["ac repair topic 0 tampa", 12.3]]));
 });
@@ -64,7 +70,7 @@ it("scores every candidate, stores the run, clears the manual flag, posts to Dis
   const out = await submitKeywordResearch({ clientAccountId: "cla", candidates: cands });
   const data = db.blogKeywordResearch.create.mock.calls[0][0].data;
   expect(data.rows).toHaveLength(10);
-  expect(data.rows[0]).toMatchObject({ keyword: "ac repair topic 0 tampa", score: 85, tier: "TIER_1", currentRank: 12.3, paa: ["Q?"] });
+  expect(data.rows[0]).toMatchObject({ keyword: "ac repair topic 0 tampa", score: 71, tier: "TIER_1", service: "AC Repair", currentRank: 12.3, paa: ["Q?"] });
   expect(data.location).toBe("Tampa,Florida,United States");
   expect(db.blogAutomationConfig.updateMany).toHaveBeenCalledWith({
     where: { clientAccountId: "cla" },
@@ -79,6 +85,19 @@ it("rejects fewer than 10 or more than 15 distinct candidates", async () => {
   await expect(submitKeywordResearch({ clientAccountId: "cla", candidates: cands.slice(0, 9) })).rejects.toThrow(/10-15/);
   const dup = [...cands.slice(0, 9), { ...cands[0], keyword: cands[0].keyword.toUpperCase() }];
   await expect(submitKeywordResearch({ clientAccountId: "cla", candidates: dup })).rejects.toThrow(/10-15/);
+});
+
+it("refuses a candidate whose service isn't one of the client's services", async () => {
+  const bad = cands.map((c, i) => (i === 2 ? { ...c, service: "Omni Channel SEO" } : i === 4 ? { ...c, service: "" } : c));
+  const p = submitKeywordResearch({ clientAccountId: "cla", candidates: bad });
+  await expect(p).rejects.toThrow(/"ac repair topic 2 tampa"[^;]*Omni Channel SEO[^;]*AC Repair, Duct Cleaning/);
+  await expect(submitKeywordResearch({ clientAccountId: "cla", candidates: bad })).rejects.toThrow(/"ac repair topic 4 tampa"/);
+  expect(db.blogKeywordResearch.create).not.toHaveBeenCalled();
+});
+
+it("matches the service case-insensitively and stores the client's spelling", async () => {
+  await submitKeywordResearch({ clientAccountId: "cla", candidates: cands.map((c) => ({ ...c, service: "ac repair" })) });
+  expect(db.blogKeywordResearch.create.mock.calls[0][0].data.rows[0].service).toBe("AC Repair");
 });
 
 it("refuses in WRITE mode and while a list is pending", async () => {
@@ -109,13 +128,7 @@ describe("blog run (autoPick)", () => {
     (buildBlogContext as jest.Mock).mockResolvedValue(autoCtx);
     (fetchOrganicTop10 as jest.Mock).mockImplementation(async (kw: string) => ({
       location: "Tampa,Florida,United States",
-      rows: kw.includes("topic 3")
-        ? [
-            { position: 1, domain: "reddit.com", title: "x", url: "https://reddit.com/a" },
-            { position: 2, domain: "quora.com", title: "y", url: "https://quora.com/b" },
-            { position: 3, domain: "reddit.com", title: "z", url: "https://reddit.com/c" },
-          ]
-        : [{ position: 1, domain: "homedepot.com", title: kw, url: "https://homedepot.com/a" }],
+      rows: kw.includes("topic 3") ? weakSerp : [{ position: 1, domain: "homedepot.com", title: kw, url: "https://homedepot.com/a" }],
     }));
     const out = await submitKeywordResearch({ clientAccountId: "cla", candidates: cands });
     expect(out.picked).toMatchObject({ keyword: "ac repair topic 3 tampa", tier: "TIER_1" });

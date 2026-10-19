@@ -103,7 +103,11 @@ export function registerPhotoTools(server: McpServer) {
       ),
       held: z.array(z.object({ sourceFileId: z.string(), score: SCORE })),
       rejected: z.array(
-        z.object({ sourceFileId: z.string(), reason: z.enum(["IDENTIFYING", "NOT_WORK", "LOW_QUALITY", "DUPLICATE"]) })
+        z.object({
+          sourceFileId: z.string(),
+          reason: z.enum(["IDENTIFYING", "NOT_WORK", "LOW_QUALITY", "DUPLICATE"]),
+          note: z.string().max(160).optional().describe('One short line on what you saw, e.g. "house number 28 above the garage"'),
+        })
       ),
     },
     async (args) => {

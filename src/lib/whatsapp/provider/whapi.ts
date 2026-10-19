@@ -206,6 +206,28 @@ async function buildClient(): Promise<InternalClient> {
   };
 }
 
+/**
+ * One page of a chat's message history, oldest first. Whapi-only (Baileys
+ * has no history API); used by the reconcile to recover missed webhooks.
+ */
+export async function listWhapiChatMessages<T>(
+  chatId: string,
+  opts: { timeFrom: number; offset: number; count: number }
+): Promise<T[]> {
+  const token = await loadToken();
+  const qs = new URLSearchParams({
+    time_from: String(opts.timeFrom),
+    offset: String(opts.offset),
+    count: String(opts.count),
+    sort: "asc",
+  });
+  const res = await whapiFetch<{ messages?: T[] }>(
+    token,
+    `/messages/list/${encodeURIComponent(chatId)}?${qs}`
+  );
+  return res.messages ?? [];
+}
+
 export async function createWhapiProvider(): Promise<WhatsappProvider> {
   const client = await buildClient();
   return client;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Loader2, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { runKeywordResearchNow } from "@/actions/blog-research";
 import { ClientSelect } from "./ClientSelect";
+import { ClientServicesCard } from "@/components/tools/photos/ClientServicesCard";
 
 // "Research keywords" (kw-weakness-finder): the agent proposes 10-15 long-tail
 // keywords, MagnetOS scores the SERPs, and the list waits for approval.
@@ -28,6 +29,10 @@ export function ResearchDialog({
   const [client, setClient] = useState(defaultClientId ?? "");
   const [seed, setSeed] = useState("");
   const [running, start] = useTransition();
+  // Keywords must fit one of the client's services, so research needs the list.
+  const [noServicesFor, setNoServicesFor] = useState<string | null>(null);
+  const onList = useCallback((s: string[]) => setNoServicesFor(s.length ? null : client), [client]);
+  const missingServices = !!client && noServicesFor === client;
 
   const run = () =>
     start(async () => {
@@ -61,6 +66,7 @@ export function ResearchDialog({
               className="h-9"
             />
           </div>
+          {client && <ClientServicesCard key={client} clientId={client} hideWhenFilled onList={onList} />}
           <div className="space-y-1.5">
             <Label htmlFor="rk-seed">Seed topic (optional)</Label>
             <Input
@@ -84,7 +90,7 @@ export function ResearchDialog({
           <Button variant="ghost" disabled={running} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button className="gap-1.5" disabled={running || !client} onClick={run}>
+          <Button className="gap-1.5" disabled={running || !client || missingServices} onClick={run}>
             {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
             Research
           </Button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Loader2, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createBlogPostNow } from "@/actions/blog";
 import { ClientSelect } from "./ClientSelect";
+import { ClientServicesCard } from "@/components/tools/photos/ClientServicesCard";
 
 // "Create post": the agent writes one draft for the chosen client right now.
 // Nothing is published; the post lands in the table for the user to send.
@@ -29,6 +30,10 @@ export function CreatePostDialog({
   const [topic, setTopic] = useState("");
   const [keyword, setKeyword] = useState("");
   const [writing, startWriting] = useTransition();
+  // The client whose service list is known to be empty (the writer needs one).
+  const [noServicesFor, setNoServicesFor] = useState<string | null>(null);
+  const onList = useCallback((s: string[]) => setNoServicesFor(s.length ? null : client), [client]);
+  const missingServices = !!client && noServicesFor === client;
 
   const create = () =>
     startWriting(async () => {
@@ -66,6 +71,7 @@ export function CreatePostDialog({
               <p className="text-[12px] text-muted-foreground">Add clients in Automations → Blog &amp; Social first.</p>
             )}
           </div>
+          {client && <ClientServicesCard key={client} clientId={client} hideWhenFilled onList={onList} />}
           <div className="space-y-1.5">
             <Label htmlFor="cp-topic">Topic (optional)</Label>
             <Input
@@ -100,7 +106,7 @@ export function CreatePostDialog({
           <Button variant="ghost" disabled={writing} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button className="gap-1.5" disabled={writing || !client} onClick={create}>
+          <Button className="gap-1.5" disabled={writing || !client || missingServices} onClick={create}>
             {writing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             Create draft
           </Button>
