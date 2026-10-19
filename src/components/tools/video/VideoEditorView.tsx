@@ -45,7 +45,7 @@ export function VideoEditorView({
   initialTab: VideoEditorTab;
   projects: ProjectRow[];
   usage: { used: number; cap: number; enabled: boolean };
-  resultsFolderId: string | null;
+  resultsFolderId: string;
   presets: PresetRow[];
   clients: { id: string; name: string }[];
   canCurate: boolean;
@@ -170,7 +170,7 @@ export function VideoEditorView({
 
       {isAdmin && (
         <TabsContent value="settings">
-          <VideoEditorSettingsCard enabled={usage.enabled} cap={usage.cap} used={usage.used} driveFolderId={resultsFolderId} />
+          <VideoEditorSettingsCard enabled={usage.enabled} cap={usage.cap} used={usage.used} />
         </TabsContent>
       )}
 
@@ -180,7 +180,6 @@ export function VideoEditorView({
         presets={presets.filter((p) => p.enabled)}
         clients={clients}
         resultsFolderId={resultsFolderId}
-        isAdmin={isAdmin}
       />
     </Tabs>
   );

@@ -3,7 +3,7 @@ import { Clapperboard } from "lucide-react";
 import { rejectIfClient } from "@/lib/role-guards";
 import { listVideoProjects } from "@/actions/video-editor";
 import { listVideoPresets } from "@/actions/video-presets";
-import { getVideoEditorSettings } from "@/actions/video-editor-settings";
+import { resultsFolderId } from "@/lib/video-editor/sources";
 import { listBlogClients } from "@/actions/blog";
 import { VideoEditorView, type VideoEditorTab } from "@/components/tools/video/VideoEditorView";
 
@@ -13,14 +13,13 @@ export default async function VideoEditorPage({ searchParams }: { searchParams: 
   const s = await rejectIfClient(); // team only (sidecar runs bill to the Max subscription)
   if (!s.ok) redirect("/dashboard");
   const canCurate = s.role === "ADMIN" || s.role === "MANAGER";
-  const [{ tab }, list, presets, clients, settings] = await Promise.all([
+  const [{ tab }, list, presets, clients] = await Promise.all([
     searchParams,
     listVideoProjects(),
     listVideoPresets({ includeDisabled: canCurate }),
     listBlogClients(),
-    getVideoEditorSettings(),
   ]);
-  if (!list.ok || !presets.ok || !settings.ok) redirect("/dashboard");
+  if (!list.ok || !presets.ok) redirect("/dashboard");
   const initialTab: VideoEditorTab = tab === "presets" || (tab === "settings" && s.role === "ADMIN") ? tab : "projects";
 
   return (
@@ -46,7 +45,7 @@ export default async function VideoEditorPage({ searchParams }: { searchParams: 
         initialTab={initialTab}
         projects={list.projects}
         usage={list.usage}
-        resultsFolderId={settings.driveFolderId}
+        resultsFolderId={resultsFolderId()}
         presets={presets.presets.map((p) => ({ ...p, createdAt: p.createdAt.toISOString(), updatedAt: p.updatedAt.toISOString() }))}
         clients={clients.map((c) => ({ id: c.id, name: c.businessName }))}
         canCurate={canCurate}

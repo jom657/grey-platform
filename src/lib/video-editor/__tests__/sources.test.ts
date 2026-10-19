@@ -14,12 +14,8 @@ jest.mock("@/lib/google-drive", () => ({
 }));
 const ensureChildFolder = jest.fn();
 jest.mock("@/lib/photos/drive", () => ({ ensureChildFolder: (...a: unknown[]) => ensureChildFolder(...a) }));
-const resultsFolder = jest.fn();
-jest.mock("@/lib/video-editor/limits", () => ({
-  getEditorSettings: async () => ({ enabled: true, cap: 20, driveFolderId: await resultsFolder() }),
-}));
 
-import { ensureOutputFolder, resolveDriveLinks } from "@/lib/video-editor/sources";
+import { ensureOutputFolder, resolveDriveLinks, resultsFolderId } from "@/lib/video-editor/sources";
 
 const FOLDER = "application/vnd.google-apps.folder";
 const GB = 1024 ** 3;
@@ -100,29 +96,22 @@ it("rejects links that aren't Drive links", async () => {
 });
 
 describe("ensureOutputFolder", () => {
-  it("creates a fresh folder per project in the admin's results folder, even for a reused title", async () => {
-    resultsFolder.mockResolvedValue("results");
+  it("creates a fresh folder per project in the Video Editor results folder, even for a reused title", async () => {
     createFolder.mockResolvedValueOnce({ data: { id: "proj" } }).mockResolvedValueOnce({ data: { id: "proj-b" } });
     expect(await ensureOutputFolder("Roof promo")).toBe("proj");
     expect(await ensureOutputFolder("Roof promo")).toBe("proj-b");
     expect(createFolder.mock.calls[0][0].requestBody).toEqual({
       name: "Roof promo",
       mimeType: "application/vnd.google-apps.folder",
-      parents: ["results"],
+      parents: ["153xKEN33PwW56HStflpKBl99CLwAYhf-"],
     });
-    expect(ensureChildFolder).not.toHaveBeenCalled(); // never writes into source folders
+    expect(resultsFolderId()).toBe("153xKEN33PwW56HStflpKBl99CLwAYhf-");
   });
 
-  it("falls back to VIDEO_EDITOR_DRIVE_ROOT when no results folder is set", async () => {
-    resultsFolder.mockResolvedValue(null);
-    process.env.VIDEO_EDITOR_DRIVE_ROOT = "fallback";
+  it("lets VIDEO_EDITOR_DRIVE_ROOT override the folder", async () => {
+    process.env.VIDEO_EDITOR_DRIVE_ROOT = "override";
     createFolder.mockResolvedValueOnce({ data: { id: "proj2" } });
     expect(await ensureOutputFolder("Roof promo")).toBe("proj2");
-    expect(createFolder.mock.calls[0][0].requestBody.parents).toEqual(["fallback"]);
-  });
-
-  it("asks an admin to set the results folder when there is none", async () => {
-    resultsFolder.mockResolvedValue(null);
-    await expect(ensureOutputFolder("T")).rejects.toThrow("Set a results folder in Video editor → Settings");
+    expect(createFolder.mock.calls[0][0].requestBody.parents).toEqual(["override"]);
   });
 });

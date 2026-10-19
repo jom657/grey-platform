@@ -7,14 +7,9 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/role-guards", () => ({ rejectIfClient: jest.fn() }));
-jest.mock("@/lib/google-drive", () => ({
-  extractFolderIdFromUrl: jest.requireActual("@/lib/google-drive").extractFolderIdFromUrl,
-  validateFolderId: jest.fn(),
-}));
 
 import prisma from "@/lib/prisma";
 import { rejectIfClient } from "@/lib/role-guards";
-import { validateFolderId } from "@/lib/google-drive";
 import { checkRunAllowed, phtDayStart } from "@/lib/video-editor/limits";
 import { updateVideoEditorSettings } from "@/actions/video-editor-settings";
 
@@ -64,24 +59,10 @@ describe("updateVideoEditorSettings", () => {
     expect(db.systemSettings.upsert).not.toHaveBeenCalled();
   });
 
-  it("saves the results folder from a Drive link after checking it", async () => {
+  it("no longer takes a results folder (it is fixed in code)", async () => {
     (rejectIfClient as jest.Mock).mockResolvedValue({ ok: true, role: "ADMIN", userId: "u" });
-    (validateFolderId as jest.Mock).mockResolvedValue({ valid: true, name: "Edited videos" });
-    expect(await updateVideoEditorSettings({ driveFolder: "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz" })).toEqual({ ok: true });
-    expect(db.systemSettings.upsert.mock.calls[0][0].update).toEqual({ videoEditorDriveFolderId: "1AbCdEfGhIjKlMnOpQrStUvWxYz" });
-  });
-
-  it("refuses a folder the agency account can't open, and clears it on empty", async () => {
-    (rejectIfClient as jest.Mock).mockResolvedValue({ ok: true, role: "ADMIN", userId: "u" });
-    (validateFolderId as jest.Mock).mockResolvedValue({ valid: false, error: "Folder not found or not accessible" });
-    expect(await updateVideoEditorSettings({ driveFolder: "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz" })).toEqual({
-      ok: false,
-      error: "Folder not found or not accessible",
-    });
-    expect(await updateVideoEditorSettings({ driveFolder: "not a link" })).toEqual({ ok: false, error: "Paste a Google Drive folder link" });
-    expect(db.systemSettings.upsert).not.toHaveBeenCalled();
-    expect(await updateVideoEditorSettings({ driveFolder: "" })).toEqual({ ok: true });
-    expect(db.systemSettings.upsert.mock.calls[0][0].update).toEqual({ videoEditorDriveFolderId: null });
+    await updateVideoEditorSettings({ enabled: true, driveFolder: "https://drive.google.com/drive/folders/x" } as never);
+    expect(db.systemSettings.upsert.mock.calls[0][0].update).toEqual({ videoEditorEnabled: true });
   });
 
   it("rejects a cap outside 0-500", async () => {

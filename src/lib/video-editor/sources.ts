@@ -1,8 +1,7 @@
 // Video editor sources: the team pastes Drive links (folders or files); we list the
 // media the agency Google account can read, apply the caps, and create each project's
-// folder in the admin-set results folder (else VIDEO_EDITOR_DRIVE_ROOT).
+// folder in the agency's "Video Editor" results folder.
 import { getDriveClient } from "@/lib/google-drive";
-import { getEditorSettings } from "@/lib/video-editor/limits";
 
 export type SourceKind = "VIDEO" | "IMAGE" | "AUDIO";
 export type SourceFile = { driveFileId: string; name: string; mimeType: string; sizeBytes: number; kind: SourceKind; folder: string };
@@ -119,13 +118,11 @@ async function createFolder(parentId: string, name: string): Promise<string> {
   return res.data.id;
 }
 
-/**
- * `<results folder>/<title>/`: the admin's results folder (Video editor → Settings),
- * else VIDEO_EDITOR_DRIVE_ROOT. Source folders are never written to.
- */
+/** The agency's "Video Editor" Drive folder; VIDEO_EDITOR_DRIVE_ROOT overrides it. */
+const RESULTS_FOLDER_ID = "153xKEN33PwW56HStflpKBl99CLwAYhf-";
+export const resultsFolderId = () => process.env.VIDEO_EDITOR_DRIVE_ROOT || RESULTS_FOLDER_ID;
+
+/** `<results folder>/<title>/` (a new folder per project). Source folders are never written to. */
 export async function ensureOutputFolder(title: string): Promise<string> {
-  const { driveFolderId } = await getEditorSettings();
-  const root = driveFolderId || process.env.VIDEO_EDITOR_DRIVE_ROOT;
-  if (!root) throw new Error("Set a results folder in Video editor → Settings (a Drive folder where edited videos are saved)");
-  return createFolder(root, title);
+  return createFolder(resultsFolderId(), title);
 }

@@ -26,14 +26,12 @@ export function NewVideoDialog({
   presets,
   clients,
   resultsFolderId,
-  isAdmin,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   presets: PresetRow[];
   clients: { id: string; name: string }[];
-  resultsFolderId: string | null;
-  isAdmin: boolean;
+  resultsFolderId: string;
 }) {
   const router = useRouter();
   const [links, setLinks] = useState("");
@@ -299,19 +297,11 @@ export function NewVideoDialog({
         </div>
 
         <p className="text-[12px] text-muted-foreground">
-          {resultsFolderId ? (
-            <>
-              Saved to the{" "}
-              <a href={`https://drive.google.com/drive/folders/${resultsFolderId}`} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                results folder
-              </a>{" "}
-              in its own subfolder. Your source files aren&apos;t changed.
-            </>
-          ) : isAdmin ? (
-            "No results folder yet: set one in the Settings tab before creating a video."
-          ) : (
-            "No results folder yet: ask an admin to set one in Video editor → Settings."
-          )}
+          Saved to the{" "}
+          <a href={`https://drive.google.com/drive/folders/${resultsFolderId}`} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+            Video Editor folder
+          </a>{" "}
+          in Drive, in its own subfolder. Your source files aren&apos;t changed.
         </p>
 
         <DialogFooter>

@@ -12,9 +12,9 @@ export function phtDayStart(now: Date): Date {
   return new Date(local - (local % DAY_MS) - PHT_OFFSET_MS);
 }
 
-export async function getEditorSettings(): Promise<{ enabled: boolean; cap: number; driveFolderId: string | null }> {
+export async function getEditorSettings(): Promise<{ enabled: boolean; cap: number }> {
   const s = await prisma.systemSettings.upsert({ where: { id: "singleton" }, create: { id: "singleton" }, update: {} });
-  return { enabled: s.videoEditorEnabled, cap: s.videoEditorDailyRunCap, driveFolderId: s.videoEditorDriveFolderId };
+  return { enabled: s.videoEditorEnabled, cap: s.videoEditorDailyRunCap };
 }
 
 export async function getUsageToday(now = new Date()): Promise<{ used: number; cap: number; enabled: boolean }> {
