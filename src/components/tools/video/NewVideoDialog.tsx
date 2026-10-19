@@ -1,11 +1,10 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AlertTriangle, FolderSearch, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,8 +16,7 @@ import { createVideoProject, previewDriveLinks } from "@/actions/video-editor";
 import { ASPECT_RATIOS } from "@/lib/video-editor/presets-shared";
 import type { SourceFile } from "@/lib/video-editor/sources";
 import type { PresetRow } from "./PresetsPanel";
-
-const fmtSize = (b: number) => (b > 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : b > 1024 ** 2 ? `${(b / 1024 ** 2).toFixed(0)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+import { SourcePicker } from "./SourcePicker";
 
 export function NewVideoDialog({
   open,
@@ -51,12 +49,6 @@ export function NewVideoDialog({
   const [clientId, setClientId] = useState<string | null>(null);
   const [referenceUrl, setReferenceUrl] = useState("");
   const [instructions, setInstructions] = useState("");
-
-  const byFolder = useMemo(() => {
-    const m = new Map<string, SourceFile[]>();
-    for (const f of files ?? []) m.set(f.folder, [...(m.get(f.folder) ?? []), f]);
-    return [...m.entries()];
-  }, [files]);
 
   const reset = () => {
     setLinks("");
@@ -127,13 +119,15 @@ export function NewVideoDialog({
         if (!o) reset();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      {/* grid-cols-[minmax(0,1fr)]: the dialog is a CSS grid; without it long file
+          names / URLs widen the column past the screen instead of truncating. */}
+      <DialogContent className="max-h-[90vh] grid-cols-[minmax(0,1fr)] overflow-y-auto overflow-x-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>New video</DialogTitle>
           <DialogDescription>Drive links to the photos and clips, a preset, and anything extra Claude should know.</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <div className="space-y-2">
             <Label htmlFor="vlinks">Drive links</Label>
             <Textarea
@@ -145,15 +139,16 @@ export function NewVideoDialog({
                 setFiles(null);
               }}
               placeholder="https://drive.google.com/drive/folders/…  (one per line; folders or files)"
+              className="min-h-[64px] break-all"
             />
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={check} disabled={!links.trim() || checking}>
                 {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderSearch className="h-4 w-4" />}
                 Check links
               </Button>
-              {files && (
-                <span className="text-[12px] tabular-nums text-muted-foreground">
-                  {included.size} of {files.length} files selected
+              {files && files.length > 0 && (
+                <span className="text-[12px] text-muted-foreground">
+                  Found {files.length} file{files.length === 1 ? "" : "s"}. Pick the ones Claude should use.
                 </span>
               )}
             </div>
@@ -164,46 +159,13 @@ export function NewVideoDialog({
               </p>
             )}
             {files && files.length > 0 && (
-              <div className="max-h-56 space-y-3 overflow-y-auto rounded-lg p-3 ring-1 ring-inset ring-border/60">
-                {byFolder.map(([folder, list]) => (
-                  <div key={folder || "_root"} className="space-y-1.5">
-                    {folder && <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{folder}</p>}
-                    {list.map((f) => (
-                      <label key={f.driveFileId} className="flex cursor-pointer items-center gap-2 text-[13px]">
-                        <Checkbox
-                          checked={included.has(f.driveFileId)}
-                          onCheckedChange={(c) =>
-                            setIncluded((prev) => {
-                              const next = new Set(prev);
-                              if (c) next.add(f.driveFileId);
-                              else next.delete(f.driveFileId);
-                              return next;
-                            })
-                          }
-                        />
-                        <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                        <span className="shrink-0 text-[11px] text-muted-foreground">{f.kind.toLowerCase()}</span>
-                        <span className="w-16 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{fmtSize(f.sizeBytes)}</span>
-                      </label>
-                    ))}
-                  </div>
-                ))}
-              </div>
+              <SourcePicker key={files.map((f) => f.driveFileId).join()} files={files} skipped={skipped} selected={included} onChange={setIncluded} />
             )}
             {files && files.length === 0 && !checkError && (
-              <p className="text-[12.5px] text-muted-foreground">No photos, videos or audio found in those links.</p>
-            )}
-            {skipped.length > 0 && (
-              <details className="text-[12px] text-muted-foreground">
-                <summary className="cursor-pointer">{skipped.length} skipped</summary>
-                <ul className="mt-1 space-y-0.5">
-                  {skipped.map((s, i) => (
-                    <li key={i} className="truncate">
-                      {s.name}: {s.reason}
-                    </li>
-                  ))}
-                </ul>
-              </details>
+              <p className="text-[12.5px] text-muted-foreground">
+                No photos, videos or audio in those links
+                {skipped.length ? ` (${skipped.length} other file${skipped.length === 1 ? "" : "s"} can't be used)` : ""}.
+              </p>
             )}
           </div>
 
