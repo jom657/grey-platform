@@ -97,7 +97,10 @@
       "Bash(ssh -o BatchMode=yes -o ConnectTimeout=8 root@31.220.63.80 'nproc; lscpu | grep -E \"Model name|^CPU\\\\\\(s\\\\\\)\"; free -h; df -h / ; uptime; docker ps --format \"{{.Names}} {{.Status}}\"; docker stats --no-stream --format \"{{.Name}} cpu={{.CPUPerc}} mem={{.MemUsage}}\"; ls /root 2>/dev/null | head')",
       "Bash(cd \"/c/Users/PC/.claude/projects/D--Magnet-Marketing-magnetos-mm-tracker/memory\" && grep -iE \"vcpu|cpu|ram|gb|core|kvm|31\\\\.220|srv1176248|hostinger\" project_infra.md project_claude_code_sidecar.md project_vaultwarden_agent_access.md 2>/dev/null | head -20)",
       "Bash(sed -i 's#^import { ensureChildFolder } from \"@/lib/photos/drive\";#import { getEditorSettings } from \"@/lib/video-editor/limits\";#; /^export const OUTPUT_FOLDER_NAME/d' src/lib/video-editor/sources.ts)",
-      "Bash(sed -i 's#await ensureOutputFolder\\(resolved.firstFolderId, title\\)#await ensureOutputFolder\\(title\\)#' src/actions/video-editor.ts)"
+      "Bash(sed -i 's#await ensureOutputFolder\\(resolved.firstFolderId, title\\)#await ensureOutputFolder\\(title\\)#' src/actions/video-editor.ts)",
+      "Bash(curl -s -m 15 -w \"\\\\nHTTP %{http_code} in %{time_total}s\\\\n\" https://transcribe.magnetos.io/health)",
+      "Bash(curl -s -m 15 -o /dev/null -w \"sidecar health HTTP %{http_code}\\\\n\" https://api.magnetos.io/health)",
+      "Bash(node --check video-editor/scripts/transcribe-magnetos.mjs)"
     ]
   },
   "hooks": {
