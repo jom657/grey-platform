@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import { buildClientContextFromBrain } from "@/lib/clients/brain-context";
+import { markRenderStarted } from "@/lib/blog/video/job";
 
 /**
  * One client-video-pack run on the sidecar, with the client's AI Context on top
@@ -13,5 +14,9 @@ export async function executeClaudeCodeSkillPrompt(jobId: string, clientAccountI
     runId: jobId,
     skillName: "client-video-pack",
     prompt: ctx ? `# Client context\n\n${ctx}\n\n---\n\n${prompt}` : prompt,
+    onFrame: (frame) => {
+      // The render started after any wait in the sidecar's video queue.
+      if ((frame as { type?: string }).type === "dequeued") void markRenderStarted(jobId).catch(() => undefined);
+    },
   });
 }

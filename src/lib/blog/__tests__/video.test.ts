@@ -85,8 +85,28 @@ it("job links only work with the right token, while rendering, before expiry", a
   expect(await jobForToken("j", "good")).toBeNull();
   db.blogVideo.findUnique.mockResolvedValue({ ...job, status: "READY" });
   expect(await jobForToken("j", "good")).toBeNull();
-  expect(isStale({ status: "RENDERING", startedAt: new Date(Date.now() - 46 * 60_000) })).toBe(true);
   expect(isStale({ status: "READY", startedAt: new Date(0) })).toBe(false);
+});
+
+it("counts staleness from when the render actually started, not while queued", () => {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000);
+  // still queued behind another video (no dequeued frame yet)
+  expect(isStale({ status: "RENDERING", startedAt: ago(60), renderStartedAt: null })).toBe(false);
+  expect(isStale({ status: "RENDERING", startedAt: ago(240), renderStartedAt: null })).toBe(true);
+  // rendering
+  expect(isStale({ status: "RENDERING", startedAt: ago(60), renderStartedAt: ago(46) })).toBe(true);
+  expect(isStale({ status: "RENDERING", startedAt: ago(120), renderStartedAt: ago(10) })).toBe(false);
+});
+
+it("marks the render start and extends the job link on the dequeued frame", async () => {
+  const { markRenderStarted } = await import("@/lib/blog/video/job");
+  db.blogVideo.update.mockResolvedValue({});
+  const before = Date.now();
+  await markRenderStarted("j");
+  const data = db.blogVideo.update.mock.calls[0][0].data;
+  expect(db.blogVideo.update.mock.calls[0][0].where).toEqual({ id: "j" });
+  expect(data.renderStartedAt.getTime()).toBeGreaterThanOrEqual(before);
+  expect(data.tokenExpiresAt.getTime() - data.renderStartedAt.getTime()).toBe(3 * 60 * 60 * 1000);
 });
 
 it("delivers to Edited Videos with the house names and marks the job ready", async () => {

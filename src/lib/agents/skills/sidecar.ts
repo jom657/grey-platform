@@ -61,6 +61,9 @@ export async function runSidecarPrompt(opts: {
   skillName: string
   prompt: string
   onFrame?: (frame: object) => void
+  /** "video-editor" runs in the sidecar's herk-edit-kit checkout. */
+  workspace?: string
+  projectId?: string
 }): Promise<string> {
   const url = process.env.CLAUDE_SIDECAR_URL
   const token = process.env.CLAUDE_SIDECAR_TOKEN
@@ -70,7 +73,12 @@ export async function runSidecarPrompt(opts: {
   const res = await fetch(`${url.replace(/\/$/, '')}/run`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ runId: opts.runId, skillName: opts.skillName, prompt: opts.prompt }),
+    body: JSON.stringify({
+      runId: opts.runId,
+      skillName: opts.skillName,
+      prompt: opts.prompt,
+      ...(opts.workspace ? { workspace: opts.workspace, projectId: opts.projectId } : {}),
+    }),
   })
   if (!res.ok || !res.body) {
     throw new Error(`Sidecar responded ${res.status} ${res.statusText}`)

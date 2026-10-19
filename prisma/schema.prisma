@@ -36,6 +36,8 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  videoProjects VideoProject[]
+
   // Set the first time a CLIENT user finishes OR skips the guided product
   // tour. Null = never seen → eligible for auto-start (see getClientTourState).
   clientTourSeenAt DateTime?
@@ -237,15 +239,15 @@ model ClientAccount {
   // person own several distinct businesses while blocking accidental dupes.
   dedupKey String? @unique
 
-  project           Project?
-  clientServices    ClientService[]
-  skillRuns         SkillRun[]
-  forumMentions     ForumMention[]
-  automationClients AutomationClient[]
-  gbpLocationLinks  GbpLocationLink[]
-  gbpReviews        GbpReviewRecord[]
-  gbpConfig         GbpAutomationConfig?
-  gbpPosts          GbpPost[]
+  project               Project?
+  clientServices        ClientService[]
+  skillRuns             SkillRun[]
+  forumMentions         ForumMention[]
+  automationClients     AutomationClient[]
+  gbpLocationLinks      GbpLocationLink[]
+  gbpReviews            GbpReviewRecord[]
+  gbpConfig             GbpAutomationConfig?
+  gbpPosts              GbpPost[]
   photoAutomationConfig PhotoAutomationConfig?
   photoCandidates       PhotoCandidate[]
   vaultCollection       VaultCollection?
@@ -254,6 +256,7 @@ model ClientAccount {
   blogTopics            BlogTopic[]
   blogPosts             BlogPost[]
   blogKeywordResearch   BlogKeywordResearch[]
+  videoProjects         VideoProject[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -327,6 +330,9 @@ model Task {
   sourceMessageId        String?
   sourceFromEmail        String?
   sourceUrl              String?
+  // "email" | "meeting-notes" (which inbox routine posted it). Only "email"
+  // tasks get reply drafts. Null for older tasks and every other task type.
+  sourceKind             String?
   columnId               String
   projectId              String
   subprojectId           String
@@ -345,6 +351,7 @@ model Task {
   links                TaskLink[]
   subtasks             Subtask[]
   comments             Comment[]
+  emailReplies         EmailReply[]
   notifications        Notification[]
   reminders            Reminder[]
   attachments          Attachment[]
@@ -402,6 +409,43 @@ model Comment {
 
   task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   author User @relation(fields: [authorId], references: [id])
+}
+
+enum EmailReplyStatus {
+  DRAFTING
+  READY
+  SENDING
+  SENT
+  DISCARDED
+  SUPERSEDED
+  FAILED
+}
+
+// A reply to an email task's Gmail thread: an agent draft the team edits and
+// sends from MagnetOS (src/lib/email-replies/). Never a Comment: the Client
+// Requests board is client-visible. One DRAFTING/READY row per task at a time.
+model EmailReply {
+  id                 String           @id @default(cuid())
+  taskId             String
+  task               Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  threadId           String
+  status             EmailReplyStatus @default(DRAFTING)
+  to                 String[]
+  cc                 String[]
+  subject            String           @default("")
+  body               String           @default("")
+  flags              Json?
+  note               String? // the team's "Draft again" instruction
+  error              String?
+  inReplyToMessageId String? // RFC Message-ID of the client message this answers
+  sentMessageId      String? // Gmail message id after sending
+  createdById        String?
+  sentById           String?
+  sentAt             DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@index([taskId, createdAt])
 }
 
 model Attachment {
@@ -982,6 +1026,13 @@ model SystemSettings {
   // System-wide default SERP provider used by the serp_search MCP tool when a
   // caller doesn't override it. Admin-editable at /agents/settings.
   defaultSerpProvider         String     @default("DATAFORSEO")
+  // Tools → Video editor: admin on/off switch + per-PHT-day run cap (every run,
+  // all users). Automations share the Max subscription and come first.
+  videoEditorEnabled          Boolean    @default(true)
+  videoEditorDailyRunCap      Int        @default(20)
+  // UNUSED: the results folder is fixed in code (src/lib/video-editor/sources.ts).
+  // Left in place so the applied migration stays in sync; safe to drop later.
+  videoEditorDriveFolderId    String?
 }
 
 enum ScheduledScope {
@@ -1089,16 +1140,16 @@ model ProjectOverview {
 }
 
 model OverviewCredential {
-  id         String          @id @default(cuid())
-  overviewId String
-  overview   ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
-  section    String
-  label      String
-  url        String?
-  username   String?
-  password   String?
-  notes      String?
-  position   Int             @default(0)
+  id          String          @id @default(cuid())
+  overviewId  String
+  overview    ProjectOverview @relation(fields: [overviewId], references: [id], onDelete: Cascade)
+  section     String
+  label       String
+  url         String?
+  username    String?
+  password    String?
+  notes       String?
+  position    Int             @default(0)
   // Set when the password lives in Vaultwarden (password is then null).
   vaultItemId String?
 }
@@ -2181,37 +2232,37 @@ model GbpReviewRecord {
 }
 
 model GbpAutomationConfig {
-  id                String        @id @default(cuid())
-  clientAccountId   String        @unique
-  clientAccount     ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
-  enabled           Boolean       @default(false)
-  monitorEnabled    Boolean       @default(false)
-  replyMode         GbpReplyMode  @default(MANUAL)
-  autoPostMinStars  Int           @default(4)
-  signature         String?
-  replyInstructions String?       @db.Text
-  alertsEnabled     Boolean       @default(true)
-  notifyDiscord     Boolean       @default(false)
-  notifyInApp       Boolean       @default(true)
-  notifyEmail       Boolean       @default(false)
-  notifyWhatsapp    Json? // { enabled, onNewReview, onNegativeReview, onAutoPosted }
-  negativeThreshold Int           @default(3)
-  timezone          String        @default("America/New_York")
-  monitorBaselineAt DateTime? // set on first monitored sync; older reviews baselined silent (no alert storm)
+  id                   String        @id @default(cuid())
+  clientAccountId      String        @unique
+  clientAccount        ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  enabled              Boolean       @default(false)
+  monitorEnabled       Boolean       @default(false)
+  replyMode            GbpReplyMode  @default(MANUAL)
+  autoPostMinStars     Int           @default(4)
+  signature            String?
+  replyInstructions    String?       @db.Text
+  alertsEnabled        Boolean       @default(true)
+  notifyDiscord        Boolean       @default(false)
+  notifyInApp          Boolean       @default(true)
+  notifyEmail          Boolean       @default(false)
+  notifyWhatsapp       Json? // { enabled, onNewReview, onNegativeReview, onAutoPosted }
+  negativeThreshold    Int           @default(3)
+  timezone             String        @default("America/New_York")
+  monitorBaselineAt    DateTime? // set on first monitored sync; older reviews baselined silent (no alert storm)
   // --- Local Posts automation (independent of the review fields above) ---
-  postsEnabled         Boolean   @default(false)
-  postAutoPublish      Boolean   @default(false)
-  postContentStrategy  String    @default("PROFILE_ANGLES") // PROFILE_ANGLES | TOPIC_CALENDAR | SIGNAL_DRIVEN | KB_GROUNDED
-  postCadence          String    @default("WEEKLY") // WEEKLY | TWICE_WEEKLY | BIWEEKLY | MONTHLY
+  postsEnabled         Boolean       @default(false)
+  postAutoPublish      Boolean       @default(false)
+  postContentStrategy  String        @default("PROFILE_ANGLES") // PROFILE_ANGLES | TOPIC_CALENDAR | SIGNAL_DRIVEN | KB_GROUNDED
+  postCadence          String        @default("WEEKLY") // WEEKLY | TWICE_WEEKLY | BIWEEKLY | MONTHLY
   nextPostAt           DateTime?
   postDriveFolderId    String?
-  postCtaType          String    @default("LEARN_MORE")
+  postCtaType          String        @default("LEARN_MORE")
   postCtaUrl           String?
-  postInstructions     String?   @db.Text
+  postInstructions     String?       @db.Text
   postTopics           Json? // { topics: string[], cursor: number }
   postUsedImageFileIds Json? // string[] of Drive file ids already used
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
   @@index([enabled])
 }
@@ -2449,20 +2500,20 @@ enum SocialPostStatus {
 // Blog & Social automation — per-client settings. Independent of the photo
 // automation: its WordPress creds are its own (the UI only pre-fills them).
 model BlogAutomationConfig {
-  id               String          @id @default(cuid())
-  clientAccountId  String          @unique
-  clientAccount    ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
-  cadence          BlogCadence     @default(MONTHLY)
-  nextDueAt        DateTime? // null = due now; advanced atomically by blog_submit
+  id                 String          @id @default(cuid())
+  clientAccountId    String          @unique
+  clientAccount      ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  cadence            BlogCadence     @default(MONTHLY)
+  nextDueAt          DateTime? // null = due now; advanced atomically by blog_submit
   // Set by Tools → Content "Create post": lets one run write a draft even when
   // not due, without moving nextDueAt. Cleared by blog_submit / after the run.
-  manualRequestedAt DateTime?
-  autoPublish      Boolean         @default(false)
-  channels         SocialChannel[] @default([GBP])
-  wpSiteUrl        String?
-  wpUsername       String?
-  wpAppPasswordEnc String? // AES-256-GCM via lib/agents/security/crypto
-  wpCategoryId     Int?
+  manualRequestedAt  DateTime?
+  autoPublish        Boolean         @default(false)
+  channels           SocialChannel[] @default([GBP])
+  wpSiteUrl          String?
+  wpUsername         String?
+  wpAppPasswordEnc   String? // AES-256-GCM via lib/agents/security/crypto
+  wpCategoryId       Int?
   seoSheetId         String? // client's main SEO sheet (kw-weakness-finder Step 8 / blog-pipeline)
   location           String? // DataForSEO location_name override, e.g. "Tampa,Florida,United States"
   manualMode         String? // "RESEARCH" | "WRITE" for the pending manual run
@@ -2474,9 +2525,9 @@ model BlogAutomationConfig {
   design             Json?
   // On: with nothing queued, a blog run researches and stops; the list waits for
   // the team's approval instead of the run auto-picking a keyword and writing.
-  approveTopicsFirst Boolean       @default(false)
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
+  approveTopicsFirst Boolean         @default(false)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 }
 
 model BlogTopic {
@@ -2540,47 +2591,47 @@ model BlogKeywordResearch {
 }
 
 model BlogPost {
-  id               String          @id @default(cuid())
-  clientAccountId  String
-  clientAccount    ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
-  topicId          String?
-  topicSource      BlogTopicSource
-  topic            String
-  keyword          String
-  title            String
-  slug             String
-  metaDescription  String
-  html             String          @db.Text
-  imageSource      String? // "PHOTO" | "AI" | null
-  imageDriveFileId String?
-  imagePrompt      String?
+  id                 String          @id @default(cuid())
+  clientAccountId    String
+  clientAccount      ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  topicId            String?
+  topicSource        BlogTopicSource
+  topic              String
+  keyword            String
+  title              String
+  slug               String
+  metaDescription    String
+  html               String          @db.Text
+  imageSource        String? // "PHOTO" | "AI" | null
+  imageDriveFileId   String?
+  imagePrompt        String?
   // In-body media (src/lib/blog/media.ts): [{ n, kind: photo|graphic|video, ... , wpMediaId?, wpUrl? }].
   // html holds <p>[media:N]</p> markers; MagnetOS renders them (preview, WordPress, downloads).
-  media            Json?
+  media              Json?
   // The agency wp-blog-template config the writer filled (src/lib/blog/doc.ts). When set,
   // MagnetOS renders the designed body from it (template/render.ts); `html` is then the plain
   // semantic version used for word counts, checks and Markdown/Word downloads.
-  doc              Json?
-  status           BlogPostStatus  @default(PENDING_APPROVAL)
-  wpPostId         Int?
-  wpUrl            String?
-  error            String?
-  warning          String?
-  note             String?
-  reviewNotes      String?         @db.Text // the writer's notes for the reviewer (never published)
+  doc                Json?
+  status             BlogPostStatus  @default(PENDING_APPROVAL)
+  wpPostId           Int?
+  wpUrl              String?
+  error              String?
+  warning            String?
+  note               String?
+  reviewNotes        String?         @db.Text // the writer's notes for the reviewer (never published)
   sharedWithClientAt DateTime? // blog-pipeline Step 7 "tag the client"
   clientDecision     String? // "APPROVED" | "CHANGES_REQUESTED" | "POSTED"
   clientDecisionAt   DateTime?
   clientDecidedById  String?
-  clientFeedback     String?   @db.Text
-  approvedById     String?
-  autoPublished    Boolean         @default(false)
-  manual           Boolean         @default(false) // created by "Create post" (always a draft)
-  publishedAt      DateTime?
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
-  socialPosts      SocialPost[]
-  video            BlogVideo?
+  clientFeedback     String?         @db.Text
+  approvedById       String?
+  autoPublished      Boolean         @default(false)
+  manual             Boolean         @default(false) // created by "Create post" (always a draft)
+  publishedAt        DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  socialPosts        SocialPost[]
+  video              BlogVideo?
 
   @@index([clientAccountId, createdAt])
   @@index([status])
@@ -2613,6 +2664,9 @@ model BlogVideo {
   posterWpUrl      String?
   requestedById    String?
   startedAt        DateTime  @default(now())
+  // Set on the sidecar's `dequeued` frame (the render actually started after any
+  // queue wait); the stale check counts from here.
+  renderStartedAt  DateTime?
   finishedAt       DateTime?
   updatedAt        DateTime  @updatedAt
 
@@ -2673,4 +2727,127 @@ model MuseAuditLog {
 
   @@unique([keyId, idempotencyKey])
   @@index([projectId, createdAt])
+}
+
+// ─── Tools → Video editor (herk-edit-kit + HyperFrames on the sidecar) ───────
+// Spec: docs/superpowers/specs/2026-10-19-video-editor-design.md
+
+model VideoPreset {
+  id            String         @id @default(cuid())
+  name          String
+  workflow      String // see WORKFLOWS in src/lib/video-editor/presets.ts
+  aspectRatio   String
+  targetSeconds Int?
+  quality       String         @default("standard")
+  style         String?
+  captionStyle  String?
+  music         Boolean        @default(true)
+  instructions  String?        @db.Text
+  enabled       Boolean        @default(true)
+  position      Int            @default(0)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  projects      VideoProject[]
+}
+
+model VideoProject {
+  id                  String         @id @default(cuid())
+  title               String
+  createdById         String
+  createdBy           User           @relation(fields: [createdById], references: [id])
+  clientAccountId     String?
+  clientAccount       ClientAccount? @relation(fields: [clientAccountId], references: [id], onDelete: SetNull)
+  presetId            String?
+  preset              VideoPreset?   @relation(fields: [presetId], references: [id], onDelete: SetNull)
+  settings            Json // { aspectRatio, targetSeconds, style, captionStyle, music }
+  instructions        String?        @db.Text
+  referenceUrl        String?
+  sourceLinks         Json // string[]
+  outputDriveFolderId String
+  allowPaid           Boolean        @default(false)
+  status              String         @default("IDLE") // IDLE | RUNNING | FAILED
+  lastRunAt           DateTime?
+  archivedAt          DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  sources             VideoSource[]
+  runs                VideoRun[]
+  messages            VideoMessage[]
+  versions            VideoVersion[]
+
+  @@index([archivedAt, updatedAt])
+}
+
+model VideoSource {
+  id          String       @id @default(cuid())
+  projectId   String
+  project     VideoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  driveFileId String
+  name        String
+  mimeType    String
+  sizeBytes   BigInt
+  kind        String // VIDEO | IMAGE | AUDIO
+  folder      String       @default("")
+  included    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+
+  @@unique([projectId, driveFileId])
+}
+
+model VideoRun {
+  id              String         @id @default(cuid())
+  projectId       String
+  project         VideoProject   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  kind            String // EDIT | FINAL
+  status          String // RUNNING | DONE | FAILED
+  tokenHash       String?
+  tokenExpiresAt  DateTime?
+  renderStartedAt DateTime?
+  finishedAt      DateTime?
+  error           String?        @db.Text
+  summary         String?        @db.Text
+  requestedById   String?
+  createdAt       DateTime       @default(now())
+  messages        VideoMessage[]
+  versions        VideoVersion[]
+
+  @@index([createdAt])
+  @@index([projectId, status])
+}
+
+model VideoMessage {
+  id          String       @id @default(cuid())
+  projectId   String
+  project     VideoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  role        String // USER | ASSISTANT | SYSTEM
+  content     String       @db.Text
+  // A USER message with no run yet is pending: the next run picks it up.
+  runId       String?
+  run         VideoRun?    @relation(fields: [runId], references: [id], onDelete: SetNull)
+  createdById String?
+  createdAt   DateTime     @default(now())
+
+  @@index([projectId, createdAt])
+}
+
+model VideoVersion {
+  id                      String       @id @default(cuid())
+  projectId               String
+  project                 VideoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  runId                   String
+  run                     VideoRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  number                  Int
+  kind                    String // DRAFT | FINAL
+  driveFileId             String
+  thumbDriveFileId        String
+  contactSheetDriveFileId String?
+  backupDriveFileId       String?
+  durationSec             Float
+  width                   Int
+  height                  Int
+  notes                   String?      @db.Text
+  decisions               String?      @db.Text
+  createdAt               DateTime     @default(now())
+
+  @@unique([projectId, number])
 }

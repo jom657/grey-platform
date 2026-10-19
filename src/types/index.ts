@@ -63,6 +63,9 @@ export interface TaskWithDetails {
   id: string;
   title: string;
   description: string | null;
+  /** Gmail thread of an inbox (email / meeting-notes) task; enables the Reply tab. */
+  sourceThreadId?: string | null;
+  sourceKind?: string | null;
   position: number;
   priority: Priority;
   dueDate: Date | null;

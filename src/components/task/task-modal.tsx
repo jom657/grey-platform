@@ -36,6 +36,7 @@ import { SubtaskList } from "./subtask-list";
 import { CommentSection } from "./comment-section";
 import { ReminderPicker } from "./reminder-picker";
 import { AttachmentList } from "./attachment-list";
+import { EmailReplyPanel } from "./EmailReplyPanel";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { SendTaskEmailModal } from "@/components/task/send-task-email-modal/SendTaskEmailModal";
 import { toast } from "sonner";
@@ -119,6 +120,9 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
 
   // Admin-only gate for the "Default email template" field
   const isAdminOrManager = currentUserRole === "ADMIN" || currentUserRole === "MANAGER";
+  // Client email tasks get a team-only Reply tab (drafts never reach clients).
+  const showReplyTab =
+    !readOnly && currentUserRole !== "CLIENT" && !!task?.sourceThreadId && task?.sourceKind === "email";
 
   // Mentionable / assignable people. We load a team-wide list on open (every
   // active team member is taggable on any task, plus the project's own
@@ -693,6 +697,12 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                         </Badge>
                       )}
                     </TabsTrigger>
+                    {showReplyTab && (
+                      <TabsTrigger value="reply" className="flex-1 gap-1.5">
+                        <Mail className="h-4 w-4" />
+                        Reply
+                      </TabsTrigger>
+                    )}
                   </TabsList>
                 </div>
 
@@ -716,6 +726,16 @@ export function TaskModal({ projectMembers, projectDepartments = [], projectId, 
                     </div>
                   </ScrollArea>
                 </TabsContent>
+
+                {showReplyTab && (
+                  <TabsContent value="reply" className="lg:flex-1 lg:overflow-hidden mt-0">
+                    <ScrollArea className="scroll-modern h-full">
+                      <div className="p-4">
+                        <EmailReplyPanel taskId={task.id} />
+                      </div>
+                    </ScrollArea>
+                  </TabsContent>
+                )}
               </Tabs>
             </div>
           </div>

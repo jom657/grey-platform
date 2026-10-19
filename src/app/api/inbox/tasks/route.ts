@@ -5,6 +5,16 @@ import { checkInboxApiToken } from "@/lib/email-tasks/auth";
 import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { buildEmailTaskEmbed } from "@/lib/notifications/discord-formatters";
+import { requestDraft } from "@/lib/email-replies/draft";
+
+// Best-effort: a reply draft never fails the inbox routine's request.
+async function draftReply(taskId: string) {
+  try {
+    await requestDraft(taskId, {});
+  } catch (err) {
+    console.error("[inbox/tasks] reply draft failed:", err);
+  }
+}
 
 // LLM tool callers (n8n MCP via $fromAI, Claude tools, etc.) sometimes
 // pass arrays as JSON-encoded strings rather than real arrays — the LLM
@@ -105,6 +115,8 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
   const body = parsed.data;
+  // Which routine posted it: only real client emails get reply drafts.
+  const sourceKind = body.notifyChannel === "meeting-notes" ? "meeting-notes" : "email";
 
   const project = await prisma.project.findUnique({
     where: { id: body.projectId },
@@ -117,7 +129,7 @@ export async function POST(req: Request): Promise<Response> {
   // Dedup branch — task for this thread already exists.
   const existing = await prisma.task.findUnique({
     where: { sourceThreadId: body.sourceThreadId },
-    select: { id: true, projectId: true, sourceMessageId: true },
+    select: { id: true, projectId: true, sourceMessageId: true, sourceKind: true },
   });
   if (existing) {
     // Same message redelivered (retry / Gmail re-fetch) → no-op.
@@ -152,6 +164,7 @@ export async function POST(req: Request): Promise<Response> {
         where: { id: existing.id },
         data: { sourceMessageId: body.sourceMessageId },
       });
+      if (existing.sourceKind === "email") await draftReply(existing.id);
     }
     return NextResponse.json(
       { taskId: existing.id, alreadyExisted: true },
@@ -193,6 +206,7 @@ export async function POST(req: Request): Promise<Response> {
       sourceMessageId: body.sourceMessageId,
       sourceFromEmail: body.sourceFromEmail,
       sourceUrl: body.sourceUrl,
+      sourceKind,
     },
     select: {
       id: true,
@@ -260,6 +274,8 @@ export async function POST(req: Request): Promise<Response> {
   } catch (err) {
     console.error("[inbox/tasks] Discord notification failed:", err);
   }
+
+  if (sourceKind === "email") await draftReply(task.id);
 
   return NextResponse.json(
     { taskId: task.id, alreadyExisted: false },
