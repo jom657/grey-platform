@@ -118,6 +118,10 @@ async function launchRun(project: ProjectWithPreset, appUrl: string, kind: "EDIT
   }
   const settings = (project.settings ?? {}) as Record<string, unknown>;
   const referencePage = project.referenceUrl ? await readReferencePage(project.referenceUrl, project.clientAccountId).catch(() => null) : null;
+  if (project.referenceUrl && !referencePage)
+    await prisma.videoMessage
+      .create({ data: { projectId, role: "SYSTEM", content: "MagnetOS couldn't read the reference page. Paste its text here if the run needs it.", runId: run.id } })
+      .catch(() => undefined);
   const prompt = buildEditorPrompt({
     projectId,
     runId: run.id,
