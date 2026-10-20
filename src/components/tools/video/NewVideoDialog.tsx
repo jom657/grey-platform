@@ -13,8 +13,9 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { createVideoProject, previewDriveLinks } from "@/actions/video-editor";
-import { ASPECT_RATIOS } from "@/lib/video-editor/presets-shared";
+import { ASPECT_RATIOS, referenceFieldFor } from "@/lib/video-editor/presets-shared";
 import type { SourceFile } from "@/lib/video-editor/sources";
+import { PresetPicker } from "./PresetPicker";
 import type { PresetRow } from "./PresetsPanel";
 import { SourcePicker } from "./SourcePicker";
 
@@ -80,8 +81,20 @@ export function NewVideoDialog({
       setIncluded(new Set(r.files.map((f) => f.driveFileId)));
     });
 
+  const ref = referenceFieldFor(preset?.workflow);
   const websiteOnly = preset?.workflow === "website_to_video" && !!referenceUrl.trim();
-  const canCreate = !!title.trim() && (included.size > 0 || websiteOnly) && !creating;
+  const missingUrl = ref.required && !referenceUrl.trim();
+  const canCreate = !!title.trim() && !missingUrl && (included.size > 0 || websiteOnly) && !creating;
+
+  const referenceField = (
+    <div className={ref.prominent ? "space-y-2" : "space-y-2 sm:col-span-2"}>
+      <Label htmlFor="vref">{ref.label}</Label>
+      <Input id="vref" type="url" value={referenceUrl} onChange={(e) => setReferenceUrl(e.target.value)} placeholder={ref.placeholder} />
+      {ref.required && (
+        <p className="text-[12px] text-muted-foreground">Claude reads this page and builds the video from it. Add Drive links below only if you want your own photos in it.</p>
+      )}
+    </div>
+  );
 
   const create = () =>
     startCreate(async () => {
@@ -124,12 +137,35 @@ export function NewVideoDialog({
       <DialogContent className="max-h-[90vh] grid-cols-[minmax(0,1fr)] overflow-y-auto overflow-x-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>New video</DialogTitle>
-          <DialogDescription>Drive links to the photos and clips, a preset, and anything extra Claude should know.</DialogDescription>
+          <DialogDescription>Pick a preset, give it your photos and clips (or a page to work from), and add anything extra Claude should know.</DialogDescription>
         </DialogHeader>
 
         <div className="min-w-0 space-y-5">
+          <div className="grid items-start gap-4 sm:grid-cols-2">
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="vtitle">Title</Label>
+              <Input id="vtitle" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder="Roof replacement promo" />
+            </div>
+            <div className="space-y-2">
+              <Label>Preset</Label>
+              <PresetPicker presets={presets} value={presetId} onChange={setPresetId} />
+            </div>
+            <div className="space-y-2">
+              <Label>Client (optional)</Label>
+              <SearchableSelect
+                options={clients.map((c) => ({ value: c.id, label: c.name }))}
+                value={clientId}
+                onChange={setClientId}
+                placeholder="No client: general video"
+                searchPlaceholder="Search clients…"
+              />
+            </div>
+          </div>
+
+          {ref.prominent && referenceField}
+
           <div className="space-y-2">
-            <Label htmlFor="vlinks">Drive links</Label>
+            <Label htmlFor="vlinks">{ref.required ? "Drive links (optional)" : "Drive links"}</Label>
             <Textarea
               id="vlinks"
               rows={2}
@@ -170,35 +206,6 @@ export function NewVideoDialog({
           </div>
 
           <div className="grid items-start gap-4 sm:grid-cols-2">
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="vtitle">Title</Label>
-              <Input id="vtitle" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder="Roof replacement promo" />
-            </div>
-            <div className="space-y-2">
-              <Label>Preset</Label>
-              <Select value={presetId} onValueChange={setPresetId}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Pick a preset" />
-                </SelectTrigger>
-                <SelectContent>
-                  {presets.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Client (optional)</Label>
-              <SearchableSelect
-                options={clients.map((c) => ({ value: c.id, label: c.name }))}
-                value={clientId}
-                onChange={setClientId}
-                placeholder="No client: general video"
-                searchPlaceholder="Search clients…"
-              />
-            </div>
             <div className="space-y-2">
               <Label>Aspect ratio</Label>
               <Select value={aspect || preset?.aspectRatio || "16:9"} onValueChange={setAspect}>
@@ -236,15 +243,7 @@ export function NewVideoDialog({
               </Label>
               <Switch id="vmusic" checked={music ?? preset?.music ?? true} onCheckedChange={setMusic} />
             </div>
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="vref">Reference video or website (optional)</Label>
-              <Input
-                id="vref"
-                value={referenceUrl}
-                onChange={(e) => setReferenceUrl(e.target.value)}
-                placeholder="A video to match the style of, or a website to turn into a video"
-              />
-            </div>
+            {!ref.prominent && referenceField}
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="vinstr">Instructions (optional)</Label>
               <Textarea
