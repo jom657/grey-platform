@@ -2,11 +2,12 @@
 // hands its text to the agent in the prompt. Many client sites (SiteGround, Cloudflare)
 // show a bot check to the sidecar's datacenter IP, so the agent can't fetch them itself.
 // Order: our own BlogPost (no network) → the site's WordPress API by slug (with the
-// client's WordPress login when its site matches) → the page itself (unless a bot check).
+// client's WordPress login when its site matches) → the page itself (unless a bot check)
+// → Jina Reader, which fetches from its own servers (Railway can get the bot check too).
 import prisma from "@/lib/prisma";
 import { getBlogWpCreds } from "@/lib/blog/config";
 
-export type ReferencePage = { url: string; title: string; text: string; images: string[]; via: "blog-post" | "wordpress" | "page" };
+export type ReferencePage = { url: string; title: string; text: string; images: string[]; via: "blog-post" | "wordpress" | "page" | "reader" };
 type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
 const MAX_TEXT = 15_000;
@@ -129,6 +130,36 @@ async function fromPage(fetchFn: FetchFn, url: string): Promise<ReferencePage | 
   return page(url, title, body.replace(/<(nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi, ""), "page");
 }
 
+/**
+ * Jina Reader (r.jina.ai) fetches the page from its own servers and answers Markdown,
+ * so it works when the site shows our server (Railway or the sidecar) a bot check.
+ * Free without a key (rate-limited); JINA_API_KEY raises the limit. Public pages only.
+ */
+async function fromReader(fetchFn: FetchFn, url: string): Promise<ReferencePage | null> {
+  const headers: Record<string, string> = { Accept: "text/plain" };
+  if (process.env.JINA_API_KEY) headers.Authorization = `Bearer ${process.env.JINA_API_KEY}`;
+  const res = await tryFetch(fetchFn, `https://r.jina.ai/${url}`, { headers });
+  if (!res?.ok) return null;
+  const raw = await res.text().catch(() => "");
+  if (looksBlocked(200, raw) || /^Title:\s*(just a moment|attention required|access denied)/im.test(raw)) return null;
+  const title = raw.match(/^Title:\s*(.+)$/m)?.[1]?.trim() ?? "";
+  const body = raw.includes("Markdown Content:") ? raw.slice(raw.indexOf("Markdown Content:") + "Markdown Content:".length) : raw;
+  const images: string[] = [];
+  const text = body
+    .replace(/!\[[^\]]*\]\(([^)\s]+)[^)]*\)/g, (_m, src: string) => {
+      if (/^https?:/.test(src) && !/\.svg(\?|$)/i.test(src) && !images.includes(src) && images.length < MAX_IMAGES) images.push(src);
+      return "";
+    })
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*[*+]\s+/gm, "- ")
+    .split("\n")
+    .map((l) => l.replace(/[ \t]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return text.length < 40 ? null : { url, title, text: cap(text), images, via: "reader" };
+}
+
 /** The reference page's text for the prompt, or null when nothing could read it. */
 export async function readReferencePage(url: string, clientAccountId: string | null, fetchFn: FetchFn = fetch): Promise<ReferencePage | null> {
   try {
@@ -143,5 +174,5 @@ export async function readReferencePage(url: string, clientAccountId: string | n
     const p = page(url, own.title, own.html, "blog-post");
     if (p) return p;
   }
-  return (await fromWordPress(fetchFn, url, clientAccountId)) ?? (await fromPage(fetchFn, url));
+  return (await fromWordPress(fetchFn, url, clientAccountId)) ?? (await fromPage(fetchFn, url)) ?? (await fromReader(fetchFn, url));
 }

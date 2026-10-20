@@ -72,7 +72,38 @@ it("then the page itself, unless it's a bot check", async () => {
   const page = `<html><head><title>Sensor guide</title></head><body><nav>Menu</nav><article>${ARTICLE}</article></body></html>`;
   const ok = jest.fn(async (u: string) => (u.includes("/wp-json/") ? res(404, "{}") : res(200, page)));
   expect(await readReferencePage(URL_, null, ok)).toMatchObject({ via: "page", title: "Sensor guide" });
-  const blocked = jest.fn(async (u: string) => (u.includes("/wp-json/") ? res(404, "{}") : res(202, "<script>sgcaptcha</script>")));
+});
+
+const JINA = `Title: Garage Door Sensors Not Working?
+
+URL Source: ${URL_}
+
+Markdown Content:
+## Why sensors fail
+
+Dirt and sun glare block the beam. ![Sensor](https://prestigegaragedoorservices.com/wp-content/uploads/sensor.jpg)
+
+*   Clean the lens
+*   Align them`;
+
+it("finally a reader service (its own servers) when the site blocks ours", async () => {
+  const fetchFn = jest.fn(async (u: string) => {
+    if (u.startsWith("https://r.jina.ai/")) return res(200, JINA);
+    return u.includes("/wp-json/") ? res(403, "{}") : res(202, "<script>sgcaptcha</script>");
+  });
+  const page = await readReferencePage(URL_, null, fetchFn);
+  expect(fetchFn).toHaveBeenCalledWith(`https://r.jina.ai/${URL_}`, expect.anything());
+  expect(page).toMatchObject({ via: "reader", title: "Garage Door Sensors Not Working?" });
+  expect(page!.text).toContain("## Why sensors fail");
+  expect(page!.text).toContain("Clean the lens");
+  expect(page!.text).not.toContain("![");
+  expect(page!.images).toEqual(["https://prestigegaragedoorservices.com/wp-content/uploads/sensor.jpg"]);
+});
+
+it("returns null when even the reader gets a bot check", async () => {
+  const blocked = jest.fn(async (u: string) =>
+    u.startsWith("https://r.jina.ai/") ? res(200, "Title: Just a moment...\n\nMarkdown Content:\nsgcaptcha challenge") : res(202, "<script>sgcaptcha</script>")
+  );
   expect(await readReferencePage(URL_, null, blocked)).toBeNull();
 });
 
