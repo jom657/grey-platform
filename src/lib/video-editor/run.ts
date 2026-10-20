@@ -12,6 +12,7 @@ import { buildClientContextFromBrain } from "@/lib/clients/brain-context";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { checkRunAllowed } from "@/lib/video-editor/limits";
 import { buildEditorPrompt } from "@/lib/video-editor/prompt";
+import { readReferencePage } from "@/lib/video-editor/reference";
 import type { Workflow } from "@/lib/video-editor/presets";
 import type { SourceFile } from "@/lib/video-editor/sources";
 
@@ -116,6 +117,11 @@ async function launchRun(project: ProjectWithPreset, appUrl: string, kind: "EDIT
     clientContext = buildClientContextFromBrain(c?.brain, null) || c?.aiContext?.trim() || null;
   }
   const settings = (project.settings ?? {}) as Record<string, unknown>;
+  const referencePage = project.referenceUrl ? await readReferencePage(project.referenceUrl, project.clientAccountId).catch(() => null) : null;
+  if (project.referenceUrl && !referencePage)
+    await prisma.videoMessage
+      .create({ data: { projectId, role: "SYSTEM", content: "MagnetOS couldn't read the reference page. Paste its text here if the run needs it.", runId: run.id } })
+      .catch(() => undefined);
   const prompt = buildEditorPrompt({
     projectId,
     runId: run.id,
@@ -140,6 +146,7 @@ async function launchRun(project: ProjectWithPreset, appUrl: string, kind: "EDIT
     nextVersion: (latest?.number ?? 0) + 1,
     latestBackupUrl: backup ? `${appUrl.replace(/\/$/, "")}/api/video/runs/${run.id}/backup?t=${token}` : null,
     clientDrive: !!project.clientDriveFolderId,
+    referencePage,
     sources: sources.map(
       (s): SourceFile => ({
         driveFileId: s.driveFileId,
