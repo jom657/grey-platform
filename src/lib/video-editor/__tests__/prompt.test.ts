@@ -15,6 +15,7 @@ const base: EditorPromptInput = {
   clientContext: null,
   nextVersion: 3,
   latestBackupUrl: null,
+  clientDrive: false,
   sources: [
     { driveFileId: "f1", name: "a.jpg", mimeType: "image/jpeg", sizeBytes: 10, kind: "IMAGE", folder: "" },
     { driveFileId: "f2", name: "b.mp4", mimeType: "video/mp4", sizeBytes: 10, kind: "VIDEO", folder: "Roof" },
@@ -65,6 +66,20 @@ it("omits client and restore sections when empty, adds them when set", () => {
   const q = buildEditorPrompt({ ...base, clientContext: "Brand: blue", latestBackupUrl: "https://x/backup?t=tok123" });
   expect(q).toContain("CLIENT\nBrand: blue");
   expect(q).toContain("RESTORE");
+});
+
+it("adds token-scoped client Drive URLs only when the project has a client Drive", () => {
+  expect(buildEditorPrompt(base)).not.toContain("CLIENT DRIVE");
+  const p = buildEditorPrompt({ ...base, clientDrive: true, sources: [] });
+  const b = "https://app.magnetos.io/api/video/runs/r1/drive";
+  expect(p).toContain("CLIENT DRIVE (MAGNETOS.md: Client Drive)");
+  expect(p).toContain(`- list: ${b}/list?t=tok123`);
+  expect(p).toContain(`- search: ${b}/search?t=tok123&q=<words>`);
+  expect(p).toContain(`- preview: ${b}/preview/<fileId>?t=tok123`);
+  expect(p).toContain(`- pick: POST ${b}/pick?t=tok123`);
+  expect(p).toContain("SOURCES (0)");
+  expect(p).toContain("None picked yet: find them in CLIENT DRIVE.");
+  expect(p.indexOf("CLIENT DRIVE")).toBeLessThan(p.indexOf("SOURCES"));
 });
 
 it("keeps the last 10 messages verbatim and summarizes older ones", () => {

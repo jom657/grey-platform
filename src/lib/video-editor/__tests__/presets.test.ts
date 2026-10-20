@@ -33,13 +33,14 @@ it("validates presets", () => {
   expect(validatePreset({ ...good, name: "  " }).ok).toBe(false);
 });
 
-it("seeds 8 valid presets only into an empty table", async () => {
+it("seeds 9 valid presets only into an empty table", async () => {
   expect(SEED_PRESETS.map((p) => p.name)).toEqual([
     "Promo reel 9:16",
     "Talking-head clean-up 16:9",
     "YouTube full edit 16:9",
     "Long video → 3 shorts",
     "Website → promo video",
+    "Blog → Q&A short",
     "Match a reference video",
     "Captions only",
     "Custom",
@@ -51,5 +52,11 @@ it("seeds 8 valid presets only into an empty table", async () => {
   db.videoPreset.count.mockResolvedValue(0);
   await ensureSeedPresets();
   expect(db.videoPreset.createMany).toHaveBeenCalledTimes(1);
-  expect(db.videoPreset.createMany.mock.calls[0][0].data).toHaveLength(8);
+  expect(db.videoPreset.createMany.mock.calls[0][0].data).toHaveLength(9);
+});
+
+it("the Q&A preset works from a blog URL alone (website workflow, vertical)", () => {
+  const qa = SEED_PRESETS.find((p) => p.name === "Blog → Q&A short")!;
+  expect(qa).toMatchObject({ workflow: "website_to_video", aspectRatio: "9:16", targetSeconds: 45 });
+  expect(qa.instructions).toMatch(/question/i);
 });

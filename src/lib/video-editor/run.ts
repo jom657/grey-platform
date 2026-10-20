@@ -139,6 +139,7 @@ async function launchRun(project: ProjectWithPreset, appUrl: string, kind: "EDIT
     clientContext,
     nextVersion: (latest?.number ?? 0) + 1,
     latestBackupUrl: backup ? `${appUrl.replace(/\/$/, "")}/api/video/runs/${run.id}/backup?t=${token}` : null,
+    clientDrive: !!project.clientDriveFolderId,
     sources: sources.map(
       (s): SourceFile => ({
         driveFileId: s.driveFileId,

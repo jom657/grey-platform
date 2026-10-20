@@ -25,7 +25,8 @@ type Project = {
   createdByName: string;
   outputFolderUrl: string;
   activeRunId: string | null;
-  sources: { id: string }[];
+  clientDriveUrl: string | null;
+  sources: { id: string; pickedByAgent: boolean }[];
   messages: ThreadMessage[];
   versions: VersionRow[];
 };
@@ -95,7 +96,15 @@ export function VideoProjectView({
               <StatusChip status={project.status} />
               <span>{project.preset?.name ?? "No preset"}</span>
               {project.client && <span>· {project.client.businessName}</span>}
-              <span>· {project.sources.length} source file(s)</span>
+              <span>
+                · {project.sources.length} source file{project.sources.length === 1 ? "" : "s"}
+                {project.sources.some((s) => s.pickedByAgent) && ` (${project.sources.filter((s) => s.pickedByAgent).length} found by Claude)`}
+              </span>
+              {project.clientDriveUrl && (
+                <a href={project.clientDriveUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                  · searches the client&apos;s Drive
+                </a>
+              )}
               <span>· by {project.createdByName}</span>
             </p>
           </div>

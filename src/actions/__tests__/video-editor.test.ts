@@ -6,6 +6,7 @@ jest.mock("@/lib/prisma", () => ({
     videoProject: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), findMany: jest.fn() },
     videoPreset: { findUnique: jest.fn() },
     videoVersion: { count: jest.fn() },
+    clientAccount: { findMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -16,11 +17,16 @@ jest.mock("@/lib/video-editor/run", () => ({
   VideoEditorError: class VideoEditorError extends Error {},
 }));
 jest.mock("@/lib/video-editor/limits", () => ({ getUsageToday: jest.fn(async () => ({ used: 0, cap: 20, enabled: true })) }));
+jest.mock("@/lib/blog/video/drive", () => ({ clientDriveRoot: jest.fn(async () => null) }));
+jest.mock("@/lib/google-drive", () => ({ extractFolderIdFromUrl: (u: string) => u.match(/folders\/([\w-]+)/)?.[1] ?? null }));
+jest.mock("@/actions/blog", () => ({ listBlogClients: jest.fn(async () => []) }));
 
 import prisma from "@/lib/prisma";
 import { rejectIfClient } from "@/lib/role-guards";
 import { resolveDriveLinks } from "@/lib/video-editor/sources";
 import { submitTurn } from "@/lib/video-editor/run";
+import { clientDriveRoot } from "@/lib/blog/video/drive";
+import { listBlogClients } from "@/actions/blog";
 import * as actions from "@/actions/video-editor";
 
 const guard = rejectIfClient as jest.Mock;
@@ -90,10 +96,43 @@ it("keeps only included files that really resolve, then starts the first turn", 
   expect(submitTurn).toHaveBeenCalledWith("p1", { userId: "u1", message: "Start the video." });
 });
 
-it("needs at least one file unless it's a website video", async () => {
+it("needs at least one file unless it's a website video or a client Claude can search", async () => {
   as("MEMBER");
   (resolveDriveLinks as jest.Mock).mockResolvedValue(resolved);
-  expect(await actions.createVideoProject({ ...input, includedFileIds: [] })).toEqual({ ok: false, error: "Pick at least one file" });
+  expect(await actions.createVideoProject({ ...input, includedFileIds: [] })).toEqual({
+    ok: false,
+    error: "Pick at least one file, or a client whose Drive Claude can search",
+  });
+});
+
+it("with a client that has a Drive folder: no files needed, and the folder is stored for search", async () => {
+  as("MEMBER");
+  (clientDriveRoot as jest.Mock).mockResolvedValue("client-root");
+  const r = await actions.createVideoProject({ ...input, sourceLinks: [], includedFileIds: [], clientAccountId: "c1" });
+  expect(r).toEqual({ ok: true, projectId: "p1" });
+  expect(clientDriveRoot).toHaveBeenCalledWith("c1");
+  const data = db.videoProject.create.mock.calls[0][0].data;
+  expect(data.clientDriveFolderId).toBe("client-root");
+  expect(data.sources.create).toEqual([]);
+});
+
+it("lists clients with whether their Drive can be searched", async () => {
+  as("MEMBER");
+  (listBlogClients as jest.Mock).mockResolvedValue([
+    { id: "a", businessName: "Acme" },
+    { id: "b", businessName: "Bolt" },
+    { id: "c", businessName: "Cove" },
+  ]);
+  db.clientAccount.findMany.mockResolvedValue([
+    { id: "a", clientDrive: null, project: { googleDriveFolderId: "fa" } },
+    { id: "b", clientDrive: "https://drive.google.com/drive/folders/fb", project: null },
+    { id: "c", clientDrive: "not a link", project: null },
+  ]);
+  expect(await actions.listVideoClients()).toEqual([
+    { id: "a", name: "Acme", hasDrive: true },
+    { id: "b", name: "Bolt", hasDrive: true },
+    { id: "c", name: "Cove", hasDrive: false },
+  ]);
 });
 
 it("needs a draft before the final render", async () => {
