@@ -104,6 +104,16 @@ export const SEED_PRESETS: Seed[] = [
     instructions: "Turn the reference website into a promo video: real headlines, offers and visuals from the site, brand colors, a closing call to action.",
   },
   {
+    name: "Blog → Q&A short",
+    workflow: "website_to_video",
+    aspectRatio: "9:16",
+    targetSeconds: 45,
+    music: true,
+    captionStyle: "bold word-by-word captions",
+    instructions:
+      "Turn the reference blog post into a Q&A short. Pick the 3 questions a customer would really ask that the post answers (its FAQ or headings). For each: the question as a bold title card, then the answer in one or two short lines taken from the post (no facts or claims the post doesn't make). Use the post's images, or the source photos when given, in the client's brand colors. A voiceover reads each question and answer (the free voice), with word-by-word captions synced to it and the music kept low under it. Close with the business name and \"Read the full guide on\" the site.",
+  },
+  {
     name: "Match a reference video",
     workflow: "showreel_match",
     aspectRatio: "9:16",

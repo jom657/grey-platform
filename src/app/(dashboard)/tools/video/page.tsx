@@ -1,10 +1,9 @@
 import { redirect } from "next/navigation";
 import { Clapperboard } from "lucide-react";
 import { rejectIfClient } from "@/lib/role-guards";
-import { listVideoProjects } from "@/actions/video-editor";
+import { listVideoClients, listVideoProjects } from "@/actions/video-editor";
 import { listVideoPresets } from "@/actions/video-presets";
 import { resultsFolderId } from "@/lib/video-editor/sources";
-import { listBlogClients } from "@/actions/blog";
 import { VideoEditorView, type VideoEditorTab } from "@/components/tools/video/VideoEditorView";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +16,7 @@ export default async function VideoEditorPage({ searchParams }: { searchParams: 
     searchParams,
     listVideoProjects(),
     listVideoPresets({ includeDisabled: canCurate }),
-    listBlogClients(),
+    listVideoClients(),
   ]);
   if (!list.ok || !presets.ok) redirect("/dashboard");
   const initialTab: VideoEditorTab = tab === "presets" || (tab === "settings" && s.role === "ADMIN") ? tab : "projects";
@@ -47,7 +46,7 @@ export default async function VideoEditorPage({ searchParams }: { searchParams: 
         usage={list.usage}
         resultsFolderId={resultsFolderId()}
         presets={presets.presets.map((p) => ({ ...p, createdAt: p.createdAt.toISOString(), updatedAt: p.updatedAt.toISOString() }))}
-        clients={clients.map((c) => ({ id: c.id, name: c.businessName }))}
+        clients={clients}
         canCurate={canCurate}
         isAdmin={s.role === "ADMIN"}
       />
