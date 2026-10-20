@@ -15,7 +15,7 @@ export type ResolveResult = {
 const FOLDER = "application/vnd.google-apps.folder";
 const COMMON = { supportsAllDrives: true, includeItemsFromAllDrives: true } as const;
 
-const limits = () => ({
+export const limits = () => ({
   maxFiles: Number(process.env.VIDEO_EDITOR_MAX_FILES ?? 200),
   maxTotal: Number(process.env.VIDEO_EDITOR_MAX_TOTAL_BYTES ?? 4 * 1024 ** 3),
   maxFile: Number(process.env.VIDEO_EDITOR_MAX_FILE_BYTES ?? 2 * 1024 ** 3),

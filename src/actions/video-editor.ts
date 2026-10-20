@@ -6,6 +6,9 @@ import { rejectIfClient } from "@/lib/role-guards";
 import { ensureOutputFolder, resolveDriveLinks, type ResolveResult } from "@/lib/video-editor/sources";
 import { submitTurn, sweepStaleRuns, VideoEditorError } from "@/lib/video-editor/run";
 import { getUsageToday } from "@/lib/video-editor/limits";
+import { clientDriveRoot } from "@/lib/blog/video/drive";
+import { extractFolderIdFromUrl } from "@/lib/google-drive";
+import { listBlogClients } from "@/actions/blog";
 import { ASPECT_RATIOS } from "@/lib/video-editor/presets";
 
 // Tools → Video editor. Team only (ADMIN / MANAGER / MEMBER); CLIENT users never
@@ -66,7 +69,10 @@ export async function createVideoProject(input: {
     const wanted = new Set(input.includedFileIds ?? []);
     const files = resolved.files.filter((f) => wanted.has(f.driveFileId));
     const websiteOnly = preset?.workflow === "website_to_video" && !!referenceUrl;
-    if (!files.length && !websiteOnly) return { ok: false, error: "Pick at least one file" };
+    // With a client, the agent may search that client's Drive during runs.
+    const clientDriveFolderId = input.clientAccountId ? await clientDriveRoot(input.clientAccountId) : null;
+    if (!files.length && !websiteOnly && !clientDriveFolderId)
+      return { ok: false, error: "Pick at least one file, or a client whose Drive Claude can search" };
 
     const outputDriveFolderId = await ensureOutputFolder(title);
     const st = input.settings;
@@ -87,6 +93,7 @@ export async function createVideoProject(input: {
         referenceUrl,
         sourceLinks: links,
         outputDriveFolderId,
+        clientDriveFolderId,
         sources: {
           create: files.map((f) => ({
             driveFileId: f.driveFileId,
@@ -110,6 +117,21 @@ export async function createVideoProject(input: {
   } catch (e) {
     return fail(e);
   }
+}
+
+/** Active clients for New video, with whether Claude can search their Drive. */
+export async function listVideoClients(): Promise<{ id: string; name: string; hasDrive: boolean }[]> {
+  const s = await rejectIfClient();
+  if (!s.ok) return [];
+  const clients = await listBlogClients(); // active clients (same filter as Tools → Content)
+  const drives = await prisma.clientAccount.findMany({
+    where: { id: { in: clients.map((c) => c.id) } },
+    select: { id: true, clientDrive: true, project: { select: { googleDriveFolderId: true } } },
+  });
+  const hasDrive = new Set(
+    drives.filter((d) => d.project?.googleDriveFolderId || (d.clientDrive && extractFolderIdFromUrl(d.clientDrive))).map((d) => d.id)
+  );
+  return clients.map((c) => ({ id: c.id, name: c.businessName, hasDrive: hasDrive.has(c.id) }));
 }
 
 export async function listVideoProjects(opts: { includeArchived?: boolean } = {}) {
@@ -182,7 +204,15 @@ export async function getVideoProject(projectId: string) {
       outputFolderUrl: `https://drive.google.com/drive/folders/${p.outputDriveFolderId}`,
       activeRunId: p.runs[0]?.id ?? null,
       activeRunStartedAt: p.runs[0]?.createdAt.toISOString() ?? null,
-      sources: p.sources.map((x) => ({ id: x.id, name: x.name, kind: x.kind, folder: x.folder, sizeBytes: Number(x.sizeBytes) })),
+      clientDriveUrl: p.clientDriveFolderId ? `https://drive.google.com/drive/folders/${p.clientDriveFolderId}` : null,
+      sources: p.sources.map((x) => ({
+        id: x.id,
+        name: x.name,
+        kind: x.kind,
+        folder: x.folder,
+        sizeBytes: Number(x.sizeBytes),
+        pickedByAgent: x.pickedByAgent,
+      })),
       messages: p.messages.map((m) => ({
         id: m.id,
         role: m.role,

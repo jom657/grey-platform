@@ -29,7 +29,7 @@ export function NewVideoDialog({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   presets: PresetRow[];
-  clients: { id: string; name: string }[];
+  clients: { id: string; name: string; hasDrive: boolean }[];
   resultsFolderId: string;
 }) {
   const router = useRouter();
@@ -84,7 +84,9 @@ export function NewVideoDialog({
   const ref = referenceFieldFor(preset?.workflow);
   const websiteOnly = preset?.workflow === "website_to_video" && !!referenceUrl.trim();
   const missingUrl = ref.required && !referenceUrl.trim();
-  const canCreate = !!title.trim() && !missingUrl && (included.size > 0 || websiteOnly) && !creating;
+  const client = clients.find((c) => c.id === clientId) ?? null;
+  const searchesDrive = !!client?.hasDrive;
+  const canCreate = !!title.trim() && !missingUrl && (included.size > 0 || websiteOnly || searchesDrive) && !creating;
 
   const referenceField = (
     <div className={ref.prominent ? "space-y-2" : "space-y-2 sm:col-span-2"}>
@@ -162,10 +164,28 @@ export function NewVideoDialog({
             </div>
           </div>
 
+          {client &&
+            (searchesDrive ? (
+              <p className="flex items-start gap-2 rounded-lg bg-primary/[0.07] px-3 py-2.5 text-[12.5px] leading-relaxed ring-1 ring-inset ring-primary/20">
+                <FolderSearch className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <span>
+                  Claude will search <span className="font-semibold">{client.name}</span>&apos;s Drive for photos, clips and audio, and pick what fits.
+                  Add Drive links only to point it at specific files, or say where to look in Instructions (&ldquo;use the Johnson job&rdquo;).
+                </span>
+              </p>
+            ) : (
+              <p className="flex items-start gap-2 rounded-lg bg-amber-500/10 px-3 py-2.5 text-[12.5px] leading-relaxed text-amber-800 ring-1 ring-inset ring-amber-500/25 dark:text-amber-300">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  {client.name} has no Drive folder linked, so add Drive links below. Link one on the client&apos;s project to let Claude search it.
+                </span>
+              </p>
+            ))}
+
           {ref.prominent && referenceField}
 
           <div className="space-y-2">
-            <Label htmlFor="vlinks">{ref.required ? "Drive links (optional)" : "Drive links"}</Label>
+            <Label htmlFor="vlinks">{ref.required || searchesDrive ? "Drive links (optional)" : "Drive links"}</Label>
             <Textarea
               id="vlinks"
               rows={2}

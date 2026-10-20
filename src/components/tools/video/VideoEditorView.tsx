@@ -47,7 +47,7 @@ export function VideoEditorView({
   usage: { used: number; cap: number; enabled: boolean };
   resultsFolderId: string;
   presets: PresetRow[];
-  clients: { id: string; name: string }[];
+  clients: { id: string; name: string; hasDrive: boolean }[];
   canCurate: boolean;
   isAdmin: boolean;
 }) {

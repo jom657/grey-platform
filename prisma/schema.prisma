@@ -2764,6 +2764,8 @@ model VideoProject {
   referenceUrl        String?
   sourceLinks         Json // string[]
   outputDriveFolderId String
+  // The client's Drive folder the agent may search during runs (set when a client is picked).
+  clientDriveFolderId String?
   allowPaid           Boolean        @default(false)
   status              String         @default("IDLE") // IDLE | RUNNING | FAILED
   lastRunAt           DateTime?
@@ -2779,17 +2781,19 @@ model VideoProject {
 }
 
 model VideoSource {
-  id          String       @id @default(cuid())
-  projectId   String
-  project     VideoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  driveFileId String
-  name        String
-  mimeType    String
-  sizeBytes   BigInt
-  kind        String // VIDEO | IMAGE | AUDIO
-  folder      String       @default("")
-  included    Boolean      @default(true)
-  createdAt   DateTime     @default(now())
+  id            String       @id @default(cuid())
+  projectId     String
+  project       VideoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  driveFileId   String
+  name          String
+  mimeType      String
+  sizeBytes     BigInt
+  kind          String // VIDEO | IMAGE | AUDIO
+  folder        String       @default("")
+  included      Boolean      @default(true)
+  // Found by the agent in the client's Drive (vs picked by the team in New video).
+  pickedByAgent Boolean      @default(false)
+  createdAt     DateTime     @default(now())
 
   @@unique([projectId, driveFileId])
 }
@@ -2807,6 +2811,7 @@ model VideoRun {
   error           String?        @db.Text
   summary         String?        @db.Text
   requestedById   String?
+  driveCalls      Int            @default(0) // client Drive browse calls (capped per run)
   createdAt       DateTime       @default(now())
   messages        VideoMessage[]
   versions        VideoVersion[]

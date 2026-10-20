@@ -19,6 +19,8 @@ export type EditorPromptInput = {
   clientContext: string | null;
   nextVersion: number;
   latestBackupUrl: string | null;
+  /** The project has a client Drive folder the agent may search (run-scoped routes). */
+  clientDrive: boolean;
   sources: SourceFile[];
   thread: { role: string; content: string }[];
   message: string;
@@ -73,7 +75,18 @@ export function buildEditorPrompt(i: EditorPromptInput): string {
   );
   if (i.projectInstructions) lines.push("", "PROJECT INSTRUCTIONS", i.projectInstructions.trim());
   if (i.referenceUrl) lines.push("", "REFERENCE", `- ${i.referenceUrl}`);
+  if (i.clientDrive)
+    lines.push(
+      "",
+      "CLIENT DRIVE (MAGNETOS.md: Client Drive)",
+      "- You may search the client's Drive for photos, clips and audio. Pick only what you'll use.",
+      `- list: ${runBase}/drive/list${q}  (add &folder=<id> to open a subfolder)`,
+      `- search: ${runBase}/drive/search${q}&q=<words>`,
+      `- preview: ${runBase}/drive/preview/<fileId>${q}`,
+      `- pick: POST ${runBase}/drive/pick${q}  body {"fileId":"<id>"} → its download url`
+    );
   lines.push("", `SOURCES (${i.sources.length})`);
+  if (!i.sources.length && i.clientDrive) lines.push("None picked yet: find them in CLIENT DRIVE.");
   i.sources.forEach((f, n) => {
     lines.push(`${String(n + 1).padStart(2, "0")}. [${f.kind}${f.folder ? ` · ${f.folder}` : ""}] ${f.name}`);
     lines.push(`    ${runBase}/sources/${encodeURIComponent(f.driveFileId)}${q}`);
@@ -88,7 +101,7 @@ export function buildEditorPrompt(i: EditorPromptInput): string {
   );
   lines.push(
     "",
-    "DELIVER (MAGNETOS.md section 9)",
+    "DELIVER (MAGNETOS.md: Deliver)",
     `- This is version number ${i.nextVersion}, kind: ${i.kind === "FINAL" ? "final" : "draft"}.`,
     `- upload-url: ${runBase}/upload-url${q}`,
     `- version: ${runBase}/version${q}`,
