@@ -16,6 +16,7 @@ const base: EditorPromptInput = {
   nextVersion: 3,
   latestBackupUrl: null,
   clientDrive: false,
+  referencePage: null,
   sources: [
     { driveFileId: "f1", name: "a.jpg", mimeType: "image/jpeg", sizeBytes: 10, kind: "IMAGE", folder: "" },
     { driveFileId: "f2", name: "b.mp4", mimeType: "video/mp4", sizeBytes: 10, kind: "VIDEO", folder: "Roof" },
@@ -80,6 +81,21 @@ it("adds token-scoped client Drive URLs only when the project has a client Drive
   expect(p).toContain("SOURCES (0)");
   expect(p).toContain("None picked yet: find them in CLIENT DRIVE.");
   expect(p.indexOf("CLIENT DRIVE")).toBeLessThan(p.indexOf("SOURCES"));
+});
+
+it("puts the reference page's text in the prompt so the agent never has to fetch it", () => {
+  const p = buildEditorPrompt({
+    ...base,
+    referencePage: { url: "https://youtu.be/abc", title: "Sensor guide", text: "## Why\n\nDirt.", images: ["https://x/a.jpg"], via: "wordpress" },
+  });
+  expect(p).toContain("REFERENCE\n- https://youtu.be/abc");
+  expect(p).toContain("Read by MagnetOS");
+  expect(p).toContain("Title: Sensor guide\n## Why\n\nDirt.");
+  expect(p).toContain("- https://x/a.jpg");
+});
+
+it("says when MagnetOS couldn't read the reference page", () => {
+  expect(buildEditorPrompt(base)).toContain("MagnetOS couldn't read this page");
 });
 
 it("keeps the last 10 messages verbatim and summarizes older ones", () => {

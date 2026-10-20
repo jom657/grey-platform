@@ -3,6 +3,7 @@
 // to high: process rules → preset → project instructions → this turn's message.
 import { WORKFLOW_SKILL, type Workflow } from "@/lib/video-editor/presets";
 import type { SourceFile } from "@/lib/video-editor/sources";
+import type { ReferencePage } from "@/lib/video-editor/reference";
 
 export type EditorPromptInput = {
   projectId: string;
@@ -21,6 +22,8 @@ export type EditorPromptInput = {
   latestBackupUrl: string | null;
   /** The project has a client Drive folder the agent may search (run-scoped routes). */
   clientDrive: boolean;
+  /** The reference page as MagnetOS read it (reference.ts), or null when it couldn't. */
+  referencePage: ReferencePage | null;
   sources: SourceFile[];
   thread: { role: string; content: string }[];
   message: string;
@@ -74,7 +77,23 @@ export function buildEditorPrompt(i: EditorPromptInput): string {
     `- Music: ${s.music ? "yes, one track from /music" : "none"}`
   );
   if (i.projectInstructions) lines.push("", "PROJECT INSTRUCTIONS", i.projectInstructions.trim());
-  if (i.referenceUrl) lines.push("", "REFERENCE", `- ${i.referenceUrl}`);
+  if (i.referenceUrl) {
+    lines.push("", "REFERENCE", `- ${i.referenceUrl}`);
+    const pg = i.referencePage;
+    if (pg) {
+      lines.push(
+        "- Read by MagnetOS. Work from this text; don't fetch the page yourself (client sites often block our server).",
+        "",
+        `Title: ${pg.title}`,
+        pg.text
+      );
+      if (pg.images.length)
+        lines.push("", "Images on the page (may be blocked for you; use client photos when they are):", ...pg.images.map((u) => `- ${u}`));
+    } else
+      lines.push(
+        "- MagnetOS couldn't read this page (blocked or offline). Try fetching it once; if that fails too, use the thread and sources, and say so under Decisions I made."
+      );
+  }
   if (i.clientDrive)
     lines.push(
       "",
