@@ -25,7 +25,7 @@ export async function resolveLsaRecordingsFolder(
   if (!id) return null;
 
   const rows = await magnetQuery<{ id: number }>(
-    "SELECT id FROM clients WHERE $1 = ANY(string_to_array(replace(lsa_customer_id, ' ', ''), ',')) AND client_status IS DISTINCT FROM false LIMIT 1",
+    "SELECT id FROM clients WHERE $1 = ANY(string_to_array(replace(lsa_customer_id, ' ', ''), ',')) ORDER BY (client_status = false) ASC, id ASC LIMIT 1",
     [id]
   );
   const magnetClientId = rows[0]?.id;
