@@ -8,7 +8,12 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
 import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@/lib/lsa/ads-api";
-import { listActiveLsaCustomerIds, syncClientLeads, RECONCILE_WINDOW_DAYS } from "@/lib/lsa/sync";
+import {
+  listActiveLsaCustomerIds,
+  listLinkedLsaCustomerIds,
+  syncClientLeads,
+  RECONCILE_WINDOW_DAYS,
+} from "@/lib/lsa/sync";
 import { missingLsaAdsEnvVars } from "@/lib/lsa/oauth";
 import { tickLsaSync, tickLsaReply } from "@/lib/lsa/scheduler";
 import { getSchedulerHeartbeat, type JobBeat } from "@/lib/scheduler-heartbeat";
@@ -39,6 +44,9 @@ export type LsaAccountView = {
   enabled: boolean;
   hasConfig: boolean;
   unreadCount: number;
+  /** Magnet client is inactive (client_status = false). Shown read-only in the
+   *  Inactive tab — sync, replies and every per-client action skip these. */
+  inactive: boolean;
 };
 
 function splitIds(raw: string | null): string[] {
@@ -49,8 +57,15 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
   await requireAdminOrManager();
   if (!isMagnetConfigured()) return [];
 
-  const clients = await magnetQuery<{ id: number; business_name: string; lsa_customer_id: string | null }>(
-    "SELECT id, business_name, lsa_customer_id FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> '' AND client_status IS DISTINCT FROM false"
+  // Active clients first, so a customer id shared by an active and an inactive
+  // client row is listed as active (dedup below keeps the first).
+  const clients = await magnetQuery<{
+    id: number;
+    business_name: string;
+    lsa_customer_id: string | null;
+    inactive: boolean;
+  }>(
+    "SELECT id, business_name, lsa_customer_id, (client_status = false) AS inactive FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> '' ORDER BY (client_status = false) ASC, id ASC"
   );
 
   const configs = await prisma.lsaAutomationConfig.findMany();
@@ -94,6 +109,7 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
         enabled: cfg?.enabled ?? false,
         hasConfig: !!cfg,
         unreadCount: unreadByCust.get(custId) ?? 0,
+        inactive: c.inactive === true,
       });
     }
   }
@@ -445,13 +461,14 @@ export async function submitLsaLeadFeedback(
 
 /* ---- Admin (Tools page) client-scoped, read-only lead viewer ---- */
 
-// Re-derives eligibility server-side: admin/manager AND the LSA account belongs
-// to an ACTIVE magnet client (cancelled clients drop out of this feature).
+// Re-derives eligibility server-side: admin/manager AND the LSA account is
+// linked to a magnet client. Inactive clients are allowed here: the LSA
+// Automation page can still manage (and turn on) their auto-reply.
 async function requireActiveLsaClient(lsaCustomerId: string): Promise<void> {
   await requireAdminOrManager();
-  const active = await listActiveLsaCustomerIds();
-  if (!active.has(lsaCustomerId)) {
-    throw new Error("This LSA account is not linked to an active client.");
+  const linked = await listLinkedLsaCustomerIds();
+  if (!linked.has(lsaCustomerId)) {
+    throw new Error("This LSA account is not linked to a client.");
   }
 }
 
