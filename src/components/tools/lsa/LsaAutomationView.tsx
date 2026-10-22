@@ -421,6 +421,13 @@ function SchedulerDiagnostics() {
 
 export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) {
   const [rows, setRows] = useState(accounts);
+  const [tab, setTab] = useState<"active" | "inactive">("active");
+  const inactiveCount = useMemo(() => rows.filter((r) => r.inactive).length, [rows]);
+  // Rows on the current tab — the summary band, filters and table all use this.
+  const tabRows = useMemo(
+    () => rows.filter((r) => (tab === "inactive" ? r.inactive : !r.inactive)),
+    [rows, tab]
+  );
   const [editing, setEditing] = useState<LsaAccountView | null>(null);
   const [ratingFor, setRatingFor] = useState<LsaAccountView | null>(null);
   const [viewing, setViewing] = useState<LsaAccountView | null>(null);
@@ -431,7 +438,7 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return rows.filter((r) => {
+    return tabRows.filter((r) => {
       if (filter === "active" && !r.enabled) return false;
       if (filter === "ready" && !(r.hasConfig && !r.enabled)) return false;
       if (filter === "setup" && r.hasConfig) return false;
@@ -442,7 +449,7 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
         (r.projectName?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [rows, query, filter]);
+  }, [tabRows, query, filter]);
 
   function onReconcileAll() {
     startTransition(async () => {
@@ -461,12 +468,12 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
   }
 
   const stats = useMemo(() => {
-    const total = rows.length;
-    const active = rows.filter((r) => r.enabled).length;
-    const ready = rows.filter((r) => r.hasConfig && !r.enabled).length;
-    const setup = rows.filter((r) => !r.hasConfig).length;
+    const total = tabRows.length;
+    const active = tabRows.filter((r) => r.enabled).length;
+    const ready = tabRows.filter((r) => r.hasConfig && !r.enabled).length;
+    const setup = tabRows.filter((r) => !r.hasConfig).length;
     return { total, active, ready, setup };
-  }, [rows]);
+  }, [tabRows]);
 
   // Messages icon → quick-access modal (peek without leaving the list).
   function openMessages(row: LsaAccountView) {
@@ -538,7 +545,39 @@ export function LsaAutomationView({ accounts }: { accounts: LsaAccountView[] }) 
           </Button>
         </div>
 
-        {rows.length === 0 ? (
+        {inactiveCount > 0 && (
+          <div className="px-5 pb-3 space-y-3">
+            <Tabs
+              value={tab}
+              onValueChange={(v) => {
+                setTab(v as "active" | "inactive");
+                setFilter("all");
+              }}
+            >
+              <TabsList>
+                <TabsTrigger value="active" className="gap-1.5">
+                  Active clients
+                  <span className="text-muted-foreground tabular-nums">
+                    {rows.length - inactiveCount}
+                  </span>
+                </TabsTrigger>
+                <TabsTrigger value="inactive" className="gap-1.5">
+                  Inactive clients
+                  <span className="text-muted-foreground tabular-nums">{inactiveCount}</span>
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+            {tab === "inactive" && (
+              <TabIntro>
+                These clients are marked inactive but still have an LSA account
+                linked. Nothing runs for them until you turn Auto-reply on here:
+                then their leads sync and get replies like an active client&apos;s.
+              </TabIntro>
+            )}
+          </div>
+        )}
+
+        {tabRows.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted/60 ring-1 ring-inset ring-border/60">
               <Radio className="h-5 w-5 text-muted-foreground" />
