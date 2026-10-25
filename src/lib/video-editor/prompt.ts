@@ -16,6 +16,8 @@ export type EditorPromptInput = {
   settings: { aspectRatio: string; targetSeconds: number | null; style: string | null; captionStyle: string | null; music: boolean };
   projectInstructions: string | null;
   referenceUrl: string | null;
+  /** Title of the linked blog post (VideoProject.blogPostId); its text is the reference. */
+  blogPostTitle?: string | null;
   allowPaid: boolean;
   clientContext: string | null;
   nextVersion: number;
@@ -77,8 +79,8 @@ export function buildEditorPrompt(i: EditorPromptInput): string {
     `- Music: ${s.music ? "yes, one track from /music" : "none"}`
   );
   if (i.projectInstructions) lines.push("", "PROJECT INSTRUCTIONS", i.projectInstructions.trim());
-  if (i.referenceUrl) {
-    lines.push("", "REFERENCE", `- ${i.referenceUrl}`);
+  if (i.referenceUrl || i.blogPostTitle) {
+    lines.push("", "REFERENCE", i.referenceUrl ? `- ${i.referenceUrl}` : `- Blog post (not on WordPress yet): ${i.blogPostTitle}`);
     const pg = i.referencePage;
     if (pg) {
       lines.push(

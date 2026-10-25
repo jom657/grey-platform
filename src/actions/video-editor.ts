@@ -7,6 +7,7 @@ import { ensureOutputFolder, resolveDriveLinks, type ResolveResult } from "@/lib
 import { submitTurn, sweepStaleRuns, VideoEditorError } from "@/lib/video-editor/run";
 import { getUsageToday } from "@/lib/video-editor/limits";
 import { clientDriveRoot } from "@/lib/blog/video/drive";
+import { settlePendingFinal } from "@/lib/blog/qa-video";
 import { extractFolderIdFromUrl } from "@/lib/google-drive";
 import { listBlogClients } from "@/actions/blog";
 import { ASPECT_RATIOS } from "@/lib/video-editor/presets";
@@ -145,6 +146,7 @@ export async function listVideoProjects(opts: { includeArchived?: boolean } = {}
       include: {
         preset: { select: { name: true } },
         createdBy: { select: { name: true, email: true } },
+        blogPost: { select: { title: true } },
         versions: { orderBy: { number: "desc" }, take: 1, select: { id: true, number: true, kind: true } },
       },
     }),
@@ -158,6 +160,7 @@ export async function listVideoProjects(opts: { includeArchived?: boolean } = {}
       id: p.id,
       title: p.title,
       presetName: p.preset?.name ?? null,
+      blogPostTitle: p.blogPost?.title ?? null,
       status: p.status,
       latestVersion: p.versions[0] ?? null,
       createdByName: p.createdBy.name ?? p.createdBy.email,
@@ -171,12 +174,15 @@ export async function getVideoProject(projectId: string) {
   const s = await rejectIfClient();
   if (!s.ok) return s;
   await sweepStaleRuns(projectId);
+  const linked = await prisma.videoProject.findUnique({ where: { id: projectId }, select: { blogPostId: true } });
+  if (linked?.blogPostId) await settlePendingFinal(linked.blogPostId).catch(() => undefined);
   const p = await prisma.videoProject.findUnique({
     where: { id: projectId },
     include: {
       preset: { select: { id: true, name: true, workflow: true } },
       createdBy: { select: { name: true, email: true } },
       clientAccount: { select: { id: true, businessName: true } },
+      blogPost: { select: { title: true, wpPostId: true, video: { select: { videoVersionId: true, pendingRunId: true } } } },
       sources: { orderBy: { createdAt: "asc" } },
       messages: { orderBy: { createdAt: "asc" } },
       versions: { orderBy: { number: "desc" } },
@@ -200,6 +206,15 @@ export async function getVideoProject(projectId: string) {
       referenceUrl: p.referenceUrl,
       preset: p.preset,
       client: p.clientAccount,
+      // Made from a blog post (Make Q&A video): its versions can become the post's video.
+      blogPost: p.blogPost
+        ? {
+            title: p.blogPost.title,
+            onWordPress: !!p.blogPost.wpPostId,
+            usedVersionId: p.blogPost.video?.videoVersionId ?? null,
+            makingFinal: !!p.blogPost.video?.pendingRunId,
+          }
+        : null,
       createdByName: p.createdBy.name ?? p.createdBy.email,
       outputFolderUrl: `https://drive.google.com/drive/folders/${p.outputDriveFolderId}`,
       activeRunId: p.runs[0]?.id ?? null,

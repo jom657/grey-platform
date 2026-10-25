@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { archiveVideoProject, setVideoProjectAllowPaid } from "@/actions/video-editor";
 import { StatusChip, UsagePill } from "./video-shared";
 import { VideoThread, type ThreadMessage } from "./VideoThread";
-import { VersionPanel, type VersionRow } from "./VersionPanel";
+import { VersionPanel, type PostLink, type VersionRow } from "./VersionPanel";
 import { useRunProgress } from "./useRunProgress";
 
 type Project = {
@@ -22,6 +22,7 @@ type Project = {
   archived: boolean;
   preset: { name: string } | null;
   client: { businessName: string } | null;
+  blogPost: PostLink | null;
   createdByName: string;
   outputFolderUrl: string;
   activeRunId: string | null;
@@ -96,6 +97,11 @@ export function VideoProjectView({
               <StatusChip status={project.status} />
               <span>{project.preset?.name ?? "No preset"}</span>
               {project.client && <span>· {project.client.businessName}</span>}
+              {project.blogPost && (
+                <Link href="/tools/content?tab=tracker" className="text-primary hover:underline">
+                  · Blog post: {project.blogPost.title}
+                </Link>
+              )}
               <span>
                 · {project.sources.length} source file{project.sources.length === 1 ? "" : "s"}
                 {project.sources.some((s) => s.pickedByAgent) && ` (${project.sources.filter((s) => s.pickedByAgent).length} found by Claude)`}
@@ -144,6 +150,7 @@ export function VideoProjectView({
           versions={project.versions}
           running={running}
           blockedReason={blockedReason}
+          blogPost={project.blogPost}
           onStarted={() => router.refresh()}
         />
       </div>

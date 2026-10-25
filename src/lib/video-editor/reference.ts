@@ -160,6 +160,12 @@ async function fromReader(fetchFn: FetchFn, url: string): Promise<ReferencePage 
   return text.length < 40 ? null : { url, title, text: cap(text), images, via: "reader" };
 }
 
+/** A linked blog post (Tools → Content → Make Q&A video), read from our own row: it may not be on WordPress yet. */
+export async function readBlogPostReference(postId: string): Promise<ReferencePage | null> {
+  const post = await prisma.blogPost.findUnique({ where: { id: postId }, select: { title: true, html: true } }).catch(() => null);
+  return post?.html ? page("", post.title, post.html, "blog-post") : null;
+}
+
 /** The reference page's text for the prompt, or null when nothing could read it. */
 export async function readReferencePage(url: string, clientAccountId: string | null, fetchFn: FetchFn = fetch): Promise<ReferencePage | null> {
   try {
