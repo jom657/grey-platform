@@ -71,15 +71,18 @@ afterEach(() => {
 it("marks Company items revealable only for admins/managers, links only for admins", async () => {
   asTeam("MEMBER");
   (listAgencyItems as jest.Mock).mockResolvedValue([item("t", "Agency/Tools"), item("c", "Agency/Company")]);
-  const rows = await listAgencyCredentials();
+  const res = await listAgencyCredentials();
+  if (!res.ok) throw new Error(res.error);
+  const rows = res.rows;
   expect(rows.map((r) => [r.id, r.canReveal])).toEqual([["t", true], ["c", false]]);
   expect(rows.every((r) => r.webUrl === null)).toBe(true);
 
   __resetAgencyCache();
   asTeam("ADMIN");
-  const adminRows = await listAgencyCredentials();
-  expect(adminRows.every((r) => r.canReveal)).toBe(true);
-  expect(adminRows[0].webUrl).toBe("https://vw/#/vault?itemId=t");
+  const adminRes = await listAgencyCredentials();
+  if (!adminRes.ok) throw new Error(adminRes.error);
+  expect(adminRes.rows.every((r) => r.canReveal)).toBe(true);
+  expect(adminRes.rows[0].webUrl).toBe("https://vw/#/vault?itemId=t");
 });
 
 it("refuses a MEMBER revealing a Company item without calling the bridge reveal", async () => {
@@ -140,16 +143,27 @@ it("validates input", async () => {
 it("syncs the vault and bypasses the cache when refreshing, not otherwise", async () => {
   asTeam("MEMBER");
   (listAgencyItems as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([item("t", "Agency/Tools")]);
-  expect(await listAgencyCredentials()).toEqual([]);
+  expect(await listAgencyCredentials()).toEqual({ ok: true, rows: [] });
   expect(syncVault).not.toHaveBeenCalled();
   const fresh = await listAgencyCredentials({ refresh: true });
   expect(syncVault).toHaveBeenCalledWith("agency");
-  expect(fresh.map((r) => r.id)).toEqual(["t"]);
+  if (!fresh.ok) throw new Error(fresh.error);
+  expect(fresh.rows.map((r) => r.id)).toEqual(["t"]);
 });
 
 it("still lists (from the bridge copy) if the sync fails", async () => {
   asTeam("MEMBER");
   (syncVault as jest.Mock).mockRejectedValueOnce(new Error("rate limited"));
   (listAgencyItems as jest.Mock).mockResolvedValue([item("t", "Agency/Tools")]);
-  expect((await listAgencyCredentials({ refresh: true })).map((r) => r.id)).toEqual(["t"]);
+  const res = await listAgencyCredentials({ refresh: true });
+  if (!res.ok) throw new Error(res.error);
+  expect(res.rows.map((r) => r.id)).toEqual(["t"]);
+});
+
+it("returns a clean error instead of throwing when the bridge list call fails", async () => {
+  asTeam("MEMBER");
+  (listAgencyItems as jest.Mock).mockRejectedValue(new Error("bridge down"));
+  const res = await listAgencyCredentials({ refresh: true });
+  expect(res.ok).toBe(false);
+  if (!res.ok) expect(res.error).toMatch(/vault bridge isn't responding/i);
 });
