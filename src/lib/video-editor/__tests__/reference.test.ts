@@ -1,12 +1,12 @@
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: { blogPost: { findFirst: jest.fn() }, blogAutomationConfig: { findUnique: jest.fn() } },
+  default: { blogPost: { findFirst: jest.fn(), findUnique: jest.fn() }, blogAutomationConfig: { findUnique: jest.fn() } },
 }));
 jest.mock("@/lib/blog/config", () => ({ getBlogWpCreds: jest.fn(() => null) }));
 
 import prisma from "@/lib/prisma";
 import { getBlogWpCreds } from "@/lib/blog/config";
-import { htmlToText, looksBlocked, readReferencePage, urlVariants } from "@/lib/video-editor/reference";
+import { htmlToText, looksBlocked, readBlogPostReference, readReferencePage, urlVariants } from "@/lib/video-editor/reference";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const URL_ = "https://prestigegaragedoorservices.com/garage-door-sensor-not-working/";
@@ -111,4 +111,17 @@ it("survives network errors and caps the text", async () => {
   expect(await readReferencePage(URL_, null, jest.fn(async () => Promise.reject(new Error("ECONNRESET"))))).toBeNull();
   db.blogPost.findFirst.mockResolvedValue({ title: "Long", html: `<p>${"word ".repeat(10_000)}</p>`, wpUrl: URL_ });
   expect((await readReferencePage(URL_, "c1", jest.fn()))!.text.length).toBeLessThanOrEqual(15_001);
+});
+
+describe("readBlogPostReference", () => {
+  it("reads a linked post that isn't on WordPress yet", async () => {
+    db.blogPost.findUnique.mockResolvedValue({ title: "Toilet keeps running", html: "<h2>Check the flapper</h2><p>A worn flapper lets water leak into the bowl all day long.</p>" });
+    const p = await readBlogPostReference("post1");
+    expect(p).toMatchObject({ title: "Toilet keeps running", via: "blog-post", url: "" });
+    expect(p!.text).toContain("Check the flapper");
+  });
+  it("returns null for an unknown post", async () => {
+    db.blogPost.findUnique.mockResolvedValue(null);
+    expect(await readBlogPostReference("nope")).toBeNull();
+  });
 });

@@ -17,6 +17,7 @@ export type ProjectRow = {
   id: string;
   title: string;
   presetName: string | null;
+  blogPostTitle: string | null;
   status: string;
   latestVersion: { id: string; number: number; kind: string } | null;
   createdByName: string;
@@ -146,6 +147,7 @@ export function VideoEditorView({
                           </span>
                           <span className="mt-1 block truncate text-[11.5px] leading-tight text-muted-foreground">
                             {p.latestVersion ? `v${p.latestVersion.number}${p.latestVersion.kind === "FINAL" ? " · final" : ""}` : "No version yet"}
+                            {p.blogPostTitle && " · from a blog post"}
                           </span>
                         </Link>
                       </TableCell>

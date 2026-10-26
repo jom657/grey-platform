@@ -229,7 +229,17 @@ export async function moveAllCredentialsToVault(): Promise<{
 // Tools → Vault (team). Company credentials + client logins + audit.
 // ---------------------------------------------------------------------------
 
-type AgencyRow = AgencyItem & { canReveal: boolean; webUrl: string | null };
+export type AgencyRow = AgencyItem & { canReveal: boolean; webUrl: string | null };
+export type AgencyListResult = { ok: true; rows: AgencyRow[] } | { ok: false; error: string };
+
+/**
+ * A client-safe message for a bridge failure. The real error is masked by
+ * Next.js in production anyway, so the UI shows this instead of a raw throw.
+ */
+function bridgeMessage(e: unknown): string {
+  if (e instanceof VaultBridgeError && e.code === "NOT_CONFIGURED") return "The vault isn't configured.";
+  return "The vault bridge isn't responding right now — it may be restarting. Try again in a moment.";
+}
 
 const AGENCY_TTL_MS = 60_000;
 let agencyCache: { at: number; items: AgencyItem[] } | null = null;
@@ -265,9 +275,9 @@ export async function getVaultStatus() {
  * bridge to sync with Vaultwarden so items added in the web vault show up; a
  * failed sync still lists what the bridge already has.
  */
-export async function listAgencyCredentials(opts: { refresh?: boolean } = {}): Promise<AgencyRow[]> {
+export async function listAgencyCredentials(opts: { refresh?: boolean } = {}): Promise<AgencyListResult> {
   const { role } = await requireAdminOrManager();
-  if (!isAgencyVaultConfigured()) return [];
+  if (!isAgencyVaultConfigured()) return { ok: true, rows: [] };
   if (opts.refresh) {
     agencyCache = null;
     try {
@@ -276,16 +286,32 @@ export async function listAgencyCredentials(opts: { refresh?: boolean } = {}): P
       console.warn("[vault] sync before list failed:", e instanceof Error ? e.message : e);
     }
   }
-  return (await agencyItems()).map((i) => ({
-    ...i,
-    canReveal: canRevealTier(role, i.collection),
-    webUrl: role === "ADMIN" ? vaultWebUrl(i.id) : null,
-  }));
+  try {
+    const items = await agencyItems();
+    return {
+      ok: true,
+      rows: items.map((i) => ({
+        ...i,
+        canReveal: canRevealTier(role, i.collection),
+        webUrl: role === "ADMIN" ? vaultWebUrl(i.id) : null,
+      })),
+    };
+  } catch (e) {
+    // A bridge outage must not surface as an opaque "Server Components render"
+    // error — return a clean message the Company tab can show inline.
+    console.error("[vault] listAgencyCredentials failed:", e instanceof Error ? e.message : e);
+    return { ok: false, error: bridgeMessage(e) };
+  }
 }
 
 export async function revealAgencyCredential(itemId: string): Promise<RevealResult> {
   const { userId, role } = await requireAdminOrManager();
-  const known = (await agencyItems()).find((i) => i.id === itemId);
+  let known;
+  try {
+    known = (await agencyItems()).find((i) => i.id === itemId);
+  } catch (e) {
+    return { ok: false, error: bridgeMessage(e) };
+  }
   if (!known) return { ok: false, error: "Credential not found" };
   if (!canRevealTier(role, known.collection)) return { ok: false, error: "Admins and managers only" };
   const limited = limitError(userId);

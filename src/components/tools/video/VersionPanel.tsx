@@ -4,10 +4,11 @@ import { useState, useTransition } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
-import { Download, ExternalLink, Film, Loader2, Sparkles } from "lucide-react";
+import { Check, Download, ExternalLink, Film, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { renderFinal } from "@/actions/video-editor";
+import { choosePostVersion } from "@/actions/blog-qa-video";
 import { Pane, SectionHeader, StatusChip, fmtDuration } from "./video-shared";
 
 export type VersionRow = {
@@ -24,18 +25,23 @@ export type VersionRow = {
   createdAt: string;
 };
 
+/** A project made from a blog post (Tools → Content → Make Q&A video). */
+export type PostLink = { title: string; onWordPress: boolean; usedVersionId: string | null; makingFinal: boolean };
+
 export function VersionPanel({
   projectId,
   versions,
   running,
   blockedReason,
   onStarted,
+  blogPost = null,
 }: {
   projectId: string;
   versions: VersionRow[];
   running: boolean;
   blockedReason: string | null;
   onStarted: () => void;
+  blogPost?: PostLink | null;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [starting, start] = useTransition();
@@ -50,6 +56,15 @@ export function VersionPanel({
         return;
       }
       toast.success(r.pending ? "Final render queued after the current run" : "Final render started");
+      onStarted();
+    });
+
+  const chooseForPost = () =>
+    start(async () => {
+      if (!v) return;
+      const r = await choosePostVersion(v.id);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(r.rendering ? "Making the final. It becomes the post's video when it's done." : "This version is now the post's video");
       onStarted();
     });
 
@@ -105,6 +120,21 @@ export function VersionPanel({
               </a>
             </Button>
             <div className="flex-1" />
+            {blogPost && !blogPost.onWordPress && v.id === versions[0]?.id && (
+              blogPost.usedVersionId === v.id ? (
+                <span className="flex items-center gap-1.5 text-[12.5px] text-emerald-700 dark:text-emerald-300">
+                  <Check className="h-4 w-4" /> The post&apos;s video
+                </span>
+              ) : blogPost.makingFinal ? (
+                <span className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Making the final for the post
+                </span>
+              ) : (
+                <Button size="sm" variant="outline" className="gap-1.5" onClick={chooseForPost} disabled={starting || running || !!blockedReason}>
+                  <Check className="h-4 w-4" /> Use for post
+                </Button>
+              )
+            )}
             <Button size="sm" className="gap-1.5" onClick={final} disabled={!hasDraft || starting || !!blockedReason}>
               {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               Render final

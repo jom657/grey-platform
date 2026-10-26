@@ -2632,6 +2632,7 @@ model BlogPost {
   updatedAt          DateTime        @updatedAt
   socialPosts        SocialPost[]
   video              BlogVideo?
+  videoProject       VideoProject?
 
   @@index([clientAccountId, createdAt])
   @@index([status])
@@ -2668,6 +2669,9 @@ model BlogVideo {
   // queue wait); the stale check counts from here.
   renderStartedAt  DateTime?
   finishedAt       DateTime?
+  // Video editor version used as the post's video; pendingRunId = FINAL run awaited for it.
+  videoVersionId   String?
+  pendingRunId     String?
   updatedAt        DateTime  @updatedAt
 
   @@index([clientAccountId])
@@ -2766,6 +2770,9 @@ model VideoProject {
   outputDriveFolderId String
   // The client's Drive folder the agent may search during runs (set when a client is picked).
   clientDriveFolderId String?
+  // Made from a blog post (Tools → Content → Make Q&A video); one project per post.
+  blogPostId          String?        @unique
+  blogPost            BlogPost?      @relation(fields: [blogPostId], references: [id], onDelete: SetNull)
   allowPaid           Boolean        @default(false)
   status              String         @default("IDLE") // IDLE | RUNNING | FAILED
   lastRunAt           DateTime?

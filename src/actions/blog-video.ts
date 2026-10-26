@@ -28,7 +28,8 @@ export async function getBlogVideo(postId: string): Promise<BlogVideoView | null
   await requireAdminOrManager();
   const v = await prisma.blogVideo.findUnique({ where: { blogPostId: postId }, include: { blogPost: { select: { wpUrl: true } } } });
   if (!v) return null;
-  const stale = isStale(v);
+  // Video editor rows follow their run (blog-qa-video.ts), not the old job timeout.
+  const stale = v.template !== "video-editor" && isStale(v);
   return {
     status: stale ? "FAILED" : (v.status as BlogVideoView["status"]),
     template: v.template,
