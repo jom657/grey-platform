@@ -17,12 +17,12 @@ import {
   countLegacyPasswords,
   moveAllCredentialsToVault,
   type getVaultStatus,
+  type AgencyRow,
 } from "@/actions/vault";
 import { RevealButton } from "./RevealButton";
 import { SaveLoginDialog } from "./SaveLoginDialog";
 
 type Status = Awaited<ReturnType<typeof getVaultStatus>>;
-type AgencyRow = Awaited<ReturnType<typeof listAgencyCredentials>>[number];
 type EntryRow = Awaited<ReturnType<typeof listVaultEntries>>[number];
 type AuditRow = Awaited<ReturnType<typeof listVaultAudit>>[number];
 type Tab = "company" | "clients" | "audit";
@@ -105,19 +105,28 @@ export function VaultView({ status }: { status: Status }) {
 
 function CompanyTab({ status }: { status: Status }) {
   const [rows, setRows] = useState<AgencyRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [saving, setSaving] = useState(false);
   const [loading, startLoading] = useTransition();
 
   // refresh = ask the bridge to sync with Vaultwarden first, so logins added or
-  // moved in the web vault show up. Done on page open and via Resync.
+  // moved in the web vault show up. Done on page open and via Resync. A bridge
+  // outage comes back as { ok: false } → shown inline, never a raw throw.
   const load = useCallback((refresh = false) => {
     startLoading(async () => {
       try {
-        setRows(await listAgencyCredentials({ refresh }));
+        const res = await listAgencyCredentials({ refresh });
+        if (res.ok) {
+          setRows(res.rows);
+          setError(null);
+        } else {
+          setRows([]);
+          setError(res.error);
+        }
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : "Couldn't load company logins");
         setRows([]);
+        setError(e instanceof Error ? e.message : "Couldn't load company logins");
       }
     });
   }, []);
@@ -162,7 +171,18 @@ function CompanyTab({ status }: { status: Status }) {
         </Button>
       </div>
 
-      {rows === null || (loading && rows.length === 0) ? (
+      {error ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 bg-amber-500/[0.08] ring-1 ring-inset ring-amber-500/20">
+          <div className="flex items-center gap-2.5 text-[12.5px] text-amber-700 dark:text-amber-300">
+            <ShieldAlert className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button size="sm" variant="outline" className="h-8 shrink-0" disabled={loading} onClick={() => load(true)}>
+            {loading && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+            Retry
+          </Button>
+        </div>
+      ) : rows === null || (loading && rows.length === 0) ? (
         <div className="flex justify-center py-14">
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         </div>

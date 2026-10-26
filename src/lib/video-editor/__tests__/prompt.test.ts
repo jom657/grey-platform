@@ -108,3 +108,16 @@ it("keeps the last 10 messages verbatim and summarizes older ones", () => {
   const verbatim = d.split("Recent:")[1];
   expect(verbatim).not.toContain("m3");
 });
+
+describe("blog post reference", () => {
+  const pg = { url: "", title: "Toilet keeps running", text: "## Check the flapper", images: [], via: "blog-post" as const };
+  it("adds REFERENCE from a linked post with no URL", () => {
+    const out = buildEditorPrompt({ ...base, referenceUrl: null, blogPostTitle: "Toilet keeps running", referencePage: pg });
+    expect(out).toContain("REFERENCE");
+    expect(out).toContain("- Blog post (not on WordPress yet): Toilet keeps running");
+    expect(out).toContain("## Check the flapper");
+  });
+  it("has no REFERENCE without a URL or a post", () => {
+    expect(buildEditorPrompt({ ...base, referenceUrl: null, blogPostTitle: null, referencePage: null })).not.toContain("REFERENCE");
+  });
+});

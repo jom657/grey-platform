@@ -12,7 +12,7 @@ import { buildClientContextFromBrain } from "@/lib/clients/brain-context";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { checkRunAllowed } from "@/lib/video-editor/limits";
 import { buildEditorPrompt } from "@/lib/video-editor/prompt";
-import { readReferencePage } from "@/lib/video-editor/reference";
+import { readBlogPostReference, readReferencePage } from "@/lib/video-editor/reference";
 import type { Workflow } from "@/lib/video-editor/presets";
 import type { SourceFile } from "@/lib/video-editor/sources";
 
@@ -117,8 +117,15 @@ async function launchRun(project: ProjectWithPreset, appUrl: string, kind: "EDIT
     clientContext = buildClientContextFromBrain(c?.brain, null) || c?.aiContext?.trim() || null;
   }
   const settings = (project.settings ?? {}) as Record<string, unknown>;
-  const referencePage = project.referenceUrl ? await readReferencePage(project.referenceUrl, project.clientAccountId).catch(() => null) : null;
-  if (project.referenceUrl && !referencePage)
+  const blogPost = project.blogPostId
+    ? await prisma.blogPost.findUnique({ where: { id: project.blogPostId }, select: { title: true } }).catch(() => null)
+    : null;
+  const referencePage = project.blogPostId
+    ? await readBlogPostReference(project.blogPostId)
+    : project.referenceUrl
+      ? await readReferencePage(project.referenceUrl, project.clientAccountId).catch(() => null)
+      : null;
+  if ((project.referenceUrl || project.blogPostId) && !referencePage)
     await prisma.videoMessage
       .create({ data: { projectId, role: "SYSTEM", content: "MagnetOS couldn't read the reference page. Paste its text here if the run needs it.", runId: run.id } })
       .catch(() => undefined);
@@ -140,7 +147,8 @@ async function launchRun(project: ProjectWithPreset, appUrl: string, kind: "EDIT
       music: settings.music !== false,
     },
     projectInstructions: project.instructions,
-    referenceUrl: project.referenceUrl,
+    referenceUrl: project.blogPostId ? null : project.referenceUrl,
+    blogPostTitle: blogPost?.title ?? null,
     allowPaid: project.allowPaid,
     clientContext,
     nextVersion: (latest?.number ?? 0) + 1,
