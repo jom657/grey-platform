@@ -28,7 +28,9 @@ export function FixQueue({ rows, onOpen, showClient }: { rows: FixRow[]; onOpen:
             <th className="p-2.5">Fix</th>
             {showClient && <th className="p-2.5">Client</th>}
             <th className="p-2.5">Page</th>
-            <th className="p-2.5">Expected gain</th>
+            <th className="p-2.5" title="Title/meta: estimated extra clicks a month. Refresh: clicks lost over 3 months. Schema: the page's search impressions.">
+              Impact
+            </th>
             <th className="p-2.5">Status</th>
             <th className="p-2.5">Found</th>
           </tr>

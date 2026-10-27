@@ -3,8 +3,17 @@ jest.mock("@/lib/agents/auth", () => ({ requireAdminOrManager: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    seoFix: { findUnique: jest.fn(), update: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
-    seoFixConfig: { upsert: jest.fn() },
+    seoFix: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { expectedGain: 0 } }),
+      count: jest.fn().mockResolvedValue(0),
+      groupBy: jest.fn().mockResolvedValue([]),
+    },
+    seoScan: { findMany: jest.fn().mockResolvedValue([]) },
+    seoFixConfig: { upsert: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     systemSettings: { upsert: jest.fn() },
     clientAccount: { findUnique: jest.fn().mockResolvedValue({ magnetClientId: 7 }) },
   },
@@ -20,7 +29,18 @@ jest.mock("@/lib/magnet/db", () => ({ magnetQuery: jest.fn(), isMagnetConfigured
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { startSeoScan } from "@/lib/seo-autopilot/scan";
-import { markSeoFixDone, skipSeoFix, scanClientNow, updateSeoFixConfig, reopenSeoFix, updateSeoAutopilotDailyCap } from "@/actions/seo-fixes";
+import { autopilotClients } from "@/lib/seo-autopilot/fanout";
+import { checkAutopilotRunAllowed } from "@/lib/seo-autopilot/limits";
+import {
+  markSeoFixDone,
+  skipSeoFix,
+  scanClientNow,
+  updateSeoFixConfig,
+  reopenSeoFix,
+  updateSeoAutopilotDailyCap,
+  listSeoFixes,
+  listSeoClients,
+} from "@/actions/seo-fixes";
 
 type M = jest.Mock;
 const db = prisma as unknown as Record<string, Record<string, M>>;
@@ -99,4 +119,39 @@ test("only admins change the daily run cap; it's clamped to 1–200", async () =
   expect(db.systemSettings.upsert.mock.calls[0][0].update).toEqual({ seoAutopilotDailyRunCap: 1 });
   await updateSeoAutopilotDailyCap(999);
   expect(db.systemSettings.upsert.mock.calls[1][0].update).toEqual({ seoAutopilotDailyRunCap: 200 });
+});
+
+test("the clicks/mo estimate only adds up title/meta fixes (schema and refresh aren't monthly clicks)", async () => {
+  await listSeoFixes({});
+  expect(db.seoFix.aggregate.mock.calls[0][0].where).toMatchObject({ status: "OPEN", type: "TITLE_META" });
+
+  (autopilotClients as M).mockResolvedValue([{ id: "c1", businessName: "Acme", enabled: true }]);
+  (checkAutopilotRunAllowed as M).mockResolvedValue({ ok: true, used: 0, cap: 40 });
+  db.seoFix.groupBy.mockResolvedValue([]);
+  await listSeoClients();
+  const gainGroup = db.seoFix.groupBy.mock.calls.find((c) => c[0]._sum)?.[0];
+  expect(gainGroup.where).toMatchObject({ status: "OPEN", type: "TITLE_META" });
+});
+
+test("fix rows carry an honest label built from the evidence", async () => {
+  db.seoFix.findMany.mockResolvedValue([
+    {
+      id: "f1",
+      clientAccountId: "c1",
+      clientAccount: { businessName: "Acme" },
+      type: "SCHEMA",
+      status: "OPEN",
+      pageUrlRaw: "https://a.com/x",
+      query: null,
+      expectedGain: 3,
+      gainLabel: "rich result eligible",
+      evidence: { impressions90d: 300 },
+      liveCheck: null,
+      createdAt: new Date(),
+      doneAt: null,
+      result: null,
+    },
+  ]);
+  const r = await listSeoFixes({});
+  expect(r.rows[0].gainLabel).toBe("300 impressions (90 days)");
 });

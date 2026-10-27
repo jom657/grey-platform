@@ -12,7 +12,7 @@ import { verifyDoneFix } from "@/lib/seo-autopilot/followups";
 import { fetchPageMetrics } from "@/lib/seo-autopilot/gsc";
 import { checkAutopilotRunAllowed } from "@/lib/seo-autopilot/limits";
 import { autopilotClients } from "@/lib/seo-autopilot/fanout";
-import { howToApply } from "@/lib/seo-autopilot/instructions";
+import { gainLabelFor, howToApply } from "@/lib/seo-autopilot/instructions";
 import type { SeoPlugin } from "@/lib/seo-autopilot/page-reader";
 import { DEFAULT_CAP, MAX_CAP, MIN_CAP, OPEN_LIMIT, SCAN_STALE_MS } from "@/lib/seo-autopilot/constants";
 
@@ -58,7 +58,8 @@ export async function listSeoFixes(filter: {
       take: 300,
       include: { clientAccount: { select: { businessName: true } } },
     }),
-    prisma.seoFix.aggregate({ where: { status: "OPEN", type: { in: ["TITLE_META", "REFRESH"] } }, _sum: { expectedGain: true } }),
+    // Only title/meta gains are monthly click estimates; schema and refresh gains are other units.
+    prisma.seoFix.aggregate({ where: { status: "OPEN", type: "TITLE_META" }, _sum: { expectedGain: true } }),
     prisma.seoFix.count({ where: { status: "DONE", doneAt: { gte: monthStart } } }),
   ]);
   const open = await prisma.seoFix.count({ where: { status: "OPEN" } });
@@ -72,7 +73,7 @@ export async function listSeoFixes(filter: {
       pageUrl: r.pageUrlRaw,
       query: r.query,
       expectedGain: r.expectedGain,
-      gainLabel: r.gainLabel,
+      gainLabel: gainLabelFor(r.type, r.gainLabel, (r.evidence ?? {}) as Record<string, unknown>),
       liveCheck: r.liveCheck,
       createdAt: r.createdAt.toISOString(),
       doneAt: r.doneAt?.toISOString() ?? null,
@@ -110,7 +111,7 @@ export async function listSeoClients(): Promise<{
   const since28 = new Date(Date.now() - 28 * DAY);
   const [configs, openGroups, doneGroups, scans, usage] = await Promise.all([
     prisma.seoFixConfig.findMany({ where: { clientAccountId: { in: ids } } }),
-    prisma.seoFix.groupBy({ by: ["clientAccountId"], where: { clientAccountId: { in: ids }, status: "OPEN" }, _count: { _all: true }, _sum: { expectedGain: true } }),
+    prisma.seoFix.groupBy({ by: ["clientAccountId"], where: { clientAccountId: { in: ids }, status: "OPEN" }, _count: { _all: true } }),
     prisma.seoFix.groupBy({ by: ["clientAccountId"], where: { clientAccountId: { in: ids }, status: "DONE", doneAt: { gte: since28 } }, _count: { _all: true } }),
     prisma.seoScan.findMany({
       where: { clientAccountId: { in: ids }, kind: "SCAN" },
@@ -120,6 +121,13 @@ export async function listSeoClients(): Promise<{
     }),
     checkAutopilotRunAllowed(),
   ]);
+  // Est. gain is clicks/mo: title/meta only (schema and refresh gains are other units).
+  const gainGroups = await prisma.seoFix.groupBy({
+    by: ["clientAccountId"],
+    where: { clientAccountId: { in: ids }, status: "OPEN", type: "TITLE_META" },
+    _sum: { expectedGain: true },
+  });
+  const gain = new Map(gainGroups.map((g) => [g.clientAccountId, g._sum.expectedGain ?? 0]));
   const cfg = new Map(configs.map((c) => [c.clientAccountId, c]));
   const open = new Map(openGroups.map((g) => [g.clientAccountId, g]));
   const done = new Map(doneGroups.map((g) => [g.clientAccountId, g._count._all]));
@@ -137,7 +145,7 @@ export async function listSeoClients(): Promise<{
         cap: cfg.get(c.id)?.cap ?? DEFAULT_CAP,
         open: openCount,
         done28d: done.get(c.id) ?? 0,
-        openGain: o?._sum.expectedGain ?? 0,
+        openGain: gain.get(c.id) ?? 0,
         lastScanAt: cfg.get(c.id)?.lastScanAt?.toISOString() ?? null,
         scanning: !!s && s.status === "RUNNING" && s.startedAt.getTime() > fresh,
         lastScanMessage: s?.message ?? null,
@@ -188,7 +196,7 @@ export async function getSeoFix(id: string): Promise<FixDetail | null> {
     pageUrlNormalized: r.pageUrl,
     query: r.query,
     expectedGain: r.expectedGain,
-    gainLabel: r.gainLabel,
+    gainLabel: gainLabelFor(r.type, r.gainLabel, (r.evidence ?? {}) as Record<string, unknown>),
     liveCheck: r.liveCheck,
     createdAt: r.createdAt.toISOString(),
     doneAt: r.doneAt?.toISOString() ?? null,
