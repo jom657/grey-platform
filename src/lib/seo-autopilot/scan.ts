@@ -13,6 +13,7 @@ import { auditSchema, schemaTypes } from "./schema-audit";
 import { selectCandidates, isSuppressed, type Candidate, type ExistingFix } from "./select";
 import { classifyPage, normalizePageUrl } from "./urls";
 import { checkAutopilotRunAllowed } from "./limits";
+import { gainLabelFor } from "./instructions";
 import { DEFAULT_CAP, MAX_PAGE_READS, OPEN_LIMIT, SCAN_STALE_MS, SEO_AUTOPILOT_KEY } from "./constants";
 
 export const ALL_FIX_TYPES: SeoFixType[] = ["TITLE_META", "SCHEMA", "REFRESH"];
@@ -155,7 +156,7 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
           pageUrlRaw: page.pageUrlRaw,
           query: null,
           expectedGain: lost,
-          gainLabel: `${lost} clicks lost`,
+          gainLabel: gainLabelFor("CHECK_INDEXING", null, evidence),
           evidence: { ...evidence, reason },
           current: {},
           plugin: null,
@@ -200,7 +201,7 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
           pageUrlRaw: page.pageUrlRaw,
           query: page.lostQueries[0]?.query ?? null,
           expectedGain: lost,
-          gainLabel: `${lost} clicks lost`,
+          gainLabel: gainLabelFor("REFRESH", null, evidence),
           evidence,
           current: { title: r.head.title, contentHash: r.head.contentHash },
           plugin: r.head.plugin,
@@ -234,7 +235,7 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
           pageUrlRaw: page.pageUrlRaw,
           query: null,
           expectedGain: Math.round(page.impressions / 100),
-          gainLabel: "rich result eligible",
+          gainLabel: gainLabelFor("SCHEMA", null, { impressions90d: page.impressions }),
           evidence: { missing: gap.missing, invalid: gap.invalid, impressions90d: page.impressions },
           current: { types: schemaTypes(r.head.jsonLd), jsonLd: r.head.jsonLd },
           plugin: r.head.plugin,

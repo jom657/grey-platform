@@ -192,7 +192,10 @@ export function SeoFixesView({
         />
         <p className="text-[12.5px] text-muted-foreground tabular-nums">
           <span className="font-semibold text-foreground">{strip.open}</span> open · <span className="font-semibold text-foreground">{strip.doneThisMonth}</span> done this month ·{" "}
-          <span className="font-semibold text-foreground">+{strip.openGain}</span> clicks/mo est. ·{" "}
+          <span title="Estimated extra clicks a month from open title/meta fixes">
+            <span className="font-semibold text-foreground">+{strip.openGain}</span> clicks/mo est.
+          </span>{" "}
+          ·{" "}
           {clients.isAdmin ? (
             <DailyCapEditor used={clients.usage.used} cap={clients.usage.cap} onSaved={refreshClients} />
           ) : (

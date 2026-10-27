@@ -392,12 +392,13 @@ export function FixPanel({ fixId, onClose, onChanged }: { fixId: string | null; 
                 right={
                   fix.type === "SCHEMA" ? (
                     <a
-                      href={`https://search.google.com/test/rich-results?url=${encodeURIComponent(fix.pageUrl)}`}
+                      href={`https://validator.schema.org/#url=${encodeURIComponent(fix.pageUrl)}`}
                       target="_blank"
                       rel="noreferrer"
                       className={LINK_BTN}
+                      title="Reads every schema type on the page (Google's Rich Results Test skips Service)"
                     >
-                      Rich Results Test <ExternalLink className="h-3 w-3" />
+                      Schema Markup Validator <ExternalLink className="h-3 w-3" />
                     </a>
                   ) : undefined
                 }

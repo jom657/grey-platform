@@ -250,7 +250,9 @@ export function ClientsView({
                 <th className="p-2.5">Client</th>
                 <th className="p-2.5 text-center">Open</th>
                 <th className="p-2.5 text-center">Done (28d)</th>
-                <th className="p-2.5">Est. gain</th>
+                <th className="p-2.5" title="Estimated extra clicks a month from open title/meta fixes">
+                  Est. clicks/mo
+                </th>
                 <th className="p-2.5">Last scan</th>
                 <th className="p-2.5" />
               </tr>
@@ -273,7 +275,7 @@ export function ClientsView({
                     {r.done28d}
                   </td>
                   <td className="p-2.5 tabular-nums">
-                    {r.openGain ? `+${r.openGain} clicks/mo` : "—"}
+                    {r.openGain ? `+${r.openGain}` : "—"}
                   </td>
                   <td className="p-2.5 max-w-[300px]">
                     {r.lastScanAt ? (
