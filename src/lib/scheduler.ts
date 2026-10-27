@@ -15,6 +15,7 @@ import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
 import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
+import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
 
 let started = false;
 
@@ -133,6 +134,19 @@ export function startScheduler() {
     } catch (err) {
       console.error("[scheduler] lsa follow-ups crashed:", err);
       recordBeat("lsa-followups", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // SEO Autopilot follow-ups — daily 19:30 UTC (3:30 AM PHT). Live checks for
+  // fixes marked done + 28-day before/after results once they're due.
+  cron.schedule("30 19 * * *", async () => {
+    try {
+      const { verified, measured } = await tickSeoFixFollowups();
+      if (verified > 0 || measured > 0) console.log(`[scheduler] seo fix follow-ups: ${verified} checked, ${measured} measured`);
+      recordBeat("seo-fix-followups", true, `verified=${verified} measured=${measured}`);
+    } catch (err) {
+      console.error("[scheduler] seo fix follow-ups crashed:", err);
+      recordBeat("seo-fix-followups", false, err instanceof Error ? err.message : String(err));
     }
   });
 

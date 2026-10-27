@@ -64,3 +64,5 @@ next-env.d.ts
 # when debugging schemas; not production code)
 /scripts/
 /.claude/skills/
+
+.superpowers/

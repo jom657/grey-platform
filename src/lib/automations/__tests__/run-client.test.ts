@@ -2,20 +2,26 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     clientAccount: { findUnique: jest.fn() },
-    automation: { findUniqueOrThrow: jest.fn() },
+    automation: { findUniqueOrThrow: jest.fn(), findUnique: jest.fn() },
     skillRun: { findFirst: jest.fn(), findMany: jest.fn() },
   },
 }));
 const runClientOnce = jest.fn();
 jest.mock("@/lib/automations/scheduler", () => ({ runClientOnce: (...a: unknown[]) => runClientOnce(...a) }));
 jest.mock("@/lib/automations/discord-digest", () => ({ maybeSendClientDiscordDigest: jest.fn() }));
+const startSeoScan = jest.fn();
+const runSeoScan = jest.fn();
+jest.mock("@/lib/seo-autopilot/scan", () => ({
+  startSeoScan: (...a: unknown[]) => startSeoScan(...a),
+  runSeoScan: (...a: unknown[]) => runSeoScan(...a),
+}));
 
 import prisma from "@/lib/prisma";
-import { activeRunsByClient, checkClientRunnable, startAutomationForClient } from "@/lib/automations/run-client";
+import { activeRunsByClient, checkClientRunnable, runAutomationForClient, startAutomationForClient } from "@/lib/automations/run-client";
 
 const db = prisma as unknown as {
   clientAccount: { findUnique: jest.Mock };
-  automation: { findUniqueOrThrow: jest.Mock };
+  automation: { findUniqueOrThrow: jest.Mock; findUnique: jest.Mock };
   skillRun: { findFirst: jest.Mock; findMany: jest.Mock };
 };
 
@@ -24,6 +30,25 @@ beforeEach(() => {
   db.clientAccount.findUnique.mockResolvedValue({ businessName: "Acme", aiContext: "ctx", status: "ACTIVE" });
   db.automation.findUniqueOrThrow.mockResolvedValue({ skillId: "s1", input: {}, skill: { name: "photo_optimization" } });
   db.skillRun.findFirst.mockResolvedValue(null);
+  db.automation.findUnique.mockResolvedValue({ key: "photo-optimization" });
+});
+
+describe("SEO Autopilot through the generic Run now", () => {
+  it("start routes to startSeoScan (a scan with a scanId), not a bare skill run", async () => {
+    db.automation.findUnique.mockResolvedValue({ key: "seo-autopilot" });
+    startSeoScan.mockResolvedValue({ ok: true, message: "Scan started." });
+    expect(await startAutomationForClient("a1", "c1")).toEqual({ ok: true, message: "Scan started." });
+    expect(startSeoScan).toHaveBeenCalledWith({ clientAccountId: "c1", trigger: "MANUAL" });
+    expect(runClientOnce).not.toHaveBeenCalled();
+  });
+  it("run awaits runSeoScan with the automation's skill", async () => {
+    db.automation.findUnique.mockResolvedValue({ key: "seo-autopilot" });
+    db.automation.findUniqueOrThrow.mockResolvedValue({ skillId: "s9", input: {}, skill: { name: "seo_autopilot" } });
+    runSeoScan.mockResolvedValue({ ok: true, status: "drafted", message: "3 fixes", added: 3 });
+    expect(await runAutomationForClient("a1", "c1")).toEqual({ ok: true, message: "3 fixes" });
+    expect(runSeoScan).toHaveBeenCalledWith({ clientAccountId: "c1", trigger: "MANUAL", automationId: "a1", skillId: "s9", skillName: "seo_autopilot" });
+    expect(runClientOnce).not.toHaveBeenCalled();
+  });
 });
 
 describe("checkClientRunnable", () => {

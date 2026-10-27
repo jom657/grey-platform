@@ -50,6 +50,7 @@ import { computeDetailedAnalytics } from "@/lib/magnet/detailed-queries";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { registerGhlTools } from "@/lib/crm/mcp-tools";
 import { registerPhotoTools } from "@/lib/photos/mcp-tools";
+import { registerSeoFixTools } from "@/lib/seo-autopilot/mcp-tools";
 import { registerBlogTools } from "@/lib/blog/mcp-tools";
 import { redactSectionDataString } from "@/lib/vault/redact";
 import { registerVaultTools } from "@/lib/vault/mcp-tools";
@@ -1400,6 +1401,11 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // The sidecar agent judges photos; MagnetOS does all file work + publishing.
   // See src/lib/photos/mcp-tools.ts.
   registerPhotoTools(server);
+
+  // ── SEO Autopilot ─────────────────────────────────────────────────────────
+  // MagnetOS detects fixes from GSC; the sidecar agent drafts them; MagnetOS
+  // validates and queues them. See src/lib/seo-autopilot/mcp-tools.ts.
+  registerSeoFixTools(server);
 
   // ── Blog & Social automation ──────────────────────────────────────────────
   // The sidecar agent writes; MagnetOS validates, stores and publishes.
