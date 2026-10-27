@@ -1,0 +1,150 @@
+"use client";
+
+import { useState } from "react";
+import { formatDistanceToNow } from "date-fns";
+import { Loader2, Play, Settings2 } from "lucide-react";
+import { toast } from "sonner";
+import type { SeoFixType } from "@prisma/client";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { scanClientNow, type SeoClientRow } from "@/actions/seo-fixes";
+import { SCAN_TYPES, TYPE_LABEL } from "./fix-shared";
+
+function StatusChip({ r }: { r: SeoClientRow }) {
+  const chip = (label: string, cls: string) => (
+    <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${cls}`}>{label}</span>
+  );
+  if (r.scanning) return chip("Scanning…", "bg-sky-500/12 text-sky-600 dark:text-sky-300 ring-sky-500/25");
+  if (!r.enabled) return chip("Off", "bg-muted text-muted-foreground ring-border/50");
+  if (r.paused) return chip(`Paused: ${r.open} open`, "bg-amber-500/12 text-amber-600 dark:text-amber-300 ring-amber-500/25");
+  return null;
+}
+
+function ScanNow({ r, onStarted }: { r: SeoClientRow; onStarted: () => void }) {
+  const [types, setTypes] = useState<SeoFixType[]>(SCAN_TYPES);
+  const [open, setOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
+  async function start() {
+    setStarting(true);
+    try {
+      const res = await scanClientNow(r.id, types);
+      if (res.ok) {
+        toast.success(`${r.businessName}: ${res.message}`);
+        setOpen(false);
+      } else toast.error(`${r.businessName}: ${res.message}`);
+    } catch {
+      toast.error(`${r.businessName}: couldn't start the scan. Try again.`);
+    } finally {
+      setStarting(false);
+      onStarted();
+    }
+  }
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={r.scanning}>
+          {r.scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+          {r.scanning ? "Scanning…" : "Scan now"}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64 space-y-3">
+        <p className="text-[12.5px] font-semibold">Scan {r.businessName} for</p>
+        <div className="space-y-2">
+          {SCAN_TYPES.map((t) => (
+            <label key={t} className="flex items-center gap-2 text-[12.5px]">
+              <Checkbox
+                checked={types.includes(t)}
+                onCheckedChange={(v) => setTypes((cur) => (v ? [...cur, t] : cur.filter((x) => x !== t)))}
+              />
+              {TYPE_LABEL[t]}
+            </label>
+          ))}
+        </div>
+        <p className="text-[11.5px] text-muted-foreground">Adds up to {r.cap} new fixes. Takes a few minutes.</p>
+        <Button size="sm" className="w-full" disabled={starting || types.length === 0} onClick={start}>
+          {starting && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+          Start scan
+        </Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/* By client view: one row per active client with its queue, last scan and Scan now. */
+export function ClientsView({
+  rows,
+  canManage,
+  onPickClient,
+  onSettings,
+  onChanged,
+}: {
+  rows: SeoClientRow[];
+  canManage: boolean;
+  onPickClient: (id: string) => void;
+  onSettings: (r: SeoClientRow) => void;
+  onChanged: () => void;
+}) {
+  if (rows.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-border/60 bg-card/20 px-6 py-16 text-center">
+        <p className="text-[14px] font-semibold">No active clients with GSC data</p>
+        <p className="mt-1 text-[12.5px] text-muted-foreground">Link a client to its analytics client in Project Settings first.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="analytics-table-scroll overflow-auto rounded-2xl border border-border/60 max-h-[72vh]">
+      <table className="w-full min-w-[900px] text-[12.5px]">
+        <thead className="sticky top-0 z-10 bg-card">
+          <tr className="text-left text-[10.5px] uppercase tracking-wide text-muted-foreground">
+            <th className="p-2.5">Client</th>
+            <th className="p-2.5 text-center">Open</th>
+            <th className="p-2.5 text-center">Done (28d)</th>
+            <th className="p-2.5">Est. gain</th>
+            <th className="p-2.5">Last scan</th>
+            <th className="p-2.5" />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} onClick={() => onPickClient(r.id)} className="cursor-pointer border-t border-border/50 align-top hover:bg-muted/30">
+              <td className="p-2.5">
+                <p className="font-medium">{r.businessName}</p>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  <StatusChip r={r} />
+                </div>
+              </td>
+              <td className="p-2.5 text-center tabular-nums">{r.open}</td>
+              <td className="p-2.5 text-center tabular-nums">{r.done28d}</td>
+              <td className="p-2.5 tabular-nums">{r.openGain ? `+${r.openGain} clicks/mo` : "—"}</td>
+              <td className="p-2.5 max-w-[300px]">
+                {r.lastScanAt ? (
+                  <span className="text-muted-foreground">{formatDistanceToNow(new Date(r.lastScanAt), { addSuffix: true })}</span>
+                ) : (
+                  <span className="text-muted-foreground">Not scanned yet</span>
+                )}
+                {!r.scanning && r.lastScanMessage && (
+                  <p className={`line-clamp-2 ${r.lastScanFailed ? "text-rose-600 dark:text-rose-300" : ""}`}>{r.lastScanMessage}</p>
+                )}
+                {r.unreadablePages > 0 && (
+                  <p className="text-amber-600 dark:text-amber-300">
+                    {r.unreadablePages} {r.unreadablePages === 1 ? "page" : "pages"} couldn&apos;t be read
+                  </p>
+                )}
+              </td>
+              <td className="p-2.5 whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                {canManage && (
+                  <Button size="icon" variant="ghost" className="h-8 w-8" title="Autopilot settings" aria-label="Autopilot settings" onClick={() => onSettings(r)}>
+                    <Settings2 className="h-4 w-4" />
+                  </Button>
+                )}
+                <ScanNow r={r} onStarted={onChanged} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

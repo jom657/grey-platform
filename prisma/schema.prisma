@@ -257,6 +257,9 @@ model ClientAccount {
   blogPosts             BlogPost[]
   blogKeywordResearch   BlogKeywordResearch[]
   videoProjects         VideoProject[]
+  seoFixConfig          SeoFixConfig?
+  seoFixes              SeoFix[]
+  seoScans              SeoScan[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -1033,6 +1036,8 @@ model SystemSettings {
   // UNUSED: the results folder is fixed in code (src/lib/video-editor/sources.ts).
   // Left in place so the applied migration stays in sync; safe to drop later.
   videoEditorDriveFolderId    String?
+  // SEO Autopilot: sidecar runs (scans that ran the agent + regenerates) per PHT day.
+  seoAutopilotDailyRunCap     Int        @default(40)
 }
 
 enum ScheduledScope {
@@ -2862,4 +2867,128 @@ model VideoVersion {
   createdAt               DateTime     @default(now())
 
   @@unique([projectId, number])
+}
+
+// ─── SEO Autopilot (Tools → SEO Fixes) ──────────────────────────────────────
+// Weekly / on-demand scan finds title-meta, schema and refresh fixes from GSC;
+// the sidecar drafts them; the team applies them by hand. v1 never writes to
+// a client site. Spec: docs/superpowers/specs/2026-10-27-seo-autopilot-v1-design.md
+
+enum SeoFixType {
+  TITLE_META
+  SCHEMA
+  REFRESH
+  CHECK_INDEXING
+}
+
+enum SeoFixStatus {
+  OPEN
+  DONE
+  SKIPPED
+}
+
+enum SeoSkipReason {
+  WRONG_SERVICE
+  CLIENT_SAID_NO
+  ALREADY_HANDLED
+  BAD_SUGGESTION
+  OTHER
+}
+
+enum SeoLiveCheck {
+  PENDING
+  LIVE
+  NOT_FOUND
+}
+
+enum SeoScanStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum SeoScanKind {
+  SCAN
+  REGENERATE
+}
+
+enum SeoScanTrigger {
+  WEEKLY
+  MANUAL
+}
+
+model SeoFixConfig {
+  id              String        @id @default(cuid())
+  clientAccountId String        @unique
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  enabled         Boolean       @default(true)
+  cap             Int           @default(5)
+  lastScanAt      DateTime?
+  unreadablePages Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model SeoScan {
+  id              String         @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount  @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  kind            SeoScanKind    @default(SCAN)
+  trigger         SeoScanTrigger @default(MANUAL)
+  types           SeoFixType[]
+  status          SeoScanStatus  @default(RUNNING)
+  /// Candidates handed to the agent (scan) — the only keys seo_fix_submit accepts.
+  candidates      Json?
+  message         String?
+  /// True once the sidecar run started (counts toward the daily cap).
+  ranAgent        Boolean        @default(false)
+  submitAttempts  Int            @default(0)
+  /// REGENERATE scans: the fix being redrafted.
+  fixId           String?
+  createdById     String?
+  startedAt       DateTime       @default(now())
+  finishedAt      DateTime?
+  fixes           SeoFix[]
+
+  @@index([clientAccountId, startedAt])
+  @@index([startedAt])
+}
+
+model SeoFix {
+  id              String         @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount  @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  scanId          String
+  scan            SeoScan        @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  type            SeoFixType
+  status          SeoFixStatus   @default(OPEN)
+  /// Normalized (https, no www, no query, no trailing slash) — the dedupe key.
+  pageUrl         String
+  pageUrlRaw      String
+  query           String?
+  evidence        Json
+  current         Json
+  draft           Json
+  history         Json           @default("[]")
+  expectedGain    Int            @default(0)
+  gainLabel       String?
+  plugin          String?
+  skipReason      SeoSkipReason?
+  skipNote        String?
+  doneById        String?
+  doneAt          DateTime?
+  liveCheck       SeoLiveCheck?
+  liveCheckedAt   DateTime?
+  liveCheckTries  Int            @default(0)
+  baseline        Json?
+  result          Json?
+  measuredAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([clientAccountId, status])
+  // Plus a partial UNIQUE index (clientAccountId, pageUrl, type) WHERE status = 'OPEN'
+  // in migration 20261027010000_seo_fix_open_unique (Prisma can't model it).
+  @@index([clientAccountId, pageUrl, type])
+  @@index([status, doneAt])
 }

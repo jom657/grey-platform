@@ -26,6 +26,7 @@ import {
   Images,
   Clapperboard,
   Newspaper,
+  Wrench,
   HelpCircle,
   Shield,
   Globe,
@@ -288,6 +289,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
     ...(isTeam
       ? [
           { title: "Content", href: "/tools/content", icon: Newspaper },
+          { title: "SEO Fixes", href: "/tools/seo-fixes", icon: Wrench },
           { title: "Photos", href: "/tools/photos", icon: Images },
           { title: "Video editor", href: "/tools/video", icon: Clapperboard },
           { title: "Vault", href: "/tools/vault", icon: KeyRound },

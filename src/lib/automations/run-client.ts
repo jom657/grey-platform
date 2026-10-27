@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma'
+import { SEO_AUTOPILOT_KEY } from '@/lib/seo-autopilot/constants'
 
 /**
  * Run one automation's skill for ONE client, right now (ignores enrollment,
@@ -26,10 +27,31 @@ export async function checkClientRunnable(
   return { ok: true, businessName: client.businessName }
 }
 
+/** SEO Autopilot runs are scans (they need a scanId + candidates), never a bare skill run. */
+async function isSeoAutopilot(automationId: string): Promise<boolean> {
+  const a = await prisma.automation.findUnique({ where: { id: automationId }, select: { key: true } })
+  return a?.key === SEO_AUTOPILOT_KEY
+}
+
 export async function runAutomationForClient(
   automationId: string,
   clientAccountId: string
 ): Promise<{ ok: boolean; message: string }> {
+  if (await isSeoAutopilot(automationId)) {
+    const automation = await prisma.automation.findUniqueOrThrow({
+      where: { id: automationId },
+      select: { skillId: true, skill: { select: { name: true } } },
+    })
+    const { runSeoScan } = await import('@/lib/seo-autopilot/scan')
+    const r = await runSeoScan({
+      clientAccountId,
+      trigger: 'MANUAL',
+      automationId,
+      skillId: automation.skillId,
+      skillName: automation.skill.name,
+    })
+    return { ok: r.ok, message: r.message }
+  }
   const check = await checkClientRunnable(clientAccountId)
   if (!check.ok) return check
   const automation = await prisma.automation.findUniqueOrThrow({
@@ -88,6 +110,10 @@ export async function startAutomationForClient(
   automationId: string,
   clientAccountId: string
 ): Promise<{ ok: boolean; message: string }> {
+  if (await isSeoAutopilot(automationId)) {
+    const { startSeoScan } = await import('@/lib/seo-autopilot/scan')
+    return startSeoScan({ clientAccountId, trigger: 'MANUAL' })
+  }
   const check = await checkClientRunnable(clientAccountId)
   if (!check.ok) return check
   const active = await prisma.skillRun.findFirst({

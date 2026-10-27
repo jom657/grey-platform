@@ -5,6 +5,7 @@ import { computeNextRun } from '@/lib/agents/skills/scheduler'
 import { notifyDiscord, type DiscordChannelKey } from '@/lib/notifications/discord'
 import { maybeSendLeadDigest } from './lead-digest'
 import { maybeSendClientDiscordDigest } from './discord-digest'
+import { SEO_AUTOPILOT_KEY } from '@/lib/seo-autopilot/constants'
 
 const FANOUT_CONCURRENCY = 3
 
@@ -74,6 +75,12 @@ export async function runAutomation(
     where: { id: automation.id },
     data: { nextRunAt: computeNextRun(automation.cronExpr, now), lastRunAt: now },
   })
+
+  // SEO Autopilot has its own enrollment (on by default, no AI Context needed).
+  if (automation.key === SEO_AUTOPILOT_KEY) {
+    const { runSeoAutopilotFanout } = await import('@/lib/seo-autopilot/fanout')
+    return runSeoAutopilotFanout(automation, now)
+  }
 
   const enrollments = await prisma.automationClient.findMany({
     where: {

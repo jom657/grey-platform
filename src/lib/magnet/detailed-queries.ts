@@ -7,6 +7,7 @@ import {
   type BingDailyStat,
 } from "../bing/api";
 import { buildRankCompareRows } from "./rank-compare";
+import { CTR_OUTLIER_RATIO, expectedCtrForPosition } from "./ctr-curve";
 import type { MagnetClient, WindowRange } from "./types";
 import type {
   BingSection,
@@ -178,20 +179,10 @@ const MIN_CANNIBAL_QUERY_IMPRESSIONS = 30;
 const CANNIBAL_QUERY_LIMIT = 15;
 const CANNIBAL_PAGE_LIMIT = 5;
 
-/** CTR-outlier thresholds + benchmark curve. A keyword is an outlier when it
- *  ranks ≤10, clears the impressions floor, and earns ≤ RATIO of the expected
- *  CTR for its position. Curve is approximate organic CTR by position (index 0 =
- *  pos 1); all tunable in one place. */
+/** CTR-outlier thresholds. The ratio + benchmark curve live in ctr-curve.ts
+ *  (shared with SEO Autopilot). */
 const MIN_CTR_IMPRESSIONS = 50;
-const CTR_OUTLIER_RATIO = 0.5;
 const CTR_OUTLIER_LIMIT = 20;
-const CTR_BY_POSITION = [0.30, 0.15, 0.10, 0.07, 0.05, 0.04, 0.03, 0.025, 0.02, 0.015];
-
-/** Expected CTR for an average position via the benchmark curve (clamped 1–10). */
-function expectedCtrForPosition(pos: number): number {
-  const idx = Math.min(10, Math.max(1, Math.round(pos))) - 1;
-  return CTR_BY_POSITION[idx];
-}
 
 /** Keyword-movement thresholds. A keyword must clear MIN_MOVEMENT_IMPRESSIONS in
  *  a period to "exist" there; a rank move counts as improved/declined only at

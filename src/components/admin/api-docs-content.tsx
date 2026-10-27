@@ -1982,7 +1982,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (61)</p>
+          <p className="text-sm font-medium mb-2">Available tools (63)</p>
           <p className="text-xs text-muted-foreground mb-3">
             <span className="inline-flex items-center gap-1"><span className="text-[10px] font-semibold rounded px-1 py-0.5 bg-muted text-muted-foreground ring-1 ring-inset ring-border/50">R</span> read-only</span>
             {" · "}
@@ -2064,6 +2064,10 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
                 ["photo_run_context", "R", "Client services, locations, per-run limit + new Drive photos to judge"],
                 ["photo_preview", "R", "One candidate photo as an image + near-duplicate check"],
                 ["photo_submit", "W", "Submit picks/held/rejected — MagnetOS optimizes, uploads, publishes or queues"],
+              ]},
+              { category: "SEO Autopilot (automation)", tools: [
+                ["seo_fix_run_context", "R", "A scan's fix candidates (title/meta, schema, refresh) + GSC evidence, client facts, services, skip reasons"],
+                ["seo_fix_submit", "W", "Submit drafts per candidate. MagnetOS validates and queues them in Tools → SEO Fixes"],
               ]},
               { category: "Blog & Social (automation)", tools: [
                 ["blog_run_context", "R", "Run mode (RESEARCH / WRITE), client site, location, approved topic + research, site pages, recent posts, photos"],
