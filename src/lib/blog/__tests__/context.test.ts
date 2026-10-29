@@ -309,6 +309,17 @@ describe("LOCAL posts", () => {
     expect(c.photos.length).toBeGreaterThan(0);
   });
 
+  it("adds the area's older reviews to context.reviews so the post can quote them", async () => {
+    db.blogPost.findFirst.mockResolvedValueOnce({ kind: "AUTHORITY" });
+    (planLocalPost as jest.Mock).mockResolvedValueOnce({
+      ...plan,
+      facts: { ...plan.facts, reviews: [{ id: "r1", name: "Josephine M.", text: "dup" }, { id: "old9", name: "Ann B.", text: "Hyde Park job" }] },
+    });
+    const c = await buildBlogContext("cla", now);
+    expect(c.reviews.map((r) => r.id)).toEqual(["r1", "old9"]);
+    expect(c.reviews.find((r) => r.id === "old9")).toEqual({ id: "old9", name: "Ann B.", text: "Hyde Park job", date: null });
+  });
+
   it("looks for the last kind among scheduled, non-rejected posts only", async () => {
     await buildBlogContext("cla", now);
     expect(db.blogPost.findFirst.mock.calls[0][0].where).toMatchObject({ clientAccountId: "cla", manual: false, status: { not: "REJECTED" } });

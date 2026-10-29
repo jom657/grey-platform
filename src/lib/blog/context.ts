@@ -325,6 +325,12 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
   const withImages = recentPosts.map((p) => ({ ...p, image: p.url ? imageByPath.get(pathKey(p.url)) ?? null : null }));
 
   const postKind: PostKind | null = mode === "WRITE" ? (local ? "LOCAL" : "AUTHORITY") : null;
+  // LOCAL: the area's reviews may be older than the newest ones listed; add them
+  // so the post can quote them (validateDoc only accepts ids from context.reviews).
+  if (local) {
+    const have = new Set(reviews.map((r) => r.id));
+    for (const r of local.facts.reviews) if (!have.has(r.id)) reviews.push({ ...r, date: null });
+  }
   return { ...base, mode, topic, research, recentPosts: withImages, reviews, sitePages, photos, videos, postKind, local, localSkippedNote };
 }
 
