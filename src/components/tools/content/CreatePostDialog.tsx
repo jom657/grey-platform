@@ -36,7 +36,9 @@ export function CreatePostDialog({
   const [topic, setTopic] = useState("");
   const [keyword, setKeyword] = useState("");
   const [area, setArea] = useState(AUTO_AREA);
-  const [areas, setAreas] = useState<string[]>([]);
+  // Areas belong to the client they were loaded for; another client shows none until loaded.
+  const [loaded, setLoaded] = useState<{ client: string; areas: string[] } | null>(null);
+  const areas = loaded?.client === client ? loaded.areas : [];
   const [writing, startWriting] = useTransition();
   // The client whose service list is known to be empty (the writer needs one).
   const [noServicesFor, setNoServicesFor] = useState<string | null>(null);
@@ -44,12 +46,10 @@ export function CreatePostDialog({
   const missingServices = !!client && noServicesFor === client;
 
   useEffect(() => {
-    setArea(AUTO_AREA);
-    setAreas([]);
     if (!client || kind !== "LOCAL") return;
     let live = true;
     listBlogLocalAreas(client)
-      .then((a) => live && setAreas(a))
+      .then((a) => live && setLoaded({ client, areas: a }))
       .catch(() => {});
     return () => {
       live = false;
@@ -85,7 +85,16 @@ export function CreatePostDialog({
         <div className="space-y-3">
           <div className="space-y-1.5">
             <Label>Client</Label>
-            <ClientSelect value={client} onChange={setClient} clients={clients} disabled={writing} className="h-9" />
+            <ClientSelect
+              value={client}
+              onChange={(c) => {
+                setClient(c);
+                setArea(AUTO_AREA);
+              }}
+              clients={clients}
+              disabled={writing}
+              className="h-9"
+            />
             {clients.length === 0 && (
               <p className="text-[12px] text-muted-foreground">Add clients in Automations → Blog &amp; Social first.</p>
             )}
@@ -107,7 +116,10 @@ export function CreatePostDialog({
                   role="radio"
                   aria-checked={kind === value}
                   disabled={writing}
-                  onClick={() => setKind(value)}
+                  onClick={() => {
+                    setKind(value);
+                    setArea(AUTO_AREA);
+                  }}
                   className={cn(
                     "h-8 rounded-md text-[13px] font-medium transition-colors",
                     kind === value
