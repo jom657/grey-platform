@@ -135,6 +135,12 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
   const ctx = await buildBlogContext(input.clientAccountId, now);
   if (ctx.blocked) throw new BlogSubmitError(ctx.blocked);
   const local = ctx.postKind === "LOCAL" ? ctx.local : null;
+  // The plan is rebuilt here from live data (photos, reviews, GSC). If it no longer
+  // gives a local post, say so plainly instead of a confusing mode error.
+  if (!local && Array.isArray(input.localFacts) && input.localFacts.length)
+    throw new BlogSubmitError(
+      "The local plan changed since blog_run_context (its local data moved). Don't resubmit this draft: call blog_run_context again and write what it returns."
+    );
   if (ctx.mode !== "WRITE" || (!ctx.topic && !local))
     throw new BlogSubmitError("This run is keyword research: call blog_research_submit, not blog_submit");
   const queued = ctx.topic;

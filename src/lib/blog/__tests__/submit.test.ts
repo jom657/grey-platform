@@ -386,3 +386,11 @@ it("a keyword post that replaced a local turn carries the note to the reviewer",
   await submitBlogPost(input as never, now);
   expect(db.blogPost.create.mock.calls[0][0].data.reviewNotes).toContain("Local post skipped: x");
 });
+
+it("says to re-read the context when localFacts arrive but the run is no longer a local post", async () => {
+  (buildBlogContext as jest.Mock).mockResolvedValue({ ...ctx, mode: "RESEARCH", topic: null, postKind: null, local: null });
+  await expect(
+    submitBlogPost({ ...input, topicId: undefined, localFacts: [{ type: "research", text: "x".repeat(20), sourceUrl: "https://a.b" }] } as never, now)
+  ).rejects.toThrow(/local plan changed.*call blog_run_context again/);
+  expect(db.blogAutomationConfig.updateMany).not.toHaveBeenCalled();
+});
