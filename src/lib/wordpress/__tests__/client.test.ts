@@ -79,7 +79,7 @@ describe("blog helpers", () => {
       featuredMediaId: 9,
       seo: "yoast",
     });
-    expect(out).toEqual({ id: 42, url: "https://acme.com/spring-ac/", metaSet: true });
+    expect(out).toEqual({ id: 42, url: "https://acme.com/spring-ac/", metaSet: true, content: null });
     const [url, init] = f.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://acme.com/wp-json/wp/v2/posts");
     expect(JSON.parse(init.body as string)).toEqual({
@@ -92,6 +92,14 @@ describe("blog helpers", () => {
       featured_media: 9,
       meta: { _yoast_wpseo_metadesc: "Meta" },
     });
+  });
+
+  it("wpCreatePost returns what WordPress stored, so stripped markup can be noticed", async () => {
+    jest
+      .spyOn(global, "fetch")
+      .mockResolvedValue(json({ id: 7, link: "https://acme.com/x/", content: { raw: "<p>no iframe</p>", rendered: "<p>r</p>" } }));
+    const out = await wpCreatePost(creds, { title: "T", slug: "x", html: "<iframe></iframe>", excerpt: "M", seo: null });
+    expect(out.content).toBe("<p>no iframe</p>");
   });
 
   it("wpCreatePost reports metaSet=false when WordPress drops the meta key", async () => {
