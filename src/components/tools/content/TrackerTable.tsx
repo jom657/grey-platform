@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ExternalLink, ListChecks, Loader2, Trash2 } from "lucide-react";
 import { TRACKER_STATUS_LABEL, type TrackerRow, type TrackerStatus, type ClientTrackerRow } from "@/lib/blog/tracker";
-import { Chip, TONE } from "./shared";
+import { Chip, LocalChip, TONE } from "./shared";
 import { downloadCsv, fileSlug, today } from "./csv";
 
 const TH = "p-2.5 text-left text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap";
@@ -180,6 +180,11 @@ export function TrackerTable({
                 <td className={`${TD} max-w-[320px]`}>
                   <p className="font-medium">{r.title}</p>
                   {r.keyword && <p className="text-[11.5px] text-muted-foreground">{r.keyword}</p>}
+                  {r.kind === "LOCAL" && (
+                    <div className="mt-1">
+                      <LocalChip kind={r.kind} area={r.localArea} />
+                    </div>
+                  )}
                 </td>
                 <td className={`${TD} whitespace-nowrap`}>{r.angle ?? "—"}</td>
                 <td className={`${TD} text-right font-semibold tabular-nums`}>{r.serpScore ?? "—"}</td>

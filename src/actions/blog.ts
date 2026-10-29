@@ -63,7 +63,25 @@ export async function getBlogSettings(clientAccountId: string) {
     designFallback: await designFallbackFor(clientAccountId),
     nextDueAt: c.nextDueAt,
     topics,
+    localAreas: c.localAreas ?? [],
+    serviceAreas: await serviceAreasFor(clientAccountId),
   };
+}
+
+/** The client's service area, split the way blog runs split it (the default local areas). */
+async function serviceAreasFor(clientAccountId: string): Promise<string[]> {
+  const c = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { serviceArea: true } });
+  return (c?.serviceArea ?? "")
+    .split(/[\n;|]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Create post → Local post: the areas the team can pick (Blog settings list, else the service area). */
+export async function listBlogLocalAreas(clientAccountId: string): Promise<string[]> {
+  await requireAdminOrManager();
+  const config = await getOrCreateBlogConfig(clientAccountId);
+  return config.localAreas?.length ? config.localAreas : serviceAreasFor(clientAccountId);
 }
 
 /** What posts use when no design is saved: the project Overview's colours, else the defaults. */
@@ -216,6 +234,8 @@ export async function listBlogPosts(filter: { clientAccountId?: string; status?:
       title: true,
       topic: true,
       topicSource: true,
+      kind: true,
+      localArea: true,
       keyword: true,
       imageSource: true,
       imageDriveFileId: true,
@@ -333,7 +353,7 @@ export async function rejectBlogPost(id: string, note: string): Promise<ActionRe
  */
 export async function createBlogPostNow(
   clientAccountId: string,
-  topic?: { topic?: string; keyword?: string }
+  topic?: { topic?: string; keyword?: string; kind?: "AUTHORITY" | "LOCAL"; area?: string }
 ): Promise<{ ok: boolean; message: string; blogPostId?: string }> {
   const { userId } = await requireAdminOrManager();
   const client = await prisma.clientAccount.findUnique({
@@ -346,10 +366,11 @@ export async function createBlogPostNow(
   if (!client.website?.trim()) return { ok: false, message: "Add the client's website on the Clients page first" };
 
   const config = await getOrCreateBlogConfig(clientAccountId);
-  const t = clean(topic?.topic ?? "");
+  const local = topic?.kind === "LOCAL";
+  const t = local ? "" : clean(topic?.topic ?? "");
   // Topics approved first: with nothing queued the run could only research and
   // stop, so say what to do instead of waiting minutes for no draft.
-  if (!t && config.approveTopicsFirst) {
+  if (!local && !t && config.approveTopicsFirst) {
     const [queued, pending] = await Promise.all([
       prisma.blogTopic.count({ where: { clientAccountId, status: "QUEUED" } }),
       prisma.blogKeywordResearch.count({ where: { clientAccountId, status: "PENDING_APPROVAL" } }),
@@ -377,7 +398,10 @@ export async function createBlogPostNow(
   }
   await prisma.blogAutomationConfig.update({
     where: { id: config.id },
-    data: { manualRequestedAt: new Date(), manualMode: "WRITE" },
+    // LOCAL: manualSeedTopic carries the picked area (empty = MagnetOS picks one).
+    data: local
+      ? { manualRequestedAt: new Date(), manualMode: "LOCAL", manualSeedTopic: clean(topic?.area ?? "") || null }
+      : { manualRequestedAt: new Date(), manualMode: "WRITE" },
   });
 
   try {
@@ -396,7 +420,7 @@ export async function createBlogPostNow(
     // blog_submit clears it on success; clear it here too if the run died first.
     await prisma.blogAutomationConfig.update({
       where: { id: config.id },
-      data: { manualRequestedAt: null, manualMode: null },
+      data: { manualRequestedAt: null, manualMode: null, ...(local ? { manualSeedTopic: null } : {}) },
     });
   }
 }

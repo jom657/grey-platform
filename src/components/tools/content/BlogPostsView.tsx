@@ -12,7 +12,7 @@ import { CHANNEL_LABELS } from "@/lib/blog/constants";
 import { BlogPostPanel } from "./BlogPostPanel";
 import { CreatePostDialog } from "./CreatePostDialog";
 import { BlogSettingsSheet } from "@/components/automations/BlogSettingsSheet";
-import { Chip, POST_STATUS, SOCIAL_STATUS, TOPIC_SOURCE, SHORT_CHANNEL, postStatusLabel } from "./shared";
+import { Chip, LocalChip, POST_STATUS, SOCIAL_STATUS, TOPIC_SOURCE, SHORT_CHANNEL, postStatusLabel } from "./shared";
 import { ClientSelect } from "./ClientSelect";
 
 type Row = Awaited<ReturnType<typeof listBlogPosts>>[number];
@@ -148,7 +148,11 @@ export function BlogPostsView({
                     <p className="truncate text-[11.5px] text-muted-foreground">{r.keyword}</p>
                   </td>
                   <td className={TD}>
-                    <Chip className={TOPIC_SOURCE[r.topicSource].cls}>{TOPIC_SOURCE[r.topicSource].label}</Chip>
+                    {r.kind === "LOCAL" ? (
+                      <LocalChip kind={r.kind} area={r.localArea} />
+                    ) : (
+                      <Chip className={TOPIC_SOURCE[r.topicSource].cls}>{TOPIC_SOURCE[r.topicSource].label}</Chip>
+                    )}
                   </td>
                   <td className={`${TD} whitespace-nowrap text-muted-foreground`}>
                     <span className="inline-flex items-center gap-1">

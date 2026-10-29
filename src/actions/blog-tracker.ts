@@ -48,6 +48,8 @@ async function loadTrackerRows(clientAccountId?: string): Promise<TrackerRow[]> 
         publishedAt: true,
         createdAt: true,
         html: true,
+        kind: true,
+        localArea: true,
         clientAccount: { select: { businessName: true } },
       },
     }),
