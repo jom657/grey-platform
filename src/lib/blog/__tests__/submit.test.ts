@@ -2,7 +2,7 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     blogAutomationConfig: { updateMany: jest.fn(), update: jest.fn() },
-    blogPost: { create: jest.fn(), findFirst: jest.fn() },
+    blogPost: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(async () => []) },
     blogTopic: { updateMany: jest.fn() },
     clientAccount: { findUnique: jest.fn() },
     systemSettings: { upsert: jest.fn() },
@@ -37,6 +37,11 @@ import { Prisma } from "@prisma/client";
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const now = new Date("2026-10-05T18:00:00Z");
 const para = (n: number) => `<p>${Array.from({ length: n }, (_, i) => `w${i}`).join(" ")}</p>`;
+const baseHtml =
+  `<p><strong>Short answer:</strong> Call a pro.</p><h2>A</h2>${para(450)}` +
+  `<p><a href="https://acme.com/a/">a</a> <a href="/b/">b</a></p><h2>B</h2>${para(400)}` +
+  `<h2>FAQ</h2><h3>One?</h3><p>x</p><h3>Two?</h3><p>x</p><h3>Three?</h3><p>x</p>`;
+const bodyPhoto = { kind: "photo" as const, driveFileId: "f2", alt: "Technician fixing an AC in Tampa" };
 const input = {
   clientAccountId: "cla",
   topicId: "t1",
@@ -45,10 +50,8 @@ const input = {
   slug: "ac-repair-tampa",
   metaDescription:
     "Is your AC blowing warm air in Tampa? Here are five signs you need repair, what causes each one, and what to do about it next.",
-  html:
-    `<p><strong>Short answer:</strong> Call a pro.</p><h2>A</h2>${para(450)}` +
-    `<p><a href="https://acme.com/a/">a</a> <a href="/b/">b</a></p><h2>B</h2>${para(400)}` +
-    `<h2>FAQ</h2><h3>One?</h3><p>x</p><h3>Two?</h3><p>x</p><h3>Three?</h3><p>x</p>`,
+  html: `${baseHtml}<p>[media:1]</p>`,
+  media: [bodyPhoto] as never[] | null,
   notes: "Checked /a/.",
   social: { GBP: "New post", FACEBOOK: "Hello neighbors" },
   image: { driveFileId: "f1" } as { driveFileId: string } | { generate: string } | null,
@@ -103,7 +106,7 @@ it("stores in-body media: photo + video as given, graphics rendered to Drive", a
   db.clientAccount.findUnique.mockResolvedValue({ project: { id: "pr1", overview: { brandColors: '["#0e7490"]' } } });
   (renderGraphic as jest.Mock).mockResolvedValue(Buffer.from("jpg"));
   (uploadGeneratedImageToDrive as jest.Mock).mockResolvedValue({ fileId: "g-file" });
-  const html = input.html.replace("<h2>B</h2>", "<p>[media:1]</p><h2>B</h2><p>[media:2]</p><p>[media:3]</p>");
+  const html = baseHtml.replace("<h2>B</h2>", "<p>[media:1]</p><h2>B</h2><p>[media:2]</p><p>[media:3]</p>");
   await submitBlogPost(
     {
       ...input,
@@ -135,7 +138,7 @@ it("reports media problems together with draft problems, before claiming the per
 it("a failed graphic is left out with a warning, never blocking the post", async () => {
   db.clientAccount.findUnique.mockResolvedValue({ project: { id: "pr1", overview: null } });
   (renderGraphic as jest.Mock).mockRejectedValue(new Error("satori boom"));
-  const html = input.html.replace("<h2>B</h2>", "<p>[media:1]</p><h2>B</h2>");
+  const html = baseHtml.replace("<h2>B</h2>", "<p>[media:1]</p><h2>B</h2>");
   const out = await submitBlogPost(
     { ...input, html, media: [{ kind: "graphic", template: "steps", title: "How to reset", items: ["a", "b", "c"], alt: "Reset steps" }] },
     now
@@ -155,7 +158,7 @@ it("a template post (doc): checks the config, stores it resolved, and derives th
   const { html: _drop, ...noHtml } = input;
   void _drop;
   await submitBlogPost(
-    { ...noHtml, doc: SULFUR_DOC, media: [{ kind: "photo", driveFileId: "f2", alt: "Tank water heaters side by side" }], image: null },
+    { ...noHtml, doc: SULFUR_DOC, media: [{ kind: "photo", driveFileId: "f2", alt: "Tank water heaters side by side" }], image: { driveFileId: "f1" } },
     now
   );
   const data = db.blogPost.create.mock.calls[0][0].data;
@@ -175,11 +178,11 @@ it("a template post with problems reports doc + draft problems together, before 
 
 it("refuses outside WRITE mode", async () => {
   (buildBlogContext as jest.Mock).mockResolvedValueOnce({ ...ctx, mode: "RESEARCH", topic: null });
-  await expect(submitBlogPost(input, now)).rejects.toThrow(/blog_research_submit/);
+  await expect(submitBlogPost(input as never, now)).rejects.toThrow(/blog_research_submit/);
 });
 
 it("claims the due period, stores the post + channels, marks the topic used", async () => {
-  const out = await submitBlogPost(input, now);
+  const out = await submitBlogPost(input as never, now);
   expect(db.blogAutomationConfig.updateMany).toHaveBeenCalledWith({
     where: { id: "c1", OR: [{ nextDueAt: null }, { nextDueAt: { lte: now } }] },
     data: { nextDueAt: new Date("2026-11-05T06:00:00.000Z") },
@@ -208,7 +211,7 @@ it("claims the due period, stores the post + channels, marks the topic used", as
 
 it("second submit in the same period is NOT_DUE", async () => {
   db.blogAutomationConfig.updateMany.mockResolvedValue({ count: 0 });
-  await expect(submitBlogPost(input, now)).rejects.toThrow(/NOT_DUE/);
+  await expect(submitBlogPost(input as never, now)).rejects.toThrow(/NOT_DUE/);
   expect(db.blogPost.create).not.toHaveBeenCalled();
 });
 
@@ -223,20 +226,20 @@ it("rejects a photo that isn't in the client's folder", async () => {
 
 it("makes the slug unique", async () => {
   (wpSlugTaken as jest.Mock).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-  await submitBlogPost(input, now);
+  await submitBlogPost(input as never, now);
   expect(db.blogPost.create.mock.calls[0][0].data.slug).toBe("ac-repair-tampa-2");
 });
 
 it("restores the due date when storing fails", async () => {
   db.blogPost.create.mockRejectedValue(new Error("db down"));
-  await expect(submitBlogPost(input, now)).rejects.toThrow("db down");
+  await expect(submitBlogPost(input as never, now)).rejects.toThrow("db down");
   expect(db.blogAutomationConfig.update).toHaveBeenCalledWith({ where: { id: "c1" }, data: { nextDueAt: null } });
 });
 
 it("auto-publishes when the client allows it", async () => {
   (buildBlogContext as jest.Mock).mockResolvedValue({ ...ctx, autoPublish: true });
   (publishBlogPost as jest.Mock).mockResolvedValue({ ok: true, status: "PUBLISHED" });
-  const out = await submitBlogPost(input, now);
+  const out = await submitBlogPost(input as never, now);
   expect(publishBlogPost).toHaveBeenCalledWith("b1", { auto: true });
   expect(out.status).toBe("PUBLISHED");
 });
@@ -267,7 +270,7 @@ it("a manual run consumes its flag, leaves the schedule, and never auto-publishe
   (buildBlogContext as jest.Mock).mockResolvedValue({ ...ctx, manual: true, autoPublish: true });
   const requested = new Date(now.getTime() - 60_000);
   (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ id: "c1", cadence: "MONTHLY", nextDueAt: null, manualRequestedAt: requested });
-  const out = await submitBlogPost(input, now);
+  const out = await submitBlogPost(input as never, now);
   expect(db.blogAutomationConfig.updateMany).toHaveBeenCalledWith({
     where: { id: "c1", manualRequestedAt: { not: null } },
     data: { manualRequestedAt: null },
@@ -282,6 +285,104 @@ it("a failed manual store restores the request flag, not the schedule", async ()
   const requested = new Date(now.getTime() - 60_000);
   (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ id: "c1", cadence: "MONTHLY", nextDueAt: null, manualRequestedAt: requested });
   db.blogPost.create.mockRejectedValue(new Error("db down"));
-  await expect(submitBlogPost(input, now)).rejects.toThrow("db down");
+  await expect(submitBlogPost(input as never, now)).rejects.toThrow("db down");
   expect(db.blogAutomationConfig.update).toHaveBeenCalledWith({ where: { id: "c1" }, data: { manualRequestedAt: requested } });
+});
+
+describe("two images per post", () => {
+  it("needs a featured image", async () => {
+    await expect(submitBlogPost({ ...input, image: null } as never, now)).rejects.toThrow(/featured image/);
+    expect(db.blogAutomationConfig.updateMany).not.toHaveBeenCalled();
+  });
+  it("needs at least one photo or graphic in the body", async () => {
+    await expect(submitBlogPost({ ...input, html: baseHtml, media: [] } as never, now)).rejects.toThrow(/at least one photo or graphic/);
+  });
+  it("a video alone doesn't count as a body image", async () => {
+    await expect(
+      submitBlogPost({ ...input, media: [{ kind: "video", youtubeId: "dQw4w9WgXcQ" }] } as never, now)
+    ).rejects.toThrow(/at least one photo or graphic/);
+  });
+});
+
+describe("LOCAL posts", () => {
+  const local = {
+    area: "Hyde Park",
+    service: "Drain Cleaning",
+    reusedPair: false,
+    requireDataFact: true,
+    facts: {
+      reviews: [{ id: "r1", name: "Ann B.", text: "Fast drain repair in Hyde Park" }],
+      photos: [],
+      gscQueries: [{ query: "drain cleaning hyde park", impressions: 20, position: 9 }],
+    },
+    recentLocalPosts: [],
+  };
+  const localCtx = { ...ctx, topic: null, postKind: "LOCAL", local, autoPublish: true };
+  const facts = [
+    { type: "review", ref: "r1", text: "A Hyde Park customer praised the same-day drain repair" },
+    { type: "research", text: "Many Hyde Park homes still have original clay sewer lines", sourceUrl: "https://example.org/hp" },
+  ];
+  const localInput = {
+    ...input,
+    topicId: undefined,
+    keyword: "drain cleaning hyde park",
+    title: "Drain Cleaning in Hyde Park",
+    slug: "drain-cleaning-hyde-park",
+    html: `${baseHtml.replace("<h2>A</h2>", "<h2>Why Hyde Park Drains Clog</h2>")}<p>[media:1]</p>`,
+    localFacts: facts,
+  };
+  beforeEach(() => {
+    (buildBlogContext as jest.Mock).mockResolvedValue(localCtx);
+    db.blogPost.findMany.mockResolvedValue([{ keyword: "ac repair tampa" }]);
+  });
+
+  it("stores a LOCAL post with its area, no topic, facts in the notes, and never auto-publishes", async () => {
+    const out = await submitBlogPost(localInput as never, now);
+    const data = db.blogPost.create.mock.calls[0][0].data;
+    expect(data).toEqual(
+      expect.objectContaining({ kind: "LOCAL", localArea: "Hyde Park", topicId: null, topicSource: "AGENT", topic: "Drain Cleaning in Hyde Park" })
+    );
+    expect(data.reviewNotes).toContain("Checked /a/.");
+    expect(data.reviewNotes).toContain("same-day drain repair");
+    expect(db.blogTopic.updateMany).not.toHaveBeenCalled();
+    expect(publishBlogPost).not.toHaveBeenCalled();
+    expect(out.headline).toMatch(/awaiting approval/);
+  });
+
+  it("refuses a LOCAL post without local facts, before claiming the period", async () => {
+    await expect(submitBlogPost({ ...localInput, localFacts: undefined } as never, now)).rejects.toThrow(/at least 2 local facts/);
+    expect(db.blogAutomationConfig.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("names a fact ref that isn't in the context", async () => {
+    await expect(
+      submitBlogPost({ ...localInput, localFacts: [{ ...facts[0], ref: "nope" }, facts[1]] } as never, now)
+    ).rejects.toThrow(/nope/);
+  });
+
+  it("needs the area in the title and in a section heading", async () => {
+    await expect(submitBlogPost({ ...localInput, title: "Drain Cleaning Tips" } as never, now)).rejects.toThrow(
+      /area name must be in the title/
+    );
+    await expect(submitBlogPost({ ...localInput, html: `${baseHtml}<p>[media:1]</p>` } as never, now)).rejects.toThrow(
+      /section heading/
+    );
+  });
+
+  it("refuses a keyword the client already has a post for, unless the pair is being reused", async () => {
+    db.blogPost.findMany.mockResolvedValue([{ keyword: "Drain  Cleaning Hyde Park" }]);
+    await expect(submitBlogPost(localInput as never, now)).rejects.toThrow(/already has a post for the keyword/);
+    (buildBlogContext as jest.Mock).mockResolvedValue({ ...localCtx, local: { ...local, reusedPair: true } });
+    await expect(submitBlogPost(localInput as never, now)).resolves.toBeTruthy();
+  });
+
+  it("refuses a topicId on a LOCAL post", async () => {
+    await expect(submitBlogPost({ ...localInput, topicId: "t1" } as never, now)).rejects.toThrow(/no topicId/);
+  });
+});
+
+it("a keyword post that replaced a local turn carries the note to the reviewer", async () => {
+  (buildBlogContext as jest.Mock).mockResolvedValue({ ...ctx, postKind: "AUTHORITY", localSkippedNote: "Local post skipped: x" });
+  await submitBlogPost(input as never, now);
+  expect(db.blogPost.create.mock.calls[0][0].data.reviewNotes).toContain("Local post skipped: x");
 });
