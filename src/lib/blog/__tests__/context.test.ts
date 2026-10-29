@@ -332,6 +332,24 @@ describe("LOCAL posts", () => {
     expect(c.postKind).toBe("LOCAL");
   });
 
+  it("without a Blog settings list, splits a comma service area into one area per city", async () => {
+    db.clientAccount.findUnique.mockResolvedValueOnce({
+      businessName: "Acme Air",
+      website: "https://www.acme.com/",
+      brain: null,
+      aiContext: "x",
+      project: { id: "p1" },
+      serviceArea: "Plano, Frisco, McKinney TX",
+      address: null,
+      phone: null,
+      magnetClientId: 7,
+    });
+    db.blogPost.findFirst.mockResolvedValueOnce({ kind: "AUTHORITY" });
+    (planLocalPost as jest.Mock).mockResolvedValueOnce(plan);
+    await buildBlogContext("cla", now);
+    expect((planLocalPost as jest.Mock).mock.calls[0][0].areas).toEqual(["Plano, TX", "Frisco, TX", "McKinney, TX"]);
+  });
+
   it("uses Blog settings local areas over the service area", async () => {
     (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, localAreas: ["Hyde Park"] });
     db.blogPost.findFirst.mockResolvedValueOnce({ kind: "AUTHORITY" });

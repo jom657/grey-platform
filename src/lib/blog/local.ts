@@ -6,6 +6,8 @@
  * Pure helpers only; the Prisma / magnet / Drive loading is in local-context.ts.
  */
 
+import { parseServiceArea, stateFromAddress } from "@/lib/photos/service-area";
+
 export type PostKind = "AUTHORITY" | "LOCAL";
 
 export type AreaFacts = {
@@ -19,6 +21,20 @@ export type LocalFact = { type: "review" | "photo" | "gsc" | "research"; ref?: s
 /** `last` = the client's latest non-rejected, non-manual post. */
 export function nextPostKind(last: { kind: PostKind } | null): PostKind {
   return last?.kind === "AUTHORITY" ? "LOCAL" : "AUTHORITY";
+}
+
+/**
+ * Local areas when Blog settings has no list: the client's service area, parsed
+ * like Photos does ("Plano, Frisco, McKinney TX" → three "City, ST"), else its
+ * plain lines (neighborhood names with no state).
+ */
+export function defaultLocalAreas(serviceArea: string | null | undefined, address: string | null | undefined): string[] {
+  const cities = parseServiceArea(serviceArea, stateFromAddress(address));
+  if (cities.length) return cities.map((c) => `${c.city}, ${c.state}`);
+  return (serviceArea ?? "")
+    .split(/[;|\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 /** "Tampa, FL" → "Tampa". */

@@ -9,6 +9,7 @@ import {
   validateLocalFacts,
   localFactsNote,
   normKeyword,
+  defaultLocalAreas,
   type AreaFacts,
 } from "@/lib/blog/local";
 
@@ -173,5 +174,18 @@ describe("helpers", () => {
     expect(note).toContain("Drain cleaning");
     expect(note).toContain("Old clay pipes");
     expect(note).toContain("https://example.org");
+  });
+});
+
+describe("defaultLocalAreas (no Blog settings list)", () => {
+  it("splits comma lists into one area per city, with the state", () => {
+    expect(defaultLocalAreas("Plano, Frisco, McKinney TX", null)).toEqual(["Plano, TX", "Frisco, TX", "McKinney, TX"]);
+  });
+  it("uses the client's address state for cities without one", () => {
+    expect(defaultLocalAreas("Tampa and Brandon", "1 Main St, Tampa, FL 33602")).toEqual(["Tampa, FL", "Brandon, FL"]);
+  });
+  it("keeps plain lines when nothing parses to a city + state", () => {
+    expect(defaultLocalAreas("Hyde Park\nSeminole Heights", null)).toEqual(["Hyde Park", "Seminole Heights"]);
+    expect(defaultLocalAreas(null, null)).toEqual([]);
   });
 });

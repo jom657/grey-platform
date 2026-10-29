@@ -16,6 +16,7 @@ import { publishBlogTargets, type PublishTargets } from "@/lib/blog/publish";
 import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
 import { runBlogSkillFor, sidecarMessage } from "@/lib/blog/run";
 import { notifyClientOfShare } from "@/lib/blog/notify";
+import { defaultLocalAreas } from "@/lib/blog/local";
 import { parseMedia, previewBlogHtml } from "@/lib/blog/media";
 import { renderDesignedPost, designFromBrandColors } from "@/lib/blog/template/post";
 import { buildPalette, DEFAULT_DESIGN, parseDesign, type BlogDesign, type Palette } from "@/lib/blog/template/brand";
@@ -68,13 +69,10 @@ export async function getBlogSettings(clientAccountId: string) {
   };
 }
 
-/** The client's service area, split the way blog runs split it (the default local areas). */
+/** The default local areas: the client's service area, one "City, ST" per city (defaultLocalAreas). */
 async function serviceAreasFor(clientAccountId: string): Promise<string[]> {
-  const c = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { serviceArea: true } });
-  return (c?.serviceArea ?? "")
-    .split(/[\n;|]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const c = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { serviceArea: true, address: true } });
+  return defaultLocalAreas(c?.serviceArea, c?.address);
 }
 
 /** Create post → Local post: the areas the team can pick (Blog settings list, else the service area). */

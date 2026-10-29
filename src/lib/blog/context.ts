@@ -10,7 +10,7 @@ import { listImagesRecursive } from "@/lib/photos/drive";
 import { resolvePhotosFolder } from "@/lib/photos/context";
 import { listChannelVideos, isYoutubeConfigured } from "@/lib/youtube/channel";
 import { CHANNEL_LIMITS, SOCIAL_ENABLED } from "@/lib/blog/constants";
-import { nextPostKind, type PostKind } from "@/lib/blog/local";
+import { nextPostKind, defaultLocalAreas, type PostKind } from "@/lib/blog/local";
 import { planLocalPost, type LocalPlan } from "@/lib/blog/local-context";
 
 export const MAX_PHOTOS = 12;
@@ -136,6 +136,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
         website: true,
         phone: true,
         serviceArea: true,
+        address: true,
         magnetClientId: true,
         brain: true,
         aiContext: true,
@@ -239,7 +240,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
       clientAccountId,
       magnetClientId: client.magnetClientId ?? null,
       services: base.services,
-      areas: config.localAreas?.length ? config.localAreas : base.areas,
+      areas: config.localAreas?.length ? config.localAreas : defaultLocalAreas(client.serviceArea, client.address),
       photos: localPhotos,
       forcedArea: manualLocal ? config.manualSeedTopic?.trim() || null : null,
     });
