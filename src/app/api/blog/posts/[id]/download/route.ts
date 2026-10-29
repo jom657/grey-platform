@@ -36,6 +36,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       clientAccountId: true,
       reviewNotes: true,
       topicId: true,
+      kind: true,
+      localArea: true,
       clientAccount: { select: { businessName: true } },
     },
   });
@@ -48,7 +50,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   // body images appear once they're uploaded at publish). Otherwise: once published, the
   // body exactly as on WordPress; before that, placeholders.
   const designed =
-    format === "html" ? await renderDesignedPost({ id, clientAccountId: post.clientAccountId, doc: post.doc, media: post.media }, "wordpress").catch(() => null) : null;
+    format === "html" ? await renderDesignedPost({ id, clientAccountId: post.clientAccountId, doc: post.doc, media: post.media, kind: post.kind, localArea: post.localArea }, "wordpress").catch(() => null) : null;
   const published = media.some((m) => m.kind !== "video" && m.wpUrl);
   const html =
     designed?.html ?? renderBlogHtml(post.html, media, published && format === "html" ? { mode: "wordpress" } : { mode: "text" });

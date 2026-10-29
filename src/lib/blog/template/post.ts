@@ -8,6 +8,7 @@ import { blogMediaUrl, parseMedia, type MediaItem } from "@/lib/blog/media";
 import { buildPalette, DEFAULT_DESIGN, normalize, parseDesign, PaletteError, toE164, type BlogDesign, type Palette } from "@/lib/blog/template/brand";
 import { renderTemplate, type MediaRender, type TemplateSettings } from "@/lib/blog/template/render";
 import { siteDomain } from "@/lib/blog/context";
+import { localMapFor, localFooterHtml } from "@/lib/blog/template/map";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -56,12 +57,13 @@ export async function templateSettingsFor(
   clientAccountId: string,
   doc: ResolvedDoc,
   config?: Pick<BlogAutomationConfig, "design"> | null
-): Promise<{ settings: TemplateSettings; warning: string | null }> {
+): Promise<{ settings: TemplateSettings; warning: string | null; businessName: string }> {
   const [cfg, client] = await Promise.all([
     config ? Promise.resolve(config) : prisma.blogAutomationConfig.findUnique({ where: { clientAccountId }, select: { design: true } }),
     prisma.clientAccount.findUnique({
       where: { id: clientAccountId },
       select: {
+        businessName: true,
         website: true,
         phone: true,
         serviceArea: true,
@@ -76,6 +78,7 @@ export async function templateSettingsFor(
   const areas = (client?.serviceArea ?? "").split(/[\n;|,]+/).map((s) => s.trim()).filter(Boolean);
   return {
     warning,
+    businessName: client?.businessName ?? "",
     settings: {
       palette,
       wrapperClass: design.wrapperClass || "mm-post",
@@ -122,16 +125,25 @@ function mediaRenderer(postId: string, items: MediaItem[], mode: DesignMode) {
  * `media` must already carry wpUrl for WordPress (publish uploads first).
  */
 export async function renderDesignedPost(
-  post: { id: string; clientAccountId: string; doc: unknown; media: unknown },
+  post: { id: string; clientAccountId: string; doc: unknown; media: unknown; kind?: string | null; localArea?: string | null },
   mode: DesignMode,
   extra: { media?: MediaItem[]; afterFirstSection?: string | null; config?: Pick<BlogAutomationConfig, "design"> | null } = {}
 ): Promise<{ html: string; warning: string | null } | null> {
   const doc = parseDoc(post.doc);
   if (!doc) return null;
-  const { settings, warning } = await templateSettingsFor(post.clientAccountId, doc, extra.config);
+  const { settings, warning, businessName } = await templateSettingsFor(post.clientAccountId, doc, extra.config);
+  const warnings = warning ? [warning] : [];
+  // LOCAL posts: map + "Find us on Google" before the CTA, from the client's GBP location.
+  let beforeCta: string | null = null;
+  if (post.kind === "LOCAL") {
+    const map = await localMapFor(post.clientAccountId, post.localArea ?? null);
+    if (map) beforeCta = localFooterHtml(map, settings.palette, businessName);
+    else warnings.push("No Google Business Profile linked: no map");
+  }
   const html = renderTemplate(doc, settings, {
     media: mediaRenderer(post.id, extra.media ?? parseMedia(post.media), mode),
     afterFirstSection: extra.afterFirstSection ?? null,
+    beforeCta,
   });
-  return { html, warning };
+  return { html, warning: warnings.length ? warnings.join("; ") : null };
 }

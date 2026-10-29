@@ -14,6 +14,7 @@ type RawLocation = {
     locality?: string;
     administrativeArea?: string;
   };
+  metadata?: { placeId?: string; mapsUri?: string };
 };
 
 export function parseLocation(raw: RawLocation): GbpLocation {
@@ -25,6 +26,8 @@ export function parseLocation(raw: RawLocation): GbpLocation {
     name: String(raw?.name ?? ""),
     title: String(raw?.title ?? "(untitled)"),
     address: address || null,
+    placeId: raw?.metadata?.placeId || null,
+    mapsUri: raw?.metadata?.mapsUri || null,
   };
 }
 

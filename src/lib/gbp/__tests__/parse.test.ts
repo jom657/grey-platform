@@ -47,3 +47,14 @@ it("parses a location", () => {
   expect(l).toMatchObject({ name: "accounts/1/locations/2", title: "Acme Roofing" });
   expect(l.address).toContain("Austin");
 });
+
+it("reads placeId and mapsUri from location metadata", () => {
+  const l = parseLocation({
+    name: "accounts/1/locations/2",
+    title: "Acme",
+    metadata: { placeId: "ChIJ1", mapsUri: "https://maps.google.com/?cid=1" },
+  } as never);
+  expect(l.placeId).toBe("ChIJ1");
+  expect(l.mapsUri).toBe("https://maps.google.com/?cid=1");
+  expect(parseLocation({ name: "x", title: "y" })).toMatchObject({ placeId: null, mapsUri: null });
+});

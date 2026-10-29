@@ -195,6 +195,8 @@ export async function publishBlogTargets(
         seo,
       });
       if (!wp.metaSet) warnings.push("Meta description not set in the SEO plugin, add it in WordPress");
+      if (html.includes("maps/embed") && wp.content !== null && wp.content !== undefined && !wp.content.includes("maps/embed"))
+        warnings.push("WordPress removed the map (the WordPress user can't post iframes)");
       wpUrl = wp.url;
       error = null;
       wpState = "published";

@@ -143,6 +143,8 @@ export async function getProjectBlog(projectId: string): Promise<ProjectBlogData
           status: true,
           clientFeedback: true,
           sharedWithClientAt: true,
+          kind: true,
+          localArea: true,
         },
       }),
       prisma.blogKeywordResearch.findMany({
@@ -160,8 +162,8 @@ export async function getProjectBlog(projectId: string): Promise<ProjectBlogData
       clientName: project.clientAccount.businessName,
       rows: clientTrackerRows(rows),
       drafts: (await Promise.all(
-        drafts.map(async ({ media, doc, ...d }) => {
-          const designed = await renderDesignedPost({ id: d.id, clientAccountId, doc, media }, "preview").catch(() => null);
+        drafts.map(async ({ media, doc, kind, localArea, ...d }) => {
+          const designed = await renderDesignedPost({ id: d.id, clientAccountId, doc, media, kind, localArea }, "preview").catch(() => null);
           return { ...d, designed: !!designed, html: designed?.html ?? previewBlogHtml({ id: d.id, html: d.html, media }) };
         })
       )) as ClientDraft[],
