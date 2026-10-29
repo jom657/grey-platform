@@ -2451,8 +2451,16 @@ model VaultAudit {
 
 enum BlogCadence {
   WEEKLY
+  TWICE_WEEKLY
   BIWEEKLY
   MONTHLY
+}
+
+// AUTHORITY = the keyword post (research queue); LOCAL = one neighborhood/town,
+// grounded in local facts (src/lib/blog/local.ts). They take turns.
+enum BlogPostKind {
+  AUTHORITY
+  LOCAL
 }
 
 enum BlogPostStatus {
@@ -2531,6 +2539,8 @@ model BlogAutomationConfig {
   // On: with nothing queued, a blog run researches and stops; the list waits for
   // the team's approval instead of the run auto-picking a keyword and writing.
   approveTopicsFirst Boolean         @default(false)
+  // Neighborhoods / towns for LOCAL posts. Empty = the client's serviceArea.
+  localAreas         String[]        @default([])
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 }
@@ -2632,6 +2642,8 @@ model BlogPost {
   approvedById       String?
   autoPublished      Boolean         @default(false)
   manual             Boolean         @default(false) // created by "Create post" (always a draft)
+  kind               BlogPostKind    @default(AUTHORITY)
+  localArea          String? // LOCAL posts: the neighborhood / town it covers
   publishedAt        DateTime?
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
