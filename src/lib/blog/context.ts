@@ -1,6 +1,6 @@
 import type { BlogCadence, PhotoAutomationConfig, SocialChannel } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { getOrCreateBlogConfig, getBlogWpCreds, isDue } from "@/lib/blog/config";
+import { getOrCreateBlogConfig, getBlogWpCreds, isDue, isManualRequest } from "@/lib/blog/config";
 import { wpListPosts, wpPublicList, wpRecentPostCards } from "@/lib/wordpress/client";
 import { fetchStrikingQueries } from "@/lib/blog/topics";
 import { locationNameFor } from "@/lib/blog/research/serp";
@@ -94,12 +94,7 @@ export function siteDomain(url: string | null | undefined): string | null {
   }
 }
 
-/** A manual request older than this is ignored (the run that set it must have died). */
-export const MANUAL_REQUEST_TTL_MS = 60 * 60 * 1000;
-
-export function isManualRequest(requestedAt: Date | null | undefined, now: Date): boolean {
-  return !!requestedAt && now.getTime() - new Date(requestedAt).getTime() < MANUAL_REQUEST_TTL_MS;
-}
+export { MANUAL_REQUEST_TTL_MS, isManualRequest } from "@/lib/blog/config";
 
 const splitAreas = (raw: string | null | undefined) =>
   (raw ?? "")

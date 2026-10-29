@@ -31,6 +31,13 @@ export function isDue(nextDueAt: Date | null, now: Date): boolean {
   return !nextDueAt || nextDueAt.getTime() <= now.getTime();
 }
 
+/** A manual request older than this is ignored (the run that set it must have died). */
+export const MANUAL_REQUEST_TTL_MS = 60 * 60 * 1000;
+
+export function isManualRequest(requestedAt: Date | null | undefined, now: Date): boolean {
+  return !!requestedAt && now.getTime() - new Date(requestedAt).getTime() < MANUAL_REQUEST_TTL_MS;
+}
+
 /** Creates the row on first use, pre-filling WordPress from Photo settings (read-only copy). */
 export async function getOrCreateBlogConfig(clientAccountId: string): Promise<BlogAutomationConfig> {
   const existing = await prisma.blogAutomationConfig.findUnique({ where: { clientAccountId } });
