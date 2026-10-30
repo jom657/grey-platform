@@ -158,3 +158,33 @@ def test_api_403_not_retried():
     with pytest.raises(LocationError):
         api.fetch_daily("1", TODAY, TODAY)
     assert session.gets == 1
+
+
+class TokenSession(FakeSession):
+    def __init__(self, token_statuses):
+        super().__init__([])
+        self.token_statuses = list(token_statuses)
+
+    def post(self, url, data=None, timeout=None):
+        status = self.token_statuses.pop(0)
+        return Resp(status, {"access_token": "tok", "expires_in": 3600} if status == 200 else {})
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.gets += 1
+        return Resp(200, {})
+
+
+def test_token_refresh_retries_then_succeeds():
+    session = TokenSession([503, 200])
+    api = GbpApi("id", "secret", "refresh", session=session, sleep=lambda s: None)
+    assert api.access_token() == "tok"
+
+
+def test_token_failure_mid_run_only_fails_that_location():
+    session = TokenSession([500] * 5 + [200])
+    api = GbpApi("id", "secret", "refresh", session=session, sleep=lambda s: None)
+    store = FakeStore(["111", "222"])
+    summary = run(api, store, TODAY)
+    assert (summary.ok, summary.failed) == (1, 1)
+    assert [e[0] for e in store.errors] == ["111"]
+    assert store.successes == [("222", True)]

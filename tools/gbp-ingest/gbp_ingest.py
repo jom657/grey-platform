@@ -38,6 +38,10 @@ class ApiError(Exception):
     """Failure that is not a location refusal (retries exhausted, or other 4xx)."""
 
 
+class TokenError(ApiError):
+    """Token refresh failed. Mid-run it counts as that location's error."""
+
+
 class GbpApi:
     def __init__(self, client_id, client_secret, refresh_token, session=None, sleep=time.sleep):
         self._client_id = client_id
@@ -51,18 +55,31 @@ class GbpApi:
     def access_token(self) -> str:
         if self._token and time.time() < self._token_expires_at - 60:
             return self._token
-        resp = self._session.post(
-            TOKEN_URL,
-            data={
-                "client_id": self._client_id,
-                "client_secret": self._client_secret,
-                "refresh_token": self._refresh_token,
-                "grant_type": "refresh_token",
-            },
-            timeout=TIMEOUT_S,
-        )
-        if resp.status_code != 200:
-            raise SystemExit(f"token refresh failed: {resp.status_code} {resp.text[:200]}")
+        last = ""
+        for attempt in range(MAX_TRIES):
+            if attempt:
+                self._sleep(2 ** attempt)
+            try:
+                resp = self._session.post(
+                    TOKEN_URL,
+                    data={
+                        "client_id": self._client_id,
+                        "client_secret": self._client_secret,
+                        "refresh_token": self._refresh_token,
+                        "grant_type": "refresh_token",
+                    },
+                    timeout=TIMEOUT_S,
+                )
+            except requests.RequestException as exc:
+                last = f"network error: {exc}"
+                continue
+            if resp.status_code == 200:
+                break
+            last = f"{resp.status_code} {resp.text[:200]}"
+            if resp.status_code != 429 and resp.status_code < 500:
+                raise TokenError(f"token refresh failed: {last}")
+        else:
+            raise TokenError(f"token refresh gave up after {MAX_TRIES} tries: {last}")
         body = resp.json()
         self._token = body["access_token"]
         self._token_expires_at = time.time() + int(body.get("expires_in", 3600))
