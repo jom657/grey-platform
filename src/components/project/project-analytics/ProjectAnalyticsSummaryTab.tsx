@@ -16,6 +16,7 @@ import {
   type SummaryPeriod,
 } from "@/actions/project-analytics-summary";
 import { ActivityCards, type ActivityState } from "./ActivityCards";
+import { HighlightsSection } from "./HighlightsSection";
 import type { TrendMetric } from "@/lib/magnet/trend-queries";
 import type { NarrativeTone } from "@/lib/magnet/analysis-types";
 import {
@@ -235,7 +236,14 @@ export function ProjectAnalyticsSummaryTab({
           />
         )
       ) : (
-        <Summary data={data} days={days} sp={wantsSp ? sp : null} activity={activity} />
+        <Summary
+          projectId={projectId}
+          isClientUser={isClientUser}
+          data={data}
+          days={days}
+          sp={wantsSp ? sp : null}
+          activity={activity}
+        />
       )}
     </div>
   );
@@ -281,11 +289,15 @@ function Segmented({
 // ── Ready state ───────────────────────────────────────────────────────────────
 
 function Summary({
+  projectId,
+  isClientUser,
   data,
   days,
   sp,
   activity,
 }: {
+  projectId: string;
+  isClientUser: boolean;
   data: Ready;
   days: number;
   sp: SpState | null;
@@ -333,6 +345,8 @@ function Summary({
       {sp && <SearchHighlights sp={sp} days={days} />}
 
       <Footnotes data={data} />
+
+      <HighlightsSection projectId={projectId} isClientUser={isClientUser} />
     </>
   );
 }
