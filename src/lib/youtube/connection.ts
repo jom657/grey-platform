@@ -30,7 +30,9 @@ export async function fetchMyChannel(accessToken: string): Promise<YoutubeChanne
 
 export async function saveConnection(clientAccountId: string, userId: string, refreshToken: string, ch: YoutubeChannelInfo): Promise<void> {
   const data = { ...ch, refreshTokenEnc: encryptKey(refreshToken), connectedById: userId, connectedAt: new Date(), lastError: null };
-  await prisma.youtubeConnection.upsert({ where: { clientAccountId }, create: { clientAccountId, ...data }, update: data });
+  const row = await prisma.youtubeConnection.upsert({ where: { clientAccountId }, create: { clientAccountId, ...data }, update: data });
+  // Same row id after a reconnect: never reuse the previous account's access token.
+  if (row?.id) forgetAccessToken(row.id);
 }
 
 export function getConnection(clientAccountId: string) {

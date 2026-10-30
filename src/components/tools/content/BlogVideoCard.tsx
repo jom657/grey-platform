@@ -22,7 +22,17 @@ const EDITOR_TEMPLATE = "video-editor";
  * the post's 2nd section when the post is published to WordPress. Videos made by
  * the older client-video-pack flow still show here and still embed.
  */
-export function BlogVideoCard({ postId, postOnWordPress, disabled }: { postId: string; postOnWordPress: boolean; disabled?: boolean }) {
+export function BlogVideoCard({
+  postId,
+  postOnWordPress,
+  disabled,
+  onOpenSettings,
+}: {
+  postId: string;
+  postOnWordPress: boolean;
+  disabled?: boolean;
+  onOpenSettings?: () => void;
+}) {
   const [video, setVideo] = useState<BlogVideoView | null | undefined>(undefined);
   const [qa, setQa] = useState<PostQaVideoView | null>(null);
   const [ytConnected, setYtConnected] = useState(false);
@@ -213,7 +223,12 @@ export function BlogVideoCard({ postId, postOnWordPress, disabled }: { postId: s
       )}
 
       {video?.status === "READY" && (
-        <BlogYoutubeUpload postId={postId} refreshKey={video.finishedAt} onConnectedChange={setYtConnected} />
+        <BlogYoutubeUpload
+          postId={postId}
+          refreshKey={video.finishedAt ? new Date(video.finishedAt).getTime() : null}
+          onConnectedChange={setYtConnected}
+          onOpenSettings={onOpenSettings}
+        />
       )}
 
       {qa?.project && <QaProjectRow qa={qa} canChoose={canMake} busy={busy} onChoose={choose} />}

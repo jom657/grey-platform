@@ -246,6 +246,14 @@ export function BlogPostsView({
           id={openId}
           onOpenChange={(o) => !o && setOpenId(null)}
           onChanged={() => refetch()}
+          onOpenSettings={
+            canEditSettings
+              ? (cid) => {
+                  const c = clients.find((x) => x.id === cid);
+                  if (c) setSettingsFor(c);
+                }
+              : undefined
+          }
         />
       )}
     </div>

@@ -5,7 +5,13 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 
+jest.mock("@/lib/youtube/oauth", () => ({
+  ...jest.requireActual("@/lib/youtube/oauth"),
+  forgetAccessToken: jest.fn(),
+}));
+
 import prisma from "@/lib/prisma";
+import { forgetAccessToken } from "@/lib/youtube/oauth";
 import { channelMatchesSetting, fetchMyChannel, saveConnection } from "@/lib/youtube/connection";
 import { decryptKey } from "@/lib/agents/security/crypto";
 
@@ -49,6 +55,11 @@ describe("saveConnection", () => {
     expect(decryptKey(arg.create.refreshTokenEnc)).toBe("plain-refresh");
     expect(arg.update.lastError).toBeNull();
     expect(decryptKey(arg.update.refreshTokenEnc)).toBe("plain-refresh");
+  });
+  it("drops the old account's cached access token on reconnect", async () => {
+    upsert.mockResolvedValueOnce({ id: "yc9" });
+    await saveConnection("c1", "u1", "r", { channelId: "UC1", channelTitle: "New", channelThumb: null, channelHandle: null });
+    expect(forgetAccessToken).toHaveBeenCalledWith("yc9");
   });
 });
 

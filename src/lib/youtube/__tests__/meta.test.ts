@@ -50,6 +50,11 @@ describe("buildYoutubeMeta description", () => {
   it("falls back to the meta description when there's no caption", () => {
     expect(buildYoutubeMeta({ ...base, caption: null }).description).toContain(base.metaDescription!);
   });
+  it("keeps number ranges readable", () => {
+    const d = buildYoutubeMeta({ ...base, caption: "Done in 2–3 days, 10 — 12 hours of work" }).description;
+    expect(d).toContain("2-3 days");
+    expect(d).toContain("10-12 hours");
+  });
   it("strips angle brackets and dashes", () => {
     const d = buildYoutubeMeta({ ...base, caption: "Fast <b>fix</b> — same day – guaranteed" }).description;
     expect(d).not.toMatch(/[<>—–]/);

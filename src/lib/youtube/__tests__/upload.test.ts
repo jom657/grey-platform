@@ -20,7 +20,7 @@ jest.mock("@/lib/youtube/oauth", () => {
       super(message);
     }
   }
-  return { getAccessToken: jest.fn(), YoutubeAuthError };
+  return { getAccessToken: jest.fn(), forgetAccessToken: jest.fn(), YoutubeAuthError };
 });
 jest.mock("@/lib/blog/video/drive", () => ({ downloadFile: jest.fn() }));
 jest.mock("@/lib/blog/template/map", () => ({ localMapFor: jest.fn() }));
@@ -28,10 +28,17 @@ jest.mock("@/lib/notifications/discord", () => ({ notifyDiscord: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { getConnection, markConnectionBroken } from "@/lib/youtube/connection";
-import { getAccessToken, YoutubeAuthError } from "@/lib/youtube/oauth";
+import { forgetAccessToken, getAccessToken, YoutubeAuthError } from "@/lib/youtube/oauth";
 import { downloadFile } from "@/lib/blog/video/drive";
 import { localMapFor } from "@/lib/blog/template/map";
-import { cityStateFromAddress, STALE_UPLOAD_MS, uploadBlogVideo, uploadGate, QUOTA_MESSAGE } from "@/lib/youtube/upload";
+import {
+  cityStateFromAddress,
+  STALE_UPLOAD_MS,
+  uploadBlogVideo,
+  uploadGate,
+  QUOTA_MESSAGE,
+  SIGNIN_REJECTED_MESSAGE,
+} from "@/lib/youtube/upload";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const fetchMock = jest.fn();
@@ -161,6 +168,27 @@ describe("uploadBlogVideo", () => {
       youtubeError: null,
       youtubeUploadedById: "u1",
     });
+  });
+
+  it("sends the Drive buffer as is (no second copy in memory)", async () => {
+    const buf = Buffer.from("mp4bytes");
+    (downloadFile as jest.Mock).mockResolvedValueOnce(buf);
+    okUpload();
+    await uploadBlogVideo("p1", "u1");
+    expect(fetchMock.mock.calls[1][1].body).toBe(buf);
+  });
+
+  it("can reclaim an UPLOADING row that has no claim time", async () => {
+    okUpload();
+    await uploadBlogVideo("p1", "u1");
+    expect(db.blogVideo.updateMany.mock.calls[0][0].where.OR).toContainEqual({ youtubeStatus: "UPLOADING", youtubeClaimedAt: null });
+  });
+
+  it("drops the cached token and asks to retry or reconnect on a 401", async () => {
+    fetchMock.mockResolvedValueOnce(res(401, { error: { message: "Invalid Credentials" } }));
+    const r = await uploadBlogVideo("p1", "u1");
+    expect(r).toEqual({ ok: false, error: SIGNIN_REJECTED_MESSAGE });
+    expect(forgetAccessToken).toHaveBeenCalledWith("yc1");
   });
 
   it("puts a timeout on every Google call so a hung upload can't outlive the stale window", async () => {

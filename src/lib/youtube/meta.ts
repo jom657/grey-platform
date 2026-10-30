@@ -26,6 +26,7 @@ const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 const clean = (s: string) =>
   s
     .replace(/[<>]/g, "")
+    .replace(/(\d)\s*[–—]\s*(?=\d)/g, "$1-")
     .replace(/\s*[–—]\s*/g, ", ")
     .replace(/[ \t]+/g, " ")
     .trim();

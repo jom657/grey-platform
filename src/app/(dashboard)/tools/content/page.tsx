@@ -14,11 +14,11 @@ export const dynamic = "force-dynamic";
 export default async function ContentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; youtube?: string; message?: string }>;
+  searchParams: Promise<{ tab?: string; youtube?: string; code?: string }>;
 }) {
   const { role } = await requireAdminOrManager(); // any team role (blocks CLIENT)
   const canEditSettings = role === "ADMIN" || role === "MANAGER";
-  const [{ tab, youtube, message }, posts, clients, research, tracker] = await Promise.all([
+  const [{ tab, youtube, code }, posts, clients, research, tracker] = await Promise.all([
     searchParams,
     listBlogPosts(),
     listBlogClients(),
@@ -30,7 +30,7 @@ export default async function ContentPage({
 
   return (
     <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
-      <YoutubeConnectToast status={youtubeStatus} message={message ?? null} />
+      <YoutubeConnectToast status={youtubeStatus} code={code ?? null} />
       <header className="space-y-3">
         <div className="flex items-center gap-2.5">
           <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-sky-600 dark:text-sky-400">

@@ -3,7 +3,7 @@
 // no queue, no auto-retry. Claim → metadata → Drive → resumable upload → store.
 import prisma from "@/lib/prisma";
 import { getConnection, markConnectionBroken, BROKEN_CONNECTION } from "@/lib/youtube/connection";
-import { getAccessToken, YoutubeAuthError } from "@/lib/youtube/oauth";
+import { forgetAccessToken, getAccessToken, YoutubeAuthError } from "@/lib/youtube/oauth";
 import { buildYoutubeMeta } from "@/lib/youtube/meta";
 import { downloadFile } from "@/lib/blog/video/drive";
 import { localMapFor } from "@/lib/blog/template/map";
@@ -18,6 +18,7 @@ const PUT_TIMEOUT_MS = 15 * 60 * 1000;
 export const QUOTA_MESSAGE = "YouTube's daily upload limit is used up. Try again tomorrow.";
 export const FORCED_PRIVATE_MESSAGE = "YouTube kept this private: the Google Cloud project needs YouTube's API audit.";
 export const WAIT_WORDPRESS_MESSAGE = "Publish the post first so the description can link to it.";
+export const SIGNIN_REJECTED_MESSAGE = "YouTube rejected the sign-in. Try again, or reconnect YouTube in Blog settings.";
 
 export type UploadResult = { ok: true; url: string; privacy: string; forcedPrivate: boolean } | { ok: false; error: string };
 export type GateReason = "NO_VIDEO" | "NOT_CONNECTED" | "BROKEN" | "WAIT_WORDPRESS" | "UPLOADED" | "UPLOADING";
@@ -133,10 +134,18 @@ export async function buildMetaFor(post: NonNullable<Awaited<ReturnType<typeof l
   });
 }
 
-class UploadError extends Error {}
+class UploadError extends Error {
+  constructor(
+    message: string,
+    public unauthorized = false
+  ) {
+    super(message);
+  }
+}
 
 async function googleError(res: { status: number; text: () => Promise<string> }): Promise<UploadError> {
   const raw = await res.text().catch(() => "");
+  if (res.status === 401) return new UploadError(SIGNIN_REJECTED_MESSAGE, true);
   if (res.status === 403 && /quotaExceeded|dailyLimitExceeded|uploadLimitExceeded/.test(raw)) return new UploadError(QUOTA_MESSAGE);
   let msg = "";
   try {
@@ -162,6 +171,7 @@ export async function uploadBlogVideo(postId: string, userId: string): Promise<U
         { youtubeStatus: null },
         { youtubeStatus: "FAILED" },
         { youtubeStatus: "UPLOADING", youtubeClaimedAt: { lt: new Date(now.getTime() - STALE_UPLOAD_MS) } },
+        { youtubeStatus: "UPLOADING", youtubeClaimedAt: null },
       ],
     },
     data: { youtubeStatus: "UPLOADING", youtubeClaimedAt: now, youtubeError: null },
@@ -194,7 +204,7 @@ export async function uploadBlogVideo(postId: string, userId: string): Promise<U
     const put = await fetch(session, {
       method: "PUT",
       headers: { "Content-Type": "video/mp4", "Content-Length": String(bytes.length) },
-      body: new Uint8Array(bytes),
+      body: bytes as unknown as BodyInit, // a Buffer is a Uint8Array: no second copy of the video
       signal: AbortSignal.timeout(PUT_TIMEOUT_MS),
     });
     if (!put.ok) throw await googleError(put);
@@ -225,6 +235,9 @@ export async function uploadBlogVideo(postId: string, userId: string): Promise<U
     if (e instanceof YoutubeAuthError && e.code === "INVALID_GRANT") {
       await markConnectionBroken(connection.id);
       error = BROKEN_CONNECTION;
+    } else if (e instanceof UploadError && e.unauthorized) {
+      forgetAccessToken(connection.id);
+      error = e.message;
     } else {
       error = e instanceof Error ? e.message : String(e);
     }

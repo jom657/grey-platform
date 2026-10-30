@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { isYoutubeUploadConfigured } from "@/lib/youtube/oauth";
-import { channelMatchesSetting, deleteConnection, getConnection } from "@/lib/youtube/connection";
+import { BROKEN_CONNECTION, channelMatchesSetting, deleteConnection, getConnection } from "@/lib/youtube/connection";
 import { buildMetaFor, loadUploadInputs, uploadBlogVideo, type GateReason, type UploadResult } from "@/lib/youtube/upload";
 
 type ActionResult = { ok: true } | { ok: false; error: string };
@@ -65,7 +65,8 @@ export async function getPostYoutube(postId: string): Promise<PostYoutubeView | 
     status: i.video?.youtubeStatus ?? null,
     url: i.video?.youtubeUrl ?? null,
     privacy: i.video?.youtubePrivacy ?? null,
-    error: i.video?.youtubeError ?? null,
+    // An old "Reconnect YouTube" failure is moot once the connection works again.
+    error: i.gate.ok && i.video?.youtubeError === BROKEN_CONNECTION ? null : (i.video?.youtubeError ?? null),
     uploadedAt: i.video?.youtubeUploadedAt ?? null,
     preview: meta ? { title: meta.title, description: meta.description } : null,
   };

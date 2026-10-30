@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const clientAccountId = new URL(req.url).searchParams.get("clientAccountId") ?? "";
   const client = clientAccountId ? await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { id: true } }) : null;
   if (!client) return new NextResponse("Client not found", { status: 404 });
-  if (!isYoutubeUploadConfigured()) return youtubeRedirect(req, "error", "YouTube isn't set up yet");
+  if (!isYoutubeUploadConfigured()) return youtubeRedirect(req, "error", "not_configured");
 
   return NextResponse.redirect(buildAuthUrl(signState({ clientAccountId, userId: user.id })));
 }

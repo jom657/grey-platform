@@ -9,6 +9,7 @@ jest.mock("@/lib/youtube/connection", () => ({
   getConnection: jest.fn(),
   deleteConnection: jest.fn(),
   channelMatchesSetting: jest.requireActual("@/lib/youtube/connection").channelMatchesSetting,
+  BROKEN_CONNECTION: "Reconnect YouTube",
 }));
 jest.mock("@/lib/youtube/oauth", () => ({ isYoutubeUploadConfigured: jest.fn(() => true) }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
@@ -92,6 +93,15 @@ describe("upload actions", () => {
     const r = await getPostYoutube("p1");
     expect(r).toMatchObject({ gate: { ok: true }, channelTitle: "Acme", preview: { title: "T #Shorts", description: "D" } });
     expect(JSON.stringify(r)).not.toContain("SECRET-ENC-TOKEN");
+  });
+  it("hides an old Reconnect error once the connection works again", async () => {
+    (loadUploadInputs as jest.Mock).mockResolvedValue({
+      post: { id: "p1" },
+      video: { youtubeStatus: "FAILED", youtubeUrl: null, youtubePrivacy: null, youtubeError: "Reconnect YouTube", youtubeUploadedAt: null },
+      connection: conn,
+      gate: { ok: true },
+    });
+    expect(await getPostYoutube("p1")).toMatchObject({ error: null });
   });
   it("skips the preview when the video can't be uploaded", async () => {
     (loadUploadInputs as jest.Mock).mockResolvedValue({

@@ -20,10 +20,13 @@ export function BlogYoutubeUpload({
   postId,
   refreshKey,
   onConnectedChange,
+  onOpenSettings,
 }: {
   postId: string;
-  refreshKey?: unknown;
+  /** A primitive (e.g. a timestamp): a new value re-reads the YouTube state. */
+  refreshKey?: string | number | null;
   onConnectedChange?: (connected: boolean) => void;
+  onOpenSettings?: () => void;
 }) {
   const [v, setV] = useState<PostYoutubeView | null>(null);
   const [open, setOpen] = useState(false);
@@ -88,10 +91,22 @@ export function BlogYoutubeUpload({
       <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />,
       `Uploading to ${v.channelTitle ?? "YouTube"}…`
     );
-  } else if (!v.gate.ok && v.gate.reason === "NOT_CONNECTED") {
-    body = line("text-muted-foreground", icon, "Connect YouTube in Blog settings to upload this Short.");
-  } else if (!v.gate.ok && v.gate.reason === "BROKEN") {
-    body = line("text-amber-700 dark:text-amber-300", warn, "Reconnect YouTube in Blog settings to upload this Short.");
+  } else if (!v.gate.ok && (v.gate.reason === "NOT_CONNECTED" || v.gate.reason === "BROKEN")) {
+    const broken = v.gate.reason === "BROKEN";
+    const settings = onOpenSettings ? (
+      <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={onOpenSettings}>
+        Blog settings
+      </button>
+    ) : (
+      "Blog settings"
+    );
+    body = line(
+      broken ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground",
+      broken ? warn : icon,
+      <>
+        {broken ? "Reconnect" : "Connect"} YouTube in {settings} to upload this Short.
+      </>
+    );
   } else if (!v.gate.ok && v.gate.reason === "WAIT_WORDPRESS") {
     body = (
       <div className="flex flex-wrap items-center gap-2">
