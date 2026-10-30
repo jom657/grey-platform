@@ -260,6 +260,7 @@ model ClientAccount {
   seoFixConfig          SeoFixConfig?
   seoFixes              SeoFix[]
   seoScans              SeoScan[]
+  youtubeConnection     YoutubeConnection?
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -2689,9 +2690,35 @@ model BlogVideo {
   // Video editor version used as the post's video; pendingRunId = FINAL run awaited for it.
   videoVersionId   String?
   pendingRunId     String?
+  // Upload to the client's YouTube channel (team click = approval, never automatic).
+  youtubeStatus       String? // UPLOADING | UPLOADED | FAILED
+  youtubeVideoId      String?
+  youtubeUrl          String?
+  youtubePrivacy      String? // as YouTube stored it ("private" = unaudited API project)
+  youtubeError        String?   @db.Text
+  youtubeClaimedAt    DateTime?
+  youtubeUploadedAt   DateTime?
+  youtubeUploadedById String?
   updatedAt        DateTime  @updatedAt
 
   @@index([clientAccountId])
+}
+
+// One YouTube channel per client, connected by the team via OAuth (youtube.upload
+// + youtube.readonly). The refresh token is AES-256-GCM encrypted (encryptKey).
+model YoutubeConnection {
+  id              String        @id @default(cuid())
+  clientAccountId String        @unique
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  channelId       String
+  channelTitle    String
+  channelThumb    String?
+  channelHandle   String?
+  refreshTokenEnc String        @db.Text
+  connectedById   String?
+  connectedAt     DateTime      @default(now())
+  lastError       String?
+  updatedAt       DateTime      @updatedAt
 }
 
 model SocialPost {
