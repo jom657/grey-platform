@@ -162,6 +162,19 @@ describe("adoptVersion", () => {
     expect(uploadReplace).not.toHaveBeenCalled();
     expect(db.blogVideo.upsert.mock.calls[0][0].update).toMatchObject({ driveFileId: "out-mp4", thumbDriveFileId: "out-jpg" });
   });
+  it("clears an earlier YouTube upload so the new version can go up", async () => {
+    await adoptVersion("v3");
+    expect(db.blogVideo.upsert.mock.calls[0][0].update).toMatchObject({
+      youtubeStatus: null,
+      youtubeVideoId: null,
+      youtubeUrl: null,
+      youtubePrivacy: null,
+      youtubeError: null,
+      youtubeClaimedAt: null,
+      youtubeUploadedAt: null,
+      youtubeUploadedById: null,
+    });
+  });
 });
 
 describe("adoptIfPending", () => {

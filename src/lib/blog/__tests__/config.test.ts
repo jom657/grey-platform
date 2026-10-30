@@ -86,3 +86,26 @@ it("getOrCreateBlogConfig pre-fills WordPress from Photo settings once", async (
   });
   expect(c.id).toBe("b1");
 });
+
+describe("twice weekly + local areas", () => {
+  it("TWICE_WEEKLY: a Monday claim is due again before Thursday's run", () => {
+    const mon = new Date("2026-11-02T10:05:00Z"); // Mon 18:05 PHT
+    const next = advanceDue(mon, "TWICE_WEEKLY", { graceHours: 12 });
+    expect(next.getTime()).toBeLessThanOrEqual(new Date("2026-11-05T10:00:00Z").getTime());
+    expect(next.getTime()).toBeGreaterThan(mon.getTime());
+  });
+  it("TWICE_WEEKLY: a Thursday claim is due again before Monday's run", () => {
+    const thu = new Date("2026-11-05T10:05:00Z");
+    expect(advanceDue(thu, "TWICE_WEEKLY", { graceHours: 12 }).getTime()).toBeLessThanOrEqual(
+      new Date("2026-11-09T10:00:00Z").getTime()
+    );
+  });
+  it("accepts TWICE_WEEKLY and cleans localAreas", () => {
+    expect(
+      buildBlogConfigPatch({ cadence: "TWICE_WEEKLY", localAreas: [" Hyde Park ", "", "hyde park", "Seminole Heights"] })
+    ).toMatchObject({ cadence: "TWICE_WEEKLY", localAreas: ["Hyde Park", "Seminole Heights"] });
+  });
+  it("rejects more than 40 local areas", () => {
+    expect(() => buildBlogConfigPatch({ localAreas: Array.from({ length: 41 }, (_, i) => `A${i}`) })).toThrow(BlogConfigError);
+  });
+});

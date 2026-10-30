@@ -11,6 +11,7 @@ import { publishBlogPostEverywhere } from "@/lib/blog/publish";
 import { wpSlugTaken } from "@/lib/wordpress/client";
 import { generateImage } from "@/lib/agents/image-gen";
 import { uploadGeneratedImageToDrive } from "@/lib/agents/image-gen/drive-storage";
+import { mentionsArea, validateLocalFacts, localFactsNote, normKeyword, type LocalFact } from "@/lib/blog/local";
 
 export type BlogSubmitInput = SubmitDraft & {
   clientAccountId: string;
@@ -20,7 +21,17 @@ export type BlogSubmitInput = SubmitDraft & {
   media?: MediaInput[] | null;
   /** The post as the agency blog template config (src/lib/blog/doc.ts). Replaces `html`. */
   doc?: unknown;
+  /** LOCAL posts: the local facts the post rests on (src/lib/blog/local.ts). */
+  localFacts?: unknown;
 };
+
+export const TWO_IMAGES_PROBLEM = "Add a featured image (image) and at least one photo or graphic in the body (media)";
+
+/** Section headings: the doc's section blocks, or a legacy post's <h2>s. */
+function sectionHeadings(doc: ResolvedDoc | null, html: string): string[] {
+  if (doc) return doc.blocks.flatMap((b) => (b.type === "section" ? [b.heading] : []));
+  return [...html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => m[1].replace(/<[^>]+>/g, " "));
+}
 
 const GRACE_HOURS = 12; // weekly cron + grace → a due date never slips a whole period
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -123,10 +134,18 @@ async function renderGraphics(
 export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
   const ctx = await buildBlogContext(input.clientAccountId, now);
   if (ctx.blocked) throw new BlogSubmitError(ctx.blocked);
-  if (ctx.mode !== "WRITE" || !ctx.topic)
+  const local = ctx.postKind === "LOCAL" ? ctx.local : null;
+  // The plan is rebuilt here from live data (photos, reviews, GSC). If it no longer
+  // gives a local post, say so plainly instead of a confusing mode error.
+  if (!local && Array.isArray(input.localFacts) && input.localFacts.length)
+    throw new BlogSubmitError(
+      "The local plan changed since blog_run_context (its local data moved). Don't resubmit this draft: call blog_run_context again and write what it returns."
+    );
+  if (ctx.mode !== "WRITE" || (!ctx.topic && !local))
     throw new BlogSubmitError("This run is keyword research: call blog_research_submit, not blog_submit");
   const queued = ctx.topic;
-  if (input.topicId && queued.id !== input.topicId)
+  if (local && input.topicId) throw new BlogSubmitError("A LOCAL post has no topicId: leave it out");
+  if (queued && input.topicId && queued.id !== input.topicId)
     throw new BlogSubmitError("topicId doesn't match the approved topic from blog_run_context");
   const channels = ctx.channels.map((c) => c.channel);
   // Only when the site's page list was readable; otherwise any on-domain link is accepted.
@@ -172,6 +191,26 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
   const photoId = input.image && "driveFileId" in input.image ? input.image.driveFileId : null;
   if (photoId && !photoIds.has(photoId))
     problems.push("image.driveFileId is not one of this client's photos (use one from blog_run_context, or { generate })");
+  // Two images per post: checks what was sent; a failed render later only warns.
+  if (!input.image || !mediaCheck.items.some((m) => m.kind === "photo" || m.kind === "graphic")) problems.push(TWO_IMAGES_PROBLEM);
+  let localFacts: LocalFact[] = [];
+  if (local) {
+    const lf = validateLocalFacts(input.localFacts, { facts: local.facts, requireDataFact: local.requireDataFact });
+    problems.push(...lf.problems);
+    localFacts = lf.facts;
+    if (!mentionsArea(input.title ?? "", local.area)) problems.push(`the area name must be in the title ("${local.area}")`);
+    if (!sectionHeadings(doc, html).some((h) => mentionsArea(h, local.area)))
+      problems.push(`the area name ("${local.area}") must be in at least one section heading`);
+    if (!local.reusedPair && input.keyword) {
+      const kw = normKeyword(input.keyword);
+      const existing = await prisma.blogPost.findMany({
+        where: { clientAccountId: input.clientAccountId, status: { not: "REJECTED" } },
+        select: { keyword: true },
+      });
+      if (existing.some((p) => normKeyword(p.keyword) === kw))
+        problems.push(`this client already has a post for the keyword "${input.keyword}": pick another angle or query`);
+    }
+  }
   if (problems.length || !v) throw new BlogSubmitError(problems.join("; "));
 
   // Claim once. A manual "Create post" run consumes its request flag and leaves
@@ -226,9 +265,11 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
     const row = await prisma.blogPost.create({
       data: {
         clientAccountId: input.clientAccountId,
-        topicId: queued.id,
-        topicSource: queued.source,
-        topic: queued.topic,
+        topicId: local ? null : queued!.id,
+        topicSource: local ? "AGENT" : queued!.source,
+        topic: local ? `${local.service} in ${local.area}` : queued!.topic,
+        kind: local ? "LOCAL" : "AUTHORITY",
+        localArea: local?.area ?? null,
         keyword: v.keyword,
         title: v.title,
         slug,
@@ -240,20 +281,24 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
         media: media.items.length ? (media.items as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         doc: doc ? (doc as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         warning,
-        reviewNotes: v.notes,
+        reviewNotes:
+          [v.notes, local ? localFactsNote(local.area, local.service, localFacts) : null, ctx.localSkippedNote]
+            .filter(Boolean)
+            .join("\n\n") || null,
         manual,
         socialPosts: { create: socialCreate },
       },
     });
     blogPostId = row.id;
-    await prisma.blogTopic.updateMany({ where: { id: queued.id, clientAccountId: input.clientAccountId }, data: { status: "USED" } });
+    if (queued && !local)
+      await prisma.blogTopic.updateMany({ where: { id: queued.id, clientAccountId: input.clientAccountId }, data: { status: "USED" } });
   } catch (e) {
     await prisma.blogAutomationConfig.update({ where: { id: config.id }, data: restore });
     throw e;
   }
 
-  // Manual posts are always drafts; the user picks where they go.
-  const auto = ctx.autoPublish && !manual;
+  // Manual and LOCAL posts are always drafts (LOCAL: the team checks the local facts).
+  const auto = ctx.autoPublish && !manual && !local;
   let status = "PENDING_APPROVAL";
   if (auto) {
     const r = await publishBlogPostEverywhere(blogPostId, { auto: true });

@@ -19,6 +19,7 @@ jest.mock("sharp", () => ({
   },
 }));
 jest.mock("@/lib/blog/channels", () => ({ getConnector: jest.fn() }));
+jest.mock("@/lib/blog/template/map", () => ({ ...jest.requireActual("@/lib/blog/template/map"), localMapFor: jest.fn(async () => null) }));
 
 import prisma from "@/lib/prisma";
 import { getOrCreateBlogConfig, getBlogWpCreds } from "@/lib/blog/config";
@@ -26,6 +27,7 @@ import { wpUploadMedia, wpCreatePost, wpDetectSeoPlugin } from "@/lib/wordpress/
 import { getConnector } from "@/lib/blog/channels";
 import { publishBlogTargets, publishBlogPostEverywhere, rollupStatus } from "@/lib/blog/publish";
 import { SULFUR_CTX, SULFUR_DOC } from "./fixtures/sulfur-doc";
+import { localMapFor } from "@/lib/blog/template/map";
 
 const db = prisma as unknown as {
   blogPost: { findUnique: jest.Mock; updateMany: jest.Mock; update: jest.Mock };
@@ -188,4 +190,55 @@ it("publishBlogPostEverywhere picks WordPress (when set up) + connected channels
   await publishBlogPostEverywhere("b1");
   expect(wpCreatePost).not.toHaveBeenCalled();
   expect(gbp.publish).toHaveBeenCalledWith(expect.objectContaining({ link: null }));
+});
+
+describe("LOCAL posts: map footer", () => {
+  const { validateDoc } = jest.requireActual("@/lib/blog/doc");
+  const localPost = () => ({
+    ...post,
+    imageDriveFileId: null,
+    kind: "LOCAL",
+    localArea: "Sandpoint",
+    doc: validateDoc(SULFUR_DOC, SULFUR_CTX).doc,
+    media: [],
+  });
+  beforeEach(() => {
+    db.clientAccount.findUnique.mockResolvedValue({ website: "https://callbelieveplumbing.com", phone: "208-690-4948", serviceArea: "Sandpoint", project: null });
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ wpCategoryId: 3, design: { accent: "#FFC30C", dark: "#231129" } });
+  });
+
+  it("adds the map and the Google link before the CTA", async () => {
+    db.blogPost.findUnique.mockResolvedValue(localPost());
+    (localMapFor as jest.Mock).mockResolvedValue({ embedUrl: "https://www.google.com/maps/embed/v1/place?key=K&q=place_id:X", mapsUri: "https://maps.google.com/?cid=1" });
+    (wpCreatePost as jest.Mock).mockResolvedValue({ id: 42, url: "https://acme.com/t/", metaSet: true, content: "<iframe src=\"https://www.google.com/maps/embed/v1/place?key=K\">" });
+    await publishBlogTargets("b1", { wordpress: true, channels: [] });
+    const html = (wpCreatePost as jest.Mock).mock.calls[0][1].html as string;
+    expect(html).toContain("maps/embed/v1/place");
+    expect(html).toContain("Find us on Google");
+    expect(localMapFor).toHaveBeenCalledWith("cla", "Sandpoint");
+    expect(finalData().warning ?? "").not.toMatch(/map/i);
+  });
+
+  it("warns when there's no Google Business Profile for the map", async () => {
+    db.blogPost.findUnique.mockResolvedValue(localPost());
+    (localMapFor as jest.Mock).mockResolvedValue(null);
+    await publishBlogTargets("b1", { wordpress: true, channels: [] });
+    expect(finalData().warning).toContain("No Google Business Profile linked: no map");
+    expect(finalData().status).toBe("PUBLISHED");
+  });
+
+  it("warns when WordPress strips the map iframe, still published", async () => {
+    db.blogPost.findUnique.mockResolvedValue(localPost());
+    (localMapFor as jest.Mock).mockResolvedValue({ embedUrl: "https://www.google.com/maps/embed/v1/place?key=K&q=place_id:X", mapsUri: "https://maps.google.com/?cid=1" });
+    (wpCreatePost as jest.Mock).mockResolvedValue({ id: 42, url: "https://acme.com/t/", metaSet: true, content: "<div>no frame</div>" });
+    await publishBlogTargets("b1", { wordpress: true, channels: [] });
+    expect(finalData().warning).toContain("WordPress removed the map");
+    expect(finalData().status).toBe("PUBLISHED");
+  });
+
+  it("keyword posts never look up a map", async () => {
+    db.blogPost.findUnique.mockResolvedValue({ ...localPost(), kind: "AUTHORITY", localArea: null });
+    await publishBlogTargets("b1", { wordpress: true, channels: [] });
+    expect(localMapFor).not.toHaveBeenCalled();
+  });
 });

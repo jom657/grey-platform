@@ -6,6 +6,7 @@ import { notifyDiscord, type DiscordChannelKey } from '@/lib/notifications/disco
 import { maybeSendLeadDigest } from './lead-digest'
 import { maybeSendClientDiscordDigest } from './discord-digest'
 import { SEO_AUTOPILOT_KEY } from '@/lib/seo-autopilot/constants'
+import { BLOG_AUTOMATION_KEY } from '@/lib/blog/constants'
 
 const FANOUT_CONCURRENCY = 3
 
@@ -90,10 +91,19 @@ export async function runAutomation(
     },
     select: { clientAccount: { select: { id: true, businessName: true } } },
   })
-  const clients = enrollments.map((e) => e.clientAccount)
+  let clients = enrollments.map((e) => e.clientAccount)
 
   const baseInput = (automation.input ?? {}) as Record<string, unknown>
   const summaries: string[] = []
+
+  // Blog & Social only: skip clients that aren't due before starting a run.
+  let notDue = 0
+  if (automation.key === BLOG_AUTOMATION_KEY) {
+    const { filterDueBlogClients } = await import('@/lib/blog/due')
+    const r = await filterDueBlogClients(clients, now)
+    clients = r.due
+    notDue = r.notDue
+  }
   let ran = 0
   let failed = 0
 
@@ -140,10 +150,13 @@ export async function runAutomation(
   })
 
   if (automation.digestChannel) {
+    const skipped = notDue > 0 ? ` ${notDue} not due.` : ''
     const body =
       summaries.length === 0
-        ? `${automation.name} ran — no enrolled clients with context.`
-        : `${automation.name} — ${ran} client run(s), ${failed} failed.\n\n${summaries.join('\n')}`
+        ? notDue > 0
+          ? `${automation.name} ran — ${notDue} not due.`
+          : `${automation.name} ran — no enrolled clients with context.`
+        : `${automation.name} — ${ran} client run(s), ${failed} failed.${skipped}\n\n${summaries.join('\n')}`
     await notifyDiscord(automation.digestChannel as DiscordChannelKey, { content: body.slice(0, 1900) })
   }
 

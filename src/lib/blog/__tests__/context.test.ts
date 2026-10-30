@@ -4,7 +4,7 @@ jest.mock("@/lib/prisma", () => ({
     clientAccount: { findUnique: jest.fn() },
     blogTopic: { findFirst: jest.fn() },
     blogKeywordResearch: { findFirst: jest.fn() },
-    blogPost: { findMany: jest.fn() },
+    blogPost: { findMany: jest.fn(), findFirst: jest.fn() },
     photoAutomationConfig: { findUnique: jest.fn() },
     gbpReviewRecord: {
       findMany: jest.fn(async () => [
@@ -33,6 +33,7 @@ jest.mock("@/lib/clients/service-list", () => ({
   saveServiceList: jest.fn(async (_id: string, s: string[]) => s),
   servicesFromOnboarding: jest.fn(async () => []),
 }));
+jest.mock("@/lib/blog/local-context", () => ({ planLocalPost: jest.fn() }));
 jest.mock("@/lib/youtube/channel", () => ({
   isYoutubeConfigured: () => true,
   listChannelVideos: jest.fn(async () => [{ youtubeId: "dQw4w9WgXcQ", title: "AC tune-up", publishedAt: "2026-09-01" }]),
@@ -45,6 +46,7 @@ import { fetchStrikingQueries } from "@/lib/blog/topics";
 import { listImagesRecursive } from "@/lib/photos/drive";
 import { buildBlogContext, siteDomain, BLOG_NO_SERVICES_BLOCK } from "@/lib/blog/context";
 import { readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/clients/service-list";
+import { planLocalPost } from "@/lib/blog/local-context";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const now = new Date("2026-10-05T18:00:00Z");
@@ -87,6 +89,8 @@ beforeEach(() => {
   );
   (getOrCreateBlogConfig as jest.Mock).mockResolvedValue(cfg);
   db.blogTopic.findFirst.mockResolvedValue(null);
+  db.blogPost.findFirst.mockResolvedValue(null);
+  (planLocalPost as jest.Mock).mockResolvedValue(null);
   db.blogKeywordResearch.findFirst.mockResolvedValue(null);
   db.blogPost.findMany.mockResolvedValue([{ title: "Old", wpUrl: "https://acme.com/old/", keyword: "old kw" }]);
   (wpListPosts as jest.Mock).mockResolvedValue([{ title: "Hello", url: "https://acme.com/hello/", slug: "hello", id: 1 }]);
@@ -281,4 +285,120 @@ it("a manual research run uses the seed topic even when a topic is queued", asyn
 it("passes the last rejection note to the next research run", async () => {
   db.blogKeywordResearch.findFirst.mockResolvedValueOnce({ status: "REJECTED", rejectNote: "Focus on commercial" });
   expect((await buildBlogContext("cla", now)).research?.rejectNote).toBe("Focus on commercial");
+});
+
+describe("LOCAL posts", () => {
+  const plan = {
+    area: "Hyde Park",
+    service: "AC Repair",
+    reusedPair: false,
+    requireDataFact: true,
+    facts: { reviews: [{ id: "r1", name: "Ann B.", text: "Hyde Park" }], photos: [], gscQueries: [] },
+    recentLocalPosts: [],
+  };
+
+  it("after a keyword post, a scheduled run writes a LOCAL post with no topic", async () => {
+    db.blogPost.findFirst.mockResolvedValueOnce({ kind: "AUTHORITY" });
+    db.blogTopic.findFirst.mockResolvedValueOnce(queuedTopic);
+    (planLocalPost as jest.Mock).mockResolvedValueOnce(plan);
+    const c = await buildBlogContext("cla", now);
+    expect(c.mode).toBe("WRITE");
+    expect(c.postKind).toBe("LOCAL");
+    expect(c.local?.area).toBe("Hyde Park");
+    expect(c.topic).toBeNull();
+    expect(c.photos.length).toBeGreaterThan(0);
+  });
+
+  it("adds the area's older reviews to context.reviews so the post can quote them", async () => {
+    db.blogPost.findFirst.mockResolvedValueOnce({ kind: "AUTHORITY" });
+    (planLocalPost as jest.Mock).mockResolvedValueOnce({
+      ...plan,
+      facts: { ...plan.facts, reviews: [{ id: "r1", name: "Josephine M.", text: "dup" }, { id: "old9", name: "Ann B.", text: "Hyde Park job" }] },
+    });
+    const c = await buildBlogContext("cla", now);
+    expect(c.reviews.map((r) => r.id)).toEqual(["r1", "old9"]);
+    expect(c.reviews.find((r) => r.id === "old9")).toEqual({ id: "old9", name: "Ann B.", text: "Hyde Park job", date: null });
+  });
+
+  it("looks for the last kind among scheduled, non-rejected posts only", async () => {
+    await buildBlogContext("cla", now);
+    expect(db.blogPost.findFirst.mock.calls[0][0].where).toMatchObject({ clientAccountId: "cla", manual: false, status: { not: "REJECTED" } });
+  });
+
+  it("falls back to the keyword post with a note when no area has local data", async () => {
+    db.blogPost.findFirst.mockResolvedValueOnce({ kind: "AUTHORITY" });
+    db.blogTopic.findFirst.mockResolvedValueOnce(queuedTopic);
+    const c = await buildBlogContext("cla", now);
+    expect(c.postKind).toBe("AUTHORITY");
+    expect(c.topic?.id).toBe("t1");
+    expect(c.localSkippedNote).toBe("Local post skipped: no reviews, photos or search data mention any local area");
+  });
+
+  it("ignores Approve topics before writing on a LOCAL turn", async () => {
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, approveTopicsFirst: true });
+    db.blogPost.findFirst.mockResolvedValueOnce({ kind: "AUTHORITY" });
+    (planLocalPost as jest.Mock).mockResolvedValueOnce(plan);
+    const c = await buildBlogContext("cla", now);
+    expect(c.mode).toBe("WRITE");
+    expect(c.postKind).toBe("LOCAL");
+  });
+
+  it("without a Blog settings list, splits a comma service area into one area per city", async () => {
+    db.clientAccount.findUnique.mockResolvedValueOnce({
+      businessName: "Acme Air",
+      website: "https://www.acme.com/",
+      brain: null,
+      aiContext: "x",
+      project: { id: "p1" },
+      serviceArea: "Plano, Frisco, McKinney TX",
+      address: null,
+      phone: null,
+      magnetClientId: 7,
+    });
+    db.blogPost.findFirst.mockResolvedValueOnce({ kind: "AUTHORITY" });
+    (planLocalPost as jest.Mock).mockResolvedValueOnce(plan);
+    await buildBlogContext("cla", now);
+    expect((planLocalPost as jest.Mock).mock.calls[0][0].areas).toEqual(["Plano, TX", "Frisco, TX", "McKinney, TX"]);
+  });
+
+  it("uses Blog settings local areas over the service area", async () => {
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, localAreas: ["Hyde Park"] });
+    db.blogPost.findFirst.mockResolvedValueOnce({ kind: "AUTHORITY" });
+    (planLocalPost as jest.Mock).mockResolvedValueOnce(plan);
+    await buildBlogContext("cla", now);
+    expect((planLocalPost as jest.Mock).mock.calls[0][0].areas).toEqual(["Hyde Park"]);
+  });
+
+  it("a manual LOCAL request passes the picked area and never checks the last kind", async () => {
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({
+      ...cfg,
+      nextDueAt: new Date("2026-12-01"),
+      manualRequestedAt: new Date(now.getTime() - 60_000),
+      manualMode: "LOCAL",
+      manualSeedTopic: "Ybor City",
+    });
+    (planLocalPost as jest.Mock).mockResolvedValueOnce({ ...plan, area: "Ybor City", requireDataFact: false });
+    const c = await buildBlogContext("cla", now);
+    expect(db.blogPost.findFirst).not.toHaveBeenCalled();
+    expect((planLocalPost as jest.Mock).mock.calls[0][0].forcedArea).toBe("Ybor City");
+    expect(c.postKind).toBe("LOCAL");
+    expect(c.local?.area).toBe("Ybor City");
+  });
+
+  it("a manual LOCAL request with no area to write about stops with guidance", async () => {
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({
+      ...cfg,
+      manualRequestedAt: new Date(now.getTime() - 60_000),
+      manualMode: "LOCAL",
+      manualSeedTopic: null,
+    });
+    const c = await buildBlogContext("cla", now);
+    expect(c.blocked).toContain("Pick an area");
+  });
+
+  it("keyword runs say AUTHORITY, research runs say nothing", async () => {
+    db.blogTopic.findFirst.mockResolvedValueOnce(queuedTopic);
+    expect((await buildBlogContext("cla", now)).postKind).toBe("AUTHORITY");
+    expect((await buildBlogContext("cla", now)).postKind).toBeNull();
+  });
 });

@@ -18,6 +18,7 @@ export function advanceDue(from: Date, cadence: BlogCadence, opts: { graceHours?
   const grace = (opts.graceHours ?? 0) * 3_600_000;
   let next: Date;
   if (cadence === "WEEKLY") next = new Date(from.getTime() + 7 * DAY);
+  else if (cadence === "TWICE_WEEKLY") next = new Date(from.getTime() + 3 * DAY); // Mon + Thu cron
   else if (cadence === "BIWEEKLY") next = new Date(from.getTime() + 14 * DAY);
   else {
     next = new Date(from);
@@ -28,6 +29,13 @@ export function advanceDue(from: Date, cadence: BlogCadence, opts: { graceHours?
 
 export function isDue(nextDueAt: Date | null, now: Date): boolean {
   return !nextDueAt || nextDueAt.getTime() <= now.getTime();
+}
+
+/** A manual request older than this is ignored (the run that set it must have died). */
+export const MANUAL_REQUEST_TTL_MS = 60 * 60 * 1000;
+
+export function isManualRequest(requestedAt: Date | null | undefined, now: Date): boolean {
+  return !!requestedAt && now.getTime() - new Date(requestedAt).getTime() < MANUAL_REQUEST_TTL_MS;
 }
 
 /** Creates the row on first use, pre-filling WordPress from Photo settings (read-only copy). */
@@ -61,12 +69,30 @@ export type BlogConfigInput = {
   /** wp-blog-template design; null = back to the defaults (Overview colours / navy + blue). */
   design?: BlogDesign | null;
   makeDueNow?: boolean;
+  /** Neighborhoods / towns for LOCAL posts; [] = use the client's service area. */
+  localAreas?: string[];
 };
+
+const MAX_LOCAL_AREAS = 40;
+
+/** Trimmed, empties dropped, case-insensitive dedupe (first spelling kept), each ≤ 80 chars. */
+function cleanLocalAreas(list: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of list) {
+    const a = raw.trim().replace(/\s+/g, " ").slice(0, 80);
+    if (!a || seen.has(a.toLowerCase())) continue;
+    seen.add(a.toLowerCase());
+    out.push(a);
+  }
+  if (out.length > MAX_LOCAL_AREAS) throw new BlogConfigError(`At most ${MAX_LOCAL_AREAS} local areas`);
+  return out;
+}
 
 export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomationConfigUpdateInput {
   const patch: Prisma.BlogAutomationConfigUpdateInput = {};
   if (input.cadence !== undefined) {
-    if (!["WEEKLY", "BIWEEKLY", "MONTHLY"].includes(input.cadence)) throw new BlogConfigError("Invalid cadence");
+    if (!["WEEKLY", "TWICE_WEEKLY", "BIWEEKLY", "MONTHLY"].includes(input.cadence)) throw new BlogConfigError("Invalid cadence");
     patch.cadence = input.cadence;
   }
   if (input.autoPublish !== undefined) patch.autoPublish = input.autoPublish;
@@ -104,6 +130,7 @@ export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomat
       patch.design = d as unknown as Prisma.InputJsonValue;
     }
   }
+  if (input.localAreas !== undefined) patch.localAreas = cleanLocalAreas(input.localAreas);
   if (input.makeDueNow) patch.nextDueAt = null;
   return patch;
 }

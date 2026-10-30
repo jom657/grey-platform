@@ -41,6 +41,8 @@ export type RenderOptions = {
   media?: (n: number) => MediaRender;
   /** Inserted before the second section (the post's video goes after the first section). */
   afterFirstSection?: string | null;
+  /** Inserted right before the closing CTA panel (LOCAL posts: the map + Google link). */
+  beforeCta?: string | null;
 };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -261,6 +263,8 @@ export function renderTemplate(doc: ResolvedDoc, s: TemplateSettings, opts: Rend
         `color:${P.soft};line-height:1.6;"><strong style="color:${P.dark};display:block;margin-bottom:6px;font-size:14px;text-transform:uppercase;` +
         `letter-spacing:0.5px;">Disclaimer</strong>${links(doc.disclaimer)}</div>`
     );
+
+  if (opts.beforeCta) out.push(opts.beforeCta);
 
   // 9. Closing CTA panel.
   const c = s.cta;

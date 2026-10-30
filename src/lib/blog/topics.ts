@@ -34,6 +34,34 @@ export async function fetchStrikingQueries(magnetClientId: number) {
   }));
 }
 
+/**
+ * LOCAL posts: 90-day GSC queries containing any of the area names (>= 5
+ * impressions, top 50). Coarse ILIKE here; mentionsArea does the whole-word check.
+ */
+export async function fetchAreaQueries(magnetClientId: number, areaNames: string[]) {
+  const patterns = [...new Set(areaNames.map((a) => a.trim().toLowerCase()).filter(Boolean))].map((a) => `%${a}%`);
+  if (patterns.length === 0) return [];
+  const rows = await magnetQuery<{ query: string; impressions: string | number; position: string | number }>(
+    `SELECT query,
+            SUM(impressions) AS impressions,
+            SUM(position * impressions)::float / NULLIF(SUM(impressions), 0) AS position
+       FROM google_search_console
+      WHERE id_client = $1
+        AND date >= CURRENT_DATE - INTERVAL '90 days'
+        AND query ILIKE ANY($2)
+      GROUP BY query
+     HAVING SUM(impressions) >= 5
+      ORDER BY SUM(impressions) DESC
+      LIMIT 50`,
+    [magnetClientId, patterns]
+  );
+  return rows.map((r) => ({
+    query: r.query,
+    impressions: Number(r.impressions),
+    position: Math.round(Number(r.position) * 10) / 10,
+  }));
+}
+
 /** True when every significant word of the keyword appears in one covered title/slug/url. */
 export function isCovered(keyword: string, covered: string[]): boolean {
   const need = words(keyword);

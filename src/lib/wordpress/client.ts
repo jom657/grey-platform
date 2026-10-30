@@ -213,7 +213,7 @@ export async function wpCreatePost(
     featuredMediaId?: number | null;
     seo: "yoast" | "rankmath" | null;
   }
-): Promise<{ id: number; url: string; metaSet: boolean }> {
+): Promise<{ id: number; url: string; metaSet: boolean; content: string | null }> {
   const body: Record<string, unknown> = {
     status: "publish",
     title: input.title,
@@ -230,7 +230,14 @@ export async function wpCreatePost(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const j = (await res.json()) as { id: number; link: string; meta?: Record<string, unknown> };
+  const j = (await res.json()) as {
+    id: number;
+    link: string;
+    meta?: Record<string, unknown>;
+    content?: { raw?: string; rendered?: string };
+  };
   const metaSet = !metaKey || j.meta?.[metaKey] === input.excerpt;
-  return { id: j.id, url: j.link, metaSet };
+  // What WordPress actually stored (a create responds in edit context): lets callers
+  // notice markup the site stripped, e.g. iframes for users without unfiltered_html.
+  return { id: j.id, url: j.link, metaSet, content: j.content?.raw ?? j.content?.rendered ?? null };
 }
