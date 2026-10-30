@@ -10,8 +10,10 @@ and one failing location never stops the others. Loads daily metrics and
 monthly search keywords for every active client with `clients.gbp_location_ids`
 (comma separated; bare ids, `locations/ID` or `accounts/A/locations/ID` work).
 
-Requirements: Python 3.10+, `pip install requests "psycopg[binary]"`
-(or just `uv run gbp_ingest.py`, which reads the inline metadata above).
+Requirements: Python 3.10+, `requests`, and a Postgres driver: psycopg2 (already
+used by the other seo_automation loaders) or psycopg 3 (`pip install
+"psycopg[binary]"`). Or just `uv run gbp_ingest.py`, which reads the inline
+metadata above.
 
 Credentials: read from JSON files next to this script, the same ones the other
 seo_automation loaders use:
@@ -335,10 +337,24 @@ class MagnetStore:
     TABLES = ("gbp_daily_metrics", "gbp_search_keywords", "gbp_ingest_state")
 
     def __init__(self, dsn):
-        """`dsn` is a Postgres URL or a dict of psycopg connect kwargs."""
-        import psycopg  # lazy: tests run without it
+        """`dsn` is a Postgres URL or a dict of connect kwargs. Uses psycopg 3
+        when installed, else psycopg2 (what the other seo_automation loaders use)."""
+        try:  # lazy: tests run without either
+            import psycopg as driver
+            self._batch = None
+        except ImportError:
+            import psycopg2 as driver
+            from psycopg2.extras import execute_batch
+            self._batch = execute_batch
 
-        self._conn = psycopg.connect(**dsn) if isinstance(dsn, dict) else psycopg.connect(dsn)
+        self._conn = driver.connect(**dsn) if isinstance(dsn, dict) else driver.connect(dsn)
+
+    def _executemany(self, sql: str, data: list) -> None:
+        with self._conn.cursor() as cur:
+            if self._batch:  # psycopg2's executemany is one round trip per row
+                self._batch(cur, sql, data, page_size=500)
+            else:
+                cur.executemany(sql, data)
 
     def active_client_location_rows(self) -> list:
         with self._conn.cursor() as cur:
@@ -398,8 +414,7 @@ class MagnetStore:
         )
         data = [(location_id, day, *(vals.get(c) for c in columns)) for day, vals in parsed.items()]
         if data:
-            with self._conn.cursor() as cur:
-                cur.executemany(sql, data)
+            self._executemany(sql, data)
 
     def upsert_keywords(self, location_id: str, month: date, rows: list) -> None:
         sql = (
@@ -411,8 +426,7 @@ class MagnetStore:
         # Dedupe by keyword so a batch never repeats a key.
         data = list({kw: (location_id, month, kw, imp, thr) for kw, imp, thr in rows}.values())
         if data:
-            with self._conn.cursor() as cur:
-                cur.executemany(sql, data)
+            self._executemany(sql, data)
 
     def mark_success(self, location_id: str, backfilled: bool) -> None:
         with self._conn.cursor() as cur:
