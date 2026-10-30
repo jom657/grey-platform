@@ -13,12 +13,15 @@ monthly search keywords for every active client with `clients.gbp_location_ids`
 Requirements: Python 3.10+, `pip install requests "psycopg[binary]"`
 (or just `uv run gbp_ingest.py`, which reads the inline metadata above).
 
-Environment variables (all four required):
-  MAGNET_DATABASE_URL        Postgres URL (INSERT/UPDATE on the gbp_* tables,
-                             CREATE TABLE on first run, SELECT on clients)
-  GOOGLE_GBP_CLIENT_ID       Google OAuth client id
-  GOOGLE_GBP_CLIENT_SECRET   Google OAuth client secret
-  GOOGLE_GBP_REFRESH_TOKEN   refresh token with the business.manage scope
+Credentials: read from JSON files next to this script, the same ones the other
+seo_automation loaders use:
+  credentials.json      host, port, dbname, user, password (magnet Postgres:
+                        INSERT/UPDATE on the gbp_* tables, CREATE TABLE on
+                        first run, SELECT on clients)
+  token_info_gmb.json   Google authorized-user token with the business.manage
+                        scope (client_id, client_secret, refresh_token)
+Without those files it falls back to environment variables: MAGNET_DATABASE_URL,
+GOOGLE_GBP_CLIENT_ID, GOOGLE_GBP_CLIENT_SECRET, GOOGLE_GBP_REFRESH_TOKEN.
 
 Setup: the three gbp_* tables are created automatically on startup. One
 statement needs elevated rights and is NOT run for you; if it is missing the
@@ -46,6 +49,7 @@ Running tests (repo only): `pip install pytest`, then in this folder
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -330,10 +334,11 @@ class MagnetStore:
 
     TABLES = ("gbp_daily_metrics", "gbp_search_keywords", "gbp_ingest_state")
 
-    def __init__(self, dsn: str):
+    def __init__(self, dsn):
+        """`dsn` is a Postgres URL or a dict of psycopg connect kwargs."""
         import psycopg  # lazy: tests run without it
 
-        self._conn = psycopg.connect(dsn)
+        self._conn = psycopg.connect(**dsn) if isinstance(dsn, dict) else psycopg.connect(dsn)
 
     def active_client_location_rows(self) -> list:
         with self._conn.cursor() as cur:
@@ -487,6 +492,50 @@ def run(api, store, today: date, *, force_backfill=False, only_location=None,
     return RunSummary(ok, failed, rows, time.monotonic() - started)
 
 
+DB_KEYS = ("host", "port", "dbname", "user", "password")
+GOOGLE_KEYS = ("client_id", "client_secret", "refresh_token")
+ENV_DB = "MAGNET_DATABASE_URL"
+ENV_GOOGLE = ("GOOGLE_GBP_CLIENT_ID", "GOOGLE_GBP_CLIENT_SECRET", "GOOGLE_GBP_REFRESH_TOKEN")
+
+
+def _read_json(path: str) -> dict | None:
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def load_credentials(base_dir: str) -> tuple:
+    """(db connect info, (client_id, client_secret, refresh_token)).
+
+    Prefers credentials.json / token_info_gmb.json in `base_dir`, falling back
+    to environment variables. Raises SystemExit naming whatever is missing."""
+    config = _read_json(os.path.join(base_dir, "credentials.json"))
+    if config is not None:
+        missing = [k for k in DB_KEYS if not config.get(k)]
+        if missing:
+            raise SystemExit(f"credentials.json is missing: {', '.join(missing)}")
+        dsn = {k: config[k] for k in DB_KEYS}
+    elif os.environ.get(ENV_DB):
+        dsn = os.environ[ENV_DB]
+    else:
+        raise SystemExit(f"no credentials.json next to the script and {ENV_DB} is not set")
+
+    token = _read_json(os.path.join(base_dir, "token_info_gmb.json"))
+    if token is not None:
+        missing = [k for k in GOOGLE_KEYS if not token.get(k)]
+        if missing:
+            raise SystemExit(f"token_info_gmb.json is missing: {', '.join(missing)}")
+        google = tuple(token[k] for k in GOOGLE_KEYS)
+    else:
+        missing = [n for n in ENV_GOOGLE if not os.environ.get(n)]
+        if missing:
+            raise SystemExit("no token_info_gmb.json next to the script and env is missing: "
+                             + ", ".join(missing))
+        google = tuple(os.environ[n] for n in ENV_GOOGLE)
+    return dsn, google
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Load GBP performance data into the magnet DB.")
     parser.add_argument("--backfill", action="store_true", help="force full history for all locations")
@@ -494,18 +543,11 @@ def main(argv=None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="fetch and count, write nothing")
     args = parser.parse_args(argv)
 
-    names = ["MAGNET_DATABASE_URL", "GOOGLE_GBP_CLIENT_ID", "GOOGLE_GBP_CLIENT_SECRET",
-             "GOOGLE_GBP_REFRESH_TOKEN"]
-    missing = [n for n in names if not os.environ.get(n)]
-    if missing:
-        print(f"gbp-ingest: missing env: {', '.join(missing)}", file=sys.stderr)
-        return 1
-
     try:
-        store = MagnetStore(os.environ["MAGNET_DATABASE_URL"])
+        dsn, google = load_credentials(os.path.dirname(os.path.abspath(__file__)))
+        store = MagnetStore(dsn)
         store.ensure_schema()
-        api = GbpApi(os.environ["GOOGLE_GBP_CLIENT_ID"], os.environ["GOOGLE_GBP_CLIENT_SECRET"],
-                     os.environ["GOOGLE_GBP_REFRESH_TOKEN"])
+        api = GbpApi(*google)
         api.access_token()
     except SystemExit as exc:
         print(f"gbp-ingest: setup failed: {exc}", file=sys.stderr)

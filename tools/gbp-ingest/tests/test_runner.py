@@ -240,3 +240,38 @@ def test_ensure_schema_missing_column_prints_alter():
     with pytest.raises(SystemExit) as exc:
         _store(False).ensure_schema()
     assert "ALTER TABLE clients ADD COLUMN IF NOT EXISTS gbp_location_ids text" in str(exc.value)
+
+
+# --- credentials -------------------------------------------------------------
+
+def _write(path, data):
+    import json
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_load_credentials_from_files(tmp_path, monkeypatch):
+    for n in ("MAGNET_DATABASE_URL", "GOOGLE_GBP_CLIENT_ID", "GOOGLE_GBP_CLIENT_SECRET",
+              "GOOGLE_GBP_REFRESH_TOKEN"):
+        monkeypatch.delenv(n, raising=False)
+    _write(tmp_path / "credentials.json", {"host": "h", "port": 5432, "dbname": "d", "user": "u",
+                                           "password": "p", "fb_app_id": "ignored"})
+    _write(tmp_path / "token_info_gmb.json", {"client_id": "cid", "client_secret": "cs",
+                                              "refresh_token": "rt", "token": "ignored"})
+    dsn, google = gbp_ingest.load_credentials(str(tmp_path))
+    assert dsn == {"host": "h", "port": 5432, "dbname": "d", "user": "u", "password": "p"}
+    assert google == ("cid", "cs", "rt")
+
+
+def test_load_credentials_env_fallback(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAGNET_DATABASE_URL", "postgresql://x")
+    monkeypatch.setenv("GOOGLE_GBP_CLIENT_ID", "cid")
+    monkeypatch.setenv("GOOGLE_GBP_CLIENT_SECRET", "cs")
+    monkeypatch.setenv("GOOGLE_GBP_REFRESH_TOKEN", "rt")
+    assert gbp_ingest.load_credentials(str(tmp_path)) == ("postgresql://x", ("cid", "cs", "rt"))
+
+
+def test_load_credentials_names_missing_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("MAGNET_DATABASE_URL", raising=False)
+    _write(tmp_path / "credentials.json", {"host": "h", "port": 5432, "dbname": "d", "user": "u"})
+    with pytest.raises(SystemExit, match="password"):
+        gbp_ingest.load_credentials(str(tmp_path))
