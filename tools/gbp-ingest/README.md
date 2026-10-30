@@ -5,7 +5,7 @@ Standalone loader that pulls Google Business Profile Performance API data (daily
 ## Setup
 
 ```bash
-cd gbp-ingest
+cd gbp-ingest   # this folder lives at tools/gbp-ingest/ in the MagnetOS repo; copy it to the vendor first
 python -m venv .venv
 .venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip
 ```

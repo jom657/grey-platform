@@ -326,9 +326,11 @@ def main(argv=None) -> int:
         return 1
 
     only = normalize_location_id(args.location) if args.location else None
-    summary = run(api, store, date.today(), force_backfill=args.backfill,
-                  only_location=only, dry_run=args.dry_run)
-    store.close()
+    try:
+        summary = run(api, store, date.today(), force_backfill=args.backfill,
+                      only_location=only, dry_run=args.dry_run)
+    finally:
+        store.close()
     print(f"gbp-ingest: ok={summary.ok} failed={summary.failed} rows={summary.rows} "
           f"elapsed={summary.elapsed_s:.0f}s")
     return 1 if summary.ok == 0 and summary.failed > 0 else 0

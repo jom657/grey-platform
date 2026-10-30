@@ -55,9 +55,12 @@ def _to_int(value) -> int | None:
 def parse_daily(resp: dict) -> dict[date, dict[str, int | None]]:
     """fetchMultiDailyMetricsTimeSeries response -> {date: {column: value}}.
 
-    A dated entry without a value means 0. Unknown metrics are ignored.
+    A dated entry without a value means 0, except trailing days: Google returns
+    value-less entries for days it hasn't processed yet, so every date after the
+    latest explicit value (across all series) is dropped. Unknown metrics are ignored.
     """
     out: dict[date, dict[str, int | None]] = {}
+    latest_valued: date | None = None
     for multi in (resp or {}).get("multiDailyMetricTimeSeries", []) or []:
         for series in multi.get("dailyMetricTimeSeries", []) or []:
             column = METRIC_COLUMNS.get(series.get("dailyMetric"))
@@ -70,8 +73,12 @@ def parse_daily(resp: dict) -> dict[date, dict[str, int | None]]:
                 except (KeyError, TypeError, ValueError):
                     continue
                 value = _to_int(dv.get("value"))
+                if value is not None and (latest_valued is None or day > latest_valued):
+                    latest_valued = day
                 out.setdefault(day, {})[column] = 0 if value is None else value
-    return out
+    if latest_valued is None:
+        return {}
+    return {day: cols for day, cols in out.items() if day <= latest_valued}
 
 
 def parse_keywords(resp: dict) -> list[tuple[str, int | None, int | None]]:

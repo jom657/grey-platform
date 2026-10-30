@@ -52,7 +52,8 @@ DAILY = {
 def test_parse_daily_values_strings_and_missing():
     out = parse_daily(DAILY)
     assert out[date(2026, 10, 1)] == {"call_clicks": 5, "website_clicks": 3}
-    assert out[date(2026, 10, 2)] == {"call_clicks": 0}
+    # Oct 2 has no value and nothing after Oct 1 does either: trailing, not stored.
+    assert date(2026, 10, 2) not in out
 
 
 def test_parse_daily_ignores_unknown_metric():
@@ -72,6 +73,45 @@ def test_parse_daily_ignores_unknown_metric():
             }
         ]
     }
+    assert parse_daily(resp) == {}
+
+
+def _series(metric, points):
+    return {
+        "dailyMetric": metric,
+        "timeSeries": {
+            "datedValues": [
+                {"date": {"year": 2026, "month": 10, "day": d}, **({"value": v} if v is not None else {})}
+                for d, v in points
+            ]
+        },
+    }
+
+
+def test_parse_daily_trims_trailing_unprocessed_days():
+    resp = {"multiDailyMetricTimeSeries": [{"dailyMetricTimeSeries": [
+        _series("WEBSITE_CLICKS", [(25, "1"), (26, "1"), (27, None), (28, None), (29, None), (30, None)]),
+        _series("BUSINESS_IMPRESSIONS_MOBILE_SEARCH",
+                [(21, "13"), (26, "10"), (27, None), (28, None), (29, None), (30, None)]),
+    ]}]}
+    out = parse_daily(resp)
+    assert max(out) == date(2026, 10, 26)
+    assert date(2026, 10, 27) not in out
+
+
+def test_parse_daily_keeps_mid_series_empty_day_as_zero():
+    resp = {"multiDailyMetricTimeSeries": [{"dailyMetricTimeSeries": [
+        _series("CALL_CLICKS", [(1, "2"), (2, None), (3, "4"), (4, None)]),
+    ]}]}
+    out = parse_daily(resp)
+    assert out == {date(2026, 10, 1): {"call_clicks": 2}, date(2026, 10, 2): {"call_clicks": 0},
+                   date(2026, 10, 3): {"call_clicks": 4}}
+
+
+def test_parse_daily_all_empty():
+    resp = {"multiDailyMetricTimeSeries": [{"dailyMetricTimeSeries": [
+        _series("CALL_CLICKS", [(1, None), (2, None)]),
+    ]}]}
     assert parse_daily(resp) == {}
 
 
