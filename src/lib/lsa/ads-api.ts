@@ -1,8 +1,33 @@
 import { getAccessToken, isLsaConfigured } from "./oauth";
 import type { LeadRecord, ConversationEntry, LeadRating } from "./ads-types";
 
-export const GADS_API_VERSION = "v22";
+// Google sunsets each Google Ads API version about a year after release; a
+// retired version answers 400 UNSUPPORTED_VERSION. v22 was blocked 2026-10;
+// v25 verified live (leads + conversations) 2026-10-30.
+export const GADS_API_VERSION = "v25";
 const BASE = `https://googleads.googleapis.com/${GADS_API_VERSION}`;
+
+/** "<label> <status>: <ERROR_CODE> — <message>" from a GoogleAdsFailure body,
+ *  so the UI shows Google's reason instead of a truncated JSON blob. */
+export function adsErrorMessage(label: string, status: number, body: string): string {
+  try {
+    const json = JSON.parse(body) as {
+      error?: {
+        message?: string;
+        details?: { errors?: { errorCode?: Record<string, string>; message?: string }[] }[];
+      };
+    };
+    const first = json.error?.details?.flatMap((d) => d.errors ?? [])[0];
+    if (first) {
+      const code = first.errorCode ? Object.values(first.errorCode)[0] : undefined;
+      return `${label} ${status}: ${[code, first.message].filter(Boolean).join(" — ")}`;
+    }
+    if (json.error?.message) return `${label} ${status}: ${json.error.message}`;
+  } catch {
+    // not JSON — fall through
+  }
+  return `${label} ${status}: ${body.slice(0, 200)}`;
+}
 
 export function isAdsReplyConfigured(): boolean {
   return isLsaConfigured() && !!process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
@@ -162,7 +187,7 @@ async function adsSearch(customerId: string, query: string): Promise<unknown[]> 
   if (!res.ok) {
     const text = await res.text();
     console.error(`[lsa-ads] search ${res.status} cust=${customerId} :: ${text.slice(0, 300)}`);
-    throw new Error(`Google Ads search ${res.status}: ${text.slice(0, 200)}`);
+    throw new Error(adsErrorMessage("Google Ads search", res.status, text));
   }
   const json = (await res.json()) as { results?: unknown[] };
   return json.results ?? [];
@@ -222,7 +247,7 @@ export async function appendLeadConversation(
   if (!res.ok) {
     const t = await res.text();
     console.error(`[lsa-ads] append ${res.status} :: ${t.slice(0, 300)}`);
-    throw new Error(`appendLeadConversation ${res.status}: ${t.slice(0, 200)}`);
+    throw new Error(adsErrorMessage("appendLeadConversation", res.status, t));
   }
 }
 
@@ -268,6 +293,6 @@ export async function provideLeadFeedback(
   if (!res.ok) {
     const t = await res.text();
     console.error(`[lsa-ads] feedback ${res.status} :: ${t.slice(0, 300)}`);
-    throw new Error(`provideLeadFeedback ${res.status}: ${t.slice(0, 200)}`);
+    throw new Error(adsErrorMessage("provideLeadFeedback", res.status, t));
   }
 }
