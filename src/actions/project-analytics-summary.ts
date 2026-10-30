@@ -13,6 +13,8 @@ import {
   type TrendSeries,
 } from "@/lib/magnet/trend-queries";
 import type { ClientTier, NarrativeBullet } from "@/lib/magnet/analysis-types";
+import { computeSearchAndProfile } from "@/lib/magnet/detailed-queries";
+import type { GbpSection, GscSection } from "@/lib/magnet/detailed-types";
 
 /**
  * Project → Analytics tab: a one-client "how did this week / month go" summary.
@@ -63,10 +65,10 @@ const lastDay = (excl: string) =>
 
 const has = (v: string | null | undefined) => !!v && v.trim().length > 0;
 
-export async function getProjectAnalyticsSummary(
-  projectId: string,
-  period: SummaryPeriod = "week"
-): Promise<ProjectAnalyticsSummary> {
+/** Team on the project (or ADMIN/MANAGER) or one of its CLIENT users. */
+async function requireProjectAnalyticsAccess(
+  projectId: string
+): Promise<{ isClient: boolean; magnetClientId: number | null }> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Unauthorized");
   const userId = session.user.id;
@@ -93,10 +95,18 @@ export async function getProjectAnalyticsSummary(
       project.ownerId === userId ||
       project.members.length > 0;
   if (!allowed) throw new Error("Forbidden");
+  return { isClient, magnetClientId: project.magnetClientId };
+}
+
+export async function getProjectAnalyticsSummary(
+  projectId: string,
+  period: SummaryPeriod = "week"
+): Promise<ProjectAnalyticsSummary> {
+  const { isClient, magnetClientId } = await requireProjectAnalyticsAccess(projectId);
 
   if (!isMagnetConfigured()) return { state: "not-configured" };
-  if (project.magnetClientId == null) return { state: "unlinked" };
-  const client = await getMagnetClient(project.magnetClientId);
+  if (magnetClientId == null) return { state: "unlinked" };
+  const client = await getMagnetClient(magnetClientId);
   if (!client) return { state: "unlinked" };
 
   const p: SummaryPeriod = period === "month" ? "month" : "week";
@@ -177,5 +187,39 @@ export async function getProjectAnalyticsSummary(
     gbpBuckets: trends.gbpBuckets,
     gscDataThrough: trends.gscDataThrough,
     gbpDataThrough: trends.gbpDataThrough,
+  };
+}
+
+export type ProjectSearchAndProfile =
+  | {
+      state: "ready";
+      businessName: string;
+      /** Null when the client has no website (no Search Console). */
+      gsc: GscSection | null;
+      /** Null when the client has no GBP location ids. */
+      gbp: GbpSection | null;
+    }
+  | { state: "unlinked" }
+  | { state: "not-configured" };
+
+/** The full Search Console + GBP views for the project's client, same
+ *  week (7d) / month (30d) windows as the summary. */
+export async function getProjectSearchAndProfile(
+  projectId: string,
+  period: SummaryPeriod = "week"
+): Promise<ProjectSearchAndProfile> {
+  const { magnetClientId } = await requireProjectAnalyticsAccess(projectId);
+  if (!isMagnetConfigured()) return { state: "not-configured" };
+  if (magnetClientId == null) return { state: "unlinked" };
+  const client = await getMagnetClient(magnetClientId);
+  if (!client) return { state: "unlinked" };
+
+  const win = resolveWindow(period === "month" ? "30d" : "7d");
+  const { gsc, gbp } = await computeSearchAndProfile(client, win);
+  return {
+    state: "ready",
+    businessName: client.business_name ?? client.client_name ?? `Client ${client.id}`,
+    gsc: has(client.website) ? gsc : null,
+    gbp: gbpLocationIdsOf(client).length > 0 ? gbp : null,
   };
 }

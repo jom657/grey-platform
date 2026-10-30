@@ -170,7 +170,9 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
   }
 
   return (
-    <div className="flex h-full flex-col">
+    // The tab content below is the page's only scroll area; overflow-hidden
+    // keeps <main> from adding a second scrollbar around it.
+    <div className="flex h-full flex-col overflow-hidden">
       <ProjectPageTabs
         projectId={projectId}
         projectName={project.name}

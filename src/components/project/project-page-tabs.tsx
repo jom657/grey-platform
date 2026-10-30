@@ -174,7 +174,7 @@ export function ProjectPageTabs({
   const needsSetup = isClientUser && !!setup && setup.completed < setup.total;
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       {/* Cancelled-client lockdown warning — visible to the whole team. */}
       {clientCancelled && (
         <div className="flex items-start gap-2 border-b border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-[13px] leading-snug text-rose-700 md:px-6 dark:text-rose-300">
@@ -398,7 +398,10 @@ export function ProjectPageTabs({
       </div>
 
       {/* ── Content ─────────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto">
+      {/* `relative` makes this the containing block for absolutely positioned
+          descendants (sr-only labels, popovers); without it they are placed
+          against <main> and stretch it into a second scrollbar. */}
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         {tab === "boards" && (
           <SubprojectList
             projectId={projectId}

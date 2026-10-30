@@ -2519,6 +2519,19 @@ async function llmSection(
 
 // ── Aggregator ─────────────────────────────────────────────────────────────────
 
+/** Just the Search Console + GBP sections for one client (project Analytics
+ *  tab), without the rest of the per-platform fan-out. */
+export async function computeSearchAndProfile(
+  client: MagnetClient,
+  win: WindowRange
+): Promise<Pick<DetailedAnalytics, "gsc" | "gbp">> {
+  const [gsc, gbp] = await Promise.all([
+    gscSection([client.id], win, client),
+    gbpSection([client], win),
+  ]);
+  return { gsc, gbp };
+}
+
 export async function computeDetailedAnalytics(
   clients: MagnetClient[],
   win: WindowRange,

@@ -7,10 +7,13 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import {
   getProjectAnalyticsSummary,
+  getProjectSearchAndProfile,
   type ProjectAnalyticsSummary,
+  type ProjectSearchAndProfile,
   type SummaryMetric,
   type SummaryPeriod,
 } from "@/actions/project-analytics-summary";
+type SpState = { data: ProjectSearchAndProfile | undefined; error: boolean; retry: () => void };
 import type { TrendMetric } from "@/lib/magnet/trend-queries";
 import type { NarrativeTone } from "@/lib/magnet/analysis-types";
 import {
@@ -66,6 +69,8 @@ export function ProjectAnalyticsSummaryTab({
   const [attempt, setAttempt] = useState(0);
   const data = cache[period];
 
+  const connectedKeys = new Set(data?.state === "ready" ? data.metrics.map((m) => m.key) : []);
+
   useEffect(() => {
     if (cache[period]) return;
     let cancelled = false;
@@ -83,6 +88,40 @@ export function ProjectAnalyticsSummaryTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, period, attempt]);
 
+  // Search Console + GBP detail for the highlights card. Slow (Search Console
+  // keyword reports), so it loads after the summary and only when one of the
+  // two is linked.
+  const [spCache, setSpCache] = useState<Partial<Record<SummaryPeriod, ProjectSearchAndProfile>>>({});
+  const [spError, setSpError] = useState<Partial<Record<SummaryPeriod, boolean>>>({});
+  const [spAttempt, setSpAttempt] = useState(0);
+  const wantsSp =
+    data?.state === "ready" && (connectedKeys.has("gscClicks") || connectedKeys.has("profileActions"));
+
+  useEffect(() => {
+    if (!wantsSp || spCache[period] || spError[period]) return;
+    let cancelled = false;
+    getProjectSearchAndProfile(projectId, period)
+      .then((res) => {
+        if (!cancelled) setSpCache((c) => ({ ...c, [period]: res }));
+      })
+      .catch(() => {
+        if (!cancelled) setSpError((e) => ({ ...e, [period]: true }));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, period, wantsSp, spAttempt]);
+
+  const sp: SpState = {
+    data: spCache[period],
+    error: !!spError[period],
+    retry: () => {
+      setSpError((e) => ({ ...e, [period]: false }));
+      setSpAttempt((a) => a + 1);
+    },
+  };
+
   const days = period === "week" ? 7 : 30;
   const fullHref =
     magnetClientId != null
@@ -93,28 +132,15 @@ export function ProjectAnalyticsSummaryTab({
     <div className="mx-auto w-full max-w-6xl space-y-5 px-3 py-5 md:px-6 md:py-6">
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label="Compare by"
-          className="inline-flex rounded-lg border border-border/60 bg-muted/50 p-0.5 dark:bg-card/40"
-        >
-          {(["week", "month"] as SummaryPeriod[]).map((p) => (
-            <button
-              key={p}
-              type="button"
-              aria-pressed={period === p}
-              onClick={() => setPeriod(p)}
-              className={cn(
-                "rounded-md px-3.5 py-1.5 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
-                period === p
-                  ? "bg-background text-foreground shadow-sm dark:bg-primary/15 dark:text-primary"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {p === "week" ? "Week" : "Month"}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Compare by"
+          options={[
+            { id: "week", label: "Week" },
+            { id: "month", label: "Month" },
+          ]}
+          value={period}
+          onChange={(p) => setPeriod(p as SummaryPeriod)}
+        />
 
         {fullHref && (
           <a
@@ -175,15 +201,52 @@ export function ProjectAnalyticsSummaryTab({
           />
         )
       ) : (
-        <Summary data={data} days={days} />
+        <Summary data={data} days={days} sp={wantsSp ? sp : null} />
       )}
+    </div>
+  );
+}
+
+function Segmented({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { id: string; label: string }[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="inline-flex rounded-lg border border-border/60 bg-muted/50 p-0.5 dark:bg-card/40"
+    >
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          aria-pressed={value === o.id}
+          onClick={() => onChange(o.id)}
+          className={cn(
+            "rounded-md px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+            value === o.id
+              ? "bg-background text-foreground shadow-sm dark:bg-primary/15 dark:text-primary"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
     </div>
   );
 }
 
 // ── Ready state ───────────────────────────────────────────────────────────────
 
-function Summary({ data, days }: { data: Ready; days: number }) {
+function Summary({ data, days, sp }: { data: Ready; days: number; sp: SpState | null }) {
   const [selected, setSelected] = useState<TrendMetric | null>(data.metrics[0]?.key ?? null);
   const metric = data.metrics.find((m) => m.key === selected) ?? data.metrics[0] ?? null;
 
@@ -221,8 +284,178 @@ function Summary({ data, days }: { data: Ready; days: number }) {
         </div>
       )}
 
+      {sp && <SearchHighlights sp={sp} days={days} />}
+
       <Footnotes data={data} />
     </>
+  );
+}
+
+// ── Search & profile highlights (top 10s) ────────────────────────────────────
+
+const TOP = 10;
+
+function SearchHighlights({ sp, days }: { sp: SpState; days: number }) {
+  const ready = sp.data?.state === "ready" ? sp.data : null;
+  const move = ready?.gsc?.keywordMovement ?? null;
+  const striking = ready?.gsc?.strikingKeywords ?? null;
+  const gbpKw = ready?.gbp?.keywords ?? null;
+
+  return (
+    <Card className="!gap-0 !py-0">
+      <div className="border-b border-border/60 px-5 py-4">
+        <h3 className="text-[15px] font-semibold tracking-tight">Search and profile highlights</h3>
+        {move ? (
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            Compared with the previous {days} days: {move.counts.improved} keywords moved up,{" "}
+            {move.counts.declined} moved down, {move.counts.gained} started showing and{" "}
+            {move.counts.lost} stopped showing.
+          </p>
+        ) : (
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            Top {TOP} keywords from Google search and the Business Profile.
+          </p>
+        )}
+      </div>
+
+      {sp.error ? (
+        <div className="flex items-center justify-between gap-3 px-5 py-6 text-[13px] text-muted-foreground">
+          <span>Keyword highlights couldn&apos;t be loaded.</span>
+          <button
+            type="button"
+            onClick={sp.retry}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/60 px-3 font-medium text-foreground hover:bg-muted/60"
+          >
+            <RotateCw className="h-3.5 w-3.5" aria-hidden />
+            Try again
+          </button>
+        </div>
+      ) : !sp.data ? (
+        <div className="grid gap-px md:grid-cols-2" aria-busy="true" aria-label="Loading keyword highlights">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="space-y-2.5 px-5 py-5">
+              <div className="h-3.5 w-40 animate-pulse rounded bg-muted" />
+              {[0, 1, 2, 3, 4].map((j) => (
+                <div key={j} className="h-3 animate-pulse rounded bg-muted/70" />
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid md:grid-cols-2 [&>*]:border-border/50 md:[&>*:nth-child(odd)]:border-r [&>*:not(:last-child)]:border-b md:[&>*:nth-last-child(2):nth-child(odd)]:border-b-0">
+          {move && (
+            <KeywordList
+              title="Moved up in Google"
+              note="Biggest moves first, average position before and now"
+              empty="No keyword moved up 3 or more places."
+              rows={move.improved.slice(0, TOP).map((k) => ({
+                key: k.query,
+                label: k.query,
+                value: <PositionMove from={k.positionPrior} to={k.position} />,
+              }))}
+            />
+          )}
+          {move && (
+            <KeywordList
+              title="Moved down in Google"
+              note="Biggest drops first, average position before and now"
+              empty="No keyword dropped 3 or more places."
+              rows={move.declined.slice(0, TOP).map((k) => ({
+                key: k.query,
+                label: k.query,
+                value: <PositionMove from={k.positionPrior} to={k.position} />,
+              }))}
+            />
+          )}
+          {striking && (
+            <KeywordList
+              title="Close to the top of Google"
+              note="Positions 4 to 20, most searched first"
+              empty="No keywords between positions 4 and 20 right now."
+              rows={striking.slice(0, TOP).map((k) => ({
+                key: k.query,
+                label: k.query,
+                value: (
+                  <span className="tabular-nums">
+                    <span className="font-medium text-foreground">{k.position.toFixed(1)}</span>
+                    <span className="ml-2 text-muted-foreground">
+                      {formatValue("count", k.impressions)} seen
+                    </span>
+                  </span>
+                ),
+              }))}
+            />
+          )}
+          {gbpKw && (
+            <KeywordList
+              title="How people found the Business Profile"
+              note="Searches in the last full month (Google reports monthly)"
+              empty="Google hasn't reported search terms for this profile yet."
+              rows={gbpKw.slice(0, TOP).map((k) => ({
+                key: k.keyword,
+                label: k.keyword,
+                value: (
+                  <span className="tabular-nums font-medium text-foreground">
+                    {k.impressions != null
+                      ? formatValue("count", k.impressions)
+                      : `fewer than ${k.threshold ?? 15}`}
+                  </span>
+                ),
+              }))}
+            />
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function KeywordList({
+  title,
+  note,
+  empty,
+  rows,
+}: {
+  title: string;
+  note: string;
+  empty: string;
+  rows: { key: string; label: string; value: React.ReactNode }[];
+}) {
+  return (
+    <section className="min-w-0 px-5 py-4">
+      <h4 className="text-[13.5px] font-semibold">{title}</h4>
+      <p className="text-[12px] text-muted-foreground">{note}</p>
+      {rows.length === 0 ? (
+        <p className="mt-3 text-[13px] text-muted-foreground">{empty}</p>
+      ) : (
+        <ol className="mt-2.5 space-y-1">
+          {rows.map((r, i) => (
+            <li key={r.key} className="flex items-baseline gap-3 text-[13px] leading-6">
+              <span className="w-5 shrink-0 text-right text-[11.5px] text-muted-foreground tabular-nums">
+                {i + 1}
+              </span>
+              <span className="min-w-0 flex-1 truncate" title={r.label}>
+                {r.label}
+              </span>
+              <span className="shrink-0 text-[12.5px]">{r.value}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function PositionMove({ from, to }: { from: number | null; to: number }) {
+  if (from == null) return <span className="text-muted-foreground tabular-nums">{to.toFixed(1)}</span>;
+  const better = to < from;
+  return (
+    <span className="inline-flex items-center gap-1.5 tabular-nums">
+      <span className="text-muted-foreground">{from.toFixed(1)}</span>
+      <span aria-hidden className="text-muted-foreground">→</span>
+      <span className={cn("font-medium", TONE_TEXT[better ? "good" : "bad"])}>{to.toFixed(1)}</span>
+      <span className="sr-only">{better ? "moved up" : "moved down"}</span>
+    </span>
   );
 }
 
