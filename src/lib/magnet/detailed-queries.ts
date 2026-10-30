@@ -1191,7 +1191,7 @@ export function bucketKeywordMovement(rows: AnyRow[]): KeywordMovement {
   };
 }
 
-async function gscSection(
+export async function gscSection(
   clientIds: number[],
   win: WindowRange,
   brandClient: MagnetClient | null = null
