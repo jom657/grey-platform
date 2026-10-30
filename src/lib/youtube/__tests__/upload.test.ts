@@ -163,6 +163,12 @@ describe("uploadBlogVideo", () => {
     });
   });
 
+  it("puts a timeout on every Google call so a hung upload can't outlive the stale window", async () => {
+    okUpload();
+    await uploadBlogVideo("p1", "u1");
+    for (const [, init] of fetchMock.mock.calls) expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
   it("reports a forced-private upload", async () => {
     fetchMock
       .mockResolvedValueOnce(res(200, {}, { location: "https://upload.example/s" }))

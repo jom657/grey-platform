@@ -11,6 +11,10 @@ import { stateFromAddress } from "@/lib/photos/service-area";
 import { notifyDiscord } from "@/lib/notifications/discord";
 
 export const STALE_UPLOAD_MS = 30 * 60 * 1000;
+// Every Google call ends well inside the stale window, so a reclaimed row can't
+// race a still-running upload into a duplicate Short.
+const INIT_TIMEOUT_MS = 30_000;
+const PUT_TIMEOUT_MS = 15 * 60 * 1000;
 export const QUOTA_MESSAGE = "YouTube's daily upload limit is used up. Try again tomorrow.";
 export const FORCED_PRIVATE_MESSAGE = "YouTube kept this private: the Google Cloud project needs YouTube's API audit.";
 export const WAIT_WORDPRESS_MESSAGE = "Publish the post first so the description can link to it.";
@@ -181,6 +185,7 @@ export async function uploadBlogVideo(postId: string, userId: string): Promise<U
         snippet: { title: meta.title, description: meta.description, tags: meta.tags, categoryId: "26", defaultLanguage: "en" },
         status: { privacyStatus: "public", selfDeclaredMadeForKids: false, embeddable: true },
       }),
+      signal: AbortSignal.timeout(INIT_TIMEOUT_MS),
     });
     if (!init.ok) throw await googleError(init);
     const session = init.headers.get("location");
@@ -190,6 +195,7 @@ export async function uploadBlogVideo(postId: string, userId: string): Promise<U
       method: "PUT",
       headers: { "Content-Type": "video/mp4", "Content-Length": String(bytes.length) },
       body: new Uint8Array(bytes),
+      signal: AbortSignal.timeout(PUT_TIMEOUT_MS),
     });
     if (!put.ok) throw await googleError(put);
     const out = (await put.json()) as { id?: string; status?: { privacyStatus?: string } };

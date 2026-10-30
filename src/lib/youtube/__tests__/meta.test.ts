@@ -62,6 +62,15 @@ describe("buildYoutubeMeta description", () => {
   });
 });
 
+describe("buildYoutubeMeta byte limit", () => {
+  it("keeps the description under 5000 UTF-8 bytes with a long multi-byte caption", () => {
+    const d = buildYoutubeMeta({ ...base, caption: "“Fast” fix ✅ ".repeat(800) }).description;
+    expect(Buffer.byteLength(d, "utf8")).toBeLessThanOrEqual(5000);
+    expect(d).toContain("Acme Plumbing");
+    expect(d).toContain("#Shorts");
+  });
+});
+
 describe("buildYoutubeMeta hashtags", () => {
   it("caps hashtags at 5 and adds #Shorts once", () => {
     const tags = ["#a1", "#b2", "#shorts", "#c3", "#d4", "#e5", "#f6", "#g7"];

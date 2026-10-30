@@ -21,6 +21,8 @@ const DESCRIPTION_MAX = 5000;
 const HASHTAG_MAX = 5;
 const SHORTS = "#Shorts";
 
+const bytes = (s: string) => Buffer.byteLength(s, "utf8");
+
 const clean = (s: string) =>
   s
     .replace(/[<>]/g, "")
@@ -62,9 +64,20 @@ export function buildYoutubeMeta(input: YoutubeMetaInput): { title: string; desc
   ].filter(Boolean);
   const tailText = tail.join("\n\n");
 
+  // YouTube's limit is 5,000 bytes, not characters: measure in UTF-8.
   let caption = clean(input.caption || input.metaDescription || "");
-  const room = DESCRIPTION_MAX - tailText.length - 2;
-  if (caption.length > room) caption = `${caption.slice(0, Math.max(0, room - 1)).trimEnd()}…`;
+  const room = DESCRIPTION_MAX - bytes(tailText) - 2;
+  if (bytes(caption) > room) {
+    const budget = room - bytes("…");
+    let kept = "";
+    let used = 0;
+    for (const ch of caption) {
+      used += bytes(ch);
+      if (used > budget) break;
+      kept += ch;
+    }
+    caption = kept ? `${kept.trimEnd()}…` : "";
+  }
   const description = [caption, tailText].filter(Boolean).join("\n\n");
 
   return { title, description, tags };
