@@ -6,6 +6,7 @@ import {
   normalizeBingSiteUrl,
   type BingDailyStat,
 } from "../bing/api";
+import { emptyGbpSection, gbpSection } from "./gbp-queries";
 import { buildRankCompareRows } from "./rank-compare";
 import { CTR_OUTLIER_RATIO, expectedCtrForPosition } from "./ctr-curve";
 import type { MagnetClient, WindowRange } from "./types";
@@ -2533,7 +2534,7 @@ export async function computeDetailedAnalytics(
     clients.length === 1 ? splitLsaCustomerIds(clients[0].lsa_customer_id) : [];
   const idClients = clients.map((c) => c.id);
 
-  const [fbAds, googleAds, lsa, ghlForms, ghlCalls, gsc, ga, llm, bing] =
+  const [fbAds, googleAds, lsa, ghlForms, ghlCalls, gsc, ga, llm, bing, gbp] =
     await Promise.all([
       fbSection(fbIds, win),
       googleAdsSection(gaIds, win),
@@ -2544,6 +2545,7 @@ export async function computeDetailedAnalytics(
       gaSection(idClients, win),
       llmSection(idClients, win),
       bingSection(clients, win),
+      gbpSection(clients, win),
     ]);
 
   const totals: CombinedTotals = {
@@ -2582,6 +2584,7 @@ export async function computeDetailedAnalytics(
     bing,
     ga,
     llm,
+    gbp,
   };
 }
 
@@ -2609,5 +2612,6 @@ export function emptyDetailedAnalytics(scopeLabel: string): DetailedAnalytics {
     bing: emptyBing(false),
     ga: emptyGa(),
     llm: emptyLlm(),
+    gbp: emptyGbpSection(),
   };
 }
