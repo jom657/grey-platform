@@ -15,6 +15,18 @@ import {
 import type { ClientTier, NarrativeBullet } from "@/lib/magnet/analysis-types";
 import { computeSearchAndProfile } from "@/lib/magnet/detailed-queries";
 import type { GbpSection, GscSection } from "@/lib/magnet/detailed-types";
+import {
+  channelCosts,
+  recentLeads,
+  type ChannelCost,
+  type RecentLead,
+} from "@/lib/magnet/lead-queries";
+import {
+  reviewSummary,
+  workDone,
+  type ReviewSummary,
+  type WorkDone,
+} from "@/lib/project-analytics/activity";
 
 /**
  * Project → Analytics tab: a one-client "how did this week / month go" summary.
@@ -68,7 +80,7 @@ const has = (v: string | null | undefined) => !!v && v.trim().length > 0;
 /** Team on the project (or ADMIN/MANAGER) or one of its CLIENT users. */
 async function requireProjectAnalyticsAccess(
   projectId: string
-): Promise<{ isClient: boolean; magnetClientId: number | null }> {
+): Promise<{ isClient: boolean; magnetClientId: number | null; clientAccountId: string | null }> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Unauthorized");
   const userId = session.user.id;
@@ -78,6 +90,7 @@ async function requireProjectAnalyticsAccess(
       where: { id: projectId },
       select: {
         magnetClientId: true,
+        clientAccountId: true,
         ownerId: true,
         members: { where: { id: userId }, select: { id: true } },
         clientUsers: { where: { id: userId }, select: { id: true } },
@@ -95,7 +108,11 @@ async function requireProjectAnalyticsAccess(
       project.ownerId === userId ||
       project.members.length > 0;
   if (!allowed) throw new Error("Forbidden");
-  return { isClient, magnetClientId: project.magnetClientId };
+  return {
+    isClient,
+    magnetClientId: project.magnetClientId,
+    clientAccountId: project.clientAccountId,
+  };
 }
 
 export async function getProjectAnalyticsSummary(
@@ -222,4 +239,38 @@ export async function getProjectSearchAndProfile(
     gsc: has(client.website) ? gsc : null,
     gbp: gbpLocationIdsOf(client).length > 0 ? gbp : null,
   };
+}
+
+export type ProjectActivity = {
+  work: WorkDone;
+  /** Null when analytics isn't linked (no magnet client). */
+  leads: RecentLead[] | null;
+  costs: ChannelCost[];
+  /** Null when MagnetOS holds no Google reviews for this client. */
+  reviews: ReviewSummary | null;
+};
+
+const toDate = (d: string) => new Date(`${d}T00:00:00Z`);
+
+/** Work done, latest leads + cost per lead, and reviews for the same
+ *  week (7d) / month (30d) window as the summary. */
+export async function getProjectActivity(
+  projectId: string,
+  period: SummaryPeriod = "week"
+): Promise<ProjectActivity> {
+  const { magnetClientId, clientAccountId } = await requireProjectAnalyticsAccess(projectId);
+  const win = resolveWindow(period === "month" ? "30d" : "7d");
+  const current = { start: toDate(win.currentStart), end: toDate(win.currentEnd) };
+  const prior = { start: toDate(win.priorStart), end: toDate(win.priorEnd) };
+
+  const client =
+    magnetClientId != null && isMagnetConfigured() ? await getMagnetClient(magnetClientId) : null;
+
+  const [work, leads, costs, reviews] = await Promise.all([
+    workDone(projectId, clientAccountId, current.start, current.end),
+    client ? recentLeads(client, win) : Promise.resolve(null),
+    client ? channelCosts(client, win) : Promise.resolve([] as ChannelCost[]),
+    clientAccountId ? reviewSummary(clientAccountId, current, prior) : Promise.resolve(null),
+  ]);
+  return { work, leads, costs, reviews };
 }

@@ -29,6 +29,11 @@ export const METRIC_META: Record<TrendMetric, MetricMeta> = {
   spend: { label: "Ad spend", help: "Facebook and Google Ads", better: "none", format: "money" },
 };
 
+/** Cost per lead; null when there were no leads. */
+export function costPerLead(spend: number, leads: number): number | null {
+  return leads > 0 ? spend / leads : null;
+}
+
 /** Changes smaller than this (%, or positions) read as "about the same". */
 const FLAT_PCT = 3;
 const FLAT_POSITION = 0.2;

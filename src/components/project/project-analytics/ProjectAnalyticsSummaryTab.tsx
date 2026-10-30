@@ -6,14 +6,16 @@ import { ArrowDownRight, ArrowUpRight, BarChart3, ExternalLink, RotateCw } from 
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import {
+  getProjectActivity,
   getProjectAnalyticsSummary,
   getProjectSearchAndProfile,
+  type ProjectActivity,
   type ProjectAnalyticsSummary,
   type ProjectSearchAndProfile,
   type SummaryMetric,
   type SummaryPeriod,
 } from "@/actions/project-analytics-summary";
-type SpState = { data: ProjectSearchAndProfile | undefined; error: boolean; retry: () => void };
+import { ActivityCards, type ActivityState } from "./ActivityCards";
 import type { TrendMetric } from "@/lib/magnet/trend-queries";
 import type { NarrativeTone } from "@/lib/magnet/analysis-types";
 import {
@@ -28,6 +30,7 @@ import {
 } from "./summary-format";
 
 type Ready = Extract<ProjectAnalyticsSummary, { state: "ready" }>;
+type SpState = { data: ProjectSearchAndProfile | undefined; error: boolean; retry: () => void };
 
 const TONE_TEXT: Record<Tone, string> = {
   good: "text-emerald-600 dark:text-emerald-400",
@@ -122,6 +125,37 @@ export function ProjectAnalyticsSummaryTab({
     },
   };
 
+  // Work done, latest leads + cost per lead, reviews. Fast; loads with the summary.
+  const [acCache, setAcCache] = useState<Partial<Record<SummaryPeriod, ProjectActivity>>>({});
+  const [acError, setAcError] = useState<Partial<Record<SummaryPeriod, boolean>>>({});
+  const [acAttempt, setAcAttempt] = useState(0);
+  const wantsAc = data?.state === "ready";
+
+  useEffect(() => {
+    if (!wantsAc || acCache[period] || acError[period]) return;
+    let cancelled = false;
+    getProjectActivity(projectId, period)
+      .then((res) => {
+        if (!cancelled) setAcCache((c) => ({ ...c, [period]: res }));
+      })
+      .catch(() => {
+        if (!cancelled) setAcError((e) => ({ ...e, [period]: true }));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, period, wantsAc, acAttempt]);
+
+  const activity: ActivityState = {
+    data: acCache[period],
+    error: !!acError[period],
+    retry: () => {
+      setAcError((e) => ({ ...e, [period]: false }));
+      setAcAttempt((a) => a + 1);
+    },
+  };
+
   const days = period === "week" ? 7 : 30;
   const fullHref =
     magnetClientId != null
@@ -201,7 +235,7 @@ export function ProjectAnalyticsSummaryTab({
           />
         )
       ) : (
-        <Summary data={data} days={days} sp={wantsSp ? sp : null} />
+        <Summary data={data} days={days} sp={wantsSp ? sp : null} activity={activity} />
       )}
     </div>
   );
@@ -246,7 +280,17 @@ function Segmented({
 
 // ── Ready state ───────────────────────────────────────────────────────────────
 
-function Summary({ data, days, sp }: { data: Ready; days: number; sp: SpState | null }) {
+function Summary({
+  data,
+  days,
+  sp,
+  activity,
+}: {
+  data: Ready;
+  days: number;
+  sp: SpState | null;
+  activity: ActivityState;
+}) {
   const [selected, setSelected] = useState<TrendMetric | null>(data.metrics[0]?.key ?? null);
   const metric = data.metrics.find((m) => m.key === selected) ?? data.metrics[0] ?? null;
 
@@ -283,6 +327,8 @@ function Summary({ data, days, sp }: { data: Ready; days: number; sp: SpState | 
           {metric && <TrendCard data={data} metric={metric} />}
         </div>
       )}
+
+      <ActivityCards state={activity} days={days} />
 
       {sp && <SearchHighlights sp={sp} days={days} />}
 
