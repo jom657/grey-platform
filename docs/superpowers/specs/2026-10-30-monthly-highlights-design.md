@@ -2,6 +2,8 @@
 
 Date: 2026-10-30 · Branch: `feat/gbp-analytics` · Reference: the aDash "Highlights" page the owner shared (reports.adash.io, Jet'n Drains dashboard).
 
+**Status: approved 2026-10-31, built** (plan `docs/superpowers/plans/2026-10-31-monthly-highlights.md`). Changes while building: the organic engaged sessions / engagement rate / events lines were dropped (`ga_source_medium_data` rows are split by `page_title`; summing overcounted, 2,271 vs 1,894 real organic sessions for one client in 30 days); GBP months whose previous month predates the loader's backfill are shown without a comparison.
+
 ## Why
 
 The project Analytics tab (commit 53b233f) answers "did this week / month get better?". Clients also expect the monthly written report agencies send: the plan we're working to, then each month's numbers in sentences with a short "what this means" paragraph, Google news that month, and the GBP and keyword wins. Today that's written by hand in another tool. We want it inside MagnetOS, filled from data we already have, with an AI first draft the team approves before the client sees it.
