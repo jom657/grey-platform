@@ -99,7 +99,7 @@ function deltaPct(current: number, prior: number): number | null {
 // ── Client lookups ────────────────────────────────────────────────────────────
 
 const CLIENT_COLUMNS =
-  "id, client_name, business_name, website, ga_id, ghl_location_id, fb_account_id, google_ads_id, lsa_customer_id, client_status";
+  "id, client_name, business_name, website, ga_id, ghl_location_id, fb_account_id, google_ads_id, lsa_customer_id, client_status, gbp_location_ids";
 
 export async function listMagnetClients(): Promise<MagnetClient[]> {
   return magnetQuery<MagnetClient>(

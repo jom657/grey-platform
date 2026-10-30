@@ -8,6 +8,7 @@ export type MagnetClient = {
   fb_account_id: string | null;
   google_ads_id: string | null;
   lsa_customer_id: string | null;
+  gbp_location_ids: string | null;
   client_status: boolean | null;
 };
 
