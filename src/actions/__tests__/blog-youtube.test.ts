@@ -12,11 +12,17 @@ jest.mock("@/lib/youtube/connection", () => ({
 }));
 jest.mock("@/lib/youtube/oauth", () => ({ isYoutubeUploadConfigured: jest.fn(() => true) }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/lib/youtube/upload", () => ({
+  uploadBlogVideo: jest.fn(async () => ({ ok: true, url: "https://youtube.com/shorts/abc", privacy: "public", forcedPrivate: false })),
+  loadUploadInputs: jest.fn(),
+  buildMetaFor: jest.fn(async () => ({ title: "T #Shorts", description: "D", tags: [] })),
+}));
 
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { getConnection, deleteConnection } from "@/lib/youtube/connection";
-import { disconnectYoutube, getYoutubeConnection } from "@/actions/blog-youtube";
+import { loadUploadInputs, uploadBlogVideo } from "@/lib/youtube/upload";
+import { disconnectYoutube, getPostYoutube, getYoutubeConnection, uploadPostToYoutube } from "@/actions/blog-youtube";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const conn = {
@@ -62,5 +68,38 @@ describe("disconnectYoutube", () => {
   it("deletes for managers", async () => {
     expect(await disconnectYoutube("c1")).toEqual({ ok: true });
     expect(deleteConnection).toHaveBeenCalledWith("c1");
+  });
+});
+
+describe("upload actions", () => {
+  it("rejects clients before uploading", async () => {
+    (requireAdminOrManager as jest.Mock).mockRejectedValueOnce(new Error("Forbidden"));
+    await expect(uploadPostToYoutube("p1")).rejects.toThrow("Forbidden");
+    expect(uploadBlogVideo).not.toHaveBeenCalled();
+  });
+  it("uploads as the signed-in member", async () => {
+    (requireAdminOrManager as jest.Mock).mockResolvedValueOnce({ userId: "u3", role: "MEMBER" });
+    expect(await uploadPostToYoutube("p1")).toMatchObject({ ok: true });
+    expect(uploadBlogVideo).toHaveBeenCalledWith("p1", "u3");
+  });
+  it("returns the gate, a preview and no token", async () => {
+    (loadUploadInputs as jest.Mock).mockResolvedValue({
+      post: { id: "p1" },
+      video: { youtubeStatus: null, youtubeUrl: null, youtubePrivacy: null, youtubeError: null, youtubeUploadedAt: null },
+      connection: conn,
+      gate: { ok: true },
+    });
+    const r = await getPostYoutube("p1");
+    expect(r).toMatchObject({ gate: { ok: true }, channelTitle: "Acme", preview: { title: "T #Shorts", description: "D" } });
+    expect(JSON.stringify(r)).not.toContain("SECRET-ENC-TOKEN");
+  });
+  it("skips the preview when the video can't be uploaded", async () => {
+    (loadUploadInputs as jest.Mock).mockResolvedValue({
+      post: { id: "p1" },
+      video: null,
+      connection: null,
+      gate: { ok: false, reason: "NO_VIDEO" },
+    });
+    expect(await getPostYoutube("p1")).toMatchObject({ preview: null, channelTitle: null });
   });
 });
