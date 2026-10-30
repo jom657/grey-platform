@@ -113,3 +113,56 @@ describe("gbpSection (mocked db)", () => {
     expect(r.byClient.every((b: { hasData: boolean }) => b.hasData)).toBe(true);
   });
 });
+
+describe("gbpPortfolioTotals (mocked db)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { magnetQuery } = require("@/lib/magnet/db") as { magnetQuery: jest.Mock };
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { gbpPortfolioTotals } = require("../gbp-queries");
+  const latest: Record<string, string> = { solo: "2026-10-27", old: "2026-10-10" };
+  const row = (id: string) => ({
+    location_id: id, dm: 1, ds: 2, mm: 3, ms: 4, calls: 5, web: 6, dirs: 7, convs: 8, books: 9,
+  });
+  const client = (locs: string | null) =>
+    ({ id: 1, business_name: "C", client_name: null, gbp_location_ids: locs }) as never;
+
+  beforeEach(() => {
+    magnetQuery.mockReset();
+    magnetQuery.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      const ids = (params[0] as string[] | undefined) ?? [];
+      if (sql.includes("max(date), 'YYYY-MM-DD') AS latest") && sql.includes("GROUP BY location_id")) {
+        return ids.filter((i) => latest[i]).map((i) => ({ location_id: i, latest: latest[i] }));
+      }
+      if (sql.includes("AS latest FROM gbp_daily_metrics")) return [{ latest: "2026-10-27" }];
+      if (sql.includes("GROUP BY location_id")) {
+        return params[1] === "2026-10-21" ? ids.filter((i) => latest[i]).map(row) : [];
+      }
+      return [];
+    });
+  });
+
+  it("no ids: hasData false, no queries", async () => {
+    const r = await gbpPortfolioTotals([client(null)], win7);
+    expect(r.hasData).toBe(false);
+    expect(magnetQuery).not.toHaveBeenCalled();
+  });
+
+  it("ids but no rows: hasData false", async () => {
+    const r = await gbpPortfolioTotals([client("nodata")], win7);
+    expect(r.hasData).toBe(false);
+    expect(r.current.calls).toBe(0);
+  });
+
+  it("excludes stale locations from totals", async () => {
+    const r = await gbpPortfolioTotals([client("solo,old")], win7);
+    expect(r.hasData).toBe(true);
+    expect(r.current.calls).toBe(5);
+    expect(r.current.websiteClicks).toBe(6);
+    expect(r.current.directions).toBe(7);
+  });
+
+  it("only stale locations: hasData false", async () => {
+    const r = await gbpPortfolioTotals([client("old")], win7);
+    expect(r.hasData).toBe(false);
+  });
+});

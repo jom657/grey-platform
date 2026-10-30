@@ -29,7 +29,10 @@ export function FeatureKpi({
   color,
   invertDelta = false,
   className,
+  hideDelta = false,
 }: {
+  /** Hide the delta pill (empty state). */
+  hideDelta?: boolean;
   /** Extra classes on the card (e.g. grid column span). */
   className?: string;
   icon: LucideIcon;
@@ -68,7 +71,7 @@ export function FeatureKpi({
               {label}
             </span>
           </div>
-          <DeltaPill pct={deltaPct} invert={invertDelta} />
+          {!hideDelta && <DeltaPill pct={deltaPct} invert={invertDelta} />}
         </div>
 
         <div className="flex items-end justify-between gap-3">

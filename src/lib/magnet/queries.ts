@@ -408,6 +408,7 @@ export async function computeKpis(
       current: gbpActCur,
       prior: gbpActPri,
       deltaPct: deltaPct(gbpActCur, gbpActPri),
+      hasData: gbpTotals.hasData,
     },
     leadsByDay: spark,
   };

@@ -319,9 +319,11 @@ async function gbpKeywords(ids: string[]): Promise<GbpKeywordRow[]> {
 export async function gbpPortfolioTotals(
   clients: MagnetClient[],
   win: WindowRange
-): Promise<{ current: GbpTotals; prior: GbpTotals }> {
+): Promise<{ current: GbpTotals; prior: GbpTotals; hasData: boolean }> {
   const allIds = [...new Set(clients.flatMap((c) => gbpLocationIdsOf(c)))];
-  if (allIds.length === 0) return { current: emptyGbpTotals(), prior: emptyGbpTotals() };
+  if (allIds.length === 0) {
+    return { current: emptyGbpTotals(), prior: emptyGbpTotals(), hasData: false };
+  }
 
   const [latest, globalLatest] = await Promise.all([
     gbpLatestDates(allIds),
@@ -330,13 +332,19 @@ export async function gbpPortfolioTotals(
   const stale = findStaleLocations(latest, globalLatest ?? undefined);
   const w = alignGbpWindow(win, latest, stale).win;
   const liveIds = allIds.filter((id) => latest.has(id) && !stale.has(id));
-  if (liveIds.length === 0) return { current: emptyGbpTotals(), prior: emptyGbpTotals() };
+  if (liveIds.length === 0) {
+    return { current: emptyGbpTotals(), prior: emptyGbpTotals(), hasData: false };
+  }
 
   const [curMap, priMap] = await Promise.all([
     gbpTotalsByLocation(liveIds, w.currentStart, w.currentEnd),
     gbpTotalsByLocation(liveIds, w.priorStart, w.priorEnd),
   ]);
-  return { current: sumLocations(liveIds, curMap), prior: sumLocations(liveIds, priMap) };
+  return {
+    current: sumLocations(liveIds, curMap),
+    prior: sumLocations(liveIds, priMap),
+    hasData: true,
+  };
 }
 
 export async function gbpSection(

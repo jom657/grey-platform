@@ -110,10 +110,15 @@ export function AnalyticsKpiGrid({
         className="sm:col-span-2 lg:col-span-3"
         icon={Store}
         label="Profile actions"
-        value={formatNumber(kpis.gbpActions.current)}
-        context="GBP calls, website clicks, directions"
+        value={kpis.gbpActions.hasData ? formatNumber(kpis.gbpActions.current) : "—"}
+        context={
+          kpis.gbpActions.hasData
+            ? "GBP calls, website clicks, directions"
+            : "No GBP data yet"
+        }
         deltaPct={kpis.gbpActions.deltaPct}
-        spark={sparks.gbpActions}
+        hideDelta={!kpis.gbpActions.hasData}
+        spark={kpis.gbpActions.hasData ? sparks.gbpActions : undefined}
         color="var(--c-organic, #36d399)"
       />
     </div>

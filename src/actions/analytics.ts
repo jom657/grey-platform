@@ -1039,7 +1039,7 @@ function emptyKpis(days: number): OverviewKpis {
     sessions: { ...z },
     gscClicks: { ...z },
     gscImpressions: { ...z },
-    gbpActions: { ...z },
+    gbpActions: { ...z, hasData: false },
     leadsByDay: Array.from({ length: days }, (_, i) => {
       const d = new Date();
       d.setUTCDate(d.getUTCDate() - (days - 1 - i));

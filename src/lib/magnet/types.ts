@@ -50,7 +50,7 @@ export type OverviewKpis = {
   gscClicks: KpiNumbers;
   gscImpressions: KpiNumbers;
   /** GBP calls + website clicks + directions (non-stale locations, aligned window). */
-  gbpActions: KpiNumbers;
+  gbpActions: KpiNumbers & { hasData: boolean };
   /** One row per day in the current window: { date: 'YYYY-MM-DD', count }. */
   leadsByDay: { date: string; count: number }[];
 };
