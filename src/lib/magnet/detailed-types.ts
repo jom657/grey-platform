@@ -670,6 +670,8 @@ export type GbpSection = {
   byClient: {
     magnetClientId: number;
     businessName: string;
+    /** True when the client has at least one non-stale location with rows. */
+    hasData: boolean;
     current: GbpTotals;
     prior: GbpTotals;
   }[];

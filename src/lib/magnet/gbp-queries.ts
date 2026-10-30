@@ -249,8 +249,7 @@ async function gbpDaily(ids: string[], start: string, end: string) {
     `SELECT to_char(date, 'YYYY-MM-DD') AS d,
             COALESCE(SUM(COALESCE(impressions_desktop_maps,0) + COALESCE(impressions_desktop_search,0)
                        + COALESCE(impressions_mobile_maps,0) + COALESCE(impressions_mobile_search,0)),0) AS views,
-            COALESCE(SUM(COALESCE(call_clicks,0) + COALESCE(website_clicks,0) + COALESCE(direction_requests,0)
-                       + COALESCE(conversations,0) + COALESCE(bookings,0)),0) AS actions
+            COALESCE(SUM(COALESCE(call_clicks,0) + COALESCE(website_clicks,0) + COALESCE(direction_requests,0)),0) AS actions
        FROM gbp_daily_metrics
       WHERE location_id = ANY($1::text[])
         AND date >= $2::date AND date < $3::date
@@ -361,6 +360,7 @@ export async function gbpSection(
       return {
         magnetClientId: p.client.id,
         businessName: p.client.business_name ?? p.client.client_name ?? `Client ${p.client.id}`,
+        hasData: ids.length > 0,
         current: sumLocations(ids, curMap),
         prior: sumLocations(ids, priMap),
       };

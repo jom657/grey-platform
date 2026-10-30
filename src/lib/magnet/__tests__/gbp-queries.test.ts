@@ -59,3 +59,57 @@ describe("alignGbpWindow", () => {
     expect(r.win).toEqual(win7);
   });
 });
+
+describe("gbpSection (mocked db)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { magnetQuery } = require("@/lib/magnet/db") as { magnetQuery: jest.Mock };
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { gbpSection } = require("../gbp-queries");
+  const latest: Record<string, string> = {
+    shared: "2026-10-27",
+    solo: "2026-10-27",
+    old: "2026-10-10",
+  };
+  const totalsRow = (id: string) => ({
+    location_id: id, dm: 1, ds: 2, mm: 3, ms: 4, calls: 5, web: 6, dirs: 7, convs: 8, books: 9,
+  });
+
+  beforeEach(() => {
+    magnetQuery.mockReset();
+    magnetQuery.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      const ids = (params[0] as string[] | undefined) ?? [];
+      if (sql.includes("max(date), 'YYYY-MM-DD') AS latest") && sql.includes("GROUP BY location_id")) {
+        return ids.filter((i) => latest[i]).map((i) => ({ location_id: i, latest: latest[i] }));
+      }
+      if (sql.includes("AS latest FROM gbp_daily_metrics")) return [{ latest: "2026-10-27" }];
+      if (sql.includes("GROUP BY location_id")) {
+        return params[1] === "2026-10-21" ? ids.filter((i) => latest[i]).map(totalsRow) : [];
+      }
+      return [];
+    });
+  });
+
+  const client = (id: number, locs: string) =>
+    ({ id, business_name: `C${id}`, client_name: null, gbp_location_ids: locs }) as never;
+
+  it("client with ids but no rows has no data", async () => {
+    const r = await gbpSection([client(1, "nodata")], win7);
+    expect(r.connected).toBe(true);
+    expect(r.hasData).toBe(false);
+    expect(r.dataThrough).toBeNull();
+    expect(r.byClient[0].hasData).toBe(false);
+  });
+
+  it("excludes stale locations from the summary and lists them", async () => {
+    const r = await gbpSection([client(1, "solo,old")], win7);
+    expect(r.stale).toEqual([{ locationId: "old", businessName: "C1", lastDate: "2026-10-10" }]);
+    expect(r.summary.current.views).toBe(10);
+  });
+
+  it("counts a shared location once in summary and once per client", async () => {
+    const r = await gbpSection([client(1, "shared"), client(2, "shared")], win7);
+    expect(r.summary.current.views).toBe(10);
+    expect(r.byClient.map((b: { current: { views: number } }) => b.current.views)).toEqual([10, 10]);
+    expect(r.byClient.every((b: { hasData: boolean }) => b.hasData)).toBe(true);
+  });
+});
