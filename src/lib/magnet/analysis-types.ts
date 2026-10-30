@@ -90,6 +90,10 @@ export type ClientHealthTotals = {
   adsInteractionsPrior: number;
   adsClicksCurrent: number;
   adsClicksPrior: number;
+  gbpViewsCurrent: number;
+  gbpViewsPrior: number;
+  gbpCallsDirectionsCurrent: number;
+  gbpCallsDirectionsPrior: number;
 };
 
 export type ClientHealthRow = {

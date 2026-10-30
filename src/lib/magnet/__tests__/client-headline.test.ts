@@ -31,6 +31,10 @@ function makeRow(overrides: Partial<ClientHealthRow> = {}): ClientHealthRow {
       adsInteractionsPrior: 0,
       adsClicksCurrent: 0,
       adsClicksPrior: 0,
+      gbpViewsCurrent: 0,
+      gbpViewsPrior: 0,
+      gbpCallsDirectionsCurrent: 0,
+      gbpCallsDirectionsPrior: 0,
     },
     ...overrides,
   };
