@@ -1,6 +1,6 @@
 from datetime import date
 
-from gbp_core import (
+from gbp_ingest import (
     daily_range,
     keyword_months,
     location_ids_from_clients,

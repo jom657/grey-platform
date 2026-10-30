@@ -312,12 +312,12 @@ Cross-client marketing performance dashboard. Aggregates ad spend, leads, calls,
 #### GBP performance (added 2026-10)
 Google Business Profile views / calls / directions / website clicks / search keywords per client. Spec: `docs/superpowers/specs/2026-10-30-gbp-performance-analytics-design.md`.
 
-- **Loader** (`tools/gbp-ingest/`: `gbp_core.py`, `gbp_ingest.py`, `schema.sql`, README) is a Python job deployed on the external loader vendor, not on Railway. Nightly cron; CLI `--backfill` / `--location` / `--dry-run`. Env: `MAGNET_DATABASE_URL` + `GOOGLE_GBP_CLIENT_ID/SECRET/REFRESH_TOKEN`. No alerting (owner's decision).
+- **Loader** (single self-contained file `tools/gbp-ingest/gbp_ingest.py`; setup, env, cron and flags are in its module docstring; it creates the three `gbp_*` tables itself and prints the one `ALTER TABLE clients` for you to run if the column is missing) is a Python job deployed on the external loader vendor, not on Railway. Nightly cron; CLI `--backfill` / `--location` / `--dry-run`. Env: `MAGNET_DATABASE_URL` + `GOOGLE_GBP_CLIENT_ID/SECRET/REFRESH_TOKEN`. No alerting (owner's decision).
 - **Magnet tables**: `gbp_daily_metrics`, `gbp_search_keywords`, `gbp_ingest_state`, and `clients.gbp_location_ids`. The ids are pushed from `ClientAccount.gbpLocationIds` via the hub write-through; `applyGbpBackfill` pushes narrowly; one-time `scripts/backfill-magnet-gbp-ids.ts`.
 - **Queries** (`src/lib/magnet/gbp-queries.ts`: `gbpSection`, `gbpPortfolioTotals`, `gbpByClient`): aligns the window for GBP's reporting lag; a location whose data is stale (> 7 days) is excluded and warned (staleness is per location, not per client).
 - **UI**: GBP source tab (`source-views/GbpView.tsx`, hidden for unlinked clients via `LINKED_KEY_BY_ID`) + By-Source tile. Overview KPI **"Profile actions"** = calls + website clicks + directions. GBP calls are never added to the Calls KPI (that stays GHL).
 - **Health Score**: Rank = 0.45 GSC position / 0.30 GSC impressions / 0.25 `gbpViews`; Leads = 0.32 LSA / 0.28 Ads conversions / 0.20 Ads phone calls / 0.20 `gbpCallsDirections`. Volume floors: views 200, calls + directions 5. Clients with no GBP data keep identical scores.
-- **Rollout order**: `schema.sql` on magnet (done 2026-10-30) -> `npx tsx scripts/backfill-magnet-gbp-ids.ts` -> loader `--backfill` once, then cron -> deploy MagnetOS.
+- **Rollout order**: `gbp_*` tables + `clients.gbp_location_ids` on magnet (done 2026-10-30; the loader creates the tables itself) -> `npx tsx scripts/backfill-magnet-gbp-ids.ts` -> loader `--backfill` once, then cron -> deploy MagnetOS.
 
 #### Client ↔ project mapping
 - **Authoritative**: `Project.magnetClientId` (set via Project Settings → "Link analytics client"). Resolved by `setProjectMagnetClient` server action.

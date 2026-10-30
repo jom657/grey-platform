@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 import pytest
 
 import gbp_ingest
-from gbp_core import daily_range
+from gbp_ingest import daily_range
 from gbp_ingest import GbpApi, LocationError, run
 
 TODAY = date(2026, 10, 30)
@@ -188,3 +188,55 @@ def test_token_failure_mid_run_only_fails_that_location():
     assert (summary.ok, summary.failed) == (1, 1)
     assert [e[0] for e in store.errors] == ["111"]
     assert store.successes == [("222", True)]
+
+
+class _Cur:
+    def __init__(self, conn):
+        self.c = conn
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def execute(self, sql, params=None):
+        self.c.sqls.append(sql)
+        self.last = sql
+
+    def fetchall(self):
+        return [(t,) for t in gbp_ingest.MagnetStore.TABLES]
+
+    def fetchone(self):
+        return (1,) if self.c.has_column else None
+
+
+class _Conn:
+    def __init__(self, has_column):
+        self.has_column = has_column
+        self.sqls = []
+
+    def cursor(self):
+        return _Cur(self)
+
+    def commit(self):
+        pass
+
+
+def _store(has_column):
+    s = gbp_ingest.MagnetStore.__new__(gbp_ingest.MagnetStore)
+    s._conn = _Conn(has_column)
+    return s
+
+
+def test_ensure_schema_creates_tables_and_passes():
+    s = _store(True)
+    s.ensure_schema()
+    assert "CREATE TABLE IF NOT EXISTS gbp_daily_metrics" in s._conn.sqls[0]
+    assert not any("ALTER TABLE" in q for q in s._conn.sqls)
+
+
+def test_ensure_schema_missing_column_prints_alter():
+    with pytest.raises(SystemExit) as exc:
+        _store(False).ensure_schema()
+    assert "ALTER TABLE clients ADD COLUMN IF NOT EXISTS gbp_location_ids text" in str(exc.value)
