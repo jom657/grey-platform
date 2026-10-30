@@ -15,6 +15,7 @@ import { ProjectBlogTab } from "./project-blog/ProjectBlogTab";
 import { ClientRequestForm } from "./project-requests/ClientRequestForm";
 import { ApprovalsTab } from "./project-approvals/ApprovalsTab";
 import { ProjectFormsTab } from "./project-forms-tab";
+import { ProjectAnalyticsSummaryTab } from "./project-analytics/ProjectAnalyticsSummaryTab";
 import { SubprojectType } from "@/types";
 import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
@@ -28,7 +29,7 @@ import type { OnboardingCounts, ServicePlanItem } from "@/actions/onboarding";
 import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2, ListChecks, ClipboardList, Megaphone, Newspaper } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "forms" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals" | "lsa" | "blog";
+type Tab = "boards" | "forms" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals" | "lsa" | "blog" | "analytics";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -141,6 +142,7 @@ export function ProjectPageTabs({
     "approvals",
     "lsa",
     "blog",
+    "analytics",
   ];
   const initialTab = ((): Tab => {
     const raw = searchParams.get("tab");
@@ -351,6 +353,11 @@ export function ProjectPageTabs({
           {(
             [
               { id: "boards",       label: "Board",          Icon: Kanban        },
+              // Clients only see it once analytics is linked; the team sees
+              // it always (its empty state links the analytics client).
+              ...(magnetClientId != null || !isClientUser
+                ? [{ id: "analytics" as Tab, label: "Analytics", Icon: BarChart3 }]
+                : []),
               { id: "clientDetails",label: "Client Details", Icon: User          },
               { id: "forms",        label: "Forms",          Icon: ClipboardList },
               { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
@@ -431,6 +438,14 @@ export function ProjectPageTabs({
         )}
         {tab === "lsa" && lsaLinked && <ProjectLsaTab projectId={projectId} />}
         {tab === "blog" && blogEnabled && <ProjectBlogTab projectId={projectId} />}
+        {tab === "analytics" && (magnetClientId != null || !isClientUser) && (
+          <ProjectAnalyticsSummaryTab
+            projectId={projectId}
+            magnetClientId={magnetClientId}
+            settingsHref={settingsHref}
+            isClientUser={isClientUser}
+          />
+        )}
         {tab === "approvals" && (
           <ApprovalsTab
             projectId={projectId}
