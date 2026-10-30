@@ -424,6 +424,7 @@ export async function getProjectAnalytics(
     ghl: hasId(mc.ghl_location_id),
     ga: hasId(mc.ga_id),
     gsc: hasId(mc.website),
+    gbp: hasId(mc.gbp_location_ids),
     // Geogrid / AdviceLocal aren't required by the source navbar — those
     // columns aren't on the MagnetClient projection used here, so we leave
     // them false. The dedicated Local Presence fetch fills them in.
@@ -639,6 +640,7 @@ export type PlatformLinks = {
   ga: boolean;
   /** GSC has no dedicated column — it's keyed off the client's website. */
   gsc: boolean;
+  gbp: boolean;
   geogrid: boolean;
   adviceLocal: boolean;
 };
@@ -657,6 +659,7 @@ const NO_LINKS: PlatformLinks = {
   ghl: false,
   ga: false,
   gsc: false,
+  gbp: false,
   geogrid: false,
   adviceLocal: false,
 };
@@ -702,10 +705,11 @@ export async function getClientLocalPresence(
     ga_id: string | null;
     website: string | null;
     geogrids: string | null;
+    gbp_location_ids: string | null;
   }>(
     `SELECT geogrid_links, advice_local_link,
             fb_account_id, google_ads_id, lsa_customer_id,
-            ghl_location_id, ga_id, website, geogrids
+            ghl_location_id, ga_id, website, geogrids, gbp_location_ids
        FROM clients WHERE id = $1 LIMIT 1`,
     [magnetClientId]
   );
@@ -728,6 +732,7 @@ export async function getClientLocalPresence(
     ghl: hasId(row.ghl_location_id),
     ga: hasId(row.ga_id),
     gsc: hasId(row.website),
+    gbp: hasId(row.gbp_location_ids),
     geogrid: geogridLinks.length > 0 || hasId(row.geogrids),
     adviceLocal: !!adviceLocalLink,
   };

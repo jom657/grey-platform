@@ -93,6 +93,15 @@ function headlineFor(
         spark,
       };
     }
+    case "gbp": {
+      const s = detailed.gbp.summary.current;
+      const spark = (detailed.gbp.daily ?? []).map((d) => ({ value: d.actions }));
+      return {
+        label: "Profile actions",
+        value: fmtCompact(s.calls + s.websiteClicks + s.directions),
+        spark,
+      };
+    }
     case "llm": {
       const s = detailed.llm.summary;
       const spark = (detailed.llm.daily ?? []).map((d) => ({
@@ -153,6 +162,7 @@ function buildTiles(): GridTile[] {
     lsa: "lsa",
     gsc: "gsc",
     ga: "ga",
+    gbp: "gbp",
   };
   for (const s of SOURCES) {
     // Only sources with a portfolio headline metric belong in the grid. This

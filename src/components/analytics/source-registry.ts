@@ -13,7 +13,7 @@
 
 import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
 import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
-import { Bot, Sparkles, Gauge, Search, Link2, type LucideIcon } from "lucide-react";
+import { Bot, Sparkles, Gauge, Search, Link2, Store, type LucideIcon } from "lucide-react";
 
 export type SourceId =
   | "overview"
@@ -23,6 +23,7 @@ export type SourceId =
   | "gsc"
   | "bing"
   | "ga"
+  | "gbp"
   | "llm"
   | "ghl"
   | "local"
@@ -118,6 +119,16 @@ export const SOURCES: readonly SourceMeta[] = [
     color: "#fb7185",
     detailedKey: "ga",
     openInUrl: "https://analytics.google.com",
+  },
+  {
+    id: "gbp",
+    label: "Google Business Profile",
+    short: "GBP",
+    subtitle: "Views, calls & directions from your Google profile",
+    Icon: Store,
+    color: "#4285f4",
+    detailedKey: "gbp",
+    openInUrl: "https://business.google.com",
   },
   {
     id: "llm",

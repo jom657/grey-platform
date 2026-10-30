@@ -26,6 +26,7 @@ const LINKED_KEY_BY_ID: Partial<Record<SourceId, keyof PlatformLinks>> = {
   lsa: "lsa",
   gsc: "gsc",
   ga: "ga",
+  gbp: "gbp",
   ghl: "ghl",
 };
 
