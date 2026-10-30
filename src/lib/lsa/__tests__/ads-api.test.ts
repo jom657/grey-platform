@@ -1,5 +1,6 @@
 import {
   GADS_API_VERSION,
+  adsErrorMessage,
   leadResourceName,
   buildLeadsQuery,
   buildConversationsQuery,
@@ -25,8 +26,31 @@ describe("normCustomerId", () => {
 });
 
 describe("ads-api pure helpers", () => {
-  it("pins v22", () => {
-    expect(GADS_API_VERSION).toBe("v22");
+  it("pins v25", () => {
+    expect(GADS_API_VERSION).toBe("v25");
+  });
+
+  it("reads Google's error code + message out of a GoogleAdsFailure body", () => {
+    const body = JSON.stringify({
+      error: {
+        code: 400,
+        message: "Request contains an invalid argument.",
+        details: [
+          {
+            errors: [
+              {
+                errorCode: { requestError: "UNSUPPORTED_VERSION" },
+                message: "Version v22 is deprecated. Requests to this version will be blocked.",
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(adsErrorMessage("Google Ads search", 400, body)).toBe(
+      "Google Ads search 400: UNSUPPORTED_VERSION — Version v22 is deprecated. Requests to this version will be blocked."
+    );
+    expect(adsErrorMessage("x", 502, "Bad gateway")).toBe("x 502: Bad gateway");
   });
 
   it("builds a lead resource name", () => {
