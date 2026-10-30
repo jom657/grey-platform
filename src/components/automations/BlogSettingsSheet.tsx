@@ -24,6 +24,7 @@ import {
 import { ALL_CHANNELS, CHANNEL_LABELS, CONNECTED_CHANNELS, SOCIAL_ENABLED } from '@/lib/blog/constants'
 import type { BlogDesign } from '@/lib/blog/template/brand'
 import { BlogDesignSection } from './BlogDesignSection'
+import { YoutubeConnectRow } from './YoutubeConnectRow'
 
 type Settings = Awaited<ReturnType<typeof getBlogSettings>>
 
@@ -351,6 +352,7 @@ export function BlogSettingsSheet({
                   ? "The writer can embed one of this client's own videos when it fits the post. Leave empty for no videos."
                   : 'Video embeds need YOUTUBE_API_KEY on the server (YouTube Data API v3). Until then this is saved but not used.'}
               </p>
+              <YoutubeConnectRow clientAccountId={clientAccountId} />
             </section>
 
             <section className="space-y-2 border-t border-border/60 pt-4">
