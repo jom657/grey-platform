@@ -314,7 +314,7 @@ Google Business Profile views / calls / directions / website clicks / search key
 
 - **Loader** (`tools/gbp-ingest/`: `gbp_core.py`, `gbp_ingest.py`, `schema.sql`, README) is a Python job deployed on the external loader vendor, not on Railway. Nightly cron; CLI `--backfill` / `--location` / `--dry-run`. Env: `MAGNET_DATABASE_URL` + `GOOGLE_GBP_CLIENT_ID/SECRET/REFRESH_TOKEN`. No alerting (owner's decision).
 - **Magnet tables**: `gbp_daily_metrics`, `gbp_search_keywords`, `gbp_ingest_state`, and `clients.gbp_location_ids`. The ids are pushed from `ClientAccount.gbpLocationIds` via the hub write-through; `applyGbpBackfill` pushes narrowly; one-time `scripts/backfill-magnet-gbp-ids.ts`.
-- **Queries** (`src/lib/magnet/gbp-queries.ts`: `gbpSection`, `gbpPortfolioTotals`, `gbpByClient`): aligns the window for GBP's reporting lag; a client whose data is stale (> 7 days) is excluded and warned.
+- **Queries** (`src/lib/magnet/gbp-queries.ts`: `gbpSection`, `gbpPortfolioTotals`, `gbpByClient`): aligns the window for GBP's reporting lag; a location whose data is stale (> 7 days) is excluded and warned (staleness is per location, not per client).
 - **UI**: GBP source tab (`source-views/GbpView.tsx`, hidden for unlinked clients via `LINKED_KEY_BY_ID`) + By-Source tile. Overview KPI **"Profile actions"** = calls + website clicks + directions. GBP calls are never added to the Calls KPI (that stays GHL).
 - **Health Score**: Rank = 0.45 GSC position / 0.30 GSC impressions / 0.25 `gbpViews`; Leads = 0.32 LSA / 0.28 Ads conversions / 0.20 Ads phone calls / 0.20 `gbpCallsDirections`. Volume floors: views 200, calls + directions 5. Clients with no GBP data keep identical scores.
 - **Rollout order**: `schema.sql` on magnet (done 2026-10-30) -> `npx tsx scripts/backfill-magnet-gbp-ids.ts` -> loader `--backfill` once, then cron -> deploy MagnetOS.
@@ -328,7 +328,7 @@ Google Business Profile views / calls / directions / website clicks / search key
 Gated by a new `requireAnalyticsAccess()` helper that returns `{ kind: "admin" } | { kind: "client", magnetClientIds }`. Read actions then run `effectiveClientId(access, requested)` to coerce any caller-supplied `magnetClientId` to one the user is allowed to see — CLIENT users can never escape their scope even by crafting URLs. Cross-client narrative endpoints return empty for CLIENT users instead of throwing.
 
 - `getAnalyticsOverview(window, custom?, magnetClientId?)` — returns `AnalyticsOverview`: KPIs + ClientRow[] + windowLabel + unlinkedClientCount. CLIENT users always get a single-client result.
-- `getDetailedOverview(window, custom?, magnetClientId?)` — returns the per-platform `DetailedAnalytics` blocks (FB Ads, Google Ads, LSA, GHL Forms, GHL Calls, GSC, Bing, GA, LLM).
+- `getDetailedOverview(window, custom?, magnetClientId?)` — returns the per-platform `DetailedAnalytics` blocks (FB Ads, Google Ads, LSA, GHL Forms, GHL Calls, GSC, Bing, GA, GBP, LLM).
 - `getOverallAnalysis(window, custom?)` — narrative bullets + winners + needs-attention. **Empty for CLIENT users** (portfolio-only).
 - `getClientHealth(window, custom?)` — per-client tier classification + portfolio score. **Empty for CLIENT users**.
 - `getClientLocalPresence(magnetClientId)` — geogrid + AdviceLocal embed URLs + `PlatformLinks` flags. 403s if a CLIENT user requests a client outside their scope.

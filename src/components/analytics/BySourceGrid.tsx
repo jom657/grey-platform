@@ -98,7 +98,9 @@ function headlineFor(
       const spark = (detailed.gbp.daily ?? []).map((d) => ({ value: d.actions }));
       return {
         label: "Profile actions",
-        value: fmtCompact(s.calls + s.websiteClicks + s.directions),
+        value: detailed.gbp.hasData
+          ? fmtCompact(s.calls + s.websiteClicks + s.directions)
+          : "—",
         spark,
       };
     }

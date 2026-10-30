@@ -7,7 +7,7 @@
 //   4. Search vs Maps / mobile vs desktop breakdowns
 //   5. Per-client table (portfolio) and Search terms table (single client)
 
-import { Hourglass, TriangleAlert } from "lucide-react";
+import { Hourglass, TriangleAlert, Unlink } from "lucide-react";
 import { DualLineChart } from "../charts";
 import { SourceHeader } from "../SourceHeader";
 import {
@@ -67,15 +67,56 @@ export function GbpView({
     />
   );
 
-  if (data.connected && !data.hasData) {
+  const staleBanner =
+    data.stale.length > 0 ? (
+      <div
+        role="alert"
+        className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12.5px] text-foreground/85"
+      >
+        <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+        <ul className="space-y-0.5">
+          {data.stale.map((st) => (
+            <li key={st.locationId}>
+              GBP data stopped updating on {fmtDate(st.lastDate)} for{" "}
+              <span className="font-medium">{st.businessName}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
+
+  if (!data.connected) {
     return (
       <div className="space-y-5">
         {header}
         <EmptyStateCard
+          icon={Unlink}
+          iconColor={meta.color}
+          title="No Google Business Profiles linked"
+          description="Add the client's GBP Location ID on the Clients page to start syncing views, calls and directions."
+        />
+      </div>
+    );
+  }
+
+  if (!data.hasData) {
+    return (
+      <div className="space-y-5">
+        {header}
+        {staleBanner}
+        <EmptyStateCard
           icon={Hourglass}
           iconColor={meta.color}
-          title="Waiting for the first GBP sync"
-          description="This profile is connected. Views, calls and directions will appear here after the next sync."
+          title={
+            data.stale.length > 0
+              ? "GBP data stopped updating"
+              : "Waiting for the first GBP sync"
+          }
+          description={
+            data.stale.length > 0
+              ? "No recent GBP data is available for this window. Check the warning above and the sync job."
+              : "This profile is connected. Views, calls and directions will appear here after the next sync."
+          }
         />
       </div>
     );
@@ -89,22 +130,7 @@ export function GbpView({
     <div className="space-y-5">
       {header}
 
-      {data.stale.length > 0 && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12.5px] text-foreground/85"
-        >
-          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-          <ul className="space-y-0.5">
-            {data.stale.map((st) => (
-              <li key={st.locationId}>
-                GBP data stopped updating on {fmtDate(st.lastDate)} for{" "}
-                <span className="font-medium">{st.businessName}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {staleBanner}
 
       <SectionTitle
         title="Headline metrics"
