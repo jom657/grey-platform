@@ -3,6 +3,8 @@
 import type { HighlightStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireProjectAnalyticsAccess } from "@/lib/project-analytics/access";
+import { requireAdminOrManager } from "@/lib/agents/auth";
+import { HIGHLIGHTS_KEY } from "@/lib/highlights/constants";
 import { getMagnetClient } from "@/lib/magnet/queries";
 import { expireStaleDrafts, requestHighlightDraft } from "@/lib/highlights/draft";
 import { factsToLines } from "@/lib/highlights/lines";
@@ -244,4 +246,64 @@ export async function saveIndustryUpdate(projectId: string, month: string, body:
     update: { body: text, updatedById: a.userId },
   });
   return { ok: true };
+}
+
+// ── Automations → Monthly highlights → Review ───────────────────────────────
+
+export type HighlightReviewRow = {
+  clientAccountId: string;
+  businessName: string;
+  projectId: string | null;
+  status: HighlightStatus | "NONE";
+  draftedAt: string | null;
+  approvedAt: string | null;
+  error: string | null;
+};
+
+/** Every enrolled client's status for one month (team only), for the review list. */
+export async function listHighlightReview(month?: string): Promise<{
+  month: string;
+  months: { month: string; label: string }[];
+  rows: HighlightReviewRow[];
+  counts: Record<HighlightStatus | "NONE", number>;
+}> {
+  await requireAdminOrManager();
+  const months = finishedMonths(new Date(), 12).map((m) => ({ month: m, label: monthLabel(m) }));
+  const selected = month && MONTH_RE.test(month) ? month : months[0].month;
+
+  const automation = await prisma.automation.findUnique({ where: { key: HIGHLIGHTS_KEY }, select: { id: true } });
+  const enrolled = automation
+    ? await prisma.automationClient.findMany({
+        where: { automationId: automation.id, enabled: true, clientAccount: { magnetClientId: { not: null } } },
+        select: {
+          clientAccount: {
+            select: { id: true, businessName: true, magnetClientId: true, project: { select: { id: true } } },
+          },
+        },
+        orderBy: { clientAccount: { businessName: "asc" } },
+      })
+    : [];
+  const clients = enrolled.map((e) => e.clientAccount);
+  const rows = await prisma.monthlyHighlight.findMany({
+    where: { month: selected, magnetClientId: { in: clients.map((c) => c.magnetClientId!) } },
+    select: { magnetClientId: true, status: true, error: true, draftedAt: true, approvedAt: true },
+  });
+  const byClient = new Map(rows.map((r) => [r.magnetClientId, r]));
+
+  const counts: Record<HighlightStatus | "NONE", number> = { NONE: 0, DRAFTING: 0, READY: 0, FAILED: 0, APPROVED: 0 };
+  const out: HighlightReviewRow[] = clients.map((c) => {
+    const r = byClient.get(c.magnetClientId!);
+    const status = (r?.status as HighlightStatus | undefined) ?? "NONE";
+    counts[status] += 1;
+    return {
+      clientAccountId: c.id,
+      businessName: c.businessName,
+      projectId: c.project?.id ?? null,
+      status,
+      draftedAt: r?.draftedAt ? r.draftedAt.toISOString() : null,
+      approvedAt: r?.approvedAt ? r.approvedAt.toISOString() : null,
+      error: r?.error ?? null,
+    };
+  });
+  return { month: selected, months, rows: out, counts };
 }

@@ -16,7 +16,6 @@ import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/sch
 import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
-import { draftPreviousMonthForAll } from "@/lib/highlights/scheduler";
 
 let started = false;
 
@@ -284,18 +283,6 @@ export function startScheduler() {
     },
     { timezone: "UTC" }
   );
-
-  // Monthly Highlights — 4th of the month 18:00 UTC (2 AM PHT on the 5th),
-  // after GSC/GBP have reported the whole previous month. One client at a
-  // time; drafts wait for team approval before clients see them.
-  cron.schedule("0 18 4 * *", async () => {
-    try {
-      const { drafted, skipped, failed } = await draftPreviousMonthForAll();
-      console.log(`[scheduler] highlights: ${drafted} drafted, ${skipped} skipped, ${failed} failed`);
-    } catch (err) {
-      console.error("[scheduler] highlights failed:", err);
-    }
-  });
 
   // Boot-time self-heal: if the previous container missed last night's
   // 18:00 UTC tick (redeploy window, crash, scaling event), kick off a

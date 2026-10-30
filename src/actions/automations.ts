@@ -8,6 +8,7 @@ import { ensureClientRequestsSubproject } from '@/lib/client-tickets/ensure-subp
 import { sendSystemMessageToProject } from '@/lib/whatsapp/agent-send'
 import { formatLeadDigest } from '@/lib/automations/lead-digest'
 import { BLOG_AUTOMATION_KEY } from '@/lib/blog/constants'
+import { HIGHLIGHTS_KEY } from '@/lib/highlights/constants'
 import { Prisma } from '@prisma/client'
 import type { MentionStatus } from '@prisma/client'
 
@@ -140,13 +141,20 @@ export async function listAutomationClients(automationId: string) {
   })
   const enrolledIds = enrollments.map((e) => e.clientAccountId)
   const { activeRunsByClient } = await import('@/lib/automations/run-client')
-  const running = await activeRunsByClient(automationId)
+  const [running, automation] = await Promise.all([
+    activeRunsByClient(automationId),
+    prisma.automation.findUnique({ where: { id: automationId }, select: { key: true } }),
+  ])
+  // Monthly Highlights needs a linked analytics client instead of AI Context;
+  // `hasContext` then means "can enroll / run" (the panel words it per key).
+  const needsAnalytics = automation?.key === HIGHLIGHTS_KEY
   const clients = await prisma.clientAccount.findMany({
     where: { OR: [{ status: 'ACTIVE' }, { id: { in: enrolledIds } }] },
     select: {
       id: true,
       businessName: true,
       aiContext: true,
+      magnetClientId: true,
       status: true,
       project: { select: { whatsappGroup: { select: { name: true } } } },
     },
@@ -159,7 +167,9 @@ export async function listAutomationClients(automationId: string) {
     return {
       id: c.id,
       businessName: c.businessName,
-      hasContext: !!c.aiContext && c.aiContext.trim().length > 0,
+      hasContext: needsAnalytics
+        ? c.magnetClientId != null
+        : !!c.aiContext && c.aiContext.trim().length > 0,
       enrolled: en?.enabled ?? false,
       whatsappDigest: en?.whatsappDigest ?? false,
       // Discord digest is ON by default (opt-out) — a client with no enrollment

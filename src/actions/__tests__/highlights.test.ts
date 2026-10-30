@@ -5,8 +5,11 @@ jest.mock("@/lib/prisma", () => ({
     clientReportBrief: { findUnique: jest.fn(), upsert: jest.fn() },
     monthlyHighlight: { findMany: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
     industryUpdate: { findUnique: jest.fn(), upsert: jest.fn() },
+    automation: { findUnique: jest.fn() },
+    automationClient: { findMany: jest.fn() },
   },
 }));
+jest.mock("@/lib/agents/auth", () => ({ requireAdminOrManager: jest.fn().mockResolvedValue({ userId: "m1" }) }));
 jest.mock("@/lib/magnet/db", () => ({ magnetQuery: jest.fn(), isMagnetConfigured: () => true }));
 jest.mock("@/lib/magnet/queries", () => ({ getMagnetClient: jest.fn() }));
 jest.mock("@/lib/highlights/draft", () => ({
@@ -22,6 +25,7 @@ import {
   approveHighlights,
   draftHighlights,
   getHighlights,
+  listHighlightReview,
   saveHighlightEdits,
   saveIndustryUpdate,
   saveReportBrief,
@@ -138,5 +142,25 @@ describe("writes", () => {
     const r = await saveHighlightEdits("p1", "2026-09", { website: "Visits grew 40%.", search: null, keywords: null, gbp: null });
     expect(r.ok).toBe(false);
     expect(db.monthlyHighlight.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("listHighlightReview", () => {
+  it("lists every enrolled client with its status for the month, newest finished month by default", async () => {
+    db.automation.findUnique.mockResolvedValue({ id: "a1" });
+    db.automationClient.findMany.mockResolvedValue([
+      { clientAccount: { id: "c1", businessName: "Acme", magnetClientId: 7, project: { id: "p1" } } },
+      { clientAccount: { id: "c2", businessName: "Beta", magnetClientId: 8, project: null } },
+    ]);
+    db.monthlyHighlight.findMany.mockResolvedValue([
+      { magnetClientId: 7, status: "READY", error: null, draftedAt: new Date("2026-10-04T18:05:00Z"), approvedAt: null },
+    ]);
+    const r = await listHighlightReview("2026-09");
+    expect(r.month).toBe("2026-09");
+    expect(r.rows).toEqual([
+      expect.objectContaining({ businessName: "Acme", status: "READY", projectId: "p1" }),
+      expect.objectContaining({ businessName: "Beta", status: "NONE", projectId: null }),
+    ]);
+    expect(r.counts).toEqual({ NONE: 1, DRAFTING: 0, READY: 1, FAILED: 0, APPROVED: 0 });
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState, useTransition } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useSearchParams } from "next/navigation";
 import { Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
@@ -69,9 +70,14 @@ function Linkified({ text }: { text: string }) {
 
 /** Monthly highlights: the plan, then one approved report per month. */
 export function HighlightsSection({ projectId, isClientUser }: { projectId: string; isClientUser: boolean }) {
+  // `?month=YYYY-MM` (from Automations → Monthly highlights → Review) opens that
+  // month and scrolls to it once.
+  const linkedMonth = useSearchParams().get("month") ?? undefined;
+  const sectionRef = useRef<HTMLElement>(null);
+  const scrolled = useRef(false);
   const [view, setView] = useState<HighlightsView | null>(null);
   const [unlinked, setUnlinked] = useState(false);
-  const [month, setMonth] = useState<string | undefined>(undefined);
+  const [month, setMonth] = useState<string | undefined>(linkedMonth);
   const [error, setError] = useState(false);
 
   const apply = useCallback((res: Awaited<ReturnType<typeof getHighlights>>) => {
@@ -102,6 +108,12 @@ export function HighlightsSection({ projectId, isClientUser }: { projectId: stri
     };
   }, [projectId, month, apply]);
 
+  useEffect(() => {
+    if (!linkedMonth || !view || scrolled.current) return;
+    scrolled.current = true;
+    sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [linkedMonth, view]);
+
   // Poll while the selected month is drafting.
   const drafting = view?.report?.status === "DRAFTING";
   useEffect(() => {
@@ -123,7 +135,7 @@ export function HighlightsSection({ projectId, isClientUser }: { projectId: stri
   const selected = view.report?.month ?? month ?? view.months[0]?.month;
 
   return (
-    <section className="space-y-4" aria-labelledby="highlights-heading">
+    <section ref={sectionRef} className="scroll-mt-4 space-y-4" aria-labelledby="highlights-heading">
       <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
         <div>
           <h2 id="highlights-heading" className="text-[18px] font-semibold tracking-tight">
@@ -376,7 +388,7 @@ function TeamMonth({
             {STATUS_LABEL[status]}
           </span>
           <span className="min-w-0 flex-1 text-[13px] text-muted-foreground">
-            {status === "NONE" && `${label} hasn't been drafted yet. Drafts run automatically on the 4th.`}
+            {status === "NONE" && `${label} hasn't been drafted yet. Drafts run from Automations → Monthly highlights, or click Draft.`}
             {status === "DRAFTING" && (
               <span className="inline-flex items-center gap-1.5">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
