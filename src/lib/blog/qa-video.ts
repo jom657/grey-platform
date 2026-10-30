@@ -173,6 +173,15 @@ export async function adoptVersion(versionId: string): Promise<boolean> {
     error: null,
     tokenHash: null,
     finishedAt: new Date(),
+    // A new video is a new upload: the card offers Upload to YouTube again.
+    youtubeStatus: null,
+    youtubeVideoId: null,
+    youtubeUrl: null,
+    youtubePrivacy: null,
+    youtubeError: null,
+    youtubeClaimedAt: null,
+    youtubeUploadedAt: null,
+    youtubeUploadedById: null,
   };
   await prisma.blogVideo.upsert({
     where: { blogPostId: post.id },

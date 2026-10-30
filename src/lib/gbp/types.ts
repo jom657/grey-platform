@@ -5,6 +5,9 @@ export type GbpLocation = {
   name: string;
   title: string;
   address: string | null;
+  /** From location metadata (readMask "metadata"): for the Maps embed on LOCAL blog posts. */
+  placeId?: string | null;
+  mapsUri?: string | null;
 };
 
 export type GbpReply = {

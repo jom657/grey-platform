@@ -89,10 +89,13 @@ export function BlogPostPanel({
   id,
   onOpenChange,
   onChanged,
+  onOpenSettings,
 }: {
   id: string;
   onOpenChange: (o: boolean) => void;
   onChanged: () => void;
+  /** Opens this client's Blog settings (admins / managers on Tools → Content only). */
+  onOpenSettings?: (clientAccountId: string) => void;
 }) {
   const [post, setPost] = useState<Post | null>(null);
   const [draft, setDraft] = useState<{ title: string; meta: string; social: Partial<Record<SocialChannel, string>> }>({
@@ -390,7 +393,12 @@ export function BlogPostPanel({
                 </details>
               )}
 
-              <BlogVideoCard postId={post.id} postOnWordPress={!!post.wpPostId} disabled={post.status === "REJECTED"} />
+              <BlogVideoCard
+                postId={post.id}
+                postOnWordPress={!!post.wpPostId}
+                disabled={post.status === "REJECTED"}
+                onOpenSettings={onOpenSettings ? () => onOpenSettings(post.clientAccountId) : undefined}
+              />
 
               <div className="space-y-2 border-t border-border/60 pt-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">

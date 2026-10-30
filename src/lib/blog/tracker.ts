@@ -43,6 +43,8 @@ export type TrackerPost = {
   publishedAt: Date | null;
   createdAt: Date;
   wordCount: number;
+  kind?: "AUTHORITY" | "LOCAL";
+  localArea?: string | null;
 };
 
 export type TrackerRow = {
@@ -62,6 +64,9 @@ export type TrackerRow = {
   blogPostId: string | null;
   /** Set on topics with no post yet (queued / ideas): the team can remove them. */
   removableTopicId: string | null;
+  /** LOCAL = a neighborhood / town post (src/lib/blog/local.ts). */
+  kind: "AUTHORITY" | "LOCAL";
+  localArea: string | null;
 };
 
 export type ClientStatus = "Planned" | "In progress" | "Needs your approval" | "Changes requested" | "Approved" | "Published";
@@ -146,6 +151,8 @@ export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): 
       notes: t.notes,
       blogPostId: p?.id ?? null,
       removableTopicId: !p && t.status !== "USED" ? t.id : null,
+      kind: p?.kind ?? "AUTHORITY",
+      localArea: p?.localArea ?? null,
     };
   });
 
@@ -167,6 +174,8 @@ export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): 
       notes: null,
       blogPostId: p.id,
       removableTopicId: null,
+      kind: p.kind ?? "AUTHORITY",
+      localArea: p.localArea ?? null,
     });
   }
 

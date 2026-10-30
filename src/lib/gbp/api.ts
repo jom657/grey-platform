@@ -43,7 +43,7 @@ export async function listLocations(force = false): Promise<GbpLocation[]> {
   const acc = (await (await authed(`${ACCT}/accounts`)).json()) as { accounts?: { name: string }[] };
   const out: GbpLocation[] = [];
   for (const a of acc.accounts ?? []) {
-    const mask = "readMask=name,title,storefrontAddress";
+    const mask = "readMask=name,title,storefrontAddress,metadata";
     let pageToken: string | undefined;
     do {
       const pt = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";

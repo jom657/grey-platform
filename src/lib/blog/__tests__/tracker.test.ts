@@ -95,3 +95,13 @@ it("maps the client review stages for team and client", () => {
   const client = Object.fromEntries(clientTrackerRows(rows).map((r) => [r.key, r.status]));
   expect(client).toEqual({ a: "In progress", b: "Needs your approval", c: "Changes requested", d: "Approved" });
 });
+
+it("carries the post kind and local area onto the row", () => {
+  const rows = buildTrackerRows(
+    [topic("t1", { status: "USED" })],
+    [post("p1", { kind: "LOCAL", localArea: "Hyde Park" }), post("p2", { topicId: "t1" })]
+  );
+  const local = rows.find((r) => r.blogPostId === "p1")!;
+  expect(local).toMatchObject({ kind: "LOCAL", localArea: "Hyde Park" });
+  expect(rows.find((r) => r.blogPostId === "p2")).toMatchObject({ kind: "AUTHORITY", localArea: null });
+});

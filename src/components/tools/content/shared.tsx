@@ -16,6 +16,12 @@ const MUTED = "bg-muted text-muted-foreground ring-border/60";
 const SKY = "bg-sky-500/12 text-sky-700 dark:text-sky-300 ring-sky-500/25";
 export const TONE = { AMBER, EMERALD, ROSE, PRIMARY, MUTED, SKY } as const;
 
+/** Marks a LOCAL (neighborhood / town) post; keyword posts get no chip. */
+export function LocalChip({ kind, area }: { kind?: string | null; area?: string | null }) {
+  if (kind !== "LOCAL") return null;
+  return <Chip className={SKY}>{area ? `Local · ${area}` : "Local"}</Chip>;
+}
+
 export const POST_STATUS: Record<BlogPostStatus, { label: string; cls: string }> = {
   PENDING_APPROVAL: { label: "Awaiting approval", cls: AMBER },
   CLIENT_REVIEW: { label: "With client", cls: SKY },

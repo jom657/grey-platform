@@ -1,6 +1,6 @@
 import type { BlogCadence, PhotoAutomationConfig, SocialChannel } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { getOrCreateBlogConfig, getBlogWpCreds, isDue } from "@/lib/blog/config";
+import { getOrCreateBlogConfig, getBlogWpCreds, isDue, isManualRequest } from "@/lib/blog/config";
 import { wpListPosts, wpPublicList, wpRecentPostCards } from "@/lib/wordpress/client";
 import { fetchStrikingQueries } from "@/lib/blog/topics";
 import { locationNameFor } from "@/lib/blog/research/serp";
@@ -10,6 +10,8 @@ import { listImagesRecursive } from "@/lib/photos/drive";
 import { resolvePhotosFolder } from "@/lib/photos/context";
 import { listChannelVideos, isYoutubeConfigured } from "@/lib/youtube/channel";
 import { CHANNEL_LIMITS, SOCIAL_ENABLED } from "@/lib/blog/constants";
+import { nextPostKind, defaultLocalAreas, type PostKind } from "@/lib/blog/local";
+import { planLocalPost, type LocalPlan } from "@/lib/blog/local-context";
 
 export const MAX_PHOTOS = 12;
 export const MAX_CLIENT_PHOTOS = 20;
@@ -83,7 +85,17 @@ export type BlogContext = {
   /** The client's latest YouTube uploads (Blog settings → YouTube channel), for an embed. */
   videos: { youtubeId: string; title: string; publishedAt: string }[];
   channels: { channel: SocialChannel; maxChars: number }[];
+  /** WRITE runs: AUTHORITY (keyword post from the queue) or LOCAL (one area, no topic). null in RESEARCH. */
+  postKind: PostKind | null;
+  /** LOCAL runs: the area, service and the local facts the post must rest on. */
+  local: LocalPlan | null;
+  /** Set when a LOCAL turn fell back to a keyword post (goes to the reviewer notes). */
+  localSkippedNote: string | null;
 };
+
+export const LOCAL_SKIPPED_NOTE = "Local post skipped: no reviews, photos or search data mention any local area";
+export const LOCAL_NO_AREA_BLOCK =
+  "No local area has reviews, photos or search data that mention it yet. Pick an area in Create post (or add areas in Blog settings).";
 
 export function siteDomain(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -94,12 +106,7 @@ export function siteDomain(url: string | null | undefined): string | null {
   }
 }
 
-/** A manual request older than this is ignored (the run that set it must have died). */
-export const MANUAL_REQUEST_TTL_MS = 60 * 60 * 1000;
-
-export function isManualRequest(requestedAt: Date | null | undefined, now: Date): boolean {
-  return !!requestedAt && now.getTime() - new Date(requestedAt).getTime() < MANUAL_REQUEST_TTL_MS;
-}
+export { MANUAL_REQUEST_TTL_MS, isManualRequest } from "@/lib/blog/config";
 
 const splitAreas = (raw: string | null | undefined) =>
   (raw ?? "")
@@ -129,6 +136,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
         website: true,
         phone: true,
         serviceArea: true,
+        address: true,
         magnetClientId: true,
         brain: true,
         aiContext: true,
@@ -158,6 +166,9 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
     photos: [],
     videos: [],
     channels: SOCIAL_ENABLED ? config.channels.map((channel) => ({ channel, maxChars: CHANNEL_LIMITS[channel] })) : [],
+    postKind: null,
+    local: null,
+    localSkippedNote: null,
   };
   const block = (reason: string): BlogContext => ({ ...base, blocked: reason });
 
@@ -175,7 +186,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
   if (base.services.length === 0) return block(BLOG_NO_SERVICES_BLOCK);
 
   const siteUrl = `https://${base.domain}`; // redirects (www, http) are followed
-  const [queued, lastResearch, wpPosts, ownPosts, photoCfg, sitePages] = await Promise.all([
+  const [queued, lastResearch, wpPosts, ownPosts, photoCfg, sitePages, lastScheduled] = await Promise.all([
     prisma.blogTopic.findFirst({
       where: { clientAccountId, status: "QUEUED" },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
@@ -206,7 +217,38 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
     }),
     prisma.photoAutomationConfig.findUnique({ where: { clientAccountId } }),
     wpPublicList(siteUrl, "pages").catch(() => []),
+    // The kind that comes next follows the last scheduled post (manual posts don't count).
+    base.manual
+      ? Promise.resolve(null)
+      : prisma.blogPost.findFirst({
+          where: { clientAccountId, manual: false, status: { not: "REJECTED" } },
+          orderBy: { createdAt: "desc" },
+          select: { kind: true },
+        }),
   ]);
+
+  // LOCAL turn: decided before the queue / research logic, so it writes even with
+  // nothing queued and ignores "Approve topics before writing" (the draft itself
+  // is approved). No area with local data → the keyword post, with a note.
+  const manualLocal = base.manual && config.manualMode === "LOCAL";
+  let local: LocalPlan | null = null;
+  let localSkippedNote: string | null = null;
+  let localPhotos: BlogContext["photos"] | null = null;
+  if (manualLocal || (!base.manual && nextPostKind(lastScheduled) === "LOCAL")) {
+    localPhotos = await blogPhotos(clientAccountId, photoCfg);
+    local = await planLocalPost({
+      clientAccountId,
+      magnetClientId: client.magnetClientId ?? null,
+      services: base.services,
+      areas: config.localAreas?.length ? config.localAreas : defaultLocalAreas(client.serviceArea, client.address),
+      photos: localPhotos,
+      forcedArea: manualLocal ? config.manualSeedTopic?.trim() || null : null,
+    });
+    if (!local) {
+      if (manualLocal) return block(LOCAL_NO_AREA_BLOCK);
+      localSkippedNote = LOCAL_SKIPPED_NOTE;
+    }
+  }
 
   // Standalone "Research keywords" → a list for approval. A blog run (scheduled
   // or Create post) writes from the queue; with nothing queued it researches and
@@ -215,7 +257,8 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
   const standalone = base.manual && config.manualMode === "RESEARCH";
   const approveFirst = standalone || (!queued && config.approveTopicsFirst);
   let mode: BlogMode;
-  if (approveFirst) {
+  if (local) mode = "WRITE";
+  else if (approveFirst) {
     if (lastResearch?.status === "PENDING_APPROVAL") return block("AWAITING_KEYWORD_APPROVAL");
     mode = "RESEARCH";
   } else mode = queued ? "WRITE" : "RESEARCH";
@@ -232,7 +275,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
   });
 
   const topic: WriteTopic | null =
-    mode === "WRITE" && queued
+    mode === "WRITE" && queued && !local
       ? {
           id: queued.id,
           source: queued.source === "RESEARCH" ? "RESEARCH" : "QUEUED",
@@ -266,7 +309,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
   const [photos, videos, reviews, cards] =
     mode === "WRITE"
       ? await Promise.all([
-          blogPhotos(clientAccountId, photoCfg),
+          localPhotos ?? blogPhotos(clientAccountId, photoCfg),
           blogVideos(config.youtubeChannel),
           blogReviews(clientAccountId),
           wpRecentPostCards(siteUrl).catch(() => []),
@@ -281,7 +324,14 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
   }
   const withImages = recentPosts.map((p) => ({ ...p, image: p.url ? imageByPath.get(pathKey(p.url)) ?? null : null }));
 
-  return { ...base, mode, topic, research, recentPosts: withImages, reviews, sitePages, photos, videos };
+  const postKind: PostKind | null = mode === "WRITE" ? (local ? "LOCAL" : "AUTHORITY") : null;
+  // LOCAL: the area's reviews may be older than the newest ones listed; add them
+  // so the post can quote them (validateDoc only accepts ids from context.reviews).
+  if (local) {
+    const have = new Set(reviews.map((r) => r.id));
+    for (const r of local.facts.reviews) if (!have.has(r.id)) reviews.push({ ...r, date: null });
+  }
+  return { ...base, mode, topic, research, recentPosts: withImages, reviews, sitePages, photos, videos, postKind, local, localSkippedNote };
 }
 
 const pathKey = (url: string) => {

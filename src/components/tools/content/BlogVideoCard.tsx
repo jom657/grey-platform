@@ -10,6 +10,7 @@ import { getBlogVideo, removeBlogVideo, type BlogVideoView } from "@/actions/blo
 import { choosePostVersion, getPostQaVideo, makePostQaVideo, type PostQaVideoView } from "@/actions/blog-qa-video";
 import { VIDEO_TEMPLATE_LABEL, type VideoTemplate } from "@/lib/blog/video/prompt";
 import { Chip, TONE } from "./shared";
+import { BlogYoutubeUpload } from "./BlogYoutubeUpload";
 
 const POLL_MS = 20_000;
 const EDITOR_TEMPLATE = "video-editor";
@@ -21,9 +22,20 @@ const EDITOR_TEMPLATE = "video-editor";
  * the post's 2nd section when the post is published to WordPress. Videos made by
  * the older client-video-pack flow still show here and still embed.
  */
-export function BlogVideoCard({ postId, postOnWordPress, disabled }: { postId: string; postOnWordPress: boolean; disabled?: boolean }) {
+export function BlogVideoCard({
+  postId,
+  postOnWordPress,
+  disabled,
+  onOpenSettings,
+}: {
+  postId: string;
+  postOnWordPress: boolean;
+  disabled?: boolean;
+  onOpenSettings?: () => void;
+}) {
   const [video, setVideo] = useState<BlogVideoView | null | undefined>(undefined);
   const [qa, setQa] = useState<PostQaVideoView | null>(null);
+  const [ytConnected, setYtConnected] = useState(false);
   const [busy, start] = useTransition();
 
   const load = useCallback(
@@ -174,7 +186,7 @@ export function BlogVideoCard({ postId, postOnWordPress, disabled }: { postId: s
               <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-[12px]" onClick={copyCaption}>
                 <Copy className="h-3 w-3" /> Copy caption
               </Button>
-              {video.blogUrl && (
+              {video.blogUrl && !ytConnected && (
                 <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-[12px]" onClick={copyYoutube}>
                   <Copy className="h-3 w-3" /> Copy YouTube description
                 </Button>
@@ -208,6 +220,15 @@ export function BlogVideoCard({ postId, postOnWordPress, disabled }: { postId: s
             )}
           </div>
         </div>
+      )}
+
+      {video?.status === "READY" && (
+        <BlogYoutubeUpload
+          postId={postId}
+          refreshKey={video.finishedAt ? new Date(video.finishedAt).getTime() : null}
+          onConnectedChange={setYtConnected}
+          onOpenSettings={onOpenSettings}
+        />
       )}
 
       {qa?.project && <QaProjectRow qa={qa} canChoose={canMake} busy={busy} onChoose={choose} />}

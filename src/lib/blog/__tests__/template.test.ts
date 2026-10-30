@@ -192,3 +192,19 @@ describe("brand detection", () => {
     expect(css).toContain(".ff-article li { line-height: 1.78 !important; }");
   });
 });
+
+describe("beforeCta", () => {
+  it("goes right before the closing CTA panel", () => {
+    const { doc } = validateDoc(SULFUR_DOC, SULFUR_CTX);
+    const settings = {
+      palette: buildPalette(BELIEVE),
+      domain: "callbelieveplumbing.com",
+      cta: { tel: null, phoneDisplay: null, quoteUrl: null },
+    };
+    const html = renderTemplate(doc!, settings, { beforeCta: '<div id="local-map"></div>' });
+    const at = html.indexOf('id="local-map"');
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(html.indexOf(doc!.cta.headline));
+    expect(html.indexOf("Disclaimer")).toBeLessThan(at);
+  });
+});

@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   getBlogSettings,
@@ -23,6 +24,7 @@ import {
 import { ALL_CHANNELS, CHANNEL_LABELS, CONNECTED_CHANNELS, SOCIAL_ENABLED } from '@/lib/blog/constants'
 import type { BlogDesign } from '@/lib/blog/template/brand'
 import { BlogDesignSection } from './BlogDesignSection'
+import { YoutubeConnectRow } from './YoutubeConnectRow'
 
 type Settings = Awaited<ReturnType<typeof getBlogSettings>>
 
@@ -30,6 +32,7 @@ const CADENCES: { value: BlogCadence; label: string }[] = [
   { value: 'MONTHLY', label: 'Monthly' },
   { value: 'BIWEEKLY', label: 'Every 2 weeks' },
   { value: 'WEEKLY', label: 'Weekly' },
+  { value: 'TWICE_WEEKLY', label: 'Twice weekly (Mon + Thu)' },
 ]
 const NO_CATEGORY = 'none'
 
@@ -58,6 +61,7 @@ export function BlogSettingsSheet({
   const [wp, setWp] = useState({ url: '', user: '', password: '' })
   const [categories, setCategories] = useState<{ id: number; name: string }[]>([])
   const [topic, setTopic] = useState({ topic: '', keyword: '', notes: '' })
+  const [areasText, setAreasText] = useState('')
   const [saving, startSaving] = useTransition()
   const [testing, startTesting] = useTransition()
   const [busy, startBusy] = useTransition()
@@ -68,6 +72,7 @@ export function BlogSettingsSheet({
   const apply = useCallback((r: Settings) => {
     setS(r)
     setWp({ url: r.wpSiteUrl ?? '', user: r.wpUsername ?? '', password: '' })
+    setAreasText(r.localAreas.join('\n'))
   }, [])
   const load = useCallback(async () => apply(await getBlogSettings(clientAccountId)), [apply, clientAccountId])
 
@@ -92,6 +97,7 @@ export function BlogSettingsSheet({
         ...(wp.password ? { wpAppPassword: wp.password } : {}),
         wpCategoryId: s.wpCategoryId,
         youtubeChannel: s.youtubeChannel?.trim() || null,
+        localAreas: areasText.split('\n'),
         ...(designDraft ? { design: designDraft } : {}),
       })
       if (!res.ok) return void toast.error(res.error)
@@ -219,7 +225,7 @@ export function BlogSettingsSheet({
                 <div>
                   <Label htmlFor="blog-auto">Auto-publish</Label>
                   <p className="mt-1 text-[12px] text-muted-foreground">
-                    Off: posts wait for approval in Tools → Content.
+                    Off: posts wait for approval in Tools → Content. Local posts are never auto-published.
                   </p>
                 </div>
                 <Switch id="blog-auto" checked={s.autoPublish} onCheckedChange={(v) => setS({ ...s, autoPublish: v })} />
@@ -248,6 +254,23 @@ export function BlogSettingsSheet({
               </div>
             </section>
             )}
+
+            <section className="space-y-2 border-t border-border/60 pt-4">
+              <Label htmlFor="blog-local-areas">Local post areas</Label>
+              <p className="text-[12px] text-muted-foreground">
+                Local posts take turns with keyword posts. Each one covers one of these neighborhoods or towns and needs real
+                local facts (reviews, job photos or searches that mention it). Local posts always wait for approval. One per
+                line; leave empty to use the client&apos;s service area.
+              </p>
+              <Textarea
+                id="blog-local-areas"
+                rows={4}
+                value={areasText}
+                onChange={(e) => setAreasText(e.target.value)}
+                placeholder={s.serviceAreas.length ? s.serviceAreas.join('\n') : 'Hyde Park\nSeminole Heights'}
+                className="text-[13px]"
+              />
+            </section>
 
             <section className="space-y-2 border-t border-border/60 pt-4">
               <Label>WordPress</Label>
@@ -329,6 +352,7 @@ export function BlogSettingsSheet({
                   ? "The writer can embed one of this client's own videos when it fits the post. Leave empty for no videos."
                   : 'Video embeds need YOUTUBE_API_KEY on the server (YouTube Data API v3). Until then this is saved but not used.'}
               </p>
+              <YoutubeConnectRow clientAccountId={clientAccountId} />
             </section>
 
             <section className="space-y-2 border-t border-border/60 pt-4">

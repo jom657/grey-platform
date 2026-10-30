@@ -24,7 +24,7 @@ const CHANNEL_TEXT = z.string().optional();
 export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
   server.tool(
     "blog_run_context",
-    "Blog & Social: tells you the run's mode. RESEARCH = propose keywords (client services, areas, location, GSC near-ranking queries, published keywords, last rejection note, site pages) then call blog_research_submit. WRITE = the approved topic (keyword, angle, SERP score, People Also Ask, AI Overview), site pages (internal links must use these or recentPosts), recent posts, phone, photos, then blog_submit. 'blocked' = NOT_DUE / AWAITING_KEYWORD_APPROVAL (stop) or a setup problem.",
+    "Blog & Social: tells you the run's mode. RESEARCH = propose keywords (client services, areas, location, GSC near-ranking queries, published keywords, last rejection note, site pages) then call blog_research_submit. WRITE = the approved topic (keyword, angle, SERP score, People Also Ask, AI Overview), site pages (internal links must use these or recentPosts), recent posts, phone, photos, then blog_submit. postKind LOCAL (WRITE, topic null) = one area: local.area, local.service, local.facts (reviews / photos / GSC queries that mention it), recentLocalPosts; send localFacts with blog_submit. 'blocked' = NOT_DUE / AWAITING_KEYWORD_APPROVAL (stop) or a setup problem.",
     { clientAccountId: CLIENT },
     async ({ clientAccountId }) => {
       try {
@@ -125,7 +125,7 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
     "Blog & Social: submit this run's blog post once. MagnetOS validates it (fix what it lists and resubmit on error), stores it, and publishes it to WordPress + the social channels now or after approval. Returns the headline.",
     {
       clientAccountId: CLIENT,
-      topicId: z.string().nullable().optional().describe("The queued topic's id, when the context gave one"),
+      topicId: z.string().nullable().optional().describe("The queued topic's id, when the context gave one (never on a LOCAL post)"),
       keyword: z.string(),
       title: z.string().describe("At most 60 characters"),
       slug: z.string(),
@@ -217,6 +217,23 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
         .describe(
           "For the reviewer only, never published (markdown ok): the post's role (and why not the head term if a page already owns it), " +
             "cannibalization check, facts used and where each came from, claims deliberately left out, anything to verify before publishing"
+        ),
+      localFacts: z
+        .array(
+          z.object({
+            type: z.enum(["review", "photo", "gsc", "research"]),
+            ref: z
+              .string()
+              .optional()
+              .describe("review: its id; photo: its driveFileId; gsc: the exact query (all from local.facts)"),
+            text: z.string().describe("The fact in one sentence, 10-300 characters"),
+            sourceUrl: z.string().optional().describe("research facts only: the https page you opened that states it"),
+          })
+        )
+        .optional()
+        .describe(
+          'LOCAL posts only (postKind "LOCAL"): at least 2 local facts the post rests on, at least one a review / photo / gsc fact from local.facts ' +
+            "(unless local.requireDataFact is false). Never invent one."
         ),
     },
     async (args) => {
