@@ -365,6 +365,8 @@ function TeamMonth({
   const dirty =
     !!report && !!edits && BLOCKS.some((b) => (edits[b] ?? "") !== (report.paragraphs[b] ?? ""));
   const hasFacts = !!report && BLOCKS.some((b) => report.lines[b].length > 0);
+  // A failed month that has its numbers can be written by hand.
+  const editable = status === "READY" || (status === "FAILED" && hasFacts);
 
   return (
     <div className="space-y-4">
@@ -381,11 +383,18 @@ function TeamMonth({
                 Drafting. This takes a minute or two.
               </span>
             )}
-            {status === "FAILED" && (report?.error ?? "The draft failed.")}
+            {status === "FAILED" &&
+              `${report?.error ?? "The draft failed."}${hasFacts ? " You can also write the summaries below." : ""}`}
             {status === "READY" && "Check the numbers and the text, edit if needed, then approve. Clients see it once approved."}
             {status === "APPROVED" && report?.approvedAt && `Approved ${shortDate(report.approvedAt.slice(0, 10))}. Clients can see this month.`}
           </span>
           <div className="flex flex-wrap gap-2">
+            {status === "FAILED" && hasFacts && (
+              <Button size="sm" variant="outline" disabled={pending}
+                onClick={() => run(() => saveHighlightEdits(projectId, month, edits!), "Saved and ready to approve")}>
+                Save and mark ready
+              </Button>
+            )}
             {(status === "NONE" || status === "FAILED") && (
               <Button size="sm" onClick={draft} disabled={pending}>
                 Draft highlights
@@ -435,7 +444,7 @@ function TeamMonth({
       {report && hasFacts && (
         <ReportCard
           report={report}
-          editable={status === "READY"}
+          editable={editable}
           edits={edits ?? undefined}
           onEdit={(b, v) => setEdits((e) => ({ ...(e ?? report.paragraphs), [b]: v || null }))}
           newsSlot={canEditNews ? <NewsEditor projectId={projectId} month={month} initial={report.industryUpdate} onSaved={reload} /> : undefined}

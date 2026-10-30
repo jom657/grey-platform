@@ -122,6 +122,16 @@ describe("writes", () => {
     expect(db.monthlyHighlight.updateMany.mock.calls[0][0].where).toMatchObject({ status: "READY" });
   });
 
+  it("lets the team write a failed month by hand, which makes it ready", async () => {
+    asMember();
+    db.monthlyHighlight.findUnique.mockResolvedValue(row("FAILED"));
+    const r = await saveHighlightEdits("p1", "2026-09", { website: "Organic visits grew 38% to 138.", search: null, keywords: null, gbp: null });
+    expect(r).toEqual({ ok: true });
+    const arg = db.monthlyHighlight.updateMany.mock.calls[0][0];
+    expect(arg.where).toMatchObject({ status: { in: ["READY", "FAILED"] } });
+    expect(arg.data).toMatchObject({ status: "READY", error: null });
+  });
+
   it("refuses edits with a number that isn't in the month's facts", async () => {
     asMember();
     db.monthlyHighlight.findUnique.mockResolvedValue(row("READY"));

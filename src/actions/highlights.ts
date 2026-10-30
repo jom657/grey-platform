@@ -199,13 +199,15 @@ export async function saveHighlightEdits(projectId: string, month: string, edite
     where: { magnetClientId_month: { magnetClientId: s.magnetClientId, month } },
     select: { id: true, status: true, facts: true },
   });
-  if (!row || row.status !== "READY" || !row.facts) return { ok: false, error: "Only a draft that's ready can be edited" };
+  // A FAILED month that has its facts can be written by hand; saving makes it READY.
+  const editable = row && row.facts && (row.status === "READY" || row.status === "FAILED");
+  if (!editable) return { ok: false, error: "Only a draft that's ready or failed can be edited" };
   const text = asParagraphs(edited) ?? EMPTY;
   const errors = validateParagraphs(text, row.facts as unknown as MonthFacts);
   if (errors.length) return { ok: false, error: errors.join("; ") };
   const res = await prisma.monthlyHighlight.updateMany({
-    where: { id: row.id, status: "READY" },
-    data: { edited: text as unknown as object },
+    where: { id: row.id, status: { in: ["READY", "FAILED"] } },
+    data: { edited: text as unknown as object, status: "READY", error: null },
   });
   return res.count ? { ok: true } : { ok: false, error: "This month changed, reload and try again" };
 }

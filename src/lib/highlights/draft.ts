@@ -5,7 +5,7 @@ import { getMagnetClient } from "@/lib/magnet/queries";
 import { buildMonthFacts } from "./facts";
 import { factsToLines } from "./lines";
 import { buildHighlightPrompt, parseParagraphs } from "./prompt";
-import { BLOCKS } from "./types";
+import { BLOCKS, type MonthFacts } from "./types";
 import { validateParagraphs } from "./validate";
 
 /**
@@ -48,14 +48,14 @@ export async function requestHighlightDraft(
           { status: "DRAFTING", updatedAt: { lt: new Date(Date.now() - STALE_MS) } },
         ],
       },
-      data: { status: "DRAFTING", error: null, teamNote, edited: Prisma.DbNull },
+      data: { status: "DRAFTING", error: null, teamNote, edited: Prisma.DbNull, draftedAt: new Date() },
     });
     if (claimed.count === 0) return { id: existing.id, started: false };
     id = existing.id;
   } else {
     try {
       const row = await prisma.monthlyHighlight.create({
-        data: { magnetClientId, month, status: "DRAFTING", teamNote },
+        data: { magnetClientId, month, status: "DRAFTING", teamNote, draftedAt: new Date() },
         select: { id: true },
       });
       id = row.id;
@@ -76,41 +76,63 @@ export async function requestHighlightDraft(
   return { id, started: true };
 }
 
-async function fail(id: string, error: string) {
+/** The claim a run belongs to: `draftedAt` is set fresh on every claim, so a
+ *  run that outlived the stale window can't write over a newer draft. */
+type Claim = { id: string; draftedAt: Date | null };
+const owned = (c: Claim) => ({ id: c.id, status: "DRAFTING" as const, draftedAt: c.draftedAt });
+
+/** FAILED keeps the facts when we have them, so the team can write the text by hand. */
+async function fail(c: Claim, error: string, facts?: MonthFacts) {
   await prisma.monthlyHighlight.updateMany({
-    where: { id, status: "DRAFTING" },
-    data: { status: "FAILED", error },
+    where: owned(c),
+    data: {
+      status: "FAILED",
+      error,
+      ...(facts ? { facts: facts as unknown as Prisma.InputJsonValue } : {}),
+    },
   });
 }
 
-/** Runs one draft. Only touches the row while it's still DRAFTING. */
+async function stillOwned(c: Claim): Promise<boolean> {
+  const now = await prisma.monthlyHighlight.findUnique({
+    where: { id: c.id },
+    select: { status: true, draftedAt: true },
+  });
+  return now?.status === "DRAFTING" && now.draftedAt?.getTime() === c.draftedAt?.getTime();
+}
+
+/** Runs one draft. Only touches the row while it's still DRAFTING under this claim. */
 export async function runHighlightDraft(id: string): Promise<void> {
   const row = await prisma.monthlyHighlight.findUnique({
     where: { id },
-    select: { id: true, status: true, magnetClientId: true, month: true, teamNote: true },
+    select: { id: true, status: true, magnetClientId: true, month: true, teamNote: true, draftedAt: true },
   });
   if (!row || row.status !== "DRAFTING") return;
+  const claim: Claim = { id, draftedAt: row.draftedAt };
+  let facts: MonthFacts | undefined;
 
   try {
     const client = await getMagnetClient(row.magnetClientId);
-    if (!client) return fail(id, "The analytics client no longer exists.");
-    const [facts, brief] = await Promise.all([
+    if (!client) return fail(claim, "The analytics client no longer exists.");
+    const [built, brief] = await Promise.all([
       buildMonthFacts(client, row.month),
       prisma.clientReportBrief.findUnique({
         where: { magnetClientId: row.magnetClientId },
         select: { goal: true, strategy: true },
       }),
     ]);
-    if (BLOCKS.every((b) => facts[b] == null)) return fail(id, "No data for this month.");
+    facts = built;
+    if (BLOCKS.every((b) => built[b] == null)) return fail(claim, "No data for this month.");
 
-    const lines = factsToLines(facts);
+    const lines = factsToLines(built);
     let errors: string[] = [];
     for (let attempt = 1; attempt <= TRIES; attempt++) {
+      if (attempt > 1 && !(await stillOwned(claim))) return;
       const out = await runSidecarPrompt({
         runId: `highlight-${id}-${attempt}`,
         skillName: HIGHLIGHT_SKILL,
         prompt: buildHighlightPrompt({
-          facts,
+          facts: built,
           lines,
           goal: brief?.goal ?? null,
           strategy: brief?.strategy ?? null,
@@ -119,24 +141,23 @@ export async function runHighlightDraft(id: string): Promise<void> {
         }),
       });
       const paragraphs = parseParagraphs(out);
-      errors = paragraphs ? validateParagraphs(paragraphs, facts) : ["Answer with only the JSON object."];
+      errors = paragraphs ? validateParagraphs(paragraphs, built) : ["Answer with only the JSON object."];
       if (paragraphs && errors.length === 0) {
         await prisma.monthlyHighlight.updateMany({
-          where: { id, status: "DRAFTING" },
+          where: owned(claim),
           data: {
             status: "READY",
-            facts: facts as unknown as Prisma.InputJsonValue,
+            facts: built as unknown as Prisma.InputJsonValue,
             paragraphs: paragraphs as unknown as Prisma.InputJsonValue,
             error: null,
-            draftedAt: new Date(),
           },
         });
         return;
       }
     }
-    await fail(id, `Couldn't draft yet, try again. (${errors[0]})`);
+    await fail(claim, `Couldn't draft yet, try again, or write the text yourself. (${errors[0]})`, built);
   } catch (e) {
-    await fail(id, `Couldn't draft yet, try again. (${e instanceof Error ? e.message : String(e)})`);
+    await fail(claim, `Couldn't draft yet, try again. (${e instanceof Error ? e.message : String(e)})`, facts);
   }
 }
 

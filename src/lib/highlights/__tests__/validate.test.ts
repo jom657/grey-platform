@@ -26,8 +26,8 @@ describe("allowedNumbers", () => {
   it("holds fact values and their changes", () => {
     const a = allowedNumbers(facts);
     expect(a.has("138")).toBe(true);
-    expect(a.has("38")).toBe(true); // organic sessions +38%
-    expect(a.has("65.7")).toBe(true);
+    expect(a.has("38%")).toBe(true); // organic sessions +38%
+    expect(a.has("65.7%")).toBe(true);
     expect(a.has("2026")).toBe(true);
   });
 });
@@ -49,6 +49,21 @@ describe("validateParagraphs", () => {
   it("rejects a number that isn't in the facts", () => {
     const e = validateParagraphs(para({ website: "Organic visits grew 40% this month." }), facts);
     expect(e.join(" ")).toContain("40");
+  });
+
+  it("checks numbers against their own block, and small numbers only as counts", () => {
+    const withGbp: MonthFacts = {
+      ...facts,
+      gbp: {
+        calls: { prior: 4, current: 47 }, directions: { prior: 0, current: 0 },
+        websiteClicks: { prior: 0, current: 0 }, views: { prior: 0, current: 0 }, dataThrough: null,
+      },
+    };
+    // 8 is only allowed as a plain count, never as a percent.
+    expect(validateParagraphs(para({ gbp: "Calls rose 8% this month." }), withGbp).join(" ")).toContain("8%");
+    expect(validateParagraphs(para({ gbp: "Calls rose to 47." }), withGbp)).toEqual([]);
+    // 47 is a GBP number, not a website one.
+    expect(validateParagraphs(para({ website: "Organic sessions reached 47." }), withGbp).join(" ")).toContain("47");
   });
 
   it("rejects dashes, banned words and UK spelling", () => {

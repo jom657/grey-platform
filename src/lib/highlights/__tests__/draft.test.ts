@@ -20,6 +20,7 @@ import { expireStaleDrafts, requestHighlightDraft, runHighlightDraft } from "../
 import type { MonthFacts } from "../types";
 
 const sidecar = runSidecarPrompt as jest.Mock;
+const CLAIM = new Date("2026-10-31T12:00:00Z");
 const facts: MonthFacts = {
   month: "2026-09",
   businessName: "Acme",
@@ -43,7 +44,9 @@ beforeEach(() => {
   (getMagnetClient as jest.Mock).mockResolvedValue({ id: 7, business_name: "Acme" });
   (buildMonthFacts as jest.Mock).mockResolvedValue(facts);
   db.clientReportBrief.findUnique.mockResolvedValue(null);
-  db.monthlyHighlight.findUnique.mockResolvedValue({ id: "h1", status: "DRAFTING", teamNote: null, magnetClientId: 7, month: "2026-09" });
+  db.monthlyHighlight.findUnique.mockResolvedValue({
+    id: "h1", status: "DRAFTING", teamNote: null, magnetClientId: 7, month: "2026-09", draftedAt: CLAIM,
+  });
   db.monthlyHighlight.updateMany.mockResolvedValue({ count: 1 });
 });
 
@@ -79,7 +82,7 @@ describe("runHighlightDraft", () => {
     expect(sidecar).toHaveBeenCalledTimes(2);
     expect(sidecar.mock.calls[1][0].prompt).toContain("40");
     const last = db.monthlyHighlight.updateMany.mock.calls.at(-1)![0];
-    expect(last.where).toEqual({ id: "h1", status: "DRAFTING" });
+    expect(last.where).toEqual({ id: "h1", status: "DRAFTING", draftedAt: CLAIM });
     expect(last.data.status).toBe("READY");
     expect(last.data.paragraphs.website).toBe("Organic visits grew 38% to 138.");
   });
@@ -97,6 +100,39 @@ describe("runHighlightDraft", () => {
     await runHighlightDraft("h1");
     expect(sidecar).not.toHaveBeenCalled();
     expect(db.monthlyHighlight.updateMany.mock.calls.at(-1)![0].data.error).toMatch(/No data/);
+  });
+});
+
+describe("runHighlightDraft after a newer claim", () => {
+  it("only writes to the claim it started from", async () => {
+    sidecar.mockResolvedValueOnce(good);
+    await runHighlightDraft("h1");
+    const last = db.monthlyHighlight.updateMany.mock.calls.at(-1)![0];
+    expect(last.where).toEqual({ id: "h1", status: "DRAFTING", draftedAt: CLAIM });
+  });
+
+  it("stops before a second attempt when the row was claimed again", async () => {
+    sidecar.mockResolvedValueOnce(bad);
+    db.monthlyHighlight.findUnique
+      .mockResolvedValueOnce({ id: "h1", status: "DRAFTING", teamNote: null, magnetClientId: 7, month: "2026-09", draftedAt: CLAIM })
+      .mockResolvedValueOnce({ status: "DRAFTING", draftedAt: new Date("2026-10-31T12:11:00Z") });
+    await runHighlightDraft("h1");
+    expect(sidecar).toHaveBeenCalledTimes(1);
+    expect(db.monthlyHighlight.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps the facts on a failed draft so the team can write it by hand", async () => {
+    sidecar.mockResolvedValue(bad);
+    await runHighlightDraft("h1");
+    const last = db.monthlyHighlight.updateMany.mock.calls.at(-1)![0];
+    expect(last.data.status).toBe("FAILED");
+    expect(last.data.facts).toEqual(facts);
+  });
+
+  it("claims with a fresh draftedAt token", async () => {
+    db.monthlyHighlight.findUnique.mockResolvedValueOnce({ id: "h1", status: "FAILED", updatedAt: new Date() });
+    await requestHighlightDraft(7, "2026-09", { inline: true });
+    expect(db.monthlyHighlight.updateMany.mock.calls[0][0].data.draftedAt).toBeInstanceOf(Date);
   });
 });
 

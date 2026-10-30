@@ -1,7 +1,7 @@
 import { BANNED_WORDS } from "@/lib/blog/constants";
 import { usEnglishHits } from "@/lib/blog/us-english";
 import { pctChange } from "./lines";
-import { BLOCKS, type MonthFacts, type Pair, type Paragraphs } from "./types";
+import { BLOCKS, type Block, type MonthFacts, type Pair, type Paragraphs } from "./types";
 
 /**
  * Checks an AI (or team-edited) paragraph set against the month's facts:
@@ -15,45 +15,54 @@ function canon(n: number): string {
   return String(Number(n));
 }
 
-function addVariants(out: Set<string>, v: number | null | undefined) {
+/** Allowed spellings: plain counts as "138", percentages as "38%". */
+function addVariants(out: Set<string>, v: number | null | undefined, suffix = "") {
   if (v == null || !Number.isFinite(v)) return;
   for (const x of [v, Math.abs(v)]) {
-    out.add(canon(Math.round(x)));
-    out.add(canon(Number(x.toFixed(1))));
-    out.add(canon(Number(x.toFixed(2))));
+    out.add(canon(Math.round(x)) + suffix);
+    out.add(canon(Number(x.toFixed(1))) + suffix);
+    out.add(canon(Number(x.toFixed(2))) + suffix);
   }
 }
+const pct = (out: Set<string>, v: number | null | undefined) => addVariants(out, v, "%");
 
 function addPair(out: Set<string>, p: Pair) {
   addVariants(out, p.current);
   addVariants(out, p.prior);
   if (p.prior != null) {
-    addVariants(out, pctChange(p.current, p.prior));
+    pct(out, pctChange(p.current, p.prior));
     addVariants(out, p.current - p.prior);
   }
 }
 
-export function allowedNumbers(f: MonthFacts): Set<string> {
+/**
+ * Numbers a paragraph may use: only its own block's facts (or every block when
+ * `block` is omitted). Percentages only match real percentages; small counts
+ * (1 to 10) and the report's year are allowed as plain numbers.
+ */
+export function allowedNumbers(f: MonthFacts, block?: Block): Set<string> {
   const out = new Set<string>();
   out.add(f.month.slice(0, 4));
   for (let i = 1; i <= 10; i++) out.add(String(i)); // "one of", "two months" written as digits
+  const want = (b: Block) => !block || block === b;
 
-  if (f.website) {
+  if (f.website && want("website")) {
     const w = f.website;
     [w.organicSessions, w.allSessions, w.users, w.newUsers, w.returningUsers].forEach((p) => addPair(out, p));
-    addVariants(out, w.organicShare);
+    pct(out, w.organicShare);
   }
-  if (f.search) {
+  if (f.search && want("search")) {
     const s = f.search;
     addPair(out, s.clicks);
     addPair(out, s.impressions);
-    for (const v of [s.ctr, s.position]) {
-      addVariants(out, v.current);
-      addVariants(out, v.prior);
-      if (v.current != null && v.prior != null) addVariants(out, v.current - v.prior);
-    }
+    pct(out, s.ctr.current);
+    pct(out, s.ctr.prior);
+    if (s.ctr.current != null && s.ctr.prior != null) pct(out, s.ctr.current - s.ctr.prior);
+    addVariants(out, s.position.current);
+    addVariants(out, s.position.prior);
+    if (s.position.current != null && s.position.prior != null) addVariants(out, s.position.current - s.position.prior);
   }
-  if (f.keywords) {
+  if (f.keywords && want("keywords")) {
     const k = f.keywords;
     [k.improved, k.declined, k.started, k.stopped, k.positionsGained, k.positionsLost,
       k.positionsGained - k.positionsLost].forEach((v) => addVariants(out, v));
@@ -62,7 +71,7 @@ export function allowedNumbers(f: MonthFacts): Set<string> {
       addVariants(out, k.localPackToday.tracked);
     }
   }
-  if (f.gbp) {
+  if (f.gbp && want("gbp")) {
     const g = f.gbp;
     [g.calls, g.directions, g.websiteClicks, g.views].forEach((p) => addPair(out, p));
     if (g.dataThrough) addVariants(out, Number(g.dataThrough.slice(8, 10)));
@@ -81,7 +90,6 @@ function hasBannedWord(text: string): string | null {
 
 /** Errors, prefixed by block; [] when the set passes. */
 export function validateParagraphs(p: Paragraphs, f: MonthFacts): string[] {
-  const allowed = allowedNumbers(f);
   const errors: string[] = [];
   for (const block of BLOCKS) {
     const text = p[block];
@@ -96,9 +104,13 @@ export function validateParagraphs(p: Paragraphs, f: MonthFacts): string[] {
     const banned = hasBannedWord(text);
     if (banned) errors.push(`${block}: don't use "${banned}"`);
     for (const [uk, us] of usEnglishHits(text)) errors.push(`${block}: write "${us}", not "${uk}"`);
-    for (const tok of text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []) {
-      const n = Number(tok.replace(/,/g, ""));
-      if (!allowed.has(canon(n))) errors.push(`${block}: ${tok} isn't in the month's numbers`);
+    const allowed = allowedNumbers(f, block);
+    for (const tok of text.match(/\d[\d,]*(?:\.\d+)?%?/g) ?? []) {
+      const isPct = tok.endsWith("%");
+      const n = Number(tok.replace(/[,%]/g, ""));
+      if (!allowed.has(canon(n) + (isPct ? "%" : ""))) {
+        errors.push(`${block}: ${tok} isn't in this block's numbers`);
+      }
     }
   }
   return errors;
