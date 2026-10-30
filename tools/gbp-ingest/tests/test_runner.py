@@ -90,7 +90,7 @@ def test_backfill_only_when_state_missing():
     assert starts["333"] == daily_range(TODAY, True)[0]
     assert ("222", False) in store.successes and ("333", True) in store.successes
     assert len([c for c in api.keyword_calls if c[0] == "222"]) == 2
-    assert len([c for c in api.keyword_calls if c[0] == "333"]) == 18
+    assert len([c for c in api.keyword_calls if c[0] == "333"]) == 2
 
 
 def test_force_backfill():

@@ -30,7 +30,8 @@ statement needs elevated rights and is NOT run for you; if it is missing the
 loader exits and prints it:
   ALTER TABLE clients ADD COLUMN IF NOT EXISTS gbp_location_ids text;
 
-First run (about 18 months of daily metrics plus every keyword month):
+First run (60 days of daily metrics plus the last 2 keyword months; a location
+seen for the first time gets the same history automatically):
   python gbp_ingest.py --backfill
 
 Nightly cron (19:00 UTC = 3 AM PHT; re-fetches the last 10 days and the last
@@ -89,7 +90,7 @@ CREATE TABLE IF NOT EXISTS gbp_search_keywords (
 
 CREATE TABLE IF NOT EXISTS gbp_ingest_state (
   location_id      text PRIMARY KEY,
-  backfilled_at    timestamptz,        -- null = needs the ~18-month backfill
+  backfilled_at    timestamptz,        -- null = needs the first-run backfill
   last_success_at  timestamptz,
   last_error       text,
   last_error_at    timestamptz
@@ -113,9 +114,9 @@ METRIC_COLUMNS: dict[str, str] = {
 }
 
 DAILY_REFETCH_DAYS = 10
-BACKFILL_DAYS = 548
+BACKFILL_DAYS = 60
 KEYWORD_MONTHS = 2
-KEYWORD_MONTHS_BACKFILL = 18
+KEYWORD_MONTHS_BACKFILL = 2
 
 
 def normalize_location_id(token: str) -> str | None:

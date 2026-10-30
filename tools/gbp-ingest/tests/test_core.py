@@ -131,12 +131,10 @@ def test_parse_keywords_value_and_threshold():
 
 def test_daily_range():
     assert daily_range(date(2026, 10, 30), False) == (date(2026, 10, 20), date(2026, 10, 30))
-    assert daily_range(date(2026, 10, 30), True)[0] == date(2025, 4, 30)
+    assert daily_range(date(2026, 10, 30), True)[0] == date(2026, 8, 31)
 
 
 def test_keyword_months():
     assert keyword_months(date(2026, 10, 30), False) == [date(2026, 8, 1), date(2026, 9, 1)]
     months = keyword_months(date(2026, 10, 30), True)
-    assert len(months) == 18
-    assert months[-1] == date(2026, 9, 1)
-    assert months[0] == date(2025, 4, 1)
+    assert months == [date(2026, 8, 1), date(2026, 9, 1)]
