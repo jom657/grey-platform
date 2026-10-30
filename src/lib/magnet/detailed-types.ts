@@ -341,7 +341,15 @@ export type KeywordMovementItem = {
 /** Period-over-period change in the organic keyword set. `counts` are the full
  *  bucket sizes; the arrays are the top 10 of each. Single-client scope only. */
 export type KeywordMovement = {
-  counts: { gained: number; lost: number; improved: number; declined: number };
+  counts: {
+    gained: number;
+    lost: number;
+    improved: number;
+    declined: number;
+    /** Places moved, summed over every improved / declined keyword (rounded). */
+    positionsGained: number;
+    positionsLost: number;
+  };
   improved: KeywordMovementItem[];
   declined: KeywordMovementItem[];
   gained: KeywordMovementItem[];
