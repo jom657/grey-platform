@@ -1,4 +1,5 @@
 import { magnetQuery } from "./db";
+import { gbpPortfolioTotals } from "./gbp-queries";
 import type {
   AnalyticsWindow,
   ClientRow,
@@ -337,6 +338,7 @@ export async function computeKpis(
     sessionsCur, sessionsPri,
     gscCur, gscPri,
     spark,
+    gbpTotals,
   ] = await Promise.all([
     sumFbSpend(keys.fbAccountIds, win.currentStart, win.currentEnd),
     sumFbSpend(keys.fbAccountIds, win.priorStart, win.priorEnd),
@@ -359,8 +361,13 @@ export async function computeKpis(
       win.currentEnd,
       win.days
     ),
+    gbpPortfolioTotals(clients, win),
   ]);
 
+  const gbpActCur =
+    gbpTotals.current.calls + gbpTotals.current.websiteClicks + gbpTotals.current.directions;
+  const gbpActPri =
+    gbpTotals.prior.calls + gbpTotals.prior.websiteClicks + gbpTotals.prior.directions;
   const spendCur = fbCur + gaCur;
   const spendPri = fbPri + gaPri;
   const leadsCur = ghlFormsCur + lsaCur;
@@ -396,6 +403,11 @@ export async function computeKpis(
       current: gscCur.impressions,
       prior: gscPri.impressions,
       deltaPct: deltaPct(gscCur.impressions, gscPri.impressions),
+    },
+    gbpActions: {
+      current: gbpActCur,
+      prior: gbpActPri,
+      deltaPct: deltaPct(gbpActCur, gbpActPri),
     },
     leadsByDay: spark,
   };

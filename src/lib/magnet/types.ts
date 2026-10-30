@@ -49,6 +49,8 @@ export type OverviewKpis = {
   sessions: KpiNumbers;
   gscClicks: KpiNumbers;
   gscImpressions: KpiNumbers;
+  /** GBP calls + website clicks + directions (non-stale locations, aligned window). */
+  gbpActions: KpiNumbers;
   /** One row per day in the current window: { date: 'YYYY-MM-DD', count }. */
   leadsByDay: { date: string; count: number }[];
 };

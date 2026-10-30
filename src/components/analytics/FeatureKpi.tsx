@@ -28,7 +28,10 @@ export function FeatureKpi({
   spark,
   color,
   invertDelta = false,
+  className,
 }: {
+  /** Extra classes on the card (e.g. grid column span). */
+  className?: string;
   icon: LucideIcon;
   label: string;
   value: string;
@@ -43,7 +46,7 @@ export function FeatureKpi({
   return (
     <AnalyticsCard
       variant="elevated"
-      className="!p-0"
+      className={className ? `!p-0 ${className}` : "!p-0"}
     >
       <div style={{ padding: "20px 20px 18px" }}>
         <div className="flex items-center justify-between gap-2 mb-4">

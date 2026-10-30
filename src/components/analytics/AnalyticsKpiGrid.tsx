@@ -5,6 +5,7 @@ import {
   Eye,
   MousePointerClick,
   PhoneCall,
+  Store,
   Users,
 } from "lucide-react";
 import { AnalyticsCard } from "./AnalyticsCard";
@@ -103,6 +104,17 @@ export function AnalyticsKpiGrid({
         deltaPct={kpis.gscImpressions.deltaPct}
         spark={sparks.gscImpressions}
         color="var(--c-llm, #f59e0b)"
+      />
+      {/* 7th tile: spans the full row so the 3-col grid has no orphan. */}
+      <FeatureKpi
+        className="sm:col-span-2 lg:col-span-3"
+        icon={Store}
+        label="Profile actions"
+        value={formatNumber(kpis.gbpActions.current)}
+        context="GBP calls, website clicks, directions"
+        deltaPct={kpis.gbpActions.deltaPct}
+        spark={sparks.gbpActions}
+        color="var(--c-organic, #36d399)"
       />
     </div>
   );

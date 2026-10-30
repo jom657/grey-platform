@@ -312,6 +312,33 @@ async function gbpKeywords(ids: string[]): Promise<GbpKeywordRow[]> {
   return out.slice(0, 50);
 }
 
+/**
+ * Summed totals (current + prior) across the clients' non-stale GBP locations,
+ * over the aligned window. Same steps as `gbpSection`, each location once.
+ */
+export async function gbpPortfolioTotals(
+  clients: MagnetClient[],
+  win: WindowRange
+): Promise<{ current: GbpTotals; prior: GbpTotals }> {
+  const allIds = [...new Set(clients.flatMap((c) => gbpLocationIdsOf(c)))];
+  if (allIds.length === 0) return { current: emptyGbpTotals(), prior: emptyGbpTotals() };
+
+  const [latest, globalLatest] = await Promise.all([
+    gbpLatestDates(allIds),
+    gbpGlobalLatestDate(),
+  ]);
+  const stale = findStaleLocations(latest, globalLatest ?? undefined);
+  const w = alignGbpWindow(win, latest, stale).win;
+  const liveIds = allIds.filter((id) => latest.has(id) && !stale.has(id));
+  if (liveIds.length === 0) return { current: emptyGbpTotals(), prior: emptyGbpTotals() };
+
+  const [curMap, priMap] = await Promise.all([
+    gbpTotalsByLocation(liveIds, w.currentStart, w.currentEnd),
+    gbpTotalsByLocation(liveIds, w.priorStart, w.priorEnd),
+  ]);
+  return { current: sumLocations(liveIds, curMap), prior: sumLocations(liveIds, priMap) };
+}
+
 export async function gbpSection(
   clients: MagnetClient[],
   win: WindowRange
