@@ -2057,6 +2057,61 @@ model AnalyticsSnapshot {
   @@index([magnetClientId])
 }
 
+// ── Monthly Highlights (project Analytics tab) ───────────────────────────────
+// Keyed by the magnet client id, like AnalyticsSnapshot. Spec:
+// docs/superpowers/specs/2026-10-30-monthly-highlights-design.md
+
+enum HighlightStatus {
+  DRAFTING
+  READY
+  FAILED
+  APPROVED
+}
+
+// The team-written plan shown above every month (read-only for clients).
+model ClientReportBrief {
+  id             String   @id @default(cuid())
+  magnetClientId Int      @unique
+  goal           String?  @db.Text
+  strategy       String?  @db.Text
+  roadblocks     String?  @db.Text
+  notes          String?  @db.Text
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// One client's report for one calendar month. Clients only see APPROVED rows.
+model MonthlyHighlight {
+  id             String          @id @default(cuid())
+  magnetClientId Int
+  month          String // "YYYY-MM"
+  status         HighlightStatus @default(DRAFTING)
+  facts          Json? // the month's numbers, frozen when drafted
+  paragraphs     Json? // AI draft: { website, search, keywords, gbp } (string | null each)
+  edited         Json? // team edits, same shape; wins over paragraphs when set
+  error          String?
+  teamNote       String?         @db.Text
+  draftedAt      DateTime?
+  approvedAt     DateTime?
+  approvedById   String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([magnetClientId, month])
+  @@index([month, status])
+}
+
+// "Google news this month", written once and shown in every client's report.
+model IndustryUpdate {
+  id          String   @id @default(cuid())
+  month       String   @unique // "YYYY-MM"
+  body        String   @db.Text
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
 enum LsaLeadStatus {
   NEW
   RESPONDED
