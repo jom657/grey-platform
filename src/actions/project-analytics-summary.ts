@@ -1,7 +1,6 @@
 "use server";
 
-import { auth } from "@/lib/auth";
-import prisma from "@/lib/prisma";
+import { requireProjectAnalyticsAccess } from "@/lib/project-analytics/access";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { getMagnetClient, resolveWindow } from "@/lib/magnet/queries";
 import { computeClientHealth } from "@/lib/magnet/health-score";
@@ -77,43 +76,6 @@ const lastDay = (excl: string) =>
 
 const has = (v: string | null | undefined) => !!v && v.trim().length > 0;
 
-/** Team on the project (or ADMIN/MANAGER) or one of its CLIENT users. */
-async function requireProjectAnalyticsAccess(
-  projectId: string
-): Promise<{ isClient: boolean; magnetClientId: number | null; clientAccountId: string | null }> {
-  const session = await auth();
-  if (!session?.user?.id) throw new Error("Unauthorized");
-  const userId = session.user.id;
-
-  const [project, user] = await Promise.all([
-    prisma.project.findUnique({
-      where: { id: projectId },
-      select: {
-        magnetClientId: true,
-        clientAccountId: true,
-        ownerId: true,
-        members: { where: { id: userId }, select: { id: true } },
-        clientUsers: { where: { id: userId }, select: { id: true } },
-      },
-    }),
-    prisma.user.findUnique({ where: { id: userId }, select: { role: true } }),
-  ]);
-  if (!project) throw new Error("Project not found");
-  const role = user?.role ?? "";
-  const isClient = role === "CLIENT";
-  const allowed = isClient
-    ? project.clientUsers.length > 0
-    : role === "ADMIN" ||
-      role === "MANAGER" ||
-      project.ownerId === userId ||
-      project.members.length > 0;
-  if (!allowed) throw new Error("Forbidden");
-  return {
-    isClient,
-    magnetClientId: project.magnetClientId,
-    clientAccountId: project.clientAccountId,
-  };
-}
 
 export async function getProjectAnalyticsSummary(
   projectId: string,
