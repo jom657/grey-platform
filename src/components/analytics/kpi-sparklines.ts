@@ -67,7 +67,12 @@ export function deriveKpiSparklines(
     value: d.impressions,
   }));
 
+  const gbpActions = (detailed?.gbp?.daily ?? []).map((d) => ({
+    value: d.actions,
+  }));
+
   return {
+    gbpActions,
     spend,
     leads: leadsSpark,
     calls,

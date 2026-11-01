@@ -14,7 +14,7 @@ import { checkAutopilotRunAllowed } from "@/lib/seo-autopilot/limits";
 import { autopilotClients } from "@/lib/seo-autopilot/fanout";
 import { gainLabelFor, howToApply } from "@/lib/seo-autopilot/instructions";
 import type { SeoPlugin } from "@/lib/seo-autopilot/page-reader";
-import { DEFAULT_CAP, MAX_CAP, MIN_CAP, OPEN_LIMIT, SCAN_STALE_MS } from "@/lib/seo-autopilot/constants";
+import { DEFAULT_CAP, MAX_CAP, MIN_CAP, NO_SERVICES_MESSAGE, OPEN_LIMIT, SCAN_STALE_MS } from "@/lib/seo-autopilot/constants";
 
 const PATH = "/tools/seo-fixes";
 const DAY = 86_400_000;
@@ -97,6 +97,8 @@ export type SeoClientRow = {
   lastScanFailed: boolean;
   paused: boolean;
   unreadablePages: number;
+  /** Last scan stopped because the client has no "Services we perform". */
+  needsServices: boolean;
 };
 
 export async function listSeoClients(): Promise<{
@@ -152,6 +154,10 @@ export async function listSeoClients(): Promise<{
         lastScanFailed: s?.status === "FAILED",
         paused: openCount >= OPEN_LIMIT,
         unreadablePages: cfg.get(c.id)?.unreadablePages ?? 0,
+        // Older scans stored "Add the client's services first…".
+        needsServices:
+          s?.status === "FAILED" &&
+          (s.message === NO_SERVICES_MESSAGE || !!s.message?.startsWith("Add the client's services first")),
       };
     }),
     canManage: canManage(role),

@@ -36,6 +36,7 @@ export function clientAccountToMagnetPatch(
     geogrid_links: account.geogridLinks,
     review_link: account.reviewLink,
     advice_local_link: account.adviceLocalLink,
+    gbp_location_ids: account.gbpLocationIds,
     client_status: account.status === "ACTIVE",
   };
 }

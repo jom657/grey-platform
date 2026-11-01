@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma'
 import { SEO_AUTOPILOT_KEY } from '@/lib/seo-autopilot/constants'
+import { HIGHLIGHTS_KEY } from '@/lib/highlights/constants'
 
 /**
  * Run one automation's skill for ONE client, right now (ignores enrollment,
@@ -27,17 +28,33 @@ export async function checkClientRunnable(
   return { ok: true, businessName: client.businessName }
 }
 
-/** SEO Autopilot runs are scans (they need a scanId + candidates), never a bare skill run. */
-async function isSeoAutopilot(automationId: string): Promise<boolean> {
+/** Automations that don't run a bare skill: SEO Autopilot runs scans (they need a
+ *  scanId + candidates); Monthly Highlights drafts through its own pipeline. */
+async function automationKey(automationId: string): Promise<string | null> {
   const a = await prisma.automation.findUnique({ where: { id: automationId }, select: { key: true } })
-  return a?.key === SEO_AUTOPILOT_KEY
+  return a?.key ?? null
 }
 
 export async function runAutomationForClient(
   automationId: string,
   clientAccountId: string
 ): Promise<{ ok: boolean; message: string }> {
-  if (await isSeoAutopilot(automationId)) {
+  const key = await automationKey(automationId)
+  if (key === HIGHLIGHTS_KEY) {
+    const automation = await prisma.automation.findUniqueOrThrow({
+      where: { id: automationId },
+      select: { skillId: true, skill: { select: { name: true } } },
+    })
+    const { runHighlightsForClient } = await import('@/lib/highlights/automation')
+    const r = await runHighlightsForClient({
+      automationId,
+      skillId: automation.skillId,
+      skillName: automation.skill.name,
+      clientAccountId,
+    })
+    return { ok: r.ok, message: r.summary }
+  }
+  if (key === SEO_AUTOPILOT_KEY) {
     const automation = await prisma.automation.findUniqueOrThrow({
       where: { id: automationId },
       select: { skillId: true, skill: { select: { name: true } } },
@@ -110,12 +127,16 @@ export async function startAutomationForClient(
   automationId: string,
   clientAccountId: string
 ): Promise<{ ok: boolean; message: string }> {
-  if (await isSeoAutopilot(automationId)) {
+  const key = await automationKey(automationId)
+  if (key === SEO_AUTOPILOT_KEY) {
     const { startSeoScan } = await import('@/lib/seo-autopilot/scan')
     return startSeoScan({ clientAccountId, trigger: 'MANUAL' })
   }
-  const check = await checkClientRunnable(clientAccountId)
-  if (!check.ok) return check
+  // Highlights need a linked analytics client, not AI Context (checked in the run).
+  if (key !== HIGHLIGHTS_KEY) {
+    const check = await checkClientRunnable(clientAccountId)
+    if (!check.ok) return check
+  }
   const active = await prisma.skillRun.findFirst({
     where: { ...activeWhere(automationId), clientAccountId },
     select: { id: true },

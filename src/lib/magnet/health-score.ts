@@ -1,4 +1,12 @@
 import { magnetQuery } from "./db";
+import {
+  alignGbpWindow,
+  findStaleLocations,
+  gbpGlobalLatestDate,
+  gbpLatestDates,
+  gbpLocationIdsOf,
+  gbpTotalsByLocation,
+} from "./gbp-queries";
 import type { MagnetClient, WindowRange } from "./types";
 import type {
   ClientHealth,
@@ -71,6 +79,8 @@ const FLOOR = {
   adsPhoneCalls: 3,
   adsInteractions: 100, // for conv rate + interactions
   adsClicks: 100,
+  gbpViews: 200,
+  gbpCallsDirections: 5,
 } as const;
 
 // ── Group + within-group weights ─────────────────────────────────────────────
@@ -86,9 +96,9 @@ const GROUP_WEIGHTS = {
 };
 
 // Within-group weights — also sum to 1.0 per group.
-const RANK_W = { position: 0.60, impressions: 0.40 };
+const RANK_W = { position: 0.45, impressions: 0.30, gbpViews: 0.25 };
 const TRAFFIC_W = { gscClicks: 0.50, gaUsers: 0.50 };
-const LEADS_W = { lsa: 0.40, adsConversions: 0.35, phoneCalls: 0.25 };
+const LEADS_W = { lsa: 0.32, adsConversions: 0.28, phoneCalls: 0.20, gbpCallsDirections: 0.20 };
 const ADS_W = { convRate: 0.50, interactions: 0.30, clicks: 0.20 };
 
 // ── Per-metric grouped queries ───────────────────────────────────────────────
@@ -223,9 +233,11 @@ const SMOOTH = {
   adsConvRate: 0.05, // 5% — a healthy baseline conv rate
   adsInteractions: FLOOR.adsInteractions,
   adsClicks: FLOOR.adsClicks,
+  gbpViews: FLOOR.gbpViews,
+  gbpCallsDirections: FLOOR.gbpCallsDirections,
 } as const;
 
-function computeSubScores(t: ClientHealthTotals): HealthSubScores {
+export function computeSubScores(t: ClientHealthTotals): HealthSubScores {
   // ── Rank group ─────────────────────────────────────────────────────────────
   const rankParts: Part[] = [];
   // Position: lower is better → invert the delta sign.
@@ -254,6 +266,10 @@ function computeSubScores(t: ClientHealthTotals): HealthSubScores {
     if (impDelta != null) {
       rankParts.push({ value: impDelta, weight: RANK_W.impressions });
     }
+  }
+  if (t.gbpViewsCurrent + t.gbpViewsPrior >= FLOOR.gbpViews) {
+    const d = deltaPctOrNew(t.gbpViewsCurrent, t.gbpViewsPrior, SMOOTH.gbpViews);
+    if (d != null) rankParts.push({ value: d, weight: RANK_W.gbpViews });
   }
   const rank = combineGroup(rankParts);
 
@@ -303,6 +319,19 @@ function computeSubScores(t: ClientHealthTotals): HealthSubScores {
       SMOOTH.adsPhoneCalls
     );
     if (d != null) leadsParts.push({ value: d, weight: LEADS_W.phoneCalls });
+  }
+  if (
+    t.gbpCallsDirectionsCurrent + t.gbpCallsDirectionsPrior >=
+    FLOOR.gbpCallsDirections
+  ) {
+    const d = deltaPctOrNew(
+      t.gbpCallsDirectionsCurrent,
+      t.gbpCallsDirectionsPrior,
+      SMOOTH.gbpCallsDirections
+    );
+    if (d != null) {
+      leadsParts.push({ value: d, weight: LEADS_W.gbpCallsDirections });
+    }
   }
   const leads = combineGroup(leadsParts);
 
@@ -425,6 +454,53 @@ function classifyTier(
   };
 }
 
+/** Per-client GBP views + calls/directions over ONE aligned window computed
+ *  across every in-scope non-stale location. A location shared by two clients
+ *  counts for each. Stale / data-less locations contribute nothing. */
+async function gbpByClient(
+  clients: MagnetClient[],
+  win: WindowRange
+): Promise<Map<number, { vc: number; vp: number; cdc: number; cdp: number }>> {
+  const out = new Map<number, { vc: number; vp: number; cdc: number; cdp: number }>();
+  const idsByClient = new Map<number, string[]>();
+  for (const c of clients) idsByClient.set(c.id, gbpLocationIdsOf(c));
+  const allIds = [...new Set([...idsByClient.values()].flat())];
+  if (allIds.length === 0) return out;
+
+  const [latest, globalLatest] = await Promise.all([
+    gbpLatestDates(allIds),
+    gbpGlobalLatestDate(),
+  ]);
+  const stale = findStaleLocations(latest, globalLatest ?? undefined);
+  const w = alignGbpWindow(win, latest, stale).win;
+  const liveIds = allIds.filter((id) => latest.has(id) && !stale.has(id));
+  if (liveIds.length === 0) return out;
+
+  const [cur, pri] = await Promise.all([
+    gbpTotalsByLocation(liveIds, w.currentStart, w.currentEnd),
+    gbpTotalsByLocation(liveIds, w.priorStart, w.priorEnd),
+  ]);
+  const live = new Set(liveIds);
+  for (const [cid, ids] of idsByClient) {
+    const acc = { vc: 0, vp: 0, cdc: 0, cdp: 0 };
+    for (const id of ids) {
+      if (!live.has(id)) continue;
+      const c = cur.get(id);
+      const p = pri.get(id);
+      if (c) {
+        acc.vc += c.views;
+        acc.cdc += c.calls + c.directions;
+      }
+      if (p) {
+        acc.vp += p.views;
+        acc.cdp += p.calls + p.directions;
+      }
+    }
+    out.set(cid, acc);
+  }
+  return out;
+}
+
 // ── Public ───────────────────────────────────────────────────────────────────
 
 export async function computeClientHealth(
@@ -442,6 +518,7 @@ export async function computeClientHealth(
     gaCur, gaPri,
     lsaCur, lsaPri,
     adsCur, adsPri,
+    gbpMap,
   ] = await Promise.all([
     gscByClient(idClients, win.currentStart, win.currentEnd),
     gscByClient(idClients, win.priorStart, win.priorEnd),
@@ -451,6 +528,7 @@ export async function computeClientHealth(
     lsaLeadsByCustomer(lsaIds, win.priorStart, win.priorEnd),
     googleAdsByCustomer(gAdsIds, win.currentStart, win.currentEnd),
     googleAdsByCustomer(gAdsIds, win.priorStart, win.priorEnd),
+    gbpByClient(clients, win),
   ]);
 
   const rows: ClientHealthRow[] = clients.map((c) => {
@@ -480,6 +558,10 @@ export async function computeClientHealth(
       adsInteractionsPrior: adsP?.interactions ?? 0,
       adsClicksCurrent: ads?.clicks ?? 0,
       adsClicksPrior: adsP?.clicks ?? 0,
+      gbpViewsCurrent: gbpMap.get(c.id)?.vc ?? 0,
+      gbpViewsPrior: gbpMap.get(c.id)?.vp ?? 0,
+      gbpCallsDirectionsCurrent: gbpMap.get(c.id)?.cdc ?? 0,
+      gbpCallsDirectionsPrior: gbpMap.get(c.id)?.cdp ?? 0,
     };
 
     const subScores = computeSubScores(totals);

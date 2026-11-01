@@ -21,6 +21,7 @@ import { SOURCE_BY_ID, parseSourceId, type SourceId } from "./source-registry";
 import { FacebookAdsView } from "./source-views/FacebookAdsView";
 import { GoogleAdsView } from "./source-views/GoogleAdsView";
 import { LsaView } from "./source-views/LsaView";
+import { GbpView } from "./source-views/GbpView";
 import { GhlView } from "./source-views/GhlView";
 import { SiteHealthView } from "./source-views/SiteHealthView";
 import { LlmVisibilityView } from "./source-views/LlmVisibilityView";
@@ -630,6 +631,8 @@ function SourceSectionRenderer({
       return <GoogleAdsView data={detailed.googleAds} meta={meta} scopeLabel={scopeLabel} />;
     case "lsa":
       return <LsaView data={detailed.lsa} meta={meta} scopeLabel={scopeLabel} />;
+    case "gbp":
+      return <GbpView data={detailed.gbp} meta={meta} scopeLabel={scopeLabel} />;
     case "local":
       return (
         <LocalPresenceView

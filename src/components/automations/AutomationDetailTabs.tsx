@@ -1,12 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { Inbox, Users, Settings2, History, BookOpen, type LucideIcon } from 'lucide-react'
+import { Inbox, Users, Settings2, History, BookOpen, ClipboardCheck, type LucideIcon } from 'lucide-react'
 import { MentionInbox } from './MentionInbox'
 import { AutomationClientsPanel } from './AutomationClientsPanel'
 import { AutomationSettingsPanel } from './AutomationSettingsPanel'
 import { AutomationRunsPanel } from './AutomationRunsPanel'
 import { AutomationHowItWorks } from './AutomationHowItWorks'
+import { HighlightsReviewPanel } from './HighlightsReviewPanel'
+import { HIGHLIGHTS_KEY } from '@/lib/highlights/constants'
 
 type Automation = {
   id: string
@@ -27,7 +29,7 @@ type Automation = {
 
 type Stats = { newMentions: number; enrolledClients: number } | null
 
-type TabKey = 'HowItWorks' | 'Results' | 'Clients' | 'Settings'
+type TabKey = 'HowItWorks' | 'Review' | 'Results' | 'Clients' | 'Settings'
 
 export function AutomationDetailTabs({
   automation,
@@ -36,7 +38,8 @@ export function AutomationDetailTabs({
   automation: Automation
   stats: Stats
 }) {
-  const [tab, setTab] = useState<TabKey>('Results')
+  const isHighlights = automation.key === HIGHLIGHTS_KEY
+  const [tab, setTab] = useState<TabKey>(isHighlights ? 'Review' : 'Results')
 
   // The first tab is the Forum Mentions lead-inbox only for that automation;
   // every other automation reports into the client's board, so it shows a
@@ -44,6 +47,7 @@ export function AutomationDetailTabs({
   const isMentions = automation.key === 'forum-mentions'
   const tabs: { key: TabKey; label: string; icon: LucideIcon }[] = [
     { key: 'HowItWorks', label: 'How it works', icon: BookOpen },
+    ...(isHighlights ? [{ key: 'Review' as TabKey, label: 'Review', icon: ClipboardCheck }] : []),
     isMentions
       ? { key: 'Results', label: 'Results', icon: Inbox }
       : { key: 'Results', label: 'Runs', icon: History },
@@ -109,6 +113,7 @@ export function AutomationDetailTabs({
           }}
         />
       )}
+      {tab === 'Review' && isHighlights && <HighlightsReviewPanel />}
       {tab === 'Results' &&
         (isMentions ? (
           <MentionInbox automationId={automation.id} />

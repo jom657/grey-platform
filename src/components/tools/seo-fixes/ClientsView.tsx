@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
-import { Loader2, Play, Search, Settings2 } from "lucide-react";
+import { Loader2, Play, Search, Settings2, Wrench } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/popover";
 import { scanClientNow, type SeoClientRow } from "@/actions/seo-fixes";
 import { SCAN_TYPES, TYPE_LABEL } from "./fix-shared";
+import { ClientServicesCard } from "@/components/tools/photos/ClientServicesCard";
 
 type Group = "weekly" | "off" | "all";
 const GROUPS: [Group, string, string][] = [
@@ -134,6 +135,41 @@ function ScanNow({ r, onStarted }: { r: SeoClientRow; onStarted: () => void }) {
         </Button>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/* Last scan stopped for lack of services: add them here (Find with AI / Enter manually), then scan. */
+function AddServices({ r, onAdded }: { r: SeoClientRow; onAdded: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [added, setAdded] = useState(false);
+  if (added && !open)
+    return (
+      <p className="text-emerald-600 dark:text-emerald-400">
+        Services added. Scan now to get fixes.
+      </p>
+    );
+  // The row opens the client's queue on click; keep these clicks (and the portaled popover's) inside.
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <p className="text-rose-600 dark:text-rose-300">{r.lastScanMessage}</p>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button size="sm" variant="outline" className="mt-1.5 h-7 gap-1.5 text-[12px]">
+            <Wrench className="h-3.5 w-3.5" />
+            Add services
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-[400px] p-2">
+          <ClientServicesCard
+            clientId={r.id}
+            onSaved={() => {
+              setAdded(true);
+              onAdded();
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+    </div>
   );
 }
 
@@ -289,7 +325,9 @@ export function ClientsView({
                         Not scanned yet
                       </span>
                     )}
-                    {!r.scanning && r.lastScanMessage && (
+                    {!r.scanning && r.needsServices ? (
+                      <AddServices r={r} onAdded={onChanged} />
+                    ) : !r.scanning && r.lastScanMessage && (
                       <p
                         className={`line-clamp-2 ${r.lastScanFailed ? "text-rose-600 dark:text-rose-300" : ""}`}
                       >

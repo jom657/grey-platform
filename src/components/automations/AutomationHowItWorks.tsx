@@ -33,6 +33,7 @@ const CRON_LABELS: Record<string, string> = {
   '0 * * * *': 'Every hour',
   '0 18 * * 1': 'Weekly · Monday',
   '0 18 1 * *': 'Monthly · 1st, 2 AM PHT',
+  '0 18 4 * *': 'Monthly · 4th, 2 AM PHT (5th)',
 }
 const cronLabel = (expr: string) => CRON_LABELS[expr] ?? expr
 
@@ -116,6 +117,68 @@ function buildBlocks(a: Automation): Block[] {
         items: [
           'Runs on the Claude Code sidecar, billed against the agency’s Max subscription — not per-token API usage.',
         ],
+      },
+    ]
+  }
+
+  if (a.key === 'monthly-highlights') {
+    return [
+      {
+        icon: Info,
+        title: 'What it is',
+        accent: 'text-primary',
+        items: [
+          "Drafts each client's monthly report for Project → Analytics → Monthly highlights: last month's numbers as sentences plus a short AI summary per section (website, Google search, keywords, Business Profile).",
+          'Nothing reaches the client until someone on the team approves the month in the project.',
+        ],
+      },
+      {
+        icon: CalendarClock,
+        title: 'When it runs',
+        accent: 'text-sky-500',
+        items: [
+          `Schedule: ${schedule} (editable on the Settings tab). Use a day after the 3rd so Google has reported the whole month.`,
+          `Status: ${status}.`,
+          'Run now on the Clients tab drafts last month for one client right away.',
+        ],
+      },
+      {
+        icon: Filter,
+        title: 'Which clients it runs for',
+        accent: 'text-amber-500',
+        intro: 'A client is included when all of these are true:',
+        items: [
+          'Enrolled on the Clients tab (the toggle is on).',
+          'Active, and linked to an analytics client. AI Context is not needed.',
+          'Last month is not already being drafted, ready to review or approved. Team edits are never overwritten; a failed month is drafted again.',
+        ],
+      },
+      {
+        icon: Workflow,
+        title: 'What it does for each client',
+        accent: 'text-emerald-500',
+        items: [
+          '1. Reads last month and the month before from the analytics data (one client at a time).',
+          '2. Asks Claude (Claude Code sidecar) for one short paragraph per section.',
+          '3. Checks every number in the text against the data; a draft with a wrong number is retried once, then marked failed.',
+          '4. Saves the month as Ready to review. The Review tab lists every client; Review opens that month in the project.',
+        ],
+      },
+      {
+        icon: Bell,
+        title: 'What notifications it sends',
+        accent: 'text-primary',
+        items: [
+          a.digestChannel
+            ? `End of run: one summary to ${channel} (drafted, failed, skipped) with a link to the Review tab.`
+            : 'No Discord channel set. Add "monthly-highlights" on the Settings tab for an end-of-run summary.',
+        ],
+      },
+      {
+        icon: Wallet,
+        title: 'Cost',
+        accent: 'text-muted-foreground',
+        items: ['One Claude Code sidecar run per client per month, on the Max subscription.'],
       },
     ]
   }

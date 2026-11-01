@@ -6,6 +6,7 @@ import {
   normalizeBingSiteUrl,
   type BingDailyStat,
 } from "../bing/api";
+import { emptyGbpSection, gbpSection } from "./gbp-queries";
 import { buildRankCompareRows } from "./rank-compare";
 import { CTR_OUTLIER_RATIO, expectedCtrForPosition } from "./ctr-curve";
 import type { MagnetClient, WindowRange } from "./types";
@@ -25,6 +26,7 @@ import type {
   GoogleAdsSummary,
   GscSection,
   GscSummary,
+  KeywordMovement,
   LlmTrafficSection,
   LlmTrafficSummary,
   LsaSection,
@@ -1132,7 +1134,64 @@ async function gscSummaryQuery(clientIds: number[], start: string, end: string) 
   );
 }
 
-async function gscSection(
+/** Bucket per-query rows ({ query, cur_impr, pri_impr, cur_pos, pri_pos }) into
+ *  gained / lost / improved / declined. Floor + position-delta thresholds are
+ *  applied here so the SQL stays a plain join. Arrays are the top 10 of each;
+ *  `counts` (incl. position sums) cover every keyword. */
+export function bucketKeywordMovement(rows: AnyRow[]): KeywordMovement {
+  const gained: { query: string; impressions: number; position: number; positionPrior: number | null }[] = [];
+  const lost: typeof gained = [];
+  const improved: typeof gained = [];
+  const declined: typeof gained = [];
+  let positionsGained = 0;
+  let positionsLost = 0;
+
+  for (const r of rows) {
+    const query = str(r.query);
+    const curImpr = num(r.cur_impr);
+    const priImpr = num(r.pri_impr);
+    const curPos = num(r.cur_pos);
+    const priPos = num(r.pri_pos);
+    const floor = MIN_MOVEMENT_IMPRESSIONS;
+
+    if (priImpr === 0 && curImpr >= floor) {
+      gained.push({ query, impressions: curImpr, position: curPos, positionPrior: null });
+    } else if (curImpr === 0 && priImpr >= floor) {
+      lost.push({ query, impressions: priImpr, position: 0, positionPrior: priPos });
+    } else if (curImpr >= floor && priImpr >= floor) {
+      const delta = priPos - curPos; // positive = improved (rank went down/better)
+      if (delta >= MOVEMENT_POS_DELTA) {
+        improved.push({ query, impressions: curImpr, position: curPos, positionPrior: priPos });
+        positionsGained += delta;
+      } else if (-delta >= MOVEMENT_POS_DELTA) {
+        declined.push({ query, impressions: curImpr, position: curPos, positionPrior: priPos });
+        positionsLost += -delta;
+      }
+    }
+  }
+
+  improved.sort((a, b) => (b.positionPrior! - b.position) - (a.positionPrior! - a.position));
+  declined.sort((a, b) => (a.positionPrior! - a.position) - (b.positionPrior! - b.position));
+  gained.sort((a, b) => b.impressions - a.impressions);
+  lost.sort((a, b) => b.impressions - a.impressions);
+
+  return {
+    counts: {
+      gained: gained.length,
+      lost: lost.length,
+      improved: improved.length,
+      declined: declined.length,
+      positionsGained: Math.round(positionsGained),
+      positionsLost: Math.round(positionsLost),
+    },
+    improved: improved.slice(0, 10),
+    declined: declined.slice(0, 10),
+    gained: gained.slice(0, 10),
+    lost: lost.slice(0, 10),
+  };
+}
+
+export async function gscSection(
   clientIds: number[],
   win: WindowRange,
   brandClient: MagnetClient | null = null
@@ -1639,54 +1698,7 @@ async function gscSection(
 
   // Bucket keyword movement in TS off the single per-query result set. Floor +
   // position-delta thresholds applied here so the SQL stays a plain join.
-  const keywordMovement = movementEligible
-    ? (() => {
-        const gained: { query: string; impressions: number; position: number; positionPrior: number | null }[] = [];
-        const lost: typeof gained = [];
-        const improved: typeof gained = [];
-        const declined: typeof gained = [];
-
-        for (const r of movementRows) {
-          const query = str(r.query);
-          const curImpr = num(r.cur_impr);
-          const priImpr = num(r.pri_impr);
-          const curPos = num(r.cur_pos);
-          const priPos = num(r.pri_pos);
-          const floor = MIN_MOVEMENT_IMPRESSIONS;
-
-          if (priImpr === 0 && curImpr >= floor) {
-            gained.push({ query, impressions: curImpr, position: curPos, positionPrior: null });
-          } else if (curImpr === 0 && priImpr >= floor) {
-            lost.push({ query, impressions: priImpr, position: 0, positionPrior: priPos });
-          } else if (curImpr >= floor && priImpr >= floor) {
-            const delta = priPos - curPos; // positive = improved (rank went down/better)
-            if (delta >= MOVEMENT_POS_DELTA) {
-              improved.push({ query, impressions: curImpr, position: curPos, positionPrior: priPos });
-            } else if (-delta >= MOVEMENT_POS_DELTA) {
-              declined.push({ query, impressions: curImpr, position: curPos, positionPrior: priPos });
-            }
-          }
-        }
-
-        improved.sort((a, b) => (b.positionPrior! - b.position) - (a.positionPrior! - a.position));
-        declined.sort((a, b) => (a.positionPrior! - a.position) - (b.positionPrior! - b.position));
-        gained.sort((a, b) => b.impressions - a.impressions);
-        lost.sort((a, b) => b.impressions - a.impressions);
-
-        return {
-          counts: {
-            gained: gained.length,
-            lost: lost.length,
-            improved: improved.length,
-            declined: declined.length,
-          },
-          improved: improved.slice(0, 10),
-          declined: declined.slice(0, 10),
-          gained: gained.slice(0, 10),
-          lost: lost.slice(0, 10),
-        };
-      })()
-    : null;
+  const keywordMovement = movementEligible ? bucketKeywordMovement(movementRows) : null;
 
   // CTR outliers — apply the expected-CTR curve, flag under-clickers, rank by
   // recoverable clicks.
@@ -2518,6 +2530,19 @@ async function llmSection(
 
 // ── Aggregator ─────────────────────────────────────────────────────────────────
 
+/** Just the Search Console + GBP sections for one client (project Analytics
+ *  tab), without the rest of the per-platform fan-out. */
+export async function computeSearchAndProfile(
+  client: MagnetClient,
+  win: WindowRange
+): Promise<Pick<DetailedAnalytics, "gsc" | "gbp">> {
+  const [gsc, gbp] = await Promise.all([
+    gscSection([client.id], win, client),
+    gbpSection([client], win),
+  ]);
+  return { gsc, gbp };
+}
+
 export async function computeDetailedAnalytics(
   clients: MagnetClient[],
   win: WindowRange,
@@ -2533,7 +2558,7 @@ export async function computeDetailedAnalytics(
     clients.length === 1 ? splitLsaCustomerIds(clients[0].lsa_customer_id) : [];
   const idClients = clients.map((c) => c.id);
 
-  const [fbAds, googleAds, lsa, ghlForms, ghlCalls, gsc, ga, llm, bing] =
+  const [fbAds, googleAds, lsa, ghlForms, ghlCalls, gsc, ga, llm, bing, gbp] =
     await Promise.all([
       fbSection(fbIds, win),
       googleAdsSection(gaIds, win),
@@ -2544,6 +2569,7 @@ export async function computeDetailedAnalytics(
       gaSection(idClients, win),
       llmSection(idClients, win),
       bingSection(clients, win),
+      gbpSection(clients, win),
     ]);
 
   const totals: CombinedTotals = {
@@ -2582,6 +2608,7 @@ export async function computeDetailedAnalytics(
     bing,
     ga,
     llm,
+    gbp,
   };
 }
 
@@ -2609,5 +2636,6 @@ export function emptyDetailedAnalytics(scopeLabel: string): DetailedAnalytics {
     bing: emptyBing(false),
     ga: emptyGa(),
     llm: emptyLlm(),
+    gbp: emptyGbpSection(),
   };
 }
