@@ -103,6 +103,40 @@ describe("getHighlights", () => {
   });
 });
 
+describe("Google news before drafting", () => {
+  it("gives the team the month's news even when the month has no draft", async () => {
+    asMember();
+    db.monthlyHighlight.findMany.mockResolvedValue([]);
+    db.monthlyHighlight.findUnique.mockResolvedValue(null);
+    db.industryUpdate.findUnique.mockResolvedValue({ body: "Spam update" });
+    const v = await getHighlights("p1", "2026-09");
+    if ("state" in v) throw new Error("unexpected");
+    expect(v.report).toBeNull();
+    expect(v.news).toBe("Spam update");
+  });
+
+  it("never gives a client news outside an approved report", async () => {
+    asClient();
+    db.monthlyHighlight.findMany.mockResolvedValue([]);
+    db.industryUpdate.findUnique.mockResolvedValue({ body: "Spam update" });
+    const v = await getHighlights("p1", "2026-09");
+    if ("state" in v) throw new Error("unexpected");
+    expect(v.news).toBeNull();
+  });
+});
+
+describe("team month list", () => {
+  it("includes saved months older than the last 12", async () => {
+    asMember();
+    db.monthlyHighlight.findMany.mockResolvedValue([row("APPROVED", "2024-03")]);
+    db.monthlyHighlight.findUnique.mockResolvedValue(null);
+    const v = await getHighlights("p1");
+    if ("state" in v) throw new Error("unexpected");
+    expect(v.months.length).toBe(13);
+    expect(v.months.at(-1)).toMatchObject({ month: "2024-03", status: "APPROVED" });
+  });
+});
+
 describe("writes", () => {
   it("are refused for clients", async () => {
     asClient();

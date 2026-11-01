@@ -182,6 +182,7 @@ export function HighlightsSection({ projectId, isClientUser }: { projectId: stri
           label={view.months.find((m) => m.month === selected)?.label ?? selected!}
           report={view.report}
           canEditNews={view.canEditNews}
+          news={view.news}
           reload={() => load(selected)}
         />
       ) : view.report ? (
@@ -350,6 +351,7 @@ function TeamMonth({
   label,
   report,
   canEditNews,
+  news,
   reload,
 }: {
   projectId: string;
@@ -357,6 +359,7 @@ function TeamMonth({
   label: string;
   report: HighlightReport | null;
   canEditNews: boolean;
+  news: string | null;
   reload: () => void;
 }) {
   const status: Status = report?.status ?? "NONE";
@@ -379,6 +382,10 @@ function TeamMonth({
   const hasFacts = !!report && BLOCKS.some((b) => report.lines[b].length > 0);
   // A failed month that has its numbers can be written by hand.
   const editable = status === "READY" || (status === "FAILED" && hasFacts);
+  // Drafting again clears the team's saved edits: say so before it happens.
+  const hasSavedEdits =
+    !!report?.aiParagraphs &&
+    BLOCKS.some((b) => (report.paragraphs[b] ?? "") !== (report.aiParagraphs![b] ?? ""));
 
   return (
     <div className="space-y-4">
@@ -445,13 +452,29 @@ function TeamMonth({
                 placeholder="For example: mention the new drain cleaning page went live" />
             </label>
             {askNote && (
-              <Button size="sm" onClick={draft} disabled={pending}>
-                Draft again
-              </Button>
+              <div className="flex flex-col items-end gap-1">
+                {hasSavedEdits && (
+                  <span className="text-[12px] text-amber-600 dark:text-amber-400">
+                    This replaces your saved edits.
+                  </span>
+                )}
+                <Button size="sm" onClick={draft} disabled={pending}>
+                  {hasSavedEdits ? "Replace edits and draft again" : "Draft again"}
+                </Button>
+              </div>
             )}
           </div>
         )}
       </Card>
+
+      {canEditNews && !hasFacts && (
+        <Card className="!py-0">
+          <div className="px-5 py-4">
+            <h4 className="text-[14px] font-semibold">Google news for {label}</h4>
+            <NewsEditor projectId={projectId} month={month} initial={news} onSaved={reload} />
+          </div>
+        </Card>
+      )}
 
       {report && hasFacts && (
         <ReportCard

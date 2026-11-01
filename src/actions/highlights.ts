@@ -49,6 +49,9 @@ export type HighlightsView = {
   brief: ReportBrief;
   months: HighlightMonth[];
   report: HighlightReport | null;
+  /** The selected month's Google news, for the team's editor even before a
+   *  draft exists. Always null for clients (they get it inside an approved report). */
+  news: string | null;
 };
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -100,19 +103,26 @@ export async function getHighlights(
     ? rows
         .filter((r) => r.status === "APPROVED") // also filtered in the query; never trust one guard
         .map((r) => ({ month: r.month, label: monthLabel(r.month), status: r.status as HighlightStatus }))
-    : finishedMonths(new Date(), 12).map((m) => ({ month: m, label: monthLabel(m), status: statusOf.get(m) ?? "NONE" }));
+    : // The last 12 finished months, plus any older month that was saved.
+      [...new Set([...finishedMonths(new Date(), 12), ...rows.map((r) => r.month)])]
+        .sort((a, b) => (a < b ? 1 : -1))
+        .map((m) => ({ month: m, label: monthLabel(m), status: statusOf.get(m) ?? "NONE" }));
 
   const selected = month && MONTH_RE.test(month) ? month : months[0]?.month;
   let report: HighlightReport | null = null;
+  let newsBody: string | null = null;
   if (selected) {
-    const row = await prisma.monthlyHighlight.findUnique({
-      where: { magnetClientId_month: { magnetClientId: id, month: selected } },
-    });
+    const [row, news] = await Promise.all([
+      prisma.monthlyHighlight.findUnique({
+        where: { magnetClientId_month: { magnetClientId: id, month: selected } },
+      }),
+      prisma.industryUpdate.findUnique({ where: { month: selected }, select: { body: true } }),
+    ]);
+    newsBody = news?.body ?? null;
     const visible = row && (!a.isClient || row.status === "APPROVED");
     if (visible && row.facts) {
       const facts = row.facts as unknown as MonthFacts;
       const ai = asParagraphs(row.paragraphs);
-      const news = await prisma.industryUpdate.findUnique({ where: { month: selected }, select: { body: true } });
       report = {
         month: selected,
         label: monthLabel(selected),
@@ -124,7 +134,7 @@ export async function getHighlights(
         error: a.isClient ? null : row.error,
         teamNote: a.isClient ? null : row.teamNote,
         approvedAt: row.approvedAt ? row.approvedAt.toISOString() : null,
-        industryUpdate: news?.body ?? null,
+        industryUpdate: newsBody,
       };
     } else if (visible || (!a.isClient && row)) {
       // A month still drafting or failed has no facts yet: show its status only.
@@ -155,6 +165,7 @@ export async function getHighlights(
     },
     months,
     report,
+    news: a.isClient ? null : newsBody,
   };
 }
 
