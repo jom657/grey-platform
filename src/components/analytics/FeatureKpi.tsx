@@ -28,7 +28,13 @@ export function FeatureKpi({
   spark,
   color,
   invertDelta = false,
+  className,
+  hideDelta = false,
 }: {
+  /** Hide the delta pill (empty state). */
+  hideDelta?: boolean;
+  /** Extra classes on the card (e.g. grid column span). */
+  className?: string;
   icon: LucideIcon;
   label: string;
   value: string;
@@ -43,7 +49,7 @@ export function FeatureKpi({
   return (
     <AnalyticsCard
       variant="elevated"
-      className="!p-0"
+      className={className ? `!p-0 ${className}` : "!p-0"}
     >
       <div style={{ padding: "20px 20px 18px" }}>
         <div className="flex items-center justify-between gap-2 mb-4">
@@ -65,7 +71,7 @@ export function FeatureKpi({
               {label}
             </span>
           </div>
-          <DeltaPill pct={deltaPct} invert={invertDelta} />
+          {!hideDelta && <DeltaPill pct={deltaPct} invert={invertDelta} />}
         </div>
 
         <div className="flex items-end justify-between gap-3">

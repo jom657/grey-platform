@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
+import { updateMagnetClient } from "@/lib/magnet/clients-admin";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
 import { listLocations, listReviews, replyToReview, deleteReply } from "@/lib/gbp/api";
@@ -400,7 +401,7 @@ export async function applyGbpBackfill(
   for (const [clientAccountId, ids] of byClient) {
     const client = await prisma.clientAccount.findUnique({
       where: { id: clientAccountId },
-      select: { gbpLocationIds: true },
+      select: { gbpLocationIds: true, magnetClientId: true },
     });
     const existing = parseGbpIds(client?.gbpLocationIds);
     const added = ids.filter((id) => !existing.includes(id));
@@ -410,6 +411,17 @@ export async function applyGbpBackfill(
       where: { id: clientAccountId },
       data: { gbpLocationIds: merged.join(",") },
     });
+    // Narrow push to magnet (only gbp_location_ids, never creates a row).
+    // Must not fail the hub write.
+    if (client?.magnetClientId != null && isMagnetConfigured()) {
+      try {
+        await updateMagnetClient(client.magnetClientId, {
+          gbp_location_ids: merged.join(","),
+        });
+      } catch (e) {
+        console.error("[gbp] magnet gbp_location_ids push failed", e);
+      }
+    }
     applied += added.length;
   }
   revalidatePath(GBP_PATH);

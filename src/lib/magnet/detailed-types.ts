@@ -341,7 +341,15 @@ export type KeywordMovementItem = {
 /** Period-over-period change in the organic keyword set. `counts` are the full
  *  bucket sizes; the arrays are the top 10 of each. Single-client scope only. */
 export type KeywordMovement = {
-  counts: { gained: number; lost: number; improved: number; declined: number };
+  counts: {
+    gained: number;
+    lost: number;
+    improved: number;
+    declined: number;
+    /** Places moved, summed over every improved / declined keyword (rounded). */
+    positionsGained: number;
+    positionsLost: number;
+  };
   improved: KeywordMovementItem[];
   declined: KeywordMovementItem[];
   gained: KeywordMovementItem[];
@@ -602,6 +610,7 @@ export type DetailedAnalytics = {
   bing: BingSection;
   ga: GaSection;
   llm: LlmTrafficSection;
+  gbp: GbpSection;
 };
 
 /** One (query, device) aggregate row straight out of SQL, before pivoting. */
@@ -633,4 +642,48 @@ export type RankCompareRow = {
   impressions: number;
   desktop: RankCompareCell;
   mobile: RankCompareCell;
+};
+
+// ── Google Business Profile performance ────────────────────────────────────────
+
+export type GbpTotals = {
+  views: number;
+  viewsSearch: number;
+  viewsMaps: number;
+  viewsMobile: number;
+  viewsDesktop: number;
+  calls: number;
+  websiteClicks: number;
+  directions: number;
+  conversations: number;
+  bookings: number;
+};
+
+export type GbpKeywordRow = {
+  keyword: string;
+  impressions: number | null;
+  threshold: number | null;
+  priorImpressions: number | null;
+  priorThreshold: number | null;
+};
+
+export type GbpSection = {
+  /** Some in-scope client has GBP location ids. */
+  connected: boolean;
+  hasData: boolean;
+  /** Last day (YYYY-MM-DD) the aligned window covers; null when no rows. */
+  dataThrough: string | null;
+  summary: { current: GbpTotals; prior: GbpTotals };
+  daily: { date: string; views: number; actions: number }[];
+  byClient: {
+    magnetClientId: number;
+    businessName: string;
+    /** True when the client has at least one non-stale location with rows. */
+    hasData: boolean;
+    current: GbpTotals;
+    prior: GbpTotals;
+  }[];
+  /** Single-client scope only; null otherwise. */
+  keywords: GbpKeywordRow[] | null;
+  stale: { locationId: string; businessName: string; lastDate: string }[];
 };

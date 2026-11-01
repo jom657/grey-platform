@@ -7,6 +7,7 @@ import { maybeSendLeadDigest } from './lead-digest'
 import { maybeSendClientDiscordDigest } from './discord-digest'
 import { SEO_AUTOPILOT_KEY } from '@/lib/seo-autopilot/constants'
 import { BLOG_AUTOMATION_KEY } from '@/lib/blog/constants'
+import { HIGHLIGHTS_KEY } from '@/lib/highlights/constants'
 
 const FANOUT_CONCURRENCY = 3
 
@@ -81,6 +82,12 @@ export async function runAutomation(
   if (automation.key === SEO_AUTOPILOT_KEY) {
     const { runSeoAutopilotFanout } = await import('@/lib/seo-autopilot/fanout')
     return runSeoAutopilotFanout(automation, now)
+  }
+  // Monthly Highlights drafts through its own pipeline and needs a linked
+  // analytics client, not AI Context.
+  if (automation.key === HIGHLIGHTS_KEY) {
+    const { runHighlightsFanout } = await import('@/lib/highlights/automation')
+    return runHighlightsFanout(automation, now)
   }
 
   const enrollments = await prisma.automationClient.findMany({

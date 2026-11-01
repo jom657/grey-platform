@@ -58,7 +58,10 @@ Plus: project header **Analytics deep-link button** (replaced the inline Analyti
   only has `search_impression_share`. Needs the external magnet pipeline to
   ingest `search_budget_lost_impression_share` + `search_rank_lost_impression_share`.
   Then mirror the existing IS plumbing.
-- **#8 Google Business Profile API ⭐** — biggest gap. **Status (2026-06-24):**
+- **#8 Google Business Profile API ⭐** — **Status (2026-10-30): BUILT** (views/calls/directions/
+  website clicks + search keywords; loader `tools/gbp-ingest/`, `lib/magnet/gbp-queries.ts`,
+  GBP source tab; see CLAUDE.md "GBP performance"). Reviews (#10) still open.
+  Earlier status (2026-06-24):
   `GOOGLE_GBP_*` env vars added; token exchange + `business.manage` scope VERIFIED
   working (project `385245039610`). BLOCKED on **API quota** — Business Profile
   APIs return 429 `DefaultRequests` (quota 0) until Google approves the access
@@ -69,7 +72,8 @@ Plus: project header **Analytics deep-link button** (replaced the inline Analyti
 - **#10 Reviews & reputation** — depends on GBP (or a reviews API).
 - **#11 Keyword rank tracking + SERP features** — needs a rank-tracking provider/API.
 - **#13 Backlinks / domain authority** — needs a paid Ahrefs/Moz/Semrush API key.
-- **#16 Rework health score** — fold GBP, reviews, off-page, technical signals into
+- **#16 Rework health score** — **PARTIAL (2026-10-30): GBP folded in** (gbpViews in Rank,
+  gbpCallsDirections in Leads). Reviews, off-page, technical still open. Original scope: fold GBP, reviews, off-page, technical signals into
   `lib/magnet/health-score.ts`. Do AFTER the above land.
 
 (#14 AI Visibility shipped — see above. A future upgrade would query the *real*

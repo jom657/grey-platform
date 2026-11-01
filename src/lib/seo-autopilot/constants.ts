@@ -45,6 +45,8 @@ export const MEASURE_DUE_DAYS = MEASURE_LAG_DAYS + MEASURE_AFTER_DAYS + 3; // 34
 export const DEFAULT_DAILY_RUN_CAP = 40;
 /** A scan still RUNNING after this long died without updating its row. */
 export const SCAN_STALE_MS = 30 * 60_000;
+/** Scan message when the client has no "Services we perform"; the By client row offers Add services on it. */
+export const NO_SERVICES_MESSAGE = "No services for this client yet. Add them, then scan again.";
 
 /** Schema types Google retired or never shows; never suggested. */
 export const DEPRECATED_SCHEMA_TYPES = [

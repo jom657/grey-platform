@@ -14,7 +14,7 @@ import { selectCandidates, isSuppressed, type Candidate, type ExistingFix } from
 import { classifyPage, normalizePageUrl } from "./urls";
 import { checkAutopilotRunAllowed } from "./limits";
 import { gainLabelFor } from "./instructions";
-import { DEFAULT_CAP, MAX_PAGE_READS, OPEN_LIMIT, SCAN_STALE_MS, SEO_AUTOPILOT_KEY } from "./constants";
+import { DEFAULT_CAP, MAX_PAGE_READS, NO_SERVICES_MESSAGE, OPEN_LIMIT, SCAN_STALE_MS, SEO_AUTOPILOT_KEY } from "./constants";
 
 export const ALL_FIX_TYPES: SeoFixType[] = ["TITLE_META", "SCHEMA", "REFRESH"];
 
@@ -282,7 +282,7 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
     }
 
     if (services.length === 0) {
-      const message = "Add the client's services first (Find with AI or Enter manually), then scan again.";
+      const message = NO_SERVICES_MESSAGE;
       await finish("FAILED", message);
       return { ok: false, status: "no-services", message, added: indexingFixes.length };
     }

@@ -1,4 +1,5 @@
 import { magnetQuery } from "./db";
+import { gbpPortfolioTotals } from "./gbp-queries";
 import type {
   AnalyticsWindow,
   ClientRow,
@@ -99,7 +100,7 @@ function deltaPct(current: number, prior: number): number | null {
 // ── Client lookups ────────────────────────────────────────────────────────────
 
 const CLIENT_COLUMNS =
-  "id, client_name, business_name, website, ga_id, ghl_location_id, fb_account_id, google_ads_id, lsa_customer_id, client_status";
+  "id, client_name, business_name, website, ga_id, ghl_location_id, fb_account_id, google_ads_id, lsa_customer_id, client_status, gbp_location_ids";
 
 export async function listMagnetClients(): Promise<MagnetClient[]> {
   return magnetQuery<MagnetClient>(
@@ -337,6 +338,7 @@ export async function computeKpis(
     sessionsCur, sessionsPri,
     gscCur, gscPri,
     spark,
+    gbpTotals,
   ] = await Promise.all([
     sumFbSpend(keys.fbAccountIds, win.currentStart, win.currentEnd),
     sumFbSpend(keys.fbAccountIds, win.priorStart, win.priorEnd),
@@ -359,8 +361,13 @@ export async function computeKpis(
       win.currentEnd,
       win.days
     ),
+    gbpPortfolioTotals(clients, win),
   ]);
 
+  const gbpActCur =
+    gbpTotals.current.calls + gbpTotals.current.websiteClicks + gbpTotals.current.directions;
+  const gbpActPri =
+    gbpTotals.prior.calls + gbpTotals.prior.websiteClicks + gbpTotals.prior.directions;
   const spendCur = fbCur + gaCur;
   const spendPri = fbPri + gaPri;
   const leadsCur = ghlFormsCur + lsaCur;
@@ -396,6 +403,12 @@ export async function computeKpis(
       current: gscCur.impressions,
       prior: gscPri.impressions,
       deltaPct: deltaPct(gscCur.impressions, gscPri.impressions),
+    },
+    gbpActions: {
+      current: gbpActCur,
+      prior: gbpActPri,
+      deltaPct: deltaPct(gbpActCur, gbpActPri),
+      hasData: gbpTotals.hasData,
     },
     leadsByDay: spark,
   };

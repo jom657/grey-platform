@@ -16,6 +16,11 @@ jest.mock("@/lib/seo-autopilot/scan", () => ({
   runSeoScan: (...a: unknown[]) => runSeoScan(...a),
 }));
 
+const runHighlightsForClient = jest.fn();
+jest.mock("@/lib/highlights/automation", () => ({
+  runHighlightsForClient: (...a: unknown[]) => runHighlightsForClient(...a),
+}));
+
 import prisma from "@/lib/prisma";
 import { activeRunsByClient, checkClientRunnable, runAutomationForClient, startAutomationForClient } from "@/lib/automations/run-client";
 
@@ -48,6 +53,30 @@ describe("SEO Autopilot through the generic Run now", () => {
     expect(await runAutomationForClient("a1", "c1")).toEqual({ ok: true, message: "3 fixes" });
     expect(runSeoScan).toHaveBeenCalledWith({ clientAccountId: "c1", trigger: "MANUAL", automationId: "a1", skillId: "s9", skillName: "seo_autopilot" });
     expect(runClientOnce).not.toHaveBeenCalled();
+  });
+});
+
+describe("Monthly highlights through the generic Run now", () => {
+  beforeEach(() => {
+    db.automation.findUnique.mockResolvedValue({ key: "monthly-highlights" });
+    db.automation.findUniqueOrThrow.mockResolvedValue({ skillId: "s7", input: {}, skill: { name: "monthly_highlights" } });
+    runHighlightsForClient.mockResolvedValue({ ok: true, status: "drafted", summary: "September 2026 drafted, ready to review." });
+  });
+
+  it("drafts through the highlights pipeline, without needing AI Context", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({ businessName: "Acme", aiContext: "", status: "ACTIVE" });
+    expect(await runAutomationForClient("a1", "c1")).toEqual({ ok: true, message: "September 2026 drafted, ready to review." });
+    expect(runHighlightsForClient).toHaveBeenCalledWith({ automationId: "a1", skillId: "s7", skillName: "monthly_highlights", clientAccountId: "c1" });
+    expect(runClientOnce).not.toHaveBeenCalled();
+  });
+
+  it("start runs in the background and refuses a second run", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({ businessName: "Acme", aiContext: "", status: "ACTIVE" });
+    expect((await startAutomationForClient("a1", "c1")).ok).toBe(true);
+    await new Promise((r) => setImmediate(r));
+    expect(runHighlightsForClient).toHaveBeenCalled();
+    db.skillRun.findFirst.mockResolvedValue({ id: "r1" });
+    expect(await startAutomationForClient("a1", "c1")).toEqual({ ok: false, message: "A run is already in progress for this client." });
   });
 });
 

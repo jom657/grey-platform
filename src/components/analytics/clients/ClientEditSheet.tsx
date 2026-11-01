@@ -340,7 +340,8 @@ export function ClientEditSheet({
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   Google Business Profile location id (from the location&apos;s
                   URL / Business Profile Manager). This links the client to their
-                  Google reviews in GBP Automation. Multiple branches? Separate
+                  Google reviews in GBP Automation and also powers GBP analytics.
+                  Multiple branches? Separate
                   with commas (e.g.{" "}
                   <code className="font-mono">12345678901234567890,accounts/…/locations/…</code>).
                 </p>

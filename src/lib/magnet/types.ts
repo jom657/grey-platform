@@ -8,6 +8,7 @@ export type MagnetClient = {
   fb_account_id: string | null;
   google_ads_id: string | null;
   lsa_customer_id: string | null;
+  gbp_location_ids: string | null;
   client_status: boolean | null;
 };
 
@@ -48,6 +49,8 @@ export type OverviewKpis = {
   sessions: KpiNumbers;
   gscClicks: KpiNumbers;
   gscImpressions: KpiNumbers;
+  /** GBP calls + website clicks + directions (non-stale locations, aligned window). */
+  gbpActions: KpiNumbers & { hasData: boolean };
   /** One row per day in the current window: { date: 'YYYY-MM-DD', count }. */
   leadsByDay: { date: string; count: number }[];
 };

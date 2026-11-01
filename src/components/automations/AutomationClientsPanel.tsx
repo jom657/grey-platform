@@ -19,6 +19,7 @@ import { PhotoSettingsSheet } from './PhotoSettingsSheet'
 import { BlogSettingsSheet } from './BlogSettingsSheet'
 import { PHOTO_AUTOMATION_KEY } from '@/lib/photos/constants'
 import { BLOG_AUTOMATION_KEY } from '@/lib/blog/constants'
+import { HIGHLIGHTS_KEY } from '@/lib/highlights/constants'
 import { formatDistanceToNow } from 'date-fns'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
@@ -257,11 +258,31 @@ export function AutomationClientsPanel({
     }
   }
 
+  // `hasContext` means "can enroll / run": AI Context for most automations, a
+  // linked analytics client for Monthly Highlights.
+  const needsAnalytics = automationKey === HIGHLIGHTS_KEY
+  const words = needsAnalytics
+    ? {
+        has: 'Linked to analytics',
+        needs: 'Not linked',
+        dot: 'Not linked to an analytics client',
+        enroll: 'Link this client to analytics to enroll',
+        run: 'Draft last month now',
+        runBlocked: 'Link this client to analytics first',
+      }
+    : {
+        has: 'Has context',
+        needs: 'Needs context',
+        dot: 'Needs AI context to enroll or run',
+        enroll: 'Add AI context to enroll',
+        run: 'Run scan now for this client',
+        runBlocked: 'Add AI context first to run',
+      }
   const FILTERS: { key: Filter; label: string }[] = [
     { key: 'all', label: 'All' },
     { key: 'enrolled', label: 'Enrolled' },
-    { key: 'context', label: 'Has context' },
-    { key: 'no-context', label: 'Needs context' },
+    { key: 'context', label: words.has },
+    { key: 'no-context', label: words.needs },
   ]
 
   return (
@@ -324,11 +345,11 @@ export function AutomationClientsPanel({
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <span
-                            aria-label="Needs AI context"
+                            aria-label={words.dot}
                             className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
                           />
                         </TooltipTrigger>
-                        <TooltipContent>Needs AI context to enroll or run</TooltipContent>
+                        <TooltipContent>{words.dot}</TooltipContent>
                       </Tooltip>
                     )}
                   </div>
@@ -351,6 +372,7 @@ export function AutomationClientsPanel({
                     <TooltipContent>{open ? 'Hide run logs' : 'View run logs'}</TooltipContent>
                   </Tooltip>
 
+                  {!needsAnalytics && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
@@ -372,6 +394,7 @@ export function AutomationClientsPanel({
                     </TooltipTrigger>
                     <TooltipContent>{r.hasContext ? 'Edit AI context' : 'Add AI context'}</TooltipContent>
                   </Tooltip>
+                  )}
 
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -395,8 +418,8 @@ export function AutomationClientsPanel({
                         : startingId === r.id
                           ? 'Starting…'
                           : r.hasContext
-                          ? 'Run scan now for this client'
-                          : 'Add AI context first to run'}
+                          ? words.run
+                          : words.runBlocked}
                     </TooltipContent>
                   </Tooltip>
 
@@ -526,7 +549,7 @@ export function AutomationClientsPanel({
                     </TooltipTrigger>
                     <TooltipContent>
                       {!r.hasContext
-                        ? 'Add AI context to enroll'
+                        ? words.enroll
                         : r.enrolled
                           ? 'Enrolled — runs on schedule'
                           : 'Enroll in this automation'}

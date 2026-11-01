@@ -27,6 +27,7 @@ export const EDITABLE_COLUMNS = [
   "review_link",
   "client_status",
   "advice_local_link",
+  "gbp_location_ids",
 ] as const;
 
 export type EditableColumn = (typeof EDITABLE_COLUMNS)[number];
@@ -35,6 +36,7 @@ const TEXT_COLUMNS: ReadonlySet<EditableColumn> = new Set([
   "geogrid_links",
   "review_link",
   "advice_local_link",
+  "gbp_location_ids",
 ]);
 
 export const magnetClientPatchSchema = z.object({
@@ -55,6 +57,7 @@ export const magnetClientPatchSchema = z.object({
   review_link: optStr(2048),
   client_status: z.boolean().nullable().optional(),
   advice_local_link: optStr(2048),
+  gbp_location_ids: optStr(2048),
 });
 
 export type MagnetClientPatch = z.infer<typeof magnetClientPatchSchema>;
