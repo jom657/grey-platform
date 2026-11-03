@@ -11,6 +11,7 @@ import { choosePostVersion, getPostQaVideo, makePostQaVideo, type PostQaVideoVie
 import { VIDEO_TEMPLATE_LABEL, type VideoTemplate } from "@/lib/blog/video/prompt";
 import { Chip, TONE } from "./shared";
 import { BlogYoutubeUpload } from "./BlogYoutubeUpload";
+import { BlogReelShare } from "./BlogReelShare";
 
 const POLL_MS = 20_000;
 const EDITOR_TEMPLATE = "video-editor";
@@ -227,6 +228,13 @@ export function BlogVideoCard({
           postId={postId}
           refreshKey={video.finishedAt ? new Date(video.finishedAt).getTime() : null}
           onConnectedChange={setYtConnected}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
+      {video?.status === "READY" && (
+        <BlogReelShare
+          postId={postId}
+          refreshKey={video.finishedAt ? new Date(video.finishedAt).getTime() : null}
           onOpenSettings={onOpenSettings}
         />
       )}

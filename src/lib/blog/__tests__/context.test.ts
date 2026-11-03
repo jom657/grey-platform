@@ -204,7 +204,10 @@ it("researches when nothing is queued (scheduled, due)", async () => {
   });
   expect(c.phone).toBe("813-555-0100");
   expect(c.sitePages).toEqual([{ title: "AC Repair", url: "https://acme.com/ac-repair/" }]);
-  expect(c.channels).toEqual([]); // social paused
+  expect(c.channels).toEqual([
+    { channel: "GBP", maxChars: 1500 },
+    { channel: "X", maxChars: 280 },
+  ]);
   expect(c.photos).toEqual([]); // only needed for writing
 });
 

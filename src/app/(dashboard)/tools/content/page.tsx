@@ -8,17 +8,18 @@ import { KeywordsView } from "@/components/tools/content/KeywordsView";
 import { ContentTabs, type ContentTab } from "@/components/tools/content/ContentTabs";
 import { TrackerView } from "@/components/tools/content/TrackerView";
 import { YoutubeConnectToast } from "@/components/tools/content/YoutubeConnectToast";
+import { MetaConnectToast } from "@/components/tools/content/MetaConnectToast";
 
 export const dynamic = "force-dynamic";
 
 export default async function ContentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; youtube?: string; code?: string }>;
+  searchParams: Promise<{ tab?: string; youtube?: string; meta?: string; code?: string }>;
 }) {
   const { role } = await requireAdminOrManager(); // any team role (blocks CLIENT)
   const canEditSettings = role === "ADMIN" || role === "MANAGER";
-  const [{ tab, youtube, code }, posts, clients, research, tracker] = await Promise.all([
+  const [{ tab, youtube, meta, code }, posts, clients, research, tracker] = await Promise.all([
     searchParams,
     listBlogPosts(),
     listBlogClients(),
@@ -26,11 +27,14 @@ export default async function ContentPage({
     getBlogTracker(),
   ]);
   const youtubeStatus = youtube === "connected" || youtube === "error" ? youtube : null;
-  const initialTab: ContentTab = youtubeStatus ? "posts" : tab === "keywords" || tab === "posts" ? tab : "tracker";
+  const metaStatus = meta === "connected" || meta === "pick" || meta === "error" ? meta : null;
+  const initialTab: ContentTab =
+    youtubeStatus || metaStatus ? "posts" : tab === "keywords" || tab === "posts" ? tab : "tracker";
 
   return (
     <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
       <YoutubeConnectToast status={youtubeStatus} code={code ?? null} />
+      <MetaConnectToast status={metaStatus} code={code ?? null} />
       <header className="space-y-3">
         <div className="flex items-center gap-2.5">
           <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-sky-600 dark:text-sky-400">

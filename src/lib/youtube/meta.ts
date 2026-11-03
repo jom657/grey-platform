@@ -23,7 +23,7 @@ const SHORTS = "#Shorts";
 
 const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
-const clean = (s: string) =>
+export const clean = (s: string) =>
   s
     .replace(/[<>]/g, "")
     .replace(/(\d)\s*[–—]\s*(?=\d)/g, "$1-")
@@ -31,7 +31,7 @@ const clean = (s: string) =>
     .replace(/[ \t]+/g, " ")
     .trim();
 
-function trimToWords(s: string, max: number): string {
+export function trimToWords(s: string, max: number): string {
   if (s.length <= max) return s;
   const cut = s.slice(0, max + 1);
   const at = cut.lastIndexOf(" ");

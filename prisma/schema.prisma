@@ -261,6 +261,7 @@ model ClientAccount {
   seoFixes              SeoFix[]
   seoScans              SeoScan[]
   youtubeConnection     YoutubeConnection?
+  metaConnection        MetaConnection?
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -2754,6 +2755,7 @@ model BlogVideo {
   youtubeClaimedAt    DateTime?
   youtubeUploadedAt   DateTime?
   youtubeUploadedById String?
+  shares           BlogVideoShare[]
   updatedAt        DateTime  @updatedAt
 
   @@index([clientAccountId])
@@ -2774,6 +2776,46 @@ model YoutubeConnection {
   connectedAt     DateTime      @default(now())
   lastError       String?
   updatedAt       DateTime      @updatedAt
+}
+
+// One Facebook Page (+ its linked Instagram professional account) per client,
+// connected by the team via Facebook Login. pageId/pageTokenEnc are null while
+// the team still has to pick one of several Pages (userTokenEnc holds the
+// long-lived user token until then, then it's cleared).
+model MetaConnection {
+  id              String        @id @default(cuid())
+  clientAccountId String        @unique
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  pageId          String?
+  pageName        String?
+  pagePicture     String?
+  pageTokenEnc    String?       @db.Text
+  igUserId        String?
+  igUsername      String?
+  userTokenEnc    String?       @db.Text
+  connectedById   String?
+  connectedAt     DateTime      @default(now())
+  lastError       String?
+  updatedAt       DateTime      @updatedAt
+}
+
+// A blog Short shared as a Reel (team click = approval). YouTube stays on BlogVideo.youtube*.
+model BlogVideoShare {
+  id          String    @id @default(cuid())
+  blogVideoId String
+  blogVideo   BlogVideo @relation(fields: [blogVideoId], references: [id], onDelete: Cascade)
+  channel     String // FACEBOOK | INSTAGRAM
+  status      String // SHARING | PROCESSING | SHARED | FAILED
+  externalId  String?
+  containerId String?
+  url         String?
+  error       String?   @db.Text
+  claimedAt   DateTime?
+  sharedAt    DateTime?
+  sharedById  String?
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([blogVideoId, channel])
 }
 
 model SocialPost {

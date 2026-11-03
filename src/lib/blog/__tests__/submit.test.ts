@@ -17,7 +17,15 @@ jest.mock("@/lib/blog/config", () => ({
 }));
 jest.mock("@/lib/wordpress/client", () => ({ wpSlugTaken: jest.fn() }));
 jest.mock("@/lib/blog/publish", () => ({ publishBlogPostEverywhere: jest.fn() }));
-jest.mock("@/lib/blog/channels", () => ({ getConnector: (c: string) => (c === "GBP" ? { channel: "GBP" } : null) }));
+// GBP is linked for this client; Facebook has a connector but the client never connected it.
+jest.mock("@/lib/blog/channels", () => ({
+  getConnector: (c: string) =>
+    c === "GBP"
+      ? { channel: "GBP", isConnected: async () => true }
+      : c === "FACEBOOK"
+        ? { channel: "FACEBOOK", isConnected: async () => false }
+        : null,
+}));
 jest.mock("@/lib/agents/image-gen", () => ({ generateImage: jest.fn() }));
 jest.mock("@/lib/agents/image-gen/drive-storage", () => ({ uploadGeneratedImageToDrive: jest.fn() }));
 jest.mock("@/lib/blog/graphics", () => ({ renderGraphic: jest.fn() }));
