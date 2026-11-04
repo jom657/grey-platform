@@ -18,7 +18,7 @@ import { disconnectYoutube, getYoutubeConnection, type YoutubeConnectionView } f
 import { Chip, TONE } from '@/components/tools/content/shared'
 
 // Blog settings → the client's connected YouTube channel, where the blog Short is
-// uploaded from the post's Video card. The sheet is admin/manager-only; the
+// uploaded from the post's Video card. The sheet is open to every team role; the
 // connect route and disconnect action check the role again.
 export function YoutubeConnectRow({ clientAccountId }: { clientAccountId: string }) {
   const [v, setV] = useState<YoutubeConnectionView | null>(null)

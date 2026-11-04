@@ -288,7 +288,7 @@ export async function getProjectBlog(projectId: string): Promise<ProjectBlogData
   return {
     view: "team",
     canManage: true, // every team role runs research / posts (server actions block CLIENT)
-    canEditSettings: user.role === "ADMIN" || user.role === "MANAGER",
+    canEditSettings: true, // every team role can change Blog settings and connect accounts
     clientAccountId: project.clientAccountId,
     clientName: project.clientAccount.businessName,
     rows: teamRows,

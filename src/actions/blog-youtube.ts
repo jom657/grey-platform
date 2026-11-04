@@ -31,8 +31,7 @@ export async function getYoutubeConnection(clientAccountId: string): Promise<You
 }
 
 export async function disconnectYoutube(clientAccountId: string): Promise<ActionResult> {
-  const s = await requireAdminOrManager();
-  if (s.role !== "ADMIN" && s.role !== "MANAGER") return { ok: false, error: "Only admins and managers can disconnect YouTube" };
+  await requireAdminOrManager(); // any team role (blocks CLIENT)
   try {
     await deleteConnection(clientAccountId);
     revalidatePath("/tools/content");

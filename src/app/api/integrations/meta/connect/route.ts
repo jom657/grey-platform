@@ -5,15 +5,15 @@ import prisma from "@/lib/prisma";
 import { isMetaConfigured } from "@/lib/meta/graph";
 import { buildMetaAuthUrl } from "@/lib/meta/oauth";
 import { signOAuthState } from "@/lib/oauth-state";
-import { signedInManager } from "../../youtube/redirect";
+import { signedInTeamUser } from "../../youtube/redirect";
 import { metaRedirect } from "../redirect";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const user = await signedInManager();
+  const user = await signedInTeamUser();
   if (!user) return NextResponse.redirect(new URL("/login", req.url));
-  if (!user.isManager) return new NextResponse("Only admins and managers can connect Facebook", { status: 403 });
+  if (!user.isTeam) return new NextResponse("Only team members can connect Facebook", { status: 403 });
 
   const clientAccountId = new URL(req.url).searchParams.get("clientAccountId") ?? "";
   const client = clientAccountId ? await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { id: true } }) : null;

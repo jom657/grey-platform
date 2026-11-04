@@ -19,7 +19,7 @@ import { Chip, TONE } from '@/components/tools/content/shared'
 
 // Blog settings → the client's Facebook Page and its Instagram account, used to
 // share each post's Short as a Reel and to post the blog to Facebook / Instagram.
-// The sheet is admin/manager-only; the connect route and actions check again.
+// The sheet is open to every team role; the connect route and actions check again.
 export function MetaConnectRow({ clientAccountId }: { clientAccountId: string }) {
   const [v, setV] = useState<MetaConnectionView | null>(null)
   const [confirming, setConfirming] = useState(false)

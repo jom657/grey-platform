@@ -28,7 +28,7 @@ export function BlogPostsView({
 }: {
   initialPosts: Row[];
   clients: ClientOpt[];
-  /** Blog settings hold WordPress logins: admins + managers only. */
+  /** Blog settings (WordPress login, channels, accounts): every team role. */
   canEditSettings: boolean;
 }) {
   const [rows, setRows] = useState<Row[]>(initialPosts);

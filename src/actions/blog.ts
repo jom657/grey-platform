@@ -32,11 +32,9 @@ const CONTENT_PATH = "/tools/content";
 const clean = (s: string) => s.replace(/\s*[–—]\s*/g, ", ").trim();
 const fail = (e: unknown): ActionResult => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
 
-/** Blog settings hold the client's WordPress login: admins + managers only (members run posts, not settings). */
+/** Blog settings (WordPress login, channels, design): every team role; CLIENT never. The password is never returned. */
 async function requireSettingsAccess() {
-  const s = await requireAdminOrManager();
-  if (s.role !== "ADMIN" && s.role !== "MANAGER") throw new Error("Only admins and managers can change Blog settings");
-  return s;
+  return requireAdminOrManager();
 }
 
 /** Blog settings sheet (Automations → Blog & Social → Clients). Never returns the WP password. */

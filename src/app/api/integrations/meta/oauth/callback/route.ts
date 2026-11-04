@@ -6,7 +6,7 @@ import { verifyOAuthState } from "@/lib/oauth-state";
 import { exchangeCodeForUserToken, listPages } from "@/lib/meta/oauth";
 import { saveMetaPage, savePendingUserToken } from "@/lib/meta/connection";
 import { metaConnectErrorCode } from "@/lib/meta/connect-messages";
-import { signedInManager } from "../../../youtube/redirect";
+import { signedInTeamUser } from "../../../youtube/redirect";
 import { metaRedirect } from "../../redirect";
 
 export const dynamic = "force-dynamic";
@@ -16,8 +16,8 @@ export async function GET(req: NextRequest) {
   const state = verifyOAuthState("meta", url.searchParams.get("state") ?? "");
   if (!state) return metaRedirect(req, "error", "expired");
 
-  const user = await signedInManager();
-  if (!user || user.id !== state.userId || !user.isManager) return metaRedirect(req, "error", "wrong_user");
+  const user = await signedInTeamUser();
+  if (!user || user.id !== state.userId || !user.isTeam) return metaRedirect(req, "error", "wrong_user");
 
   if (url.searchParams.get("error")) return metaRedirect(req, "error", "cancelled");
   const code = url.searchParams.get("code");

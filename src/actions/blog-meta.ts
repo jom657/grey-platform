@@ -18,7 +18,6 @@ import {
 
 type ActionResult = { ok: true } | { ok: false; error: string };
 
-const isManager = (role: string) => role === "ADMIN" || role === "MANAGER";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export type MetaConnectionView = { configured: boolean } & (
@@ -53,8 +52,7 @@ export async function getMetaConnectionView(clientAccountId: string): Promise<Me
 }
 
 export async function pickMetaPage(clientAccountId: string, pageId: string): Promise<ActionResult> {
-  const s = await requireAdminOrManager();
-  if (!isManager(s.role)) return { ok: false, error: "Only admins and managers can connect Facebook" };
+  const s = await requireAdminOrManager(); // any team role (blocks CLIENT)
   try {
     const page = (await pendingPages(clientAccountId)).find((p) => p.id === pageId);
     if (!page) return { ok: false, error: "That Page isn't in the list anymore. Connect Facebook again." };
@@ -67,8 +65,7 @@ export async function pickMetaPage(clientAccountId: string, pageId: string): Pro
 }
 
 export async function disconnectMeta(clientAccountId: string): Promise<ActionResult> {
-  const s = await requireAdminOrManager();
-  if (!isManager(s.role)) return { ok: false, error: "Only admins and managers can disconnect Facebook" };
+  await requireAdminOrManager(); // any team role (blocks CLIENT)
   try {
     await deleteMetaConnection(clientAccountId);
     revalidatePath("/tools/content");

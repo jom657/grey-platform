@@ -68,10 +68,17 @@ test("pickMetaPage refuses a page not in the pending list", async () => {
   expect(saveMetaPage).toHaveBeenCalledWith("c1", "u1", pages[1]);
 });
 
-test("disconnectMeta refuses a MEMBER", async () => {
+test("disconnectMeta lets a MEMBER disconnect", async () => {
   (requireAdminOrManager as jest.Mock).mockResolvedValue({ userId: "u2", role: "MEMBER" });
-  await expect(disconnectMeta("c1")).resolves.toMatchObject({ ok: false });
-  expect(deleteMetaConnection).not.toHaveBeenCalled();
+  await expect(disconnectMeta("c1")).resolves.toEqual({ ok: true });
+  expect(deleteMetaConnection).toHaveBeenCalledWith("c1");
+});
+
+test("pickMetaPage lets a MEMBER pick the page", async () => {
+  (requireAdminOrManager as jest.Mock).mockResolvedValue({ userId: "u2", role: "MEMBER" });
+  (pendingPages as jest.Mock).mockResolvedValue(pages);
+  await expect(pickMetaPage("c1", "p2")).resolves.toEqual({ ok: true });
+  expect(saveMetaPage).toHaveBeenCalledWith("c1", "u2", pages[1]);
 });
 
 test("getPostReelShares returns FACEBOOK and INSTAGRAM rows and runs reconcile first", async () => {

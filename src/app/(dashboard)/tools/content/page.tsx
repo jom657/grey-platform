@@ -17,8 +17,8 @@ export default async function ContentPage({
 }: {
   searchParams: Promise<{ tab?: string; youtube?: string; meta?: string; code?: string }>;
 }) {
-  const { role } = await requireAdminOrManager(); // any team role (blocks CLIENT)
-  const canEditSettings = role === "ADMIN" || role === "MANAGER";
+  await requireAdminOrManager(); // any team role (blocks CLIENT)
+  const canEditSettings = true; // Blog settings + account connections: every team role
   const [{ tab, youtube, meta, code }, posts, clients, research, tracker] = await Promise.all([
     searchParams,
     listBlogPosts(),
