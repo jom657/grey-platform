@@ -1,10 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Search, FileText, ListChecks } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
 export type ContentTab = "tracker" | "keywords" | "posts";
+
+/** Lets a child (e.g. the Needs-you strip) switch the Tools → Content tab. */
+export const CONTENT_TAB_EVENT = "content:tab";
 
 export function ContentTabs({
   initialTab,
@@ -20,15 +23,21 @@ export function ContentTabs({
   pendingKeywords: number;
 }) {
   const [tab, setTab] = useState<ContentTab>(initialTab);
+  const change = (v: string) => {
+    setTab(v as ContentTab);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", v);
+    window.history.replaceState(null, "", url);
+  };
+  useEffect(() => {
+    const on = (e: Event) => change((e as CustomEvent<ContentTab>).detail);
+    window.addEventListener(CONTENT_TAB_EVENT, on);
+    return () => window.removeEventListener(CONTENT_TAB_EVENT, on);
+  }, []);
   return (
     <Tabs
       value={tab}
-      onValueChange={(v) => {
-        setTab(v as ContentTab);
-        const url = new URL(window.location.href);
-        url.searchParams.set("tab", v);
-        window.history.replaceState(null, "", url);
-      }}
+      onValueChange={change}
       className="space-y-4"
     >
       <TabsList>

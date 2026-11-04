@@ -15,8 +15,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ExternalLink, ListChecks, Loader2, Trash2 } from "lucide-react";
-import { TRACKER_STATUS_LABEL, type TrackerRow, type TrackerStatus, type ClientTrackerRow } from "@/lib/blog/tracker";
+import { TRACKER_STATUS_LABEL, type TrackerRow, type TrackerStatus } from "@/lib/blog/tracker";
 import { Chip, LocalChip, TONE } from "./shared";
+import { PlacementIcons } from "./PlacementIcons";
+import type { PanelFocus } from "@/lib/blog/placement-actions";
+import type { Destination, PlacementPart } from "@/lib/blog/placements";
 import { downloadCsv, fileSlug, today } from "./csv";
 
 const TH = "p-2.5 text-left text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap";
@@ -33,15 +36,6 @@ const STATUS_CLS: Record<TrackerStatus, string> = {
   PUBLISHED: TONE.EMERALD,
   REJECTED: TONE.MUTED,
 };
-const CLIENT_CLS: Record<ClientTrackerRow["status"], string> = {
-  Planned: TONE.MUTED,
-  "In progress": TONE.SKY,
-  "Needs your approval": TONE.AMBER,
-  "Changes requested": TONE.ROSE,
-  Approved: TONE.EMERALD,
-  Published: TONE.EMERALD,
-};
-
 const fmtDate = (d: Date | null) => (d ? format(new Date(d), "MMM d, yyyy") : "—");
 const host = (url: string) => {
   try {
@@ -133,19 +127,23 @@ function Empty({ text }: { text: string }) {
 }
 
 /**
- * Team tracker: the Blogs-tab columns. Rows with a post open it when `onOpen` is
- * given; topics not written yet get a remove button when `onRemove` is given.
+ * Team tracker: the Blogs-tab columns plus placements. Rows with a post open it
+ * when `onOpen` is given (placement icons pass which part to focus); topics not
+ * written yet get a remove button when `onRemove` is given.
  */
 export function TrackerTable({
   rows,
   showClient,
   onOpen,
   onRemove,
+  onChanged,
 }: {
   rows: TrackerRow[];
   showClient?: boolean;
-  onOpen?: (blogPostId: string) => void;
+  onOpen?: (blogPostId: string, focus?: PanelFocus) => void;
   onRemove?: (topicId: string) => Promise<void>;
+  /** Refetch after a placement action. */
+  onChanged?: () => void;
 }) {
   if (rows.length === 0)
     return <Empty text="Approved keywords and the posts written from them show up here, from idea to published." />;
@@ -160,7 +158,7 @@ export function TrackerTable({
             <th className={`${TH} text-right`}>SERP</th>
             <th className={`${TH} text-right`}>Rank</th>
             <th className={TH}>Status</th>
-            <th className={TH}>Live URL</th>
+            <th className={TH}>Placements</th>
             <th className={TH}>Published</th>
             <th className={`${TH} text-right`}>Words</th>
             <th className={TH}>Notes</th>
@@ -193,7 +191,11 @@ export function TrackerTable({
                   <Chip className={STATUS_CLS[r.status]}>{TRACKER_STATUS_LABEL[r.status]}</Chip>
                 </td>
                 <td className={TD}>
-                  <LiveLink url={r.liveUrl} />
+                  {onOpen ? (
+                    <PlacementIcons row={r} onOpen={onOpen} onChanged={onChanged ?? (() => {})} />
+                  ) : (
+                    <LiveLink url={r.liveUrl} />
+                  )}
                 </td>
                 <td className={`${TD} whitespace-nowrap text-muted-foreground`}>{fmtDate(r.publishedAt)}</td>
                 <td className={`${TD} text-right tabular-nums text-muted-foreground`}>
@@ -214,40 +216,22 @@ export function TrackerTable({
   );
 }
 
-/** CLIENT users: planned, in review and published posts only. */
-export function ClientTrackerTable({ rows }: { rows: ClientTrackerRow[] }) {
-  if (rows.length === 0) return <Empty text="Your upcoming and published blog posts will show up here." />;
-  return (
-    <div className="overflow-auto rounded-2xl border border-border/60">
-      <table className="w-full min-w-[560px] text-[13px]">
-        <thead className="bg-card">
-          <tr>
-            <th className={TH}>Blog post</th>
-            <th className={TH}>Status</th>
-            <th className={TH}>Published</th>
-            <th className={TH}>Link</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className="border-t border-border/50">
-              <td className={`${TD} font-medium`}>{r.title}</td>
-              <td className={TD}>
-                <Chip className={CLIENT_CLS[r.status]}>{r.status}</Chip>
-              </td>
-              <td className={`${TD} whitespace-nowrap text-muted-foreground`}>{fmtDate(r.publishedAt)}</td>
-              <td className={TD}>
-                <LiveLink url={r.liveUrl} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
+const CSV_PLACEMENTS: { label: string; destination: Destination; kind: PlacementPart["kind"] }[] = [
+  { label: "Google", destination: "GOOGLE", kind: "post" },
+  { label: "YouTube", destination: "YOUTUBE", kind: "short" },
+  { label: "Facebook post", destination: "FACEBOOK", kind: "post" },
+  { label: "Facebook Reel", destination: "FACEBOOK", kind: "reel" },
+  { label: "Instagram post", destination: "INSTAGRAM", kind: "post" },
+  { label: "Instagram Reel", destination: "INSTAGRAM", kind: "reel" },
+  { label: "LinkedIn", destination: "LINKEDIN", kind: "post" },
+  { label: "X", destination: "X", kind: "post" },
+  { label: "Pinterest", destination: "PINTEREST", kind: "post" },
+];
 
-/** Tracker → CSV with the Blogs-tab columns (kw-weakness-finder Step 8), plus Client. */
+const liveUrlOf = (r: TrackerRow, destination: Destination, kind: PlacementPart["kind"]) =>
+  r.placements.find((p) => p.destination === destination)?.parts.find((x) => x.kind === kind && x.state === "LIVE")?.url ?? "";
+
+/** Tracker → CSV with the Blogs-tab columns (kw-weakness-finder Step 8), plus Client and one live link per placement. */
 export function downloadTrackerCsv(rows: TrackerRow[], name: string) {
   downloadCsv(`blog-tracker-${fileSlug(name)}-${today()}.csv`, [
     [
@@ -262,6 +246,7 @@ export function downloadTrackerCsv(rows: TrackerRow[], name: string) {
       "Published Date",
       "Word Count",
       "Notes",
+      ...CSV_PLACEMENTS.map((c) => c.label),
     ],
     ...rows.map((r) => [
       r.clientName,
@@ -275,6 +260,7 @@ export function downloadTrackerCsv(rows: TrackerRow[], name: string) {
       r.publishedAt ? format(new Date(r.publishedAt), "yyyy-MM-dd") : "",
       r.wordCount,
       r.notes,
+      ...CSV_PLACEMENTS.map((c) => liveUrlOf(r, c.destination, c.kind)),
     ]),
   ]);
 }

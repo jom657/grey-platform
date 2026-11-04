@@ -57,7 +57,7 @@ export function KeywordsView({
 }: {
   initialRuns: Run[];
   clients: ClientOpt[];
-  /** Project Blog tab: locked to this client (no client filter). */
+  /** Project Content tab: locked to this client (no client filter). */
   fixedClientId?: string;
 }) {
   const [runs, setRuns] = useState(initialRuns);

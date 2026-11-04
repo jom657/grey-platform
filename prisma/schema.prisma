@@ -2829,6 +2829,10 @@ model SocialPost {
   url         String?
   error       String?
   publishedAt DateTime?
+  // A manual channel (LinkedIn / X / Pinterest) a person posted and marked
+  // posted with the link (Tools → Content placements). Null for API posts.
+  markedPostedById String?
+  markedPostedAt   DateTime?
 
   @@unique([blogPostId, channel])
 }

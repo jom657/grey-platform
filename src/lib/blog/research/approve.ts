@@ -47,7 +47,7 @@ export async function approveResearch(id: string, keywords: string[], userId: st
           `Queued for writing: ${tier1.map((r) => r.keyword).join(", ") || "none"}.`,
           tier2.length ? `Parked (Tier 2, entity stack): ${tier2.map((r) => r.keyword).join(", ")}.` : "",
           ...summary.patterns,
-          `Tracker: ${process.env.NEXT_PUBLIC_APP_URL ?? ""}/projects/${client.project.id}?tab=blog`,
+          `Tracker: ${process.env.NEXT_PUBLIC_APP_URL ?? ""}/projects/${client.project.id}?tab=content`,
         ]
           .filter(Boolean)
           .join("\n"),

@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ClientDraft, ClientKeywordList } from "@/actions/blog-tracker";
 import type { ClientTrackerRow } from "@/lib/blog/tracker";
 import { clientDecideBlogPost, clientApproveKeywords, clientRejectKeywords } from "@/actions/blog-client";
-import { ClientTrackerTable } from "@/components/tools/content/TrackerTable";
+import { ClientPlacementsList } from "./ClientPlacementsList";
 import { ARTICLE, Chip, TONE } from "@/components/tools/content/shared";
 import { DesignedPreview } from "@/components/tools/content/DesignedPreview";
 
@@ -36,14 +36,23 @@ function DraftCard({
   draft,
   canPostNow,
   onDone,
+  askNonce = 0,
 }: {
   projectId: string;
   draft: ClientDraft;
   canPostNow: boolean;
   onDone: () => void;
+  /** Bumped by "Request changes" on a placement icon: opens the note box. */
+  askNonce?: number;
 }) {
   const [open, setOpen] = useState(draft.status === "CLIENT_REVIEW");
   const [asking, setAsking] = useState(false);
+  // Adjust state when the prop changes (no effect needed).
+  const [seenNonce, setSeenNonce] = useState(askNonce);
+  if (askNonce !== seenNonce) {
+    setSeenNonce(askNonce);
+    if (askNonce > 0) setAsking(true);
+  }
   const [note, setNote] = useState("");
   const [busy, start] = useTransition();
 
@@ -60,7 +69,7 @@ function DraftCard({
   const decidable = draft.status === "CLIENT_REVIEW" || draft.status === "APPROVED";
 
   return (
-    <article className="overflow-hidden rounded-2xl border border-border/60 bg-card">
+    <article id={`draft-${draft.id}`} className="scroll-mt-4 overflow-hidden rounded-2xl border border-border/60 bg-card">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
         <p className="min-w-0 flex-1 text-[14px] font-semibold">{draft.title}</p>
         <Chip className={DRAFT_CHIP[draft.status].cls}>{DRAFT_CHIP[draft.status].label}</Chip>
@@ -254,10 +263,11 @@ function KeywordListCard({ projectId, list, onDone }: { projectId: string; list:
   );
 }
 
-/** Project → Blog for CLIENT users: approve shared drafts and topic ideas, see the blog plan. Never runs the agent. */
+/** Project → Content for CLIENT users: approve shared drafts and topic ideas, see the blog plan. Never runs the agent. */
 export function ClientBlogView({
   projectId,
   rows,
+  counts,
   drafts,
   keywordLists,
   canPostNow,
@@ -265,27 +275,60 @@ export function ClientBlogView({
 }: {
   projectId: string;
   rows: ClientTrackerRow[];
+  counts: { thisMonth: number; thisMonthPosts: number; allTime: number };
   drafts: ClientDraft[];
   keywordLists: ClientKeywordList[];
   canPostNow: boolean;
   onChanged: () => void;
 }) {
+  const [ask, setAsk] = useState<{ id: string; n: number } | null>(null);
+  const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const toReview = drafts.filter((d) => d.status === "CLIENT_REVIEW").length;
+  const waiting = [
+    toReview > 0 && { label: `${toReview} ${toReview === 1 ? "post" : "posts"} to review`, target: "client-drafts" },
+    keywordLists.length > 0 && {
+      label: `${keywordLists.length} topic ${keywordLists.length === 1 ? "list" : "lists"} to approve`,
+      target: "client-keywords",
+    },
+  ].filter(Boolean) as { label: string; target: string }[];
+
   return (
     <div className="space-y-8 px-3 py-5 md:px-6 md:py-6">
+      {waiting.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-amber-500/8 px-3.5 py-2.5 text-[13px] ring-1 ring-inset ring-amber-500/25">
+          <span className="font-medium text-amber-800 dark:text-amber-200">Waiting on you:</span>
+          {waiting.map((w, i) => (
+            <span key={w.target} className="inline-flex items-center gap-2">
+              {i > 0 && <span className="text-muted-foreground">·</span>}
+              <button type="button" onClick={() => scrollTo(w.target)} className="text-primary underline-offset-2 hover:underline">
+                {w.label}
+              </button>
+            </span>
+          ))}
+        </p>
+      )}
+
       {drafts.length > 0 && (
-        <section className="space-y-3">
+        <section id="client-drafts" className="scroll-mt-4 space-y-3">
           <SectionTitle
             title="Blog posts for your review"
             hint="Read each post, then approve it, post it to your website now, or tell us what to change."
           />
           {drafts.map((d) => (
-            <DraftCard key={d.id} projectId={projectId} draft={d} canPostNow={canPostNow} onDone={onChanged} />
+            <DraftCard
+              key={d.id}
+              projectId={projectId}
+              draft={d}
+              canPostNow={canPostNow}
+              onDone={onChanged}
+              askNonce={ask?.id === d.id ? ask.n : 0}
+            />
           ))}
         </section>
       )}
 
       {keywordLists.length > 0 && (
-        <section className="space-y-3">
+        <section id="client-keywords" className="scroll-mt-4 space-y-3">
           <SectionTitle
             title="Topic ideas to approve"
             hint="Keywords we researched for your blog. Untick any you don't want, then approve the rest."
@@ -297,8 +340,18 @@ export function ClientBlogView({
       )}
 
       <section className="space-y-3">
-        <SectionTitle title="Your blog plan" hint="Planned, in progress and published articles for your website." />
-        <ClientTrackerTable rows={rows} />
+        <SectionTitle title="Your content" hint="Every article we write for you and each place it's posted." />
+        <ClientPlacementsList
+          projectId={projectId}
+          rows={rows}
+          counts={counts}
+          onReview={(id) => scrollTo(`draft-${id}`)}
+          onRequestChanges={(id) => {
+            setAsk((a) => ({ id, n: (a?.n ?? 0) + 1 }));
+            scrollTo(`draft-${id}`);
+          }}
+          onChanged={onChanged}
+        />
       </section>
     </div>
   );

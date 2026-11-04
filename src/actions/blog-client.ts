@@ -8,7 +8,7 @@ import { publishBlogTargets } from "@/lib/blog/publish";
 import { approveResearch } from "@/lib/blog/research/approve";
 import { notifyTeamOfClientDecision } from "@/lib/blog/notify";
 
-// Project → Blog tab, CLIENT users: approve keyword lists and shared drafts, or
+// Project → Content tab, CLIENT users: approve keyword lists and shared drafts, or
 // post a shared draft now. Clients can never run the agent or change settings.
 
 type Result = { ok: true; message?: string } | { ok: false; error: string };

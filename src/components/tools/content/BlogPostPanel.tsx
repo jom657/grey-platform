@@ -31,6 +31,7 @@ import { getBlogPost, updateBlogDraft, publishBlogPostTo, rejectBlogPost, shareB
 import { BLOG_LIMITS, CHANNEL_LABELS, CHANNEL_LIMITS, CONNECTED_CHANNELS } from "@/lib/blog/constants";
 import { ARTICLE, Chip, POST_STATUS, SOCIAL_STATUS, driveThumb, postStatusLabel } from "./shared";
 import { BlogVideoCard } from "./BlogVideoCard";
+import type { PanelFocus } from "@/lib/blog/placement-actions";
 import { DesignedPreview } from "./DesignedPreview";
 
 type Post = NonNullable<Awaited<ReturnType<typeof getBlogPost>>>;
@@ -90,8 +91,11 @@ export function BlogPostPanel({
   onOpenChange,
   onChanged,
   onOpenSettings,
+  focus,
 }: {
   id: string;
+  /** Opens on this part (placement icons): the Social tab, or the Video card on the Blog tab. */
+  focus?: PanelFocus;
   onOpenChange: (o: boolean) => void;
   onChanged: () => void;
   /** Opens this client's Blog settings (admins / managers on Tools → Content only). */
@@ -104,7 +108,7 @@ export function BlogPostPanel({
     social: {},
   });
   const [chosen, setChosen] = useState<Targets>({ wordpress: false, channels: [] });
-  const [tab, setTab] = useState<Tab>("blog");
+  const [tab, setTab] = useState<Tab>(focus === "social" ? "social" : "blog");
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const [busy, startBusy] = useTransition();
@@ -124,6 +128,13 @@ export function BlogPostPanel({
   useEffect(() => {
     getBlogPost(id).then(apply);
   }, [id, apply]);
+
+  const loaded = !!post;
+  useEffect(() => {
+    if (!loaded || focus !== "video") return;
+    const t = setTimeout(() => document.getElementById("blog-video-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    return () => clearTimeout(t);
+  }, [loaded, focus]);
 
   if (!post) {
     return (
@@ -393,12 +404,14 @@ export function BlogPostPanel({
                 </details>
               )}
 
+              <div id="blog-video-card" className="scroll-mt-4">
               <BlogVideoCard
                 postId={post.id}
                 postOnWordPress={!!post.wpPostId}
                 disabled={post.status === "REJECTED"}
                 onOpenSettings={onOpenSettings ? () => onOpenSettings(post.clientAccountId) : undefined}
               />
+              </div>
 
               <div className="space-y-2 border-t border-border/60 pt-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -542,7 +555,7 @@ export function BlogPostPanel({
                       size="sm"
                       className="gap-1"
                       disabled={busy || dirty}
-                      title={dirty ? "Save your changes first" : "Show this draft to the client in their project's Blog tab"}
+                      title={dirty ? "Save your changes first" : "Show this draft to the client in their project's Content tab"}
                       onClick={() => run(() => shareBlogPostWithClient(id), () => "Shared with the client")}
                     >
                       <UserCheck className="h-3.5 w-3.5" />

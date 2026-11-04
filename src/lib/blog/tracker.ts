@@ -1,7 +1,8 @@
 // The blog tracker: MagnetOS's version of the SEO sheet "Blogs" tab
 // (kw-weakness-finder Step 8 columns). One row per keyword topic, joined to the
 // post written from it, plus posts that predate keyword research.
-import type { BlogPostStatus, BlogTopicSource, BlogTopicStatus } from "@prisma/client";
+import type { BlogPostStatus, BlogTopicSource, BlogTopicStatus, SocialChannel } from "@prisma/client";
+import { buildPlacements, clientPlacements, type ClientPlacement, type Placement, type PlacementInput } from "./placements";
 
 export type TrackerStatus =
   | "DRAFT"
@@ -45,6 +46,12 @@ export type TrackerPost = {
   wordCount: number;
   kind?: "AUTHORITY" | "LOCAL";
   localArea?: string | null;
+  /** Where the post goes and how far it got (src/lib/blog/placements.ts). */
+  placementInput?: PlacementInput;
+  wpEditUrl?: string | null;
+  videoProjectId?: string | null;
+  /** Text of MANUAL channels, for Copy text. */
+  manualTexts?: Partial<Record<SocialChannel, string>>;
 };
 
 export type TrackerRow = {
@@ -67,6 +74,11 @@ export type TrackerRow = {
   /** LOCAL = a neighborhood / town post (src/lib/blog/local.ts). */
   kind: "AUTHORITY" | "LOCAL";
   localArea: string | null;
+  placements: Placement[];
+  postStatus: BlogPostStatus | null;
+  wpEditUrl: string | null;
+  videoProjectId: string | null;
+  manualTexts: Partial<Record<SocialChannel, string>>;
 };
 
 export type ClientStatus = "Planned" | "In progress" | "Needs your approval" | "Changes requested" | "Approved" | "Published";
@@ -77,6 +89,12 @@ export type ClientTrackerRow = {
   status: ClientStatus;
   liveUrl: string | null;
   publishedAt: Date | null;
+  placements: ClientPlacement[];
+  blogPostId: string | null;
+  /** The draft is shared with the client right now (they can approve it). */
+  inClientReview: boolean;
+  kind: "AUTHORITY" | "LOCAL";
+  localArea: string | null;
 };
 
 export const TRACKER_STATUS_LABEL: Record<TrackerStatus, string> = {
@@ -120,6 +138,16 @@ function topicStatus(t: TrackerTopic): TrackerStatus {
   return t.source === "RESEARCH" ? "IDEA_TIER_1" : "QUEUED";
 }
 
+function postFields(p: TrackerPost | null) {
+  return {
+    placements: p?.placementInput ? buildPlacements(p.placementInput) : [],
+    postStatus: p?.status ?? null,
+    wpEditUrl: p?.wpEditUrl ?? null,
+    videoProjectId: p?.videoProjectId ?? null,
+    manualTexts: p?.manualTexts ?? {},
+  };
+}
+
 export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): TrackerRow[] {
   const latest = new Map<string, TrackerPost>();
   for (const p of posts) {
@@ -153,6 +181,7 @@ export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): 
       removableTopicId: !p && t.status !== "USED" ? t.id : null,
       kind: p?.kind ?? "AUTHORITY",
       localArea: p?.localArea ?? null,
+      ...postFields(p),
     };
   });
 
@@ -176,6 +205,7 @@ export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): 
       removableTopicId: null,
       kind: p.kind ?? "AUTHORITY",
       localArea: p.localArea ?? null,
+      ...postFields(p),
     });
   }
 
@@ -213,6 +243,11 @@ export function clientTrackerRows(rows: TrackerRow[]): ClientTrackerRow[] {
         status,
         liveUrl: r.status === "PUBLISHED" ? r.liveUrl : null,
         publishedAt: r.status === "PUBLISHED" ? r.publishedAt : null,
+        placements: clientPlacements(r.placements, { inClientReview: r.postStatus === "CLIENT_REVIEW" }),
+        blogPostId: r.blogPostId,
+        inClientReview: r.postStatus === "CLIENT_REVIEW",
+        kind: r.kind,
+        localArea: r.localArea,
       },
     ];
   });

@@ -55,7 +55,7 @@ export default async function ContentPage({
       <ContentTabs
         initialTab={initialTab}
         pendingKeywords={research.filter((r) => r.status === "PENDING_APPROVAL").length}
-        tracker={<TrackerView initialRows={tracker} clients={clients} />}
+        tracker={<TrackerView initial={tracker} clients={clients} />}
         keywords={<KeywordsView initialRuns={research} clients={clients} />}
         posts={<BlogPostsView initialPosts={posts} clients={clients} canEditSettings={canEditSettings} />}
       />
