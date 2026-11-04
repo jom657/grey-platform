@@ -3,7 +3,7 @@
 import prisma from "@/lib/prisma";
 import { notifyDiscord } from "@/lib/notifications/discord";
 
-const blogTabUrl = (projectId: string) => `/projects/${projectId}?tab=blog`;
+const blogTabUrl = (projectId: string) => `/projects/${projectId}?tab=content`;
 
 async function projectFor(clientAccountId: string) {
   return prisma.project.findFirst({

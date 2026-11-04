@@ -11,6 +11,7 @@ import { asWordPressHtmlBlock } from "@/lib/blog/template/render";
 import { fetchFullImage } from "@/lib/photos/drive";
 import { driveDirectUrl } from "@/lib/gbp/media";
 import { getConnector } from "@/lib/blog/channels";
+import { publicMediaUrl } from "@/lib/meta/public-media";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -95,6 +96,20 @@ async function uploadBlogVideo(video: BlogVideo | null, creds: WpCreds, slug: st
   } catch (e) {
     warnings.push(`Video not uploaded, the post went out without it (${msg(e)})`);
     return null;
+  }
+}
+
+/**
+ * The featured image URL handed to connectors: a signed MagnetOS URL serving a
+ * clean JPEG (Instagram and GBP download it themselves). Falls back to the
+ * Drive link when the app isn't on public https (local dev).
+ */
+function featuredImageUrl(post: { id: string; imageDriveFileId: string | null }): string | null {
+  if (!post.imageDriveFileId) return null;
+  try {
+    return publicMediaUrl("image", post.id);
+  } catch {
+    return driveDirectUrl(post.imageDriveFileId);
   }
 }
 
@@ -208,7 +223,7 @@ export async function publishBlogTargets(
   }
 
   const wpBlocked = targets.wordpress && wpState === "failed";
-  const imageUrl = post.imageDriveFileId ? driveDirectUrl(post.imageDriveFileId) : null;
+  const imageUrl = featuredImageUrl(post);
   const finals: { status: SocialPostStatus }[] = [];
   for (const s of post.socialPosts) {
     const chosen = targets.channels.includes(s.channel) && (s.status === "PENDING" || s.status === "FAILED");
@@ -242,9 +257,12 @@ export async function publishBlogPostEverywhere(id: string, opts: { userId?: str
   const post = await prisma.blogPost.findUnique({ where: { id }, include: { socialPosts: { select: { channel: true } } } });
   if (!post) return { ok: false, error: "Post not found" };
   const creds = getBlogWpCreds(await getOrCreateBlogConfig(post.clientAccountId));
-  return publishBlogTargets(
-    id,
-    { wordpress: !!creds, channels: post.socialPosts.map((s) => s.channel).filter((c) => getConnector(c)) },
-    opts
-  );
+  // Only channels actually connected for this client: an unconnected Facebook /
+  // Instagram must not turn every auto-published post into PARTIAL.
+  const channels: SocialChannel[] = [];
+  for (const s of post.socialPosts) {
+    const connector = getConnector(s.channel);
+    if (connector && (await connector.isConnected(post.clientAccountId).catch(() => false))) channels.push(s.channel);
+  }
+  return publishBlogTargets(id, { wordpress: !!creds, channels }, opts);
 }

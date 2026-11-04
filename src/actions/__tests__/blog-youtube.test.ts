@@ -61,9 +61,14 @@ describe("getYoutubeConnection", () => {
 });
 
 describe("disconnectYoutube", () => {
-  it("refuses members", async () => {
+  it("lets members disconnect", async () => {
     (requireAdminOrManager as jest.Mock).mockResolvedValueOnce({ userId: "u2", role: "MEMBER" });
-    expect(await disconnectYoutube("c1")).toMatchObject({ ok: false });
+    expect(await disconnectYoutube("c1")).toEqual({ ok: true });
+    expect(deleteConnection).toHaveBeenCalledWith("c1");
+  });
+  it("rejects clients", async () => {
+    (requireAdminOrManager as jest.Mock).mockRejectedValueOnce(new Error("Forbidden"));
+    await expect(disconnectYoutube("c1")).rejects.toThrow("Forbidden");
     expect(deleteConnection).not.toHaveBeenCalled();
   });
   it("deletes for managers", async () => {

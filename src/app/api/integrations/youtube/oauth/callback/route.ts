@@ -5,7 +5,7 @@ import { type NextRequest } from "next/server";
 import { exchangeCode, verifyState } from "@/lib/youtube/oauth";
 import { fetchMyChannel, saveConnection } from "@/lib/youtube/connection";
 import { connectErrorCode } from "@/lib/youtube/connect-messages";
-import { signedInManager, youtubeRedirect } from "../../redirect";
+import { signedInTeamUser, youtubeRedirect } from "../../redirect";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +14,8 @@ export async function GET(req: NextRequest) {
   const state = verifyState(url.searchParams.get("state") ?? "");
   if (!state) return youtubeRedirect(req, "error", "expired");
 
-  const user = await signedInManager();
-  if (!user || user.id !== state.userId || !user.isManager) return youtubeRedirect(req, "error", "wrong_user");
+  const user = await signedInTeamUser();
+  if (!user || user.id !== state.userId || !user.isTeam) return youtubeRedirect(req, "error", "wrong_user");
 
   if (url.searchParams.get("error")) return youtubeRedirect(req, "error", "cancelled");
   const code = url.searchParams.get("code");

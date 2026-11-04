@@ -12,10 +12,10 @@ export function youtubeRedirect(req: NextRequest, status: "connected" | "error",
   return NextResponse.redirect(url);
 }
 
-/** The signed-in user when they're an admin or manager (role read from the DB, not the token). */
-export async function signedInManager(): Promise<{ id: string; isManager: boolean } | null> {
+/** The signed-in user, and whether they're on the team (ADMIN / MANAGER / MEMBER; role read from the DB, not the token). */
+export async function signedInTeamUser(): Promise<{ id: string; isTeam: boolean } | null> {
   const id = (await auth())?.user?.id;
   if (!id) return null;
   const u = await prisma.user.findUnique({ where: { id }, select: { role: true } });
-  return { id, isManager: u?.role === "ADMIN" || u?.role === "MANAGER" };
+  return { id, isTeam: u?.role === "ADMIN" || u?.role === "MANAGER" || u?.role === "MEMBER" };
 }

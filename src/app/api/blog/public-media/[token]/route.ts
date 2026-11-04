@@ -1,0 +1,29 @@
+// GET /api/blog/public-media/[token]
+// The one file a signed token names, for Meta to download: a blog Short (MP4,
+// Range-aware) or a post's featured image (JPEG). No session: the 1-hour token
+// is the auth (src/lib/meta/public-media.ts).
+import prisma from "@/lib/prisma";
+import { verifyMediaToken } from "@/lib/meta/public-media";
+import { featuredImageJpeg } from "@/lib/meta/image";
+import { streamDriveFile } from "@/lib/video-editor/drive-stream";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+const notFound = () => Response.json({ error: "Not found" }, { status: 404 });
+
+export async function GET(req: Request, { params }: { params: Promise<{ token: string }> }) {
+  const t = verifyMediaToken((await params).token);
+  if (!t) return notFound();
+
+  if (t.kind === "video") {
+    const v = await prisma.blogVideo.findUnique({ where: { id: t.id }, select: { driveFileId: true, status: true } });
+    if (!v?.driveFileId || v.status !== "READY") return notFound();
+    return streamDriveFile(v.driveFileId, req);
+  }
+
+  const post = await prisma.blogPost.findUnique({ where: { id: t.id }, select: { imageDriveFileId: true } });
+  if (!post?.imageDriveFileId) return notFound();
+  const bytes = await featuredImageJpeg(post.imageDriveFileId);
+  return new Response(new Uint8Array(bytes), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store" } });
+}

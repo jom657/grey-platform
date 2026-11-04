@@ -19,6 +19,11 @@ jest.mock("sharp", () => ({
   },
 }));
 jest.mock("@/lib/blog/channels", () => ({ getConnector: jest.fn() }));
+jest.mock("@/lib/meta/public-media", () => ({
+  publicMediaUrl: jest.fn(() => {
+    throw new Error("Videos need a public MagnetOS URL");
+  }),
+}));
 jest.mock("@/lib/blog/template/map", () => ({ ...jest.requireActual("@/lib/blog/template/map"), localMapFor: jest.fn(async () => null) }));
 
 import prisma from "@/lib/prisma";
@@ -28,6 +33,7 @@ import { getConnector } from "@/lib/blog/channels";
 import { publishBlogTargets, publishBlogPostEverywhere, rollupStatus } from "@/lib/blog/publish";
 import { SULFUR_CTX, SULFUR_DOC } from "./fixtures/sulfur-doc";
 import { localMapFor } from "@/lib/blog/template/map";
+import { publicMediaUrl } from "@/lib/meta/public-media";
 
 const db = prisma as unknown as {
   blogPost: { findUnique: jest.Mock; updateMany: jest.Mock; update: jest.Mock };
@@ -67,6 +73,7 @@ beforeEach(() => {
   (wpCreatePost as jest.Mock).mockResolvedValue({ id: 42, url: "https://acme.com/t/", metaSet: true });
   (getConnector as jest.Mock).mockImplementation((c: string) => (c === "GBP" ? gbp : null));
   gbp.publish.mockResolvedValue({ externalId: "gbp/1" });
+  gbp.isConnected.mockResolvedValue(true);
 });
 
 const finalData = () => db.blogPost.update.mock.calls.at(-1)[0].data;
@@ -131,6 +138,18 @@ it("publishes WordPress then GBP with the blog link; manual channels untouched",
   expect(finalData()).toEqual(expect.objectContaining({ status: "PUBLISHED", approvedById: "u1" }));
 });
 
+it("uses the signed public image url for connectors", async () => {
+  (publicMediaUrl as jest.Mock).mockReturnValueOnce("https://app.test/m/img");
+  await publishBlogTargets("b1", BOTH, { userId: "u1" });
+  expect(publicMediaUrl).toHaveBeenCalledWith("image", "b1");
+  expect(gbp.publish).toHaveBeenCalledWith(expect.objectContaining({ imageUrl: "https://app.test/m/img" }));
+});
+
+it("falls back to the Drive url when the app url isn't public", async () => {
+  await publishBlogTargets("b1", BOTH, { userId: "u1" });
+  expect(gbp.publish).toHaveBeenCalledWith(expect.objectContaining({ imageUrl: "https://drive/img1" }));
+});
+
 it("GBP only: no WordPress call, no link", async () => {
   expect(await publishBlogTargets("b1", { wordpress: false, channels: ["GBP"] })).toEqual({ ok: true, status: "PUBLISHED" });
   expect(wpCreatePost).not.toHaveBeenCalled();
@@ -190,6 +209,22 @@ it("publishBlogPostEverywhere picks WordPress (when set up) + connected channels
   await publishBlogPostEverywhere("b1");
   expect(wpCreatePost).not.toHaveBeenCalled();
   expect(gbp.publish).toHaveBeenCalledWith(expect.objectContaining({ link: null }));
+});
+
+it("auto-publish skips a channel whose connector isn't connected for this client", async () => {
+  const fb = { channel: "FACEBOOK", isConnected: jest.fn(async () => false), publish: jest.fn() };
+  (getConnector as jest.Mock).mockImplementation((c: string) => (c === "GBP" ? gbp : c === "FACEBOOK" ? fb : null));
+  db.blogPost.findUnique.mockResolvedValue({
+    ...post,
+    socialPosts: [
+      { id: "s1", channel: "GBP", text: "g", status: "PENDING" },
+      { id: "s2", channel: "FACEBOOK", text: "f", status: "PENDING" },
+    ],
+  });
+  await publishBlogPostEverywhere("b1", { auto: true });
+  expect(fb.isConnected).toHaveBeenCalledWith("cla");
+  expect(fb.publish).not.toHaveBeenCalled();
+  expect(gbp.publish).toHaveBeenCalled();
 });
 
 describe("LOCAL posts: map footer", () => {

@@ -25,6 +25,7 @@ import { ALL_CHANNELS, CHANNEL_LABELS, CONNECTED_CHANNELS, SOCIAL_ENABLED } from
 import type { BlogDesign } from '@/lib/blog/template/brand'
 import { BlogDesignSection } from './BlogDesignSection'
 import { YoutubeConnectRow } from './YoutubeConnectRow'
+import { MetaConnectRow } from './MetaConnectRow'
 
 type Settings = Awaited<ReturnType<typeof getBlogSettings>>
 
@@ -353,6 +354,11 @@ export function BlogSettingsSheet({
                   : 'Video embeds need YOUTUBE_API_KEY on the server (YouTube Data API v3). Until then this is saved but not used.'}
               </p>
               <YoutubeConnectRow clientAccountId={clientAccountId} />
+            </section>
+
+            <section className="space-y-2 border-t border-border/60 pt-4">
+              <Label>Facebook &amp; Instagram</Label>
+              <MetaConnectRow clientAccountId={clientAccountId} />
             </section>
 
             <section className="space-y-2 border-t border-border/60 pt-4">

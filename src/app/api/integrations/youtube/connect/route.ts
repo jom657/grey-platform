@@ -3,14 +3,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { buildAuthUrl, isYoutubeUploadConfigured, signState } from "@/lib/youtube/oauth";
-import { signedInManager, youtubeRedirect } from "../redirect";
+import { signedInTeamUser, youtubeRedirect } from "../redirect";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const user = await signedInManager();
+  const user = await signedInTeamUser();
   if (!user) return NextResponse.redirect(new URL("/login", req.url));
-  if (!user.isManager) return new NextResponse("Only admins and managers can connect YouTube", { status: 403 });
+  if (!user.isTeam) return new NextResponse("Only team members can connect YouTube", { status: 403 });
 
   const clientAccountId = new URL(req.url).searchParams.get("clientAccountId") ?? "";
   const client = clientAccountId ? await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { id: true } }) : null;

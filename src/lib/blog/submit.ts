@@ -256,11 +256,15 @@ export async function submitBlogPost(input: BlogSubmitInput, now = new Date()) {
     const media = await renderGraphics(input.clientAccountId, mediaCheck.items, slug, ctx.clientName);
     if (media.warnings.length) warning = [warning, ...media.warnings].filter(Boolean).join("; ");
 
-    const socialCreate = channels.map((channel: SocialChannel) => ({
-      channel,
-      text: v.social[channel]!,
-      status: getConnector(channel) ? ("PENDING" as const) : ("MANUAL" as const),
-    }));
+    // A channel publishes only when its connector is connected for this client;
+    // otherwise it's a copy-ready Manual draft.
+    const socialCreate = await Promise.all(
+      channels.map(async (channel: SocialChannel) => {
+        const connector = getConnector(channel);
+        const live = !!connector && (await connector.isConnected(input.clientAccountId).catch(() => false));
+        return { channel, text: v.social[channel]!, status: live ? ("PENDING" as const) : ("MANUAL" as const) };
+      })
+    );
 
     const row = await prisma.blogPost.create({
       data: {

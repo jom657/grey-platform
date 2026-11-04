@@ -12,6 +12,7 @@ import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
 import { ProjectCrmTab } from "./project-crm/ProjectCrmTab";
 import { ProjectLsaTab } from "./project-lsa/ProjectLsaTab";
 import { ProjectBlogTab } from "./project-blog/ProjectBlogTab";
+import { resolveTabParam } from "@/lib/project-tabs";
 import { ClientRequestForm } from "./project-requests/ClientRequestForm";
 import { ApprovalsTab } from "./project-approvals/ApprovalsTab";
 import { ProjectFormsTab } from "./project-forms-tab";
@@ -29,7 +30,7 @@ import type { OnboardingCounts, ServicePlanItem } from "@/actions/onboarding";
 import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2, ListChecks, ClipboardList, Megaphone, Newspaper } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "forms" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals" | "lsa" | "blog" | "analytics";
+type Tab = "boards" | "forms" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals" | "lsa" | "content" | "analytics";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -86,7 +87,7 @@ interface ProjectPageTabsProps {
    *  regular Board tab. */
   isClientUser: boolean;
   /** True when the project is linked to a client (ClientAccount): shows the
-   *  "Blog" tab (blog tracker; read-only for CLIENT users). */
+   *  "Content" tab (blog tracker + placements; read-only for CLIENT users). */
   blogEnabled: boolean;
   /** CLIENT onboarding tallies — drives the "Finish setup" header pill. Null
    *  for team viewers (no onboarding to finish on their behalf). */
@@ -141,15 +142,10 @@ export function ProjectPageTabs({
     "crm",
     "approvals",
     "lsa",
-    "blog",
+    "content",
     "analytics",
   ];
-  const initialTab = ((): Tab => {
-    const raw = searchParams.get("tab");
-    return raw && (validTabs as readonly string[]).includes(raw)
-      ? (raw as Tab)
-      : "boards";
-  })();
+  const initialTab = resolveTabParam<Tab>(searchParams.get("tab"), validTabs, "boards");
   const [tab, setTab] = useState<Tab>(initialTab);
 
   // Drives the client request submission modal. The "New request" header
@@ -163,8 +159,9 @@ export function ProjectPageTabs({
   // nothing because the component is already mounted.
   useEffect(() => {
     const raw = searchParams.get("tab");
-    if (raw && (validTabs as readonly string[]).includes(raw)) {
-      setTab(raw as Tab);
+    if (raw) {
+      const next = resolveTabParam<Tab | "">(raw, validTabs, "");
+      if (next) setTab(next);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
@@ -370,7 +367,7 @@ export function ProjectPageTabs({
                 ? [{ id: "lsa" as Tab, label: "LSA", Icon: Megaphone }]
                 : []),
               ...(blogEnabled
-                ? [{ id: "blog" as Tab, label: "Blog", Icon: Newspaper }]
+                ? [{ id: "content" as Tab, label: "Content", Icon: Newspaper }]
                 : []),
               { id: "activity",     label: "Activity",       Icon: Activity   },
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
@@ -440,7 +437,7 @@ export function ProjectPageTabs({
           />
         )}
         {tab === "lsa" && lsaLinked && <ProjectLsaTab projectId={projectId} />}
-        {tab === "blog" && blogEnabled && <ProjectBlogTab projectId={projectId} />}
+        {tab === "content" && blogEnabled && <ProjectBlogTab projectId={projectId} />}
         {tab === "analytics" && (magnetClientId != null || !isClientUser) && (
           <ProjectAnalyticsSummaryTab
             projectId={projectId}

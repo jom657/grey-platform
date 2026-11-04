@@ -2,13 +2,13 @@ import type { SocialChannel } from "@prisma/client";
 
 export const BLOG_AUTOMATION_KEY = "blog-social";
 
-/** Social posting is paused while the blog pipeline is aligned with the skills (spec §9). */
-export const SOCIAL_ENABLED = false;
+/** Social posting is on: the writer drafts one text per channel in the client's Blog settings. */
+export const SOCIAL_ENABLED = true;
 
 export const ALL_CHANNELS: SocialChannel[] = ["GBP", "FACEBOOK", "INSTAGRAM", "LINKEDIN", "X", "PINTEREST"];
 
 /** Channels with a live connector (keep in sync with src/lib/blog/channels/index.ts). Others publish as Manual drafts. */
-export const CONNECTED_CHANNELS: SocialChannel[] = ["GBP"];
+export const CONNECTED_CHANNELS: SocialChannel[] = ["GBP", "FACEBOOK", "INSTAGRAM"];
 
 export const CHANNEL_LIMITS: Record<SocialChannel, number> = {
   GBP: 1500,

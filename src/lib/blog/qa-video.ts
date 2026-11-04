@@ -183,6 +183,8 @@ export async function adoptVersion(versionId: string): Promise<boolean> {
     youtubeUploadedAt: null,
     youtubeUploadedById: null,
   };
+  // Same for the Reels: a new video can be shared again.
+  await prisma.blogVideoShare.deleteMany({ where: { blogVideo: { blogPostId: post.id } } });
   await prisma.blogVideo.upsert({
     where: { blogPostId: post.id },
     create: { blogPostId: post.id, clientAccountId: post.clientAccountId, photoIds: [], ...data },

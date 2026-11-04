@@ -24,6 +24,7 @@ import { detectSiteBrand } from "@/lib/blog/template/detect";
 import { siteSetupCss } from "@/lib/blog/template/site-css";
 import { isYoutubeConfigured, listChannelVideos } from "@/lib/youtube/channel";
 import { BLOG_AUTOMATION_KEY, BLOG_LIMITS, CHANNEL_LIMITS } from "@/lib/blog/constants";
+import { markSocialPosted, unmarkSocialPosted } from "@/lib/blog/mark-posted";
 
 type ActionResult = { ok: true } | { ok: false; error: string };
 const CONTENT_PATH = "/tools/content";
@@ -31,11 +32,9 @@ const CONTENT_PATH = "/tools/content";
 const clean = (s: string) => s.replace(/\s*[–—]\s*/g, ", ").trim();
 const fail = (e: unknown): ActionResult => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
 
-/** Blog settings hold the client's WordPress login: admins + managers only (members run posts, not settings). */
+/** Blog settings (WordPress login, channels, design): every team role; CLIENT never. The password is never returned. */
 async function requireSettingsAccess() {
-  const s = await requireAdminOrManager();
-  if (s.role !== "ADMIN" && s.role !== "MANAGER") throw new Error("Only admins and managers can change Blog settings");
-  return s;
+  return requireAdminOrManager();
 }
 
 /** Blog settings sheet (Automations → Blog & Social → Clients). Never returns the WP password. */
@@ -462,7 +461,7 @@ export async function listBlogClients(): Promise<{ id: string; businessName: str
 
 /**
  * Team → "Share with client" (blog-pipeline Step 7, tag the client): the draft
- * shows up in the client's project → Blog tab for Approve / Post now / Request
+ * shows up in the client's project → Content tab for Approve / Post now / Request
  * changes. Only drafts that aren't live; re-sharing after changes clears the note.
  */
 export async function shareBlogPostWithClient(id: string): Promise<ActionResult> {
@@ -491,4 +490,24 @@ export async function shareBlogPostWithClient(id: string): Promise<ActionResult>
   await notifyClientOfShare(post);
   revalidatePath(CONTENT_PATH);
   return { ok: true };
+}
+
+/** Placements → Mark as posted: a manual channel the team posted by hand, with its link. */
+export async function markSocialPostedAction(blogPostId: string, channel: SocialChannel, url: string): Promise<ActionResult> {
+  const { userId } = await requireAdminOrManager();
+  const row = await prisma.socialPost.findUnique({ where: { blogPostId_channel: { blogPostId, channel } }, select: { id: true } });
+  if (!row) return { ok: false, error: "That channel isn't part of this post" };
+  const r = await markSocialPosted(row.id, url, userId);
+  revalidatePath(CONTENT_PATH);
+  return r;
+}
+
+/** Placements → Mark as not posted: undo a link added by hand. */
+export async function unmarkSocialPostedAction(blogPostId: string, channel: SocialChannel): Promise<ActionResult> {
+  await requireAdminOrManager();
+  const row = await prisma.socialPost.findUnique({ where: { blogPostId_channel: { blogPostId, channel } }, select: { id: true } });
+  if (!row) return { ok: false, error: "That channel isn't part of this post" };
+  const r = await unmarkSocialPosted(row.id);
+  revalidatePath(CONTENT_PATH);
+  return r;
 }

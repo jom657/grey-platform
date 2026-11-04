@@ -74,9 +74,18 @@ it("client view hides Tier 2, rejected rows and every internal column", () => {
     [post("p3", { topicId: "t3", status: "PUBLISHED", wpUrl: "https://acme.com/p3/", publishedAt: new Date("2026-10-03T00:00:00Z") }), post("rej", { status: "REJECTED" })]
   );
   const client = clientTrackerRows(rows);
+  // Client-safe placement fields only (no scores, notes, errors).
+  const safe = (blogPostId: string | null) => ({ placements: [], blogPostId, inClientReview: false, kind: "AUTHORITY", localArea: null });
   expect(client).toEqual([
-    { key: "t1", title: "t1 title", status: "Planned", liveUrl: null, publishedAt: null },
-    { key: "t3", title: "p3 post", status: "Published", liveUrl: "https://acme.com/p3/", publishedAt: new Date("2026-10-03T00:00:00Z") },
+    { key: "t1", title: "t1 title", status: "Planned", liveUrl: null, publishedAt: null, ...safe(null) },
+    {
+      key: "t3",
+      title: "p3 post",
+      status: "Published",
+      liveUrl: "https://acme.com/p3/",
+      publishedAt: new Date("2026-10-03T00:00:00Z"),
+      ...safe("p3"),
+    },
   ]);
 });
 
@@ -104,4 +113,58 @@ it("carries the post kind and local area onto the row", () => {
   const local = rows.find((r) => r.blogPostId === "p1")!;
   expect(local).toMatchObject({ kind: "LOCAL", localArea: "Hyde Park" });
   expect(rows.find((r) => r.blogPostId === "p2")).toMatchObject({ kind: "AUTHORITY", localArea: null });
+});
+
+describe("placements", () => {
+  const input = (over: Partial<NonNullable<TrackerPost["placementInput"]>> = {}): NonNullable<TrackerPost["placementInput"]> => ({
+    status: "PUBLISHED",
+    wpPostId: 9,
+    wpUrl: "https://acme.com/p/",
+    publishedAt: new Date("2026-11-02T00:00:00Z"),
+    error: null,
+    wordpressConfigured: true,
+    socialPosts: [
+      { channel: "GBP", status: "FAILED", url: null, error: "GBP down", publishedAt: null, markedPostedById: null },
+      { channel: "LINKEDIN", status: "MANUAL", url: null, error: null, publishedAt: null, markedPostedById: null },
+    ],
+    video: null,
+    connections: { youtube: false, facebook: false, instagram: false },
+    ...over,
+  });
+
+  it("row carries placements from placementInput", () => {
+    const [row] = buildTrackerRows(
+      [],
+      [
+        post("p1", {
+          status: "PUBLISHED",
+          wpUrl: "https://acme.com/p/",
+          placementInput: input(),
+          wpEditUrl: "https://acme.com/wp-admin/post.php?post=9&action=edit",
+          videoProjectId: "vp1",
+          manualTexts: { LINKEDIN: "Read our post" },
+        }),
+      ]
+    );
+    expect(row.placements.map((p) => `${p.destination} ${p.state}`)).toEqual(["WEBSITE LIVE", "GOOGLE FAILED", "LINKEDIN MANUAL"]);
+    expect(row).toMatchObject({
+      postStatus: "PUBLISHED",
+      wpEditUrl: "https://acme.com/wp-admin/post.php?post=9&action=edit",
+      videoProjectId: "vp1",
+      manualTexts: { LINKEDIN: "Read our post" },
+    });
+  });
+
+  it("topic without a post has no placements", () => {
+    const [row] = buildTrackerRows([topic("t1")], []);
+    expect(row).toMatchObject({ placements: [], postStatus: null, wpEditUrl: null, videoProjectId: null, manualTexts: {} });
+  });
+
+  it("client row hides failed placements", () => {
+    const rows = buildTrackerRows([], [post("p1", { status: "PUBLISHED", wpUrl: "https://acme.com/p/", placementInput: input() })]);
+    const [c] = clientTrackerRows(rows);
+    expect(c.placements.map((p) => `${p.destination} ${p.state}`)).toEqual(["WEBSITE LIVE", "GOOGLE GOING_OUT"]);
+    expect(c).toMatchObject({ blogPostId: "p1", inClientReview: false, kind: "AUTHORITY", localArea: null });
+    expect(JSON.stringify(c)).not.toContain("GBP down");
+  });
 });

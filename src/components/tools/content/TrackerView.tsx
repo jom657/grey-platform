@@ -3,30 +3,35 @@
 import { useState, useTransition } from "react";
 import { RefreshCw, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getBlogTracker } from "@/actions/blog-tracker";
-import type { TrackerRow } from "@/lib/blog/tracker";
+import { getBlogTracker, type TrackerData } from "@/actions/blog-tracker";
 import { TrackerTable, downloadTrackerCsv, removeTrackerTopic } from "./TrackerTable";
 import { BlogPostPanel } from "./BlogPostPanel";
 import { ClientSelect } from "./ClientSelect";
+import type { PanelFocus } from "@/lib/blog/placement-actions";
+import { needsYouKeys, type NeedsYouKey } from "@/lib/blog/needs-you";
+import { NeedsYouStrip } from "./NeedsYouStrip";
+import { CONTENT_TAB_EVENT } from "./ContentTabs";
 
 const ALL = "__all";
 
 // Tools → Content → Tracker: every client's keywords and posts, idea → published.
 export function TrackerView({
-  initialRows,
+  initial,
   clients,
 }: {
-  initialRows: TrackerRow[];
+  initial: TrackerData;
   clients: { id: string; businessName: string }[];
 }) {
-  const [rows, setRows] = useState(initialRows);
+  const [data, setData] = useState(initial);
+  const [filter, setFilter] = useState<NeedsYouKey | null>(null);
+  const rows = filter ? data.rows.filter((r) => needsYouKeys(r).includes(filter)) : data.rows;
   const [client, setClient] = useState(ALL);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; focus?: PanelFocus } | null>(null);
   const [loading, startLoading] = useTransition();
 
   const refetch = (c = client) =>
     startLoading(async () =>
-      setRows(await getBlogTracker(c === ALL ? undefined : c)),
+      setData(await getBlogTracker(c === ALL ? undefined : c)),
     );
 
   return (
@@ -74,18 +79,29 @@ export function TrackerView({
         </Button>
       </div>
 
+      <NeedsYouStrip
+        counts={data.needsYou}
+        active={filter}
+        onSelect={(k) => {
+          if (k === "KEYWORDS") return void window.dispatchEvent(new CustomEvent(CONTENT_TAB_EVENT, { detail: "keywords" }));
+          setFilter(k);
+        }}
+      />
+
       <TrackerTable
         rows={rows}
         showClient={client === ALL}
-        onOpen={setOpenId}
+        onOpen={(id, focus) => setOpen({ id, focus })}
         onRemove={(id) => removeTrackerTopic(id, () => refetch())}
+        onChanged={() => refetch()}
       />
 
-      {openId && (
+      {open && (
         <BlogPostPanel
-          key={openId}
-          id={openId}
-          onOpenChange={(o) => !o && setOpenId(null)}
+          key={`${open.id}:${open.focus ?? ""}`}
+          id={open.id}
+          focus={open.focus}
+          onOpenChange={(o) => !o && setOpen(null)}
           onChanged={() => refetch()}
         />
       )}

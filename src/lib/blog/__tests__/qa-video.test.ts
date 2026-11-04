@@ -6,6 +6,7 @@ jest.mock("@/lib/prisma", () => ({
     videoPreset: { findFirst: jest.fn() },
     videoVersion: { findUnique: jest.fn(), findFirst: jest.fn() },
     blogVideo: { findUnique: jest.fn(), findFirst: jest.fn(), upsert: jest.fn(), update: jest.fn(async () => ({})) },
+    blogVideoShare: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     clientAccount: { findUnique: jest.fn() },
     videoRun: { findUnique: jest.fn() },
   },
@@ -174,6 +175,10 @@ describe("adoptVersion", () => {
       youtubeUploadedAt: null,
       youtubeUploadedById: null,
     });
+  });
+  it("resets the Reel shares so the new version can be shared again", async () => {
+    await adoptVersion("v3");
+    expect(db.blogVideoShare.deleteMany).toHaveBeenCalledWith({ where: { blogVideo: { blogPostId: POST.id } } });
   });
 });
 

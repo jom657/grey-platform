@@ -19,6 +19,9 @@ import {
 import { ClientBlogView } from "./ClientBlogView";
 import { KeywordsView } from "@/components/tools/content/KeywordsView";
 import { BlogPostPanel } from "@/components/tools/content/BlogPostPanel";
+import type { PanelFocus } from "@/lib/blog/placement-actions";
+import { needsYouKeys, type NeedsYouKey } from "@/lib/blog/needs-you";
+import { NeedsYouStrip } from "@/components/tools/content/NeedsYouStrip";
 
 type Research = Awaited<ReturnType<typeof listKeywordResearch>>;
 
@@ -44,7 +47,7 @@ function SectionHeader({
 }
 
 /**
- * Project → Blog: the client's blog tracker (MagnetOS's "Blogs" tab). Team sees
+ * Project → Content: the client's blog tracker (MagnetOS's "Blogs" tab). Team sees
  * every column and, as ADMIN/MANAGER, the keyword lists to approve and the posts
  * to open. CLIENT users get a read-only list of planned / in review / published.
  */
@@ -52,7 +55,8 @@ export function ProjectBlogTab({ projectId }: { projectId: string }) {
   const [data, setData] = useState<ProjectBlogData | null>(null);
   const [research, setResearch] = useState<Research | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; focus?: PanelFocus } | null>(null);
+  const [filter, setFilter] = useState<NeedsYouKey | null>(null);
 
   const apply = useCallback(async (d: ProjectBlogData) => {
     setData(d);
@@ -102,6 +106,7 @@ export function ProjectBlogTab({ projectId }: { projectId: string }) {
       <ClientBlogView
         projectId={projectId}
         rows={data.rows}
+        counts={data.counts}
         drafts={data.drafts}
         keywordLists={data.keywordLists}
         canPostNow={data.canPostNow}
@@ -150,9 +155,19 @@ export function ProjectBlogTab({ projectId }: { projectId: string }) {
             </div>
           }
         />
+        <NeedsYouStrip
+          counts={data.needsYou}
+          active={filter}
+          onSelect={(k) => {
+            if (k === "KEYWORDS")
+              return void document.getElementById("keyword-research")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            setFilter(k);
+          }}
+        />
         <TrackerTable
-          rows={data.rows}
-          onOpen={data.canManage ? setOpenId : undefined}
+          rows={filter ? data.rows.filter((r) => needsYouKeys(r).includes(filter)) : data.rows}
+          onOpen={data.canManage ? (id, focus) => setOpen({ id, focus }) : undefined}
+          onChanged={() => void load()}
           onRemove={
             data.canManage
               ? (id) => removeTrackerTopic(id, () => void load())
@@ -173,7 +188,7 @@ export function ProjectBlogTab({ projectId }: { projectId: string }) {
       </section>
 
       {data.canManage && research && (
-        <section className="space-y-3">
+        <section id="keyword-research" className="scroll-mt-4 space-y-3">
           <SectionHeader icon={Search} title="Keyword research" />
           <KeywordsView
             initialRuns={research}
@@ -185,11 +200,12 @@ export function ProjectBlogTab({ projectId }: { projectId: string }) {
         </section>
       )}
 
-      {openId && (
+      {open && (
         <BlogPostPanel
-          key={openId}
-          id={openId}
-          onOpenChange={(o) => !o && setOpenId(null)}
+          key={`${open.id}:${open.focus ?? ""}`}
+          id={open.id}
+          focus={open.focus}
+          onOpenChange={(o) => !o && setOpen(null)}
           onChanged={() => void load()}
         />
       )}
