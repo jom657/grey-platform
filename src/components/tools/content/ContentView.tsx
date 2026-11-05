@@ -8,7 +8,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { dismissRun, getContentData, retryRun, writeTopicNow } from "@/actions/blog-content";
+import { makePostQaVideo } from "@/actions/blog-qa-video";
 import {
+  asVideoRow,
   buildContentRows,
   countByFilter,
   defaultFilter,
@@ -43,6 +45,7 @@ const FILTERS: { id: ContentFilter; label: string }[] = [
   { id: "IDEAS", label: "Ideas" },
   { id: "IN_PROGRESS", label: "In progress" },
   { id: "PUBLISHED", label: "Published" },
+  { id: "VIDEOS", label: "Videos" },
   { id: "REJECTED", label: "Rejected" },
 ];
 
@@ -162,8 +165,26 @@ export function ContentView({
     }
   };
 
+  /** Starts the video in the background; the row keeps its place and says how it's going. */
+  const makeVideo = async (row: ContentRowView, blogPostId: string) => {
+    try {
+      const r = await makePostQaVideo(blogPostId);
+      if (!r.ok) return void toast.error(r.error);
+      setSticky((s) => new Set(s).add(row.key));
+      toast.success(`Making a video for "${row.title}". This usually takes 10 to 30 minutes`, {
+        action: { label: "Show me", onClick: () => choose("VIDEOS") },
+      });
+      await refetch();
+    } catch {
+      toast.error("That didn't go through. Try again");
+    }
+  };
+
   const onAction = async (row: ContentRowView, action: ContentAction) => {
     switch (action.kind) {
+      case "MAKE_VIDEO":
+        setStarting(row.key);
+        return makeVideo(row, action.blogPostId).finally(() => setStarting(null));
       case "WRITE":
         return startFrom(row, () => writeTopicNow(action.topicId));
       case "RETRY":
@@ -278,13 +299,14 @@ export function ContentView({
           filter={filter}
           onSeeIdeas={() => choose("IDEAS")}
           onFindIdeas={() => setDialog({ kind: "ideas", clientId: clientFilter })}
+          onSeeDrafts={() => choose("NEEDS_YOU")}
         />
       ) : (
         <ul className="overflow-hidden rounded-2xl border border-border/60 bg-card">
           {shown.map((r) => (
             <ContentRow
               key={r.key}
-              row={r}
+              row={filter === "VIDEOS" ? asVideoRow(r) : r}
               showClient={!fixedClient && !clientFilter}
               details={details}
               starting={starting === r.key}
@@ -295,6 +317,7 @@ export function ContentView({
                 await dismissRun(id);
                 await refetch();
               }}
+              onMakeVideo={makeVideo}
             />
           ))}
         </ul>
@@ -397,12 +420,23 @@ export function ContentView({
   );
 }
 
-function EmptyState({ filter, onSeeIdeas, onFindIdeas }: { filter: ContentFilter; onSeeIdeas: () => void; onFindIdeas: () => void }) {
+function EmptyState({
+  filter,
+  onSeeIdeas,
+  onFindIdeas,
+  onSeeDrafts,
+}: {
+  filter: ContentFilter;
+  onSeeIdeas: () => void;
+  onFindIdeas: () => void;
+  onSeeDrafts: () => void;
+}) {
   const copy: Record<ContentFilter, { title: string; body: string }> = {
     NEEDS_YOU: { title: "Nothing needs you right now", body: "Pick an idea to write next." },
     IDEAS: { title: "No ideas yet", body: "Find topics this client could rank for, then choose which ones to keep." },
     IN_PROGRESS: { title: "Nothing is being worked on", body: "Posts show here while they're being written or waiting for the client." },
     PUBLISHED: { title: "Nothing published yet", body: "Posts show here once they're live." },
+    VIDEOS: { title: "No videos yet", body: "Click Make video on a draft. Its video shows here while it's being made and shared." },
     REJECTED: { title: "Nothing rejected", body: "Rejected drafts show here with their notes." },
   };
   return (
@@ -420,6 +454,11 @@ function EmptyState({ filter, onSeeIdeas, onFindIdeas }: { filter: ContentFilter
       {filter === "IDEAS" && (
         <Button size="sm" className="mt-4" onClick={onFindIdeas}>
           Find new ideas
+        </Button>
+      )}
+      {filter === "VIDEOS" && (
+        <Button variant="outline" size="sm" className="mt-4" onClick={onSeeDrafts}>
+          See drafts
         </Button>
       )}
     </div>

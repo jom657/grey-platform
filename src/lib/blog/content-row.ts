@@ -8,7 +8,7 @@ import type { Destination, Placement, PlacementPart } from "./placements";
 import type { ResearchRow } from "./research/score";
 import { panelFocusFor, type PanelFocus } from "./placement-actions";
 
-export type ContentFilter = "NEEDS_YOU" | "IDEAS" | "IN_PROGRESS" | "PUBLISHED" | "REJECTED";
+export type ContentFilter = "NEEDS_YOU" | "IDEAS" | "IN_PROGRESS" | "PUBLISHED" | "VIDEOS" | "REJECTED";
 
 export type ContentAction =
   | { kind: "WRITE"; topicId: string }
@@ -17,7 +17,17 @@ export type ContentAction =
   | { kind: "SETUP"; clientAccountId: string }
   | { kind: "PUBLISHING_SETUP"; clientAccountId: string }
   | { kind: "PANEL"; blogPostId: string; focus?: PanelFocus }
+  | { kind: "MAKE_VIDEO"; blogPostId: string }
   | { kind: "LINK"; url: string };
+
+/** The row as the Videos filter shows it: the video's status and next step, not the post's. */
+export type VideoRowFields = {
+  statusLine: string;
+  tone: "default" | "warning" | "danger" | "success";
+  label: string;
+  primary: boolean;
+  action: ContentAction;
+};
 
 export type ContentRowView = {
   key: string;
@@ -34,6 +44,10 @@ export type ContentRowView = {
   removableTopicId: string | null;
   /** Placement icons and the details facts; null for rows that aren't a topic or post. */
   tracker: TrackerRow | null;
+  /** Set once the post has a video in any state; puts the row in the Videos filter. */
+  video: VideoRowFields | null;
+  /** The post can start a Q&A video from the list. */
+  canMakeVideo: boolean;
 };
 
 export type ContentRunView = {
@@ -72,9 +86,13 @@ const DESTINATION_NAME: Record<Destination, string> = {
 const WRITING = "Writing now. You can leave this page";
 const RESEARCHING = "Looking for ideas";
 const PUBLISHING = "Publishing now";
+const MAKING_VIDEO = "Making the video";
+const MAKING_FINAL = "Making the final version";
+const SHARING = "Sharing now";
 
 /** The row is being worked on right now (shows a spinner). */
-export const isWorkingLine = (line: string) => line === WRITING || line === RESEARCHING || line === PUBLISHING;
+export const isWorkingLine = (line: string) =>
+  [WRITING, RESEARCHING, PUBLISHING, MAKING_VIDEO, MAKING_FINAL, SHARING].includes(line);
 
 const names = (list: string[]) =>
   list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
@@ -85,7 +103,7 @@ const destinationsWhere = (placements: Placement[], match: (x: PlacementPart) =>
 type Fields = Pick<ContentRowView, "statusLine"> & Partial<Pick<ContentRowView, "tone" | "label" | "primary" | "action" | "filters" | "dismissRunId" | "removableTopicId">>;
 
 function base(r: { key: string; clientAccountId: string; clientName: string; title: string; tracker: TrackerRow | null }, f: Fields): ContentRowView {
-  return { tone: "default", label: null, primary: false, action: null, filters: [], dismissRunId: null, removableTopicId: null, ...r, ...f };
+  return { tone: "default", label: null, primary: false, action: null, filters: [], dismissRunId: null, removableTopicId: null, video: null, canMakeVideo: false, ...r, ...f };
 }
 
 const fromTracker = (t: TrackerRow, f: Fields) =>
@@ -189,6 +207,63 @@ function postRow(t: TrackerRow): ContentRowView {
   });
 }
 
+const isVideoPart = (x: PlacementPart) => x.ref.type === "youtube" || x.ref.type === "reel";
+
+/** Where a post's video stands and its next step; null when the post has no video yet. */
+function videoFields(t: TrackerRow): VideoRowFields | null {
+  const v = t.video;
+  if (!v || (!v.status && !v.projectStatus)) return null;
+  const id = t.blogPostId!;
+  const open: ContentAction = { kind: "PANEL", blogPostId: id, focus: "video" };
+  const fields = (statusLine: string, over: Partial<VideoRowFields> = {}): VideoRowFields => ({
+    statusLine,
+    tone: "default",
+    label: "Open video",
+    primary: false,
+    action: open,
+    ...over,
+  });
+
+  if (v.pendingFinal) return fields(MAKING_FINAL);
+  if (v.projectStatus === "RUNNING" || v.status === "RENDERING") return fields(MAKING_VIDEO);
+
+  if (v.status === "READY") {
+    const parts = t.placements.flatMap((p) => p.parts).filter(isVideoPart);
+    const where = (match: (x: PlacementPart) => boolean) => names(destinationsWhere(t.placements, (x) => isVideoPart(x) && match(x)));
+    const needsSharing = (x: PlacementPart) => x.state === "NEEDS_APPROVAL" && !x.waitingForWebsite;
+    if (parts.some((x) => x.state === "FAILED")) return fields(`Couldn't share to ${where((x) => x.state === "FAILED")}`, { tone: "danger", label: "Fix it" });
+    if (parts.some(needsSharing)) return fields(`Ready to share on ${where(needsSharing)}`, { label: "Share video", primary: true });
+    if (parts.some((x) => x.state === "GOING_OUT")) return fields(SHARING);
+    if (parts.some((x) => x.waitingForWebsite)) return fields("Ready. It can be shared once the post is live");
+    if (parts.some((x) => x.state === "LIVE")) return fields(`Shared on ${where((x) => x.state === "LIVE")}`, { tone: "success" });
+    return fields("Ready. Nothing connected to share it to");
+  }
+
+  if (v.versions > 0)
+    return v.onWordPress
+      ? fields("Not in the post: it went live first")
+      : v.status === "FAILED"
+        ? fields("The final version couldn't be made", { tone: "danger" })
+        : fields("New version to check", { label: "Choose version", primary: true });
+  if (v.status === "FAILED" || v.projectStatus === "FAILED") {
+    const canRetry = !v.projectStatus && !v.onWordPress;
+    return fields("The video couldn't be made", { tone: "danger", ...(canRetry ? { label: "Try again", action: { kind: "MAKE_VIDEO", blogPostId: id } } : {}) });
+  }
+  return fields("No version yet");
+}
+
+function withVideo(row: ContentRowView, t: TrackerRow): ContentRowView {
+  const video = videoFields(t);
+  const v = t.video;
+  const canMakeVideo =
+    t.postStatus !== "PUBLISHING" && !t.liveUrl && !v?.onWordPress && !v?.projectStatus && (!v?.status || v.status === "FAILED");
+  return { ...row, video, canMakeVideo, filters: video ? [...row.filters, "VIDEOS"] : row.filters };
+}
+
+/** The row as the Videos filter shows it. */
+export const asVideoRow = (row: ContentRowView): ContentRowView =>
+  row.video ? { ...row, ...row.video, dismissRunId: null, removableTopicId: null } : row;
+
 export function buildContentRows(d: ContentData): ContentRowView[] {
   // Runs come newest first; the newest on a topic is the one that counts.
   const runByTopic = new Map([...d.runs].reverse().filter((r) => r.topicId).map((r) => [r.topicId!, r]));
@@ -198,7 +273,7 @@ export function buildContentRows(d: ContentData): ContentRowView[] {
   for (const t of d.rows) {
     if (t.status === "REJECTED") continue; // listed from d.rejected, with its note
     topicKeys.add(t.key);
-    rows.push(t.blogPostId ? postRow(t) : ideaRow(t, runByTopic.get(t.key), d));
+    rows.push(t.blogPostId ? withVideo(postRow(t), t) : ideaRow(t, runByTopic.get(t.key), d));
   }
 
   for (const run of d.runs) {
@@ -277,10 +352,13 @@ export function settleRuns(
 }
 
 /** Keep the list fresh while anything on it can change by itself. */
-export const shouldPoll = (d: ContentData) => d.busyClientIds.length > 0 || d.runs.some((r) => r.status === "RUNNING");
+export const shouldPoll = (d: ContentData) =>
+  d.busyClientIds.length > 0 ||
+  d.runs.some((r) => r.status === "RUNNING") ||
+  d.rows.some((r) => r.video && (r.video.pendingFinal || r.video.projectStatus === "RUNNING" || r.video.status === "RENDERING"));
 
 export function countByFilter(rows: ContentRowView[]): Record<ContentFilter, number> {
-  const counts: Record<ContentFilter, number> = { NEEDS_YOU: 0, IDEAS: 0, IN_PROGRESS: 0, PUBLISHED: 0, REJECTED: 0 };
+  const counts: Record<ContentFilter, number> = { NEEDS_YOU: 0, IDEAS: 0, IN_PROGRESS: 0, PUBLISHED: 0, VIDEOS: 0, REJECTED: 0 };
   for (const r of rows) for (const f of r.filters) counts[f]++;
   return counts;
 }

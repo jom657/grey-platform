@@ -1,4 +1,4 @@
-import { buildContentRows, chooserRows, countByFilter, defaultFilter, settleRuns, shouldPoll, type ContentData, type ContentRunView } from "../content-row";
+import { asVideoRow, buildContentRows, chooserRows, countByFilter, defaultFilter, settleRuns, shouldPoll, type ContentData, type ContentRunView } from "../content-row";
 import type { TrackerRow } from "../tracker";
 import type { Placement, PlacementPart } from "../placements";
 import type { ResearchRow } from "../research/score";
@@ -26,6 +26,7 @@ const row = (over: Partial<TrackerRow> = {}): TrackerRow => ({
   postStatus: null,
   wpEditUrl: null,
   videoProjectId: null,
+  video: null,
   manualTexts: {},
   ...over,
 });
@@ -236,6 +237,91 @@ describe("posts", () => {
   });
 });
 
+describe("videos", () => {
+  const video = (over: Partial<NonNullable<TrackerRow["video"]>> = {}): NonNullable<TrackerRow["video"]> => ({
+    status: null,
+    pendingFinal: false,
+    projectStatus: null,
+    versions: 0,
+    onWordPress: false,
+    ...over,
+  });
+  const reel = (over: Partial<PlacementPart> = {}) =>
+    placement("FACEBOOK", part({ kind: "reel", ref: { type: "reel", channel: "FACEBOOK" }, ...over }));
+  const youtube = (over: Partial<PlacementPart> = {}) => placement("YOUTUBE", part({ kind: "short", ref: { type: "youtube" }, ...over }));
+
+  it("a draft with no video offers Make video and stays out of the Videos filter", () => {
+    expect(one(post("PENDING_APPROVAL"))).toMatchObject({ canMakeVideo: true, video: null, filters: ["NEEDS_YOU"] });
+  });
+
+  it.each([
+    ["an idea", row()],
+    ["a post on WordPress", post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", video: video({ onWordPress: true }) })],
+    ["a post being published", post("PUBLISHING")],
+    ["a post with a video project", post("PENDING_APPROVAL", { video: video({ projectStatus: "IDLE" }) })],
+  ])("%s can't start one from the list", (_name, r) => {
+    expect(one(r).canMakeVideo).toBe(false);
+  });
+
+  it.each([
+    ["the first version is being made", video({ projectStatus: "RUNNING" }), [], "Making the video", "Open video", false],
+    ["the final is being made", video({ projectStatus: "RUNNING", versions: 1, pendingFinal: true, status: "RENDERING" }), [], "Making the final version", "Open video", false],
+    ["a version waits to be chosen", video({ projectStatus: "IDLE", versions: 2 }), [], "New version to check", "Choose version", true],
+    ["no version came out", video({ projectStatus: "IDLE" }), [], "No version yet", "Open video", false],
+    ["the editor run failed", video({ projectStatus: "FAILED" }), [], "The video couldn't be made", "Open video", false],
+    ["a video is waiting for the website", video({ status: "READY" }), [reel({ waitingForWebsite: true })], "Ready. It can be shared once the post is live", "Open video", false],
+    ["nothing is connected", video({ status: "READY" }), [], "Ready. Nothing connected to share it to", "Open video", false],
+    ["a share is going out", video({ status: "READY" }), [reel({ state: "GOING_OUT" })], "Sharing now", "Open video", false],
+  ])("%s", (_name, v, placements, line, label, primary) => {
+    const r = one(post("PENDING_APPROVAL", { video: v, placements: [website(), ...placements] }));
+    expect(r.filters).toContain("VIDEOS");
+    expect(r.video).toMatchObject({ statusLine: line, label, primary, action: { kind: "PANEL", blogPostId: "p1", focus: "video" } });
+  });
+
+  it("names where a finished video can still be shared", () => {
+    const r = one(post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", video: video({ status: "READY", onWordPress: true }), placements: [website("LIVE"), youtube({ state: "LIVE" }), reel()] }));
+    expect(r.video).toMatchObject({ statusLine: "Ready to share on Facebook", label: "Share video", primary: true });
+  });
+
+  it("names where it's live once nothing is left to share", () => {
+    const r = one(post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", video: video({ status: "READY", onWordPress: true }), placements: [website("LIVE"), youtube({ state: "LIVE" }), reel({ state: "LIVE" })] }));
+    expect(r.video).toMatchObject({ statusLine: "Shared on YouTube and Facebook", tone: "success", label: "Open video" });
+  });
+
+  it("a share that failed comes first and doesn't count the post's own failures", () => {
+    const r = one(post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", video: video({ status: "READY", onWordPress: true }), placements: [google("FAILED"), youtube({ state: "FAILED" }), reel()] }));
+    expect(r.video).toMatchObject({ statusLine: "Couldn't share to YouTube", tone: "danger", label: "Fix it" });
+  });
+
+  it("a Facebook post that's live doesn't read as a shared video", () => {
+    const fbPost = placement("FACEBOOK", part({ state: "LIVE", ref: { type: "social", channel: "FACEBOOK" } }));
+    const r = one(post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", video: video({ status: "READY", onWordPress: true }), placements: [website("LIVE"), fbPost] }));
+    expect(r.video?.statusLine).toBe("Ready. Nothing connected to share it to");
+  });
+
+  it("a failed older video with no project can be tried again from the row", () => {
+    const r = one(post("PENDING_APPROVAL", { video: video({ status: "FAILED" }) }));
+    expect(r.video).toMatchObject({ statusLine: "The video couldn't be made", tone: "danger", label: "Try again", action: { kind: "MAKE_VIDEO", blogPostId: "p1" } });
+  });
+
+  it("a version the post went live without can't be chosen", () => {
+    const r = one(post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", video: video({ projectStatus: "IDLE", versions: 1, onWordPress: true }) }));
+    expect(r.video).toMatchObject({ statusLine: "Not in the post: it went live first", label: "Open video", primary: false });
+  });
+
+  it("the Videos view shows the video's status and button instead of the post's", () => {
+    const r = one(post("PENDING_APPROVAL", { video: video({ projectStatus: "IDLE", versions: 1 }) }));
+    expect(r.label).toBe("Review draft");
+    expect(asVideoRow(r)).toMatchObject({ statusLine: "New version to check", label: "Choose version", dismissRunId: null });
+  });
+
+  it("polls while a video is being made", () => {
+    expect(shouldPoll(data({ rows: [post("PENDING_APPROVAL", { video: video({ projectStatus: "IDLE", versions: 1 }) })] }))).toBe(false);
+    expect(shouldPoll(data({ rows: [post("PENDING_APPROVAL", { video: video({ projectStatus: "RUNNING" }) })] }))).toBe(true);
+    expect(shouldPoll(data({ rows: [post("PENDING_APPROVAL", { video: video({ pendingFinal: true }) })] }))).toBe(true);
+  });
+});
+
 it("rejected posts come from the rejected list, not tracker rows", () => {
   const rows = buildContentRows(
     data({
@@ -279,7 +365,7 @@ it("polls while a run is active or a scheduled run has a client busy", () => {
 it("counts rows per filter and opens on what needs you", () => {
   const rows = buildContentRows(data({ rows: [row(), post("PENDING_APPROVAL", { key: "t2" })] }));
   const counts = countByFilter(rows);
-  expect(counts).toEqual({ NEEDS_YOU: 1, IDEAS: 1, IN_PROGRESS: 0, PUBLISHED: 0, REJECTED: 0 });
+  expect(counts).toEqual({ NEEDS_YOU: 1, IDEAS: 1, IN_PROGRESS: 0, PUBLISHED: 0, VIDEOS: 0, REJECTED: 0 });
   expect(defaultFilter(counts)).toBe("NEEDS_YOU");
   expect(defaultFilter({ ...counts, NEEDS_YOU: 0 })).toBe("IDEAS");
 });

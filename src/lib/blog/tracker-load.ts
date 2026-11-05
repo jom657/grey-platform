@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { countWords } from "@/lib/blog/validate";
 import { getBlogWpCreds } from "@/lib/blog/config";
 import { buildTrackerRows, type TrackerRow } from "@/lib/blog/tracker";
+import { isStale } from "@/lib/blog/video/job";
 import { isMetaConfigured } from "@/lib/meta/graph";
 import { isYoutubeUploadConfigured } from "@/lib/youtube/oauth";
 import type { SocialChannel } from "@prisma/client";
@@ -43,6 +44,8 @@ async function loadConnections(clientAccountIds: string[]): Promise<Map<string, 
   }
   return out;
 }
+
+const QA_TEMPLATE = "video-editor"; // Videos from the editor don't go stale the way the older pack's do.
 
 const wpEditUrl = (site: string | null, postId: number | null) =>
   site && postId ? `${site.replace(/\/+$/, "")}/wp-admin/post.php?post=${postId}&action=edit` : null;
@@ -101,19 +104,30 @@ export async function loadTrackerRows(clientAccountId?: string): Promise<Tracker
             youtubeError: true,
             youtubeUploadedAt: true,
             shares: { select: { channel: true, status: true, url: true, error: true, sharedAt: true } },
+            template: true,
+            pendingRunId: true,
+            startedAt: true,
+            renderStartedAt: true,
           },
         },
-        videoProject: { select: { id: true } },
+        videoProject: { select: { id: true, status: true, _count: { select: { versions: true } } } },
       },
     }),
   ]);
   const conns = await loadConnections(posts.map((p) => p.clientAccountId));
+  const pendingIds = posts.flatMap((p) => (p.video?.pendingRunId ? [p.video.pendingRunId] : []));
+  const pendingRuns = pendingIds.length
+    ? await prisma.videoRun.findMany({ where: { id: { in: pendingIds } }, select: { id: true, status: true } })
+    : [];
+  // A failed FINAL stops the wait only when the post's video card next loads, so the list decides for itself.
+  const stillPending = new Set(pendingRuns.filter((r) => r.status !== "FAILED").map((r) => r.id));
   return buildTrackerRows(
     topics.map(({ clientAccount, ...t }) => ({ ...t, clientName: clientAccount.businessName })),
     posts.map(({ clientAccount, html, socialPosts, video, videoProject, wpPostId, error, ...p }) => {
       const c = conns.get(p.clientAccountId)!;
       const manualTexts: Partial<Record<SocialChannel, string>> = {};
       for (const s of socialPosts) if (s.status === "MANUAL") manualTexts[s.channel] = s.text;
+      const stale = !!video && video.template !== QA_TEMPLATE && isStale(video);
       return {
         ...p,
         clientName: clientAccount.businessName,
@@ -138,6 +152,13 @@ export async function loadTrackerRows(clientAccountId?: string): Promise<Tracker
         },
         wpEditUrl: wpEditUrl(c.wpSiteUrl, wpPostId),
         videoProjectId: videoProject?.id ?? null,
+        videoSummary: {
+          status: stale ? "FAILED" : (video?.status ?? null),
+          pendingFinal: !!video?.pendingRunId && stillPending.has(video.pendingRunId),
+          projectStatus: videoProject?.status ?? null,
+          versions: videoProject?._count.versions ?? 0,
+          onWordPress: !!wpPostId,
+        },
         manualTexts,
       };
     })
