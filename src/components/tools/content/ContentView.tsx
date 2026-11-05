@@ -95,7 +95,7 @@ export function ContentView({
     | { kind: "history" }
     | null
   >(null);
-  const [settingsFor, setSettingsFor] = useState<ClientOpt | null>(null);
+  const [settingsFor, setSettingsFor] = useState<(ClientOpt & { focus?: "wordpress" }) | null>(null);
   const [pickId, setPickId] = useState("");
   const details = useSyncExternalStore(subscribeDetails, readDetails, () => false);
 
@@ -140,7 +140,8 @@ export function ContentView({
     setSticky(new Set());
   };
   const nameOf = (id: string) => clients.find((c) => c.id === id)?.businessName ?? fixedClient?.name ?? "";
-  const openSettings = (id: string) => setSettingsFor(clients.find((c) => c.id === id) ?? { id, businessName: nameOf(id) });
+  const openSettings = (id: string, focus?: "wordpress") =>
+    setSettingsFor({ ...(clients.find((c) => c.id === id) ?? { id, businessName: nameOf(id) }), focus });
 
   const started = async (key: string | null, clientId: string, r: StartRunResult) => {
     if (r.ok) {
@@ -172,7 +173,7 @@ export function ContentView({
       case "SETUP":
         return setDialog({ kind: "setup", clientId: action.clientAccountId });
       case "PUBLISHING_SETUP":
-        return openSettings(action.clientAccountId);
+        return openSettings(action.clientAccountId, "wordpress");
       case "PANEL":
         return setOpenPost({ id: action.blogPostId, focus: action.focus });
       case "LINK":
@@ -372,6 +373,7 @@ export function ContentView({
           clientAccountId={settingsFor.id}
           clientName={settingsFor.businessName}
           scheduled={settingsFor.scheduled}
+          focus={settingsFor.focus}
           open
           onOpenChange={(o) => {
             if (o) return;

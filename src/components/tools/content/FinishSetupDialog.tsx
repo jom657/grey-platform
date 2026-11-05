@@ -21,7 +21,7 @@ export function FinishSetupDialog({
   onOpenChange: (o: boolean) => void;
   onChanged: () => void;
 }) {
-  const [readiness, setReadiness] = useState<ClientReadiness | null>(null);
+  const [readiness, setReadiness] = useState<(ClientReadiness & { canOpenClients: boolean }) | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -57,13 +57,15 @@ export function FinishSetupDialog({
             {needsClientPage.length > 0 && (
               <div className="rounded-lg border border-border/60 px-3 py-2.5 text-[13px]">
                 <p>
-                  Add the{" "}
+                  {readiness.canOpenClients ? "Add the " : "Ask an admin or manager to add the "}
                   {needsClientPage.map((m) => (m === "AI_CONTEXT" ? "AI Context" : "website")).join(" and ")} on the Clients page.
                 </p>
-                <Link href="/analytics/clients" className="mt-1 inline-flex items-center gap-1 text-[12.5px] font-medium text-primary underline-offset-2 hover:underline">
-                  Open Clients
-                  <ArrowUpRight className="h-3 w-3" />
-                </Link>
+                {readiness.canOpenClients && (
+                  <Link href="/analytics/clients" className="mt-1 inline-flex items-center gap-1 text-[12.5px] font-medium text-primary underline-offset-2 hover:underline">
+                    Open Clients
+                    <ArrowUpRight className="h-3 w-3" />
+                  </Link>
+                )}
               </div>
             )}
             {readiness.missing.includes("SERVICES") && <ClientServicesCard clientId={clientAccountId} hideWhenFilled />}

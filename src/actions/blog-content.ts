@@ -10,7 +10,12 @@ import { chooserRows, type ChooserRow, type ContentData } from "@/lib/blog/conte
 import type { ResearchRow } from "@/lib/blog/research/score";
 
 const CONTENT_PATH = "/tools/content";
-const normalize = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+/** Same idea despite case, spacing or punctuation around it ("ac repair," = "AC Repair?"). */
+const normalize = (s: string) =>
+  s
+    .replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
 
 /** "Write this post": one click, and this exact idea gets written in the background. */
 export async function writeTopicNow(topicId: string): Promise<StartRunResult> {
@@ -88,13 +93,14 @@ export async function getContentData(clientAccountId?: string): Promise<ContentD
 }
 
 /** Finish setup: what this client still needs before a post can be written. */
-export async function getClientReadiness(clientAccountId: string): Promise<ClientReadiness | null> {
-  await requireAdminOrManager();
+export async function getClientReadiness(clientAccountId: string): Promise<(ClientReadiness & { canOpenClients: boolean }) | null> {
+  const { role } = await requireAdminOrManager();
   const c = await prisma.clientAccount.findUnique({
     where: { id: clientAccountId },
     select: { aiContext: true, website: true, brain: true, status: true },
   });
-  return c ? readinessOf(c) : null;
+  // Members write posts but /analytics/clients sends them away, so they get no link to it.
+  return c ? { ...readinessOf(c), canOpenClients: role === "ADMIN" || role === "MANAGER" } : null;
 }
 
 /** Choose ideas: only a list that's still waiting. `research` holds the scores for Show details. */

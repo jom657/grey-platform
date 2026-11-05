@@ -66,6 +66,13 @@ describe("New post", () => {
     expect(start).toHaveBeenCalledWith("c1", { kind: "WRITE_TOPIC", topicId: "t9" }, "u1");
   });
 
+  it("punctuation around a typed topic doesn't make a duplicate of an unwritten idea", async () => {
+    db.blogTopic.findMany.mockResolvedValue([{ id: "t9", topic: "How Much Per Month?", keyword: "how much does a mini split cost to run" }]);
+    await startNewPost("c1", { topic: "how much does a mini split cost to run," });
+    expect(db.blogTopic.create).not.toHaveBeenCalled();
+    expect(start).toHaveBeenCalledWith("c1", { kind: "WRITE_TOPIC", topicId: "t9" }, "u1");
+  });
+
   it("a new typed topic is created at the top and pinned", async () => {
     await startNewPost("c1", { topic: "Duct cleaning", keyword: " duct cleaning tampa " });
     expect(db.blogTopic.create.mock.calls[0][0].data).toMatchObject({
@@ -137,6 +144,18 @@ it.each([
   (requireAdminOrManager as jest.Mock).mockRejectedValue(new Error("redirect"));
   await expect(call()).rejects.toThrow("redirect");
   expect(start).not.toHaveBeenCalled();
+});
+
+describe("getClientReadiness", () => {
+  it.each([
+    ["ADMIN", true],
+    ["MANAGER", true],
+    ["MEMBER", false],
+  ])("%s: can open the Clients page = %s", async (role, can) => {
+    (requireAdminOrManager as jest.Mock).mockResolvedValue({ userId: "u1", role });
+    db.clientAccount.findUnique.mockResolvedValue({ aiContext: null, website: null, brain: null, status: "ACTIVE" });
+    expect(await getClientReadiness("c1")).toMatchObject({ canOpenClients: can });
+  });
 });
 
 describe("getContentData", () => {

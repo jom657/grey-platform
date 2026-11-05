@@ -68,7 +68,7 @@ export function FindIdeasDialog({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="fi-focus">Anything to focus on?</Label>
-            <Input id="fi-focus" value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="Water heaters" className="h-9" />
+            <Input id="fi-focus" value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="For example, water heaters" className="h-9 dark:placeholder:text-muted-foreground/60" />
           </div>
           {blocked && (
             <div className="space-y-2 rounded-lg bg-amber-500/10 px-3 py-2.5 text-[12.5px] ring-1 ring-inset ring-amber-500/25">

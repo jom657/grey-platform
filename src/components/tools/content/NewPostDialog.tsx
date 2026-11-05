@@ -103,8 +103,8 @@ export function NewPostDialog({
                 id="np-topic"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
-                placeholder="Leave empty and the best idea gets picked"
-                className="h-9"
+                placeholder="Leave empty to pick the best idea"
+                className="h-9 dark:placeholder:text-muted-foreground/60"
               />
             </div>
           )}
@@ -124,7 +124,7 @@ export function NewPostDialog({
               {!local && (
                 <div className="space-y-1.5">
                   <Label htmlFor="np-keyword">Keyword</Label>
-                  <Input id="np-keyword" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="ac repair tampa" className="h-9" />
+                  <Input id="np-keyword" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="For example, ac repair tampa" className="h-9 dark:placeholder:text-muted-foreground/60" />
                 </div>
               )}
               <label className="flex cursor-pointer items-center gap-2 text-[13px]">

@@ -4,6 +4,7 @@ const updateAutomation = jest.fn()
 const notifyDiscord = jest.fn()
 const executeSkill = jest.fn()
 const findBlogConfigs = jest.fn()
+const findContentRuns = jest.fn()
 
 jest.mock('@/lib/prisma', () => ({
   __esModule: true,
@@ -12,6 +13,7 @@ jest.mock('@/lib/prisma', () => ({
     skillRun: { create: (...a: unknown[]) => createRun(...a) },
     automation: { update: (...a: unknown[]) => updateAutomation(...a) },
     blogAutomationConfig: { findMany: (...a: unknown[]) => findBlogConfigs(...a) },
+    blogContentRun: { findMany: (...a: unknown[]) => findContentRuns(...a) },
   },
 }))
 jest.mock('@/lib/agents/skills/executor', () => ({ executeSkill: (...a: unknown[]) => executeSkill(...a) }))
@@ -82,6 +84,7 @@ it('blog-social: starts runs only for clients that are due, and says how many we
     { clientAccountId: 'c1', nextDueAt: new Date('2026-12-01T00:00:00Z'), manualRequestedAt: null },
     { clientAccountId: 'c2', nextDueAt: null, manualRequestedAt: null },
   ])
+  findContentRuns.mockResolvedValue([])
   createRun.mockResolvedValue({ id: 'r2' })
   executeSkill.mockResolvedValue({ success: true, result: 'OK' })
 
