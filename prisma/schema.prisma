@@ -254,6 +254,7 @@ model ClientAccount {
   vaultEntries          VaultEntry[]
   blogConfig            BlogAutomationConfig?
   blogTopics            BlogTopic[]
+  blogContentRuns       BlogContentRun[]
   blogPosts             BlogPost[]
   blogKeywordResearch   BlogKeywordResearch[]
   videoProjects         VideoProject[]
@@ -2588,6 +2589,8 @@ model BlogAutomationConfig {
   location           String? // DataForSEO location_name override, e.g. "Tampa,Florida,United States"
   manualMode         String? // "RESEARCH" | "WRITE" for the pending manual run
   manualSeedTopic    String?
+  // Set by Tools -> Content "Write this post": the manual run writes exactly this topic.
+  manualTopicId      String?
   researchRemindedAt DateTime?
   youtubeChannel     String? // client's YouTube channel (URL, @handle or UC… id): videos the writer can embed
   // wp-blog-template design for this client (src/lib/blog/template/brand.ts): brand colors,
@@ -2623,6 +2626,43 @@ model BlogTopic {
   createdAt       DateTime        @default(now())
 
   @@index([clientAccountId, status, position])
+}
+
+enum BlogContentRunKind {
+  WRITE_TOPIC
+  WRITE_NEXT
+  WRITE_LOCAL
+  RESEARCH
+}
+
+enum BlogContentRunStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+// One run started from Tools -> Content (write an idea, new post, find ideas). A
+// partial unique index in the migration allows one RUNNING row per client.
+model BlogContentRun {
+  id                  String               @id @default(cuid())
+  clientAccountId     String
+  clientAccount       ClientAccount        @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  kind                BlogContentRunKind
+  topicId             String?
+  previousTopicStatus BlogTopicStatus?
+  seed                String? // the local area or research focus, for retries
+  label               String
+  status              BlogContentRunStatus @default(RUNNING)
+  message             String?
+  blogPostId          String?
+  researchId          String?
+  startedById         String
+  startedAt           DateTime             @default(now())
+  finishedAt          DateTime?
+  dismissedAt         DateTime?
+
+  @@index([status, startedAt])
+  @@index([clientAccountId])
 }
 
 // House rules for an automation (e.g. "blog-social"): the team lead's own rules,

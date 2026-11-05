@@ -33,10 +33,12 @@ export async function createTopicsFromRows(input: {
   rows: ResearchRow[];
   createdById: string;
   first?: ResearchRow | null;
+  /** The team ticked keywords that couldn't be scored: keep them, parked. Automatic runs never pass this. */
+  includeUnscored?: boolean;
 }): Promise<Map<string, string>> {
   const { clientAccountId, researchId, createdById, first } = input;
-  const rest = input.rows.filter((r) => r.tier !== "SKIP" && r.keyword !== first?.keyword);
-  const ordered = [...rest.filter((r) => r.tier === "TIER_1"), ...rest.filter((r) => r.tier === "TIER_2")];
+  const rest = input.rows.filter((r) => (r.tier !== "SKIP" || (input.includeUnscored && r.skipped)) && r.keyword !== first?.keyword);
+  const ordered = [...rest.filter((r) => r.tier === "TIER_1"), ...rest.filter((r) => r.tier === "TIER_2"), ...rest.filter((r) => r.tier === "SKIP")];
 
   const agg = await prisma.blogTopic.aggregate({
     where: { clientAccountId, status: "QUEUED" },

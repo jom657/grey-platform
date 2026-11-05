@@ -14,7 +14,7 @@ export function YoutubeConnectToast({ status, code }: { status: "connected" | "e
     shown.current = true;
     if (status === "connected") toast.success(connectMessage(status, null));
     else toast.error(connectMessage(status, code));
-    router.replace("/tools/content?tab=posts");
+    router.replace("/tools/content");
   }, [status, code, router]);
   return null;
 }

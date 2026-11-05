@@ -1,12 +1,8 @@
 import { Newspaper } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { listBlogPosts, listBlogClients } from "@/actions/blog";
-import { listKeywordResearch } from "@/actions/blog-research";
-import { getBlogTracker } from "@/actions/blog-tracker";
-import { BlogPostsView } from "@/components/tools/content/BlogPostsView";
-import { KeywordsView } from "@/components/tools/content/KeywordsView";
-import { ContentTabs, type ContentTab } from "@/components/tools/content/ContentTabs";
-import { TrackerView } from "@/components/tools/content/TrackerView";
+import { listBlogClients } from "@/actions/blog";
+import { getContentData } from "@/actions/blog-content";
+import { ContentView } from "@/components/tools/content/ContentView";
 import { YoutubeConnectToast } from "@/components/tools/content/YoutubeConnectToast";
 import { MetaConnectToast } from "@/components/tools/content/MetaConnectToast";
 
@@ -15,21 +11,12 @@ export const dynamic = "force-dynamic";
 export default async function ContentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; youtube?: string; meta?: string; code?: string }>;
+  searchParams: Promise<{ youtube?: string; meta?: string; code?: string }>;
 }) {
   await requireAdminOrManager(); // any team role (blocks CLIENT)
-  const canEditSettings = true; // Blog settings + account connections: every team role
-  const [{ tab, youtube, meta, code }, posts, clients, research, tracker] = await Promise.all([
-    searchParams,
-    listBlogPosts(),
-    listBlogClients(),
-    listKeywordResearch(),
-    getBlogTracker(),
-  ]);
+  const [{ youtube, meta, code }, clients, content] = await Promise.all([searchParams, listBlogClients(), getContentData()]);
   const youtubeStatus = youtube === "connected" || youtube === "error" ? youtube : null;
   const metaStatus = meta === "connected" || meta === "pick" || meta === "error" ? meta : null;
-  const initialTab: ContentTab =
-    youtubeStatus || metaStatus ? "posts" : tab === "keywords" || tab === "posts" ? tab : "tracker";
 
   return (
     <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
@@ -46,19 +33,12 @@ export default async function ContentPage({
         <div>
           <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight leading-none">Content</h1>
           <p className="mt-2 max-w-2xl text-[13.5px] text-muted-foreground leading-relaxed">
-            Every client&apos;s blog pipeline: research and approve keywords, review and publish the posts written from them, and
-            track each one from idea to published.
+            Every client&apos;s blog posts and ideas. Each one has a button for its next step.
           </p>
         </div>
       </header>
 
-      <ContentTabs
-        initialTab={initialTab}
-        pendingKeywords={research.filter((r) => r.status === "PENDING_APPROVAL").length}
-        tracker={<TrackerView initial={tracker} clients={clients} />}
-        keywords={<KeywordsView initialRuns={research} clients={clients} />}
-        posts={<BlogPostsView initialPosts={posts} clients={clients} canEditSettings={canEditSettings} />}
-      />
+      <ContentView initial={content} clients={clients} />
     </div>
   );
 }

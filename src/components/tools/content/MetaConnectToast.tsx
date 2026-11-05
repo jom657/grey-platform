@@ -16,7 +16,7 @@ export function MetaConnectToast({ status, code }: { status: MetaConnectStatus |
     if (status === "connected") toast.success(text);
     else if (status === "pick") toast.info(text);
     else toast.error(text);
-    router.replace("/tools/content?tab=posts");
+    router.replace("/tools/content");
   }, [status, code, router]);
   return null;
 }

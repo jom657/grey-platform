@@ -35,6 +35,17 @@ it("picks the best Tier 1, else the best Tier 2, else the agent's first candidat
   expect(pickKeyword([])).toBeNull();
 });
 
+it("unscored rows are only kept when asked for, and are never queued for writing", async () => {
+  const rows = [row("t1", 70, "TIER_1"), row("none", 0, "SKIP", { skipped: "no SERP results" }), row("s", 10, "SKIP")];
+  await createTopicsFromRows({ clientAccountId: "cla", researchId: "r1", rows, createdById: "u1" });
+  expect(db.blogTopic.create.mock.calls.map((c) => c[0].data.keyword)).toEqual(["t1"]);
+  jest.clearAllMocks();
+  await createTopicsFromRows({ clientAccountId: "cla", researchId: "r1", rows, createdById: "u1", includeUnscored: true });
+  const created = db.blogTopic.create.mock.calls.map((c) => c[0].data);
+  expect(created.map((d) => d.keyword)).toEqual(["t1", "none"]);
+  expect(created[1]).toMatchObject({ status: "PARKED", serpScore: null });
+});
+
 it("puts the picked keyword at the top of the queue, then Tier 1, then Tier 2 parked; drops Skip", async () => {
   const rows = [row("t1", 70, "TIER_1"), row("t2", 40, "TIER_2"), row("s", 10, "SKIP"), row("best", 90, "TIER_1")];
   await createTopicsFromRows({ clientAccountId: "cla", researchId: "r1", rows, createdById: "u1", first: rows[3] });

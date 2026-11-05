@@ -28,7 +28,7 @@ export type PlacementAction =
 export type ClientAction = "review" | "approve" | "request_changes" | "open_live";
 
 /** Which part of the post panel an action opens. */
-export type PanelFocus = "blog" | "social" | "video";
+export type PanelFocus = "blog" | "social" | "video" | "publish";
 
 const isVideo = (ref: PartRef) => ref.type === "youtube" || ref.type === "reel" || ref.type === "video";
 

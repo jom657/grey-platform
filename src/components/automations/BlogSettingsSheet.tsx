@@ -176,7 +176,7 @@ export function BlogSettingsSheet({
           <div className="space-y-7 px-4 pb-6">
             {scheduled === false && (
               <p className="rounded-lg bg-muted/60 px-3 py-2 text-[12px] text-muted-foreground">
-                Not on a schedule yet: posts are only written when you use Create post. To get posts automatically, add this
+                Not on a schedule yet: posts are only written when you click Write this post or New post. To get posts automatically, add this
                 client in Automations → Blog &amp; Social.
               </p>
             )}
@@ -213,7 +213,7 @@ export function BlogSettingsSheet({
                   <Label htmlFor="blog-approve-topics">Approve topics before writing</Label>
                   <p className="mt-1 text-[12px] text-muted-foreground">
                     On: when nothing is queued, a run researches keywords and stops. Nothing is written until someone approves
-                    the list in Tools → Content → Keywords. Off: the run picks the best keyword itself and writes.
+                    the list in Tools → Content. Off: the run picks the best keyword itself and writes.
                   </p>
                 </div>
                 <Switch

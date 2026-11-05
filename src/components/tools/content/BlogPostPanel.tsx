@@ -94,7 +94,7 @@ export function BlogPostPanel({
   focus,
 }: {
   id: string;
-  /** Opens on this part (placement icons): the Social tab, or the Video card on the Blog tab. */
+  /** Opens on this part: the Social tab, or the Video card / Publish to checklist on the Blog tab. */
   focus?: PanelFocus;
   onOpenChange: (o: boolean) => void;
   onChanged: () => void;
@@ -131,8 +131,9 @@ export function BlogPostPanel({
 
   const loaded = !!post;
   useEffect(() => {
-    if (!loaded || focus !== "video") return;
-    const t = setTimeout(() => document.getElementById("blog-video-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    if (!loaded || (focus !== "video" && focus !== "publish")) return;
+    const target = focus === "video" ? "blog-video-card" : "blog-publish-to";
+    const t = setTimeout(() => document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
     return () => clearTimeout(t);
   }, [loaded, focus]);
 
@@ -519,7 +520,7 @@ export function BlogPostPanel({
             ) : (
               <>
                 {anyOpen && (
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  <div id="blog-publish-to" className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                     <span className="text-[12px] font-medium text-muted-foreground">Publish to</span>
                     {open.wordpress && (
                       <label className="flex cursor-pointer items-center gap-1.5 text-[13px]">

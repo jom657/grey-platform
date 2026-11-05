@@ -71,6 +71,8 @@ export type TrackerRow = {
   blogPostId: string | null;
   /** Set on topics with no post yet (queued / ideas): the team can remove them. */
   removableTopicId: string | null;
+  /** Where the topic came from; null for a post with no topic row. */
+  topicSource: BlogTopicSource | null;
   /** LOCAL = a neighborhood / town post (src/lib/blog/local.ts). */
   kind: "AUTHORITY" | "LOCAL";
   localArea: string | null;
@@ -123,6 +125,15 @@ const ORDER: Record<TrackerStatus, number> = {
   REJECTED: 5,
 };
 
+/**
+ * Where a topic goes when its draft is rejected. A harder or unscored research
+ * keyword goes back to PARKED so a scheduled run can't rewrite what the team just
+ * turned down.
+ */
+export function topicStatusAfterReject(topic: { source: BlogTopicSource; serpScore: number | null }): "QUEUED" | "PARKED" {
+  return topic.source === "RESEARCH" && (topic.serpScore == null || topic.serpScore < 60) ? "PARKED" : "QUEUED";
+}
+
 function postStatus(s: BlogPostStatus): TrackerStatus {
   if (s === "PUBLISHED" || s === "PARTIAL") return "PUBLISHED";
   if (s === "FAILED") return "FAILED";
@@ -161,8 +172,8 @@ export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): 
   const rows: TrackerRow[] = topics.map((t) => {
     position.set(t.id, t.position);
     let p = latest.get(t.id) ?? null;
-    // Rejecting a draft puts its topic back in the queue: show the idea again.
-    if (p && p.status === "REJECTED" && t.status === "QUEUED") p = null;
+    // Rejecting a draft puts its topic back with the ideas: show the idea again.
+    if (p && p.status === "REJECTED" && t.status !== "USED") p = null;
     return {
       key: t.id,
       clientAccountId: t.clientAccountId,
@@ -179,6 +190,7 @@ export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): 
       notes: t.notes,
       blogPostId: p?.id ?? null,
       removableTopicId: !p && t.status !== "USED" ? t.id : null,
+      topicSource: t.source,
       kind: p?.kind ?? "AUTHORITY",
       localArea: p?.localArea ?? null,
       ...postFields(p),
@@ -203,6 +215,7 @@ export function buildTrackerRows(topics: TrackerTopic[], posts: TrackerPost[]): 
       notes: null,
       blogPostId: p.id,
       removableTopicId: null,
+      topicSource: null,
       kind: p.kind ?? "AUTHORITY",
       localArea: p.localArea ?? null,
       ...postFields(p),
