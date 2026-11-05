@@ -32,6 +32,18 @@ export type TrackerTopic = {
   createdAt: Date;
 };
 
+/** How far a post's video got, including the stages placements don't show (being made, version to choose). */
+export type VideoSummary = {
+  /** BlogVideo status: RENDERING | READY | FAILED; null = no BlogVideo row. */
+  status: string | null;
+  /** A FINAL run the post is waiting for is still going. */
+  pendingFinal: boolean;
+  /** Linked video editor project: IDLE | RUNNING | FAILED; null = no project. */
+  projectStatus: string | null;
+  versions: number;
+  onWordPress: boolean;
+};
+
 export type TrackerPost = {
   id: string;
   clientAccountId: string;
@@ -50,6 +62,7 @@ export type TrackerPost = {
   placementInput?: PlacementInput;
   wpEditUrl?: string | null;
   videoProjectId?: string | null;
+  videoSummary?: VideoSummary | null;
   /** Text of MANUAL channels, for Copy text. */
   manualTexts?: Partial<Record<SocialChannel, string>>;
 };
@@ -80,6 +93,7 @@ export type TrackerRow = {
   postStatus: BlogPostStatus | null;
   wpEditUrl: string | null;
   videoProjectId: string | null;
+  video: VideoSummary | null;
   manualTexts: Partial<Record<SocialChannel, string>>;
 };
 
@@ -155,6 +169,7 @@ function postFields(p: TrackerPost | null) {
     postStatus: p?.status ?? null,
     wpEditUrl: p?.wpEditUrl ?? null,
     videoProjectId: p?.videoProjectId ?? null,
+    video: p?.videoSummary ?? null,
     manualTexts: p?.manualTexts ?? {},
   };
 }

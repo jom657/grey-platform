@@ -1,7 +1,8 @@
 "use client";
 
+import { useTransition } from "react";
 import { format } from "date-fns";
-import { Loader2, X } from "lucide-react";
+import { Clapperboard, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isWorkingLine, type ContentAction, type ContentRowView } from "@/lib/blog/content-row";
 import { TRACKER_STATUS_LABEL, type TrackerRow } from "@/lib/blog/tracker";
@@ -52,6 +53,7 @@ export function ContentRow({
   onOpen,
   onChanged,
   onDismiss,
+  onMakeVideo,
 }: {
   row: ContentRowView;
   showClient: boolean;
@@ -62,7 +64,9 @@ export function ContentRow({
   onOpen: (blogPostId: string, focus?: PanelFocus) => void;
   onChanged: () => void;
   onDismiss: (runId: string) => void;
+  onMakeVideo: (row: ContentRowView, blogPostId: string) => Promise<void>;
 }) {
+  const [makingVideo, startMakingVideo] = useTransition();
   const t = row.tracker;
   const panelId = t?.blogPostId ?? (row.action?.kind === "PANEL" ? row.action.blogPostId : null);
   return (
@@ -84,8 +88,20 @@ export function ContentRow({
         {details && t && <Facts t={t} />}
       </div>
 
-      <div onClick={(e) => e.stopPropagation()} className="sm:justify-self-end">
-        {t && <PlacementIcons row={t} onOpen={onOpen} onChanged={onChanged} showNotMade={details} />}
+      <div onClick={(e) => e.stopPropagation()} className="flex flex-wrap items-center gap-2 sm:justify-end sm:justify-self-end">
+        {t && <PlacementIcons row={t} onOpen={onOpen} onChanged={onChanged} showNotMade={details && !row.canMakeVideo} />}
+        {row.canMakeVideo && t?.blogPostId && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={makingVideo}
+            onClick={() => startMakingVideo(() => onMakeVideo(row, t.blogPostId!))}
+            className="h-8 gap-1.5 text-[12.5px] text-muted-foreground hover:text-foreground"
+          >
+            {makingVideo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Clapperboard className="h-3.5 w-3.5" />}
+            Make video
+          </Button>
+        )}
       </div>
 
       <div onClick={(e) => e.stopPropagation()} className="flex items-center justify-end gap-1">
