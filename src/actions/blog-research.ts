@@ -3,14 +3,12 @@
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { getOrCreateBlogConfig } from "@/lib/blog/config";
-import { runBlogSkillFor, sidecarMessage } from "@/lib/blog/run";
 import { approveResearch } from "@/lib/blog/research/approve";
 
 const CONTENT_PATH = "/tools/content";
 const fail = (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) });
 
-/** Tools → Content → Keywords: research runs, newest first. */
+/** Keyword history (and the project tab): research runs, newest first. */
 export async function listKeywordResearch(clientAccountId?: string) {
   await requireAdminOrManager();
   return prisma.blogKeywordResearch.findMany({
@@ -35,48 +33,6 @@ export async function listKeywordResearch(clientAccountId?: string) {
   });
 }
 
-/** Tools → Content "Research keywords": one research run for one client now (2-5 min). */
-export async function runKeywordResearchNow(
-  clientAccountId: string,
-  seedTopic?: string
-): Promise<{ ok: boolean; message: string; researchId?: string }> {
-  await requireAdminOrManager();
-  const client = await prisma.clientAccount.findUnique({
-    where: { id: clientAccountId },
-    select: { businessName: true, aiContext: true, status: true, website: true },
-  });
-  if (!client) return { ok: false, message: "Client not found" };
-  if (client.status !== "ACTIVE") return { ok: false, message: "This client is cancelled" };
-  if (!client.aiContext?.trim()) return { ok: false, message: "This client has no AI Context to research from" };
-  if (!client.website?.trim()) return { ok: false, message: "Add the client's website on the Clients page first" };
-  const pending = await prisma.blogKeywordResearch.findFirst({
-    where: { clientAccountId, status: "PENDING_APPROVAL" },
-    select: { id: true },
-  });
-  if (pending) return { ok: false, message: "A keyword list is already waiting for approval for this client" };
-
-  const config = await getOrCreateBlogConfig(clientAccountId);
-  await prisma.blogAutomationConfig.update({
-    where: { id: config.id },
-    data: { manualRequestedAt: new Date(), manualMode: "RESEARCH", manualSeedTopic: seedTopic?.trim() || null },
-  });
-  try {
-    const r = await runBlogSkillFor(clientAccountId, client.businessName);
-    revalidatePath(CONTENT_PATH);
-    const created = await prisma.blogKeywordResearch.findFirst({
-      where: { clientAccountId, createdAt: { gte: r.startedAt } },
-      select: { id: true },
-    });
-    if (created) return { ok: true, message: "Keyword list ready for approval", researchId: created.id };
-    return { ok: false, message: sidecarMessage(r.summary, "No keyword list was saved.") };
-  } finally {
-    await prisma.blogAutomationConfig.update({
-      where: { id: config.id },
-      data: { manualRequestedAt: null, manualMode: null, manualSeedTopic: null },
-    });
-  }
-}
-
 export async function approveKeywordResearch(
   id: string,
   keywords: string[]
@@ -87,7 +43,7 @@ export async function approveKeywordResearch(
     revalidatePath(CONTENT_PATH);
     return {
       ok: true,
-      message: `${r.queued} queued for writing, ${r.parked} parked (Tier 2). Task: ${r.steps.task}.`,
+      message: `${r.queued + r.parked} ${r.queued + r.parked === 1 ? "idea" : "ideas"} saved`,
     };
   } catch (e) {
     return fail(e);

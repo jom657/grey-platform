@@ -22,12 +22,13 @@ export async function approveResearch(id: string, keywords: string[], userId: st
   if (claim.count !== 1) throw new Error("This keyword list was already approved or rejected");
 
   const pick = new Set(keywords.map((k) => k.toLowerCase()));
-  const rows = (research.rows as ResearchRow[]).filter((r) => r.tier !== "SKIP" && pick.has(r.keyword));
+  // A row that couldn't be scored is SKIP with a `skipped` reason: the team can still keep it.
+  const rows = (research.rows as ResearchRow[]).filter((r) => (r.tier !== "SKIP" || r.skipped) && pick.has(r.keyword.toLowerCase()));
   const tier1 = rows.filter((r) => r.tier === "TIER_1");
-  const tier2 = rows.filter((r) => r.tier === "TIER_2");
+  const tier2 = rows.filter((r) => r.tier !== "TIER_1");
 
   // Tier 1 → queue (in order), Tier 2 → parked.
-  await createTopicsFromRows({ clientAccountId: research.clientAccountId, researchId: research.id, rows, createdById: userId });
+  await createTopicsFromRows({ clientAccountId: research.clientAccountId, researchId: research.id, rows, createdById: userId, includeUnscored: true });
 
   const client = await prisma.clientAccount.findUnique({
     where: { id: research.clientAccountId },

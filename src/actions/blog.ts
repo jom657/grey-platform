@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { BlogPostStatus, SocialChannel } from "@prisma/client";
+import type { SocialChannel } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
@@ -14,7 +14,6 @@ import {
 } from "@/lib/blog/config";
 import { publishBlogTargets, type PublishTargets } from "@/lib/blog/publish";
 import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
-import { runBlogSkillFor, sidecarMessage } from "@/lib/blog/run";
 import { notifyClientOfShare } from "@/lib/blog/notify";
 import { defaultLocalAreas } from "@/lib/blog/local";
 import { parseMedia, previewBlogHtml } from "@/lib/blog/media";
@@ -25,6 +24,7 @@ import { siteSetupCss } from "@/lib/blog/template/site-css";
 import { isYoutubeConfigured, listChannelVideos } from "@/lib/youtube/channel";
 import { BLOG_AUTOMATION_KEY, BLOG_LIMITS, CHANNEL_LIMITS } from "@/lib/blog/constants";
 import { markSocialPosted, unmarkSocialPosted } from "@/lib/blog/mark-posted";
+import { topicStatusAfterReject } from "@/lib/blog/tracker";
 
 type ActionResult = { ok: true } | { ok: false; error: string };
 const CONTENT_PATH = "/tools/content";
@@ -215,41 +215,6 @@ export async function deleteBlogTopic(topicId: string): Promise<ActionResult> {
   return { ok: true };
 }
 
-/** Tools → Content table rows, newest first. */
-export async function listBlogPosts(filter: { clientAccountId?: string; status?: BlogPostStatus } = {}) {
-  await requireAdminOrManager();
-  return prisma.blogPost.findMany({
-    where: {
-      ...(filter.clientAccountId ? { clientAccountId: filter.clientAccountId } : {}),
-      ...(filter.status ? { status: filter.status } : {}),
-    },
-    orderBy: { createdAt: "desc" },
-    take: 300,
-    select: {
-      id: true,
-      clientAccountId: true,
-      title: true,
-      topic: true,
-      topicSource: true,
-      kind: true,
-      localArea: true,
-      keyword: true,
-      imageSource: true,
-      imageDriveFileId: true,
-      status: true,
-      warning: true,
-      error: true,
-      wpUrl: true,
-      autoPublished: true,
-      manual: true,
-      createdAt: true,
-      publishedAt: true,
-      clientAccount: { select: { businessName: true } },
-      socialPosts: { select: { id: true, channel: true, status: true } },
-    },
-  });
-}
-
 export async function getBlogPost(id: string) {
   await requireAdminOrManager();
   const post = await prisma.blogPost.findUnique({
@@ -336,90 +301,12 @@ export async function rejectBlogPost(id: string, note: string): Promise<ActionRe
   if (live || post.status === "PUBLISHING" || post.status === "REJECTED")
     return { ok: false, error: "Only posts that haven't been published anywhere can be rejected" };
   await prisma.blogPost.update({ where: { id }, data: { status: "REJECTED", note: note.trim() || null, approvedById: userId } });
-  if (post.topicId) await prisma.blogTopic.update({ where: { id: post.topicId }, data: { status: "QUEUED" } });
+  if (post.topicId) {
+    const topic = await prisma.blogTopic.findUnique({ where: { id: post.topicId }, select: { source: true, serpScore: true } });
+    if (topic) await prisma.blogTopic.update({ where: { id: post.topicId }, data: { status: topicStatusAfterReject(topic) } });
+  }
   revalidatePath(CONTENT_PATH);
   return { ok: true };
-}
-
-/**
- * Tools → Content "Create post": write a draft for one client right now. Sets a
- * short-lived manual flag (server-side, so only MagnetOS can let a run skip the
- * schedule), optionally puts the typed topic at the top of the queue, then runs
- * the automation's skill for that client and waits (2-5 min). The draft never
- * auto-publishes and doesn't move the client's schedule.
- */
-export async function createBlogPostNow(
-  clientAccountId: string,
-  topic?: { topic?: string; keyword?: string; kind?: "AUTHORITY" | "LOCAL"; area?: string }
-): Promise<{ ok: boolean; message: string; blogPostId?: string }> {
-  const { userId } = await requireAdminOrManager();
-  const client = await prisma.clientAccount.findUnique({
-    where: { id: clientAccountId },
-    select: { businessName: true, aiContext: true, status: true, website: true },
-  });
-  if (!client) return { ok: false, message: "Client not found" };
-  if (client.status !== "ACTIVE") return { ok: false, message: "This client is cancelled" };
-  if (!client.aiContext?.trim()) return { ok: false, message: "This client has no AI Context to write from" };
-  if (!client.website?.trim()) return { ok: false, message: "Add the client's website on the Clients page first" };
-
-  const config = await getOrCreateBlogConfig(clientAccountId);
-  const local = topic?.kind === "LOCAL";
-  const t = local ? "" : clean(topic?.topic ?? "");
-  // Topics approved first: with nothing queued the run could only research and
-  // stop, so say what to do instead of waiting minutes for no draft.
-  if (!local && !t && config.approveTopicsFirst) {
-    const [queued, pending] = await Promise.all([
-      prisma.blogTopic.count({ where: { clientAccountId, status: "QUEUED" } }),
-      prisma.blogKeywordResearch.count({ where: { clientAccountId, status: "PENDING_APPROVAL" } }),
-    ]);
-    if (!queued)
-      return {
-        ok: false,
-        message: pending
-          ? "A keyword list is waiting for approval on the Keywords tab. Approve it, then Create post again, or type a topic."
-          : "This client approves topics before writing and nothing is queued. Use Research keywords on the Keywords tab and approve the list, or type a topic.",
-      };
-  }
-  if (t) {
-    const agg = await prisma.blogTopic.aggregate({ where: { clientAccountId, status: "QUEUED" }, _min: { position: true } });
-    await prisma.blogTopic.create({
-      data: {
-        clientAccountId,
-        topic: t,
-        keyword: topic?.keyword?.trim() || null,
-        notes: null,
-        position: (agg._min.position ?? 1) - 1,
-        createdById: userId,
-      },
-    });
-  }
-  await prisma.blogAutomationConfig.update({
-    where: { id: config.id },
-    // LOCAL: manualSeedTopic carries the picked area (empty = MagnetOS picks one).
-    data: local
-      ? { manualRequestedAt: new Date(), manualMode: "LOCAL", manualSeedTopic: clean(topic?.area ?? "") || null }
-      : { manualRequestedAt: new Date(), manualMode: "WRITE" },
-  });
-
-  try {
-    const r = await runBlogSkillFor(clientAccountId, client.businessName);
-    revalidatePath(CONTENT_PATH);
-    // Success = a draft was actually stored. A run can "complete" while the agent
-    // explains it couldn't do the job (e.g. the blog_* tools weren't available).
-    const created = await prisma.blogPost.findFirst({
-      where: { clientAccountId, manual: true, createdAt: { gte: r.startedAt } },
-      orderBy: { createdAt: "desc" },
-      select: { id: true },
-    });
-    if (created) return { ok: true, message: r.summary, blogPostId: created.id };
-    return { ok: false, message: sidecarMessage(r.summary, "No draft was saved.") };
-  } finally {
-    // blog_submit clears it on success; clear it here too if the run died first.
-    await prisma.blogAutomationConfig.update({
-      where: { id: config.id },
-      data: { manualRequestedAt: null, manualMode: null, ...(local ? { manualSeedTopic: null } : {}) },
-    });
-  }
 }
 
 /**

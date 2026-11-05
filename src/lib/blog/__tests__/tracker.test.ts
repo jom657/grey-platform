@@ -1,4 +1,4 @@
-import { buildTrackerRows, clientTrackerRows, type TrackerTopic, type TrackerPost } from "@/lib/blog/tracker";
+import { buildTrackerRows, clientTrackerRows, topicStatusAfterReject, type TrackerTopic, type TrackerPost } from "@/lib/blog/tracker";
 
 const topic = (id: string, extra: Partial<TrackerTopic> = {}): TrackerTopic => ({
   id,
@@ -61,6 +61,24 @@ it("one row per topic, joined to its latest post, ordered in progress → planne
 it("a rejected draft whose topic went back to the queue shows as the idea again", () => {
   const rows = buildTrackerRows([topic("t1")], [post("p1", { topicId: "t1", status: "REJECTED" })]);
   expect(rows[0]).toMatchObject({ status: "IDEA_TIER_1", blogPostId: null });
+});
+
+it("a rejected harder research topic goes back to parked", () => {
+  expect(topicStatusAfterReject({ source: "RESEARCH", serpScore: 59 })).toBe("PARKED");
+  expect(topicStatusAfterReject({ source: "RESEARCH", serpScore: 60 })).toBe("QUEUED");
+  expect(topicStatusAfterReject({ source: "RESEARCH", serpScore: null })).toBe("PARKED");
+  expect(topicStatusAfterReject({ source: "QUEUED", serpScore: 10 })).toBe("QUEUED");
+});
+
+it("a rejected draft whose topic was parked shows as the idea again, hidden from clients", () => {
+  const rows = buildTrackerRows([topic("t1", { status: "PARKED", serpScore: 40 })], [post("p1", { topicId: "t1", status: "REJECTED" })]);
+  expect(rows[0]).toMatchObject({ status: "IDEA_TIER_2", blogPostId: null });
+  expect(clientTrackerRows(rows)).toEqual([]);
+});
+
+it("rows carry the topic source", () => {
+  expect(buildTrackerRows([topic("t1")], [])[0].topicSource).toBe("RESEARCH");
+  expect(buildTrackerRows([], [post("p1")])[0].topicSource).toBeNull();
 });
 
 it("keeps posts written before research existed as their own rows", () => {

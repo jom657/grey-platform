@@ -3,16 +3,7 @@
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
-import {
-  Search,
-  Check,
-  X,
-  Sparkles,
-  Loader2,
-  RefreshCw,
-  ChevronRight,
-  Download,
-} from "lucide-react";
+import { Check, X, Sparkles, Loader2, ChevronRight, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,14 +18,10 @@ import {
   type ResearchSummary,
 } from "@/lib/blog/research/score";
 import { Chip, TONE } from "./shared";
-import { ResearchDialog } from "./ResearchDialog";
 import { downloadCsv, fileSlug } from "./csv";
-import { ClientSelect } from "./ClientSelect";
 
 type Run = Awaited<ReturnType<typeof listKeywordResearch>>[number];
-type ClientOpt = { id: string; businessName: string; scheduled?: boolean };
 
-const ALL = "__all";
 const TH =
   "p-2.5 text-left text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap";
 const TD = "p-2.5 align-top";
@@ -49,91 +36,16 @@ const STATUS: Record<Run["status"], { label: string; cls: string }> = {
   REJECTED: { label: "Rejected", cls: TONE.MUTED },
 };
 
-// Tools → Content → Keywords: kw-weakness-finder results, approved here (Step 7).
-export function KeywordsView({
-  initialRuns,
-  clients,
-  fixedClientId,
-}: {
-  initialRuns: Run[];
-  clients: ClientOpt[];
-  /** Project Content tab: locked to this client (no client filter). */
-  fixedClientId?: string;
-}) {
+// Keyword history: lists already approved, rejected or auto-picked by a blog run.
+export function KeywordsView({ initialRuns }: { initialRuns: Run[] }) {
   const [runs, setRuns] = useState(initialRuns);
-  const [client, setClient] = useState(fixedClientId ?? ALL);
-  const [researching, setResearching] = useState(false);
-  const [loading, startLoading] = useTransition();
-
-  const refetch = (c = client) =>
-    startLoading(async () =>
-      setRuns(await listKeywordResearch(c === ALL ? undefined : c)),
-    );
-
+  const refetch = () => void listKeywordResearch().then((all) => setRuns(all.filter((r) => r.status !== "PENDING_APPROVAL")));
+  if (runs.length === 0) return <p className="py-8 text-center text-[13px] text-muted-foreground">No earlier keyword lists.</p>;
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {!fixedClientId && (
-          <ClientSelect
-            value={client}
-            onChange={(v) => {
-              setClient(v);
-              refetch(v);
-            }}
-            clients={clients}
-            allLabel="All clients"
-            className="h-9 w-56"
-          />
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 gap-1.5 ml-auto"
-          disabled={loading}
-          onClick={() => refetch()}
-        >
-          <RefreshCw
-            className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-          />
-          Refresh
-        </Button>
-        <Button
-          size="sm"
-          className="h-9 gap-1.5"
-          onClick={() => setResearching(true)}
-        >
-          <Search className="h-3.5 w-3.5" />
-          Research keywords
-        </Button>
-      </div>
-
-      {runs.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border/60 bg-card/20 px-6 py-14 text-center">
-          <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-sky-500/10 ring-1 ring-inset ring-sky-500/20">
-            <Search className="h-5 w-5 text-sky-500 dark:text-sky-400" />
-          </span>
-          <p className="mt-3 text-[14px] font-semibold">
-            No keyword research yet
-          </p>
-          <p className="mt-1 mx-auto max-w-sm text-[12.5px] text-muted-foreground leading-relaxed">
-            Click Research keywords. The agent proposes long-tail keywords,
-            MagnetOS scores how easy each one is to rank for, and you approve
-            the list before any post is written.
-          </p>
-        </div>
-      ) : (
-        runs.map((run) => (
-          <RunCard key={run.id} run={run} onChanged={() => refetch()} />
-        ))
-      )}
-
-      <ResearchDialog
-        open={researching}
-        onOpenChange={setResearching}
-        clients={clients}
-        defaultClientId={client === ALL ? null : client}
-        onDone={() => refetch()}
-      />
+      {runs.map((run) => (
+        <RunCard key={run.id} run={run} onChanged={refetch} />
+      ))}
     </div>
   );
 }

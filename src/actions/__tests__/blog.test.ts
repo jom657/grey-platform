@@ -5,7 +5,7 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     blogPost: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) },
-    blogTopic: { update: jest.fn().mockResolvedValue({}), aggregate: jest.fn(), create: jest.fn() },
+    blogTopic: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}), aggregate: jest.fn(), create: jest.fn() },
     socialPost: { update: jest.fn().mockResolvedValue({}) },
     $transaction: jest.fn((ops: unknown[]) => Promise.all(ops)),
   },
@@ -34,12 +34,20 @@ it("publishes to the chosen targets as the current user", async () => {
 
 it("reject re-queues a queued topic", async () => {
   db.blogPost.findUnique.mockResolvedValue({ id: "b1", status: "PENDING_APPROVAL", topicId: "t1", wpPostId: null, socialPosts: [{ status: "PENDING" }] });
+  db.blogTopic.findUnique.mockResolvedValue({ source: "QUEUED", serpScore: null });
   expect(await rejectBlogPost("b1", "too generic")).toEqual({ ok: true });
   expect(db.blogPost.update).toHaveBeenCalledWith({
     where: { id: "b1" },
     data: { status: "REJECTED", note: "too generic", approvedById: "u1" },
   });
   expect(db.blogTopic.update).toHaveBeenCalledWith({ where: { id: "t1" }, data: { status: "QUEUED" } });
+});
+
+it("reject sends a harder research keyword back to parked", async () => {
+  db.blogPost.findUnique.mockResolvedValue({ id: "b1", status: "PENDING_APPROVAL", topicId: "t1", wpPostId: null, socialPosts: [] });
+  db.blogTopic.findUnique.mockResolvedValue({ source: "RESEARCH", serpScore: 40 });
+  await rejectBlogPost("b1", "");
+  expect(db.blogTopic.update).toHaveBeenCalledWith({ where: { id: "t1" }, data: { status: "PARKED" } });
 });
 
 it("reject refuses a post that is live anywhere", async () => {

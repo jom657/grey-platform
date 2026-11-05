@@ -324,15 +324,19 @@ export function PlacementIcons({
   row,
   onOpen,
   onChanged,
+  showNotMade = false,
 }: {
   row: TrackerRow;
   onOpen: (blogPostId: string, focus: PanelFocus) => void;
   onChanged: () => void;
+  /** The grey "no video yet" icon reads as a real destination, so it's for the details view. */
+  showNotMade?: boolean;
 }) {
-  if (!row.blogPostId || row.placements.length === 0) return <span className="text-muted-foreground">—</span>;
+  const placements = showNotMade ? row.placements : row.placements.filter((p) => p.state !== "NOT_MADE");
+  if (!row.blogPostId || placements.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {row.placements.map((p) => (
+      {placements.map((p) => (
         <TeamIcon key={p.destination} row={row} placement={p} onOpen={onOpen} onChanged={onChanged} />
       ))}
     </div>

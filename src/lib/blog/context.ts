@@ -95,7 +95,7 @@ export type BlogContext = {
 
 export const LOCAL_SKIPPED_NOTE = "Local post skipped: no reviews, photos or search data mention any local area";
 export const LOCAL_NO_AREA_BLOCK =
-  "No local area has reviews, photos or search data that mention it yet. Pick an area in Create post (or add areas in Blog settings).";
+  "No local area has reviews, photos or search data that mention it yet. Pick an area in New post (or add areas in Blog settings).";
 
 export function siteDomain(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -116,8 +116,10 @@ const splitAreas = (raw: string | null | undefined) =>
 
 const asList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
+export const TOPIC_GONE_BLOCK = "The idea you chose is no longer waiting to be written, so nothing was written.";
+
 export const BLOG_NO_SERVICES_BLOCK =
-  "No services for this client yet (not in the onboarding form or AI Context). In Tools → Content → Create post, pick the client and use Find with AI or enter them.";
+  "No services for this client yet (not in the onboarding form or AI Context). In Tools → Content, use New post, pick the client and use Find with AI or enter them.";
 
 /**
  * Everything one run needs, and which mode it's in. Scheduled: not due → NOT_DUE;
@@ -186,9 +188,11 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
   if (base.services.length === 0) return block(BLOG_NO_SERVICES_BLOCK);
 
   const siteUrl = `https://${base.domain}`; // redirects (www, http) are followed
+  // "Write this post": this run writes exactly the idea that was clicked, never another.
+  const pinnedTopicId = base.manual && config.manualMode === "WRITE" ? config.manualTopicId : null;
   const [queued, lastResearch, wpPosts, ownPosts, photoCfg, sitePages, lastScheduled] = await Promise.all([
     prisma.blogTopic.findFirst({
-      where: { clientAccountId, status: "QUEUED" },
+      where: pinnedTopicId ? { id: pinnedTopicId, clientAccountId, status: "QUEUED" } : { clientAccountId, status: "QUEUED" },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
       select: {
         id: true,
@@ -226,6 +230,8 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
           select: { kind: true },
         }),
   ]);
+
+  if (pinnedTopicId && !queued) return block(TOPIC_GONE_BLOCK);
 
   // LOCAL turn: decided before the queue / research logic, so it writes even with
   // nothing queued and ignores "Approve topics before writing" (the draft itself

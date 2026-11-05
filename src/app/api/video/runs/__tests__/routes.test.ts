@@ -16,9 +16,12 @@ jest.mock("@/lib/video-editor/versions", () => ({
   ...jest.requireActual("@/lib/video-editor/versions"),
   registerVersion: jest.fn(async () => ({ ok: true, versionId: "v1" })),
 }));
+jest.mock("@/lib/blog/qa-video", () => ({ adoptIfPending: jest.fn(async () => undefined) }));
 
 import prisma from "@/lib/prisma";
 import { runForToken } from "@/lib/video-editor/run";
+import { registerVersion } from "@/lib/video-editor/versions";
+import { adoptIfPending } from "@/lib/blog/qa-video";
 import { GET as getSource } from "../[runId]/sources/[fileId]/route";
 import { POST as postUploadUrl } from "../[runId]/upload-url/route";
 import { POST as postVersion } from "../[runId]/version/route";
@@ -89,6 +92,14 @@ it("registers a version", async () => {
   const r = await postVersion(new Request("https://x/v?t=good", json({ driveFileId: "vid" })), p({ runId: "r1" }));
   expect(r.status).toBe(200);
   expect(await r.json()).toEqual({ ok: true, versionId: "v1" });
+  expect(adoptIfPending).toHaveBeenCalledWith("r1", "v1");
+});
+
+it("doesn't offer a rejected version to a waiting blog post", async () => {
+  (registerVersion as jest.Mock).mockResolvedValueOnce({ ok: false, problems: ["Missing thumbnail"] });
+  const r = await postVersion(new Request("https://x/v?t=good", json({ driveFileId: "vid" })), p({ runId: "r1" }));
+  expect(r.status).toBe(400);
+  expect(adoptIfPending).not.toHaveBeenCalled();
 });
 
 it("404s the backup when there is none", async () => {

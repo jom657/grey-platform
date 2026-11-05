@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import type { BlogCadence, SocialChannel } from '@prisma/client'
 import { Loader2, Plus, Trash2, PlugZap, ChevronUp, ChevronDown, CalendarClock, PlaySquare } from 'lucide-react'
@@ -48,6 +48,7 @@ export function BlogSettingsSheet({
   clientAccountId,
   clientName,
   scheduled,
+  focus,
   open,
   onOpenChange,
 }: {
@@ -55,6 +56,8 @@ export function BlogSettingsSheet({
   clientName: string
   /** Passed from Tools → Content; undefined on the Automations page (enrollment is visible there). */
   scheduled?: boolean
+  /** Opens scrolled to this section ("Set up publishing" lands on WordPress). */
+  focus?: 'wordpress'
   open: boolean
   onOpenChange: (o: boolean) => void
 }) {
@@ -81,6 +84,12 @@ export function BlogSettingsSheet({
     if (!open) return
     getBlogSettings(clientAccountId).then(apply)
   }, [open, clientAccountId, apply])
+
+  const wordpressRef = useRef<HTMLElement>(null)
+  const loaded = s !== null
+  useEffect(() => {
+    if (focus === 'wordpress' && loaded) wordpressRef.current?.scrollIntoView({ block: 'start' })
+  }, [focus, loaded])
 
   const toggleChannel = (ch: SocialChannel, on: boolean) =>
     s && setS({ ...s, channels: on ? [...s.channels, ch] : s.channels.filter((c) => c !== ch) })
@@ -176,7 +185,7 @@ export function BlogSettingsSheet({
           <div className="space-y-7 px-4 pb-6">
             {scheduled === false && (
               <p className="rounded-lg bg-muted/60 px-3 py-2 text-[12px] text-muted-foreground">
-                Not on a schedule yet: posts are only written when you use Create post. To get posts automatically, add this
+                Not on a schedule yet: posts are only written when you click Write this post or New post. To get posts automatically, add this
                 client in Automations → Blog &amp; Social.
               </p>
             )}
@@ -213,7 +222,7 @@ export function BlogSettingsSheet({
                   <Label htmlFor="blog-approve-topics">Approve topics before writing</Label>
                   <p className="mt-1 text-[12px] text-muted-foreground">
                     On: when nothing is queued, a run researches keywords and stops. Nothing is written until someone approves
-                    the list in Tools → Content → Keywords. Off: the run picks the best keyword itself and writes.
+                    the list in Tools → Content. Off: the run picks the best keyword itself and writes.
                   </p>
                 </div>
                 <Switch
@@ -273,7 +282,7 @@ export function BlogSettingsSheet({
               />
             </section>
 
-            <section className="space-y-2 border-t border-border/60 pt-4">
+            <section ref={wordpressRef} className="space-y-2 border-t border-border/60 pt-4">
               <Label>WordPress</Label>
               <Input
                 placeholder="https://example.com"

@@ -69,6 +69,20 @@ it("queues Tier 1, parks Tier 2, skips Skip rows, records a Done task", async ()
   expect(out).toEqual({ queued: 2, parked: 1, steps: { task: "Task created" } });
 });
 
+it("saves a picked keyword that couldn't be scored, parked; a real Skip stays out", async () => {
+  db.blogKeywordResearch.findUnique.mockResolvedValueOnce({
+    id: "r1",
+    clientAccountId: "cla",
+    status: "PENDING_APPROVAL",
+    rows: [{ ...mk("Unscored KW", 0, "SKIP"), skipped: "no SERP results" }, mk("k3", 10, "SKIP")],
+    summary: { tier1: 0, tier2: 0, skip: 2, top3: [], patterns: [] },
+  });
+  const out = await approveResearch("r1", ["Unscored KW", "k3"], "u1");
+  const created = db.blogTopic.create.mock.calls.map((c) => c[0].data);
+  expect(created.map((d) => [d.keyword, d.status, d.serpScore])).toEqual([["Unscored KW", "PARKED", null]]);
+  expect(out).toMatchObject({ queued: 0, parked: 1 });
+});
+
 it("only creates the picked keywords", async () => {
   await approveResearch("r1", ["k4"], "u1");
   expect(db.blogTopic.create).toHaveBeenCalledTimes(1);

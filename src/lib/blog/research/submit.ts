@@ -1,5 +1,5 @@
 // kw-weakness-finder Steps 3-7: MagnetOS scores the agent's candidates against the
-// live SERP, stores the table, and asks the team to APPROVE (Tools → Content → Keywords).
+// live SERP, stores the table, and asks the team to APPROVE (Tools → Content → Choose ideas).
 import prisma from "@/lib/prisma";
 import { buildBlogContext } from "@/lib/blog/context";
 import { BlogSubmitError } from "@/lib/blog/validate";
@@ -194,8 +194,8 @@ export async function submitKeywordResearch(input: {
           summary.top3.length ? `Publish first: ${summary.top3.join(", ")}` : "No Tier 1 keywords",
           ...summary.patterns.map((p) => `• ${p}`),
           auto
-            ? `Writing about: ${picked?.keyword ?? "—"}. The rest are in the tracker: ${appUrl}/tools/content?tab=tracker`
-            : `Approve in MagnetOS: ${appUrl}/tools/content?tab=keywords`,
+            ? `Writing about: ${picked?.keyword ?? "—"}. The rest are on the Content page: ${appUrl}/tools/content`
+            : `Choose ideas in MagnetOS: ${appUrl}/tools/content`,
         ].join("\n"),
       },
     ],

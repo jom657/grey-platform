@@ -44,7 +44,7 @@ import { getOrCreateBlogConfig } from "@/lib/blog/config";
 import { wpListPosts, wpPublicList } from "@/lib/wordpress/client";
 import { fetchStrikingQueries } from "@/lib/blog/topics";
 import { listImagesRecursive } from "@/lib/photos/drive";
-import { buildBlogContext, siteDomain, BLOG_NO_SERVICES_BLOCK } from "@/lib/blog/context";
+import { buildBlogContext, siteDomain, BLOG_NO_SERVICES_BLOCK, TOPIC_GONE_BLOCK } from "@/lib/blog/context";
 import { readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/clients/service-list";
 import { planLocalPost } from "@/lib/blog/local-context";
 
@@ -268,6 +268,33 @@ it("a manual Create post with an empty queue researches + auto-picks instead of 
   expect(c.blocked).toBeNull();
   expect(c.mode).toBe("RESEARCH");
   expect(c.research?.autoPick).toBe(true);
+});
+
+describe("a pinned topic (Write this post)", () => {
+  const pinned = { ...cfg, manualRequestedAt: new Date(now.getTime() - 1000), manualMode: "WRITE", manualTopicId: "picked" };
+
+  it("writes that topic, not the first queued", async () => {
+    db.blogTopic.findFirst.mockResolvedValue({ ...queuedTopic, id: "picked" });
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue(pinned);
+    const c = await buildBlogContext("cla", now);
+    expect(c.topic?.id).toBe("picked");
+    expect(db.blogTopic.findFirst.mock.calls.at(-1)[0].where).toEqual({ id: "picked", clientAccountId: "cla", status: "QUEUED" });
+  });
+
+  it("stops when the topic is gone, writing nothing else", async () => {
+    db.blogTopic.findFirst.mockResolvedValue(null);
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue(pinned);
+    const c = await buildBlogContext("cla", now);
+    expect(c.blocked).toBe(TOPIC_GONE_BLOCK);
+    expect(c.mode).not.toBe("RESEARCH");
+  });
+
+  it("a scheduled run ignores a leftover pin", async () => {
+    db.blogTopic.findFirst.mockResolvedValue(queuedTopic);
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ ...cfg, manualTopicId: "picked" });
+    await buildBlogContext("cla", now);
+    expect(db.blogTopic.findFirst.mock.calls.at(-1)[0].where).toEqual({ clientAccountId: "cla", status: "QUEUED" });
+  });
 });
 
 it("a manual research run uses the seed topic even when a topic is queued", async () => {
