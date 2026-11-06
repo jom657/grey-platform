@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { saveConnection } from "@/lib/agencies/connections";
+import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { exchangeAgencyGoogleCode, verifyAgencyGoogleState } from "@/lib/agencies/google-oauth";
 
 export const dynamic = "force-dynamic";
@@ -65,5 +66,6 @@ export async function GET(req: NextRequest) {
     console.error("[agency-google] connect failed:", err instanceof Error ? err.message : "error");
     return back("error");
   }
+  clearAgencyGoogleCache();
   return back("connected");
 }

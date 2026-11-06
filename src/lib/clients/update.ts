@@ -1,6 +1,7 @@
 import type { ClientAccount, Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
+import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { clientAccountPatchSchema } from "./schema";
 import { syncClientAccountToMagnet } from "./sync-magnet";
 import { syncClientAccountToProjectOverview } from "./upsert";
@@ -26,6 +27,7 @@ export async function applyClientAccountPatch(
     ? await prisma.clientAccount.findUnique({ where: { id }, select: { status: true } })
     : null;
   const updated = await prisma.clientAccount.update({ where: { id }, data });
+  clearAgencyGoogleCache();
   await syncClientAccountToMagnet(updated);
   await syncClientAccountToProjectOverview(id).catch(() => {});
   if (opts.cascadeProjects !== false && before && before.status !== updated.status) {

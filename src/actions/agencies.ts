@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { cookies } from "next/headers";
 import { saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
+import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import {
   AGENCY_SCOPE_COOKIE,
   DEFAULT_AGENCY_FEATURES,
@@ -275,6 +276,7 @@ export async function disconnectAgencyService(
 ): Promise<Result> {
   await requireAgencyManager();
   await prisma.agencyConnection.deleteMany({ where: { agencyId, service } });
+  clearAgencyGoogleCache();
   revalidatePath(`${PATH}/${agencyId}`);
   return { ok: true };
 }

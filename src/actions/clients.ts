@@ -12,6 +12,7 @@ import { enqueueVaultCollection } from "@/lib/vault/queue";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
+import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { applyClientAccountPatch } from "@/lib/clients/update";
 import {
@@ -223,6 +224,7 @@ export async function setClientAgency(id: string, agencyId: string): Promise<Cli
   const { role } = await requireAdminOrManager();
   if (role !== "ADMIN" && role !== "MANAGER") throw new Error("Forbidden");
   const updated = await prisma.clientAccount.update({ where: { id }, data: { agencyId } });
+  clearAgencyGoogleCache();
   await syncClientAccountToMagnet(updated);
   revalidatePath("/analytics/clients");
   return returnWithProject(id);
