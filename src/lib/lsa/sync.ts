@@ -16,6 +16,7 @@ import {
 } from "./ads-api";
 import { zonedNaiveToUtc, LSA_DISPLAY_TZ } from "./tz";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
+import { whiteLabelLsaCustomerIds } from "@/lib/agencies/recipients";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { notifyLeadEvent } from "./notify";
 
@@ -136,6 +137,8 @@ export async function listActiveLsaCustomerIds(): Promise<Set<string>> {
     });
     for (const c of enabled) ids.add(c.lsaCustomerId);
   }
+  // White-label clients stay out until LSA can use the agency's own Google login.
+  for (const id of await whiteLabelLsaCustomerIds()) ids.delete(id);
   return ids;
 }
 

@@ -209,6 +209,19 @@ Guard in `sendEmail`: normalize `to` + `cc`, call `findWhiteLabelRecipients`, dr
 
 Read each caller and add a table to this plan listing it and why it's now safe: `src/actions/auth.ts:125`, `client-auth.ts:62`, `agents/project-invocation.ts:163`, `email.ts:624,859,1005`, `invitations.ts:115,373,439`, `projects.ts:1017`, `task-emails.ts:157`, `api/ext/projects/[projectId]/client/route.ts:100`. Show a clear message in Send Client Update and the task email modal when `blocked` comes back. Also check the Blog share-with-client action returns a clear error for these clients.
 
+Audit result (all go through the `sendEmail` guard unless noted):
+
+| Caller | Sends to | Why it's safe for white-label clients |
+|---|---|---|
+| `actions/auth.ts:125`, `invitations.ts:115,439`, `projects.ts:1017` | Team members | Not client addresses; a matching address would be dropped |
+| `actions/client-auth.ts:62` | CLIENT login code | These clients have no CLIENT users, and the guard drops the address |
+| `actions/email.ts:624,859,1005` | Notifications and digests to users | No CLIENT users; the guard drops the address |
+| `invitations.ts:373` inviteClient | Client welcome | Action refuses white-label projects before creating the user |
+| `projects.ts:306`, `api/ext/.../client/route.ts:100` | Client welcome | `createProject` skips it; `assignClientToProject` throws 409 first |
+| `agents/project-invocation.ts:163`, `task-emails.ts:157` | Client updates, task emails | Guard blocks; both throw the error and record a FAILED `ClientUpdate`, so the UI shows "White label client: email not sent" |
+| `email-replies/send.ts` | Client replies | Skips `sendEmail`; has its own refusal, as does `requestDraft` |
+| `actions/blog.ts:354` share with client | Portal users | Already refuses when a client has no portal users |
+
 - [ ] **Step 5: Run the tests and confirm they pass**
 
 Run: `npx jest src/lib src/actions/__tests__`

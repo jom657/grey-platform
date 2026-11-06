@@ -1,5 +1,6 @@
 import type { ClientAccount } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import {
   createMagnetClient,
@@ -19,14 +20,23 @@ import type {
 export function clientAccountToMagnetPatch(
   account: ClientAccount
 ): MagnetClientPatch {
+  // A white-label client's accounts aren't ours: the data vendor and the GBP
+  // loader would try them with our credentials. Their ids stay hub-only until
+  // those pipelines can use the agency's own logins.
+  const isWhiteLabel = !!account.agencyId && account.agencyId !== HOUSE_AGENCY_ID;
   return {
     business_name: account.businessName,
     client_name: account.contactName,
     website: account.website,
-    ga_id: account.gaId,
-    fb_account_id: account.fbAccountId,
-    google_ads_id: account.googleAdsId,
-    lsa_customer_id: account.lsaCustomerId,
+    ...(isWhiteLabel
+      ? {}
+      : {
+          ga_id: account.gaId,
+          fb_account_id: account.fbAccountId,
+          google_ads_id: account.googleAdsId,
+          lsa_customer_id: account.lsaCustomerId,
+          gbp_location_ids: account.gbpLocationIds,
+        }),
     ghl_location_id: account.ghlLocationId,
     services: account.services,
     client_drive: account.clientDrive,
@@ -36,7 +46,6 @@ export function clientAccountToMagnetPatch(
     geogrid_links: account.geogridLinks,
     review_link: account.reviewLink,
     advice_local_link: account.adviceLocalLink,
-    gbp_location_ids: account.gbpLocationIds,
     client_status: account.status === "ACTIVE",
   };
 }

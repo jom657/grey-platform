@@ -184,6 +184,7 @@ export async function createProject(
         contactEmail: true,
         contactName: true,
         project: { select: { id: true } },
+        agency: { select: { kind: true } },
       },
     });
     if (!client) return { error: "Selected client not found" };
@@ -191,8 +192,10 @@ export async function createProject(
       return { error: "That client already has a project linked" };
     }
     // Provision portal access for an existing client too, when it has an email.
-    clientEmailForInvite = client.contactEmail;
-    clientNameForInvite = client.contactName;
+    // White-label clients never get a portal user or a welcome email from us.
+    const isWhiteLabel = client.agency.kind === "WHITE_LABEL";
+    clientEmailForInvite = isWhiteLabel ? null : client.contactEmail;
+    clientNameForInvite = isWhiteLabel ? null : client.contactName;
   }
 
   // Case-insensitive duplicate guard. Prisma's `mode: "insensitive"` is the

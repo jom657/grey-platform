@@ -1,6 +1,9 @@
 jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn(() => true) }));
 jest.mock("@/lib/gbp/api", () => ({ createLocalPost: jest.fn() }));
 jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocationNames: jest.fn() }));
+jest.mock("@/lib/agencies/agency", () => ({
+  getAgencyForClient: jest.fn(async () => ({ kind: "HOUSE", name: "Magnet Marketing" })),
+}));
 
 import { createLocalPost } from "@/lib/gbp/api";
 import { getClientGbpLocationNames } from "@/lib/gbp/linkage";

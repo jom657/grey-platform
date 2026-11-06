@@ -5,6 +5,7 @@ import { draftLeadReply, selectTemplate } from "./reply-drafter";
 import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
+import { whiteLabelLsaCustomerIds } from "@/lib/agencies/recipients";
 import { notifyLeadEvent } from "./notify";
 import { analyzeLeadsForCustomer, autoSubmitRatingsForCustomer } from "./auto-rate-run";
 import { processCallLeadsForCustomer, archivePendingCallsForCustomer } from "./call-intel";
@@ -128,10 +129,12 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
     },
     take: BATCH,
   });
+  const whiteLabel = await whiteLabelLsaCustomerIds();
   let ran = 0;
   let failed = 0;
 
   for (const lead of due) {
+    if (whiteLabel.has(lead.lsaCustomerId)) continue; // not on our Google login
     try {
       const cfg = await prisma.lsaAutomationConfig.findUnique({
         where: { lsaCustomerId: lead.lsaCustomerId },

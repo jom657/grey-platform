@@ -2,6 +2,7 @@
 // Send; the row is claimed atomically so it can only go out once, and a send whose
 // outcome is unknown stays SENDING until the thread shows whether it went out.
 import prisma from "@/lib/prisma";
+import { isWhiteLabelTask } from "@/lib/agencies/agency";
 import { buildReplyRaw, readThread, sendGmailReply } from "@/lib/email-replies/gmail";
 
 export type ReplyEdits = { to: string[]; cc: string[]; subject: string; body: string };
@@ -52,6 +53,10 @@ export async function sendEmailReply(
   if (!row) return { ok: false, code: "NOT_READY", error: "Reply not found" };
   if (row.status === "SENT" || row.status === "SENDING") return { ok: false, code: "ALREADY_SENT", error: "This reply was already sent" };
   if (row.status !== "READY") return { ok: false, code: "NOT_READY", error: "This reply isn't ready to send" };
+  // Sends straight through Gmail, past sendEmail's guard.
+  if (await isWhiteLabelTask(row.taskId)) {
+    return { ok: false, code: "INVALID", error: "White label client: replies can't be sent from MagnetOS" };
+  }
 
   const clean: ReplyEdits = {
     to: edits.to.map((a) => a.trim()).filter(Boolean),

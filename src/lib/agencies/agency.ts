@@ -12,6 +12,23 @@ export async function getAgencyForClient(clientAccountId: string): Promise<Agenc
   return client.agency;
 }
 
+/** Does this task's project belong to a white-label client? */
+export async function isWhiteLabelTask(taskId: string): Promise<boolean> {
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    select: {
+      column: {
+        select: {
+          project: {
+            select: { clientAccount: { select: { agency: { select: { kind: true } } } } },
+          },
+        },
+      },
+    },
+  });
+  return task?.column?.project?.clientAccount?.agency.kind === "WHITE_LABEL";
+}
+
 /** A project with no client (INTERNAL work) belongs to the house agency. */
 export async function getAgencyForProject(projectId: string): Promise<AgencySummary> {
   const project = await prisma.project.findUnique({

@@ -50,7 +50,8 @@ export async function resolveGbpLinkage(): Promise<GbpLinkage> {
   const [locations, clients] = await Promise.all([
     listLocations(),
     prisma.clientAccount.findMany({
-      where: { gbpLocationIds: { not: null } },
+      // White-label clients stay out until GBP can use the agency's own login.
+      where: { gbpLocationIds: { not: null }, agency: { kind: "HOUSE" } },
       select: { id: true, gbpLocationIds: true },
     }),
   ]);
@@ -79,22 +80,20 @@ export async function resolveGbpLinkage(): Promise<GbpLinkage> {
  * by review sync, which needs the full `accounts/{a}/locations/{id}` names.
  */
 export async function getClientGbpLocationNames(clientAccountId: string): Promise<string[]> {
-  const client = await prisma.clientAccount.findUnique({
-    where: { id: clientAccountId },
-    select: { gbpLocationIds: true },
-  });
-  const tokens = parseGbpIds(client?.gbpLocationIds);
-  if (tokens.length === 0) return [];
-  const locations = await listLocations();
-  return locations.filter((loc) => tokens.some((t) => idMatchesLocation(t, loc))).map((l) => l.name);
+  return (await getClientGbpLocations(clientAccountId)).map((l) => l.name);
 }
 
-/** The resolved GBP locations (title + address) one client owns, for display. */
+/**
+ * The resolved GBP locations (title + address) one client owns. White-label
+ * clients get none: every GBP path resolves through here, so reviews, posts and
+ * photos stop until GBP can use the agency's own login, not ours.
+ */
 export async function getClientGbpLocations(clientAccountId: string): Promise<GbpLocation[]> {
   const client = await prisma.clientAccount.findUnique({
     where: { id: clientAccountId },
-    select: { gbpLocationIds: true },
+    select: { gbpLocationIds: true, agency: { select: { kind: true } } },
   });
+  if (client?.agency?.kind === "WHITE_LABEL") return [];
   const tokens = parseGbpIds(client?.gbpLocationIds);
   if (tokens.length === 0) return [];
   const locations = await listLocations();
