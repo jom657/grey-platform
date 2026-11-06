@@ -199,9 +199,9 @@ export async function deliverToGroup(params: {
 }): Promise<AgentSendResult> {
   const { group, body, senderName, senderPhone, mentions } = params;
   try {
-    const { getProvider } = await import("@/lib/whatsapp/provider");
+    const { getProviderForProject } = await import("@/lib/whatsapp/provider");
     const { broadcastMessage } = await import("@/lib/whatsapp/broadcaster");
-    const prov = await getProvider();
+    const prov = await getProviderForProject(group.projectId);
     const { messageId } = await prov.sendTextToGroup({
       groupJid: group.waGroupId,
       body,

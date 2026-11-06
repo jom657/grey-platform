@@ -94,7 +94,7 @@ export function ProjectIntegrationsPanel({ projectId }: ProjectIntegrationsPanel
         }
         const [g, groups, subs] = await Promise.all([
           getProjectWhatsappGroup(projectId),
-          getAvailableGroups(),
+          getAvailableGroups(projectId),
           getProjectSubprojects(projectId),
         ]);
         if (cancelled) return;
