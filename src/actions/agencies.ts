@@ -1,0 +1,215 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { auth } from "@/lib/auth";
+import prisma from "@/lib/prisma";
+import { saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
+import {
+  HOUSE_AGENCY_ID,
+  type AgencyService,
+  type AgencySummary,
+} from "@/lib/agencies/constants";
+import { listAccounts } from "@/lib/callrail/client";
+import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
+
+type Result = { ok: true } | { ok: false; error: string };
+
+const PATH = "/admin/agencies";
+
+async function currentRole(): Promise<string | null> {
+  const session = await auth();
+  if (!session?.user?.id) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  return user?.role ?? null;
+}
+
+/** requireAdminOrManager also lets MEMBER through; agency settings don't. */
+async function requireAgencyManager(): Promise<void> {
+  const role = await currentRole();
+  if (role !== "ADMIN" && role !== "MANAGER") throw new Error("Forbidden");
+}
+
+async function requireTeam(): Promise<void> {
+  const role = await currentRole();
+  if (role !== "ADMIN" && role !== "MANAGER" && role !== "MEMBER") throw new Error("Forbidden");
+}
+
+const clean = (v: string | null | undefined): string | null => v?.trim() || null;
+
+export async function listAgencies(): Promise<(AgencySummary & { clientCount: number })[]> {
+  await requireTeam();
+  const rows = await prisma.agency.findMany({
+    orderBy: [{ kind: "asc" }, { name: "asc" }],
+    select: {
+      id: true,
+      kind: true,
+      name: true,
+      brandName: true,
+      _count: { select: { clients: true } },
+    },
+  });
+  return rows.map(({ _count, ...a }) => ({ ...a, clientCount: _count.clients }));
+}
+
+export async function createAgency(input: {
+  name: string;
+  brandName: string;
+  reportEmail?: string | null;
+}): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  await requireAgencyManager();
+  const name = clean(input.name);
+  if (!name) return { ok: false, error: "Agency name is required" };
+  try {
+    const agency = await prisma.agency.create({
+      data: {
+        name,
+        brandName: clean(input.brandName) ?? name,
+        reportEmail: clean(input.reportEmail),
+        kind: "WHITE_LABEL",
+      },
+    });
+    revalidatePath(PATH);
+    return { ok: true, id: agency.id };
+  } catch (e) {
+    if ((e as { code?: string }).code === "P2002") {
+      return { ok: false, error: "An agency with that name already exists" };
+    }
+    throw e;
+  }
+}
+
+export async function updateAgency(
+  id: string,
+  patch: { name?: string; brandName?: string; logoUrl?: string | null; reportEmail?: string | null },
+): Promise<Result> {
+  await requireAgencyManager();
+  const data: { name?: string; brandName?: string; logoUrl?: string | null; reportEmail?: string | null } = {};
+  if (patch.name !== undefined) {
+    const name = clean(patch.name);
+    if (!name) return { ok: false, error: "Agency name is required" };
+    data.name = name;
+  }
+  if (patch.brandName !== undefined) {
+    const brandName = clean(patch.brandName);
+    if (!brandName) return { ok: false, error: "Brand name is required" };
+    data.brandName = brandName;
+  }
+  if (patch.logoUrl !== undefined) data.logoUrl = clean(patch.logoUrl);
+  if (patch.reportEmail !== undefined) data.reportEmail = clean(patch.reportEmail);
+  try {
+    await prisma.agency.update({ where: { id }, data });
+  } catch (e) {
+    if ((e as { code?: string }).code === "P2002") {
+      return { ok: false, error: "An agency with that name already exists" };
+    }
+    throw e;
+  }
+  revalidatePath(PATH);
+  revalidatePath(`${PATH}/${id}`);
+  return { ok: true };
+}
+
+export async function deleteAgency(id: string): Promise<Result> {
+  await requireAgencyManager();
+  if (id === HOUSE_AGENCY_ID) return { ok: false, error: "Magnet Marketing can't be deleted" };
+  const agency = await prisma.agency.findUnique({
+    where: { id },
+    select: { _count: { select: { clients: true } } },
+  });
+  if (!agency) return { ok: false, error: "Agency not found" };
+  if (agency._count.clients > 0) {
+    return { ok: false, error: "Move this agency's clients first" };
+  }
+  await prisma.agency.delete({ where: { id } });
+  revalidatePath(PATH);
+  return { ok: true };
+}
+
+function webhookUrl(connectionId: string, service: string): string | null {
+  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+  const t = webhookTokenFor(connectionId);
+  if (service === "CALLRAIL") return `${base}/api/integrations/callrail/webhooks/${connectionId}?t=${t}`;
+  if (service === "WHATSAPP") return `${base}/api/whatsapp/webhook/agency/${connectionId}?t=${t}`;
+  return null;
+}
+
+export type AgencyDetail = NonNullable<Awaited<ReturnType<typeof getAgencyDetail>>>;
+
+export async function getAgencyDetail(id: string) {
+  await requireAgencyManager();
+  const agency = await prisma.agency.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      kind: true,
+      name: true,
+      brandName: true,
+      logoUrl: true,
+      reportEmail: true,
+      _count: { select: { clients: true } },
+    },
+  });
+  if (!agency) return null;
+  const connections = await prisma.agencyConnection.findMany({
+    where: { agencyId: id },
+    select: { id: true, service: true, label: true, status: true, lastError: true },
+  });
+  return {
+    ...agency,
+    connections: connections.map((c) => ({ ...c, webhookUrl: webhookUrl(c.id, c.service) })),
+  };
+}
+
+async function refuseHouse(agencyId: string): Promise<Result | null> {
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true } });
+  if (!agency) return { ok: false, error: "Agency not found" };
+  if (agency.kind === "HOUSE") {
+    return { ok: false, error: "Magnet Marketing uses the main settings for this" };
+  }
+  return null;
+}
+
+export async function saveWhatsappConnection(agencyId: string, token: string): Promise<Result> {
+  await requireAgencyManager();
+  const refused = await refuseHouse(agencyId);
+  if (refused) return refused;
+  const trimmed = token.trim();
+  if (trimmed.length < 20) {
+    return { ok: false, error: "Token looks too short. Check the value from Whapi." };
+  }
+  const check = await checkWhapiToken(trimmed);
+  if (!check.ok) return { ok: false, error: "Whapi rejected this token" };
+  await saveConnection(agencyId, "WHATSAPP", { token: trimmed }, check.phone);
+  revalidatePath(`${PATH}/${agencyId}`);
+  return { ok: true };
+}
+
+export async function saveCallrailConnection(agencyId: string, apiKey: string): Promise<Result> {
+  await requireAgencyManager();
+  const refused = await refuseHouse(agencyId);
+  if (refused) return refused;
+  const trimmed = apiKey.trim();
+  if (!trimmed) return { ok: false, error: "API key is required" };
+  let label: string;
+  try {
+    label = (await listAccounts(trimmed)).map((a) => a.name).join(", ");
+  } catch {
+    return { ok: false, error: "CallRail rejected this API key" };
+  }
+  await saveConnection(agencyId, "CALLRAIL", { apiKey: trimmed }, label);
+  revalidatePath(`${PATH}/${agencyId}`);
+  return { ok: true };
+}
+
+export async function disconnectAgencyService(
+  agencyId: string,
+  service: AgencyService,
+): Promise<Result> {
+  await requireAgencyManager();
+  await prisma.agencyConnection.deleteMany({ where: { agencyId, service } });
+  revalidatePath(`${PATH}/${agencyId}`);
+  return { ok: true };
+}

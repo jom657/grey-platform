@@ -14,6 +14,7 @@ import {
   PanelLeft,
   ChevronRight,
   Users,
+  Building,
   Building2,
   Settings,
   MessageSquareMore,
@@ -300,6 +301,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
   const settingsItems: NavItemDef[] = [
     { title: "Users", href: "/admin/users", icon: Users },
     { title: "Departments", href: "/admin/departments", icon: Building2 },
+    { title: "Agencies", href: "/admin/agencies", icon: Building },
     { title: "Onboarding", href: "/admin/onboarding", icon: ClipboardList },
     { title: "System", href: "/admin/settings", icon: Settings },
     { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquareMore },

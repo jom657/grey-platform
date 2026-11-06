@@ -228,6 +228,22 @@ export async function listWhapiChatMessages<T>(
   return res.messages ?? [];
 }
 
+/**
+ * Does this token reach a Whapi channel? Used before saving an agency's number.
+ * The phone is best-effort: an unpaired channel has none yet.
+ */
+export async function checkWhapiToken(
+  token: string
+): Promise<{ ok: true; phone: string | null } | { ok: false; error: string }> {
+  try {
+    const res = await whapiFetch<{ user?: { id?: string } }>(token, "/health");
+    const phone = res.user?.id?.split("@")[0] ?? null;
+    return { ok: true, phone };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Whapi check failed" };
+  }
+}
+
 export async function createWhapiProvider(): Promise<WhatsappProvider> {
   const client = await buildClient();
   return client;

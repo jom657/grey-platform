@@ -1,0 +1,199 @@
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn() }));
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    user: { findUnique: jest.fn() },
+    agency: {
+      findMany: jest.fn(),
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
+    },
+    agencyConnection: {
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      upsert: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+  },
+}));
+jest.mock("@/lib/agencies/connections", () => ({
+  ...jest.requireActual("@/lib/agencies/connections"),
+  saveConnection: jest.fn(),
+}));
+jest.mock("@/lib/callrail/client", () => ({ listAccounts: jest.fn() }));
+jest.mock("@/lib/whatsapp/provider/whapi", () => ({ checkWhapiToken: jest.fn() }));
+
+import { auth } from "@/lib/auth";
+import prisma from "@/lib/prisma";
+import { saveConnection } from "@/lib/agencies/connections";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { listAccounts } from "@/lib/callrail/client";
+import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
+import {
+  createAgency,
+  deleteAgency,
+  disconnectAgencyService,
+  getAgencyDetail,
+  listAgencies,
+  saveCallrailConnection,
+  saveWhatsappConnection,
+  updateAgency,
+} from "@/actions/agencies";
+
+const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const save = saveConnection as jest.Mock;
+
+function as(role: string) {
+  (auth as jest.Mock).mockResolvedValue({ user: { id: "u1" } });
+  db.user.findUnique.mockResolvedValue({ role });
+}
+
+const ENV = { ...process.env };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  process.env.AUTH_SECRET = "s";
+  process.env.NEXT_PUBLIC_APP_URL = "https://app.example.com";
+  as("ADMIN");
+  db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL" });
+});
+afterAll(() => {
+  process.env = ENV;
+});
+
+describe("permissions", () => {
+  it("rejects a MEMBER creating an agency", async () => {
+    as("MEMBER");
+    await expect(createAgency({ name: "Kogan LLC", brandName: "Kogan LLC" })).rejects.toThrow("Forbidden");
+    expect(db.agency.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a MEMBER saving a connection", async () => {
+    as("MEMBER");
+    await expect(saveCallrailConnection("a1", "key")).rejects.toThrow("Forbidden");
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("lets a MEMBER list agencies but not a CLIENT", async () => {
+    as("MEMBER");
+    db.agency.findMany.mockResolvedValue([
+      { id: "a1", kind: "WHITE_LABEL", name: "K", brandName: "K", _count: { clients: 2 } },
+    ]);
+    expect((await listAgencies())[0].clientCount).toBe(2);
+    as("CLIENT");
+    await expect(listAgencies()).rejects.toThrow("Forbidden");
+  });
+});
+
+describe("agency records", () => {
+  it("creates agencies as WHITE_LABEL and never lets kind be set from input", async () => {
+    db.agency.create.mockResolvedValue({ id: "a1" });
+    await createAgency({ name: " Kogan LLC ", brandName: "Kogan", kind: "HOUSE" } as never);
+    expect(db.agency.create.mock.calls[0][0].data).toEqual({
+      name: "Kogan LLC",
+      brandName: "Kogan",
+      reportEmail: null,
+      kind: "WHITE_LABEL",
+    });
+  });
+
+  it("requires a name", async () => {
+    expect(await createAgency({ name: "  ", brandName: "x" })).toMatchObject({ ok: false });
+  });
+
+  it("reports a duplicate name plainly", async () => {
+    db.agency.create.mockRejectedValue(Object.assign(new Error("x"), { code: "P2002" }));
+    expect(await createAgency({ name: "Kogan", brandName: "K" })).toEqual({
+      ok: false,
+      error: "An agency with that name already exists",
+    });
+  });
+
+  it("never updates kind", async () => {
+    await updateAgency("a1", { brandName: "New", kind: "HOUSE" } as never);
+    expect(db.agency.update.mock.calls[0][0].data).not.toHaveProperty("kind");
+  });
+
+  it("refuses to delete the house agency", async () => {
+    expect(await deleteAgency(HOUSE_AGENCY_ID)).toMatchObject({ ok: false });
+    expect(db.agency.delete).not.toHaveBeenCalled();
+  });
+
+  it("refuses to delete an agency that still has clients", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", _count: { clients: 1 } });
+    expect(await deleteAgency("a1")).toMatchObject({ ok: false });
+    expect(db.agency.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("connections", () => {
+  it("never returns secrets from getAgencyDetail", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", name: "K", brandName: "K" });
+    db.agencyConnection.findMany.mockResolvedValue([
+      { id: "c1", service: "CALLRAIL", label: "L", status: "CONNECTED", lastError: null },
+    ]);
+    const detail = await getAgencyDetail("a1");
+    expect(JSON.stringify(detail)).not.toContain("secretsEnc");
+    expect(db.agencyConnection.findMany.mock.calls[0][0].select.secretsEnc).toBeUndefined();
+  });
+
+  it("gives webhook URLs for WhatsApp and CallRail", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", name: "K", brandName: "K" });
+    db.agencyConnection.findMany.mockResolvedValue([
+      { id: "c1", service: "CALLRAIL" },
+      { id: "c2", service: "WHATSAPP" },
+    ]);
+    const detail = await getAgencyDetail("a1");
+    expect(detail?.connections[0].webhookUrl).toMatch(
+      /^https:\/\/app\.example\.com\/api\/integrations\/callrail\/webhooks\/c1\?t=[0-9a-f]{64}$/,
+    );
+    expect(detail?.connections[1].webhookUrl).toMatch(
+      /^https:\/\/app\.example\.com\/api\/whatsapp\/webhook\/agency\/c2\?t=/,
+    );
+  });
+
+  it("rejects a CallRail key that fails the live check and saves nothing", async () => {
+    (listAccounts as jest.Mock).mockRejectedValue(new Error("401"));
+    expect(await saveCallrailConnection("a1", "bad")).toMatchObject({ ok: false });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("saves a working CallRail key with the account names as the label", async () => {
+    (listAccounts as jest.Mock).mockResolvedValue([{ id: "A", name: "Kogan" }]);
+    expect(await saveCallrailConnection("a1", " key ")).toEqual({ ok: true });
+    expect(save).toHaveBeenCalledWith("a1", "CALLRAIL", { apiKey: "key" }, "Kogan");
+  });
+
+  it("rejects a Whapi token that fails the check", async () => {
+    (checkWhapiToken as jest.Mock).mockResolvedValue({ ok: false, error: "401" });
+    expect(await saveWhatsappConnection("a1", "bad-token-value-long-enough")).toMatchObject({ ok: false });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("saves a working Whapi token with the phone as the label", async () => {
+    (checkWhapiToken as jest.Mock).mockResolvedValue({ ok: true, phone: "15551234567" });
+    await saveWhatsappConnection("a1", "good-token-value-long-enough");
+    expect(save).toHaveBeenCalledWith(
+      "a1",
+      "WHATSAPP",
+      { token: "good-token-value-long-enough" },
+      "15551234567",
+    );
+  });
+
+  it("doesn't save connections on the house agency", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE" });
+    expect(await saveCallrailConnection(HOUSE_AGENCY_ID, "k")).toMatchObject({ ok: false });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("disconnect deletes only that service", async () => {
+    await disconnectAgencyService("a1", "CALLRAIL");
+    expect(db.agencyConnection.deleteMany).toHaveBeenCalledWith({
+      where: { agencyId: "a1", service: "CALLRAIL" },
+    });
+  });
+});
