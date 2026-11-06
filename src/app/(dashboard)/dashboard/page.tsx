@@ -1,3 +1,4 @@
+import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
@@ -126,7 +127,8 @@ export default async function DashboardPage() {
         ];
 
   // Stats section: admin/manager see all; member sees their projects; client sees linked projects
-  const statsProjectFilter = isAdminOrManager
+  const agencyScope = await getAgencyScope();
+  const baseStatsFilter = isAdminOrManager
     ? {}
     : isClient
       ? { clientUsers: { some: { id: session.user.id } } }
@@ -136,6 +138,10 @@ export default async function DashboardPage() {
             { members: { some: { id: session.user.id } } },
           ],
         };
+  const statsProjectFilter =
+    agencyScope && !isClient
+      ? { AND: [baseStatsFilter, projectScopeWhere(agencyScope)] }
+      : baseStatsFilter;
 
   // Personal task scope — same shape for every non-admin role: tasks where
   // you're an assignee (direct or via subtasks) in non-completed projects.

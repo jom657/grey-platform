@@ -1,5 +1,6 @@
 "use server";
 
+import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { CREDENTIAL_SECTIONS, type CredRow } from "@/lib/vault/redact";
@@ -442,7 +443,7 @@ export async function listVaultAudit() {
 export async function listVaultClients() {
   await requireAdminOrManager();
   return prisma.clientAccount.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: "ACTIVE", ...clientScopeWhere(await getAgencyScope()) },
     select: { id: true, businessName: true },
     orderBy: { businessName: "asc" },
   });

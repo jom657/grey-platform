@@ -1,6 +1,7 @@
 // Everything the Content list needs for one client or all of them. Team only: the
 // callers check the role.
 import prisma from "@/lib/prisma";
+import { getAgencyScope, scopedClientIds, viaClientScope } from "@/lib/agencies/scope";
 import { busyBlogClientIds, expireStaleContentRuns, readinessOf, type ClientReadiness } from "@/lib/blog/content-runs";
 import { loadTrackerRows } from "@/lib/blog/tracker-load";
 import type { ContentData } from "@/lib/blog/content-row";
@@ -8,8 +9,10 @@ import type { ResearchRow } from "@/lib/blog/research/score";
 
 export async function loadContentData(clientAccountId?: string): Promise<ContentData> {
   await expireStaleContentRuns();
-  const scope = clientAccountId ? { clientAccountId } : {};
-  const [rows, runs, lists, rejected, busy] = await Promise.all([
+  const agencyScope = clientAccountId ? null : await getAgencyScope();
+  const scope = clientAccountId ? { clientAccountId } : viaClientScope(agencyScope);
+  const inAgency = await scopedClientIds(agencyScope);
+  const [allRows, runs, lists, rejected, busy] = await Promise.all([
     loadTrackerRows(clientAccountId),
     prisma.blogContentRun.findMany({
       where: { ...scope, OR: [{ status: "RUNNING" }, { status: "FAILED", dismissedAt: null }] },
@@ -39,6 +42,7 @@ export async function loadContentData(clientAccountId?: string): Promise<Content
     busyBlogClientIds(),
   ]);
 
+  const rows = inAgency ? allRows.filter((r) => inAgency.has(r.clientAccountId)) : allRows;
   const ids = [...new Set(rows.map((r) => r.clientAccountId))];
   const clients = ids.length
     ? await prisma.clientAccount.findMany({

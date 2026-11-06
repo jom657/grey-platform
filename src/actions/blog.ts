@@ -1,5 +1,6 @@
 "use server";
 
+import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import type { SocialChannel } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -317,9 +318,10 @@ export async function rejectBlogPost(id: string, note: string): Promise<ActionRe
  */
 export async function listBlogClients(): Promise<{ id: string; businessName: string; scheduled: boolean }[]> {
   await requireAdminOrManager();
+  const agencyScope = await getAgencyScope();
   const [clients, enrolled, withPosts] = await Promise.all([
     prisma.clientAccount.findMany({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", ...clientScopeWhere(agencyScope) },
       select: { id: true, businessName: true, magnetClientId: true },
       orderBy: { businessName: "asc" },
     }),

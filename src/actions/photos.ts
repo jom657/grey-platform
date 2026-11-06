@@ -1,5 +1,6 @@
 "use server";
 
+import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -280,7 +281,7 @@ export async function listPhotoClients(): Promise<{ automationId: string | null;
   const automation = await prisma.automation.findUnique({ where: { key: PHOTO_AUTOMATION_KEY }, select: { id: true } });
   const [clients, enrollments, pendingGroups, runs, linkage, activeMagnet] = await Promise.all([
     prisma.clientAccount.findMany({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", ...clientScopeWhere(await getAgencyScope()) },
       select: { id: true, businessName: true, magnetClientId: true, ...CHECKLIST_CLIENT_SELECT },
       orderBy: { businessName: "asc" },
     }),

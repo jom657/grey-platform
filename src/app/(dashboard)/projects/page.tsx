@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
 import { CreateProjectModal } from "@/components/project/create-project-modal";
 import { ProjectsTable } from "@/components/project/projects-table";
 
@@ -24,10 +25,11 @@ export default async function ProjectsPage() {
   // Services + the linked analytics business name come from the local
   // ClientAccount now — the list no longer makes an external magnet DB call,
   // which was the main source of the slow render under cross-region latency.
+  const agencyScope = await getAgencyScope();
   const projects = await prisma.project.findMany({
     where: isClient
       ? { clientUsers: { some: { id: session.user.id } } }
-      : {},
+      : projectScopeWhere(agencyScope),
     select: {
       id: true,
       name: true,
@@ -73,7 +75,7 @@ export default async function ProjectsPage() {
     <div className="p-6">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-3xl font-bold">Projects</h1>
-        {canManage && <CreateProjectModal />}
+        {canManage && <CreateProjectModal defaultAgencyId={agencyScope} />}
       </div>
 
       <ProjectsTable projects={projectsForTable} canManage={canManage} />

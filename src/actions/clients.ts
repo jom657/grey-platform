@@ -12,6 +12,7 @@ import { enqueueVaultCollection } from "@/lib/vault/queue";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
+import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { applyClientAccountPatch } from "@/lib/clients/update";
 import {
   clientBrainSchema,
@@ -144,6 +145,7 @@ export async function listClientAccounts(): Promise<ClientAccountWithProject[]> 
   const { role } = await requireAdminOrManager();
   const includeFigures = role === "ADMIN";
   const rows = await prisma.clientAccount.findMany({
+    where: clientScopeWhere(await getAgencyScope()),
     include: ACCOUNT_INCLUDE,
     orderBy: { businessName: "asc" },
   });
@@ -250,7 +252,7 @@ export async function listUnlinkedClientAccounts(): Promise<
 > {
   await requireAdminOrManager();
   const rows = await prisma.clientAccount.findMany({
-    where: { project: null },
+    where: { project: null, ...clientScopeWhere(await getAgencyScope()) },
     select: { id: true, businessName: true, contactEmail: true },
     orderBy: { businessName: "asc" },
   });

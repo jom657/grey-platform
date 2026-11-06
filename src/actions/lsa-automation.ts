@@ -1,5 +1,6 @@
 "use server";
 
+import { getAgencyScope, scopedMagnetClientIds } from "@/lib/agencies/scope";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
@@ -59,7 +60,7 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
 
   // Active clients first, so a customer id shared by an active and an inactive
   // client row is listed as active (dedup below keeps the first).
-  const clients = await magnetQuery<{
+  let clients = await magnetQuery<{
     id: number;
     business_name: string;
     lsa_customer_id: string | null;
@@ -68,6 +69,8 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
     "SELECT id, business_name, lsa_customer_id, (client_status = false) AS inactive FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> '' ORDER BY (client_status = false) ASC, id ASC"
   );
 
+  const inScope = await scopedMagnetClientIds(await getAgencyScope());
+  if (inScope) clients = clients.filter((c) => inScope.has(c.id));
   const configs = await prisma.lsaAutomationConfig.findMany();
   const configByCust = new Map(configs.map((c) => [c.lsaCustomerId, c]));
   const projectLookup = await buildProjectLookup(clients.map((c) => c.id));

@@ -49,6 +49,7 @@ import {
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { BrandLogo } from "./brand-logo";
 import { SidebarFooter } from "./sidebar-footer";
+import { AgencySwitcher, type SwitcherAgency } from "./AgencySwitcher";
 
 const STORAGE_KEY = "sidebar-collapsed";
 
@@ -65,6 +66,9 @@ interface SidebarProps {
   userRole?: string;
   /** CLIENT users see their linked projects directly in the sidebar instead of a generic /projects link. */
   clientProjects?: { id: string; name: string }[];
+  /** Team only; the switcher hides itself with fewer than two. */
+  agencies?: SwitcherAgency[];
+  agencyScope?: string | null;
 }
 
 // ─── Nav item ──────────────────────────────────────────────────────────────────
@@ -159,7 +163,7 @@ function SectionLabel({ children, first = false }: { children: React.ReactNode; 
 
 // ─── Sidebar ───────────────────────────────────────────────────────────────────
 
-export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
+export function Sidebar({ userRole, clientProjects = [], agencies = [], agencyScope = null }: SidebarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const activeTab = searchParams.get("tab");
@@ -352,6 +356,9 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
   function NavContent({ onNavigate }: { onNavigate?: () => void }) {
     return (
       <div className="px-2 pb-4">
+        <div className="pt-3">
+          <AgencySwitcher agencies={agencies} current={agencyScope} />
+        </div>
 
         {/* Home — standalone, first item. Top padding matches the section-label
             `pt-6` so the gap above Home equals the gap below it (to PM label). */}
@@ -555,6 +562,7 @@ export function Sidebar({ userRole, clientProjects = [] }: SidebarProps) {
   function CollapsedNav() {
     return (
       <div className="px-[7px] pt-1 space-y-0.5">
+        <AgencySwitcher agencies={agencies} current={agencyScope} collapsed />
         <NavItem
           href={homeItem.href}
           icon={homeItem.icon}

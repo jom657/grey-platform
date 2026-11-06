@@ -1,5 +1,6 @@
 'use server'
 
+import { clientScopeWhere, getAgencyScope } from '@/lib/agencies/scope'
 import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { requireAdminOrManager } from '@/lib/agents/auth'
@@ -149,7 +150,10 @@ export async function listAutomationClients(automationId: string) {
   // `hasContext` then means "can enroll / run" (the panel words it per key).
   const needsAnalytics = automation?.key === HIGHLIGHTS_KEY
   const clients = await prisma.clientAccount.findMany({
-    where: { OR: [{ status: 'ACTIVE' }, { id: { in: enrolledIds } }] },
+    where: {
+      ...clientScopeWhere(await getAgencyScope()),
+      OR: [{ status: 'ACTIVE' }, { id: { in: enrolledIds } }],
+    },
     select: {
       id: true,
       businessName: true,

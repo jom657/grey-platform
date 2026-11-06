@@ -2,6 +2,7 @@
 
 // Tools → SEO Fixes. Every team role views, scans, marks done, skips and
 // regenerates; only admins/managers change a client's cap or switch it off.
+import { getAgencyScope, scopedClientIds, viaClientScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import type { Prisma, SeoFixStatus, SeoFixType, SeoLiveCheck, SeoSkipReason } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -47,9 +48,11 @@ export async function listSeoFixes(filter: {
   const monthStart = new Date();
   monthStart.setUTCDate(1);
   monthStart.setUTCHours(0, 0, 0, 0);
+  const agencyScope = viaClientScope(await getAgencyScope());
   const [rows, openAgg, doneThisMonth] = await Promise.all([
     prisma.seoFix.findMany({
       where: {
+        ...agencyScope,
         status: filter.status ?? "OPEN",
         ...(filter.clientAccountId ? { clientAccountId: filter.clientAccountId } : {}),
         ...(filter.type ? { type: filter.type } : {}),
@@ -59,10 +62,10 @@ export async function listSeoFixes(filter: {
       include: { clientAccount: { select: { businessName: true } } },
     }),
     // Only title/meta gains are monthly click estimates; schema and refresh gains are other units.
-    prisma.seoFix.aggregate({ where: { status: "OPEN", type: "TITLE_META" }, _sum: { expectedGain: true } }),
-    prisma.seoFix.count({ where: { status: "DONE", doneAt: { gte: monthStart } } }),
+    prisma.seoFix.aggregate({ where: { ...agencyScope, status: "OPEN", type: "TITLE_META" }, _sum: { expectedGain: true } }),
+    prisma.seoFix.count({ where: { ...agencyScope, status: "DONE", doneAt: { gte: monthStart } } }),
   ]);
-  const open = await prisma.seoFix.count({ where: { status: "OPEN" } });
+  const open = await prisma.seoFix.count({ where: { ...agencyScope, status: "OPEN" } });
   return {
     rows: rows.map((r) => ({
       id: r.id,
@@ -108,7 +111,8 @@ export async function listSeoClients(): Promise<{
   usage: { used: number; cap: number };
 }> {
   const { role } = await requireAdminOrManager();
-  const clients = await autopilotClients({ includeDisabled: true });
+  const inScope = await scopedClientIds(await getAgencyScope());
+  const clients = (await autopilotClients({ includeDisabled: true })).filter((c) => !inScope || inScope.has(c.id));
   const ids = clients.map((c) => c.id);
   const since28 = new Date(Date.now() - 28 * DAY);
   const [configs, openGroups, doneGroups, scans, usage] = await Promise.all([

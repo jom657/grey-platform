@@ -132,8 +132,10 @@ export function ClientEditSheet({
   onSaved,
   onDeleted,
   agencies,
+  defaultAgencyId,
 }: {
   agencies: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
+  defaultAgencyId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: Mode;
@@ -191,8 +193,9 @@ export function ClientEditSheet({
   }, [client?.id, mode]);
 
   const status = watch("status");
-  const [agencyId, setAgencyId] = useState(client?.agencyId ?? HOUSE_AGENCY_ID);
-  useEffect(() => setAgencyId(client?.agencyId ?? HOUSE_AGENCY_ID), [client?.id, client?.agencyId]);
+  const initialAgencyId = client?.agencyId ?? defaultAgencyId ?? HOUSE_AGENCY_ID;
+  const [agencyId, setAgencyId] = useState(initialAgencyId);
+  useEffect(() => setAgencyId(initialAgencyId), [initialAgencyId, open]);
   const businessName = watch("businessName");
 
   const [confirmOpen, setConfirmOpen] = useState(false);

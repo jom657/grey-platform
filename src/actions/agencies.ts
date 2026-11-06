@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { cookies } from "next/headers";
 import { saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
 import {
+  AGENCY_SCOPE_COOKIE,
   HOUSE_AGENCY_ID,
   type AgencyService,
   type AgencySummary,
@@ -38,6 +40,26 @@ async function requireTeam(): Promise<void> {
 }
 
 const clean = (v: string | null | undefined): string | null => v?.trim() || null;
+
+/** The switcher's choice. Display only; see getAgencyScope. Null = all agencies. */
+export async function setAgencyScope(agencyId: string | null): Promise<void> {
+  await requireTeam();
+  const store = await cookies();
+  if (!agencyId) {
+    store.delete(AGENCY_SCOPE_COOKIE);
+  } else {
+    const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
+    if (!agency) throw new Error("Agency not found");
+    store.set(AGENCY_SCOPE_COOKIE, agency.id, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+  }
+  revalidatePath("/", "layout");
+}
 
 export async function listAgencies(): Promise<(AgencySummary & { clientCount: number })[]> {
   await requireTeam();

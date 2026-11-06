@@ -1,5 +1,6 @@
 "use server";
 
+import { getAgencyScope, scopedMagnetClientIds } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -1021,7 +1022,8 @@ export async function listMagnetClientsForPicker(): Promise<
     access.kind === "client"
       ? rows.filter((r) => access.magnetClientIds.includes(r.id))
       : rows;
-  return filtered.map((r) => ({
+  const inScope = access.kind === "client" ? null : await scopedMagnetClientIds(await getAgencyScope());
+  return filtered.filter((r) => !inScope || inScope.has(r.id)).map((r) => ({
     id: r.id,
     businessName: r.business_name ?? r.client_name ?? `Client ${r.id}`,
     clientName: r.client_name,

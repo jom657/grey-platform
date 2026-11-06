@@ -6,6 +6,7 @@ import {
   listProjectsForClientPicker,
 } from "@/actions/clients";
 import { listAgencies } from "@/actions/agencies";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { ClientsAdminView } from "@/components/analytics/clients/ClientsAdminView";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +34,7 @@ export default async function AnalyticsClientsPage() {
       clients={clients}
       projectOptions={projectOptions}
       agencies={agencies}
+      defaultAgencyId={await getAgencyScope()}
       isAdmin={user?.role === "ADMIN"}
     />
   );

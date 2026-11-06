@@ -1,5 +1,6 @@
 "use server";
 
+import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import type { HighlightStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireProjectAnalyticsAccess } from "@/lib/project-analytics/access";
@@ -285,7 +286,7 @@ export async function listHighlightReview(month?: string): Promise<{
   const automation = await prisma.automation.findUnique({ where: { key: HIGHLIGHTS_KEY }, select: { id: true } });
   const enrolled = automation
     ? await prisma.automationClient.findMany({
-        where: { automationId: automation.id, enabled: true, clientAccount: { magnetClientId: { not: null } } },
+        where: { automationId: automation.id, enabled: true, clientAccount: { magnetClientId: { not: null }, ...clientScopeWhere(await getAgencyScope()) } },
         select: {
           clientAccount: {
             select: { id: true, businessName: true, magnetClientId: true, project: { select: { id: true } } },
