@@ -203,6 +203,18 @@ model ClientAccount {
   // (accounts/{a}/locations/{id}). Hub-only — not a magnet column.
   gbpLocationIds String?
 
+  // The agency this client belongs to. Every client has exactly one; existing
+  // clients and anything that doesn't choose fall to the house agency.
+  agencyId String @default("agency_magnet")
+  agency   Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+
+  // CallRail company this client's call leads come from. Forwarding to WhatsApp
+  // is on when callrailLeadsEnabledAt is set; only calls after that time go out.
+  callrailAccountId      String?
+  callrailCompanyId      String?        @unique
+  callrailLeadsEnabledAt DateTime?
+  callrailLeads          CallrailLead[]
+
   // Stripe customer for live billing status on the Clients Page. Nullable —
   // set via the hybrid picker (auto-suggest + admin confirm). Derived status
   // is computed on read; nothing else is stored.
@@ -2822,6 +2834,61 @@ model YoutubeConnection {
 // connected by the team via Facebook Login. pageId/pageTokenEnc are null while
 // the team still has to pick one of several Pages (userTokenEnc holds the
 // long-lived user token until then, then it's cleared).
+enum AgencyKind {
+  HOUSE
+  WHITE_LABEL
+}
+
+// An agency whose clients we serve. Magnet Marketing is the seeded HOUSE row;
+// WHITE_LABEL agencies stay invisible to their clients.
+model Agency {
+  id          String             @id @default(cuid())
+  name        String             @unique
+  kind        AgencyKind         @default(WHITE_LABEL)
+  brandName   String
+  logoUrl     String?
+  reportEmail String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  clients     ClientAccount[]
+  connections AgencyConnection[]
+}
+
+// One agency's login for one outside service. secretsEnc is an encrypted JSON
+// object; it never leaves the server.
+model AgencyConnection {
+  id         String   @id @default(cuid())
+  agencyId   String
+  agency     Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  service    String // GOOGLE_GBP | GOOGLE_ADS | WHATSAPP | CALLRAIL
+  secretsEnc String   @db.Text
+  label      String?
+  status     String   @default("CONNECTED") // CONNECTED | BROKEN
+  lastError  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([agencyId, service])
+}
+
+// One CallRail call on its way to a client's WhatsApp group. The unique callId
+// plus the status claim are what make each call go out at most once.
+model CallrailLead {
+  id                String        @id @default(cuid())
+  callId            String        @unique
+  clientAccountId   String
+  clientAccount     ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  status            String        @default("PENDING") // PENDING | SENDING | SENT | SKIPPED | FAILED
+  callStartedAt     DateTime
+  error             String?
+  whatsappMessageId String?
+  sentAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([status, callStartedAt])
+}
+
 model MetaConnection {
   id              String        @id @default(cuid())
   clientAccountId String        @unique
