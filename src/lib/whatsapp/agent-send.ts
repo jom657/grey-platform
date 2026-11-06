@@ -1,5 +1,7 @@
 import prisma from "@/lib/prisma";
+import { getAgencyForProject } from "@/lib/agencies/agency";
 import { checkAndRecordRateLimit } from "./agent-send-rate-limit";
+import { groupAllowsManualSend, WHITE_LABEL_READ_ONLY } from "./group-policy";
 
 const MAX_BODY = 4000;
 const CLAUDE_CODE_SUFFIX = " (via Claude Code)";
@@ -12,7 +14,9 @@ export type AgentSendCode =
   | "RATE_LIMIT"
   | "WRONG_PROVIDER"
   | "BAD_BODY"
-  | "SEND_FAILED";
+  | "SEND_FAILED"
+  | "WHITE_LABEL_BLOCKED"
+  | "NOT_WHITE_LABEL";
 
 export type AgentSendInput = {
   apiKey: {
@@ -145,6 +149,10 @@ export async function sendViaAgentKey(
     };
   }
 
+  if (!(await groupAllowsManualSend(resolvedProjectId))) {
+    return { ok: false, error: WHITE_LABEL_READ_ONLY, code: "WHITE_LABEL_BLOCKED" };
+  }
+
   // ── Rate limit ───────────────────────────────────────────────────────
   const rl = await checkAndRecordRateLimit(apiKey.id, group.id);
   if (!rl.ok) {
@@ -266,6 +274,12 @@ export async function sendSystemMessageToProject(params: {
   }
   const body = text.length > MAX_BODY ? text.slice(0, MAX_BODY) : text;
 
+  // Digests, review alerts and reports all come through here. White-label
+  // clients only get lead messages (sendAgencyLeadMessage) for now.
+  if (!(await groupAllowsManualSend(params.projectId))) {
+    return { ok: false, error: WHITE_LABEL_READ_ONLY, code: "WHITE_LABEL_BLOCKED" };
+  }
+
   const group = await prisma.whatsappGroup.findUnique({
     where: { projectId: params.projectId },
   });
@@ -288,6 +302,41 @@ export async function sendSystemMessageToProject(params: {
     body,
     senderName,
     senderPhone: conn?.phoneNumber ?? "",
+  });
+}
+
+/**
+ * A lead message to a white-label client's group: the one thing that goes out
+ * there, from the agency's own number under its brand. Fails rather than falling
+ * back to our number when the agency's connection is missing or broken.
+ */
+export async function sendAgencyLeadMessage(params: {
+  projectId: string;
+  body: string;
+}): Promise<AgentSendResult> {
+  const agency = await getAgencyForProject(params.projectId);
+  if (agency.kind !== "WHITE_LABEL") {
+    return { ok: false, error: "This project isn't white label", code: "NOT_WHITE_LABEL" };
+  }
+  const text = params.body.trim();
+  if (text.length === 0) {
+    return { ok: false, error: "Message body is empty", code: "BAD_BODY" };
+  }
+  const group = await prisma.whatsappGroup.findUnique({
+    where: { projectId: params.projectId },
+  });
+  if (!group) {
+    return { ok: false, error: "Project has no WhatsApp group linked", code: "NO_GROUP" };
+  }
+  const connection = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId: agency.id, service: "WHATSAPP" } },
+    select: { label: true },
+  });
+  return deliverToGroup({
+    group,
+    body: text.slice(0, MAX_BODY),
+    senderName: agency.brandName,
+    senderPhone: connection?.label ?? "",
   });
 }
 

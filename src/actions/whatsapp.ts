@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import { rejectIfClient } from "@/lib/role-guards";
 import { connect, disconnect, getStatus } from "@/lib/whatsapp/connection";
 import { getProvider, getProviderForProject } from "@/lib/whatsapp/provider";
+import { groupAllowsManualSend, WHITE_LABEL_READ_ONLY } from "@/lib/whatsapp/group-policy";
 import type { ReconcileResult } from "@/lib/whatsapp/reconcile";
 import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 import { revalidatePath } from "next/cache";
@@ -201,7 +202,8 @@ export async function getProjectWhatsappGroup(projectId: string) {
   if (!session?.user) return null;
   // CLIENT users must never see the WhatsApp surface.
   if (!(await rejectIfClient()).ok) return null;
-  return prisma.whatsappGroup.findUnique({ where: { projectId } });
+  const group = await prisma.whatsappGroup.findUnique({ where: { projectId } });
+  return group && { ...group, canSend: await groupAllowsManualSend(projectId) };
 }
 
 export async function getProjectSubprojects(projectId: string) {
@@ -264,6 +266,7 @@ export async function sendWhatsappMessage(
   const session = await auth();
   if (!session?.user) return { ok: false, error: "Unauthorized" };
   if (!(await rejectIfClient()).ok) return { ok: false, error: "Forbidden" };
+  if (!(await groupAllowsManualSend(projectId))) return { ok: false, error: WHITE_LABEL_READ_ONLY };
 
   // Validation
   const text = body.trim();
@@ -473,6 +476,9 @@ export async function pinWhatsappMessage(
     include: { group: true },
   });
   if (!message) return { ok: false, error: "Message not found" };
+  if (!(await groupAllowsManualSend(message.group.projectId))) {
+    return { ok: false, error: WHITE_LABEL_READ_ONLY };
+  }
   if (message.isTaskCreated) {
     return { ok: true, taskId: message.taskId ?? undefined };
   }

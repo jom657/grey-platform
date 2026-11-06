@@ -56,6 +56,13 @@ export async function markConnectionBroken(
   });
 }
 
+export async function markConnectionHealthy(agencyId: string, service: AgencyService): Promise<void> {
+  await prisma.agencyConnection.updateMany({
+    where: { agencyId, service, status: "BROKEN" },
+    data: { status: "CONNECTED", lastError: null },
+  });
+}
+
 /** For display. Never selects the secrets. */
 export async function listConnections(agencyId: string) {
   return prisma.agencyConnection.findMany({

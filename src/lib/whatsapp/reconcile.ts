@@ -90,10 +90,13 @@ async function reconcileGroup(group: {
 
       for (const m of messages) {
         result.scanned++;
-        const outcome = await handleIncomingMessage({
-          ...m,
-          chat_id: m.chat_id ?? group.waGroupId,
-        });
+        const outcome = await handleIncomingMessage(
+          {
+            ...m,
+            chat_id: m.chat_id ?? group.waGroupId,
+          },
+          { agencyId: agency.kind === "WHITE_LABEL" ? agency.id : undefined }
+        );
         if (outcome === "stored") result.recovered++;
       }
 
