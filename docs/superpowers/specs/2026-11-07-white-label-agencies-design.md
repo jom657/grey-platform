@@ -135,7 +135,22 @@ Built in the app, not n8n as first suggested, because the reporting uses the sam
 - **GBP:** `getGbpAccessToken()` and `listLocations()` become per-agency, including both the token cache and the 5-minute locations cache. The agency adds its own login (such as `kogan@marketingteam.pro`) as manager on its business group, and we connect that login once. Google says approval is per project and access is per profile, so agencies don't need their own API access.
 - **LSA:** the same agency login is added to the agency's Google Ads manager account. `getAccessToken()` and `mccId()` become per-agency, including `login-customer-id`, which must be the agency's manager account. Today it's hardcoded to ours through `GOOGLE_LSA_MANAGER_CUSTOMER_ID`.
 - **GBP loader:** `tools/gbp-ingest/gbp_ingest.py` runs on the external vendor with one refresh token, so it must support several tokens. How the tokens are supplied there is left to the builder.
+- **Choosing the login (my call):** GBP and LSA functions already receive a location or customer id, so the login is resolved from that id: an id on a white-label client uses its agency's login, and anything else uses ours. This keeps every caller unchanged and means an id on a white-label client can never use our login. If the agency has no working login, the call fails.
+- **Connecting:** the Agencies page runs Google sign-in with our existing OAuth clients (`GOOGLE_GBP_*`, `GOOGLE_ADS_*`), and stores the refresh token as an `AgencyConnection`. Google Ads also asks for the agency's manager account id. A revoked token marks the connection broken and alerts the team.
+- **Project LSA tab:** stays hidden for white-label clients in this step, because it reads the withheld analytics id. The team uses Tools → LSA.
+- **GBP analytics (my call):** once an agency's Google login is connected, its clients' GBP ids are pushed to analytics so the loader and GBP reports work. LSA, Ads, GA and Facebook ids stay withheld until the vendor question is answered. The loader gets extra agency tokens from `token_info_gmb_*.json` files next to its other credentials and tries each until one can read the location. Copying a token file to the vendor is a manual step for now.
 - **Until this step ships:** the LSA and GBP ticks and the blog GBP connector skip white-label clients, and magnet sync also withholds their LSA and GBP ids, so nothing runs on our Google logins for them.
+
+### Per-agency features (added 2026-11-07, decided by the owner)
+
+The owner wants other agencies to get only specific tools and automations, set per agency. For now that's LSA and GBP.
+
+- `Agency.features` is a list of enabled keys: `tool:lsa`, `tool:gbp`, `tool:content`, `tool:seo-fixes`, `tool:photos`, `tool:video`, `tool:vault`, and `automation:<key>` for each automation. The house agency always has everything, whatever the list says.
+- New white-label agencies start with `tool:lsa` and `tool:gbp`, and no automations (my call). Edited in a **Features** checklist on the agency's page.
+- **With an agency selected in the switcher:** the sidebar and the Automations hub only show its features. Opening a hidden page by URL shows "not enabled for this agency". (Only pages filtered this way: Clients, Projects and the rest stay.)
+- **On All agencies:** every tool shows, but its client list leaves out clients whose agency doesn't have that feature.
+- **Enforced on the server, not only in the menu:** enrolling refuses, scheduled and manual runs skip or refuse, and these rules don't read the switcher. A client enrolled earlier stops running if the feature is turned off.
+- `tool:gbp` also gates a white-label client's GBP use from other automations: with it off, blog and photo publishing get no GBP location. CallRail leads aren't a feature; they have their own per-client toggle.
 
 ### CallRail in reporting
 
