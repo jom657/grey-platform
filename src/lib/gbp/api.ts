@@ -1,3 +1,4 @@
+import { agencyForGbpLocation, getAgencyGoogleToken } from "@/lib/agencies/google";
 import { getGbpAccessToken } from "./oauth";
 import { parseLocation, parseReview } from "./parse";
 import type { GbpLocation, GbpReview } from "./types";
@@ -9,8 +10,26 @@ const V4 = "https://mybusiness.googleapis.com/v4";
 const REVIEW_PAGE_CAP = 5;
 const REQUEST_TIMEOUT_MS = 30_000;
 
-async function authed(url: string, init: RequestInit = {}): Promise<Response> {
-  const token = await getGbpAccessToken();
+/**
+ * The login for this call. A location on a white-label client always uses its
+ * agency's login, which fails rather than falling back to ours. The location
+ * comes from the URL, so new endpoints are covered without another code path.
+ */
+async function tokenFor(url: string, on: { agencyId?: string | null; location?: string }): Promise<string> {
+  let agencyId = on.agencyId ?? null;
+  if (!agencyId) {
+    const location = on.location ?? url.match(/locations\/[^/:?]+/)?.[0];
+    if (location) agencyId = await agencyForGbpLocation(location);
+  }
+  return agencyId ? getAgencyGoogleToken(agencyId, "GOOGLE_GBP") : getGbpAccessToken();
+}
+
+async function authed(
+  url: string,
+  init: RequestInit = {},
+  on: { agencyId?: string | null; location?: string } = {}
+): Promise<Response> {
+  const token = await tokenFor(url, on);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -32,22 +51,24 @@ async function authed(url: string, init: RequestInit = {}): Promise<Response> {
 // client during "Sync all". Cache it briefly so a 40-client sync makes one
 // account-list fetch instead of 40 (also speeds the overview page's calls).
 const LOCATIONS_TTL_MS = 5 * 60_000;
-let locationsCache: { at: number; data: GbpLocation[] } | null = null;
+const locationsCache = new Map<string, { at: number; data: GbpLocation[] }>();
 
 /** All locations under the agency account(s). Cached for a few minutes; pass
  *  `force` to bypass the cache after linking changes. */
-export async function listLocations(force = false): Promise<GbpLocation[]> {
-  if (!force && locationsCache && Date.now() - locationsCache.at < LOCATIONS_TTL_MS) {
-    return locationsCache.data;
+export async function listLocations(force = false, agencyId: string | null = null): Promise<GbpLocation[]> {
+  const cacheKey = agencyId ?? "house";
+  const cached = locationsCache.get(cacheKey);
+  if (!force && cached && Date.now() - cached.at < LOCATIONS_TTL_MS) {
+    return cached.data;
   }
-  const acc = (await (await authed(`${ACCT}/accounts`)).json()) as { accounts?: { name: string }[] };
+  const acc = (await (await authed(`${ACCT}/accounts`, {}, { agencyId })).json()) as { accounts?: { name: string }[] };
   const out: GbpLocation[] = [];
   for (const a of acc.accounts ?? []) {
     const mask = "readMask=name,title,storefrontAddress,metadata";
     let pageToken: string | undefined;
     do {
       const pt = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";
-      const loc = (await (await authed(`${INFO}/${a.name}/locations?${mask}&pageSize=100${pt}`)).json()) as {
+      const loc = (await (await authed(`${INFO}/${a.name}/locations?${mask}&pageSize=100${pt}`, {}, { agencyId })).json()) as {
         locations?: { name?: string }[];
         nextPageToken?: string;
       };
@@ -61,7 +82,7 @@ export async function listLocations(force = false): Promise<GbpLocation[]> {
       pageToken = loc.nextPageToken;
     } while (pageToken);
   }
-  locationsCache = { at: Date.now(), data: out };
+  locationsCache.set(cacheKey, { at: Date.now(), data: out });
   return out;
 }
 
@@ -108,7 +129,7 @@ export async function batchGetReviews(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ locationNames: chunk, pageSize: 50, ignoreRatingOnlyReviews: false }),
-    });
+    }, { location: chunk[0] });
     const json = (await res.json()) as {
       locationReviews?: { name?: string; review?: unknown }[];
     };

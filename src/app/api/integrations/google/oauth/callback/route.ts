@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { saveConnection } from "@/lib/agencies/connections";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { exchangeAgencyGoogleCode, verifyAgencyGoogleState } from "@/lib/agencies/google-oauth";
+import { pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +62,7 @@ export async function GET(req: NextRequest) {
       );
     } else {
       await saveConnection(state.agencyId, "GOOGLE_GBP", { refreshToken }, await gbpLabel(accessToken));
+      await pushAgencyGbpIds(state.agencyId).catch(() => {});
     }
   } catch (err) {
     console.error("[agency-google] connect failed:", err instanceof Error ? err.message : "error");

@@ -10,6 +10,8 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("@/lib/agencies/connections", () => ({ saveConnection: jest.fn() }));
+jest.mock("@/lib/agencies/google", () => ({ clearAgencyGoogleCache: jest.fn() }));
+jest.mock("@/lib/clients/sync-magnet", () => ({ pushAgencyGbpIds: jest.fn(async () => {}) }));
 
 import { GET as connect } from "@/app/api/integrations/google/connect/route";
 import { GET as callback } from "@/app/api/integrations/google/oauth/callback/route";

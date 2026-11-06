@@ -18,7 +18,8 @@ import type {
  * `clients.id` and read platform IDs off the row — keep working untouched.
  */
 export function clientAccountToMagnetPatch(
-  account: ClientAccount
+  account: ClientAccount,
+  opts: { pushGbpIds?: boolean } = {}
 ): MagnetClientPatch {
   // A white-label client's accounts aren't ours: the data vendor and the GBP
   // loader would try them with our credentials. Their ids stay hub-only until
@@ -37,6 +38,8 @@ export function clientAccountToMagnetPatch(
           lsa_customer_id: account.lsaCustomerId,
           gbp_location_ids: account.gbpLocationIds,
         }),
+    // The GBP loader can use an agency's token once its Google login is connected.
+    ...(isWhiteLabel && opts.pushGbpIds ? { gbp_location_ids: account.gbpLocationIds } : {}),
     ghl_location_id: account.ghlLocationId,
     services: account.services,
     client_drive: account.clientDrive,
@@ -48,6 +51,30 @@ export function clientAccountToMagnetPatch(
     advice_local_link: account.adviceLocalLink,
     client_status: account.status === "ACTIVE",
   };
+}
+
+export async function agencyHasGbpLogin(agencyId: string): Promise<boolean> {
+  const connection = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId, service: "GOOGLE_GBP" } },
+    select: { status: true },
+  });
+  return connection?.status === "CONNECTED";
+}
+
+/** After an agency's Google login connects: send its clients' GBP ids to analytics. */
+export async function pushAgencyGbpIds(agencyId: string): Promise<void> {
+  if (!isMagnetConfigured()) return;
+  const clients = await prisma.clientAccount.findMany({
+    where: { agencyId, magnetClientId: { not: null }, gbpLocationIds: { not: null } },
+    select: { magnetClientId: true, gbpLocationIds: true },
+  });
+  for (const c of clients) {
+    try {
+      await updateMagnetClient(c.magnetClientId!, { gbp_location_ids: c.gbpLocationIds });
+    } catch (err) {
+      console.error("[agency-google] GBP id push failed:", err instanceof Error ? err.message : "error");
+    }
+  }
 }
 
 /**
@@ -67,7 +94,10 @@ export async function syncClientAccountToMagnet(
 ): Promise<number | null> {
   if (!isMagnetConfigured()) return null;
 
-  const patch = clientAccountToMagnetPatch(account);
+  const isWhiteLabel = !!account.agencyId && account.agencyId !== HOUSE_AGENCY_ID;
+  const patch = clientAccountToMagnetPatch(account, {
+    pushGbpIds: isWhiteLabel && (await agencyHasGbpLogin(account.agencyId)),
+  });
 
   if (account.magnetClientId != null) {
     await updateMagnetClient(account.magnetClientId, patch);

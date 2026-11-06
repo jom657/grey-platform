@@ -1,5 +1,8 @@
 "use server";
 
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { clearAgencyGoogleCache } from "@/lib/agencies/google";
+import { agencyHasGbpLogin } from "@/lib/clients/sync-magnet";
 import { featureClientWhere } from "@/lib/agencies/features";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
@@ -334,6 +337,10 @@ export async function listClientGbpLocations(clientAccountId: string): Promise<G
 // unassigned GBP locations to clients by business name. Review-then-apply.
 // ---------------------------------------------------------------------------
 
+function locationBelongsToClient(locationAgencyId: string | null, clientAgencyId: string): boolean {
+  return (locationAgencyId ?? HOUSE_AGENCY_ID) === clientAgencyId;
+}
+
 export type GbpBackfillSuggestion = {
   locationName: string;
   locationId: string;
@@ -350,12 +357,12 @@ export type GbpBackfillSuggestion = {
 export async function suggestGbpBackfill(): Promise<GbpBackfillSuggestion[]> {
   await requireAdminOrManager();
   if (!isGbpConfigured()) return [];
-  const { locations, ownerByLocation } = await resolveGbpLinkage();
+  const { locations, ownerByLocation, agencyByLocation } = await resolveGbpLinkage();
   const unassigned = locations.filter((l) => !ownerByLocation.has(l.name));
   if (unassigned.length === 0) return [];
 
   const clients = await prisma.clientAccount.findMany({
-    select: { id: true, businessName: true, magnetClientId: true, status: true },
+    select: { id: true, businessName: true, magnetClientId: true, status: true, agencyId: true },
   });
 
   let activeMagnet: Set<number> | null = null;
@@ -376,6 +383,8 @@ export async function suggestGbpBackfill(): Promise<GbpBackfillSuggestion[]> {
     const loc = locByName.get(s.locationName);
     const c = meta.get(s.clientAccountId);
     if (!loc || !c) return [];
+    // Only suggest a client of the agency whose login found this location.
+    if (!locationBelongsToClient(agencyByLocation.get(loc.name) ?? null, c.agencyId)) return [];
     return [{
       locationName: loc.name,
       locationId: loc.name.match(/locations\/([^/]+)/)?.[1] ?? loc.name,
@@ -393,6 +402,7 @@ export async function applyGbpBackfill(
   assignments: { clientAccountId: string; locationId: string }[]
 ): Promise<{ applied: number; clients: number }> {
   await requireAdminOrManager();
+  const { locations, agencyByLocation } = await resolveGbpLinkage();
   const byClient = new Map<string, string[]>();
   for (const a of assignments) {
     const arr = byClient.get(a.clientAccountId) ?? [];
@@ -403,10 +413,20 @@ export async function applyGbpBackfill(
   for (const [clientAccountId, ids] of byClient) {
     const client = await prisma.clientAccount.findUnique({
       where: { id: clientAccountId },
-      select: { gbpLocationIds: true, magnetClientId: true },
+      select: { gbpLocationIds: true, magnetClientId: true, agencyId: true },
     });
     const existing = parseGbpIds(client?.gbpLocationIds);
-    const added = ids.filter((id) => !existing.includes(id));
+    const added = ids.filter(
+      (id) =>
+        !existing.includes(id) &&
+        // A location from another agency's login can't be given to this client.
+        locations.some(
+          (l) =>
+            l.name.endsWith(`/locations/${id}`) &&
+            client != null &&
+            locationBelongsToClient(agencyByLocation.get(l.name) ?? null, client.agencyId),
+        ),
+    );
     if (added.length === 0) continue;
     const merged = [...existing, ...added];
     await prisma.clientAccount.update({
@@ -415,7 +435,10 @@ export async function applyGbpBackfill(
     });
     // Narrow push to magnet (only gbp_location_ids, never creates a row).
     // Must not fail the hub write.
-    if (client?.magnetClientId != null && isMagnetConfigured()) {
+    clearAgencyGoogleCache();
+    const mayPush =
+      client?.agencyId === HOUSE_AGENCY_ID || (client != null && (await agencyHasGbpLogin(client.agencyId)));
+    if (client?.magnetClientId != null && isMagnetConfigured() && mayPush) {
       try {
         await updateMagnetClient(client.magnetClientId, {
           gbp_location_ids: merged.join(","),

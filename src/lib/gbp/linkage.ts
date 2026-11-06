@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { AgencyConnectionError } from "@/lib/agencies/connections";
 import { listLocations } from "./api";
 import type { GbpLocation } from "./types";
 
@@ -40,6 +41,8 @@ export type GbpLinkage = {
   ownerByLocation: Map<string, string>;
   /** clientAccountId -> resource names it owns that exist in the account. */
   locationsByClient: Map<string, string[]>;
+  /** resourceName -> the agency whose login found it; null for ours. */
+  agencyByLocation: Map<string, string | null>;
 };
 
 /**
@@ -47,32 +50,70 @@ export type GbpLinkage = {
  * pasted id field. One `listLocations()` call; buckets each location once.
  */
 export async function resolveGbpLinkage(): Promise<GbpLinkage> {
-  const [locations, clients] = await Promise.all([
+  const [houseLocations, houseClients, agencies] = await Promise.all([
     listLocations(),
     prisma.clientAccount.findMany({
-      // White-label clients stay out until GBP can use the agency's own login.
       where: { gbpLocationIds: { not: null }, agency: { kind: "HOUSE" } },
       select: { id: true, gbpLocationIds: true },
     }),
+    prisma.agency.findMany({
+      where: {
+        kind: "WHITE_LABEL",
+        features: { has: "tool:gbp" },
+        connections: { some: { service: "GOOGLE_GBP", status: "CONNECTED" } },
+      },
+      select: { id: true },
+    }),
   ]);
 
-  const ownerByLocation = new Map<string, string>();
-  const locationsByClient = new Map<string, string[]>();
+  const result: GbpLinkage = {
+    locations: [],
+    ownerByLocation: new Map(),
+    locationsByClient: new Map(),
+    agencyByLocation: new Map(),
+  };
+  // Each login's locations only match that agency's clients.
+  addToLinkage(result, null, houseLocations, houseClients);
+  for (const { id } of agencies) {
+    try {
+      const [locations, clients] = await Promise.all([
+        listLocations(false, id),
+        prisma.clientAccount.findMany({
+          where: { gbpLocationIds: { not: null }, agencyId: id },
+          select: { id: true, gbpLocationIds: true },
+        }),
+      ]);
+      addToLinkage(result, id, locations, clients);
+    } catch (err) {
+      console.error(`[gbp] agency ${id} locations failed:`, err instanceof Error ? err.message : "error");
+    }
+  }
+  return result;
+}
 
+function addToLinkage(
+  into: GbpLinkage,
+  agencyId: string | null,
+  locations: GbpLocation[],
+  clients: { id: string; gbpLocationIds: string | null }[]
+): void {
+  for (const loc of locations) {
+    if (into.agencyByLocation.has(loc.name)) continue;
+    into.locations.push(loc);
+    into.agencyByLocation.set(loc.name, agencyId);
+  }
   for (const c of clients) {
     const tokens = parseGbpIds(c.gbpLocationIds);
     if (tokens.length === 0) continue;
     const owned: string[] = [];
     for (const loc of locations) {
       if (tokens.some((t) => idMatchesLocation(t, loc))) {
-        if (!ownerByLocation.has(loc.name)) ownerByLocation.set(loc.name, c.id);
+        if (!into.ownerByLocation.has(loc.name)) into.ownerByLocation.set(loc.name, c.id);
         owned.push(loc.name);
       }
     }
-    if (owned.length) locationsByClient.set(c.id, owned);
+    if (owned.length) into.locationsByClient.set(c.id, owned);
   }
-
-  return { locations, ownerByLocation, locationsByClient };
 }
 
 /**
@@ -84,18 +125,29 @@ export async function getClientGbpLocationNames(clientAccountId: string): Promis
 }
 
 /**
- * The resolved GBP locations (title + address) one client owns. White-label
- * clients get none: every GBP path resolves through here, so reviews, posts and
- * photos stop until GBP can use the agency's own login, not ours.
+ * The resolved GBP locations (title + address) one client owns. Every GBP path
+ * resolves through here, so a white-label client without the feature or a working
+ * agency login gets none, and its reviews, posts and photos simply don't run.
  */
 export async function getClientGbpLocations(clientAccountId: string): Promise<GbpLocation[]> {
   const client = await prisma.clientAccount.findUnique({
     where: { id: clientAccountId },
-    select: { gbpLocationIds: true, agency: { select: { kind: true } } },
+    select: { gbpLocationIds: true, agency: { select: { id: true, kind: true, features: true } } },
   });
-  if (client?.agency?.kind === "WHITE_LABEL") return [];
+  const whiteLabel = client?.agency?.kind === "WHITE_LABEL" ? client.agency : null;
+  if (whiteLabel && !whiteLabel.features.includes("tool:gbp")) return [];
   const tokens = parseGbpIds(client?.gbpLocationIds);
   if (tokens.length === 0) return [];
-  const locations = await listLocations();
+  let locations: GbpLocation[];
+  if (whiteLabel) {
+    try {
+      locations = await listLocations(false, whiteLabel.id);
+    } catch (err) {
+      if (err instanceof AgencyConnectionError) return [];
+      throw err;
+    }
+  } else {
+    locations = await listLocations();
+  }
   return locations.filter((loc) => tokens.some((t) => idMatchesLocation(t, loc)));
 }
