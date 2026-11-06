@@ -257,7 +257,7 @@ def test_load_credentials_from_files(tmp_path, monkeypatch):
                                            "password": "p", "fb_app_id": "ignored"})
     _write(tmp_path / "token_info_gmb.json", {"client_id": "cid", "client_secret": "cs",
                                               "refresh_token": "rt", "token": "ignored"})
-    dsn, google = gbp_ingest.load_credentials(str(tmp_path))
+    dsn, [google] = gbp_ingest.load_credentials(str(tmp_path))
     assert dsn == {"host": "h", "port": 5432, "dbname": "d", "user": "u", "password": "p"}
     assert google == ("cid", "cs", "rt")
 
@@ -267,7 +267,7 @@ def test_load_credentials_env_fallback(tmp_path, monkeypatch):
     monkeypatch.setenv("GOOGLE_GBP_CLIENT_ID", "cid")
     monkeypatch.setenv("GOOGLE_GBP_CLIENT_SECRET", "cs")
     monkeypatch.setenv("GOOGLE_GBP_REFRESH_TOKEN", "rt")
-    assert gbp_ingest.load_credentials(str(tmp_path)) == ("postgresql://x", ("cid", "cs", "rt"))
+    assert gbp_ingest.load_credentials(str(tmp_path)) == ("postgresql://x", [("cid", "cs", "rt")])
 
 
 def test_load_credentials_names_missing_key(tmp_path, monkeypatch):
@@ -275,3 +275,109 @@ def test_load_credentials_names_missing_key(tmp_path, monkeypatch):
     _write(tmp_path / "credentials.json", {"host": "h", "port": 5432, "dbname": "d", "user": "u"})
     with pytest.raises(SystemExit, match="password"):
         gbp_ingest.load_credentials(str(tmp_path))
+
+
+# --- several agency tokens ---------------------------------------------------
+
+import json
+
+from gbp_ingest import MultiApi, TokenError, load_credentials
+
+
+class TokenApi:
+    """One token: `can_read` are the locations it can reach."""
+
+    def __init__(self, can_read=(), token_broken=False):
+        self.can_read = set(can_read)
+        self.token_broken = token_broken
+        self.calls = []
+
+    def _answer(self, location_id):
+        self.calls.append(location_id)
+        if self.token_broken:
+            raise TokenError("token refresh failed")
+        if location_id not in self.can_read:
+            raise LocationError("403 forbidden")
+        return {"from": id(self)}
+
+    def fetch_daily(self, location_id, start, end):
+        return self._answer(location_id)
+
+    def fetch_keywords(self, location_id, month):
+        return self._answer(location_id)
+
+    def access_token(self):
+        return "t"
+
+
+def _write_google(path, token="rt"):
+    path.write_text(json.dumps({"client_id": "c", "client_secret": "s", "refresh_token": token}))
+
+
+def _write_db(path):
+    path.write_text(json.dumps({"host": "h", "port": 5432, "dbname": "d", "user": "u", "password": "p"}))
+
+
+def test_load_credentials_adds_agency_token_files(tmp_path):
+    _write_db(tmp_path / "credentials.json")
+    _write_google(tmp_path / "token_info_gmb.json", "main")
+    _write_google(tmp_path / "token_info_gmb_b.json", "b")
+    _write_google(tmp_path / "token_info_gmb_a.json", "a")
+    _, tokens = load_credentials(str(tmp_path))
+    assert [t[2] for t in tokens] == ["main", "a", "b"]
+
+
+def test_load_credentials_with_no_agency_files_gives_one_token(tmp_path):
+    _write_db(tmp_path / "credentials.json")
+    _write_google(tmp_path / "token_info_gmb.json", "main")
+    _, tokens = load_credentials(str(tmp_path))
+    assert len(tokens) == 1
+
+
+def test_a_bad_agency_token_file_names_the_file(tmp_path):
+    _write_db(tmp_path / "credentials.json")
+    _write_google(tmp_path / "token_info_gmb.json")
+    (tmp_path / "token_info_gmb_kogan.json").write_text(json.dumps({"client_id": "c"}))
+    with pytest.raises(SystemExit, match="token_info_gmb_kogan.json"):
+        load_credentials(str(tmp_path))
+
+
+def test_multi_api_uses_the_first_token_that_can_read_a_location():
+    first, second = TokenApi(), TokenApi(can_read=["9"])
+    assert MultiApi([first, second]).fetch_daily("9", None, None) == {"from": id(second)}
+
+
+def test_multi_api_remembers_which_token_worked():
+    first, second = TokenApi(), TokenApi(can_read=["9"])
+    api = MultiApi([first, second])
+    api.fetch_daily("9", None, None)
+    api.fetch_keywords("9", None)
+    assert first.calls == ["9"]
+    assert second.calls == ["9", "9"]
+
+
+def test_multi_api_raises_when_no_token_can_read_it():
+    api = MultiApi([TokenApi(), TokenApi()])
+    with pytest.raises(LocationError):
+        api.fetch_daily("9", None, None)
+
+
+def test_multi_api_moves_past_a_revoked_agency_token():
+    broken, good = TokenApi(token_broken=True), TokenApi(can_read=["9"])
+    assert MultiApi([broken, good]).fetch_daily("9", None, None) == {"from": id(good)}
+
+
+def test_multi_api_raises_token_error_when_every_token_failed_that_way():
+    with pytest.raises(TokenError):
+        MultiApi([TokenApi(token_broken=True)]).fetch_daily("9", None, None)
+
+
+def test_a_server_error_isnt_treated_as_no_access():
+    class Down(TokenApi):
+        def fetch_daily(self, location_id, start, end):
+            raise gbp_ingest.ApiError("gave up after 3 tries: 500")
+
+    second = TokenApi(can_read=["9"])
+    with pytest.raises(gbp_ingest.ApiError):
+        MultiApi([Down(), second]).fetch_daily("9", None, None)
+    assert second.calls == []

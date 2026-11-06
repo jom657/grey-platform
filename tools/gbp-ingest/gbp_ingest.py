@@ -25,6 +25,10 @@ seo_automation loaders use:
 Without those files it falls back to environment variables: MAGNET_DATABASE_URL,
 GOOGLE_GBP_CLIENT_ID, GOOGLE_GBP_CLIENT_SECRET, GOOGLE_GBP_REFRESH_TOKEN.
 
+White-label agencies: each agency's Google login goes in its own
+token_info_gmb_<agency>.json next to the others, in the same format as
+token_info_gmb.json. A location is read with the first token that can reach it.
+
 Setup: the three gbp_* tables are created automatically on startup. One
 statement needs elevated rights and is NOT run for you; if it is missing the
 loader exits and prints it:
@@ -52,6 +56,7 @@ Running tests (repo only): `pip install pytest`, then in this folder
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import sys
@@ -331,6 +336,41 @@ class GbpApi:
                 return items
 
 
+class MultiApi:
+    """Several Google logins behind one API. A location is read with the first
+    login that can reach it, and that login is remembered for the rest of the run.
+    Only "no access" and a dead token move on: a server error stays an error, so
+    a Google outage can't look like nobody having access."""
+
+    def __init__(self, apis):
+        self._apis = list(apis)
+        self._by_location = {}
+
+    def access_token(self) -> str:
+        return self._apis[0].access_token()
+
+    def _call(self, method: str, location_id: str, *args):
+        known = self._by_location.get(location_id)
+        if known is not None:
+            return getattr(known, method)(location_id, *args)
+        failure = None
+        for api in self._apis:
+            try:
+                result = getattr(api, method)(location_id, *args)
+            except (LocationError, TokenError) as exc:
+                failure = exc
+                continue
+            self._by_location[location_id] = api
+            return result
+        raise failure
+
+    def fetch_daily(self, location_id: str, start: date, end: date) -> dict:
+        return self._call("fetch_daily", location_id, start, end)
+
+    def fetch_keywords(self, location_id: str, month: date) -> list:
+        return self._call("fetch_keywords", location_id, month)
+
+
 class MagnetStore:
     """Postgres access. A location's upserts share one transaction, committed
     by mark_success (or rolled back by mark_error)."""
@@ -521,9 +561,10 @@ def _read_json(path: str) -> dict | None:
 
 
 def load_credentials(base_dir: str) -> tuple:
-    """(db connect info, (client_id, client_secret, refresh_token)).
+    """(db connect info, [(client_id, client_secret, refresh_token), ...]).
 
-    Prefers credentials.json / token_info_gmb.json in `base_dir`, falling back
+    The first token is ours; any token_info_gmb_*.json are agencies', in name
+    order. Prefers credentials.json / token_info_gmb.json in `base_dir`, falling back
     to environment variables. Raises SystemExit naming whatever is missing."""
     config = _read_json(os.path.join(base_dir, "credentials.json"))
     if config is not None:
@@ -548,7 +589,15 @@ def load_credentials(base_dir: str) -> tuple:
             raise SystemExit("no token_info_gmb.json next to the script and env is missing: "
                              + ", ".join(missing))
         google = tuple(os.environ[n] for n in ENV_GOOGLE)
-    return dsn, google
+
+    tokens = [google]
+    for path in sorted(glob.glob(os.path.join(glob.escape(base_dir), "token_info_gmb_*.json"))):
+        agency_token = _read_json(path) or {}
+        missing = [k for k in GOOGLE_KEYS if not agency_token.get(k)]
+        if missing:
+            raise SystemExit(f"{os.path.basename(path)} is missing: {', '.join(missing)}")
+        tokens.append(tuple(agency_token[k] for k in GOOGLE_KEYS))
+    return dsn, tokens
 
 
 def main(argv=None) -> int:
@@ -559,10 +608,11 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        dsn, google = load_credentials(os.path.dirname(os.path.abspath(__file__)))
+        dsn, tokens = load_credentials(os.path.dirname(os.path.abspath(__file__)))
         store = MagnetStore(dsn)
         store.ensure_schema()
-        api = GbpApi(*google)
+        apis = [GbpApi(*token) for token in tokens]
+        api = apis[0] if len(apis) == 1 else MultiApi(apis)
         api.access_token()
     except SystemExit as exc:
         print(f"gbp-ingest: setup failed: {exc}", file=sys.stderr)
