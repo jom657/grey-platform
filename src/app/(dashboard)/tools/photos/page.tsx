@@ -1,3 +1,6 @@
+import { FeatureNotEnabled } from "@/components/shared/FeatureNotEnabled";
+import { scopeAllowsFeature } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { Images } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { listPhotoClients } from "@/actions/photos";
@@ -7,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PhotosPage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
   const { role } = await requireAdminOrManager(); // any team role (blocks CLIENT)
+  if (!(await scopeAllowsFeature(await getAgencyScope(), "tool:photos"))) return <FeatureNotEnabled />;
   const [{ client }, { automationId, rows }] = await Promise.all([searchParams, listPhotoClients()]);
   const initialClientId = client && rows.some((r) => r.id === client) ? client : null;
 

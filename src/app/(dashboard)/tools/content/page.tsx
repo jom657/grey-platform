@@ -1,3 +1,6 @@
+import { FeatureNotEnabled } from "@/components/shared/FeatureNotEnabled";
+import { scopeAllowsFeature } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { Newspaper } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { listBlogClients } from "@/actions/blog";
@@ -14,6 +17,7 @@ export default async function ContentPage({
   searchParams: Promise<{ youtube?: string; meta?: string; code?: string }>;
 }) {
   await requireAdminOrManager(); // any team role (blocks CLIENT)
+  if (!(await scopeAllowsFeature(await getAgencyScope(), "tool:content"))) return <FeatureNotEnabled />;
   const [{ youtube, meta, code }, clients, content] = await Promise.all([searchParams, listBlogClients(), getContentData()]);
   const youtubeStatus = youtube === "connected" || youtube === "error" ? youtube : null;
   const metaStatus = meta === "connected" || meta === "pick" || meta === "error" ? meta : null;

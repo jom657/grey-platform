@@ -5,6 +5,7 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     user: { findUnique: jest.fn() },
     callrailLead: { findMany: jest.fn(async () => []) },
+    automation: { findMany: jest.fn(async () => []) },
     agency: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -41,6 +42,7 @@ import {
   listAgencies,
   saveCallrailConnection,
   saveWhatsappConnection,
+  setAgencyFeatures,
   updateAgency,
 } from "@/actions/agencies";
 
@@ -98,6 +100,7 @@ describe("agency records", () => {
       brandName: "Kogan",
       reportEmail: null,
       kind: "WHITE_LABEL",
+      features: ["tool:lsa", "tool:gbp"],
     });
   });
 
@@ -127,6 +130,33 @@ describe("agency records", () => {
     db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", _count: { clients: 1 } });
     expect(await deleteAgency("a1")).toMatchObject({ ok: false });
     expect(db.agency.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("features", () => {
+  it("setAgencyFeatures rejects a MEMBER", async () => {
+    as("MEMBER");
+    await expect(setAgencyFeatures("a1", ["tool:lsa"])).rejects.toThrow("Forbidden");
+    expect(db.agency.update).not.toHaveBeenCalled();
+  });
+
+  it("setAgencyFeatures refuses the house agency", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE" });
+    expect(await setAgencyFeatures(HOUSE_AGENCY_ID, ["tool:lsa"])).toMatchObject({ ok: false });
+    expect(db.agency.update).not.toHaveBeenCalled();
+  });
+
+  it("setAgencyFeatures drops unknown keys", async () => {
+    db.automation.findMany.mockResolvedValue([{ key: "blog-social" }]);
+    await setAgencyFeatures("a1", ["tool:lsa", "automation:blog-social", "tool:nope", "automation:nope"]);
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:lsa", "automation:blog-social"]);
+  });
+
+  it("getAgencyDetail lists the automations to choose from", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", features: [] });
+    db.agencyConnection.findMany.mockResolvedValue([]);
+    db.automation.findMany.mockResolvedValue([{ key: "blog-social", name: "Blog" }]);
+    expect((await getAgencyDetail("a1"))?.automations).toEqual([{ key: "blog-social", name: "Blog" }]);
   });
 });
 

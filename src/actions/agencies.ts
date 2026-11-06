@@ -7,7 +7,10 @@ import { cookies } from "next/headers";
 import { saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
 import {
   AGENCY_SCOPE_COOKIE,
+  DEFAULT_AGENCY_FEATURES,
   HOUSE_AGENCY_ID,
+  TOOL_FEATURES,
+  automationFeature,
   type AgencyService,
   type AgencySummary,
 } from "@/lib/agencies/constants";
@@ -91,6 +94,7 @@ export async function createAgency(input: {
         brandName: clean(input.brandName) ?? name,
         reportEmail: clean(input.reportEmail),
         kind: "WHITE_LABEL",
+        features: DEFAULT_AGENCY_FEATURES,
       },
     });
     revalidatePath(PATH);
@@ -134,6 +138,23 @@ export async function updateAgency(
   return { ok: true };
 }
 
+/** Choose an agency's tools and automations. Unknown keys are dropped. */
+export async function setAgencyFeatures(id: string, features: string[]): Promise<Result> {
+  await requireAgencyManager();
+  const refused = await refuseHouse(id);
+  if (refused) return refused;
+  const automations = await prisma.automation.findMany({ select: { key: true } });
+  const known = new Set<string>([...TOOL_FEATURES, ...automations.map((a) => automationFeature(a.key))]);
+  await prisma.agency.update({
+    where: { id },
+    data: { features: [...new Set(features)].filter((f) => known.has(f)) },
+  });
+  revalidatePath(PATH);
+  revalidatePath(`${PATH}/${id}`);
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
 export async function deleteAgency(id: string): Promise<Result> {
   await requireAgencyManager();
   if (id === HOUSE_AGENCY_ID) return { ok: false, error: "Magnet Marketing can't be deleted" };
@@ -171,6 +192,7 @@ export async function getAgencyDetail(id: string) {
       brandName: true,
       logoUrl: true,
       reportEmail: true,
+      features: true,
       _count: { select: { clients: true } },
     },
   });
@@ -178,6 +200,10 @@ export async function getAgencyDetail(id: string) {
   const connections = await prisma.agencyConnection.findMany({
     where: { agencyId: id },
     select: { id: true, service: true, label: true, status: true, lastError: true },
+  });
+  const automations = await prisma.automation.findMany({
+    orderBy: { name: "asc" },
+    select: { key: true, name: true },
   });
   const leadProblems = await prisma.callrailLead.findMany({
     where: {
@@ -198,6 +224,7 @@ export async function getAgencyDetail(id: string) {
     ...agency,
     connections: connections.map((c) => ({ ...c, webhookUrl: webhookUrl(c.id, c.service) })),
     leadProblems,
+    automations,
   };
 }
 

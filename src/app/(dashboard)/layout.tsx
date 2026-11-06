@@ -7,6 +7,7 @@ import { NotificationInitializer } from "@/components/notifications/notification
 import { TaskSelectionBar } from "@/components/board/task-selection-bar";
 import { ClientTourProvider } from "@/components/tour/ClientTourProvider";
 import { CatalogProvider } from "@/components/onboarding/catalog-context";
+import { scopedFeatures } from "@/lib/agencies/features";
 import { getAgencyScope } from "@/lib/agencies/scope";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 
@@ -48,6 +49,7 @@ export default async function DashboardLayout({
         getAgencyScope(),
       ])
     : [[], null];
+  const enabledFeatures = await scopedFeatures(agencyScope);
 
   // Loaded once (per-request cached) so every client component under the
   // dashboard can read the DB onboarding catalog via useCatalog().
@@ -69,6 +71,7 @@ export default async function DashboardLayout({
           clientProjects={clientProjects}
           agencies={agencies}
           agencyScope={agencyScope}
+          enabledFeatures={enabledFeatures}
         />
         <div className="flex flex-1 flex-col overflow-hidden">
           {/* The top navbar has been retired — its utility cluster + user

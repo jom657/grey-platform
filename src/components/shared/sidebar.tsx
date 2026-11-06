@@ -1,5 +1,6 @@
 "use client";
 
+import { visibleToolItems } from "@/lib/agencies/constants";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -69,6 +70,8 @@ interface SidebarProps {
   /** Team only; the switcher hides itself with fewer than two. */
   agencies?: SwitcherAgency[];
   agencyScope?: string | null;
+  /** What the selected agency has; null means no limit. */
+  enabledFeatures?: string[] | null;
 }
 
 // ─── Nav item ──────────────────────────────────────────────────────────────────
@@ -163,7 +166,7 @@ function SectionLabel({ children, first = false }: { children: React.ReactNode; 
 
 // ─── Sidebar ───────────────────────────────────────────────────────────────────
 
-export function Sidebar({ userRole, clientProjects = [], agencies = [], agencyScope = null }: SidebarProps) {
+export function Sidebar({ userRole, clientProjects = [], agencies = [], agencyScope = null, enabledFeatures = null }: SidebarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const activeTab = searchParams.get("tab");
@@ -284,7 +287,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   // Tools — LSA/GBP are admin/manager only; Content, Photos and the Vault are
   // for the whole team (Blog settings + reveal tiers are enforced server-side).
   const isTeam = isAdminOrManager || userRole === "MEMBER";
-  const toolsItems: NavItemDef[] = [
+  const toolsItems: NavItemDef[] = visibleToolItems<NavItemDef>([
     ...(isAdminOrManager
       ? [
           { title: "LSA Automation", href: "/tools/lsa", icon: Megaphone },
@@ -300,7 +303,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
           { title: "Vault", href: "/tools/vault", icon: KeyRound },
         ]
       : []),
-  ];
+  ], enabledFeatures);
 
   const settingsItems: NavItemDef[] = [
     { title: "Users", href: "/admin/users", icon: Users },

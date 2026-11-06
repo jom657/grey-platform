@@ -1,5 +1,7 @@
 'use server'
 
+import { automationFeature } from '@/lib/agencies/constants'
+import { scopedFeatures } from '@/lib/agencies/features'
 import { clientScopeWhere, getAgencyScope } from '@/lib/agencies/scope'
 import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
@@ -21,7 +23,10 @@ const startOfToday = () => {
 
 export async function listAutomations() {
   await requireAdminOrManager()
-  const rows = await prisma.automation.findMany({ orderBy: { createdAt: 'asc' } })
+  const enabled = await scopedFeatures(await getAgencyScope())
+  const rows = (await prisma.automation.findMany({ orderBy: { createdAt: 'asc' } })).filter(
+    (a) => enabled === null || enabled.includes(automationFeature(a.key)),
+  )
   const today = startOfToday()
   return Promise.all(
     rows.map(async (a) => {

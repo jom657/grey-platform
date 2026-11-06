@@ -17,6 +17,7 @@ import {
   type AgencyDetail,
 } from "@/actions/agencies";
 import type { AgencyService } from "@/lib/agencies/constants";
+import { AgencyFeatures } from "./AgencyFeatures";
 import { AgencyKindPill } from "./AgencyKindPill";
 
 type ServiceRow = {
@@ -289,6 +290,8 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
           )}
         </Card>
       </div>
+
+      {!isHouse && <AgencyFeatures agency={agency} />}
 
       {agency.leadProblems.length > 0 && (
         <Card className="!py-0 overflow-hidden">

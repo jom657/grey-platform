@@ -1,3 +1,6 @@
+import { FeatureNotEnabled } from "@/components/shared/FeatureNotEnabled";
+import { scopeAllowsFeature } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { KeyRound } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { getVaultStatus } from "@/actions/vault";
@@ -7,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function VaultPage() {
   await requireAdminOrManager(); // any team role; CLIENT users are rejected
+  if (!(await scopeAllowsFeature(await getAgencyScope(), "tool:vault"))) return <FeatureNotEnabled />;
   const status = await getVaultStatus();
 
   return (
