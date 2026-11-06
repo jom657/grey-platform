@@ -1,6 +1,7 @@
 "use client";
 
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { ClientCallrailSection } from "./ClientCallrailSection";
 import { useEffect, useState } from "react";
 import {
   useForm,
@@ -382,6 +383,16 @@ export function ClientEditSheet({
               </div>
             </div>
           </Section>
+
+          {mode !== "create" && client?.agency.kind === "WHITE_LABEL" && (
+            <Section icon={KeyRound} title="CallRail">
+              <ClientCallrailSection
+                clientAccountId={client.id}
+                companyId={client.callrailCompanyId}
+                leadsEnabled={!!client.callrailLeadsEnabledAt}
+              />
+            </Section>
+          )}
 
           {/* Links & dashboards */}
           <Section icon={Link2} title="Links & dashboards">
