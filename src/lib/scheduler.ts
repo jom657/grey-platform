@@ -10,6 +10,7 @@ import {
   tickLsaCallIntel,
   tickLsaWeeklyReport,
 } from "@/lib/lsa/scheduler";
+import { tickCallrailLeads } from "@/lib/callrail/tick";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
@@ -139,6 +140,18 @@ export function startScheduler() {
 
   // SEO Autopilot follow-ups — daily 19:30 UTC (3:30 AM PHT). Live checks for
   // fixes marked done + 28-day before/after results once they're due.
+  // CallRail call leads for white-label clients: catches missed webhooks and sends
+  // calls that were waiting for a recording.
+  cron.schedule("*/5 * * * *", async () => {
+    try {
+      const { checked } = await tickCallrailLeads();
+      recordBeat("callrail-leads", true, `checked=${checked}`);
+    } catch (err) {
+      console.error("[scheduler] callrail leads crashed:", err);
+      recordBeat("callrail-leads", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
   cron.schedule("30 19 * * *", async () => {
     try {
       const { verified, measured } = await tickSeoFixFollowups();
