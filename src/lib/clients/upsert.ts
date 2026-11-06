@@ -1,3 +1,4 @@
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
@@ -167,7 +168,7 @@ export async function upsertClientAccountForProject(
       { forCreate: true }
     );
     const account = await prisma.clientAccount.create({
-      data: data as Prisma.ClientAccountUncheckedCreateInput,
+      data: { ...(data as Prisma.ClientAccountUncheckedCreateInput), agencyId: HOUSE_AGENCY_ID },
     });
     clientAccountId = account.id;
     created = true;

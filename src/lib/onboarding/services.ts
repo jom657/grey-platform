@@ -1,3 +1,4 @@
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { ServiceCode } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
@@ -139,6 +140,7 @@ export async function ensureClientAccount(input: {
   businessName: string;
   contactEmail?: string | null;
   contactName?: string | null;
+  agencyId?: string;
 }): Promise<{ id: string; created: boolean }> {
   const email = normalizeClientEmail(input.contactEmail);
   const dedupKey = buildClientDedupKey(email, input.businessName);
@@ -155,6 +157,7 @@ export async function ensureClientAccount(input: {
       contactEmail: email,
       contactName: input.contactName ?? null,
       dedupKey,
+      agencyId: input.agencyId ?? HOUSE_AGENCY_ID,
     },
     select: { id: true },
   });

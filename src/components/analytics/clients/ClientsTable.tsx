@@ -43,7 +43,7 @@ import type {
   ServiceSummary,
 } from "@/actions/clients";
 
-const COL_SPAN = 6;
+const COL_SPAN = 7;
 
 
 // Deterministic monogram palette (chip pattern — theme-safe).

@@ -1,5 +1,6 @@
 "use client";
 
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { useEffect, useState } from "react";
 import {
   useForm,
@@ -50,6 +51,7 @@ import {
 import {
   updateClientAccount,
   createClientAccount,
+  setClientAgency,
   deleteClientAccount,
   type ClientAccountWithProject,
 } from "@/actions/clients";
@@ -129,7 +131,9 @@ export function ClientEditSheet({
   client,
   onSaved,
   onDeleted,
+  agencies,
 }: {
+  agencies: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: Mode;
@@ -138,7 +142,7 @@ export function ClientEditSheet({
   onDeleted?: (id: string) => void;
 }) {
   const schema =
-    mode === "create" ? clientAccountCreateSchema : clientAccountPatchSchema;
+    mode === "create" ? clientAccountCreateSchema.omit({ agencyId: true }) : clientAccountPatchSchema;
 
   const buildDefaults = (c: ClientAccountWithProject | null): FormShape =>
     c
@@ -187,6 +191,8 @@ export function ClientEditSheet({
   }, [client?.id, mode]);
 
   const status = watch("status");
+  const [agencyId, setAgencyId] = useState(client?.agencyId ?? HOUSE_AGENCY_ID);
+  useEffect(() => setAgencyId(client?.agencyId ?? HOUSE_AGENCY_ID), [client?.id, client?.agencyId]);
   const businessName = watch("businessName");
 
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -210,10 +216,18 @@ export function ClientEditSheet({
 
   const onSubmit = handleSubmit(async (values) => {
     try {
-      const saved =
+      let saved =
         mode === "create"
-          ? await createClientAccount(values)
+          ? await createClientAccount({ ...values, agencyId })
           : await updateClientAccount(client!.id, values);
+      if (mode !== "create" && client && agencyId !== client.agencyId) {
+        const target = agencies.find((a) => a.id === agencyId);
+        const moved = window.confirm(
+          `Move ${client.businessName} to ${target?.name}? Its logins and what the client receives change with the agency.`,
+        );
+        if (moved) saved = await setClientAgency(client.id, agencyId);
+        else setAgencyId(client.agencyId);
+      }
       toast.success(mode === "create" ? "Client created" : "Saved");
       onSaved(saved);
     } catch (err) {
@@ -293,6 +307,23 @@ export function ClientEditSheet({
               />
               <TextField name="website" label="Website" register={register} errors={errors} />
               <TextField name="services" label="Services" full register={register} errors={errors} />
+              <div className="col-span-2 space-y-1.5">
+                <Label htmlFor="client-agency" className="text-[13px] font-medium">
+                  Agency
+                </Label>
+                <select
+                  id="client-agency"
+                  value={agencyId}
+                  onChange={(e) => setAgencyId(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  {agencies.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="col-span-2 mt-1 flex items-center justify-between rounded-xl border border-border/60 bg-background/30 px-3.5 py-2.5">
                 <div>
                   <Label className="text-[13px] font-medium">Active</Label>

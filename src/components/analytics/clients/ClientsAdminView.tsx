@@ -43,10 +43,12 @@ function hasIntegrations(c: ClientAccountWithProject): boolean {
 export function ClientsAdminView({
   clients: initialClients,
   projectOptions,
+  agencies,
   isAdmin,
 }: {
   clients: ClientAccountWithProject[];
   projectOptions: HubProjectOption[];
+  agencies: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -297,6 +299,7 @@ export function ClientsAdminView({
       </div>
 
       <ClientEditSheet
+        agencies={agencies}
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         mode={sheetMode}

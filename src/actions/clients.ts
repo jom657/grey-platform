@@ -55,6 +55,7 @@ export type ServiceSummary = {
 export type BillingRollup = "ACTIVE" | "PAID" | "PENDING" | "CANCELED" | null;
 
 export type ClientAccountWithProject = ClientAccount & {
+  agency: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" };
   linkedProject: LinkedProject;
   servicePlans: ServiceSummary[];
   billing: BillingRollup;
@@ -99,6 +100,7 @@ export type HubProjectOption = {
 };
 
 type AccountRow = ClientAccount & {
+  agency: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" };
   project: { id: string; name: string } | null;
   clientServices: ProjectServiceRow[];
 };
@@ -126,6 +128,7 @@ function withProject(
 
 // Services are owned by the ClientAccount (root aggregate) — read them directly.
 const ACCOUNT_INCLUDE = {
+  agency: { select: { id: true, name: true, kind: true } },
   project: { select: { id: true, name: true } },
   clientServices: {
     select: {
@@ -211,6 +214,16 @@ export async function updateClientAccount(
   const result = await returnWithProject(id);
   if (result.linkedProject) revalidatePath(`/projects/${result.linkedProject.id}`);
   return result;
+}
+
+/** Move a client to another agency. Its logins and client-facing rules change with it. */
+export async function setClientAgency(id: string, agencyId: string): Promise<ClientAccountWithProject> {
+  const { role } = await requireAdminOrManager();
+  if (role !== "ADMIN" && role !== "MANAGER") throw new Error("Forbidden");
+  const updated = await prisma.clientAccount.update({ where: { id }, data: { agencyId } });
+  await syncClientAccountToMagnet(updated);
+  revalidatePath("/analytics/clients");
+  return returnWithProject(id);
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   listClientAccounts,
   listProjectsForClientPicker,
 } from "@/actions/clients";
+import { listAgencies } from "@/actions/agencies";
 import { ClientsAdminView } from "@/components/analytics/clients/ClientsAdminView";
 
 export const dynamic = "force-dynamic";
@@ -21,15 +22,17 @@ export default async function AnalyticsClientsPage() {
     redirect("/dashboard");
   }
 
-  const [clients, projectOptions] = await Promise.all([
+  const [clients, projectOptions, agencies] = await Promise.all([
     listClientAccounts(),
     listProjectsForClientPicker(),
+    listAgencies(),
   ]);
 
   return (
     <ClientsAdminView
       clients={clients}
       projectOptions={projectOptions}
+      agencies={agencies}
       isAdmin={user?.role === "ADMIN"}
     />
   );

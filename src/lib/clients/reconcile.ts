@@ -1,3 +1,4 @@
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
@@ -176,7 +177,7 @@ export async function reconcileClientAccounts(
       ) as Prisma.ClientAccountUncheckedCreateInput;
 
       if (!dryRun) {
-        const account = await prisma.clientAccount.create({ data });
+        const account = await prisma.clientAccount.create({ data: { ...data, agencyId: HOUSE_AGENCY_ID } });
         void enqueueVaultCollection(account.id);
         await prisma.project.update({
           where: { id: project.id },
@@ -225,7 +226,7 @@ export async function reconcileClientAccounts(
         { forCreate: true }
       ) as Prisma.ClientAccountUncheckedCreateInput;
       if (!dryRun) {
-        const account = await prisma.clientAccount.create({ data });
+        const account = await prisma.clientAccount.create({ data: { ...data, agencyId: HOUSE_AGENCY_ID } });
         void enqueueVaultCollection(account.id);
         accountByMagnetId.set(r.id, { id: account.id, businessName });
       }
