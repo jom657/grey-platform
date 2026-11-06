@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,6 +68,29 @@ function CopyUrl({ url }: { url: string }) {
   );
 }
 
+function StatusPill({ broken, connected }: { broken: boolean; connected: boolean }) {
+  return (
+    <span
+      className={
+        "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset " +
+        (broken
+          ? "bg-rose-500/12 text-rose-600 ring-rose-500/25 dark:text-rose-300"
+          : connected
+            ? "bg-emerald-500/12 text-emerald-600 ring-emerald-500/25 dark:text-emerald-300"
+            : "bg-muted text-muted-foreground ring-border")
+      }
+    >
+      {broken ? "Needs reconnecting" : connected ? "Connected" : "Not connected"}
+    </span>
+  );
+}
+
+const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
+  connected: { ok: true, text: "Google login connected." },
+  error: { ok: false, text: "Google sign-in didn't finish, so nothing was saved. Try again." },
+  not_configured: { ok: false, text: "Google sign-in isn't set up in this environment." },
+};
+
 function ServiceCard({ agencyId, row, connection }: {
   agencyId: string;
   row: ServiceRow;
@@ -118,7 +141,17 @@ function ServiceCard({ agencyId, row, connection }: {
         </div>
         <div className="flex items-center gap-2">
           {!row.save ? (
-            <span className="text-xs text-muted-foreground">Coming later</span>
+            <>
+              <StatusPill broken={broken} connected={!!connection} />
+              <Button type="button" size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>
+                {connection ? "Reconnect" : "Connect Google"}
+              </Button>
+              {connection && (
+                <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={disconnect}>
+                  Disconnect
+                </Button>
+              )}
+            </>
           ) : (
             <>
               <span
@@ -146,7 +179,24 @@ function ServiceCard({ agencyId, row, connection }: {
         </div>
       </div>
 
-      {editing && (
+      {editing && !row.save && (
+        <form action="/api/integrations/google/connect" method="get" className="mt-3 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="agencyId" value={agencyId} />
+          <input type="hidden" name="service" value={row.service} />
+          {row.service === "GOOGLE_ADS" && (
+            <div className="min-w-64 flex-1 space-y-1.5">
+              <Label htmlFor="manager-customer-id">Google Ads manager account ID</Label>
+              <Input id="manager-customer-id" name="managerCustomerId" placeholder="123-456-7890" required />
+            </div>
+          )}
+          <Button type="submit">Sign in with Google</Button>
+          <p className="w-full text-xs text-muted-foreground">
+            Sign in with the agency&apos;s own login, never a Magnet Marketing one.
+          </p>
+        </form>
+      )}
+
+      {editing && row.save && (
         <form onSubmit={connect} className="mt-3 flex flex-wrap items-end gap-2">
           <div className="min-w-64 flex-1 space-y-1.5">
             <Label htmlFor={`secret-${row.service}`}>{row.secretLabel}</Label>
@@ -185,6 +235,7 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
   const isHouse = agency.kind === "HOUSE";
+  const googleResult = GOOGLE_RESULT[useSearchParams().get("google") ?? ""];
 
   function save(e: React.FormEvent) {
     e.preventDefault();
@@ -223,6 +274,12 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
           </span>
         </div>
       </div>
+
+      {googleResult && (
+        <p className={googleResult.ok ? "text-sm text-muted-foreground" : "text-sm text-destructive"}>
+          {googleResult.text}
+        </p>
+      )}
 
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <Card className="!py-0">
