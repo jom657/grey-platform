@@ -831,7 +831,7 @@ The dashboard layout (`src/app/(dashboard)/layout.tsx`) places the `<Sidebar />`
 - Sparkles icon (`Sparkles` from lucide) signals AI / agents context — used as eyebrow before titles and on built-in assistant indicators.
 
 ### Typography
-- **Plus Jakarta Sans** (next/font, weights 400-800). Loaded in `src/app/layout.tsx`.
+- **Plus Jakarta Sans** (`next/font/local`, weights 400-800). Loaded in `src/app/layout.tsx` from the files in `src/app/fonts/`. Don't go back to `next/font/google`: a failed font download fails the whole Railway build.
 - Body: 13–14 px. Section headers: 15–16 px, `font-semibold tracking-tight`. Page titles: 24–30 px `font-bold`.
 - Tabular numbers (`tabular-nums`) on all numeric stats / counters.
 
