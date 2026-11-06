@@ -1,3 +1,4 @@
+import { whiteLabelLsaRows } from "./clients";
 import prisma from "@/lib/prisma";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import {
@@ -20,9 +21,21 @@ const RECORDINGS_FOLDER_NAME = "LSA Recording";
 export async function resolveLsaRecordingsFolder(
   lsaCustomerId: string
 ): Promise<string | null> {
-  if (!isDriveConfigured() || !isMagnetConfigured()) return null;
+  if (!isDriveConfigured()) return null;
   const id = lsaCustomerId.trim();
   if (!id) return null;
+
+  // White-label ids are withheld from analytics, so these come from the hub.
+  const whiteLabel = (await whiteLabelLsaRows()).find((r) => r.lsaCustomerId === id);
+  if (whiteLabel) {
+    const client = await prisma.clientAccount.findUnique({
+      where: { id: whiteLabel.clientAccountId },
+      select: { project: { select: { googleDriveFolderId: true } } },
+    });
+    const folder = client?.project?.googleDriveFolderId;
+    return folder ? ensureChildFolder(folder, RECORDINGS_FOLDER_NAME) : null;
+  }
+  if (!isMagnetConfigured()) return null;
 
   const rows = await magnetQuery<{ id: number }>(
     "SELECT id FROM clients WHERE $1 = ANY(string_to_array(replace(lsa_customer_id, ' ', ''), ',')) ORDER BY (client_status = false) ASC, id ASC LIMIT 1",

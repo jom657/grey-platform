@@ -1,5 +1,6 @@
 "use server";
 
+import { whiteLabelLsaRows } from "@/lib/lsa/clients";
 import { getAgencyScope, scopedMagnetClientIds } from "@/lib/agencies/scope";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -69,8 +70,23 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
     "SELECT id, business_name, lsa_customer_id, (client_status = false) AS inactive FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> '' ORDER BY (client_status = false) ASC, id ASC"
   );
 
-  const inScope = await scopedMagnetClientIds(await getAgencyScope());
+  const agencyScope = await getAgencyScope();
+  const inScope = await scopedMagnetClientIds(agencyScope);
   if (inScope) clients = clients.filter((c) => inScope.has(c.id));
+  // White-label ids are withheld from analytics, so they come from the hub. Rows
+  // that aren't ready still show so the team can see them, but nothing runs.
+  const whiteLabelRows = (await whiteLabelLsaRows()).filter(
+    (r) => r.hasFeature && (!agencyScope || r.agencyId === agencyScope),
+  );
+  clients = [
+    ...clients,
+    ...whiteLabelRows.map((r) => ({
+      id: r.magnetClientId ?? 0,
+      business_name: r.businessName,
+      lsa_customer_id: r.lsaCustomerId,
+      inactive: !r.active,
+    })),
+  ];
   const configs = await prisma.lsaAutomationConfig.findMany();
   const configByCust = new Map(configs.map((c) => [c.lsaCustomerId, c]));
   const projectLookup = await buildProjectLookup(clients.map((c) => c.id));
@@ -135,6 +151,15 @@ export async function getLsaAccountMeta(
     businessName: `LSA #${lsaCustomerId}`,
     projectId: null,
   };
+  const whiteLabel = (await whiteLabelLsaRows()).find((r) => r.lsaCustomerId === lsaCustomerId);
+  if (whiteLabel) {
+    const lookup = whiteLabel.magnetClientId != null ? await buildProjectLookup([whiteLabel.magnetClientId]) : null;
+    return {
+      lsaCustomerId,
+      businessName: whiteLabel.businessName,
+      projectId: (whiteLabel.magnetClientId != null ? lookup?.get(whiteLabel.magnetClientId)?.projectId : null) ?? null,
+    };
+  }
   if (!isMagnetConfigured()) return fallback;
   const rows = await magnetQuery<{ id: number; business_name: string }>(
     "SELECT id, business_name FROM clients WHERE $1 = ANY(string_to_array(replace(lsa_customer_id, ' ', ''), ',')) LIMIT 1",
@@ -920,7 +945,7 @@ export async function transcribeClientLsaCall(
   if (!msg.callRecordingUrl) return { error: "This call has no recording" };
   try {
     const driveFolderId = await resolveLsaRecordingsFolder(lsaCustomerId);
-    const transcript = await transcribeCallMessage(msg, { driveFolderId });
+    const transcript = await transcribeCallMessage(msg, { lsaCustomerId, driveFolderId });
     if (!transcript) return { error: "No transcript (empty or unreadable audio)" };
     const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
     if (cfg?.rateCallAnalysis) {
@@ -970,7 +995,7 @@ export async function archiveClientLsaCall(
     };
   }
   try {
-    const fileId = await archiveCallMessage(msg, driveFolderId);
+    const fileId = await archiveCallMessage(msg, driveFolderId, lsaCustomerId);
     if (!fileId) return { error: "Could not save the recording to Drive." };
     revalidatePath(TOOLS_PATH);
     return { ok: true };

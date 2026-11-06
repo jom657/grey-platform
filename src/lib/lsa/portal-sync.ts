@@ -1,3 +1,4 @@
+import { agencyForLsaCustomer } from "@/lib/agencies/google";
 import prisma from "@/lib/prisma";
 import { LsaLeadStatus } from "@prisma/client";
 
@@ -83,6 +84,10 @@ export async function syncLeadStatus(
   const lead = await prisma.lsaLead.findUnique({ where: { id: leadId } });
   if (!lead || lead.lsaCustomerId !== lsaCustomerId) {
     return { ok: false, code: "LEAD_NOT_FOUND", error: "Lead not found for this account" };
+  }
+  // The sidecar pushes this with our own bot Google session.
+  if (await agencyForLsaCustomer(lsaCustomerId)) {
+    return { ok: false, code: "ACCESS_DENIED", error: "Google sync isn't available for white label clients" };
   }
   const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
   if (!cfg?.portalSyncEnabled) {

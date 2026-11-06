@@ -96,13 +96,13 @@ export async function transcribeCallMessage(
     callRecordingUrl: string | null;
     callRecordingDriveFileId?: string | null;
   },
-  opts?: { driveFolderId?: string | null }
+  opts: { lsaCustomerId: string; driveFolderId?: string | null }
 ): Promise<string | null> {
   if (!msg.callRecordingUrl) return null;
-  const buf = await downloadRecording(msg.callRecordingUrl);
+  const buf = await downloadRecording(msg.callRecordingUrl, opts.lsaCustomerId);
 
   // Archive the audio to Drive (best-effort, idempotent) reusing the same buffer.
-  if (opts?.driveFolderId && !msg.callRecordingDriveFileId) {
+  if (opts.driveFolderId && !msg.callRecordingDriveFileId) {
     try {
       const fileId = await uploadCallRecording(opts.driveFolderId, msg.id, buf);
       if (fileId) {
@@ -145,11 +145,12 @@ export async function archiveCallMessage(
     callRecordingUrl: string | null;
     callRecordingDriveFileId?: string | null;
   },
-  driveFolderId: string
+  driveFolderId: string,
+  lsaCustomerId: string
 ): Promise<string | null> {
   if (msg.callRecordingDriveFileId) return msg.callRecordingDriveFileId;
   if (!msg.callRecordingUrl) return null;
-  const buf = await downloadRecording(msg.callRecordingUrl);
+  const buf = await downloadRecording(msg.callRecordingUrl, lsaCustomerId);
   const fileId = await uploadCallRecording(driveFolderId, msg.id, buf);
   if (fileId) {
     await prisma.lsaMessage.update({
@@ -195,7 +196,7 @@ export async function archivePendingCallsForCustomer(
   let saved = 0;
   for (const msg of pending) {
     try {
-      const fileId = await archiveCallMessage(msg, folderId);
+      const fileId = await archiveCallMessage(msg, folderId, lsaCustomerId);
       if (fileId) saved += 1;
     } catch (err) {
       console.error(
@@ -242,7 +243,7 @@ export async function processCallLeadsForCustomer(
       : null;
     for (const msg of pending) {
       try {
-        const t = await transcribeCallMessage(msg, { driveFolderId });
+        const t = await transcribeCallMessage(msg, { lsaCustomerId, driveFolderId });
         if (t) transcribed += 1;
       } catch (err) {
         console.error(

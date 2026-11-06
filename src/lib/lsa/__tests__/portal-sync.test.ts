@@ -1,6 +1,7 @@
 import { syncLeadStatus, pushLeadStatusToPortal } from "@/lib/lsa/portal-sync";
 import prisma from "@/lib/prisma";
 
+jest.mock("@/lib/agencies/google", () => ({ agencyForLsaCustomer: async () => null }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {

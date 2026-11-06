@@ -16,6 +16,11 @@ jest.mock("@/lib/agencies/recipients", () => ({
   whiteLabelLsaCustomerIds: jest.fn(async () => new Set(["222"])),
 }));
 
+jest.mock("../clients", () => ({
+  readyWhiteLabelLsaIds: async () => new Set(),
+  whiteLabelLsaRows: async () => [],
+}));
+
 import { listActiveLsaCustomerIds } from "../sync";
 
 it("leaves white-label clients out of the LSA ticks", async () => {
