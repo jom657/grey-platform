@@ -2848,6 +2848,7 @@ model Agency {
   brandName   String
   logoUrl     String?
   reportEmail String?
+  features    String[]           @default([])
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
   clients     ClientAccount[]
