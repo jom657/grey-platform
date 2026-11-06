@@ -1,3 +1,7 @@
+export function newClientAgencyError(agencyId: string | null | undefined): string | null {
+  return agencyId ? null : "Choose an agency for the new client";
+}
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**

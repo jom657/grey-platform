@@ -130,6 +130,13 @@ export function parseServiceSelections(catalog: Catalog, input: unknown): {
   return { valid, invalid };
 }
 
+export class ClientAgencyConflictError extends Error {
+  constructor() {
+    super("This client already exists under another agency. Move it there first, or check the details.");
+    this.name = "ClientAgencyConflictError";
+  }
+}
+
 /**
  * Find-or-create the canonical ClientAccount for a (business, contact) pair.
  * Dedups on `<normEmail>::<normBusinessName>` so one contact can own several
@@ -147,9 +154,15 @@ export async function ensureClientAccount(input: {
   if (dedupKey) {
     const existing = await prisma.clientAccount.findUnique({
       where: { dedupKey },
-      select: { id: true },
+      select: { id: true, agencyId: true },
     });
-    if (existing) return { id: existing.id, created: false };
+    if (existing) {
+      // Attaching to it would quietly put this client under the wrong agency.
+      if (input.agencyId && existing.agencyId !== input.agencyId) {
+        throw new ClientAgencyConflictError();
+      }
+      return { id: existing.id, created: false };
+    }
   }
   const created = await prisma.clientAccount.create({
     data: {

@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { broadcastMessage } from "./broadcaster";
 import { markConnectionBroken, markConnectionHealthy } from "@/lib/agencies/connections";
+import { notifyDiscord } from "@/lib/notifications/discord";
 import { createTaskFromMessage } from "./message-handler";
 import { whiteLabelAgencyId } from "./group-policy";
 
@@ -57,7 +58,7 @@ interface WhapiEvent {
   channel_id?: string;
   messages?: WhapiMessage[];
   groups?: Array<{ id: string; name?: string; subject?: string }>;
-  statuses?: Array<{ status?: string; phone?: string }>;
+  statuses?: Array<{ id?: string; status?: string; phone?: string }>;
 }
 
 /** Set when the event came from an agency's number, not our own. */
@@ -87,12 +88,7 @@ export async function handleWhapiEvent(event: WhapiEvent, source: EventSource = 
     for (const s of event.statuses) {
       const status = mapWhapiStatus(s.status);
       if (source.agencyId) {
-        // An agency's number has its own connection; our row stays untouched.
-        if (status === "DISCONNECTED") {
-          await markConnectionBroken(source.agencyId, "WHATSAPP", "WhatsApp number disconnected");
-        } else if (status === "CONNECTED") {
-          await markConnectionHealthy(source.agencyId, "WHATSAPP");
-        }
+        await applyAgencyStatus(source.agencyId, s);
         continue;
       }
       if (status) {
@@ -112,6 +108,29 @@ export async function handleWhapiEvent(event: WhapiEvent, source: EventSource = 
         });
       }
     }
+  }
+}
+
+/**
+ * An agency's number has its own connection; our row stays untouched. A broken
+ * connection stops every lead, so only a real logout breaks it: "failed" can be
+ * one message's delivery state, and a status with an id belongs to a message.
+ */
+async function applyAgencyStatus(
+  agencyId: string,
+  s: { id?: string; status?: string }
+): Promise<void> {
+  if (s.id) return;
+  const v = (s.status ?? "").toLowerCase();
+  if (["disconnected", "logged_out"].includes(v)) {
+    const changed = await markConnectionBroken(agencyId, "WHATSAPP", "WhatsApp number disconnected");
+    if (changed) {
+      await notifyDiscord("agency-leads", {
+        content: "An agency's WhatsApp number disconnected, so its call leads are waiting. Reconnect it under Settings → Agencies.",
+      });
+    }
+  } else if (mapWhapiStatus(v) === "CONNECTED") {
+    await markConnectionHealthy(agencyId, "WHATSAPP");
   }
 }
 

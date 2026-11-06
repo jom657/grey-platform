@@ -95,9 +95,10 @@ describe("saveConnection", () => {
 
 describe("markConnectionBroken", () => {
   it("stores the status and error", async () => {
+    db.agencyConnection.updateMany.mockResolvedValue({ count: 1 });
     await markConnectionBroken("a1", "WHATSAPP", "logged out");
     expect(db.agencyConnection.updateMany).toHaveBeenCalledWith({
-      where: { agencyId: "a1", service: "WHATSAPP" },
+      where: { agencyId: "a1", service: "WHATSAPP", status: "CONNECTED" },
       data: { status: "BROKEN", lastError: "logged out" },
     });
   });

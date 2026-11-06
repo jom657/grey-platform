@@ -45,15 +45,17 @@ export async function getConnectionSecrets(
   return JSON.parse(decryptKey(row.secretsEnc)) as Record<string, string>;
 }
 
+/** Returns true when this changed the state, so callers alert only once. */
 export async function markConnectionBroken(
   agencyId: string,
   service: AgencyService,
   error: string,
-): Promise<void> {
-  await prisma.agencyConnection.updateMany({
-    where: { agencyId, service },
+): Promise<boolean> {
+  const { count } = await prisma.agencyConnection.updateMany({
+    where: { agencyId, service, status: "CONNECTED" },
     data: { status: "BROKEN", lastError: error },
   });
+  return count > 0;
 }
 
 export async function markConnectionHealthy(agencyId: string, service: AgencyService): Promise<void> {

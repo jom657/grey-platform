@@ -1,6 +1,5 @@
 "use client";
 
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { ClientCallrailSection } from "./ClientCallrailSection";
 import { useEffect, useState } from "react";
 import {
@@ -194,7 +193,9 @@ export function ClientEditSheet({
   }, [client?.id, mode]);
 
   const status = watch("status");
-  const initialAgencyId = client?.agencyId ?? defaultAgencyId ?? HOUSE_AGENCY_ID;
+  // With several agencies, a new client needs a deliberate choice.
+  const initialAgencyId =
+    client?.agencyId ?? defaultAgencyId ?? (agencies.length === 1 ? agencies[0].id : "");
   const [agencyId, setAgencyId] = useState(initialAgencyId);
   useEffect(() => setAgencyId(initialAgencyId), [initialAgencyId, open]);
   const businessName = watch("businessName");
@@ -219,6 +220,10 @@ export function ClientEditSheet({
   };
 
   const onSubmit = handleSubmit(async (values) => {
+    if (!agencyId) {
+      toast.error("Choose an agency");
+      return;
+    }
     try {
       let saved =
         mode === "create"
@@ -321,6 +326,9 @@ export function ClientEditSheet({
                   onChange={(e) => setAgencyId(e.target.value)}
                   className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
+                  <option value="" disabled>
+                    Choose an agency
+                  </option>
                   {agencies.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}

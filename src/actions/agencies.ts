@@ -179,9 +179,25 @@ export async function getAgencyDetail(id: string) {
     where: { agencyId: id },
     select: { id: true, service: true, label: true, status: true, lastError: true },
   });
+  const leadProblems = await prisma.callrailLead.findMany({
+    where: {
+      clientAccount: { agencyId: id },
+      OR: [{ status: { in: ["FAILED", "SKIPPED"] } }, { status: "PENDING", error: { not: null } }],
+    },
+    orderBy: { callStartedAt: "desc" },
+    take: 10,
+    select: {
+      id: true,
+      status: true,
+      error: true,
+      callStartedAt: true,
+      clientAccount: { select: { businessName: true } },
+    },
+  });
   return {
     ...agency,
     connections: connections.map((c) => ({ ...c, webhookUrl: webhookUrl(c.id, c.service) })),
+    leadProblems,
   };
 }
 

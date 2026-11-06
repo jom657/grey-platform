@@ -20,6 +20,7 @@ jest.mock("@/lib/agencies/connections", () => ({
 }));
 
 import prisma from "@/lib/prisma";
+import { getConnectionSecrets } from "@/lib/agencies/connections";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { sendAgencyLeadMessage } from "@/lib/whatsapp/agent-send";
 import { getCall } from "../client";
@@ -163,6 +164,41 @@ describe("failures", () => {
     send.mockRejectedValue(new Error("boom"));
     expect(await handleCall("a1", call, at(5))).toBe("failed");
     expect(db.callrailLead.update.mock.calls[0][0].data.status).toBe("FAILED");
+  });
+});
+
+describe("agency WhatsApp connection down", () => {
+  beforeEach(() => {
+    (getConnectionSecrets as jest.Mock).mockRejectedValueOnce(new Error("no connection"));
+  });
+
+  it("leaves the lead pending and sends nothing, so it goes out after reconnecting", async () => {
+    expect(await handleCall("a1", call, at(5))).toBe("waiting");
+    expect(send).not.toHaveBeenCalled();
+    expect(db.callrailLead.update).not.toHaveBeenCalled();
+    expect(db.callrailLead.updateMany.mock.calls[0][0].data.status).toBeUndefined();
+  });
+
+  it("alerts once per lead, not every tick", async () => {
+    db.callrailLead.updateMany.mockResolvedValueOnce({ count: 1 });
+    await handleCall("a1", call, at(5));
+    expect(notifyDiscord).toHaveBeenCalledTimes(1);
+    expect(db.callrailLead.updateMany.mock.calls[0][0].where).toMatchObject({ error: null });
+
+    (getConnectionSecrets as jest.Mock).mockRejectedValueOnce(new Error("no connection"));
+    db.callrailLead.updateMany.mockResolvedValueOnce({ count: 0 });
+    await handleCall("a1", call, at(10));
+    expect(notifyDiscord).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a failure even when no Discord webhook is set", async () => {
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    db.callrailLead.updateMany.mockResolvedValueOnce({ count: 1 });
+    await handleCall("a1", call, at(5));
+    const logged = JSON.stringify(spy.mock.calls);
+    expect(logged).toContain("Example Plumbing");
+    expect(logged).not.toContain("Pat Smith");
+    spy.mockRestore();
   });
 });
 

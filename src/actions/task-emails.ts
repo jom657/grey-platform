@@ -1,5 +1,6 @@
 'use server'
 
+import { whiteLabelAgencyId } from '@/lib/whatsapp/group-policy'
 import * as React from 'react'
 import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
@@ -66,6 +67,9 @@ export async function sendTaskEmail(input: SendTaskEmailInput): Promise<SendTask
 
   const ctx = await requireProjectMembership(projectId)
   const { client, userId } = ctx
+  if (await whiteLabelAgencyId(projectId)) {
+    throw new Error("White label client: emails can't be sent from MagnetOS")
+  }
   if (!client.contactEmail) {
     throw new Error('Client has no contact email — set it in client settings.')
   }

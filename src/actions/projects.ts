@@ -1,7 +1,7 @@
 "use server";
 
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
-import { newClientEmailError } from "@/lib/clients/new-client";
+import { whiteLabelAgencyId } from "@/lib/whatsapp/group-policy";
+import { newClientAgencyError, newClientEmailError } from "@/lib/clients/new-client";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -10,7 +10,7 @@ import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { sendEmail, getAppUrl } from "@/lib/email";
 import { ClientInviteEmail } from "@/lib/email-templates";
-import {
+import {ClientAgencyConflictError,
   ensureClientAccount,
   addClientServices,
   parseServiceSelections,
@@ -119,8 +119,7 @@ export async function createProject(
     (formData.get("newClientName") as string | null)?.trim() || "";
   const newClientEmail =
     (formData.get("newClientEmail") as string | null)?.trim() || "";
-  const newClientAgencyId =
-    (formData.get("newClientAgencyId") as string | null)?.trim() || HOUSE_AGENCY_ID;
+  const newClientAgencyId = (formData.get("newClientAgencyId") as string | null)?.trim() || "";
   // Services to attach to the client at creation (JSON array of {code, package}).
   const serviceSelectionsRaw =
     (formData.get("serviceSelections") as string | null) || "";
@@ -145,6 +144,8 @@ export async function createProject(
   // Inline-create the client account when the team chose "new client" instead of
   // picking an existing one. Dedups on (email + business name) via ensureClientAccount.
   if (kind === ProjectKind.CLIENT && !clientAccountId && newClientName) {
+    const agencyError = newClientAgencyError(newClientAgencyId);
+    if (agencyError) return { error: agencyError };
     const newClientAgency = await prisma.agency.findUnique({
       where: { id: newClientAgencyId },
       select: { kind: true },
@@ -156,11 +157,17 @@ export async function createProject(
       clientEmailForInvite = newClientEmail;
       clientNameForInvite = newClientName;
     }
-    const ensured = await ensureClientAccount({
-      businessName: newClientName,
-      contactEmail: newClientEmail || null,
-      agencyId: newClientAgencyId,
-    });
+    let ensured: Awaited<ReturnType<typeof ensureClientAccount>>;
+    try {
+      ensured = await ensureClientAccount({
+        businessName: newClientName,
+        contactEmail: newClientEmail || null,
+        agencyId: newClientAgencyId,
+      });
+    } catch (err) {
+      if (err instanceof ClientAgencyConflictError) return { error: err.message };
+      throw err;
+    }
     clientAccountId = ensured.id;
     if (ensured.created) {
       const acct = await prisma.clientAccount.findUnique({
@@ -997,6 +1004,9 @@ export async function addProjectClient(
   if (!target || !target.isActive) return { error: "User not found" };
   if (target.role !== "CLIENT") {
     return { error: "Only CLIENT users can be linked here" };
+  }
+  if (await whiteLabelAgencyId(projectId)) {
+    return { error: "White label clients don't get portal access" };
   }
 
   await prisma.project.update({

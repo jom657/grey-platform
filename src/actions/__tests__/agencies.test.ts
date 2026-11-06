@@ -4,6 +4,7 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: jest.fn() },
+    callrailLead: { findMany: jest.fn(async () => []) },
     agency: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -138,6 +139,15 @@ describe("connections", () => {
     const detail = await getAgencyDetail("a1");
     expect(JSON.stringify(detail)).not.toContain("secretsEnc");
     expect(db.agencyConnection.findMany.mock.calls[0][0].select.secretsEnc).toBeUndefined();
+  });
+
+  it("shows call leads that failed or are waiting on a connection", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", name: "K", brandName: "K" });
+    db.agencyConnection.findMany.mockResolvedValue([]);
+    db.callrailLead.findMany.mockResolvedValue([{ id: "l1", status: "FAILED" }]);
+    const detail = await getAgencyDetail("a1");
+    expect(detail?.leadProblems).toHaveLength(1);
+    expect(db.callrailLead.findMany.mock.calls[0][0].where.clientAccount).toEqual({ agencyId: "a1" });
   });
 
   it("gives webhook URLs for WhatsApp and CallRail", async () => {

@@ -216,18 +216,30 @@ export async function deliverToGroup(params: {
       mentions: mentions && mentions.length > 0 ? mentions : undefined,
     });
 
-    const row = await prisma.whatsappMessage.create({
-      data: {
-        waMessageId: messageId,
-        groupId: group.id,
-        senderName,
-        senderPhone,
-        content: body,
-        timestamp: new Date(),
-        isTaskCreated: false,
-        isOutbound: true,
-      },
-    });
+    let row;
+    try {
+      row = await prisma.whatsappMessage.create({
+        data: {
+          waMessageId: messageId,
+          groupId: group.id,
+          senderName,
+          senderPhone,
+          content: body,
+          timestamp: new Date(),
+          isTaskCreated: false,
+          isOutbound: true,
+        },
+      });
+    } catch (err) {
+      // The message went out and its webhook echo stored the row first. That's a
+      // success: reporting a failure here could get a lead sent twice by hand.
+      if ((err as { code?: string }).code !== "P2002") throw err;
+      const stored = await prisma.whatsappMessage.findUnique({
+        where: { waMessageId: messageId },
+        select: { id: true },
+      });
+      return { ok: true, messageId: stored?.id ?? messageId, groupName: group.name };
+    }
 
     broadcastMessage(group.projectId, {
       id: row.id,

@@ -16,6 +16,8 @@ export const STALE_SENDING_MS = 10 * 60_000;
 export type HandleCallResult = "sent" | "waiting" | "skipped" | "failed";
 
 export async function alertAgencyLeads(clientName: string, problem: string): Promise<void> {
+  // Logged too, because the Discord channel is a no-op when its env var is unset.
+  console.error(`[callrail] ${clientName}: ${problem}`);
   await notifyDiscord("agency-leads", { content: `Call lead for ${clientName}: ${problem}` });
 }
 
@@ -64,6 +66,21 @@ export async function handleCall(
     });
     if (skipped.count > 0) await alertAgencyLeads(client.businessName, "no WhatsApp group is linked, so it wasn't sent.");
     return "skipped";
+  }
+
+  // Nothing can send without the agency's number, so a retry is safe: keep it
+  // pending and the tick sends it once the number is reconnected.
+  try {
+    await getConnectionSecrets(agencyId, "WHATSAPP");
+  } catch {
+    const noted = await prisma.callrailLead.updateMany({
+      where: { callId: call.id, status: "PENDING", error: null },
+      data: { error: "Waiting for the agency's WhatsApp number to reconnect" },
+    });
+    if (noted.count > 0) {
+      await alertAgencyLeads(client.businessName, "waiting, the agency's WhatsApp number isn't connected. It sends after reconnecting if that's within 2 hours.");
+    }
+    return "waiting";
   }
 
   // The claim is what stops the webhook and the tick both sending this call.

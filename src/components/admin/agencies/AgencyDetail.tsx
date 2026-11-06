@@ -289,6 +289,27 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
           )}
         </Card>
       </div>
+
+      {agency.leadProblems.length > 0 && (
+        <Card className="!py-0 overflow-hidden">
+          <CardHeader className="p-4 pb-3">
+            <CardTitle className="text-base">Call leads that need a look</CardTitle>
+          </CardHeader>
+          <table className="w-full text-sm">
+            <tbody>
+              {agency.leadProblems.map((l) => (
+                <tr key={l.id} className="border-t border-border/40">
+                  <td className="px-4 py-2.5 font-medium">{l.clientAccount.businessName}</td>
+                  <td className="px-4 py-2.5 text-muted-foreground">{l.error ?? l.status}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-muted-foreground">
+                    {new Date(l.callStartedAt).toLocaleString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
     </div>
   );
 }

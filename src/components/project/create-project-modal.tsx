@@ -5,7 +5,6 @@ import Link from "next/link";
 import { createProject, getAssignableUsers, ProjectState } from "@/actions/projects";
 import { getDepartmentsWithUsers } from "@/actions/departments";
 import { listAgencies } from "@/actions/agencies";
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { listUnlinkedClientAccounts } from "@/actions/clients";
 import { Button } from "@/components/ui/button";
 import {
@@ -147,7 +146,9 @@ export function CreateProjectModal({
   const [newClientName, setNewClientName] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
   const [agencies, setAgencies] = useState<AgencyOption[]>([]);
-  const [newClientAgencyId, setNewClientAgencyId] = useState(defaultAgencyId ?? HOUSE_AGENCY_ID);
+  const [pickedAgencyId, setPickedAgencyId] = useState(defaultAgencyId ?? "");
+  // With one agency there's nothing to choose. With several, someone must choose.
+  const newClientAgencyId = agencies.length === 1 ? agencies[0].id : pickedAgencyId;
   const newClientIsWhiteLabel =
     agencies.find((a) => a.id === newClientAgencyId)?.kind === "WHITE_LABEL";
 
@@ -303,6 +304,7 @@ export function CreateProjectModal({
         return clientMode === "existing"
           ? !!selectedClientId
           : newClientName.trim().length > 0 &&
+              !!newClientAgencyId &&
               (isValidEmail(newClientEmail) || (newClientIsWhiteLabel && !newClientEmail.trim()));
       default:
         return true;
@@ -644,10 +646,13 @@ export function CreateProjectModal({
                           <select
                             id="newClientAgency"
                             value={newClientAgencyId}
-                            onChange={(e) => setNewClientAgencyId(e.target.value)}
+                            onChange={(e) => setPickedAgencyId(e.target.value)}
                             disabled={isPending}
                             className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                           >
+                            <option value="" disabled>
+                              Choose an agency
+                            </option>
                             {agencies.map((a) => (
                               <option key={a.id} value={a.id}>
                                 {a.name}

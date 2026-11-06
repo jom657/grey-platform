@@ -3,7 +3,11 @@
  */
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: { clientAccount: { findMany: jest.fn() } },
+  default: {
+    clientAccount: { findMany: jest.fn() },
+    client: { findMany: jest.fn(async () => []) },
+    user: { findMany: jest.fn(async () => []) },
+  },
 }));
 
 import prisma from "@/lib/prisma";
