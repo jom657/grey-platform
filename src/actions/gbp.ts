@@ -1,5 +1,6 @@
 "use server";
 
+import { featureClientWhere } from "@/lib/agencies/features";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
@@ -112,7 +113,7 @@ export type GbpClientRow = {
 export async function listGbpClientRows(): Promise<GbpClientRow[]> {
   await requireAdminOrManager();
   const clients = await prisma.clientAccount.findMany({
-    where: { status: "ACTIVE", ...clientScopeWhere(await getAgencyScope()) }, // hub-archived clients out
+    where: { status: "ACTIVE", ...clientScopeWhere(await getAgencyScope()), ...featureClientWhere("tool:gbp") }, // hub-archived clients out
     select: {
       id: true,
       businessName: true,
@@ -162,7 +163,7 @@ export async function listGbpCancelledRows(): Promise<GbpClientRow[]> {
   const cancelledIds = cancelled.map((r) => r.id);
   if (cancelledIds.length === 0) return [];
   const clients = await prisma.clientAccount.findMany({
-    where: { magnetClientId: { in: cancelledIds }, ...clientScopeWhere(await getAgencyScope()) },
+    where: { magnetClientId: { in: cancelledIds }, ...clientScopeWhere(await getAgencyScope()), ...featureClientWhere("tool:gbp") },
     select: {
       id: true,
       businessName: true,

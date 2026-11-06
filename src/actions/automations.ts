@@ -1,5 +1,6 @@
 'use server'
 
+import { clientHasFeature, featureClientWhere } from '@/lib/agencies/features'
 import { automationFeature } from '@/lib/agencies/constants'
 import { scopedFeatures } from '@/lib/agencies/features'
 import { clientScopeWhere, getAgencyScope } from '@/lib/agencies/scope'
@@ -128,6 +129,12 @@ export async function setAutomationClientEnrollment(
   enabled: boolean,
 ) {
   await requireAdminOrManager()
+  if (enabled) {
+    const automation = await prisma.automation.findUnique({ where: { id: automationId }, select: { key: true } })
+    if (automation && !(await clientHasFeature(clientAccountId, automationFeature(automation.key)))) {
+      return { ok: false, error: "This isn't turned on for this client's agency." }
+    }
+  }
   await prisma.automationClient.upsert({
     where: { automationId_clientAccountId: { automationId, clientAccountId } },
     create: { automationId, clientAccountId, enabled },
@@ -156,8 +163,11 @@ export async function listAutomationClients(automationId: string) {
   const needsAnalytics = automation?.key === HIGHLIGHTS_KEY
   const clients = await prisma.clientAccount.findMany({
     where: {
-      ...clientScopeWhere(await getAgencyScope()),
-      OR: [{ status: 'ACTIVE' }, { id: { in: enrolledIds } }],
+      AND: [
+        clientScopeWhere(await getAgencyScope()),
+        automation ? featureClientWhere(automationFeature(automation.key)) : {},
+        { OR: [{ status: 'ACTIVE' }, { id: { in: enrolledIds } }] },
+      ],
     },
     select: {
       id: true,

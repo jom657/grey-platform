@@ -1,3 +1,6 @@
+import { HIGHLIGHTS_KEY } from "./constants";
+import { featureClientWhere } from "@/lib/agencies/features";
+import { automationFeature } from "@/lib/agencies/constants";
 import prisma from "@/lib/prisma";
 import { isMagnetConfigured, magnetQuery } from "@/lib/magnet/db";
 import { notifyDiscord, type DiscordChannelKey } from "@/lib/notifications/discord";
@@ -111,7 +114,15 @@ export async function runHighlightsForClient(p: {
 /** Enrolled clients that can run: hub ACTIVE, linked to analytics, active in magnet. */
 async function runnableClients(automationId: string) {
   const rows = await prisma.automationClient.findMany({
-    where: { automationId, enabled: true, clientAccount: { status: "ACTIVE", magnetClientId: { not: null } } },
+    where: {
+      automationId,
+      enabled: true,
+      clientAccount: {
+        status: "ACTIVE",
+        magnetClientId: { not: null },
+        ...featureClientWhere(automationFeature(HIGHLIGHTS_KEY)),
+      },
+    },
     select: { clientAccount: { select: { id: true, businessName: true, magnetClientId: true } } },
     orderBy: { clientAccount: { businessName: "asc" } },
   });

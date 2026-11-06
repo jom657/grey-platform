@@ -8,6 +8,10 @@ const db = {
   automation: { findUnique: jest.fn() },
   notification: { create: jest.fn() },
 };
+jest.mock("@/lib/agencies/features", () => ({
+  ...jest.requireActual("@/lib/agencies/features"),
+  clientHasFeature: async () => true,
+}));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: db }));
 jest.mock("@/lib/blog/config", () => ({ getOrCreateBlogConfig: jest.fn() }));
 jest.mock("@/lib/blog/run", () => ({

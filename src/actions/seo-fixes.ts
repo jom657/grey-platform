@@ -2,6 +2,7 @@
 
 // Tools → SEO Fixes. Every team role views, scans, marks done, skips and
 // regenerates; only admins/managers change a client's cap or switch it off.
+import { clientHasFeature, featureClientWhere } from "@/lib/agencies/features";
 import { getAgencyScope, scopedClientIds, viaClientScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import type { Prisma, SeoFixStatus, SeoFixType, SeoLiveCheck, SeoSkipReason } from "@prisma/client";
@@ -48,7 +49,9 @@ export async function listSeoFixes(filter: {
   const monthStart = new Date();
   monthStart.setUTCDate(1);
   monthStart.setUTCHours(0, 0, 0, 0);
-  const agencyScope = viaClientScope(await getAgencyScope());
+  const scope = await getAgencyScope();
+  // White-label clients only count when their agency has this tool.
+  const agencyScope = { clientAccount: { ...viaClientScope(scope).clientAccount, ...featureClientWhere("tool:seo-fixes") } };
   const [rows, openAgg, doneThisMonth] = await Promise.all([
     prisma.seoFix.findMany({
       where: {
@@ -229,6 +232,9 @@ export async function getSeoFix(id: string): Promise<FixDetail | null> {
 export async function scanClientNow(clientAccountId: string, types: SeoFixType[]): Promise<Result> {
   const { userId } = await requireAdminOrManager();
   if (!types.length) return { ok: false, message: "Pick at least one fix type." };
+  if (!(await clientHasFeature(clientAccountId, "tool:seo-fixes"))) {
+    return { ok: false, message: "SEO Fixes isn't turned on for this client's agency." };
+  }
   const r = await startSeoScan({ clientAccountId, trigger: "MANUAL", types, userId });
   revalidatePath(PATH);
   return r;

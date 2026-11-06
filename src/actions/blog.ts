@@ -1,5 +1,6 @@
 "use server";
 
+import { featureClientWhere } from "@/lib/agencies/features";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import type { SocialChannel } from "@prisma/client";
@@ -316,12 +317,12 @@ export async function rejectBlogPost(id: string, note: string): Promise<ActionRe
  * rule as GBP / LSA), plus clients that already have blog posts. `scheduled`
  * = enrolled + enabled in the Blog & Social automation (gets posts on its own).
  */
-export async function listBlogClients(): Promise<{ id: string; businessName: string; scheduled: boolean }[]> {
+export async function listBlogClients(feature: string = "tool:content"): Promise<{ id: string; businessName: string; scheduled: boolean }[]> {
   await requireAdminOrManager();
   const agencyScope = await getAgencyScope();
   const [clients, enrolled, withPosts] = await Promise.all([
     prisma.clientAccount.findMany({
-      where: { status: "ACTIVE", ...clientScopeWhere(agencyScope) },
+      where: { status: "ACTIVE", ...clientScopeWhere(agencyScope), ...featureClientWhere(feature) },
       select: { id: true, businessName: true, magnetClientId: true },
       orderBy: { businessName: "asc" },
     }),

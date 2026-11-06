@@ -1,3 +1,5 @@
+import { featureClientWhere } from '@/lib/agencies/features'
+import { automationFeature } from '@/lib/agencies/constants'
 import prisma from '@/lib/prisma'
 import type { Prisma } from '@prisma/client'
 import { executeSkill } from '@/lib/agents/skills/executor'
@@ -94,7 +96,12 @@ export async function runAutomation(
     where: {
       automationId: automation.id,
       enabled: true,
-      clientAccount: { status: 'ACTIVE', aiContext: { not: null }, NOT: { aiContext: '' } },
+      clientAccount: {
+        status: 'ACTIVE',
+        aiContext: { not: null },
+        NOT: { aiContext: '' },
+        ...featureClientWhere(automationFeature(automation.key)),
+      },
     },
     select: { clientAccount: { select: { id: true, businessName: true } } },
   })

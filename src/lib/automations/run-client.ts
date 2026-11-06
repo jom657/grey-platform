@@ -1,3 +1,5 @@
+import { clientHasFeature } from '@/lib/agencies/features'
+import { automationFeature } from '@/lib/agencies/constants'
 import prisma from '@/lib/prisma'
 import { SEO_AUTOPILOT_KEY } from '@/lib/seo-autopilot/constants'
 import { HIGHLIGHTS_KEY } from '@/lib/highlights/constants'
@@ -8,6 +10,8 @@ import { HIGHLIGHTS_KEY } from '@/lib/highlights/constants'
  * No auth check here: callers check first. Safe to call without awaiting (no
  * request APIs), so long runs can continue after the HTTP request ends.
  */
+
+const NOT_ENABLED = "This isn't turned on for this client's agency."
 
 export async function checkClientRunnable(
   clientAccountId: string
@@ -40,6 +44,9 @@ export async function runAutomationForClient(
   clientAccountId: string
 ): Promise<{ ok: boolean; message: string }> {
   const key = await automationKey(automationId)
+  if (key && !(await clientHasFeature(clientAccountId, automationFeature(key)))) {
+    return { ok: false, message: NOT_ENABLED }
+  }
   if (key === HIGHLIGHTS_KEY) {
     const automation = await prisma.automation.findUniqueOrThrow({
       where: { id: automationId },
@@ -128,6 +135,9 @@ export async function startAutomationForClient(
   clientAccountId: string
 ): Promise<{ ok: boolean; message: string }> {
   const key = await automationKey(automationId)
+  if (key && !(await clientHasFeature(clientAccountId, automationFeature(key)))) {
+    return { ok: false, message: NOT_ENABLED }
+  }
   if (key === SEO_AUTOPILOT_KEY) {
     const { startSeoScan } = await import('@/lib/seo-autopilot/scan')
     return startSeoScan({ clientAccountId, trigger: 'MANUAL' })

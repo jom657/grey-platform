@@ -1,3 +1,7 @@
+jest.mock("@/lib/agencies/features", () => ({
+  ...jest.requireActual("@/lib/agencies/features"),
+  clientHasFeature: async () => true,
+}));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {

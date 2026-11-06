@@ -1,5 +1,6 @@
 "use server";
 
+import { featureClientWhere } from "@/lib/agencies/features";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
@@ -443,7 +444,7 @@ export async function listVaultAudit() {
 export async function listVaultClients() {
   await requireAdminOrManager();
   return prisma.clientAccount.findMany({
-    where: { status: "ACTIVE", ...clientScopeWhere(await getAgencyScope()) },
+    where: { status: "ACTIVE", ...clientScopeWhere(await getAgencyScope()), ...featureClientWhere("tool:vault") },
     select: { id: true, businessName: true },
     orderBy: { businessName: "asc" },
   });
