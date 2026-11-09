@@ -12,9 +12,20 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "u1" } })) }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: { user: { findUnique: jest.fn(async () => ({ role: "ADMIN" })) } },
+  default: {
+    user: { findUnique: jest.fn(async () => ({ role: "ADMIN" })) },
+    project: { findMany: jest.fn(async () => []) },
+  },
 }));
-jest.mock("@/lib/agencies/scope", () => ({ getAgencyScope: jest.fn(async () => "a1") }));
+jest.mock("@/lib/agencies/scope", () => ({
+  getAgencyScope: jest.fn(async () => "a1"),
+  projectScopeWhere: jest.fn(() => ({})),
+}));
+jest.mock("@/actions/tasks", () => ({ getMyTasks: jest.fn(async () => []) }));
+jest.mock("@/components/board/my-tasks-board", () => ({ MyTasksBoard: () => null }));
+jest.mock("@/components/task/task-modal", () => ({ TaskModal: () => null }));
+jest.mock("@/components/project/create-project-modal", () => ({ CreateProjectModal: () => null }));
+jest.mock("@/components/project/projects-table", () => ({ ProjectsTable: () => null }));
 jest.mock("@/lib/agencies/features", () => ({ scopeIsWhiteLabel: jest.fn() }));
 jest.mock("@/actions/agencies", () => ({ setAgencyScope: jest.fn() }));
 jest.mock("@/lib/agents/auth", () => ({ requireAdmin: jest.fn() }));
@@ -32,6 +43,9 @@ jest.mock("@/components/analytics/billing/ClientBillingDetail", () => ({ ClientB
 import AdminLayout from "@/app/(dashboard)/admin/layout";
 import AgentsLayout from "@/app/(dashboard)/agents/layout";
 import BillingPage from "@/app/(dashboard)/analytics/billing/page";
+import MyTasksPage from "@/app/(dashboard)/my-tasks/page";
+import ProjectsPage from "@/app/(dashboard)/projects/page";
+import TemplatesLayout from "@/app/(dashboard)/templates/layout";
 import { CompanyOnlyPage } from "@/components/shared/CompanyOnlyPage";
 import { scopeIsWhiteLabel } from "@/lib/agencies/features";
 import prisma from "@/lib/prisma";
@@ -40,6 +54,7 @@ const whiteLabel = scopeIsWhiteLabel as jest.Mock;
 const findUser = prisma.user.findUnique as jest.Mock;
 const child = "page";
 const billingProps = { searchParams: Promise.resolve({}) };
+const taskProps = { searchParams: Promise.resolve({}) };
 
 const ENV = process.env.AGENTS_MODULE_ENABLED;
 
@@ -70,6 +85,21 @@ describe("viewing a white-label agency", () => {
     expect(el.type).toBe(CompanyOnlyPage);
   });
 
+  it("My Tasks shows the switch screen", async () => {
+    const el = (await MyTasksPage(taskProps)) as ReactElement;
+    expect(el.type).toBe(CompanyOnlyPage);
+  });
+
+  it("the Projects list shows the switch screen", async () => {
+    const el = (await ProjectsPage()) as ReactElement;
+    expect(el.type).toBe(CompanyOnlyPage);
+  });
+
+  it("Templates show the switch screen", async () => {
+    const el = (await TemplatesLayout({ children: child })) as ReactElement;
+    expect(el.type).toBe(CompanyOnlyPage);
+  });
+
   it("a non-admin still leaves Settings rather than seeing the screen", async () => {
     findUser.mockResolvedValue({ role: "MEMBER" });
     await expect(AdminLayout({ children: child })).rejects.toThrow("redirect:/dashboard");
@@ -92,5 +122,20 @@ describe("viewing Magnet or all agencies", () => {
   it("Billing opens", async () => {
     const el = (await BillingPage(billingProps)) as ReactElement;
     expect(el.type).not.toBe(CompanyOnlyPage);
+  });
+
+  it("My Tasks opens", async () => {
+    const el = (await MyTasksPage(taskProps)) as ReactElement;
+    expect(el.type).not.toBe(CompanyOnlyPage);
+  });
+
+  it("the Projects list opens", async () => {
+    const el = (await ProjectsPage()) as ReactElement;
+    expect(el.type).not.toBe(CompanyOnlyPage);
+  });
+
+  it("Templates open", async () => {
+    const el = await TemplatesLayout({ children: child });
+    expect(el).toBe(child);
   });
 });

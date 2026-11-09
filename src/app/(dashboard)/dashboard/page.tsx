@@ -1,3 +1,4 @@
+import { scopeIsWhiteLabel } from "@/lib/agencies/features";
 import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -128,6 +129,9 @@ export default async function DashboardPage() {
 
   // Stats section: admin/manager see all; member sees their projects; client sees linked projects
   const agencyScope = await getAgencyScope();
+  // White-label agencies don't use project management yet: Home is analytics only.
+  const isWhiteLabelView = await scopeIsWhiteLabel(agencyScope);
+  const showPulse = isAdminOrManager && !isWhiteLabelView;
   const baseStatsFilter = isAdminOrManager
     ? {}
     : isClient
@@ -236,7 +240,7 @@ export default async function DashboardPage() {
     }),
 
     // ── Pulse: total overdue across all visible projects ──
-    isAdminOrManager
+    showPulse
       ? prisma.task.count({
           where: {
             project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
@@ -247,7 +251,7 @@ export default async function DashboardPage() {
       : Promise.resolve(0),
 
     // ── Pulse: project counts grouped by status (pipeline funnel) ──
-    isAdminOrManager
+    showPulse
       ? prisma.project.groupBy({
           by: ["status"],
           where: statsProjectFilter,
@@ -258,7 +262,7 @@ export default async function DashboardPage() {
         ),
 
     // ── Pulse: open tasks → workload distribution by assignee ──
-    isAdminOrManager
+    showPulse
       ? prisma.task.findMany({
           where: {
             project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
@@ -282,7 +286,7 @@ export default async function DashboardPage() {
         ),
 
     // ── Pulse: active projects + their tasks (for top-5 attention lists) ──
-    isAdminOrManager
+    showPulse
       ? prisma.project.findMany({
           where: { ...statsProjectFilter, status: { not: "COMPLETED" } },
           select: {
@@ -312,7 +316,7 @@ export default async function DashboardPage() {
         ),
 
     // ── Pulse: completed tasks in last 12 months (throughput, all granularities) ──
-    isAdminOrManager
+    showPulse
       ? prisma.task.findMany({
           where: {
             project: statsProjectFilter,
@@ -501,7 +505,7 @@ export default async function DashboardPage() {
   // ── Compute Company Pulse data ─────────────────────────────────────────────
   let companyPulse: CompanyPulseData | null = null;
 
-  if (isAdminOrManager) {
+  if (showPulse) {
     // Workload — open tasks by assignee, sorted desc, includes inactive flag
     const assigneeMap = new Map<
       string,
@@ -915,6 +919,7 @@ export default async function DashboardPage() {
       {/* ── Section 1: Project Management ─────────────────────────────────
           Sketch layout: 2x2 stat grid (left) | Urgent panel | Overdue panel.
           Panels span both grid rows so their height matches the stat block. */}
+      {!isWhiteLabelView && (
       <section data-tour="dash-snapshot" className="space-y-3">
         <div className="space-y-1">
           <div className="flex items-center gap-3">
@@ -1233,6 +1238,7 @@ export default async function DashboardPage() {
           )}
         </div>
       </section>
+      )}
 
       {/* ── CLIENT-only: Project status ────────────────────────────────────
           Per-project progress bar + counts so the client can scan health

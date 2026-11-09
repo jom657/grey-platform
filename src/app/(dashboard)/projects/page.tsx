@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { scopeIsWhiteLabel } from "@/lib/agencies/features";
 import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
+import { CompanyOnlyPage } from "@/components/shared/CompanyOnlyPage";
 import { CreateProjectModal } from "@/components/project/create-project-modal";
 import { ProjectsTable } from "@/components/project/projects-table";
 
@@ -26,6 +28,9 @@ export default async function ProjectsPage() {
   // ClientAccount now — the list no longer makes an external magnet DB call,
   // which was the main source of the slow render under cross-region latency.
   const agencyScope = await getAgencyScope();
+  // Only the list: a single project stays open, since Analytics and Automations
+  // link to it and it holds the client's WhatsApp and analytics links.
+  if (await scopeIsWhiteLabel(agencyScope)) return <CompanyOnlyPage />;
   const projects = await prisma.project.findMany({
     where: isClient
       ? { clientUsers: { some: { id: session.user.id } } }

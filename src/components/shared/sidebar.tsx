@@ -182,8 +182,9 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   // AI features are available to the whole internal team (admins,
   // managers, and members) — only CLIENT users are excluded.
   const canAccessAi = !isClient;
-  // Viewing a white-label agency: Billing, Settings and the Agents menu are for
-  // our own company, so they drop out (the pages also refuse direct links).
+  // Viewing a white-label agency: Billing, Settings, the Agents menu and project
+  // management are for our own company, so they drop out (the pages also refuse
+  // direct links).
   const isWhiteLabelView = enabledFeatures !== null;
   const showSettings = isAdmin && !isWhiteLabelView;
   const isAgentsActive = pathname.startsWith("/agents");
@@ -224,7 +225,9 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   // CLIENT users see their linked projects listed directly (no generic
   // /projects entry) plus My Tasks for personal assignments. Internal team
   // keeps the original PM nav.
-  const pmItems: NavItemDef[] = isClient
+  const pmItems: NavItemDef[] = isWhiteLabelView
+    ? []
+    : isClient
     ? [
         {
           title: "My Tasks",
@@ -381,20 +384,24 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
         </div>
 
         {/* Project Management (CLIENT users see their linked projects directly here) */}
-        <SectionLabel>{isClient ? "Projects" : "Project Management"}</SectionLabel>
-        <div className="space-y-[1px]">
-          {pmItems.map((item) => (
-            <NavItem
-              key={item.href}
-              href={item.href}
-              icon={item.icon}
-              title={item.title}
-              isActive={isPmItemActive(item.href)}
-              onClick={onNavigate}
-              dataTour={item.dataTour}
-            />
-          ))}
-        </div>
+        {pmItems.length > 0 && (
+          <>
+            <SectionLabel>{isClient ? "Projects" : "Project Management"}</SectionLabel>
+            <div className="space-y-[1px]">
+              {pmItems.map((item) => (
+                <NavItem
+                  key={item.href}
+                  href={item.href}
+                  icon={item.icon}
+                  title={item.title}
+                  isActive={isPmItemActive(item.href)}
+                  onClick={onNavigate}
+                  dataTour={item.dataTour}
+                />
+              ))}
+            </div>
+          </>
+        )}
 
         {/* Analytics */}
         {analyticsItems.length > 0 && (

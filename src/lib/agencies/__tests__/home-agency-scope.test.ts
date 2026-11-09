@@ -21,6 +21,7 @@ jest.mock("@/lib/agencies/scope", () => ({
   getAgencyScope: jest.fn(),
   magnetClientFilter: jest.fn(),
 }));
+jest.mock("@/lib/agencies/features", () => ({ scopeIsWhiteLabel: jest.fn(async () => false) }));
 jest.mock("@/lib/magnet/db", () => ({
   isMagnetConfigured: () => true,
   magnetQuery: jest.fn(),
