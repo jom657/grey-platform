@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Building, Check, ChevronsUpDown } from "lucide-react";
+import { Building, Check, ChevronsUpDown, Settings } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { setAgencyScope } from "@/actions/agencies";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { cn } from "@/lib/utils";
 
 export type SwitcherAgency = { id: string; name: string };
@@ -19,10 +20,13 @@ export function AgencySwitcher({
   agencies,
   current,
   collapsed = false,
+  canOpenSettings = false,
 }: {
   agencies: SwitcherAgency[];
   current: string | null;
   collapsed?: boolean;
+  /** Admins can jump to the selected agency's page. */
+  canOpenSettings?: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -38,6 +42,17 @@ export function AgencySwitcher({
       router.refresh();
     });
   }
+
+  // Settings pages only open on Magnet, so the view switches first.
+  function openSettings(id: string) {
+    start(async () => {
+      await setAgencyScope(HOUSE_AGENCY_ID);
+      router.push(`/admin/agencies/${id}`);
+    });
+  }
+
+  const selectedWhiteLabel =
+    current && current !== HOUSE_AGENCY_ID && agencies.some((a) => a.id === current) ? current : null;
 
   return (
     <DropdownMenu>
@@ -73,6 +88,15 @@ export function AgencySwitcher({
             {current === a.id && <Check className="h-3.5 w-3.5" />}
           </DropdownMenuItem>
         ))}
+        {canOpenSettings && selectedWhiteLabel && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => openSettings(selectedWhiteLabel)}>
+              <Settings className="h-3.5 w-3.5" />
+              <span className="flex-1">Agency settings</span>
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

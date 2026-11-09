@@ -13,6 +13,7 @@ import prisma from "@/lib/prisma";
 import {
   HOUSE_AGENCY_ID,
   automationFeature,
+  visibleAgentItems,
   visibleToolItems,
 } from "../constants";
 import {
@@ -20,6 +21,7 @@ import {
   clientHasFeature,
   featureClientWhere,
   scopeAllowsFeature,
+  scopeIsWhiteLabel,
   scopedFeatures,
 } from "../features";
 
@@ -92,5 +94,34 @@ describe("visibleToolItems", () => {
 
   it("hides tools the agency doesn't have", () => {
     expect(visibleToolItems(items, ["tool:lsa"])).toEqual([{ href: "/tools/lsa" }]);
+  });
+});
+
+describe("visibleAgentItems", () => {
+  const items = [{ href: "/agents" }, { href: "/automations" }, { href: "/agents/skills" }];
+
+  it("shows everything with no limit", () => {
+    expect(visibleAgentItems(items, null)).toEqual(items);
+  });
+
+  it("leaves only Automations for an agency with an automation on", () => {
+    expect(visibleAgentItems(items, ["tool:lsa", "automation:blog-social"])).toEqual([{ href: "/automations" }]);
+  });
+
+  it("leaves nothing for an agency with no automation on", () => {
+    expect(visibleAgentItems(items, ["tool:lsa", "tool:gbp"])).toEqual([]);
+  });
+});
+
+describe("scopeIsWhiteLabel", () => {
+  it("is false for all agencies and for the house agency", async () => {
+    expect(await scopeIsWhiteLabel(null)).toBe(false);
+    db.agency.findUnique.mockResolvedValue({ kind: "HOUSE", features: [] });
+    expect(await scopeIsWhiteLabel(HOUSE_AGENCY_ID)).toBe(false);
+  });
+
+  it("is true for a white-label agency, even one with no features", async () => {
+    db.agency.findUnique.mockResolvedValue({ kind: "WHITE_LABEL", features: [] });
+    expect(await scopeIsWhiteLabel("a1")).toBe(true);
   });
 });

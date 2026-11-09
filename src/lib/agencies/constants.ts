@@ -56,6 +56,16 @@ export function visibleToolItems<T extends { href: string }>(items: T[], enabled
   });
 }
 
+/**
+ * The Agents menu. A white-label agency only gets Automations, and only when it
+ * has at least one on. `enabled` null means no limit.
+ */
+export function visibleAgentItems<T extends { href: string }>(items: T[], enabled: string[] | null): T[] {
+  if (enabled === null) return items;
+  if (!enabled.some((feature) => feature.startsWith("automation:"))) return [];
+  return items.filter((item) => item.href === "/automations");
+}
+
 export type AgencyKind = "HOUSE" | "WHITE_LABEL";
 
 export type AgencySummary = {

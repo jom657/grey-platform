@@ -38,6 +38,11 @@ export async function scopedFeatures(scope: string | null): Promise<string[] | n
   return agency.features;
 }
 
+/** True when the switcher is on a white-label agency, so company-only pages stay shut. */
+export async function scopeIsWhiteLabel(scope: string | null): Promise<boolean> {
+  return (await scopedFeatures(scope)) !== null;
+}
+
 export async function scopeAllowsFeature(scope: string | null, feature: string): Promise<boolean> {
   const features = await scopedFeatures(scope);
   return features === null || features.includes(feature);

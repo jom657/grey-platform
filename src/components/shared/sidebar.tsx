@@ -1,6 +1,6 @@
 "use client";
 
-import { visibleToolItems } from "@/lib/agencies/constants";
+import { visibleAgentItems, visibleToolItems } from "@/lib/agencies/constants";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -182,6 +182,10 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   // AI features are available to the whole internal team (admins,
   // managers, and members) — only CLIENT users are excluded.
   const canAccessAi = !isClient;
+  // Viewing a white-label agency: Billing, Settings and the Agents menu are for
+  // our own company, so they drop out (the pages also refuse direct links).
+  const isWhiteLabelView = enabledFeatures !== null;
+  const showSettings = isAdmin && !isWhiteLabelView;
   const isAgentsActive = pathname.startsWith("/agents");
   const isSettingsActive = pathname.startsWith("/admin");
 
@@ -256,7 +260,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
     ? [
         { title: "Analytics", href: "/analytics", icon: BarChart3 },
         { title: "Clients", href: "/analytics/clients", icon: Building2 },
-        ...(isAdmin
+        ...(isAdmin && !isWhiteLabelView
           ? [{ title: "Billing", href: "/analytics/billing", icon: CreditCard }]
           : []),
       ]
@@ -271,7 +275,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
         ]
       : [];
 
-  const agentChildren: NavItemDef[] = [
+  const agentChildren: NavItemDef[] = visibleAgentItems<NavItemDef>([
     { title: "Clients", href: "/agents", icon: Bot },
     { title: "Global Agents", href: "/agents/global", icon: Globe },
     { title: "Automations", href: "/automations", icon: Workflow },
@@ -282,7 +286,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
       ? [{ title: "AI Settings", href: "/agents/settings", icon: Settings }]
       : []),
     { title: "Documentation", href: "/agents/help", icon: HelpCircle },
-  ];
+  ], enabledFeatures);
 
   // Tools — LSA/GBP are admin/manager only; Content, Photos and the Vault are
   // for the whole team (Blog settings + reveal tiers are enforced server-side).
@@ -360,7 +364,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
     return (
       <div className="px-2 pb-4">
         <div className="pt-3">
-          <AgencySwitcher agencies={agencies} current={agencyScope} />
+          <AgencySwitcher agencies={agencies} current={agencyScope} canOpenSettings={isAdmin} />
         </div>
 
         {/* Home — standalone, first item. Top padding matches the section-label
@@ -452,8 +456,27 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
           </>
         )}
 
+        {/* AI Features, white-label view: just Automations, no dropdown */}
+        {canAccessAi && isWhiteLabelView && agentChildren.length > 0 && (
+          <>
+            <SectionLabel>AI Features</SectionLabel>
+            <div className="space-y-[1px]">
+              {agentChildren.map((item) => (
+                <NavItem
+                  key={item.href}
+                  href={item.href}
+                  icon={item.icon}
+                  title={item.title}
+                  isActive={pathname.startsWith(item.href)}
+                  onClick={onNavigate}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
         {/* AI Features — entire internal team (excludes CLIENT) */}
-        {canAccessAi && (
+        {canAccessAi && !isWhiteLabelView && (
           <>
             <SectionLabel>AI Features</SectionLabel>
             <div className="space-y-[1px]">
@@ -507,7 +530,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
         )}
 
         {/* Settings — divider + Shield mother tab */}
-        {isAdmin && (
+        {showSettings && (
           <>
             <div className="my-4 mx-1 h-px bg-sidebar-border/70" />
 
@@ -565,7 +588,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   function CollapsedNav() {
     return (
       <div className="px-[7px] pt-1 space-y-0.5">
-        <AgencySwitcher agencies={agencies} current={agencyScope} collapsed />
+        <AgencySwitcher agencies={agencies} current={agencyScope} collapsed canOpenSettings={isAdmin} />
         <NavItem
           href={homeItem.href}
           icon={homeItem.icon}
@@ -619,7 +642,23 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
           />
         ))}
 
-        {canAccessAi && (
+        {canAccessAi && isWhiteLabelView && agentChildren.length > 0 && (
+          <>
+            <div className="my-2 mx-0.5 h-px bg-sidebar-border/60" />
+            {agentChildren.map((item) => (
+              <NavItem
+                key={item.href}
+                href={item.href}
+                icon={item.icon}
+                title={item.title}
+                isActive={pathname.startsWith(item.href)}
+                collapsed
+              />
+            ))}
+          </>
+        )}
+
+        {canAccessAi && !isWhiteLabelView && (
           <>
             <div className="my-2 mx-0.5 h-px bg-sidebar-border/60" />
             <Tooltip>
@@ -644,7 +683,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
           </>
         )}
 
-        {isAdmin && (
+        {showSettings && (
           <>
             <div className="my-2 mx-0.5 h-px bg-sidebar-border/60" />
             <Tooltip>
