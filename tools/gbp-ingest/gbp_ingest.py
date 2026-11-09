@@ -592,10 +592,17 @@ def load_credentials(base_dir: str) -> tuple:
 
     tokens = [google]
     for path in sorted(glob.glob(os.path.join(glob.escape(base_dir), "token_info_gmb_*.json"))):
-        agency_token = _read_json(path) or {}
+        # A bad agency file must not stop everyone else's data.
+        try:
+            agency_token = _read_json(path) or {}
+        except ValueError as exc:
+            print(f"gbp-ingest: skipping {os.path.basename(path)}: {exc}", file=sys.stderr)
+            continue
         missing = [k for k in GOOGLE_KEYS if not agency_token.get(k)]
         if missing:
-            raise SystemExit(f"{os.path.basename(path)} is missing: {', '.join(missing)}")
+            print(f"gbp-ingest: skipping {os.path.basename(path)}, missing: {', '.join(missing)}",
+                  file=sys.stderr)
+            continue
         tokens.append(tuple(agency_token[k] for k in GOOGLE_KEYS))
     return dsn, tokens
 

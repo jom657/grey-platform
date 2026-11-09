@@ -17,6 +17,7 @@ jest.mock("@/lib/agencies/recipients", () => ({
 }));
 
 jest.mock("../clients", () => ({
+  lsaDigits: (id: string) => id.replace(/\D/g, ""),
   readyWhiteLabelLsaIds: async () => new Set(),
   whiteLabelLsaRows: async () => [],
 }));

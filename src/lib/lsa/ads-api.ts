@@ -1,4 +1,9 @@
-import { agencyForLsaCustomer, agencyManagerId, getAgencyGoogleToken } from "@/lib/agencies/google";
+import {
+  agencyForLsaCustomer,
+  agencyManagerId,
+  dropAgencyGoogleToken,
+  getAgencyGoogleToken,
+} from "@/lib/agencies/google";
 import { getAccessToken, isLsaConfigured } from "./oauth";
 import type { LeadRecord, ConversationEntry, LeadRating } from "./ads-types";
 
@@ -69,6 +74,19 @@ async function adsHeaders(customerId: string): Promise<Record<string, string>> {
  * the request URL malformed and 400s the API. Strip everything non-digit before
  * any call. (Stored ids keep their original form; only the URL is normalized.)
  */
+/**
+ * A Google Ads call for this customer. A cached agency token can die early, so a
+ * 401 refreshes once; that notices a revoked grant and marks the connection broken.
+ */
+async function adsFetch(customerId: string, url: string, init: RequestInit): Promise<Response> {
+  const res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
+  if (res.status !== 401) return res;
+  const agencyId = await agencyForLsaCustomer(customerId);
+  if (!agencyId) return res;
+  dropAgencyGoogleToken(agencyId, "GOOGLE_ADS");
+  return fetch(url, { ...init, headers: await adsHeaders(customerId) });
+}
+
 export function normCustomerId(id: string): string {
   return (id ?? "").replace(/\D/g, "");
 }
@@ -195,9 +213,8 @@ export function parseConversationRow(row: unknown): ConversationEntry {
 }
 
 async function adsSearch(customerId: string, query: string): Promise<unknown[]> {
-  const res = await fetch(`${BASE}/customers/${normCustomerId(customerId)}/googleAds:search`, {
+  const res = await adsFetch(customerId, `${BASE}/customers/${normCustomerId(customerId)}/googleAds:search`, {
     method: "POST",
-    headers: await adsHeaders(customerId),
     body: JSON.stringify({ query }),
   });
   if (!res.ok) {
@@ -252,11 +269,10 @@ export async function appendLeadConversation(
   leadResource: string,
   text: string
 ): Promise<void> {
-  const res = await fetch(
+  const res = await adsFetch(customerId,
     `${BASE}/customers/${normCustomerId(customerId)}/localServices:appendLeadConversation`,
     {
       method: "POST",
-      headers: await adsHeaders(customerId),
       body: JSON.stringify({ conversations: [{ localServicesLead: leadResource, text }] }),
     }
   );
@@ -302,9 +318,9 @@ export async function provideLeadFeedback(
             otherReasonComment: reasonComment ?? "Not a valid lead",
           },
         };
-  const res = await fetch(
+  const res = await adsFetch(customerId,
     `${BASE}/customers/${normCustomerId(customerId)}/localServices:provideLeadFeedback`,
-    { method: "POST", headers: await adsHeaders(customerId), body: JSON.stringify(body) }
+    { method: "POST", body: JSON.stringify(body) }
   );
   if (!res.ok) {
     const t = await res.text();

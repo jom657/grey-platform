@@ -71,7 +71,7 @@ export async function findWhiteLabelRecipients(emails: string[]): Promise<Set<st
   return hits;
 }
 
-/** LSA ids of white-label clients, which must not run on our Google login. */
+/** LSA ids of white-label clients, digits only, which must not run on our Google login. */
 export async function whiteLabelLsaCustomerIds(): Promise<Set<string>> {
   const clients = await prisma.clientAccount.findMany({
     where: { agency: { kind: "WHITE_LABEL" }, lsaCustomerId: { not: null } },
@@ -80,7 +80,7 @@ export async function whiteLabelLsaCustomerIds(): Promise<Set<string>> {
   const ids = new Set<string>();
   for (const c of clients) {
     for (const id of (c.lsaCustomerId ?? "").split(",")) {
-      if (id.trim()) ids.add(id.trim());
+      if (id.trim()) ids.add(id.replace(/\D/g, ""));
     }
   }
   return ids;

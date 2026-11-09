@@ -3,7 +3,10 @@
  */
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: { clientAccount: { findMany: jest.fn() } },
+  default: {
+    clientAccount: { findMany: jest.fn() },
+    agency: { findUnique: jest.fn(async () => ({ features: ["tool:gbp", "tool:lsa"] })) },
+  },
 }));
 jest.mock("@/lib/notifications/discord", () => ({ notifyDiscord: jest.fn() }));
 jest.mock("@/lib/agencies/connections", () => {
@@ -104,11 +107,9 @@ describe("agencyForLsaCustomer", () => {
   });
 });
 
-it("only loads white-label clients, and caches for a minute", async () => {
+it("only loads white-label clients", async () => {
   mockClients([]);
   await agencyForLsaCustomer("1");
-  await agencyForGbpLocation("accounts/1/locations/9");
-  expect(findMany).toHaveBeenCalledTimes(1);
   expect(findMany.mock.calls[0][0].where).toEqual({ agency: { kind: "WHITE_LABEL" } });
 });
 

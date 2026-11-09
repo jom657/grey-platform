@@ -90,6 +90,14 @@ describe("running", () => {
     expect(await runAutomationForClient("auto1", "c1")).toMatchObject({ ok: false });
   });
 
+  it("a tool's own Run now is gated by the tool, not the automation", async () => {
+    agency(["tool:photos"]);
+    db.skillRun.findFirst.mockResolvedValue({ id: "busy" });
+    expect(await startAutomationForClient("auto1", "c1", { feature: "tool:photos" })).toMatchObject({
+      message: expect.stringContaining("already in progress"),
+    });
+  });
+
   it("SEO Autopilot's scheduled clients need the automation", async () => {
     await autopilotClients();
     expect(db.clientAccount.findMany.mock.calls[0][0].where).toMatchObject(

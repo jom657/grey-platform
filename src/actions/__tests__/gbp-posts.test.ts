@@ -1,3 +1,4 @@
+jest.mock("@/lib/agencies/google", () => ({ locationUsableByClient: async () => true }));
 jest.mock("@/lib/agents/auth", () => ({
   requireAdminOrManager: jest.fn().mockResolvedValue({ userId: "u1", role: "ADMIN" }),
 }));

@@ -9,15 +9,29 @@ import { googleClientFor, type AgencyGoogleService } from "./google-oauth";
 const MAP_TTL_MS = 60_000;
 const REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
-type IdMap = { at: number; gbp: Map<string, string>; lsa: Map<string, string> };
-let idMap: IdMap | null = null;
-const tokens = new Map<string, { accessToken: string; expiresAt: number }>();
+type IdMap = { gbp: Map<string, string>; lsa: Map<string, string> };
 
-/** After anything that changes whose id is whose, or which login an agency has. */
+// On globalThis, like the other OAuth token caches: instrumentation and server
+// actions can load separate copies of this module.
+const g = globalThis as unknown as {
+  agencyGoogleTokens?: Map<string, { accessToken: string; expiresAt: number }>;
+};
+const tokens = (g.agencyGoogleTokens ??= new Map());
+
+/** After anything that changes which login an agency has. */
 export function clearAgencyGoogleCache(): void {
-  idMap = null;
   tokens.clear();
 }
+
+/** After Google rejects a token: the next call refreshes, which notices a revoked grant. */
+export function dropAgencyGoogleToken(agencyId: string, service: AgencyGoogleService): void {
+  tokens.delete(`${agencyId}:${service}`);
+}
+
+const SERVICE_FEATURE: Record<AgencyGoogleService, string> = {
+  GOOGLE_GBP: "tool:gbp",
+  GOOGLE_ADS: "tool:lsa",
+};
 
 /** The location id from a bare id, `locations/ID`, an account path or a post name. */
 function locationId(token: string): string {
@@ -33,8 +47,11 @@ const splitIds = (raw: string | null) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
+/**
+ * Read fresh every time. A stale miss here would mean using our own login, so
+ * this isn't worth caching: it's one small query per Google call.
+ */
 async function loadIdMap(): Promise<IdMap> {
-  if (idMap && Date.now() - idMap.at < MAP_TTL_MS) return idMap;
   const clients = await prisma.clientAccount.findMany({
     where: { agency: { kind: "WHITE_LABEL" } },
     select: { agencyId: true, gbpLocationIds: true, lsaCustomerId: true },
@@ -45,8 +62,7 @@ async function loadIdMap(): Promise<IdMap> {
     for (const id of splitIds(c.gbpLocationIds)) gbp.set(locationId(id), c.agencyId);
     for (const id of splitIds(c.lsaCustomerId)) lsa.set(digits(id), c.agencyId);
   }
-  idMap = { at: Date.now(), gbp, lsa };
-  return idMap;
+  return { gbp, lsa };
 }
 
 export async function agencyForGbpLocation(locationOrPostName: string): Promise<string | null> {
@@ -57,7 +73,27 @@ export async function agencyForLsaCustomer(customerId: string): Promise<string |
   return (await loadIdMap()).lsa.get(digits(customerId)) ?? null;
 }
 
+/**
+ * Can this client's stored row (a queued reply or post) use this location? A
+ * white-label client's location must still be on one of its agency's clients:
+ * otherwise the call would quietly run on our login.
+ */
+export async function locationUsableByClient(clientAccountId: string, locationName: string): Promise<boolean> {
+  const client = await prisma.clientAccount.findUnique({
+    where: { id: clientAccountId },
+    select: { agencyId: true, agency: { select: { kind: true } } },
+  });
+  if (client?.agency?.kind !== "WHITE_LABEL") return true;
+  return (await agencyForGbpLocation(locationName)) === client.agencyId;
+}
+
 export async function getAgencyGoogleToken(agencyId: string, service: AgencyGoogleService): Promise<string> {
+  // The feature is checked here so that every GBP or LSA call stops when it's
+  // turned off, however it got here: ticks, stored rows or a person clicking.
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { features: true } });
+  if (!agency?.features.includes(SERVICE_FEATURE[service])) {
+    throw new AgencyConnectionError(service, null);
+  }
   const key = `${agencyId}:${service}`;
   const cached = tokens.get(key);
   if (cached && cached.expiresAt - REFRESH_BUFFER_MS > Date.now()) return cached.accessToken;

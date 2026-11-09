@@ -1,3 +1,5 @@
+import { featureClientWhere } from "@/lib/agencies/features";
+import { locationUsableByClient } from "@/lib/agencies/google";
 import type { GbpAutomationConfig } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { replyToReview } from "./api";
@@ -27,7 +29,9 @@ const AUTO_DRAFT_CAP = 25; // bound per-tick LLM cost
  * (stamps monitorBaselineAt) so switching a client on doesn't blast the backlog.
  */
 export async function tickGbpMonitor(): Promise<{ ran: number; newReviews: number; alerted: number }> {
-  const configs = await prisma.gbpAutomationConfig.findMany({ where: { enabled: true, monitorEnabled: true } });
+  const configs = await prisma.gbpAutomationConfig.findMany({
+    where: { enabled: true, monitorEnabled: true, clientAccount: featureClientWhere("tool:gbp") },
+  });
   let ran = 0;
   let newReviews = 0;
   let alerted = 0;
@@ -70,7 +74,7 @@ export async function tickGbpMonitor(): Promise<{ ran: number; newReviews: numbe
 /** Auto-draft tick: pre-generate replies for un-replied reviews (AUTO_DRAFT/AUTO_POST). */
 export async function tickGbpAutoDraft(): Promise<{ ran: number; drafted: number }> {
   const configs = await prisma.gbpAutomationConfig.findMany({
-    where: { enabled: true, replyMode: { in: ["AUTO_DRAFT", "AUTO_POST"] } },
+    where: { enabled: true, replyMode: { in: ["AUTO_DRAFT", "AUTO_POST"] }, clientAccount: featureClientWhere("tool:gbp") },
   });
   let ran = 0;
   let drafted = 0;
@@ -106,7 +110,9 @@ export async function tickGbpAutoDraft(): Promise<{ ran: number; drafted: number
 
 /** Auto-post tick: post queued drafts that clear the guardrail. Atomic claim per review. */
 export async function tickGbpAutoPost(): Promise<{ ran: number; posted: number }> {
-  const configs = await prisma.gbpAutomationConfig.findMany({ where: { enabled: true, replyMode: "AUTO_POST" } });
+  const configs = await prisma.gbpAutomationConfig.findMany({
+    where: { enabled: true, replyMode: "AUTO_POST", clientAccount: featureClientWhere("tool:gbp") },
+  });
   let ran = 0;
   let posted = 0;
   for (const config of configs) {
@@ -117,6 +123,8 @@ export async function tickGbpAutoPost(): Promise<{ ran: number; posted: number }
       const eligible = drafts.filter((r) => canAutoPost(r.starRating, config));
       if (eligible.length) ran++;
       for (const r of eligible) {
+        // A stored review can outlive its link to the client.
+        if (!(await locationUsableByClient(config.clientAccountId, r.locationName))) continue;
         // Atomic claim so overlapping ticks can't double-post.
         const claim = await prisma.gbpReviewRecord.updateMany({
           where: { reviewId: r.reviewId, replyState: "DRAFTED" },

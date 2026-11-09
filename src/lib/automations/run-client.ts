@@ -41,10 +41,11 @@ async function automationKey(automationId: string): Promise<string | null> {
 
 export async function runAutomationForClient(
   automationId: string,
-  clientAccountId: string
+  clientAccountId: string,
+  opts: { feature?: string } = {}
 ): Promise<{ ok: boolean; message: string }> {
   const key = await automationKey(automationId)
-  if (key && !(await clientHasFeature(clientAccountId, automationFeature(key)))) {
+  if (key && !(await clientHasFeature(clientAccountId, opts.feature ?? automationFeature(key)))) {
     return { ok: false, message: NOT_ENABLED }
   }
   if (key === HIGHLIGHTS_KEY) {
@@ -132,10 +133,12 @@ export async function activeRunsByClient(automationId: string): Promise<Map<stri
  */
 export async function startAutomationForClient(
   automationId: string,
-  clientAccountId: string
+  clientAccountId: string,
+  /** A tool's own Run now is gated by the tool, not the scheduled automation. */
+  opts: { feature?: string } = {}
 ): Promise<{ ok: boolean; message: string }> {
   const key = await automationKey(automationId)
-  if (key && !(await clientHasFeature(clientAccountId, automationFeature(key)))) {
+  if (key && !(await clientHasFeature(clientAccountId, opts.feature ?? automationFeature(key)))) {
     return { ok: false, message: NOT_ENABLED }
   }
   if (key === SEO_AUTOPILOT_KEY) {
@@ -152,7 +155,7 @@ export async function startAutomationForClient(
     select: { id: true },
   })
   if (active) return { ok: false, message: 'A run is already in progress for this client.' }
-  void runAutomationForClient(automationId, clientAccountId).catch((e) =>
+  void runAutomationForClient(automationId, clientAccountId, opts).catch((e) =>
     console.error('[automations] background run failed', automationId, clientAccountId, e)
   )
   return { ok: true, message: "Run started. It can take several minutes; this page updates when it's done." }

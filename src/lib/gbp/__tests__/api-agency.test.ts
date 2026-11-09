@@ -5,6 +5,7 @@ jest.mock("@/lib/gbp/oauth", () => ({ getGbpAccessToken: jest.fn(async () => "ho
 jest.mock("@/lib/agencies/google", () => ({
   agencyForGbpLocation: jest.fn(async () => null),
   getAgencyGoogleToken: jest.fn(async () => "agency-token"),
+  dropAgencyGoogleToken: jest.fn(),
 }));
 
 import { AgencyConnectionError } from "@/lib/agencies/connections";

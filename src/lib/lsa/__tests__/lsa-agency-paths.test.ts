@@ -34,6 +34,7 @@ jest.mock("@/lib/google-drive", () => ({
   ensureChildFolder: jest.fn(async () => "rec-folder"),
 }));
 jest.mock("../clients", () => ({
+  lsaDigits: (id: string) => id.replace(/\D/g, ""),
   whiteLabelLsaRows: jest.fn(),
   readyWhiteLabelLsaIds: jest.fn(async () => new Set()),
 }));

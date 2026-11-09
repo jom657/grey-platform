@@ -6,7 +6,8 @@ import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
 import { whiteLabelLsaCustomerIds } from "@/lib/agencies/recipients";
-import { readyWhiteLabelLsaIds } from "./clients";
+import { AgencyConnectionError } from "@/lib/agencies/connections";
+import { lsaDigits, readyWhiteLabelLsaIds } from "./clients";
 import { notifyLeadEvent } from "./notify";
 import { analyzeLeadsForCustomer, autoSubmitRatingsForCustomer } from "./auto-rate-run";
 import { processCallLeadsForCustomer, archivePendingCallsForCustomer } from "./call-intel";
@@ -130,13 +131,15 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
     },
     take: BATCH,
   });
-  const [whiteLabel, ready] = await Promise.all([whiteLabelLsaCustomerIds(), readyWhiteLabelLsaIds()]);
+  const [whiteLabel, readyIds] = await Promise.all([whiteLabelLsaCustomerIds(), readyWhiteLabelLsaIds()]);
+  const ready = new Set([...readyIds].map(lsaDigits));
   let ran = 0;
   let failed = 0;
 
   for (const lead of due) {
     // Not on our Google login, and its agency's isn't usable right now.
-    if (whiteLabel.has(lead.lsaCustomerId) && !ready.has(lead.lsaCustomerId)) continue;
+    const leadId = lsaDigits(lead.lsaCustomerId);
+    if (whiteLabel.has(leadId) && !ready.has(leadId)) continue;
     try {
       const cfg = await prisma.lsaAutomationConfig.findUnique({
         where: { lsaCustomerId: lead.lsaCustomerId },
@@ -206,7 +209,15 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
         err instanceof Error ? err.message : err
       );
       try {
-        await prisma.lsaLead.update({ where: { id: lead.id }, data: { nextFollowupAt: null } });
+        await prisma.lsaLead.update({
+          where: { id: lead.id },
+          // A lost agency login means nothing went out, so put the lead back to
+          // send after reconnecting. Any other failure ends the sequence as before.
+          data:
+            err instanceof AgencyConnectionError
+              ? { followupIndex: lead.followupIndex, nextFollowupAt: lead.nextFollowupAt, sequenceComplete: false }
+              : { nextFollowupAt: null },
+        });
       } catch {}
       failed += 1;
     }

@@ -1,4 +1,4 @@
-import { whiteLabelLsaRows } from "./clients";
+import { lsaDigits, whiteLabelLsaRows } from "./clients";
 import prisma from "@/lib/prisma";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import {
@@ -26,7 +26,7 @@ export async function resolveLsaRecordingsFolder(
   if (!id) return null;
 
   // White-label ids are withheld from analytics, so these come from the hub.
-  const whiteLabel = (await whiteLabelLsaRows()).find((r) => r.lsaCustomerId === id);
+  const whiteLabel = (await whiteLabelLsaRows()).find((r) => lsaDigits(r.lsaCustomerId) === lsaDigits(id));
   if (whiteLabel) {
     const client = await prisma.clientAccount.findUnique({
       where: { id: whiteLabel.clientAccountId },

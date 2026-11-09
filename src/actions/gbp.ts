@@ -1,7 +1,7 @@
 "use server";
 
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
-import { clearAgencyGoogleCache } from "@/lib/agencies/google";
+import { clearAgencyGoogleCache, locationUsableByClient } from "@/lib/agencies/google";
 import { agencyHasGbpLogin } from "@/lib/clients/sync-magnet";
 import { featureClientWhere } from "@/lib/agencies/features";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
@@ -575,6 +575,9 @@ export async function postGbpReplyForRecord(
   if (!body) return { error: "Reply text is required" };
   const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
   if (!rec) return { error: "Review not found" };
+  if (!(await locationUsableByClient(rec.clientAccountId, rec.locationName))) {
+    return { error: "This location isn't linked to the client's agency any more" };
+  }
   try {
     await replyToReview(rec.locationName, reviewId, body);
     await prisma.gbpReviewRecord.update({

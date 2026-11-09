@@ -6,6 +6,11 @@ import prisma from "@/lib/prisma";
  * `ready` means our ticks may run for it: an active client whose agency has the
  * tool and a working Google Ads connection.
  */
+/** Ids are stored with and without dashes, so compare digits. */
+export function lsaDigits(id: string): string {
+  return id.replace(/\D/g, "");
+}
+
 export type WhiteLabelLsaRow = {
   agencyId: string;
   clientAccountId: string;

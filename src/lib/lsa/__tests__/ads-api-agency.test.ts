@@ -9,6 +9,7 @@ jest.mock("@/lib/agencies/google", () => ({
   agencyForLsaCustomer: jest.fn(async () => null),
   getAgencyGoogleToken: jest.fn(async () => "agency-token"),
   agencyManagerId: jest.fn(async () => "999"),
+  dropAgencyGoogleToken: jest.fn(),
 }));
 
 import { AgencyConnectionError } from "@/lib/agencies/connections";

@@ -1,4 +1,4 @@
-import { agencyForGbpLocation, getAgencyGoogleToken } from "@/lib/agencies/google";
+import { agencyForGbpLocation, dropAgencyGoogleToken, getAgencyGoogleToken } from "@/lib/agencies/google";
 import { getGbpAccessToken } from "./oauth";
 import { parseLocation, parseReview } from "./parse";
 import type { GbpLocation, GbpReview } from "./types";
@@ -15,21 +15,19 @@ const REQUEST_TIMEOUT_MS = 30_000;
  * agency's login, which fails rather than falling back to ours. The location
  * comes from the URL, so new endpoints are covered without another code path.
  */
-async function tokenFor(url: string, on: { agencyId?: string | null; location?: string }): Promise<string> {
-  let agencyId = on.agencyId ?? null;
-  if (!agencyId) {
-    const location = on.location ?? url.match(/locations\/[^/:?]+/)?.[0];
-    if (location) agencyId = await agencyForGbpLocation(location);
-  }
-  return agencyId ? getAgencyGoogleToken(agencyId, "GOOGLE_GBP") : getGbpAccessToken();
+async function agencyFor(url: string, on: { agencyId?: string | null; location?: string }): Promise<string | null> {
+  if (on.agencyId) return on.agencyId;
+  const location = on.location ?? url.match(/locations\/[^/:?]+/)?.[0];
+  return location ? agencyForGbpLocation(location) : null;
 }
 
 async function authed(
   url: string,
   init: RequestInit = {},
-  on: { agencyId?: string | null; location?: string } = {}
+  on: { agencyId?: string | null; location?: string; retried?: boolean } = {}
 ): Promise<Response> {
-  const token = await tokenFor(url, on);
+  const agencyId = await agencyFor(url, on);
+  const token = agencyId ? await getAgencyGoogleToken(agencyId, "GOOGLE_GBP") : await getGbpAccessToken();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -38,6 +36,12 @@ async function authed(
       signal: ctrl.signal,
       headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` },
     });
+    // A cached agency token can die early. Refreshing notices a revoked grant,
+    // which marks the connection broken and stops here.
+    if (res.status === 401 && agencyId && !on.retried) {
+      dropAgencyGoogleToken(agencyId, "GOOGLE_GBP");
+      return authed(url, init, { ...on, agencyId, retried: true });
+    }
     if (!res.ok) {
       throw new Error(`GBP ${init.method ?? "GET"} ${res.status}: ${(await res.text()).slice(0, 200)}`);
     }

@@ -1,6 +1,6 @@
 "use server";
 
-import { whiteLabelLsaRows } from "@/lib/lsa/clients";
+import { lsaDigits, whiteLabelLsaRows } from "@/lib/lsa/clients";
 import { getAgencyScope, scopedMagnetClientIds } from "@/lib/agencies/scope";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -151,7 +151,7 @@ export async function getLsaAccountMeta(
     businessName: `LSA #${lsaCustomerId}`,
     projectId: null,
   };
-  const whiteLabel = (await whiteLabelLsaRows()).find((r) => r.lsaCustomerId === lsaCustomerId);
+  const whiteLabel = (await whiteLabelLsaRows()).find((r) => lsaDigits(r.lsaCustomerId) === lsaDigits(lsaCustomerId));
   if (whiteLabel) {
     const lookup = whiteLabel.magnetClientId != null ? await buildProjectLookup([whiteLabel.magnetClientId]) : null;
     return {
@@ -217,6 +217,13 @@ const configSchema = z.object({
 
 export type LsaConfigInput = z.infer<typeof configSchema>;
 
+const LSA_TOOL_OFF = "LSA isn't turned on for this client's agency.";
+
+async function lsaToolIsOff(lsaCustomerId: string): Promise<boolean> {
+  const row = (await whiteLabelLsaRows()).find((r) => lsaDigits(r.lsaCustomerId) === lsaDigits(lsaCustomerId));
+  return !!row && !row.hasFeature;
+}
+
 export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true } | { error: string }> {
   await requireAdminOrManager();
   const parsed = configSchema.safeParse(input);
@@ -279,6 +286,7 @@ export async function toggleLsaAutomation(
   await requireAdminOrManager();
   const existing = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
   if (!existing) return { error: "Configure the account before enabling it." };
+  if (enabled && (await lsaToolIsOff(lsaCustomerId))) return { error: LSA_TOOL_OFF };
   await prisma.lsaAutomationConfig.update({ where: { lsaCustomerId }, data: { enabled } });
   revalidatePath(TOOLS_PATH);
   return { ok: true };

@@ -334,12 +334,16 @@ def test_load_credentials_with_no_agency_files_gives_one_token(tmp_path):
     assert len(tokens) == 1
 
 
-def test_a_bad_agency_token_file_names_the_file(tmp_path):
+def test_a_bad_agency_token_file_is_skipped_and_named(tmp_path, capsys):
     _write_db(tmp_path / "credentials.json")
-    _write_google(tmp_path / "token_info_gmb.json")
+    _write_google(tmp_path / "token_info_gmb.json", "main")
     (tmp_path / "token_info_gmb_kogan.json").write_text(json.dumps({"client_id": "c"}))
-    with pytest.raises(SystemExit, match="token_info_gmb_kogan.json"):
-        load_credentials(str(tmp_path))
+    (tmp_path / "token_info_gmb_zbroken.json").write_text("not json")
+    _, tokens = load_credentials(str(tmp_path))
+    assert [t[2] for t in tokens] == ["main"]
+    err = capsys.readouterr().err
+    assert "token_info_gmb_kogan.json" in err
+    assert "token_info_gmb_zbroken.json" in err
 
 
 def test_multi_api_uses_the_first_token_that_can_read_a_location():

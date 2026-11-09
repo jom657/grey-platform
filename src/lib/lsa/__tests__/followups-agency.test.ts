@@ -22,6 +22,7 @@ jest.mock("@/lib/agencies/recipients", () => ({
   whiteLabelLsaCustomerIds: jest.fn(async () => new Set(["222", "333"])),
 }));
 jest.mock("../clients", () => ({
+  lsaDigits: (id: string) => id.replace(/\D/g, ""),
   readyWhiteLabelLsaIds: jest.fn(async () => new Set(["333"])),
 }));
 

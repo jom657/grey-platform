@@ -1,4 +1,9 @@
-import { agencyForLsaCustomer, agencyManagerId, getAgencyGoogleToken } from "@/lib/agencies/google";
+import {
+  agencyForLsaCustomer,
+  agencyManagerId,
+  dropAgencyGoogleToken,
+  getAgencyGoogleToken,
+} from "@/lib/agencies/google";
 import { getAccessToken } from "./oauth";
 import {
   AccountReport,
@@ -86,7 +91,7 @@ async function managerFor(customerId: string): Promise<string | undefined> {
   return agencyId ? agencyManagerId(agencyId) : process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID;
 }
 
-async function authedJson<T>(url: string, customerId: string): Promise<T> {
+async function authedJson<T>(url: string, customerId: string, retried = false): Promise<T> {
   const agencyId = await agencyForLsaCustomer(customerId);
   const token = agencyId ? await getAgencyGoogleToken(agencyId, "GOOGLE_ADS") : await getAccessToken();
   const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
@@ -99,6 +104,12 @@ async function authedJson<T>(url: string, customerId: string): Promise<T> {
   if (developerToken) headers["developer-token"] = developerToken;
 
   const res = await fetch(url, { headers });
+
+  // A cached agency token can die early; refreshing notices a revoked grant.
+  if (res.status === 401 && agencyId && !retried) {
+    dropAgencyGoogleToken(agencyId, "GOOGLE_ADS");
+    return authedJson<T>(url, customerId, true);
+  }
 
   if (!res.ok) {
     const text = await res.text();

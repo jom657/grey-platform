@@ -1,5 +1,6 @@
 "use server";
 
+import { locationUsableByClient } from "@/lib/agencies/google";
 import { revalidatePath } from "next/cache";
 import type { GbpPostState } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -35,6 +36,9 @@ export async function approveGbpPost(postId: string): Promise<ActionResult> {
   const post = await prisma.gbpPost.findUnique({ where: { id: postId } });
   if (!post) return { ok: false, error: "Post not found" };
   if (post.status !== "QUEUED") return { ok: false, error: "Post is not awaiting approval" };
+  if (!(await locationUsableByClient(post.clientAccountId, post.locationName))) {
+    return { ok: false, error: "This location isn't linked to the client's agency any more" };
+  }
 
   const claim = await prisma.gbpPost.updateMany({
     where: { id: postId, status: "QUEUED" },
