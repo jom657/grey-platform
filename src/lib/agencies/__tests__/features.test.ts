@@ -13,6 +13,7 @@ import prisma from "@/lib/prisma";
 import {
   HOUSE_AGENCY_ID,
   automationFeature,
+  missingLoginFor,
   visibleAgentItems,
   visibleToolItems,
 } from "../constants";
@@ -110,6 +111,23 @@ describe("visibleAgentItems", () => {
 
   it("leaves nothing for an agency with no automation on", () => {
     expect(visibleAgentItems(items, ["tool:lsa", "tool:gbp"])).toEqual([]);
+  });
+});
+
+describe("missingLoginFor", () => {
+  it("names the login a tool needs when it isn't working", () => {
+    expect(missingLoginFor("tool:lsa", [])).toBe("Google Ads manager account");
+    expect(missingLoginFor("tool:gbp", ["GOOGLE_ADS"])).toBe("Google Business Profile login");
+  });
+
+  it("is null once that login works", () => {
+    expect(missingLoginFor("tool:lsa", ["GOOGLE_ADS"])).toBeNull();
+    expect(missingLoginFor("tool:gbp", ["GOOGLE_GBP"])).toBeNull();
+  });
+
+  it("is null for features that need no agency login", () => {
+    expect(missingLoginFor("tool:content", [])).toBeNull();
+    expect(missingLoginFor("automation:blog-social", [])).toBeNull();
   });
 });
 

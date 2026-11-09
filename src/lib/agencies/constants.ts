@@ -66,6 +66,17 @@ export function visibleAgentItems<T extends { href: string }>(items: T[], enable
   return items.filter((item) => item.href === "/automations");
 }
 
+const FEATURE_LOGIN: Record<string, { service: AgencyService; name: string }> = {
+  "tool:lsa": { service: "GOOGLE_ADS", name: "Google Ads manager account" },
+  "tool:gbp": { service: "GOOGLE_GBP", name: "Google Business Profile login" },
+};
+
+/** The login a feature still needs, by name. Null when it needs none or has it. */
+export function missingLoginFor(feature: string, workingServices: readonly string[]): string | null {
+  const login = FEATURE_LOGIN[feature];
+  return login && !workingServices.includes(login.service) ? login.name : null;
+}
+
 export type AgencyKind = "HOUSE" | "WHITE_LABEL";
 
 export type AgencySummary = {
