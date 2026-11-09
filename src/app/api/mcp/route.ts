@@ -49,6 +49,7 @@ import {
 import { computeDetailedAnalytics } from "@/lib/magnet/detailed-queries";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { registerGhlTools } from "@/lib/crm/mcp-tools";
+import { registerAgencyTools } from "@/lib/agencies/mcp-tools";
 import { registerPhotoTools } from "@/lib/photos/mcp-tools";
 import { registerSeoFixTools } from "@/lib/seo-autopilot/mcp-tools";
 import { registerBlogTools } from "@/lib/blog/mcp-tools";
@@ -169,7 +170,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── 1. search_projects ──────────────────────────────────────────────────
   server.tool(
     "search_projects",
-    "Search for projects by name. Returns matching projects with id, name, description, owner.",
+    "Search for projects by name. Returns matching projects with id, name, description, owner, and the agency the client belongs to (WHITE_LABEL = a partner's client: never contact them).",
     { query: z.string().describe("Project name to search for"), limit: z.number().optional().describe("Max results (default 20)") },
     async ({ query, limit = 20 }) => {
       const projects = await prisma.project.findMany({
@@ -178,18 +179,19 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         select: {
           id: true, name: true, description: true, createdAt: true,
           clientAccountId: true,
+          clientAccount: { select: { agency: { select: { id: true, name: true, kind: true } } } },
           owner: { select: { id: true, name: true, email: true } },
           _count: { select: { subprojects: true, members: true } },
         },
       });
-      return ok(projects);
+      return ok(projects.map(({ clientAccount, ...p }) => ({ ...p, agency: clientAccount?.agency ?? null })));
     }
   );
 
   // ── 2. get_project ───────────────────────────────────────────────────────
   server.tool(
     "get_project",
-    "Get full details of a project including members and departments.",
+    "Get full details of a project including members, departments, and the agency its client belongs to (null for an internal project). WHITE_LABEL = a partner's client: never contact them.",
     { projectId: z.string().describe("Project ID") },
     async ({ projectId }) => {
       const project = await prisma.project.findUnique({
@@ -197,6 +199,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         select: {
           id: true, name: true, description: true, createdAt: true,
           ghlLocationId: true, clientAccountId: true,
+          clientAccount: { select: { agency: { select: { id: true, name: true, kind: true } } } },
           owner: { select: { id: true, name: true, email: true } },
           members: { select: { id: true, name: true, email: true } },
           departments: { select: { id: true, name: true } },
@@ -204,7 +207,8 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         },
       });
       if (!project) return err("Project not found");
-      return ok(project);
+      const { clientAccount, ...rest } = project;
+      return ok({ ...rest, agency: clientAccount?.agency ?? null });
     }
   );
 
@@ -911,7 +915,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── 23. assign_project_client ────────────────────────────────────────────
   server.tool(
     "assign_project_client",
-    "Assign a client to a project by email. Stamps the project's clientEmail tag + compound dedup key AND finds-or-creates the CLIENT user account for that email, linking it so the client sees the project in their portal. Idempotent. One client can own many projects, but each must be a distinct business name — assigning a client who already has a different project with this project's name returns a 409 (conflictProjectId points at the existing one). The client signs in via magic link (no password).",
+    "Magnet's own clients only: refused for a white-label (partner) client, who must never get portal access or email from us. Assign a client to a project by email. Stamps the project's clientEmail tag + compound dedup key AND finds-or-creates the CLIENT user account for that email, linking it so the client sees the project in their portal. Idempotent. One client can own many projects, but each must be a distinct business name — assigning a client who already has a different project with this project's name returns a 409 (conflictProjectId points at the existing one). The client signs in via magic link (no password).",
     {
       projectId: z.string().describe("Project ID to assign the client to"),
       clientEmail: z.string().describe("Paying client's email — becomes the CLIENT account login + dedup key"),
@@ -1396,6 +1400,11 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // Read-only surface, each takes an explicit locationId → per-location OAuth
   // token via crmFetch. See src/lib/crm/mcp-tools.ts.
   registerGhlTools(server);
+
+  // ── Agencies ──────────────────────────────────────────────────────────────
+  // list_agencies + create_client_project. A client project must name its
+  // agency; see src/lib/projects/provision.ts.
+  registerAgencyTools(server, apiKey);
 
   // ── Photo Optimization automation ─────────────────────────────────────────
   // The sidecar agent judges photos; MagnetOS does all file work + publishing.

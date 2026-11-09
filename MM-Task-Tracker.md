@@ -259,6 +259,7 @@ Creates a project with members, **or** — when the same `(clientEmail, name)` a
 **Request body:**
 ```json
 {
+  "agencyId": "agency_magnet",
   "name": "Acme Corp Website",
   "description": "Full website redesign",
   "ownerId": "clxyz123",
@@ -274,6 +275,7 @@ Creates a project with members, **or** — when the same `(clientEmail, name)` a
 | `name` | string | ✅ | Project name |
 | `description` | string | — | Optional description |
 | `ownerId` | string | ✅ | User ID of the project owner |
+| `agencyId` | string | ✅ (client projects) | The agency the client belongs to. Magnet's own clients use `agency_magnet`. Missing → `400` (nothing defaults to Magnet, so a white-label client can't land under us by omission). Unknown → `400`. A repeat purchase whose existing client is under another agency → `409`. Contact email is optional for white-label clients, required for Magnet's. Not needed for `kind: "INTERNAL"`. |
 | `clientEmail` | string | — | The paying client's email (normalized lowercase + trimmed). Combined with `name` into the compound dedup key `<email>::<business name>`. When that key matches an existing project (same client, **same** business name), the call is idempotent — the new `services` merge onto it and the **same** `projectId` returns with `created:false`. A **different** business name for the same client creates a separate project (one client may own many projects). Omit `clientEmail` for legacy create-always. |
 | `memberIds` | string[] | — | Additional member user IDs (ignored on the returning-client path) |
 | `departmentIds` | string[] | — | Department IDs — all active members are auto-added (ignored on the returning-client path) |
@@ -281,7 +283,7 @@ Creates a project with members, **or** — when the same `(clientEmail, name)` a
 
 **Response — new client (`201`):**
 ```json
-{ "success": true, "data": { "projectId": "clxyz001", "created": true, "servicesAdded": 2, "services": ["SEO", "WEB"] } }
+{ "success": true, "data": { "projectId": "clxyz001", "created": true, "servicesAdded": 2, "services": ["SEO", "WEB"], "clientAccountId": "cla001", "agency": { "id": "agency_magnet", "name": "Magnet Marketing", "kind": "HOUSE" } } }
 ```
 
 **Response — returning client, services merged (`200`):**
