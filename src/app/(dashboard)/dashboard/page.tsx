@@ -147,7 +147,7 @@ export default async function DashboardPage() {
   // you're an assignee (direct or via subtasks) in non-completed projects.
   const taskWhere = {
     OR: userTaskOr,
-    project: { status: { not: "COMPLETED" as const } },
+    project: { status: { not: "COMPLETED" as const }, ...projectScopeWhere(agencyScope) },
   };
 
   const now = new Date();
@@ -230,6 +230,8 @@ export default async function DashboardPage() {
       where: {
         OR: projectOr,
         status: { not: "COMPLETED" },
+        // In AND because the Magnet filter has its own OR.
+        AND: [projectScopeWhere(agencyScope)],
       },
     }),
 
@@ -1332,6 +1334,15 @@ export default async function DashboardPage() {
             </p>
             <p className="text-[11.5px] text-muted-foreground mt-1">
               Contact your account manager to wire up your campaign data.
+            </p>
+          </div>
+        ) : homeAnalytics.scope === "agency-empty" ? (
+          <div className={`${PULSE_SURFACE} px-4 py-6 text-center`}>
+            <p className="text-[13px] font-semibold text-foreground/90">
+              No analytics for this agency yet
+            </p>
+            <p className="text-[11.5px] text-muted-foreground mt-1">
+              None of its clients are linked to analytics.
             </p>
           </div>
         ) : !homeAnalytics.configured ? (

@@ -6,6 +6,7 @@ import {
   listMagnetClientsForPicker,
 } from "@/actions/analytics";
 import { AnalyticsOverviewView } from "@/components/analytics/AnalyticsOverviewView";
+import { getAgencyScope, magnetClientFilter } from "@/lib/agencies/scope";
 import type { AnalyticsWindow } from "@/lib/magnet/types";
 
 interface AnalyticsPageProps {
@@ -62,12 +63,17 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
 
   const sp = await searchParams;
   const requestedClientId = coerceClientId(sp.clientId);
+  const agencyScope = await getAgencyScope();
+  const inAgency = await magnetClientFilter(agencyScope);
   const initialClientId =
     allowedClientIds != null
       ? requestedClientId != null && allowedClientIds.includes(requestedClientId)
         ? requestedClientId
         : allowedClientIds[0]
-      : requestedClientId;
+      : // A link to another agency's client opens this agency's overview instead.
+        requestedClientId != null && inAgency && !inAgency(requestedClientId)
+        ? null
+        : requestedClientId;
 
   const [initial, clientOptions] = await Promise.all([
     getAnalyticsOverview(coerceWindow(sp.window), undefined, initialClientId),
@@ -79,6 +85,8 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
   return (
     <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
       <AnalyticsOverviewView
+        // The view keeps its data in state, so switching agency has to remount it.
+        key={agencyScope ?? "all"}
         initial={initial}
         initialClientId={initialClientId}
         clientOptions={clientOptions}

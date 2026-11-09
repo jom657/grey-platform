@@ -62,6 +62,25 @@ export async function scopedClientIds(scope: string | null): Promise<Set<string>
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * Which analytics clients the switcher's view covers; null means all agencies.
+ * Magnet also keeps analytics clients with no client account, since only a
+ * client account can put one under a white-label agency.
+ */
+export async function magnetClientFilter(scope: string | null): Promise<((id: number) => boolean) | null> {
+  if (!scope) return null;
+  const isHouse = scope === HOUSE_AGENCY_ID;
+  const rows = await prisma.clientAccount.findMany({
+    where: {
+      agencyId: isHouse ? { not: HOUSE_AGENCY_ID } : scope,
+      magnetClientId: { not: null },
+    },
+    select: { magnetClientId: true },
+  });
+  const ids = new Set(rows.map((r) => r.magnetClientId));
+  return (id) => ids.has(id) !== isHouse;
+}
+
 /** The agency's linked analytics clients; null means all agencies, so don't filter. */
 export async function scopedMagnetClientIds(scope: string | null): Promise<Set<number> | null> {
   if (!scope) return null;
