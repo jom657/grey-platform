@@ -68,16 +68,22 @@ afterAll(() => {
 });
 
 describe("permissions", () => {
-  it("rejects a MEMBER creating an agency", async () => {
-    as("MEMBER");
+  it("rejects a CLIENT creating an agency", async () => {
+    as("CLIENT");
     await expect(createAgency({ name: "Kogan LLC", brandName: "Kogan LLC" })).rejects.toThrow("Forbidden");
     expect(db.agency.create).not.toHaveBeenCalled();
   });
 
-  it("rejects a MEMBER saving a connection", async () => {
-    as("MEMBER");
+  it("rejects a CLIENT saving a connection", async () => {
+    as("CLIENT");
     await expect(saveCallrailConnection("a1", "key")).rejects.toThrow("Forbidden");
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it("lets a MEMBER manage agencies", async () => {
+    as("MEMBER");
+    await setAgencyFeatures("a1", []);
+    expect(db.agency.update).toHaveBeenCalled();
   });
 
   it("lets a MEMBER list agencies but not a CLIENT", async () => {
@@ -134,8 +140,8 @@ describe("agency records", () => {
 });
 
 describe("features", () => {
-  it("setAgencyFeatures rejects a MEMBER", async () => {
-    as("MEMBER");
+  it("setAgencyFeatures rejects a CLIENT", async () => {
+    as("CLIENT");
     await expect(setAgencyFeatures("a1", ["tool:lsa"])).rejects.toThrow("Forbidden");
     expect(db.agency.update).not.toHaveBeenCalled();
   });

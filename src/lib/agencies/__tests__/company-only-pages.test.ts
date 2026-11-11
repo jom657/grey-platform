@@ -40,7 +40,8 @@ jest.mock("@/components/analytics/billing/BillingKpis", () => ({ BillingKpis: ()
 jest.mock("@/components/analytics/billing/BillingWorkspace", () => ({ BillingWorkspace: () => null }));
 jest.mock("@/components/analytics/billing/ClientBillingDetail", () => ({ ClientBillingDetailPanel: () => null }));
 
-import AdminLayout from "@/app/(dashboard)/admin/layout";
+import AdminLayout from "@/app/(dashboard)/admin/(admin-only)/layout";
+import AgenciesLayout from "@/app/(dashboard)/admin/agencies/layout";
 import AgentsLayout from "@/app/(dashboard)/agents/layout";
 import BillingPage from "@/app/(dashboard)/analytics/billing/page";
 import MyTasksPage from "@/app/(dashboard)/my-tasks/page";
@@ -103,6 +104,30 @@ describe("viewing a white-label agency", () => {
   it("a non-admin still leaves Settings rather than seeing the screen", async () => {
     findUser.mockResolvedValue({ role: "MEMBER" });
     await expect(AdminLayout({ children: child })).rejects.toThrow("redirect:/dashboard");
+  });
+});
+
+describe("Agencies settings", () => {
+  beforeEach(() => whiteLabel.mockResolvedValue(false));
+
+  it("open for every team role", async () => {
+    for (const role of ["ADMIN", "MANAGER", "MEMBER"]) {
+      findUser.mockResolvedValue({ role });
+      const el = (await AgenciesLayout({ children: child })) as ReactElement;
+      expect(el.type).not.toBe(CompanyOnlyPage);
+    }
+  });
+
+  it("send a client away", async () => {
+    findUser.mockResolvedValue({ role: "CLIENT" });
+    await expect(AgenciesLayout({ children: child })).rejects.toThrow("redirect:/dashboard");
+  });
+
+  it("show the switch screen while viewing a white-label agency", async () => {
+    whiteLabel.mockResolvedValue(true);
+    findUser.mockResolvedValue({ role: "MEMBER" });
+    const el = (await AgenciesLayout({ children: child })) as ReactElement;
+    expect(el.type).toBe(CompanyOnlyPage);
   });
 });
 

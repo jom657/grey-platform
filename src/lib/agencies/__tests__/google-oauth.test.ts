@@ -105,8 +105,8 @@ describe("exchange", () => {
 describe("connect route", () => {
   const go = (q: string) => connect(new Request(`https://app.test/api/integrations/google/connect?${q}`) as never);
 
-  it("refuses a MEMBER", async () => {
-    as("MEMBER");
+  it("refuses a CLIENT", async () => {
+    as("CLIENT");
     expect((await go("agencyId=a1&service=GOOGLE_GBP")).status).toBe(403);
   });
 

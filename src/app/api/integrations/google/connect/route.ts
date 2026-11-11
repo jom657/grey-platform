@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.redirect(new URL("/login", req.url));
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
-  if (user?.role !== "ADMIN" && user?.role !== "MANAGER") {
+  if (user?.role !== "ADMIN" && user?.role !== "MANAGER" && user?.role !== "MEMBER") {
     return new NextResponse("Only admins and managers can connect agency accounts", { status: 403 });
   }
 

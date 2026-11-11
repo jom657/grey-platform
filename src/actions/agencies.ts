@@ -33,10 +33,9 @@ async function currentRole(): Promise<string | null> {
   return user?.role ?? null;
 }
 
-/** requireAdminOrManager also lets MEMBER through; agency settings don't. */
+/** Agencies are managed by the whole Magnet team; clients never. */
 async function requireAgencyManager(): Promise<void> {
-  const role = await currentRole();
-  if (role !== "ADMIN" && role !== "MANAGER") throw new Error("Forbidden");
+  await requireTeam();
 }
 
 async function requireTeam(): Promise<void> {

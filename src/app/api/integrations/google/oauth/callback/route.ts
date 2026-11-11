@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
     return new NextResponse("This sign-in was started by someone else", { status: 403 });
   }
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
-  if (user?.role !== "ADMIN" && user?.role !== "MANAGER") {
+  if (user?.role !== "ADMIN" && user?.role !== "MANAGER" && user?.role !== "MEMBER") {
     return new NextResponse("Only admins and managers can connect agency accounts", { status: 403 });
   }
 

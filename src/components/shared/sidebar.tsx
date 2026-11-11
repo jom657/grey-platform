@@ -186,7 +186,8 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   // management are for our own company, so they drop out (the pages also refuse
   // direct links).
   const isWhiteLabelView = enabledFeatures !== null;
-  const showSettings = isAdmin && !isWhiteLabelView;
+  // Admins get all of Settings; the rest of the team only manages agencies.
+  const showSettings = !isClient && !isWhiteLabelView;
   const isAgentsActive = pathname.startsWith("/agents");
   const isSettingsActive = pathname.startsWith("/admin");
 
@@ -322,7 +323,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
     { title: "GHL Integration", href: "/admin/integrations/crm", icon: Plug },
     { title: "API Keys", href: "/admin/api-keys", icon: Key },
     { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
-  ];
+  ].filter((item) => isAdmin || item.href === "/admin/agencies");
 
   if (!mounted) {
     return (
@@ -367,7 +368,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
     return (
       <div className="px-2 pb-4">
         <div className="pt-3">
-          <AgencySwitcher agencies={agencies} current={agencyScope} canOpenSettings={isAdmin} />
+          <AgencySwitcher agencies={agencies} current={agencyScope} canOpenSettings={!isClient} />
         </div>
 
         {/* Home — standalone, first item. Top padding matches the section-label
@@ -595,7 +596,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   function CollapsedNav() {
     return (
       <div className="px-[7px] pt-1 space-y-0.5">
-        <AgencySwitcher agencies={agencies} current={agencyScope} collapsed canOpenSettings={isAdmin} />
+        <AgencySwitcher agencies={agencies} current={agencyScope} collapsed canOpenSettings={!isClient} />
         <NavItem
           href={homeItem.href}
           icon={homeItem.icon}
@@ -695,7 +696,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
             <div className="my-2 mx-0.5 h-px bg-sidebar-border/60" />
             <Tooltip>
               <TooltipTrigger asChild>
-                <Link href="/admin/users" className="block">
+                <Link href={isAdmin ? "/admin/users" : "/admin/agencies"} className="block">
                   <span
                     className={cn(
                       "flex h-8 w-8 mx-auto items-center justify-center rounded-lg transition-all duration-150",

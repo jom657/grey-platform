@@ -25,7 +25,7 @@ export function AgencySwitcher({
   agencies: SwitcherAgency[];
   current: string | null;
   collapsed?: boolean;
-  /** Admins can jump to the selected agency's page. */
+  /** The team can jump to the selected agency's page. */
   canOpenSettings?: boolean;
 }) {
   const router = useRouter();
