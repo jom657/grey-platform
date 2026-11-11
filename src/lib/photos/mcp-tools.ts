@@ -9,6 +9,13 @@ import { fetchPreview } from "@/lib/photos/drive";
 import { dHash } from "@/lib/photos/image";
 import { findDuplicate } from "@/lib/photos/compare";
 import { submitPhotoBatch } from "@/lib/photos/submit";
+import { featureBlockFor } from "@/lib/agencies/features";
+import { automationFeature } from "@/lib/agencies/constants";
+import { PHOTO_AUTOMATION_KEY } from "@/lib/photos/constants";
+
+// A white-label agency must have Photos (the tool or the automation) on.
+const blocked = (clientAccountId: string) =>
+  featureBlockFor(clientAccountId, ["tool:photos", automationFeature(PHOTO_AUTOMATION_KEY)], "Photos");
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] });
 const err = (message: string) => ({ content: [{ type: "text" as const, text: `Error: ${message}` }], isError: true });
@@ -38,6 +45,8 @@ export function registerPhotoTools(server: McpServer) {
     { clientAccountId: CLIENT },
     async ({ clientAccountId }) => {
       try {
+        const block = await blocked(clientAccountId);
+        if (block) return err(block);
         const c = await buildRunContext(clientAccountId);
         previewCtx.set(clientAccountId, { at: Date.now(), ctx: c });
         return ok({
@@ -67,6 +76,8 @@ export function registerPhotoTools(server: McpServer) {
     },
     async ({ clientAccountId, sourceFileId, size = 1024 }) => {
       try {
+        const block = await blocked(clientAccountId);
+        if (block) return err(block);
         const ctx = await contextForPreview(clientAccountId);
         if (ctx.blocked) return err(ctx.blocked);
         if (!ctx.candidates.some((c) => c.sourceFileId === sourceFileId)) return err("Not a current candidate for this client");
@@ -112,6 +123,8 @@ export function registerPhotoTools(server: McpServer) {
     },
     async (args) => {
       try {
+        const block = await blocked(args.clientAccountId);
+        if (block) return err(block);
         return ok(await submitPhotoBatch(args));
       } catch (e) {
         return errOf(e);

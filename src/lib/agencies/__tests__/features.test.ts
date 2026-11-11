@@ -20,6 +20,7 @@ import {
 import {
   agencyHasFeature,
   clientHasFeature,
+  featureBlockFor,
   featureClientWhere,
   scopeAllowsFeature,
   scopeIsWhiteLabel,
@@ -62,6 +63,32 @@ describe("clientHasFeature", () => {
     db.clientAccount.findUnique.mockResolvedValue({ agency: { kind: "WHITE_LABEL", features: ["tool:gbp"] } });
     expect(await clientHasFeature("c1", "tool:gbp")).toBe(true);
     expect(await clientHasFeature("c1", "tool:lsa")).toBe(false);
+  });
+});
+
+describe("featureBlockFor", () => {
+  it("is null for a house client", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({ agency: { kind: "HOUSE", name: "Magnet", features: [] } });
+    expect(await featureBlockFor("c1", ["tool:content"], "Content")).toBeNull();
+  });
+
+  it("is null when the agency has any of the features", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({
+      agency: { kind: "WHITE_LABEL", name: "Kogan LLC", features: ["automation:blog-social"] },
+    });
+    expect(await featureBlockFor("c1", ["tool:content", "automation:blog-social"], "Content")).toBeNull();
+  });
+
+  it("names the agency and the feature when it has none of them", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({ agency: { kind: "WHITE_LABEL", name: "Kogan LLC", features: ["tool:lsa"] } });
+    expect(await featureBlockFor("c1", ["tool:content", "automation:blog-social"], "Content")).toBe(
+      "Kogan LLC doesn't have Content turned on, so this can't run for its clients. An admin can turn it on in Settings → Agencies.",
+    );
+  });
+
+  it("refuses a missing client", async () => {
+    db.clientAccount.findUnique.mockResolvedValue(null);
+    expect(await featureBlockFor("c1", ["tool:content"], "Content")).toBe("Client not found");
   });
 });
 

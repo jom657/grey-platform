@@ -27,6 +27,25 @@ export async function clientHasFeature(clientAccountId: string, feature: string)
   return !!client && agencyHasFeature(client.agency, feature);
 }
 
+/**
+ * For agent tools that take a clientAccountId (blog, photo, SEO fix MCP tools):
+ * why this client can't use the tool, or null when it can. Any one of
+ * `features` is enough, so a manual tool and its automation both count.
+ */
+export async function featureBlockFor(
+  clientAccountId: string,
+  features: string[],
+  label: string,
+): Promise<string | null> {
+  const client = await prisma.clientAccount.findUnique({
+    where: { id: clientAccountId },
+    select: { agency: { select: { kind: true, name: true, features: true } } },
+  });
+  if (!client) return "Client not found";
+  if (features.some((f) => agencyHasFeature(client.agency, f))) return null;
+  return `${client.agency.name} doesn't have ${label} turned on, so this can't run for its clients. An admin can turn it on in Settings → Agencies.`;
+}
+
 /** What to show for the switcher's choice. Null means no limit. */
 export async function scopedFeatures(scope: string | null): Promise<string[] | null> {
   if (!scope) return null;

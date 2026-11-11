@@ -7,6 +7,9 @@ jest.mock("@/lib/photos/submit", () => {
   return { PhotoSubmitError, submitPhotoBatch: jest.fn() };
 });
 
+jest.mock("@/lib/agencies/features", () => ({ featureBlockFor: jest.fn().mockResolvedValue(null) }));
+
+import { featureBlockFor } from "@/lib/agencies/features";
 import { buildRunContext } from "@/lib/photos/context";
 import { fetchPreview } from "@/lib/photos/drive";
 import { submitPhotoBatch, PhotoSubmitError } from "@/lib/photos/submit";
@@ -22,6 +25,19 @@ registerPhotoTools({
 } as never);
 
 beforeEach(() => jest.clearAllMocks());
+
+it("every photo tool refuses a client whose agency doesn't have Photos", async () => {
+  (featureBlockFor as jest.Mock).mockResolvedValue("Kogan LLC doesn't have Photos turned on");
+  for (const name of ["photo_run_context", "photo_preview", "photo_submit"]) {
+    const r = await handlers[name]({ clientAccountId: "cla-wl", sourceFileId: "f1", picked: [], held: [], rejected: [] });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain("Photos");
+  }
+  expect(buildRunContext).not.toHaveBeenCalled();
+  expect(submitPhotoBatch).not.toHaveBeenCalled();
+  expect(featureBlockFor).toHaveBeenCalledWith("cla-wl", ["tool:photos", "automation:photo-optimization"], "Photos");
+  (featureBlockFor as jest.Mock).mockResolvedValue(null);
+});
 
 it("photo_run_context hides internal folder/location ids", async () => {
   (buildRunContext as jest.Mock).mockResolvedValue({
