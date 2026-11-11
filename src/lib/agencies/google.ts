@@ -116,6 +116,11 @@ export async function getAgencyGoogleToken(agencyId: string, service: AgencyGoog
     const body = await res.text();
     if (body.includes("invalid_grant")) {
       const changed = await markConnectionBroken(agencyId, service, "Google access was revoked or expired");
+      if (changed && service === "GOOGLE_GBP") {
+        // The loader would otherwise keep trying these ids; they go back on reconnect.
+        const { pullAgencyGbpIds } = await import("@/lib/clients/sync-magnet");
+        await pullAgencyGbpIds(agencyId).catch(() => {});
+      }
       if (changed) {
         await notifyDiscord("agency-leads", {
           content: "An agency's Google login stopped working, so its LSA or GBP work has stopped. Reconnect it under Settings → Agencies.",

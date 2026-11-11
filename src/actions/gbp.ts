@@ -2,7 +2,7 @@
 
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { clearAgencyGoogleCache, locationUsableByClient } from "@/lib/agencies/google";
-import { agencyHasGbpLogin } from "@/lib/clients/sync-magnet";
+import { agencyHasGbpLogin, pushClientGbpIds } from "@/lib/clients/sync-magnet";
 import { featureClientWhere } from "@/lib/agencies/features";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
@@ -436,15 +436,18 @@ export async function applyGbpBackfill(
     // Narrow push to magnet (only gbp_location_ids, never creates a row).
     // Must not fail the hub write.
     clearAgencyGoogleCache();
-    const mayPush =
-      client?.agencyId === HOUSE_AGENCY_ID || (client != null && (await agencyHasGbpLogin(client.agencyId)));
-    if (client?.magnetClientId != null && isMagnetConfigured() && mayPush) {
-      try {
-        await updateMagnetClient(client.magnetClientId, {
-          gbp_location_ids: merged.join(","),
-        });
-      } catch (e) {
-        console.error("[gbp] magnet gbp_location_ids push failed", e);
+    if (client?.magnetClientId != null && isMagnetConfigured()) {
+      if (client.agencyId === HOUSE_AGENCY_ID) {
+        try {
+          await updateMagnetClient(client.magnetClientId, {
+            gbp_location_ids: merged.join(","),
+          });
+        } catch (e) {
+          console.error("[gbp] magnet gbp_location_ids push failed", e);
+        }
+      } else if (await agencyHasGbpLogin(client.agencyId)) {
+        // Names the agency's login for the loader first; never fails the hub write.
+        await pushClientGbpIds(client.magnetClientId, client.agencyId, merged.join(","));
       }
     }
     applied += added.length;
@@ -606,6 +609,9 @@ export async function deleteGbpReplyForRecord(
   if (!isGbpConfigured()) return { error: "GBP is not configured" };
   const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
   if (!rec) return { error: "Review not found" };
+  if (!(await locationUsableByClient(rec.clientAccountId, rec.locationName))) {
+    return { error: "This location isn't linked to the client's agency any more" };
+  }
   try {
     await deleteReply(rec.locationName, reviewId);
     await prisma.gbpReviewRecord.update({

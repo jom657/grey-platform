@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { broadcastMessage } from "./broadcaster";
 import { getSocket } from "./connection";
 import { generateTaskFromMessages } from "./ai-task-agent";
+import { whiteLabelAgencyId } from "./group-policy";
 
 const CONTEXT_WINDOW = 5; // messages before and after the target to feed AI
 
@@ -32,6 +33,10 @@ export async function handleIncomingMessages({
         console.log(`[WA-MSG] Group ${waGroupId} not linked to any project — skipping`);
         continue;
       }
+
+      // A white-label group belongs to its agency's number, never ours: ignore
+      // it entirely (no stored message, no /task, no reply from our socket).
+      if ((await whiteLabelAgencyId(group.projectId)) !== null) continue;
 
       console.log(`[WA-MSG] Matched project ${group.projectId}`);
 

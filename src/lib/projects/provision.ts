@@ -2,6 +2,7 @@ import { ProjectKind } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { newClientEmailError } from "@/lib/clients/new-client";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { dropPortalAccessForProject } from "@/lib/agencies/portal-access";
 import {
   ClientAgencyConflictError,
   addProjectServices,
@@ -155,6 +156,8 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
       clientAccountId = ensured.id;
       await prisma.project.update({ where: { id: projectId }, data: { clientAccountId } });
     }
+    // An old project adopted for a white-label client may still have portal users.
+    if (agency?.kind === "WHITE_LABEL") await dropPortalAccessForProject(projectId);
     const added = serviceCodes.length > 0 && clientAccountId ? await addProjectServices(projectId, serviceCodes) : 0;
     const rows = await listProjectServiceRows(projectId);
     return {
@@ -170,6 +173,20 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
       },
     };
   };
+
+  // A white-label client may have no email, so there's no dedup key: match it by
+  // agency and business name, so a retry or repeat purchase doesn't duplicate it.
+  if (!clientDedupKey && kind === ProjectKind.CLIENT && agency?.kind === "WHITE_LABEL") {
+    const wantName = normalizeBusinessName(name);
+    const sameAgency = await prisma.clientAccount.findMany({
+      where: { agencyId: agency.id, project: { isNot: null } },
+      select: { id: true, businessName: true, project: { select: { id: true } } },
+    });
+    const match = sameAgency.find((c) => normalizeBusinessName(c.businessName) === wantName);
+    if (match?.project) {
+      return mergeInto(match.project.id, {}, { clientAccountId: match.id, clientAccount: { agencyId: agency.id } });
+    }
+  }
 
   if (clientDedupKey) {
     const existing = await prisma.project.findUnique({

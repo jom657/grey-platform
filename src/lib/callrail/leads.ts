@@ -1,7 +1,7 @@
 // CallRail calls to the client's WhatsApp group: each call goes out at most once.
 // Caller names and numbers are client data, so they never appear in logs or alerts.
 import prisma from "@/lib/prisma";
-import { getConnectionSecrets } from "@/lib/agencies/connections";
+import { getConnectionSecrets, markConnectionBroken } from "@/lib/agencies/connections";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { sendAgencyLeadMessage } from "@/lib/whatsapp/agent-send";
 import { CallrailApiError, getCall } from "./client";
@@ -14,6 +14,12 @@ export const RECORDING_WAIT_MS = 30 * 60_000;
 export const STALE_SENDING_MS = 10 * 60_000;
 
 export type HandleCallResult = "sent" | "waiting" | "skipped" | "failed";
+
+/** The HTTP status Whapi answered a send with, or null when there was no answer. */
+export function rejectedStatus(error: string): number | null {
+  const m = /^Whapi \S+ → (\d{3}):/.exec(error);
+  return m ? Number(m[1]) : null;
+}
 
 export async function alertAgencyLeads(clientName: string, problem: string): Promise<void> {
   // Logged too, because the Discord channel is a no-op when its env var is unset.
@@ -50,7 +56,7 @@ export async function handleCall(
     where: { callId: call.id },
     create: { callId: call.id, clientAccountId: client.id, callStartedAt: startedAt },
     update: {},
-    select: { status: true },
+    select: { status: true, error: true },
   });
   if (lead.status !== "PENDING") return "skipped";
 
@@ -103,6 +109,27 @@ export async function handleCall(
     error = sent.error;
   } catch (err) {
     error = err instanceof Error ? err.message : "Send failed";
+  }
+
+  // WhatsApp answered with an error, so nothing went out: safe to try again on
+  // the next tick (within the 2-hour poll window). Anything else (a timeout, no
+  // answer) may have gone out, so it stays failed for a person to check.
+  const status = rejectedStatus(error);
+  if (status !== null) {
+    if (status === 401 || status === 403) {
+      await markConnectionBroken(agencyId, "WHATSAPP", "WhatsApp refused the agency's token");
+    }
+    await prisma.callrailLead.updateMany({
+      where: { callId: call.id, status: "SENDING" },
+      data: { status: "PENDING", error: `Will retry: ${error.slice(0, 200)}` },
+    });
+    if (!lead.error) {
+      await alertAgencyLeads(
+        client.businessName,
+        "WhatsApp didn't take the message, so it wasn't sent. It retries every 5 minutes for 2 hours. Check the agency's WhatsApp connection.",
+      );
+    }
+    return "waiting";
   }
 
   await prisma.callrailLead.update({

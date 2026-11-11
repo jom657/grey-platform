@@ -13,7 +13,9 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
-import { dropPortalAccessIfWhiteLabel } from "@/lib/agencies/portal-access";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { setMagnetGbpLogin } from "@/lib/magnet/clients-admin";
+import { dropPortalAccessForProject, dropPortalAccessIfWhiteLabel } from "@/lib/agencies/portal-access";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { applyClientAccountPatch } from "@/lib/clients/update";
 import {
@@ -227,6 +229,10 @@ export async function setClientAgency(id: string, agencyId: string): Promise<Cli
   const updated = await prisma.clientAccount.update({ where: { id }, data: { agencyId } });
   await dropPortalAccessIfWhiteLabel(id, agencyId);
   clearAgencyGoogleCache();
+  // Back to Magnet: the loader reads this client with our login again.
+  if (agencyId === HOUSE_AGENCY_ID && updated.magnetClientId != null) {
+    await setMagnetGbpLogin(updated.magnetClientId, null).catch(() => {});
+  }
   await syncClientAccountToMagnet(updated);
   revalidatePath("/analytics/clients");
   return returnWithProject(id);
@@ -346,6 +352,7 @@ export async function setClientAccountProject(
       },
     });
   });
+  await dropPortalAccessForProject(projectId);
 
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");

@@ -26,13 +26,18 @@ Without those files it falls back to environment variables: MAGNET_DATABASE_URL,
 GOOGLE_GBP_CLIENT_ID, GOOGLE_GBP_CLIENT_SECRET, GOOGLE_GBP_REFRESH_TOKEN.
 
 White-label agencies: each agency's Google login goes in its own
-token_info_gmb_<agency>.json next to the others, in the same format as
-token_info_gmb.json. A location is read with the first token that can reach it.
+token_info_gmb_<agency id>.json next to the others (the MagnetOS agency id, as
+shown on the agency's page), in the same format as token_info_gmb.json.
+MagnetOS writes that agency id into `clients.gbp_login` for the agency's
+clients. A location is read only with its client's login: ours when
+gbp_login is empty, else that agency's file. With no file for the agency, its
+locations fail and are recorded; they are never read with our login.
 
-Setup: the three gbp_* tables are created automatically on startup. One
-statement needs elevated rights and is NOT run for you; if it is missing the
+Setup: the three gbp_* tables are created automatically on startup. Two
+statements need elevated rights and are NOT run for you; if one is missing the
 loader exits and prints it:
   ALTER TABLE clients ADD COLUMN IF NOT EXISTS gbp_location_ids text;
+  ALTER TABLE clients ADD COLUMN IF NOT EXISTS gbp_login text;
 
 First run (60 days of daily metrics plus the last 2 keyword months; a location
 seen for the first time gets the same history automatically):
@@ -102,7 +107,12 @@ CREATE TABLE IF NOT EXISTS gbp_ingest_state (
 );
 """
 
-CLIENTS_COLUMN_SQL = "ALTER TABLE clients ADD COLUMN IF NOT EXISTS gbp_location_ids text;"
+# gbp_login: empty = our Google login, else the MagnetOS agency id whose
+# token_info_gmb_<agency id>.json reads this client's locations.
+CLIENTS_COLUMNS = {
+    "gbp_location_ids": "ALTER TABLE clients ADD COLUMN IF NOT EXISTS gbp_location_ids text;",
+    "gbp_login": "ALTER TABLE clients ADD COLUMN IF NOT EXISTS gbp_login text;",
+}
 
 # --- parsing helpers (pure) ---
 
@@ -136,14 +146,23 @@ def normalize_location_id(token: str) -> str | None:
     return token or None
 
 
-def location_ids_from_clients(rows: list[tuple[int, str | None]]) -> list[str]:
-    ids: set[str] = set()
-    for _client_id, raw in rows:
+def location_ids_from_clients(rows: list[tuple]) -> list[str]:
+    return sorted(location_logins(rows))
+
+
+def location_logins(rows: list[tuple]) -> dict[str, str | None]:
+    """{location id: the Google login that reads it}. Rows are (client id,
+    gbp_location_ids[, gbp_login]); no login means ours. An id listed by both a
+    house client and an agency's client belongs to the agency."""
+    logins: dict[str, str | None] = {}
+    for row in rows:
+        raw = row[1]
+        login = (row[2] if len(row) > 2 else None) or None
         for part in (raw or "").split(","):
             loc = normalize_location_id(part)
-            if loc:
-                ids.add(loc)
-    return sorted(ids)
+            if loc and (loc not in logins or login):
+                logins[loc] = login if login else logins.get(loc)
+    return logins
 
 
 def _to_int(value) -> int | None:
@@ -336,39 +355,23 @@ class GbpApi:
                 return items
 
 
-class MultiApi:
-    """Several Google logins behind one API. A location is read with the first
-    login that can reach it, and that login is remembered for the rest of the run.
-    Only "no access" and a dead token move on: a server error stays an error, so
-    a Google outage can't look like nobody having access."""
+class LoginRouter:
+    """Our Google login plus one per white-label agency. A location is read only
+    with the login of the client it belongs to (`clients.gbp_login`): ours when
+    that is empty, else the agency's token file. Never a fallback to ours, since
+    an agency's client must not be read with our account."""
 
-    def __init__(self, apis):
-        self._apis = list(apis)
-        self._by_location = {}
+    def __init__(self, ours, agencies: dict):
+        self._ours = ours
+        self._agencies = dict(agencies)
 
-    def access_token(self) -> str:
-        return self._apis[0].access_token()
-
-    def _call(self, method: str, location_id: str, *args):
-        known = self._by_location.get(location_id)
-        if known is not None:
-            return getattr(known, method)(location_id, *args)
-        failure = None
-        for api in self._apis:
-            try:
-                result = getattr(api, method)(location_id, *args)
-            except (LocationError, TokenError) as exc:
-                failure = exc
-                continue
-            self._by_location[location_id] = api
-            return result
-        raise failure
-
-    def fetch_daily(self, location_id: str, start: date, end: date) -> dict:
-        return self._call("fetch_daily", location_id, start, end)
-
-    def fetch_keywords(self, location_id: str, month: date) -> list:
-        return self._call("fetch_keywords", location_id, month)
+    def for_login(self, login: str | None):
+        if not login:
+            return self._ours
+        api = self._agencies.get(login)
+        if api is None:
+            raise TokenError(f"no token_info_gmb_{login}.json for this location's agency")
+        return api
 
 
 class MagnetStore:
@@ -400,13 +403,13 @@ class MagnetStore:
     def active_client_location_rows(self) -> list:
         with self._conn.cursor() as cur:
             cur.execute(
-                "SELECT id, gbp_location_ids FROM clients "
+                "SELECT id, gbp_location_ids, gbp_login FROM clients "
                 "WHERE client_status IS DISTINCT FROM false "
                 "AND gbp_location_ids IS NOT NULL AND btrim(gbp_location_ids) <> ''"
             )
             rows = cur.fetchall()
         self._conn.commit()
-        return [(r[0], r[1]) for r in rows]
+        return [(r[0], r[1], r[2]) for r in rows]
 
     def ensure_schema(self) -> None:
         # Idempotent; needs CREATE TABLE only.
@@ -420,18 +423,21 @@ class MagnetStore:
                 (list(self.TABLES),),
             )
             found = {r[0] for r in cur.fetchall()}
-            cur.execute(
-                "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
-                "AND table_name = 'clients' AND column_name = 'gbp_location_ids'"
-            )
-            has_column = cur.fetchone() is not None
+            missing = []
+            for column, sql in CLIENTS_COLUMNS.items():
+                cur.execute(
+                    "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+                    f"AND table_name = 'clients' AND column_name = '{column}'"
+                )
+                if cur.fetchone() is None:
+                    missing.append(sql)
         self._conn.commit()
         if found != set(self.TABLES):
             raise SystemExit("gbp_* tables are missing and could not be created")
-        if not has_column:
+        if missing:
             raise SystemExit(
-                "clients.gbp_location_ids is missing. Run this once with an elevated "
-                "role, then retry: " + CLIENTS_COLUMN_SQL
+                "clients columns are missing. Run this once with an elevated role, then retry: "
+                + " ".join(missing)
             )
 
     def state(self, location_id: str):
@@ -524,15 +530,18 @@ def _ingest_location(api, store, location_id, today, backfill, dry_run) -> int:
 def run(api, store, today: date, *, force_backfill=False, only_location=None,
         dry_run=False) -> RunSummary:
     started = time.monotonic()
-    ids = location_ids_from_clients(store.active_client_location_rows())
+    logins = location_logins(store.active_client_location_rows())
+    ids = sorted(logins)
     if only_location:
         ids = [i for i in ids if i == only_location]
     ok = failed = rows = 0
     for location_id in ids:
         try:
+            # A LoginRouter picks the location's own login; a plain GbpApi is ours.
+            loc_api = api.for_login(logins[location_id]) if hasattr(api, "for_login") else api
             state = store.state(location_id)
             backfill = force_backfill or state is None or not state.get("backfilled_at")
-            rows += _ingest_location(api, store, location_id, today, backfill, dry_run)
+            rows += _ingest_location(loc_api, store, location_id, today, backfill, dry_run)
             ok += 1
         except Exception as exc:  # one location must never stop the others
             failed += 1
@@ -561,11 +570,12 @@ def _read_json(path: str) -> dict | None:
 
 
 def load_credentials(base_dir: str) -> tuple:
-    """(db connect info, [(client_id, client_secret, refresh_token), ...]).
+    """(db connect info, our token, {agency id: token}), each token being
+    (client_id, client_secret, refresh_token).
 
-    The first token is ours; any token_info_gmb_*.json are agencies', in name
-    order. Prefers credentials.json / token_info_gmb.json in `base_dir`, falling back
-    to environment variables. Raises SystemExit naming whatever is missing."""
+    Agencies' tokens come from token_info_gmb_<agency id>.json. Prefers
+    credentials.json / token_info_gmb.json in `base_dir`, falling back to
+    environment variables. Raises SystemExit naming whatever is missing."""
     config = _read_json(os.path.join(base_dir, "credentials.json"))
     if config is not None:
         missing = [k for k in DB_KEYS if not config.get(k)]
@@ -590,7 +600,7 @@ def load_credentials(base_dir: str) -> tuple:
                              + ", ".join(missing))
         google = tuple(os.environ[n] for n in ENV_GOOGLE)
 
-    tokens = [google]
+    agencies = {}
     for path in sorted(glob.glob(os.path.join(glob.escape(base_dir), "token_info_gmb_*.json"))):
         # A bad agency file must not stop everyone else's data.
         try:
@@ -603,8 +613,9 @@ def load_credentials(base_dir: str) -> tuple:
             print(f"gbp-ingest: skipping {os.path.basename(path)}, missing: {', '.join(missing)}",
                   file=sys.stderr)
             continue
-        tokens.append(tuple(agency_token[k] for k in GOOGLE_KEYS))
-    return dsn, tokens
+        agency_id = os.path.basename(path)[len("token_info_gmb_"):-len(".json")]
+        agencies[agency_id] = tuple(agency_token[k] for k in GOOGLE_KEYS)
+    return dsn, google, agencies
 
 
 def main(argv=None) -> int:
@@ -615,12 +626,20 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        dsn, tokens = load_credentials(os.path.dirname(os.path.abspath(__file__)))
+        dsn, ours_token, agency_tokens = load_credentials(os.path.dirname(os.path.abspath(__file__)))
         store = MagnetStore(dsn)
         store.ensure_schema()
-        apis = [GbpApi(*token) for token in tokens]
-        api = apis[0] if len(apis) == 1 else MultiApi(apis)
-        api.access_token()
+        ours = GbpApi(*ours_token)
+        api = LoginRouter(ours, {a: GbpApi(*t) for a, t in agency_tokens.items()})
+        try:
+            ours.access_token()
+        except Exception as exc:
+            # Our login failing shouldn't stop the agencies' clients. Each of our
+            # locations then fails on its own and is recorded.
+            if not agency_tokens:
+                raise
+            print(f"gbp-ingest: our Google login failed, agencies' clients still run: {exc}",
+                  file=sys.stderr)
     except SystemExit as exc:
         print(f"gbp-ingest: setup failed: {exc}", file=sys.stderr)
         return 1

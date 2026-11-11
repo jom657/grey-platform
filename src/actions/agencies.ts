@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { cookies } from "next/headers";
 import { saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
+import { pullAgencyGbpIds, pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
 import {
   AGENCY_SCOPE_COOKIE,
   DEFAULT_AGENCY_FEATURES,
@@ -146,10 +147,11 @@ export async function setAgencyFeatures(id: string, features: string[]): Promise
   if (refused) return refused;
   const automations = await prisma.automation.findMany({ select: { key: true } });
   const known = new Set<string>([...TOOL_FEATURES, ...automations.map((a) => automationFeature(a.key))]);
-  await prisma.agency.update({
-    where: { id },
-    data: { features: [...new Set(features)].filter((f) => known.has(f)) },
-  });
+  const saved = [...new Set(features)].filter((f) => known.has(f));
+  await prisma.agency.update({ where: { id }, data: { features: saved } });
+  // Analytics only gets an agency's GBP ids while it has GBP turned on.
+  if (saved.includes("tool:gbp")) await pushAgencyGbpIds(id).catch(() => {});
+  else await pullAgencyGbpIds(id).catch(() => {});
   revalidatePath(PATH);
   revalidatePath(`${PATH}/${id}`);
   revalidatePath("/", "layout");
@@ -277,6 +279,7 @@ export async function disconnectAgencyService(
   await requireAgencyManager();
   await prisma.agencyConnection.deleteMany({ where: { agencyId, service } });
   clearAgencyGoogleCache();
+  if (service === "GOOGLE_GBP") await pullAgencyGbpIds(agencyId).catch(() => {});
   revalidatePath(`${PATH}/${agencyId}`);
   return { ok: true };
 }

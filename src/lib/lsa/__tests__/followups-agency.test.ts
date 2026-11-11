@@ -42,6 +42,17 @@ it("sends no follow-up for a white-label lead that isn't ready", async () => {
   expect(config).not.toHaveBeenCalled();
 });
 
+it("leaves parked white-label leads out of the batch so house leads still get through", async () => {
+  const findMany = prisma.lsaLead.findMany as jest.Mock;
+  findMany
+    .mockResolvedValueOnce([{ lsaCustomerId: "222" }, { lsaCustomerId: "333" }, { lsaCustomerId: "111" }])
+    .mockResolvedValueOnce([]);
+  await tickLsaFollowups();
+  const batch = findMany.mock.calls[1][0];
+  expect(batch.where.lsaCustomerId).toEqual({ notIn: ["222"] });
+  expect(batch.orderBy).toEqual({ nextFollowupAt: "asc" });
+});
+
 it("handles a follow-up for a ready white-label lead", async () => {
   (prisma.lsaLead.findMany as jest.Mock).mockResolvedValue([{ id: "l1", lsaCustomerId: "333" }]);
   await tickLsaFollowups().catch(() => {});

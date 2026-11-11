@@ -4,6 +4,7 @@ import { getAgencyScope, magnetClientFilter } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { dropPortalAccessForProject } from "@/lib/agencies/portal-access";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 
 /** Access scope for the analytics surface.
@@ -1058,6 +1059,7 @@ export async function linkProjectToMagnetClient(
     where: { id: projectId },
     data: { clientAccountId: account?.id ?? null },
   });
+  if (account) await dropPortalAccessForProject(projectId);
   revalidatePath(`/projects/${projectId}`);
   revalidatePath(`/analytics`);
 }

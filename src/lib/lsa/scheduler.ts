@@ -123,16 +123,28 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
 export async function tickLsaFollowups(): Promise<{ ran: number; failed: number }> {
   if (!isAdsReplyConfigured()) return { ran: 0, failed: 0 };
   const now = new Date();
-  const due = await prisma.lsaLead.findMany({
-    where: {
-      status: LsaLeadStatus.NEW,
-      sequenceComplete: false,
-      nextFollowupAt: { lte: now, not: null },
-    },
-    take: BATCH,
-  });
+  const dueWhere = {
+    status: LsaLeadStatus.NEW,
+    sequenceComplete: false,
+    nextFollowupAt: { lte: now, not: null },
+  };
   const [whiteLabel, readyIds] = await Promise.all([whiteLabelLsaCustomerIds(), readyWhiteLabelLsaIds()]);
   const ready = new Set([...readyIds].map(lsaDigits));
+  // Leads whose agency login isn't usable stay due until it is. Leave them out
+  // of the batch, or 50 of them would starve every other client's follow-ups.
+  const dueAccounts = await prisma.lsaLead.findMany({
+    where: dueWhere,
+    distinct: ["lsaCustomerId"],
+    select: { lsaCustomerId: true },
+  });
+  const parked = dueAccounts
+    .map((a) => a.lsaCustomerId)
+    .filter((id) => whiteLabel.has(lsaDigits(id)) && !ready.has(lsaDigits(id)));
+  const due = await prisma.lsaLead.findMany({
+    where: { ...dueWhere, ...(parked.length ? { lsaCustomerId: { notIn: parked } } : {}) },
+    orderBy: { nextFollowupAt: "asc" },
+    take: BATCH,
+  });
   let ran = 0;
   let failed = 0;
 

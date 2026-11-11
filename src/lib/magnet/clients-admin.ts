@@ -69,6 +69,16 @@ export async function updateMagnetClient(
   return row;
 }
 
+/**
+ * Which Google login the GBP loader reads this client's locations with: null =
+ * ours, else the MagnetOS agency id (its token_info_gmb_<id>.json). Kept out of
+ * EDITABLE_COLUMNS on purpose: those are selected on every read, and this column
+ * only exists once `ALTER TABLE clients ADD COLUMN gbp_login text` has run.
+ */
+export async function setMagnetGbpLogin(id: number, login: string | null): Promise<void> {
+  await magnetExecute(`UPDATE clients SET gbp_login = $1 WHERE id = $2`, [login, id]);
+}
+
 export async function deleteMagnetClient(id: number): Promise<void> {
   const result = await magnetExecute(
     `DELETE FROM clients WHERE id = $1`,

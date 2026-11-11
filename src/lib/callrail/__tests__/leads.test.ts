@@ -20,7 +20,7 @@ jest.mock("@/lib/agencies/connections", () => ({
 }));
 
 import prisma from "@/lib/prisma";
-import { getConnectionSecrets } from "@/lib/agencies/connections";
+import { getConnectionSecrets, markConnectionBroken } from "@/lib/agencies/connections";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { sendAgencyLeadMessage } from "@/lib/whatsapp/agent-send";
 import { getCall } from "../client";
@@ -158,6 +158,35 @@ describe("failures", () => {
     expect(alert).toContain("Example Plumbing");
     expect(alert).not.toContain("Pat Smith");
     expect(alert).not.toContain("5551234567");
+  });
+
+  it("puts the lead back to retry when WhatsApp rejects the send (nothing went out)", async () => {
+    send.mockResolvedValue({ ok: false, error: "Whapi /messages/text → 409: phone offline", code: "SEND_FAILED" });
+    expect(await handleCall("a1", call, at(5))).toBe("waiting");
+    const back = db.callrailLead.updateMany.mock.calls[1][0];
+    expect(back.where).toEqual({ callId: "CAL1", status: "SENDING" });
+    expect(back.data.status).toBe("PENDING");
+    expect(db.callrailLead.update).not.toHaveBeenCalled();
+    expect(notifyDiscord).toHaveBeenCalledTimes(1);
+  });
+
+  it("alerts once for a rejected send, not on every retry", async () => {
+    db.callrailLead.upsert.mockResolvedValue({ status: "PENDING", error: "Will retry: earlier" });
+    send.mockResolvedValue({ ok: false, error: "Whapi /messages/text → 503: busy", code: "SEND_FAILED" });
+    await handleCall("a1", call, at(5));
+    expect(notifyDiscord).not.toHaveBeenCalled();
+  });
+
+  it("marks the agency's WhatsApp broken when Whapi refuses the token", async () => {
+    send.mockResolvedValue({ ok: false, error: "Whapi /messages/text → 401: unauthorized", code: "SEND_FAILED" });
+    expect(await handleCall("a1", call, at(5))).toBe("waiting");
+    expect(markConnectionBroken).toHaveBeenCalledWith("a1", "WHATSAPP", expect.any(String));
+  });
+
+  it("still fails (never resends) when the outcome is unknown", async () => {
+    send.mockResolvedValue({ ok: false, error: "fetch failed", code: "SEND_FAILED" });
+    expect(await handleCall("a1", call, at(5))).toBe("failed");
+    expect(db.callrailLead.update.mock.calls[0][0].data.status).toBe("FAILED");
   });
 
   it("records FAILED when the send throws", async () => {
