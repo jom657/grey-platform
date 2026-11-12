@@ -885,6 +885,17 @@ The dashboard layout (`src/app/(dashboard)/layout.tsx`) places the `<Sidebar />`
 ### Reuse before building
 Before designing or planning any new feature, skill, prompt or integration, **search GitHub (and the web) for open-source projects and Claude Code skills that already do it**. Check our own skills too (`.claude/skills/` here and in the `claude-sidecar` repo). Compare the options (fit for local-service SEO clients, license, stars and activity, how much would need trimming) against building it ourselves, and say which you recommend and why. Prefer adapting a proven project or skill: vendor a pinned snapshot, keep its LICENSE/NOTICE + attribution, and trim it to our use. Write from scratch only when nothing suitable exists or adapting would cost more than building.
 
+### Design every feature for white-label agencies too
+MagnetOS serves Magnet Marketing **and** white-label agencies (see "White-label agencies" above). When designing or planning any new feature, automation, tool, integration or client-facing surface, decide up front how it works for a white-label agency's clients, not only for Magnet's. Put the answers in the spec/plan under a **"White label"** heading (or say in one line why the feature doesn't apply), and raise anything unclear with the user before building:
+
+1. **Whose accounts?** House clients use our env vars / `WhatsappConnection`; a white-label client uses only its agency's `AgencyConnection` (`getAgencyForClient` / `getAgencyForProject`). Missing or broken → fail with `AgencyConnectionError`. **Never fall back to our logins.** If the agency needs a new login type, plan its connect flow on the agency page.
+2. **Does it reach the client?** White-label clients hear nothing automatic from us (CallRail leads are the only exception). Any email, WhatsApp, portal access, report or reply path must go through the existing guards (`sendEmail` white-label drop, `group-policy.ts`, portal-access helpers) or add its own refusal, and never shows the Magnet name or branding.
+3. **Is it a per-agency feature?** If agencies should be able to have it or not, give it a feature key (`tool:<name>` in `TOOL_FEATURES`, or `automation:<key>`), enforce it server-side with `featureClientWhere` / `clientHasFeature` / `featureBlockFor` in actions, schedulers, Run now, REST and MCP tools (not just by hiding UI), and decide whether new agencies get it by default.
+4. **Data and analytics:** white-label platform ids are not sent to the magnet DB (except GBP ids under the agency's own `gbp_login`). Don't read or write magnet data for a white-label client with our credentials.
+5. **What the team sees:** lists and dashboards follow the agency switcher (`getAgencyScope` + `clientScopeWhere` / `projectScopeWhere`) for display only; company-only pages show `CompanyOnlyPage` on a white-label view. The switcher is never access control.
+6. **Agents:** MCP tools and REST routes that act on a client check the agency the same way the UI does; creating clients always needs an explicit `agencyId`.
+7. **Tests:** add at least one test with a white-label client (refused / uses the agency's login / sends nothing) next to the house-client test.
+
 ### Branches
 - `main` — production / PR target.
 - `staging` — pre-production gate. Feature branches merge here first (fast-forward when possible).
