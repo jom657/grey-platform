@@ -1,0 +1,47 @@
+---
+paths:
+  - "src/lib/magnet/**"
+  - "src/components/analytics/**"
+---
+
+# Analytics KPIs, Health Score, Overall Analysis
+
+### KPIs (`computeKpis` in `lib/magnet/queries.ts`)
+Six headline metrics, each carrying `{ current, prior, deltaPct }`:
+- **Paid spend** (FB Ads + Google Ads, with per-channel breakdown)
+- **Leads** (GHL forms + LSA, with per-source breakdown)
+- **Calls** (GHL call log)
+- **GA sessions** (all channels)
+- **GSC clicks** (organic)
+- **GSC impressions** (organic surface)
+
+Plus `leadsByDay`: one row per day in the current window for the floating sparkline.
+
+### Health Score system (`lib/magnet/health-score.ts`)
+A **0–100 SEO-weighted composite score** per client, where **50 = no change** vs the equal-length prior period.
+
+**Group weights** (sum to 1.0):
+- Rank — `0.35` (GSC avg position 60% + GSC impressions 40%)
+- Traffic — `0.30` (GSC clicks 50% + GA total users 50%)
+- Leads — `0.25` (LSA leads 40% + Ads conversions 35% + Ads phone calls 25%)
+- Ads — `0.10` (conv rate 50% + interactions 30% + clicks 20%)
+
+**Math**: each sub-metric becomes a `deltaPctOrNew(current, prior, smoothing)` (capped ±100), grouped into a `-100..+100` per-group score via weighted average, then composited and mapped to `0..100` via `50 + raw / 2`. Missing groups are excluded and remaining weights renormalized — so a client without Google Ads isn't penalized.
+
+**Bayesian smoothing**: each call site passes a per-metric `smoothing` constant (≈ the volume floor for that metric — `0.05` for ad conv rate). The delta divides by `prior + smoothing` instead of bare `prior`, so a small-volume site can't snap to ±100 just because it crossed a zero boundary. Real big movers still saturate; e.g. GSC clicks 0→3 now scores ~+11 (was +100), 0→250 scores +91 (still strong), 500→0 scores ~−95 (genuine drop preserved). This kills the bimodal "everyone is either Star/100 or Critical/0" artifact that low-data clients used to exhibit.
+
+**Volume floors** (current + prior combined must clear these or the metric is excluded entirely):
+- GSC impressions ≥ 100, GSC clicks ≥ 25, GA users ≥ 50
+- LSA leads ≥ 3, Ads conversions ≥ 3, Ads phone calls ≥ 3
+- Ads interactions ≥ 100, Ads clicks ≥ 100
+
+**Tier classification** (in priority order):
+1. **Tracking issue** — paid traffic flowing (≥100 interactions current) but 0 conversions logged both periods → likely broken Google Ads conversion tag. Hint: "audit Google Ads conversion tag."
+2. **No data** — all four sub-scores null. Excluded from portfolio score.
+3. **Critical override** — rank drop ≤ −50 OR traffic drop ≤ −50 AND composite < 50 → forced Critical regardless of score.
+4. **Standard thresholds** — `≥70 Star` / `≥58 Growing` / `≥42 Stable` / `≥30 At-risk` / `< 30 Critical`.
+
+**Portfolio score** = mean of rated rows (excludes `no-data` and `tracking-issue`). Surfaced top-right of the Client Health card.
+
+### Overall Analysis (`lib/magnet/analysis.ts`)
+Narrative summary card. `pickHeadline()` picks each client's biggest-absolute sub-score movement (e.g. "Traffic +100" vs "Rank -64") so the winners/losers list answers *what's driving each client this period*. Bullets describe portfolio-level moves in organic surface, clicks, rank, conversions. Driven entirely off the same SEO-weighted sub-scores as Client Health, so the two cards always agree.

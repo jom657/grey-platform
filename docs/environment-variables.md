@@ -1,0 +1,199 @@
+# Environment variables
+
+Every env var MagnetOS reads, with what happens when it's unset. Moved out of CLAUDE.md.
+
+```env
+AUTH_SECRET="your-secret-key"
+DATABASE_URL="postgresql://..."
+NEXTAUTH_URL="http://localhost:3000"
+NEXT_PUBLIC_APP_URL="http://localhost:3000"
+
+# Email — sent via Gmail API (OAuth2). Reuses the Gmail/Drive OAuth
+# credentials below (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET /
+# GMAIL_REFRESH_TOKEN / GMAIL_USER_EMAIL). When those are unset, email
+# sending is a silent no-op. No Resend / EMAIL_FROM env vars are used.
+
+# Cron security - optional (used by /api/email/digest route auth)
+CRON_SECRET="your-cron-secret"
+
+# AI task enrichment - optional, falls back to raw message text if not set
+ANTHROPIC_API_KEY="sk-ant-..."
+
+# AI Agents — embeddings (one of these required for KB ingestion)
+VOYAGE_API_KEY="pa-..."        # preferred — voyage-3
+OPENAI_API_KEY="sk-..."        # fallback — text-embedding-3-small @ 1024 dim
+
+# AI Agents — self-hosted transcription (faster-whisper on the sidecar VPS).
+# When BOTH are set, KB audio/video is transcribed there instead of the OpenAI
+# Whisper API (no per-minute cost, no 25 MB cap). Unset → falls back to the
+# OpenAI whisper-1 path (needs OPENAI_API_KEY). URL is the origin only (no
+# /transcribe suffix). Service lives in the magnetos-claude-sidecar repo
+# (transcribe-service/, co-deployed with the Claude Code sidecar).
+TRANSCRIBE_SERVICE_URL="https://transcribe.magnetos.io"
+TRANSCRIBE_SERVICE_TOKEN="..."
+
+# AI Agents — agency identity, used in client update emails
+AGENCY_NAME="Magnet Marketing SEO"   # appears as the email sign-off
+
+# Analytics — read connection to the magnet source-of-truth Postgres.
+# When unset, the /analytics page renders a "not configured" banner and skips queries.
+MAGNET_DATABASE_URL="postgresql://reader:***@host:5432/magnet"
+
+# Analytics admin writes — optional. When set, /analytics/clients edits/inserts use this
+# write-capable role. Falls back to MAGNET_DATABASE_URL if unset (so upgrading the
+# existing user's role works with no extra config).
+MAGNET_DATABASE_URL_WRITE="postgresql://writer:***@host:5432/magnet"
+
+# Analytics — Google Local Services API (LSA) live KPIs.
+# When any of these are missing, the LSA KPI panel renders a
+# "Not configured" notice; the magnet-DB-driven LSA sub-cards still work.
+GOOGLE_ADS_CLIENT_ID="..."
+GOOGLE_ADS_CLIENT_SECRET="..."
+GOOGLE_ADS_REFRESH_TOKEN="..."       # must include adwords scope
+GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
+# Required for LSA Auto-Reply (the Google Ads API v22 write path —
+# appendLeadConversation / provideLeadFeedback — used by src/lib/lsa/ads-api.ts).
+# NOT required for the read-only Local Services API report above, which only
+# needs OAuth2. Confirmed working against the live account.
+GOOGLE_ADS_DEVELOPER_TOKEN="..."
+
+# Analytics — Bing Webmaster Tools (Bing Search Console section).
+# When unset, the Bing section renders a "not configured" notice and skips
+# the network call. Get a key at https://www.bing.com/webmasters → Settings
+# → API Access. Cached for 1 hour per site in-process.
+BING_WEBMASTER_API_KEY="..."
+
+# Analytics — Site Health (Core Web Vitals via PageSpeed Insights). Free key
+# from Google Cloud → enable "PageSpeed Insights API" → Credentials → API key.
+# When unset, the Site Health tab renders "not configured". Cached 12h per
+# (site, strategy: mobile/desktop).
+PAGESPEED_API_KEY="AIza..."
+
+# HighLevel (GHL) integration — OAuth Marketplace app credentials.
+# When CLIENT_ID / CLIENT_SECRET are unset, /admin/integrations/crm renders
+# a setup checklist instead of an install button. Create the app at
+# https://marketplace.gohighlevel.com/ → Manage → Secrets. The Redirect
+# URL whitelist in the portal must include
+# ${NEXT_PUBLIC_APP_URL}/api/integrations/crm/oauth/callback — HighLevel
+# rejects any redirect URL containing "ghl", "highlevel", or
+# "leadconnector", which is why every public route path uses "crm".
+GHL_CLIENT_ID="..."
+GHL_CLIENT_SECRET="..."
+# HMAC shared secret for verifying inbound webhooks. Generate on the same
+# Secrets page (Shared secret → Generate key). Required only when wiring
+# webhooks (Phase 2) — leave unset until then.
+GHL_WEBHOOK_SECRET="..."
+
+# Prisma migrations — separate shadow DB on the same VPS
+SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"
+
+# Gmail OAuth (also used for Google Drive)
+GMAIL_CLIENT_ID="..."
+GMAIL_CLIENT_SECRET="..."
+GMAIL_REFRESH_TOKEN="..."
+GMAIL_USER_EMAIL="..."
+
+# AI Image Generation — optional. Keys are usually managed in-app at
+# /agents/settings (encrypted in the ApiKey table); these env vars are only
+# fallbacks for the very first boot before any key is configured.
+GOOGLE_GEMINI_API_KEY="..."          # for Gemini 2.5 Flash Image (Nano Banana)
+# OPENAI_API_KEY is reused for gpt-image-1 / DALL·E 3 — same key as the LLM.
+
+# Drive root where AI-generated images live. Per-project subfolders are
+# auto-created inside this folder on first generation. INTENTIONALLY
+# separate from the attachment root so visual-asset libraries don't mix
+# with task files. Falls back to Drive root when unset. Admin can also
+# override at /agents/settings (Image Generation section).
+GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID="..."
+
+# Inbox → Email Tasks (Cowork routine + Discord)
+# The bearer token Cowork uses to call /api/inbox/*. Generate with
+# `openssl rand -hex 32`. Required for the inbox routine to work.
+INBOX_API_TOKEN="..."
+
+# Discord webhook for new email-task notifications. Missing = silent
+# no-op (Discord notifications skip; task creation still works).
+DISCORD_WEBHOOK_EMAIL_TASKS="https://discord.com/api/webhooks/..."
+
+# Discord webhook for meeting-notes routine. POSTs to /api/inbox/tasks
+# from that routine include notifyChannel="meeting-notes" so they route
+# here instead of the email-tasks channel. Missing = silent no-op.
+DISCORD_WEBHOOK_MEETING_NOTES="https://discord.com/api/webhooks/..."
+
+# Discord webhook for new/replied LSA leads. Missing = silent no-op.
+DISCORD_WEBHOOK_LSA_LEADS="https://discord.com/api/webhooks/..."
+
+# Discord webhook for new GBP reviews (Reputation Manager alerts, negatives
+# first). Missing = silent no-op.
+DISCORD_WEBHOOK_GBP_REVIEWS="https://discord.com/api/webhooks/..."
+
+# Blog local posts: Google Maps Embed API key (free) for the map on LOCAL posts.
+# Visible in page HTML: restrict it to the Maps Embed API. Unset → the "Find us on
+# Google" link only.
+GOOGLE_MAPS_EMBED_API_KEY="AIza..."
+
+# Blog & Social video embeds: YouTube Data API v3 key (read-only; lists a client's
+# uploads). Falls back to GOOGLE_API_KEY. Unset → the writer gets no videos.
+YOUTUBE_API_KEY="AIza..."
+
+# Blog YouTube upload: a separate Google OAuth web client (YouTube Data API v3
+# enabled). Redirect URI: ${NEXT_PUBLIC_APP_URL}/api/integrations/youtube/oauth/callback.
+# Unset → Connect YouTube is disabled. A project created after 2020-07-28 needs
+# YouTube's API audit, else uploads are forced private.
+GOOGLE_YOUTUBE_CLIENT_ID="..."
+GOOGLE_YOUTUBE_CLIENT_SECRET="..."
+
+# Blog Facebook & Instagram (Reels + posts): a Meta app (Business type) with
+# Facebook Login for Business + Instagram. Redirect URI:
+# ${NEXT_PUBLIC_APP_URL}/api/integrations/meta/oauth/callback. Unset → Connect
+# Facebook is disabled. Team members who connect clients must be app testers
+# (standard access) unless the app passed App Review.
+META_APP_ID="..."
+META_APP_SECRET="..."          # also signs appsecret_proof on every Graph call
+META_GRAPH_VERSION="v24.0"     # optional
+
+# Discord webhook for white-label call lead failures. Missing = no-op.
+DISCORD_WEBHOOK_AGENCY_LEADS="https://discord.com/api/webhooks/..."
+
+# Discord webhook for the Monthly highlights automation's end-of-run summary
+# (set the automation's Discord channel to "monthly-highlights"). Missing = no-op.
+DISCORD_WEBHOOK_MONTHLY_HIGHLIGHTS="https://discord.com/api/webhooks/..."
+
+# Discord webhook for the Blog & Social automation run digest. Missing = no-op.
+DISCORD_WEBHOOK_BLOG_SYNDICATION="https://discord.com/api/webhooks/..."
+
+# Video editor (Tools → Video editor). Optional override of the fixed "Video Editor"
+# Drive folder where edited videos are saved. Source caps + the sidecar run timeout
+# (keep STUDIO_RUN_TIMEOUT_MS equal to the sidecar's). Discord run digest optional.
+VIDEO_EDITOR_DRIVE_ROOT="<drive folder id>"
+VIDEO_EDITOR_MAX_FILES=200
+VIDEO_EDITOR_MAX_TOTAL_BYTES=4294967296
+VIDEO_EDITOR_MAX_FILE_BYTES=2147483648
+STUDIO_RUN_TIMEOUT_MS=3600000
+DISCORD_WEBHOOK_VIDEO_EDITOR="https://discord.com/api/webhooks/..."
+
+# Reserved for future wiring — not used in v1. The notifier supports
+# these channels but the call sites aren't built yet.
+# DISCORD_WEBHOOK_CLIENT_REQUESTS="..."
+# DISCORD_WEBHOOK_WHATSAPP_TASKS="..."
+
+# Vault (Vaultwarden via vault-bridge on srv1176248). Unset → legacy plaintext
+# writes, reveal reads legacy values, no collections created. Responses are
+# always redacted regardless.
+VAULT_BRIDGE_URL="https://vault-bridge.srv1176248.hstgr.cloud"
+VAULT_BRIDGE_TOKEN="..."          # collections, client logins, client reveal
+VAULT_BRIDGE_AGENCY_TOKEN="..."   # company list + reveal only (different secret)
+VAULTWARDEN_WEB_URL="https://vaultwarden-g3bj.srv1176248.hstgr.cloud"
+
+# Stripe — live billing status on the Clients Page (/analytics/clients).
+# When unset, the Clients Page falls back to manually-entered billing pills
+# (silent no-op). Read-only usage: subscriptions + invoices + customer
+# delinquency, batched and cached ~10 min.
+STRIPE_SECRET_KEY="sk_live_..."
+# Reserved for the future webhook phase (real-time push) — unused today.
+# STRIPE_WEBHOOK_SECRET="whsec_..."
+```
+
+**Deployment:** App runs on **Railway** (Docker). `vercel.json` crons do **not** run — email digests are scheduled via `node-cron` inside `instrumentation.ts`.
+
+**Note:** Google Drive integration reuses the Gmail OAuth credentials (`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`). The refresh token must include the `https://www.googleapis.com/auth/drive.file` scope in addition to Gmail scopes.
