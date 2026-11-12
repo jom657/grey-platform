@@ -17,6 +17,7 @@ import {
   type AgencySummary,
 } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
+import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
 import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -98,6 +99,7 @@ export async function createAgency(input: {
         features: DEFAULT_AGENCY_FEATURES,
       },
     });
+    queueAgencyDriveFolder(agency.id);
     revalidatePath(PATH);
     return { ok: true, id: agency.id };
   } catch (e) {

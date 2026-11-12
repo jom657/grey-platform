@@ -2,6 +2,7 @@ import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { ServiceCode } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
+import { queueClientDriveFolder } from "@/lib/agencies/drive-folders";
 import { getPackages, type Catalog, type ServiceSelection } from "@/lib/onboarding/catalog";
 
 const ALL_CODES = new Set<string>(Object.values(ServiceCode));
@@ -175,6 +176,7 @@ export async function ensureClientAccount(input: {
     select: { id: true },
   });
   void enqueueVaultCollection(created.id);
+  queueClientDriveFolder(created.id);
   return { id: created.id, created: true };
 }
 

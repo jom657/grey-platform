@@ -14,6 +14,7 @@ import { clientAccountCreateSchema } from "@/lib/clients/schema";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { queueClientDriveFolder } from "@/lib/agencies/drive-folders";
 import { setMagnetGbpLogin } from "@/lib/magnet/clients-admin";
 import { dropPortalAccessForProject, dropPortalAccessIfWhiteLabel } from "@/lib/agencies/portal-access";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
@@ -202,6 +203,7 @@ export async function createClientAccount(
   const created = await prisma.clientAccount.create({ data: parsed });
   // New clients get their Vaultwarden collection right away (best-effort, async).
   void enqueueVaultCollection(created.id);
+  queueClientDriveFolder(created.id);
   // Push down to the magnet warehouse so analytics can resolve it.
   await syncClientAccountToMagnet(created);
   revalidatePath("/analytics/clients");
@@ -228,6 +230,7 @@ export async function setClientAgency(id: string, agencyId: string): Promise<Cli
   if (role !== "ADMIN" && role !== "MANAGER") throw new Error("Forbidden");
   const updated = await prisma.clientAccount.update({ where: { id }, data: { agencyId } });
   await dropPortalAccessIfWhiteLabel(id, agencyId);
+  queueClientDriveFolder(id);
   clearAgencyGoogleCache();
   // Back to Magnet: the loader reads this client with our login again.
   if (agencyId === HOUSE_AGENCY_ID && updated.magnetClientId != null) {
