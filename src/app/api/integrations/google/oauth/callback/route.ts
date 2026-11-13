@@ -7,6 +7,12 @@ import { saveConnection } from "@/lib/agencies/connections";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { exchangeAgencyGoogleCode, verifyAgencyGoogleState } from "@/lib/agencies/google-oauth";
 import { pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
+import {
+  LINK_USER_PREFIX,
+  claimSignInLink,
+  findOpenSignInLinkById,
+  hasWorkingConnection,
+} from "@/lib/agencies/sign-in-links";
 
 export const dynamic = "force-dynamic";
 
@@ -26,10 +32,57 @@ async function gbpLabel(accessToken: string | null): Promise<string | null> {
   }
 }
 
+/** Saves the token, then refreshes what depends on it. */
+async function store(
+  state: { agencyId: string; service: "GOOGLE_GBP" | "GOOGLE_ADS"; managerCustomerId?: string },
+  refreshToken: string,
+  accessToken: string | null,
+): Promise<boolean> {
+  if (state.service === "GOOGLE_ADS") {
+    const managerCustomerId = state.managerCustomerId ?? "";
+    if (!managerCustomerId) return false;
+    await saveConnection(state.agencyId, "GOOGLE_ADS", { refreshToken, managerCustomerId }, `Manager account ${managerCustomerId}`);
+  } else {
+    await saveConnection(state.agencyId, "GOOGLE_GBP", { refreshToken }, await gbpLabel(accessToken));
+    await pushAgencyGbpIds(state.agencyId).catch(() => {});
+  }
+  clearAgencyGoogleCache();
+  return true;
+}
+
+/** The agency signed in through a link the team sent: no MagnetOS session. */
+async function fromLink(
+  req: NextRequest,
+  linkId: string,
+  state: { agencyId: string; service: "GOOGLE_GBP" | "GOOGLE_ADS"; managerCustomerId?: string },
+  code: string | null,
+) {
+  const done = (r: string) => NextResponse.redirect(new URL(`/connect/google/done?r=${r}`, req.url));
+  const link = await findOpenSignInLinkById(linkId);
+  if (!link || link.agencyId !== state.agencyId || link.service !== state.service) return done("expired");
+  if (await hasWorkingConnection(link.agencyId, link.service)) return done("already");
+  if (!code) return done("error");
+  try {
+    const { refreshToken, accessToken } = await exchangeAgencyGoogleCode(state.service, code);
+    // Claimed before saving, so two tabs racing on one link save at most once.
+    if (!(await claimSignInLink(link.id))) return done("expired");
+    const mcid = link.managerCustomerId ?? undefined;
+    if (!(await store({ ...state, managerCustomerId: mcid }, refreshToken, accessToken))) return done("error");
+  } catch (err) {
+    console.error("[agency-google] link connect failed:", err instanceof Error ? err.message : "error");
+    return done("error");
+  }
+  return done("connected");
+}
+
 export async function GET(req: NextRequest) {
   const params = new URL(req.url).searchParams;
   const state = verifyAgencyGoogleState(params.get("state") ?? "");
   if (!state) return new NextResponse("This sign-in link is invalid or has expired", { status: 400 });
+
+  if (state.userId.startsWith(LINK_USER_PREFIX)) {
+    return fromLink(req, state.userId.slice(LINK_USER_PREFIX.length), state, params.get("code"));
+  }
 
   const session = await auth();
   if (!session?.user?.id) return NextResponse.redirect(new URL("/login", req.url));
@@ -51,23 +104,10 @@ export async function GET(req: NextRequest) {
 
   try {
     const { refreshToken, accessToken } = await exchangeAgencyGoogleCode(state.service, code);
-    if (state.service === "GOOGLE_ADS") {
-      const managerCustomerId = state.managerCustomerId ?? "";
-      if (!managerCustomerId) return back("error");
-      await saveConnection(
-        state.agencyId,
-        "GOOGLE_ADS",
-        { refreshToken, managerCustomerId },
-        `Manager account ${managerCustomerId}`,
-      );
-    } else {
-      await saveConnection(state.agencyId, "GOOGLE_GBP", { refreshToken }, await gbpLabel(accessToken));
-      await pushAgencyGbpIds(state.agencyId).catch(() => {});
-    }
+    if (!(await store(state, refreshToken, accessToken))) return back("error");
   } catch (err) {
     console.error("[agency-google] connect failed:", err instanceof Error ? err.message : "error");
     return back("error");
   }
-  clearAgencyGoogleCache();
   return back("connected");
 }

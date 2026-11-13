@@ -6,6 +6,7 @@ jest.mock("@/lib/prisma", () => ({
     user: { findUnique: jest.fn() },
     callrailLead: { findMany: jest.fn(async () => []) },
     automation: { findMany: jest.fn(async () => []) },
+    agencySignInLink: { findMany: jest.fn(async () => []) },
     agency: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
