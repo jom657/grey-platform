@@ -2769,46 +2769,46 @@ model BlogPost {
 // result through job-scoped URLs (tokenHash, expires); MagnetOS delivers it to the
 // client's Drive "Media/Edited Videos" and embeds it when the post is published.
 model BlogVideo {
-  id               String    @id @default(cuid())
-  blogPostId       String    @unique
-  blogPost         BlogPost  @relation(fields: [blogPostId], references: [id], onDelete: Cascade)
-  clientAccountId  String
-  status           String // RENDERING | READY | FAILED
-  template         String?
-  tokenHash        String?
-  tokenExpiresAt   DateTime?
-  photoIds         Json // Drive file ids this job may download
-  driveFileId      String?
-  driveUrl         String?
-  thumbDriveFileId String?
-  title            String?
-  caption          String?   @db.Text
-  hashtags         Json?
-  notes            String?   @db.Text
-  error            String?   @db.Text
-  wpMediaId        Int?
-  wpUrl            String?
-  posterWpUrl      String?
-  requestedById    String?
-  startedAt        DateTime  @default(now())
+  id                  String           @id @default(cuid())
+  blogPostId          String           @unique
+  blogPost            BlogPost         @relation(fields: [blogPostId], references: [id], onDelete: Cascade)
+  clientAccountId     String
+  status              String // RENDERING | READY | FAILED
+  template            String?
+  tokenHash           String?
+  tokenExpiresAt      DateTime?
+  photoIds            Json // Drive file ids this job may download
+  driveFileId         String?
+  driveUrl            String?
+  thumbDriveFileId    String?
+  title               String?
+  caption             String?          @db.Text
+  hashtags            Json?
+  notes               String?          @db.Text
+  error               String?          @db.Text
+  wpMediaId           Int?
+  wpUrl               String?
+  posterWpUrl         String?
+  requestedById       String?
+  startedAt           DateTime         @default(now())
   // Set on the sidecar's `dequeued` frame (the render actually started after any
   // queue wait); the stale check counts from here.
-  renderStartedAt  DateTime?
-  finishedAt       DateTime?
+  renderStartedAt     DateTime?
+  finishedAt          DateTime?
   // Video editor version used as the post's video; pendingRunId = FINAL run awaited for it.
-  videoVersionId   String?
-  pendingRunId     String?
+  videoVersionId      String?
+  pendingRunId        String?
   // Upload to the client's YouTube channel (team click = approval, never automatic).
   youtubeStatus       String? // UPLOADING | UPLOADED | FAILED
   youtubeVideoId      String?
   youtubeUrl          String?
   youtubePrivacy      String? // as YouTube stored it ("private" = unaudited API project)
-  youtubeError        String?   @db.Text
+  youtubeError        String?          @db.Text
   youtubeClaimedAt    DateTime?
   youtubeUploadedAt   DateTime?
   youtubeUploadedById String?
-  shares           BlogVideoShare[]
-  updatedAt        DateTime  @updatedAt
+  shares              BlogVideoShare[]
+  updatedAt           DateTime         @updatedAt
 
   @@index([clientAccountId])
 }
@@ -2927,16 +2927,16 @@ model BlogVideoShare {
 }
 
 model SocialPost {
-  id          String           @id @default(cuid())
-  blogPostId  String
-  blogPost    BlogPost         @relation(fields: [blogPostId], references: [id], onDelete: Cascade)
-  channel     SocialChannel
-  text        String           @db.Text
-  status      SocialPostStatus @default(PENDING)
-  externalId  String?
-  url         String?
-  error       String?
-  publishedAt DateTime?
+  id               String           @id @default(cuid())
+  blogPostId       String
+  blogPost         BlogPost         @relation(fields: [blogPostId], references: [id], onDelete: Cascade)
+  channel          SocialChannel
+  text             String           @db.Text
+  status           SocialPostStatus @default(PENDING)
+  externalId       String?
+  url              String?
+  error            String?
+  publishedAt      DateTime?
   // A manual channel (LinkedIn / X / Pinterest) a person posted and marked
   // posted with the link (Tools → Content placements). Null for API posts.
   markedPostedById String?
@@ -3239,4 +3239,93 @@ model SeoFix {
   // in migration 20261027010000_seo_fix_open_unique (Prisma can't model it).
   @@index([clientAccountId, pageUrl, type])
   @@index([status, doneAt])
+}
+
+// ── SEO Utils import (docs/superpowers/specs/2026-11-13-seo-utils-import-design.md) ──
+// Read through the seo-utils-bridge. Runs are stored for every SEO Utils report;
+// they show for a client only through a CONFIRMED link to a house client.
+
+enum SeoUtilsKind {
+  GRID
+  AI
+  INDEXING
+}
+
+enum SeoUtilsLinkStatus {
+  SUGGESTED
+  CONFIRMED
+  IGNORED
+}
+
+// One SEO Utils source (GRID: report id as a string) and the client it belongs to.
+model SeoUtilsLink {
+  id              String               @id @default(cuid())
+  kind            SeoUtilsKind
+  sourceKey       String
+  label           String
+  clientAccountId String?
+  status          SeoUtilsLinkStatus   @default(SUGGESTED)
+  suggestedReason String? // "place_id" | "name"
+  keywordCount    Int                  @default(0)
+  updatedById     String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  changes         SeoUtilsLinkChange[]
+
+  @@unique([kind, sourceKey])
+  @@index([clientAccountId, kind, status])
+}
+
+// Who linked, re-linked or ignored a source, so a wrong link can be traced.
+model SeoUtilsLinkChange {
+  id           String             @id @default(cuid())
+  linkId       String
+  link         SeoUtilsLink       @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  userId       String
+  fromClientId String?
+  toClientId   String?
+  fromStatus   SeoUtilsLinkStatus
+  toStatus     SeoUtilsLinkStatus
+  createdAt    DateTime           @default(now())
+
+  @@index([linkId, createdAt])
+}
+
+// One finished SEO Utils Maps-grid run (snapshot), summarised by the bridge.
+model MapGridRun {
+  id          String           @id @default(cuid())
+  snapshotId  Int              @unique
+  reportId    Int
+  ranAt       DateTime
+  gridSize    Int
+  pointCount  Int
+  points      Json // [[lat, lng], ...] in the order of MapGridKeyword.ranks
+  competitors Json // top 5: { placeId, title, rating, reviews, avgRank, beatsInTop3 }
+  importedAt  DateTime         @default(now())
+  keywords    MapGridKeyword[]
+
+  @@index([reportId, ranAt])
+}
+
+model MapGridKeyword {
+  id      String     @id @default(cuid())
+  runId   String
+  run     MapGridRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  keyword String
+  avgRank Float // missing points count as 21
+  top3    Int
+  top10   Int
+  found   Int
+  ranks   Json // (number | null)[] per point
+
+  @@unique([runId, keyword])
+}
+
+// Import cursor + health per kind ("grid").
+model SeoUtilsSync {
+  kind          String    @id
+  cursor        String?
+  lastSuccessAt DateTime?
+  lastError     String?
+  lastErrorAt   DateTime?
 }
