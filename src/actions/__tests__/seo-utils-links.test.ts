@@ -13,6 +13,7 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("@/lib/role-guards", () => ({ rejectIfClient: jest.fn() }));
+jest.mock("@/lib/project-analytics/access", () => ({ requireProjectAnalyticsAccess: jest.fn() }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/seo-utils/import", () => ({ importSeoUtilsGrids: jest.fn() }));
 
