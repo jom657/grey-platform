@@ -25,6 +25,7 @@ import {
   Workflow,
   ListTodo,
   KeyRound,
+  MapPin,
   Images,
   Clapperboard,
   Newspaper,
@@ -309,6 +310,8 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
           { title: "Photos", href: "/tools/photos", icon: Images },
           { title: "Video editor", href: "/tools/video", icon: Clapperboard },
           { title: "Vault", href: "/tools/vault", icon: KeyRound },
+          // House clients only (SEO Utils runs on Magnet's account).
+          ...(isWhiteLabelView ? [] : [{ title: "SEO Utils", href: "/tools/seo-utils", icon: MapPin }]),
         ]
       : []),
   ], enabledFeatures);
