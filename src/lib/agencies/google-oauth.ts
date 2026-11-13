@@ -15,10 +15,19 @@ const SCOPES: Record<AgencyGoogleService, string> = {
 };
 const PURPOSE = "agency-google";
 
+/**
+ * The OAuth client for an agency sign-in. GOOGLE_AGENCY_<GBP|ADS>_CLIENT_* wins when
+ * both are set: a "Web application" client in the same Google Cloud project, since
+ * our own client may be a Desktop one, which can't take a redirect URI. Tokens are
+ * refreshed with this same client, so changing it means agencies sign in again.
+ */
 export function googleClientFor(service: AgencyGoogleService): { id: string; secret: string } | null {
-  const id = service === "GOOGLE_GBP" ? process.env.GOOGLE_GBP_CLIENT_ID : process.env.GOOGLE_ADS_CLIENT_ID;
-  const secret =
-    service === "GOOGLE_GBP" ? process.env.GOOGLE_GBP_CLIENT_SECRET : process.env.GOOGLE_ADS_CLIENT_SECRET;
+  const key = service === "GOOGLE_GBP" ? "GBP" : "ADS";
+  const agencyId = process.env[`GOOGLE_AGENCY_${key}_CLIENT_ID`];
+  const agencySecret = process.env[`GOOGLE_AGENCY_${key}_CLIENT_SECRET`];
+  if (agencyId && agencySecret) return { id: agencyId, secret: agencySecret };
+  const id = process.env[`GOOGLE_${key}_CLIENT_ID`];
+  const secret = process.env[`GOOGLE_${key}_CLIENT_SECRET`];
   return id && secret ? { id, secret } : null;
 }
 

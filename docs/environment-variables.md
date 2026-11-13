@@ -51,6 +51,20 @@ GOOGLE_ADS_CLIENT_ID="..."
 GOOGLE_ADS_CLIENT_SECRET="..."
 GOOGLE_ADS_REFRESH_TOKEN="..."       # must include adwords scope
 GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
+
+# White-label agency Google sign-in (Settings → Agencies → Connect Google).
+# Optional "Web application" OAuth clients, used instead of GOOGLE_GBP_* /
+# GOOGLE_ADS_* for agency sign-ins when both id and secret are set. Needed when
+# our own client is a Desktop one (the GBP client is), since only web clients
+# accept a redirect URI. Create each in the SAME Google Cloud project as our
+# client (API access is approved per project) and add
+# ${NEXT_PUBLIC_APP_URL}/api/integrations/google/oauth/callback as its redirect
+# URI. Agency tokens are refreshed with this client: changing it later means
+# every agency signs in again.
+GOOGLE_AGENCY_GBP_CLIENT_ID=""
+GOOGLE_AGENCY_GBP_CLIENT_SECRET=""
+GOOGLE_AGENCY_ADS_CLIENT_ID=""
+GOOGLE_AGENCY_ADS_CLIENT_SECRET=""
 # Required for LSA Auto-Reply (the Google Ads API v22 write path —
 # appendLeadConversation / provideLeadFeedback — used by src/lib/lsa/ads-api.ts).
 # NOT required for the read-only Local Services API report above, which only
