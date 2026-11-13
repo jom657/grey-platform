@@ -139,3 +139,25 @@ describe("factsToLines: Google Maps grid", () => {
     expect(factsToLines(facts({ maps, keywords: k })).keywords.join(" ")).not.toMatch(/Local Pack/);
   });
 });
+
+describe("factsToLines: Google Maps grid, not found in the top 20", () => {
+  it("never writes the internal rank 21", () => {
+    const lines = factsToLines(
+      facts({
+        maps: {
+          locations: [
+            {
+              label: "Acme",
+              avgRank: { current: 21, prior: 21 },
+              top3Share: { current: 0, prior: 0 },
+              movers: [{ keyword: "plumber", current: 3, prior: 21 }],
+            },
+          ],
+        },
+      })
+    ).gbp.join(" ");
+    expect(lines).not.toMatch(/\b21\b/);
+    expect(lines).toContain("Google Maps grid (Acme): not in the top 20, same as the month before.");
+    expect(lines).toContain("plumber from outside the top 20 to 3");
+  });
+});

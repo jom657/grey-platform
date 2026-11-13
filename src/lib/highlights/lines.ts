@@ -74,22 +74,36 @@ function keywordLine(k: NonNullable<MonthFacts["keywords"]>): string | null {
 
 const keep = (xs: (string | null)[]) => xs.filter((x): x is string => !!x);
 
-/** Google Maps grid lines (SEO Utils), per location. Ranks: lower is better. */
+/** Google Maps grid lines (SEO Utils), per location. Ranks: lower is better;
+ *  21 is the import's "not in the top 20" value and is never written as a number. */
+const NOT_FOUND = 21;
+const out20 = (n: number) => n >= NOT_FOUND;
+
+function avgRankLine(label: string, r: { current: number; prior: number | null }): string {
+  const head = `Google Maps grid (${label}):`;
+  if (r.prior == null) return out20(r.current) ? `${head} not in the top 20.` : `${head} average rank ${one(r.current)}.`;
+  if (out20(r.current) && out20(r.prior)) return `${head} not in the top 20, same as the month before.`;
+  if (out20(r.current)) return `${head} not in the top 20, from average rank ${one(r.prior)} the month before.`;
+  if (out20(r.prior)) return `${head} average rank ${one(r.current)}, up from outside the top 20 the month before.`;
+  return `${head} average rank ${one(r.current)}, from ${one(r.prior)} the month before.`;
+}
+
+function moverText(m: { keyword: string; current: number; prior: number }): string {
+  if (out20(m.prior)) return `${m.keyword} from outside the top 20 to ${one(m.current)}`;
+  if (out20(m.current)) return `${m.keyword} ${one(m.prior)} to outside the top 20`;
+  return `${m.keyword} ${one(m.prior)} to ${one(m.current)}`;
+}
+
 function mapLines(maps: MonthFacts["maps"]): string[] {
   const out: string[] = [];
   for (const l of maps?.locations ?? []) {
-    out.push(
-      l.avgRank.prior == null
-        ? `Google Maps grid (${l.label}): average rank ${one(l.avgRank.current)}.`
-        : `Google Maps grid (${l.label}): average rank ${one(l.avgRank.current)}, from ${one(l.avgRank.prior)} the month before.`
-    );
+    out.push(avgRankLine(l.label, l.avgRank));
     out.push(
       l.top3Share.prior == null
         ? `Top 3 on ${one(l.top3Share.current)}% of the grid.`
         : `Top 3 on ${one(l.top3Share.current)}% of the grid, from ${one(l.top3Share.prior)}%.`
     );
-    if (l.movers.length)
-      out.push(`Biggest moves: ${l.movers.map((m) => `${m.keyword} ${one(m.prior)} to ${one(m.current)}`).join("; ")}.`);
+    if (l.movers.length) out.push(`Biggest moves: ${l.movers.map(moverText).join("; ")}.`);
   }
   return out;
 }

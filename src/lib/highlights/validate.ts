@@ -80,16 +80,18 @@ export function allowedNumbers(f: MonthFacts, block?: Block): Set<string> {
     for (const l of f.maps.locations) {
       // Location names can hold street or suite numbers ("627 W Enid Ave").
       for (const n of l.label.match(/\d+(?:\.\d+)?/g) ?? []) addVariants(out, Number(n));
-      addVariants(out, l.avgRank.current);
-      addVariants(out, l.avgRank.prior);
-      if (l.avgRank.prior != null) addVariants(out, l.avgRank.prior - l.avgRank.current);
+      // 21 = "not in the top 20": never a number the text may use, nor any change from it.
+      const rank = (v: number | null) => (v != null && v < 21 ? v : null);
+      addVariants(out, rank(l.avgRank.current));
+      addVariants(out, rank(l.avgRank.prior));
+      if (rank(l.avgRank.prior) != null && rank(l.avgRank.current) != null) addVariants(out, l.avgRank.prior! - l.avgRank.current);
       pct(out, l.top3Share.current);
       pct(out, l.top3Share.prior);
       if (l.top3Share.prior != null) pct(out, l.top3Share.current - l.top3Share.prior);
       for (const m of l.movers) {
-        addVariants(out, m.current);
-        addVariants(out, m.prior);
-        addVariants(out, m.prior - m.current);
+        addVariants(out, rank(m.current));
+        addVariants(out, rank(m.prior));
+        if (rank(m.current) != null && rank(m.prior) != null) addVariants(out, m.prior - m.current);
       }
     }
   }

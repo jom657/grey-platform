@@ -167,12 +167,15 @@ async function gbpFacts(client: MagnetClient, month: string): Promise<MonthFacts
 }
 
 export async function buildMonthFacts(client: MagnetClient, month: string): Promise<MonthFacts> {
-  const account = await prisma.clientAccount.findUnique({ where: { magnetClientId: client.id }, select: { id: true } });
   const [website, sk, gbp, maps] = await Promise.all([
     websiteFacts(client, month),
     searchAndKeywordFacts(client, month),
     gbpFacts(client, month),
-    mapFacts(account?.id ?? null, month),
+    // Map facts are optional: a failed lookup (or tables not migrated yet) never fails the month.
+    prisma.clientAccount
+      .findUnique({ where: { magnetClientId: client.id }, select: { id: true } })
+      .then((account) => mapFacts(account?.id ?? null, month))
+      .catch(() => null),
   ]);
   // The grid's month-over-month numbers replace today's single Local Pack snapshot.
   const keywords = maps && sk.keywords ? { ...sk.keywords, localPackToday: null } : sk.keywords;

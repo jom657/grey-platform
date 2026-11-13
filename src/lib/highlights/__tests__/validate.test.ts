@@ -127,3 +127,12 @@ describe("validateParagraphs: Google Maps grid without Business Profile numbers"
     expect(validateParagraphs(para({ gbp: "Average map rank improved from 5.8 to 4, and the business is top 3 on 37% of the grid." }), onlyMaps)).toEqual([]);
   });
 });
+
+it("allowedNumbers never allows the internal 'not found' rank 21", () => {
+  const f: MonthFacts = {
+    ...facts,
+    maps: { locations: [{ label: "Acme", avgRank: { current: 21, prior: 21 }, top3Share: { current: 0, prior: 0 }, movers: [{ keyword: "x", current: 3, prior: 21 }] }] },
+  };
+  expect(allowedNumbers(f, "gbp").has("21")).toBe(false);
+  expect(allowedNumbers(f, "gbp").has("18")).toBe(false);
+});
