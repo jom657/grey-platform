@@ -150,3 +150,32 @@ it("keeps earlier pages and the last saved cursor when the bridge fails mid-way,
   expect(updates[updates.length - 1]).toMatchObject({ lastError: "busy" });
   expect(updates.some((u) => u.cursor && u.cursor !== "101")).toBe(false);
 });
+
+it("never moves the cursor past a run that is still pending", async () => {
+  // Run 102 started before 103 but is still running; 103 already finished.
+  snaps.mockResolvedValueOnce({ snapshots: [snapshot(101), snapshot(103)], nextAfter: null, minPendingId: 102 });
+  const out = await importSeoUtilsGrids();
+  expect(out.runs).toBe(2); // 103 is stored now; re-reading it later is skipped as already stored
+  const cursors = db.seoUtilsSync.upsert.mock.calls.map((c) => c[0].update.cursor).filter(Boolean);
+  expect(cursors).toEqual(["101"]);
+});
+
+it("a pending run below the saved cursor never moves the cursor backwards", async () => {
+  snaps.mockResolvedValueOnce({ snapshots: [snapshot(105)], nextAfter: null, minPendingId: 90 });
+  await importSeoUtilsGrids();
+  const cursors = db.seoUtilsSync.upsert.mock.calls.map((c) => c[0].update.cursor).filter(Boolean);
+  expect(cursors).toEqual([]); // stays at the saved 100
+});
+
+it("a second import while one is running is skipped, not run twice", async () => {
+  let release: () => void = () => {};
+  reports.mockImplementationOnce(() => new Promise((r) => (release = () => r([]))));
+  const first = importSeoUtilsGrids();
+  const second = await importSeoUtilsGrids();
+  expect(second).toEqual({ reports: 0, newLinks: 0, runs: 0, skipped: "running" });
+  release();
+  expect((await first).skipped).toBeNull();
+  expect(reports).toHaveBeenCalledTimes(1);
+  // and once finished, the next import runs again
+  expect((await importSeoUtilsGrids()).skipped).toBeNull();
+});

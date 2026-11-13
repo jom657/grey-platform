@@ -115,6 +115,7 @@ export async function syncSeoUtilsNow(): Promise<{ ok: true; runs: number; newLi
   if (!g.ok) return { ok: false, error: g.error };
   const r = await importSeoUtilsGrids();
   if (r.skipped === "not-configured") return { ok: false, error: "The SEO Utils bridge isn't set up yet" };
+  if (r.skipped === "running") return { ok: false, error: "A sync is already running. Try again in a few minutes." };
   revalidatePath(PATH);
   return { ok: true, runs: r.runs, newLinks: r.newLinks };
 }

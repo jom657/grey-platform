@@ -112,3 +112,8 @@ it("Sync now runs the import and reports what it did", async () => {
   (importSeoUtilsGrids as jest.Mock).mockResolvedValue({ reports: 0, newLinks: 0, runs: 0, skipped: "not-configured" });
   expect(await syncSeoUtilsNow()).toEqual({ ok: false, error: "The SEO Utils bridge isn't set up yet" });
 });
+
+it("Sync now says so when a sync is already running", async () => {
+  (importSeoUtilsGrids as jest.Mock).mockResolvedValue({ reports: 0, newLinks: 0, runs: 0, skipped: "running" });
+  expect(await syncSeoUtilsNow()).toEqual({ ok: false, error: "A sync is already running. Try again in a few minutes." });
+});

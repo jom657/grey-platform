@@ -38,6 +38,6 @@ export async function fetchGridReports(): Promise<BridgeGridReport[]> {
 export function fetchGridSnapshots(
   after: number,
   limit = 10
-): Promise<{ snapshots: BridgeGridSnapshot[]; nextAfter: number | null }> {
+): Promise<{ snapshots: BridgeGridSnapshot[]; nextAfter: number | null; minPendingId?: number | null }> {
   return call(`/grid/snapshots?after=${after}&limit=${limit}`);
 }

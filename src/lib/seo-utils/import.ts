@@ -15,7 +15,10 @@ import type { BridgeGridReport, BridgeGridSnapshot } from "./types";
 
 const SYNC_KIND = "grid";
 
-export type GridImportResult = { reports: number; newLinks: number; runs: number; skipped: "not-configured" | null };
+export type GridImportResult = { reports: number; newLinks: number; runs: number; skipped: "not-configured" | "running" | null };
+
+/** One import at a time (nightly cron vs Sync now). Single Railway instance. */
+let running = false;
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 500);
 /** SEO Utils stores UTC text timestamps ("YYYY-MM-DD HH:MM:SS"). */
@@ -106,7 +109,16 @@ async function storeRun(s: BridgeGridSnapshot, gridSizes: Map<number, number>): 
 
 export async function importSeoUtilsGrids(): Promise<GridImportResult> {
   if (!seoUtilsConfigured()) return { reports: 0, newLinks: 0, runs: 0, skipped: "not-configured" };
+  if (running) return { reports: 0, newLinks: 0, runs: 0, skipped: "running" };
+  running = true;
+  try {
+    return await runImport();
+  } finally {
+    running = false;
+  }
+}
 
+async function runImport(): Promise<GridImportResult> {
   const result: GridImportResult = { reports: 0, newLinks: 0, runs: 0, skipped: null };
   try {
     const reports = await fetchGridReports();
@@ -115,13 +127,20 @@ export async function importSeoUtilsGrids(): Promise<GridImportResult> {
     const gridSizes = new Map(reports.map((r) => [r.id, r.gridSize]));
 
     const sync = await prisma.seoUtilsSync.findUnique({ where: { kind: SYNC_KIND } });
-    let cursor = Number(sync?.cursor ?? 0) || 0;
+    const saved = Number(sync?.cursor ?? 0) || 0;
+    let after = saved;
+    // Lowest run still pending (seen on any page): the saved cursor must stay
+    // below it, or that run is skipped for good once it finishes. Runs read
+    // past it are stored now and skipped as already stored on the next import.
+    let minPending = Infinity;
     for (;;) {
-      const page = await fetchGridSnapshots(cursor, 10);
+      const page = await fetchGridSnapshots(after, 10);
       for (const s of page.snapshots) if (await storeRun(s, gridSizes)) result.runs++;
+      if (page.minPendingId != null) minPending = Math.min(minPending, page.minPendingId);
       if (page.snapshots.length) {
-        cursor = page.snapshots[page.snapshots.length - 1].id;
-        await saveSync({ cursor: String(cursor) });
+        after = page.snapshots[page.snapshots.length - 1].id;
+        const cursor = Math.min(after, minPending - 1);
+        if (cursor > saved) await saveSync({ cursor: String(cursor) });
       }
       if (page.nextAfter == null) break;
     }
