@@ -17,6 +17,7 @@ import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/sch
 import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
+import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
 
 let started = false;
 
@@ -160,6 +161,19 @@ export function startScheduler() {
     } catch (err) {
       console.error("[scheduler] seo fix follow-ups crashed:", err);
       recordBeat("seo-fix-followups", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // SEO Utils Maps-grid import — daily 20:30 UTC, after the GBP loader. Reads the
+  // read-only bridge on srv1176248; a no-op when SEO_UTILS_BRIDGE_* is unset.
+  cron.schedule("30 20 * * *", async () => {
+    try {
+      const { reports, newLinks, runs, skipped } = await importSeoUtilsGrids();
+      if (!skipped) console.log(`[scheduler] seo utils grids: reports=${reports} newLinks=${newLinks} runs=${runs}`);
+      recordBeat("seo-utils-grids", true, skipped ?? `runs=${runs} newLinks=${newLinks}`);
+    } catch (err) {
+      console.error("[scheduler] seo utils grids crashed:", err);
+      recordBeat("seo-utils-grids", false, err instanceof Error ? err.message : String(err));
     }
   });
 
