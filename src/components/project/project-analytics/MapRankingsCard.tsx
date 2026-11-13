@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { getProjectMapRankings, type ProjectMapRankings } from "@/actions/seo-utils";
 import type { KeywordRow } from "@/lib/seo-utils/grid-summary";
+import { formatGridChange } from "@/lib/seo-utils/format";
 import { shortDate } from "./summary-format";
 
 /**
@@ -93,8 +94,8 @@ export function MapRankingsCard({ projectId }: { projectId: string }) {
           <h4 className="text-[13px] font-semibold">Who beats you most</h4>
           <p className="mt-0.5 text-[12px] text-muted-foreground">Businesses in the top 3 ahead of this one, by grid points. Team only.</p>
           <ul className="mt-3 space-y-1.5">
-            {loc.competitors.map((c) => (
-              <li key={c.title} className="flex items-baseline gap-3 text-[13px]">
+            {loc.competitors.map((c, i) => (
+              <li key={`${i}-${c.title}`} className="flex items-baseline gap-3 text-[13px]">
                 <span className="min-w-0 flex-1 truncate font-medium" title={c.title}>{c.title}</span>
                 {c.rating != null && (
                   <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground tabular-nums">
@@ -113,22 +114,23 @@ export function MapRankingsCard({ projectId }: { projectId: string }) {
   );
 }
 
-/** Rank change: positive = moved up (better). Shows "-" when there's nothing to compare. */
+/** Rank change (▲ = moved up) with the top-3 points change under it. "-" when there's nothing to compare. */
 function Change({ d }: { d: KeywordRow["vsPrevious"] }) {
   if (!d) return <span className="text-muted-foreground">-</span>;
-  const up = d.avgRank > 0.05;
-  const down = d.avgRank < -0.05;
+  const c = formatGridChange(d);
   return (
-    <span
-      className={cn(
-        "tabular-nums text-[12.5px] font-medium",
-        up && "text-emerald-600 dark:text-emerald-400",
-        down && "text-rose-600 dark:text-rose-400",
-        !up && !down && "text-muted-foreground"
-      )}
-      title={`${d.top3 >= 0 ? "+" : ""}${d.top3} points in the top 3`}
-    >
-      {up ? "▲" : down ? "▼" : ""} {Math.abs(d.avgRank).toFixed(1)}
+    <span className="inline-flex flex-col items-end leading-tight tabular-nums">
+      <span
+        className={cn(
+          "text-[12.5px] font-medium",
+          c.tone === "good" && "text-emerald-600 dark:text-emerald-400",
+          c.tone === "bad" && "text-rose-600 dark:text-rose-400",
+          c.tone === "flat" && "text-muted-foreground"
+        )}
+      >
+        {c.rank}
+      </span>
+      <span className="text-[11.5px] text-muted-foreground">{c.top3}</span>
     </span>
   );
 }
