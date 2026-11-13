@@ -6,6 +6,8 @@ import prisma from "@/lib/prisma";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { rejectIfClient } from "@/lib/role-guards";
 import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
+import { mapLocationsForClient, type MapLocation } from "@/lib/seo-utils/grid-summary";
+import { requireProjectAnalyticsAccess } from "@/lib/project-analytics/access";
 
 /**
  * Tools → SEO Utils: link each SEO Utils report to the house client it belongs
@@ -115,4 +117,20 @@ export async function syncSeoUtilsNow(): Promise<{ ok: true; runs: number; newLi
   if (r.skipped === "not-configured") return { ok: false, error: "The SEO Utils bridge isn't set up yet" };
   revalidatePath(PATH);
   return { ok: true, runs: r.runs, newLinks: r.newLinks };
+}
+
+export type ProjectMapRankings = { state: "none" } | { state: "ready"; locations: MapLocation[]; lastImportAt: string | null };
+
+/**
+ * Project → Analytics "Map rankings" card. Same access as the rest of the tab
+ * (team, project members, the project's CLIENT users). Clients get no
+ * competitor names. White-label clients and unlinked reports show nothing.
+ */
+export async function getProjectMapRankings(projectId: string): Promise<ProjectMapRankings> {
+  const access = await requireProjectAnalyticsAccess(projectId);
+  if (!access.clientAccountId) return { state: "none" };
+  const locations = await mapLocationsForClient(access.clientAccountId, { includeCompetitors: !access.isClient });
+  if (locations.length === 0) return { state: "none" };
+  const sync = await prisma.seoUtilsSync.findUnique({ where: { kind: "grid" } });
+  return { state: "ready", locations, lastImportAt: sync?.lastSuccessAt?.toISOString() ?? null };
 }
