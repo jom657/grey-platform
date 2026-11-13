@@ -1,7 +1,7 @@
 import { BANNED_WORDS } from "@/lib/blog/constants";
 import { usEnglishHits } from "@/lib/blog/us-english";
 import { pctChange } from "./lines";
-import { BLOCKS, type Block, type MonthFacts, type Pair, type Paragraphs } from "./types";
+import { BLOCKS, blockHasData, type Block, type MonthFacts, type Pair, type Paragraphs } from "./types";
 
 /**
  * Checks an AI (or team-edited) paragraph set against the month's facts:
@@ -76,6 +76,23 @@ export function allowedNumbers(f: MonthFacts, block?: Block): Set<string> {
     [g.calls, g.directions, g.websiteClicks, g.views].forEach((p) => addPair(out, p));
     if (g.dataThrough) addVariants(out, Number(g.dataThrough.slice(8, 10)));
   }
+  if (f.maps && want("gbp")) {
+    for (const l of f.maps.locations) {
+      // Location names can hold street or suite numbers ("627 W Enid Ave").
+      for (const n of l.label.match(/\d+(?:\.\d+)?/g) ?? []) addVariants(out, Number(n));
+      addVariants(out, l.avgRank.current);
+      addVariants(out, l.avgRank.prior);
+      if (l.avgRank.prior != null) addVariants(out, l.avgRank.prior - l.avgRank.current);
+      pct(out, l.top3Share.current);
+      pct(out, l.top3Share.prior);
+      if (l.top3Share.prior != null) pct(out, l.top3Share.current - l.top3Share.prior);
+      for (const m of l.movers) {
+        addVariants(out, m.current);
+        addVariants(out, m.prior);
+        addVariants(out, m.prior - m.current);
+      }
+    }
+  }
   return out;
 }
 
@@ -94,7 +111,7 @@ export function validateParagraphs(p: Paragraphs, f: MonthFacts): string[] {
   for (const block of BLOCKS) {
     const text = p[block];
     if (text == null || text.trim() === "") continue;
-    if (f[block] == null) {
+    if (!blockHasData(f, block)) {
       errors.push(`${block}: there is no data for this block, return null`);
       continue;
     }

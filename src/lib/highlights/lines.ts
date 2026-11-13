@@ -74,6 +74,26 @@ function keywordLine(k: NonNullable<MonthFacts["keywords"]>): string | null {
 
 const keep = (xs: (string | null)[]) => xs.filter((x): x is string => !!x);
 
+/** Google Maps grid lines (SEO Utils), per location. Ranks: lower is better. */
+function mapLines(maps: MonthFacts["maps"]): string[] {
+  const out: string[] = [];
+  for (const l of maps?.locations ?? []) {
+    out.push(
+      l.avgRank.prior == null
+        ? `Google Maps grid (${l.label}): average rank ${one(l.avgRank.current)}.`
+        : `Google Maps grid (${l.label}): average rank ${one(l.avgRank.current)}, from ${one(l.avgRank.prior)} the month before.`
+    );
+    out.push(
+      l.top3Share.prior == null
+        ? `Top 3 on ${one(l.top3Share.current)}% of the grid.`
+        : `Top 3 on ${one(l.top3Share.current)}% of the grid, from ${one(l.top3Share.prior)}%.`
+    );
+    if (l.movers.length)
+      out.push(`Biggest moves: ${l.movers.map((m) => `${m.keyword} ${one(m.prior)} to ${one(m.current)}`).join("; ")}.`);
+  }
+  return out;
+}
+
 export function factsToLines(f: MonthFacts): Record<Block, string[]> {
   const w = f.website;
   const s = f.search;
@@ -107,16 +127,19 @@ export function factsToLines(f: MonthFacts): Record<Block, string[]> {
             : null,
         ])
       : [],
-    gbp: g
-      ? keep([
-          pairLine("Calls", g.calls),
-          pairLine("Direction requests", g.directions),
-          pairLine("Website clicks", g.websiteClicks),
-          pairLine("Profile views", g.views),
-          g.dataThrough
-            ? `Business Profile data runs through ${MONTHS[Number(g.dataThrough.slice(5, 7)) - 1]} ${Number(g.dataThrough.slice(8, 10))}.`
-            : null,
-        ])
-      : [],
+    gbp: [
+      ...(g
+        ? keep([
+            pairLine("Calls", g.calls),
+            pairLine("Direction requests", g.directions),
+            pairLine("Website clicks", g.websiteClicks),
+            pairLine("Profile views", g.views),
+            g.dataThrough
+              ? `Business Profile data runs through ${MONTHS[Number(g.dataThrough.slice(5, 7)) - 1]} ${Number(g.dataThrough.slice(8, 10))}.`
+              : null,
+          ])
+        : []),
+      ...mapLines(f.maps),
+    ],
   };
 }

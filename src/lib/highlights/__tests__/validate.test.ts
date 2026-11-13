@@ -87,3 +87,43 @@ describe("parseParagraphs", () => {
     expect(parseParagraphs("no json here")).toBeNull();
   });
 });
+
+describe("allowedNumbers: Google Maps grid", () => {
+  const withMaps = {
+    ...facts,
+    maps: {
+      locations: [
+        {
+          label: "Stapley Action Garage Door, 627 W Enid Ave",
+          avgRank: { current: 4, prior: 5.8 },
+          top3Share: { current: 37, prior: 23.5 },
+          movers: [{ keyword: "garage door repair", current: 3, prior: 6 }],
+        },
+      ],
+    },
+  };
+
+  it("allows map numbers, their changes and numbers in the location name in the gbp block", () => {
+    const a = allowedNumbers(withMaps, "gbp");
+    for (const n of ["4", "5.8", "1.8", "37%", "23.5%", "13.5%", "3", "6", "627"]) expect(a.has(n)).toBe(true);
+  });
+
+  it("does not allow map numbers in other blocks", () => {
+    expect(allowedNumbers(withMaps, "search").has("5.8")).toBe(false);
+  });
+
+  it("rejects a made-up rank", () => {
+    expect(allowedNumbers(withMaps, "gbp").has("2.7")).toBe(false);
+  });
+});
+
+describe("validateParagraphs: Google Maps grid without Business Profile numbers", () => {
+  it("accepts a gbp paragraph when only map facts exist", () => {
+    const onlyMaps: MonthFacts = {
+      ...facts,
+      gbp: null,
+      maps: { locations: [{ label: "Acme", avgRank: { current: 4, prior: 5.8 }, top3Share: { current: 37, prior: null }, movers: [] }] },
+    };
+    expect(validateParagraphs(para({ gbp: "Average map rank improved from 5.8 to 4, and the business is top 3 on 37% of the grid." }), onlyMaps)).toEqual([]);
+  });
+});

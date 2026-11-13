@@ -98,3 +98,44 @@ describe("factsToLines", () => {
     expect(none).toEqual({ website: [], search: [], keywords: [], gbp: [] });
   });
 });
+
+describe("factsToLines: Google Maps grid", () => {
+  const maps: NonNullable<MonthFacts["maps"]> = {
+    locations: [
+      {
+        label: "Believe Plumbing, Hayden",
+        avgRank: { current: 4, prior: 5.8 },
+        top3Share: { current: 37, prior: 23.5 },
+        movers: [
+          { keyword: "plumber", current: 3, prior: 6 },
+          { keyword: "drain cleaning", current: 7, prior: 5.5 },
+        ],
+      },
+    ],
+  };
+
+  it("adds map lines to the Business Profile block", () => {
+    expect(factsToLines(facts({ maps })).gbp.slice(-3)).toEqual([
+      "Google Maps grid (Believe Plumbing, Hayden): average rank 4, from 5.8 the month before.",
+      "Top 3 on 37% of the grid, from 23.5%.",
+      "Biggest moves: plumber 6 to 3; drain cleaning 5.5 to 7.",
+    ]);
+  });
+
+  it("writes first values when there was no run the month before", () => {
+    const first = { locations: [{ ...maps.locations[0], avgRank: { current: 4, prior: null }, top3Share: { current: 37, prior: null }, movers: [] }] };
+    expect(factsToLines(facts({ maps: first })).gbp.slice(-2)).toEqual([
+      "Google Maps grid (Believe Plumbing, Hayden): average rank 4.",
+      "Top 3 on 37% of the grid.",
+    ]);
+  });
+
+  it("shows map lines even without Business Profile numbers", () => {
+    expect(factsToLines(facts({ maps, gbp: null })).gbp).toHaveLength(3);
+  });
+
+  it("drops the Local Pack line when there are map facts", () => {
+    const k = facts({ maps, keywords: { ...facts().keywords!, localPackToday: null } }).keywords;
+    expect(factsToLines(facts({ maps, keywords: k })).keywords.join(" ")).not.toMatch(/Local Pack/);
+  });
+});
