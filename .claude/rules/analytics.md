@@ -10,6 +10,10 @@ paths:
   - "src/app/*/analytics/**"
   - "src/components/project/project-analytics/**"
   - "tools/gbp-ingest/**"
+  - "src/lib/seo-utils/**"
+  - "src/actions/seo-utils.ts"
+  - "src/components/tools/seo-utils/**"
+  - "src/app/*/tools/seo-utils/**"
 ---
 
 # Analytics module
@@ -48,6 +52,15 @@ Google Business Profile views / calls / directions / website clicks / search key
 - **UI**: GBP source tab (`source-views/GbpView.tsx`, hidden for unlinked clients via `LINKED_KEY_BY_ID`) + By-Source tile. Overview KPI **"Profile actions"** = calls + website clicks + directions. GBP calls are never added to the Calls KPI (that stays GHL).
 - **Health Score**: Rank = 0.45 GSC position / 0.30 GSC impressions / 0.25 `gbpViews`; Leads = 0.32 LSA / 0.28 Ads conversions / 0.20 Ads phone calls / 0.20 `gbpCallsDirections`. Volume floors: views 200, calls + directions 5. Clients with no GBP data keep identical scores.
 - **Rollout order**: `gbp_*` tables + `clients.gbp_location_ids` on magnet (done 2026-10-30; the loader creates the tables itself) -> `npx tsx scripts/backfill-magnet-gbp-ids.ts` -> loader `--backfill` once, then cron -> deploy MagnetOS.
+
+### SEO Utils import: map grids (added 2026-11)
+Google Maps grid rankings from **SEO Utils** (the team's desktop app, open 24/7 on `srv1176248` as `rdpuser`'s `seo-utils` service). Spec `docs/superpowers/specs/2026-11-13-seo-utils-import-design.md` (part 1 of 3; indexing and AI answers come later), plan `docs/superpowers/plans/2026-11-13-seo-utils-map-grids.md`, migration `20261113000000_seo_utils_grids`. **House clients only** (owner's decision).
+
+- **Bridge** (`seo-utils-bridge/` in the claude-sidecar repo; runbook `docs/seo-utils-bridge-runbook.md`): opens SEO Utils' live SQLite file read-only and answers fixed queries on the `google_business_rank_tracker_*` tables only (the same file holds Google tokens and SMTP / WordPress / proxy logins: never add a route that reads anything else). `GET /grid/reports`, `GET /grid/snapshots?after=&limit=` (finished runs, summarised: client rank per point per keyword, missing = 21, top 5 competitors that beat the client in the top 3). Client: `src/lib/seo-utils/bridge.ts`; env `SEO_UTILS_BRIDGE_URL` + `SEO_UTILS_BRIDGE_TOKEN` (unset → silent no-op, no card).
+- **Import** (`src/lib/seo-utils/import.ts`, cron `30 20 * * *` in `src/lib/scheduler.ts`, also **Sync now**): new reports become `SeoUtilsLink` rows (kind GRID, `sourceKey` = report id) in **SUGGESTED** with a suggested client (`match.ts`: the report's Google place id vs `getClientGbpLocations`, else the business name before the first comma; only active house clients; only an unambiguous match). Runs (`MapGridRun` + `MapGridKeyword`) are stored for **every** report so a later confirmation shows history at once. Cursor + last error in `SeoUtilsSync` (kind "grid"); a bridge failure keeps stored runs and the cursor.
+- **Linking** (**Tools → SEO Utils**, `/tools/seo-utils`, `src/actions/seo-utils.ts`): every team role can Confirm / change / Ignore / Unlink / Restore; only active house clients can be linked (refused server-side); every change is logged in `SeoUtilsLinkChange`. Hidden in white-label views (`CompanyOnlyPage`). **Only CONFIRMED links show data.**
+- **Project Analytics tab:** `MapRankingsCard` (loads itself via `getProjectMapRankings`, behind `requireProjectAnalyticsAccess`): per confirmed location, each keyword's average rank and points in the top 3 vs the previous run and vs the run closest to 30 days earlier (`grid-summary.ts`, lower rank = better, ≥ 20 days old). "Who beats you most" is **team only** (the action returns `competitors: null` for CLIENT users). Renders nothing without a confirmed link.
+- **Monthly highlights:** `MonthFacts.maps` (optional; `src/lib/highlights/map-facts.ts`): per location (at most 3, most keywords first) the last run inside the month vs the last run inside the month before: average rank and top-3 share over the keywords both runs share, plus up to 3 keywords that moved ≥ 1.0. Written in the `gbp` block (`blockHasData` counts it as data even without GBP numbers); numbers in a location's name are allowed by the number check. When present it replaces the old "Local Pack today" sentence.
 
 ### Client ↔ project mapping
 - **Authoritative**: `Project.magnetClientId` (set via Project Settings → "Link analytics client"). Resolved by `setProjectMagnetClient` server action.

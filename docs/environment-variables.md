@@ -185,6 +185,13 @@ VAULT_BRIDGE_TOKEN="..."          # collections, client logins, client reveal
 VAULT_BRIDGE_AGENCY_TOKEN="..."   # company list + reveal only (different secret)
 VAULTWARDEN_WEB_URL="https://vaultwarden-g3bj.srv1176248.hstgr.cloud"
 
+# SEO Utils import (map grids): the read-only seo-utils-bridge on srv1176248
+# (runbook: docs/seo-utils-bridge-runbook.md). Unset → the nightly import is a
+# silent no-op and the Map rankings card doesn't show. Same token as the bridge's
+# /etc/seo-utils-bridge/bridge.env.
+SEO_UTILS_BRIDGE_URL="https://seo-utils-bridge.srv1176248.hstgr.cloud"
+SEO_UTILS_BRIDGE_TOKEN="..."
+
 # Stripe — live billing status on the Clients Page (/analytics/clients).
 # When unset, the Clients Page falls back to manually-entered billing pills
 # (silent no-op). Read-only usage: subscriptions + invoices + customer

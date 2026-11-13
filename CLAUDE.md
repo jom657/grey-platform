@@ -6,7 +6,7 @@ Guidance for Claude Code in this repository. Kept short on purpose: feature deta
 
 **MagnetOS**: the project operating system for Magnet Marketing (and white-label agencies). Next.js 16 App Router, React 19, TypeScript strict, Prisma 7 + PostgreSQL, NextAuth 5 (credentials, JWT; roles ADMIN / MANAGER / MEMBER / CLIENT), Zustand, React Hook Form + Zod, shadcn/ui + Tailwind 4, @dnd-kit, BullMQ + Redis, node-cron.
 
-Main areas: Kanban project management (subprojects, tasks, comments, attachments), WhatsApp group integration, team chat, email notifications + digests, AI Agents (`/agents`), Analytics (`/analytics`, read-only "magnet" Postgres), Automations run on the Claude Code sidecar (Blog & Social, Photos, SEO Autopilot, Monthly highlights), Tools (Content, Photos, SEO Fixes, Video editor, LSA, GBP, Vault), External API + MCP server, white-label agencies.
+Main areas: Kanban project management (subprojects, tasks, comments, attachments), WhatsApp group integration, team chat, email notifications + digests, AI Agents (`/agents`), Analytics (`/analytics`, read-only "magnet" Postgres), Automations run on the Claude Code sidecar (Blog & Social, Photos, SEO Autopilot, Monthly highlights), Tools (Content, Photos, SEO Fixes, Video editor, LSA, GBP, Vault, SEO Utils), External API + MCP server, white-label agencies.
 
 ## Commands
 
@@ -51,7 +51,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | UI / theming (also `docs/ui-patterns.md`) | `.claude/rules/ui.md` |
 | White-label agencies | `.claude/rules/white-label.md` |
 | AI Agents module + Project ↔ AI | `.claude/rules/ai-agents.md` |
-| Analytics module, project Analytics tab, Monthly highlights, GBP performance | `.claude/rules/analytics.md` |
+| Analytics module, project Analytics tab, Monthly highlights, GBP performance, SEO Utils map grids | `.claude/rules/analytics.md` |
 | Analytics KPIs + Health Score | `.claude/rules/analytics-scoring.md` |
 | Analytics UI (source switcher, files, design) | `.claude/rules/analytics-ui.md` |
 | Blog & Social automation, Tools → Content | `.claude/rules/blog.md` |
