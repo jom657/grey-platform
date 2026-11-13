@@ -1,0 +1,97 @@
+import { createHmac, timingSafeEqual } from "crypto";
+import prisma from "@/lib/prisma";
+import { decryptKey, encryptKey } from "@/lib/agents/security/crypto";
+import type { AgencyService } from "./constants";
+
+/**
+ * A white-label agency's login is missing or broken. Callers must stop here:
+ * falling back to our own accounts would expose us to the agency's clients.
+ */
+export class AgencyConnectionError extends Error {
+  constructor(
+    public service: AgencyService,
+    public agencyName: string | null,
+  ) {
+    super(`${agencyName ?? "This agency"} has no working ${service} connection`);
+    this.name = "AgencyConnectionError";
+  }
+}
+
+export async function saveConnection(
+  agencyId: string,
+  service: AgencyService,
+  secrets: Record<string, string>,
+  label: string | null,
+): Promise<void> {
+  const secretsEnc = encryptKey(JSON.stringify(secrets));
+  await prisma.agencyConnection.upsert({
+    where: { agencyId_service: { agencyId, service } },
+    create: { agencyId, service, secretsEnc, label },
+    update: { secretsEnc, label, status: "CONNECTED", lastError: null },
+  });
+}
+
+export async function getConnectionSecrets(
+  agencyId: string,
+  service: AgencyService,
+): Promise<Record<string, string>> {
+  const row = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId, service } },
+    select: { status: true, secretsEnc: true, agency: { select: { name: true } } },
+  });
+  if (!row || row.status !== "CONNECTED") {
+    throw new AgencyConnectionError(service, row?.agency.name ?? null);
+  }
+  return JSON.parse(decryptKey(row.secretsEnc)) as Record<string, string>;
+}
+
+/** Returns true when this changed the state, so callers alert only once. */
+export async function markConnectionBroken(
+  agencyId: string,
+  service: AgencyService,
+  error: string,
+): Promise<boolean> {
+  const { count } = await prisma.agencyConnection.updateMany({
+    where: { agencyId, service, status: "CONNECTED" },
+    data: { status: "BROKEN", lastError: error },
+  });
+  return count > 0;
+}
+
+export async function markConnectionHealthy(agencyId: string, service: AgencyService): Promise<void> {
+  await prisma.agencyConnection.updateMany({
+    where: { agencyId, service, status: "BROKEN" },
+    data: { status: "CONNECTED", lastError: null },
+  });
+}
+
+/** For display. Never selects the secrets. */
+export async function listConnections(agencyId: string) {
+  return prisma.agencyConnection.findMany({
+    where: { agencyId },
+    select: {
+      id: true,
+      service: true,
+      label: true,
+      status: true,
+      lastError: true,
+      updatedAt: true,
+    },
+  });
+}
+
+/**
+ * The secret in an agency's webhook URLs. Derived, not stored, so admins can
+ * see the URL again any time and each connection's URL only proves itself.
+ */
+export function webhookTokenFor(connectionId: string): string {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error("AUTH_SECRET is not set");
+  return createHmac("sha256", secret).update(`agency-webhook:${connectionId}`).digest("hex");
+}
+
+export function verifyWebhookToken(connectionId: string, token: string): boolean {
+  const expected = Buffer.from(webhookTokenFor(connectionId));
+  const given = Buffer.from(token ?? "");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}

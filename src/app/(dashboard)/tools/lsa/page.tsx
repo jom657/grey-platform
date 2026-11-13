@@ -1,3 +1,6 @@
+import { FeatureNotEnabled } from "@/components/shared/FeatureNotEnabled";
+import { scopeAllowsFeature } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { Radio } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { listLsaAccounts } from "@/actions/lsa-automation";
@@ -7,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function LsaAutomationPage() {
   await requireAdminOrManager();
+  if (!(await scopeAllowsFeature(await getAgencyScope(), "tool:lsa"))) return <FeatureNotEnabled />;
   const accounts = await listLsaAccounts();
   return (
     <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">

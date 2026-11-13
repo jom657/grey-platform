@@ -161,6 +161,30 @@ describe("pipeline", () => {
     expect((await call(withMuse("read", async () => ({})))).status).toBe(401);
   });
 
+  it("401s a key on a white-label client's project, without running the handler", async () => {
+    p.museKey.findUnique.mockResolvedValue({
+      id: "k1",
+      projectId: "projWL",
+      revokedAt: null,
+      expiresAt: null,
+      project: { clientAccount: { agency: { kind: "WHITE_LABEL" } } },
+    });
+    const handler = jest.fn();
+    expect((await call(withMuse("read", handler))).status).toBe(401);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("keeps working for a house client's project", async () => {
+    p.museKey.findUnique.mockResolvedValue({
+      id: "k1",
+      projectId: "projH",
+      revokedAt: null,
+      expiresAt: null,
+      project: { clientAccount: { agency: { kind: "HOUSE" } } },
+    });
+    expect((await call(withMuse("read", async () => ({ ok: 1 })))).status).toBe(200);
+  });
+
   it("looks keys up by hash and passes the project to the handler", async () => {
     p.museKey.findUnique.mockResolvedValue({ id: "k1", projectId: "projA", revokedAt: null, expiresAt: null });
     const res = await call(withMuse("read", async ({ ctx }) => ({ project: ctx.projectId })));

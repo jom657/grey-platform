@@ -1,3 +1,7 @@
+jest.mock("@/lib/agencies/features", () => ({
+  ...jest.requireActual("@/lib/agencies/features"),
+  clientHasFeature: async () => true,
+}));
 jest.mock("@/lib/agents/auth", () => ({
   requireAdminOrManager: jest.fn().mockResolvedValue({ userId: "u1", role: "ADMIN" }),
 }));
@@ -225,7 +229,7 @@ describe("startPhotoRun", () => {
     db.automation.findUnique.mockResolvedValue({ id: "auto1" });
     (startAutomationForClient as jest.Mock).mockResolvedValue({ ok: true, message: "started" });
     const res = await startPhotoRun("a");
-    expect(startAutomationForClient).toHaveBeenCalledWith("auto1", "a");
+    expect(startAutomationForClient).toHaveBeenCalledWith("auto1", "a", { feature: "tool:photos" });
     expect(res).toEqual({ ok: true, message: expect.stringMatching(/5 to 15 minutes/) });
   });
 

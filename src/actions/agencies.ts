@@ -1,0 +1,286 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { auth } from "@/lib/auth";
+import prisma from "@/lib/prisma";
+import { cookies } from "next/headers";
+import { saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
+import { clearAgencyGoogleCache } from "@/lib/agencies/google";
+import { pullAgencyGbpIds, pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
+import {
+  AGENCY_SCOPE_COOKIE,
+  DEFAULT_AGENCY_FEATURES,
+  HOUSE_AGENCY_ID,
+  TOOL_FEATURES,
+  automationFeature,
+  type AgencyService,
+  type AgencySummary,
+} from "@/lib/agencies/constants";
+import { listAccounts } from "@/lib/callrail/client";
+import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
+import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
+
+type Result = { ok: true } | { ok: false; error: string };
+
+const PATH = "/admin/agencies";
+
+async function currentRole(): Promise<string | null> {
+  const session = await auth();
+  if (!session?.user?.id) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  });
+  return user?.role ?? null;
+}
+
+/** Agencies are managed by the whole Magnet team; clients never. */
+async function requireAgencyManager(): Promise<void> {
+  await requireTeam();
+}
+
+async function requireTeam(): Promise<void> {
+  const role = await currentRole();
+  if (role !== "ADMIN" && role !== "MANAGER" && role !== "MEMBER") throw new Error("Forbidden");
+}
+
+const clean = (v: string | null | undefined): string | null => v?.trim() || null;
+
+/** The switcher's choice. Display only; see getAgencyScope. Null = all agencies. */
+export async function setAgencyScope(agencyId: string | null): Promise<void> {
+  await requireTeam();
+  const store = await cookies();
+  if (!agencyId) {
+    store.delete(AGENCY_SCOPE_COOKIE);
+  } else {
+    const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
+    if (!agency) throw new Error("Agency not found");
+    store.set(AGENCY_SCOPE_COOKIE, agency.id, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+  }
+  revalidatePath("/", "layout");
+}
+
+export async function listAgencies(): Promise<(AgencySummary & { clientCount: number })[]> {
+  await requireTeam();
+  const rows = await prisma.agency.findMany({
+    orderBy: [{ kind: "asc" }, { name: "asc" }],
+    select: {
+      id: true,
+      kind: true,
+      name: true,
+      brandName: true,
+      _count: { select: { clients: true } },
+    },
+  });
+  return rows.map(({ _count, ...a }) => ({ ...a, clientCount: _count.clients }));
+}
+
+export async function createAgency(input: {
+  name: string;
+  brandName: string;
+  reportEmail?: string | null;
+}): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  await requireAgencyManager();
+  const name = clean(input.name);
+  if (!name) return { ok: false, error: "Agency name is required" };
+  try {
+    const agency = await prisma.agency.create({
+      data: {
+        name,
+        brandName: clean(input.brandName) ?? name,
+        reportEmail: clean(input.reportEmail),
+        kind: "WHITE_LABEL",
+        features: DEFAULT_AGENCY_FEATURES,
+      },
+    });
+    queueAgencyDriveFolder(agency.id);
+    revalidatePath(PATH);
+    return { ok: true, id: agency.id };
+  } catch (e) {
+    if ((e as { code?: string }).code === "P2002") {
+      return { ok: false, error: "An agency with that name already exists" };
+    }
+    throw e;
+  }
+}
+
+export async function updateAgency(
+  id: string,
+  patch: { name?: string; brandName?: string; logoUrl?: string | null; reportEmail?: string | null },
+): Promise<Result> {
+  await requireAgencyManager();
+  const data: { name?: string; brandName?: string; logoUrl?: string | null; reportEmail?: string | null } = {};
+  if (patch.name !== undefined) {
+    const name = clean(patch.name);
+    if (!name) return { ok: false, error: "Agency name is required" };
+    data.name = name;
+  }
+  if (patch.brandName !== undefined) {
+    const brandName = clean(patch.brandName);
+    if (!brandName) return { ok: false, error: "Brand name is required" };
+    data.brandName = brandName;
+  }
+  if (patch.logoUrl !== undefined) data.logoUrl = clean(patch.logoUrl);
+  if (patch.reportEmail !== undefined) data.reportEmail = clean(patch.reportEmail);
+  try {
+    await prisma.agency.update({ where: { id }, data });
+  } catch (e) {
+    if ((e as { code?: string }).code === "P2002") {
+      return { ok: false, error: "An agency with that name already exists" };
+    }
+    throw e;
+  }
+  revalidatePath(PATH);
+  revalidatePath(`${PATH}/${id}`);
+  return { ok: true };
+}
+
+/** Choose an agency's tools and automations. Unknown keys are dropped. */
+export async function setAgencyFeatures(id: string, features: string[]): Promise<Result> {
+  await requireAgencyManager();
+  const refused = await refuseHouse(id);
+  if (refused) return refused;
+  const automations = await prisma.automation.findMany({ select: { key: true } });
+  const known = new Set<string>([...TOOL_FEATURES, ...automations.map((a) => automationFeature(a.key))]);
+  const saved = [...new Set(features)].filter((f) => known.has(f));
+  await prisma.agency.update({ where: { id }, data: { features: saved } });
+  // Analytics only gets an agency's GBP ids while it has GBP turned on.
+  if (saved.includes("tool:gbp")) await pushAgencyGbpIds(id).catch(() => {});
+  else await pullAgencyGbpIds(id).catch(() => {});
+  revalidatePath(PATH);
+  revalidatePath(`${PATH}/${id}`);
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function deleteAgency(id: string): Promise<Result> {
+  await requireAgencyManager();
+  if (id === HOUSE_AGENCY_ID) return { ok: false, error: "Magnet Marketing can't be deleted" };
+  const agency = await prisma.agency.findUnique({
+    where: { id },
+    select: { _count: { select: { clients: true } } },
+  });
+  if (!agency) return { ok: false, error: "Agency not found" };
+  if (agency._count.clients > 0) {
+    return { ok: false, error: "Move this agency's clients first" };
+  }
+  await prisma.agency.delete({ where: { id } });
+  revalidatePath(PATH);
+  return { ok: true };
+}
+
+function webhookUrl(connectionId: string, service: string): string | null {
+  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+  const t = webhookTokenFor(connectionId);
+  if (service === "CALLRAIL") return `${base}/api/integrations/callrail/webhooks/${connectionId}?t=${t}`;
+  if (service === "WHATSAPP") return `${base}/api/whatsapp/webhook/agency/${connectionId}?t=${t}`;
+  return null;
+}
+
+export type AgencyDetail = NonNullable<Awaited<ReturnType<typeof getAgencyDetail>>>;
+
+export async function getAgencyDetail(id: string) {
+  await requireAgencyManager();
+  const agency = await prisma.agency.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      kind: true,
+      name: true,
+      brandName: true,
+      logoUrl: true,
+      reportEmail: true,
+      features: true,
+      _count: { select: { clients: true } },
+    },
+  });
+  if (!agency) return null;
+  const connections = await prisma.agencyConnection.findMany({
+    where: { agencyId: id },
+    select: { id: true, service: true, label: true, status: true, lastError: true },
+  });
+  const automations = await prisma.automation.findMany({
+    orderBy: { name: "asc" },
+    select: { key: true, name: true },
+  });
+  const leadProblems = await prisma.callrailLead.findMany({
+    where: {
+      clientAccount: { agencyId: id },
+      OR: [{ status: { in: ["FAILED", "SKIPPED"] } }, { status: "PENDING", error: { not: null } }],
+    },
+    orderBy: { callStartedAt: "desc" },
+    take: 10,
+    select: {
+      id: true,
+      status: true,
+      error: true,
+      callStartedAt: true,
+      clientAccount: { select: { businessName: true } },
+    },
+  });
+  return {
+    ...agency,
+    connections: connections.map((c) => ({ ...c, webhookUrl: webhookUrl(c.id, c.service) })),
+    leadProblems,
+    automations,
+  };
+}
+
+async function refuseHouse(agencyId: string): Promise<Result | null> {
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true } });
+  if (!agency) return { ok: false, error: "Agency not found" };
+  if (agency.kind === "HOUSE") {
+    return { ok: false, error: "Magnet Marketing uses the main settings for this" };
+  }
+  return null;
+}
+
+export async function saveWhatsappConnection(agencyId: string, token: string): Promise<Result> {
+  await requireAgencyManager();
+  const refused = await refuseHouse(agencyId);
+  if (refused) return refused;
+  const trimmed = token.trim();
+  if (trimmed.length < 20) {
+    return { ok: false, error: "Token looks too short. Check the value from Whapi." };
+  }
+  const check = await checkWhapiToken(trimmed);
+  if (!check.ok) return { ok: false, error: "Whapi rejected this token" };
+  await saveConnection(agencyId, "WHATSAPP", { token: trimmed }, check.phone);
+  revalidatePath(`${PATH}/${agencyId}`);
+  return { ok: true };
+}
+
+export async function saveCallrailConnection(agencyId: string, apiKey: string): Promise<Result> {
+  await requireAgencyManager();
+  const refused = await refuseHouse(agencyId);
+  if (refused) return refused;
+  const trimmed = apiKey.trim();
+  if (!trimmed) return { ok: false, error: "API key is required" };
+  let label: string;
+  try {
+    label = (await listAccounts(trimmed)).map((a) => a.name).join(", ");
+  } catch {
+    return { ok: false, error: "CallRail rejected this API key" };
+  }
+  await saveConnection(agencyId, "CALLRAIL", { apiKey: trimmed }, label);
+  revalidatePath(`${PATH}/${agencyId}`);
+  return { ok: true };
+}
+
+export async function disconnectAgencyService(
+  agencyId: string,
+  service: AgencyService,
+): Promise<Result> {
+  await requireAgencyManager();
+  await prisma.agencyConnection.deleteMany({ where: { agencyId, service } });
+  clearAgencyGoogleCache();
+  if (service === "GOOGLE_GBP") await pullAgencyGbpIds(agencyId).catch(() => {});
+  revalidatePath(`${PATH}/${agencyId}`);
+  return { ok: true };
+}

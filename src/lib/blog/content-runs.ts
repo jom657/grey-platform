@@ -3,6 +3,7 @@
 // is what the list shows meanwhile. Same manual-flag path as the old Create post,
 // so these runs only ever produce drafts. Spec:
 // docs/superpowers/specs/2026-11-05-content-simple-workflow-design.md
+import { clientHasFeature } from "@/lib/agencies/features";
 import type { BlogContentRunKind, BlogTopicStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getOrCreateBlogConfig } from "@/lib/blog/config";
@@ -178,6 +179,9 @@ export async function blogRunRefusal(clientAccountId: string): Promise<Extract<S
     select: { aiContext: true, website: true, brain: true, status: true },
   });
   if (!client) return refuse("GONE", "Client not found");
+  if (!(await clientHasFeature(clientAccountId, "tool:content"))) {
+    return refuse("SETUP", "Content isn't turned on for this client's agency.");
+  }
   const readiness = readinessOf(client);
   if (readiness.cancelled || readiness.missing.length) return refuse("SETUP", setupMessage(readiness));
   if ((await busyBlogClientIds()).includes(clientAccountId)) return refuse("BUSY", BUSY_MESSAGE);

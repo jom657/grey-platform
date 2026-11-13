@@ -61,8 +61,8 @@ async function whapiFetch<T>(token: string, path: string, init: RequestInit = {}
   return res.json() as Promise<T>;
 }
 
-async function buildClient(): Promise<InternalClient> {
-  const token = await loadToken();
+async function buildClient(tokenOverride?: string): Promise<InternalClient> {
+  const token = tokenOverride ?? (await loadToken());
 
   return {
     async sendTextToGroup({ groupJid, body, mentions }) {
@@ -212,9 +212,10 @@ async function buildClient(): Promise<InternalClient> {
  */
 export async function listWhapiChatMessages<T>(
   chatId: string,
-  opts: { timeFrom: number; offset: number; count: number }
+  opts: { timeFrom: number; offset: number; count: number },
+  tokenOverride?: string
 ): Promise<T[]> {
-  const token = await loadToken();
+  const token = tokenOverride ?? (await loadToken());
   const qs = new URLSearchParams({
     time_from: String(opts.timeFrom),
     offset: String(opts.offset),
@@ -228,8 +229,25 @@ export async function listWhapiChatMessages<T>(
   return res.messages ?? [];
 }
 
-export async function createWhapiProvider(): Promise<WhatsappProvider> {
-  const client = await buildClient();
+/**
+ * Does this token reach a Whapi channel? Used before saving an agency's number.
+ * The phone is best-effort: an unpaired channel has none yet.
+ */
+export async function checkWhapiToken(
+  token: string
+): Promise<{ ok: true; phone: string | null } | { ok: false; error: string }> {
+  try {
+    const res = await whapiFetch<{ user?: { id?: string } }>(token, "/health");
+    const phone = res.user?.id?.split("@")[0] ?? null;
+    return { ok: true, phone };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Whapi check failed" };
+  }
+}
+
+/** With no token, the house number. With one, that agency's number. */
+export async function createWhapiProvider(token?: string): Promise<WhatsappProvider> {
+  const client = await buildClient(token);
   return client;
 }
 

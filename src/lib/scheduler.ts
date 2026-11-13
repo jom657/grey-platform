@@ -10,12 +10,14 @@ import {
   tickLsaCallIntel,
   tickLsaWeeklyReport,
 } from "@/lib/lsa/scheduler";
+import { tickCallrailLeads } from "@/lib/callrail/tick";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
 import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
+import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
 
 let started = false;
 
@@ -139,6 +141,18 @@ export function startScheduler() {
 
   // SEO Autopilot follow-ups — daily 19:30 UTC (3:30 AM PHT). Live checks for
   // fixes marked done + 28-day before/after results once they're due.
+  // CallRail call leads for white-label clients: catches missed webhooks and sends
+  // calls that were waiting for a recording.
+  cron.schedule("*/5 * * * *", async () => {
+    try {
+      const { checked } = await tickCallrailLeads();
+      recordBeat("callrail-leads", true, `checked=${checked}`);
+    } catch (err) {
+      console.error("[scheduler] callrail leads crashed:", err);
+      recordBeat("callrail-leads", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
   cron.schedule("30 19 * * *", async () => {
     try {
       const { verified, measured } = await tickSeoFixFollowups();
@@ -147,6 +161,19 @@ export function startScheduler() {
     } catch (err) {
       console.error("[scheduler] seo fix follow-ups crashed:", err);
       recordBeat("seo-fix-followups", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // SEO Utils Maps-grid import — daily 20:30 UTC, after the GBP loader. Reads the
+  // read-only bridge on srv1176248; a no-op when SEO_UTILS_BRIDGE_* is unset.
+  cron.schedule("30 20 * * *", async () => {
+    try {
+      const { reports, newLinks, runs, skipped } = await importSeoUtilsGrids();
+      if (!skipped) console.log(`[scheduler] seo utils grids: reports=${reports} newLinks=${newLinks} runs=${runs}`);
+      recordBeat("seo-utils-grids", true, skipped ?? `runs=${runs} newLinks=${newLinks}`);
+    } catch (err) {
+      console.error("[scheduler] seo utils grids crashed:", err);
+      recordBeat("seo-utils-grids", false, err instanceof Error ? err.message : String(err));
     }
   });
 

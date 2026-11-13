@@ -1,3 +1,7 @@
+import { FeatureNotEnabled } from '@/components/shared/FeatureNotEnabled'
+import { scopeAllowsFeature } from '@/lib/agencies/features'
+import { getAgencyScope } from '@/lib/agencies/scope'
+import { automationFeature } from '@/lib/agencies/constants'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { ChevronLeft, Radar, CalendarClock, CircleDot, Inbox, MessageSquareReply, Users, Building2 } from 'lucide-react'
@@ -31,6 +35,7 @@ export default async function AutomationDetailPage({
   if (user?.role !== 'ADMIN' && user?.role !== 'MANAGER') redirect('/dashboard')
 
   const { key } = await params
+  if (!(await scopeAllowsFeature(await getAgencyScope(), automationFeature(key)))) return <FeatureNotEnabled />
   const automation = await getAutomation(key)
   if (!automation) notFound()
 

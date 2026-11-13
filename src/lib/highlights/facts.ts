@@ -10,6 +10,8 @@ import {
 import { readSnapshot } from "@/lib/analytics-snapshots";
 import type { RankTrackerData } from "@/lib/dataforseo/rank-tracker";
 import type { MagnetClient } from "@/lib/magnet/types";
+import prisma from "@/lib/prisma";
+import { mapFacts } from "./map-facts";
 import { monthWindow } from "./month";
 import type { MonthFacts, Pair } from "./types";
 
@@ -165,17 +167,25 @@ async function gbpFacts(client: MagnetClient, month: string): Promise<MonthFacts
 }
 
 export async function buildMonthFacts(client: MagnetClient, month: string): Promise<MonthFacts> {
-  const [website, sk, gbp] = await Promise.all([
+  const [website, sk, gbp, maps] = await Promise.all([
     websiteFacts(client, month),
     searchAndKeywordFacts(client, month),
     gbpFacts(client, month),
+    // Map facts are optional: a failed lookup (or tables not migrated yet) never fails the month.
+    prisma.clientAccount
+      .findUnique({ where: { magnetClientId: client.id }, select: { id: true } })
+      .then((account) => mapFacts(account?.id ?? null, month))
+      .catch(() => null),
   ]);
+  // The grid's month-over-month numbers replace today's single Local Pack snapshot.
+  const keywords = maps && sk.keywords ? { ...sk.keywords, localPackToday: null } : sk.keywords;
   return {
     month,
     businessName: client.business_name ?? client.client_name ?? `Client ${client.id}`,
     website,
     search: sk.search,
-    keywords: sk.keywords,
+    keywords,
     gbp,
+    maps,
   };
 }

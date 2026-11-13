@@ -10,6 +10,7 @@ import { getManagersForProject } from "@/lib/notification-permissions";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { rejectIfClient } from "@/lib/role-guards";
 import { requireAdminOrManager } from "@/lib/agents/auth";
+import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
 import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 
 export interface TaskState {
@@ -533,6 +534,7 @@ export async function getMyTasks() {
   const isAdminOrManager =
     currentUser?.role === "ADMIN" || currentUser?.role === "MANAGER";
   const userId = session.user.id;
+  const agencyScope = await getAgencyScope();
 
   const tasks = await prisma.task.findMany({
     where: {
@@ -540,7 +542,7 @@ export async function getMyTasks() {
         { assignees: { some: { id: userId } } },
         { subtasks: { some: { assigneeId: userId } } },
       ],
-      project: { status: { not: "COMPLETED" } },
+      project: { status: { not: "COMPLETED" }, ...projectScopeWhere(agencyScope) },
     },
     include: {
       column: { select: { id: true, name: true, color: true, position: true } },

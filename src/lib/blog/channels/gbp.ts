@@ -1,3 +1,4 @@
+import { getAgencyForClient } from "@/lib/agencies/agency";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
 import { createLocalPost } from "@/lib/gbp/api";
 import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
@@ -14,7 +15,14 @@ export const gbpConnector: ChannelConnector = {
   async publish({ clientAccountId, text, link, imageUrl }) {
     if (!isGbpConfigured()) throw new Error("GBP is not configured in MagnetOS");
     const [location] = await getClientGbpLocationNames(clientAccountId);
-    if (!location) throw new Error("No GBP location linked to this client (Tools → GBP)");
+    if (!location) {
+      const agency = await getAgencyForClient(clientAccountId);
+      throw new Error(
+        agency.kind === "WHITE_LABEL"
+          ? `No GBP location for this client. Check ${agency.name}'s Google login, its GBP feature and the client's location id.`
+          : "No GBP location linked to this client (Tools → GBP)",
+      );
+    }
     const name = await createLocalPost(location, {
       summary: text,
       cta: link ? { actionType: "LEARN_MORE", url: link } : null,

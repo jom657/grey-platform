@@ -1,8 +1,11 @@
 import type { ClientAccount } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { isMagnetConfigured } from "@/lib/magnet/db";
+import { agencyHasFeature } from "@/lib/agencies/features";
 import {
   createMagnetClient,
+  setMagnetGbpLogin,
   updateMagnetClient,
 } from "@/lib/magnet/clients-admin";
 import type {
@@ -16,17 +19,25 @@ import type {
  * kept valid only so the existing analytics KPI queries — which still JOIN on
  * `clients.id` and read platform IDs off the row — keep working untouched.
  */
-export function clientAccountToMagnetPatch(
-  account: ClientAccount
-): MagnetClientPatch {
+export function clientAccountToMagnetPatch(account: ClientAccount): MagnetClientPatch {
+  // A white-label client's accounts aren't ours: the data vendor and the GBP
+  // loader would read them with our credentials. Their ids are cleared, not just
+  // left out, so a client moved from Magnet stops being read with our logins.
+  // GBP ids go back separately (pushClientGbpIds) once the agency's login works.
+  const isWhiteLabel = !!account.agencyId && account.agencyId !== HOUSE_AGENCY_ID;
   return {
     business_name: account.businessName,
     client_name: account.contactName,
     website: account.website,
-    ga_id: account.gaId,
-    fb_account_id: account.fbAccountId,
-    google_ads_id: account.googleAdsId,
-    lsa_customer_id: account.lsaCustomerId,
+    ...(isWhiteLabel
+      ? { ga_id: null, fb_account_id: null, google_ads_id: null, lsa_customer_id: null, gbp_location_ids: null }
+      : {
+          ga_id: account.gaId,
+          fb_account_id: account.fbAccountId,
+          google_ads_id: account.googleAdsId,
+          lsa_customer_id: account.lsaCustomerId,
+          gbp_location_ids: account.gbpLocationIds,
+        }),
     ghl_location_id: account.ghlLocationId,
     services: account.services,
     client_drive: account.clientDrive,
@@ -36,9 +47,61 @@ export function clientAccountToMagnetPatch(
     geogrid_links: account.geogridLinks,
     review_link: account.reviewLink,
     advice_local_link: account.adviceLocalLink,
-    gbp_location_ids: account.gbpLocationIds,
     client_status: account.status === "ACTIVE",
   };
+}
+
+/** The agency has GBP turned on and a working Google login for it. */
+export async function agencyHasGbpLogin(agencyId: string): Promise<boolean> {
+  const [connection, agency] = await Promise.all([
+    prisma.agencyConnection.findUnique({
+      where: { agencyId_service: { agencyId, service: "GOOGLE_GBP" } },
+      select: { status: true },
+    }),
+    prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true, features: true } }),
+  ]);
+  return connection?.status === "CONNECTED" && !!agency && agencyHasFeature(agency, "tool:gbp");
+}
+
+/**
+ * Send one white-label client's GBP ids to analytics. The loader's login column
+ * is named first; if that fails (e.g. the column doesn't exist yet) the ids are
+ * not sent, since the loader would read them with our login.
+ */
+export async function pushClientGbpIds(magnetClientId: number, agencyId: string, ids: string | null): Promise<void> {
+  try {
+    await setMagnetGbpLogin(magnetClientId, agencyId);
+    await updateMagnetClient(magnetClientId, { gbp_location_ids: ids });
+  } catch (err) {
+    console.error("[agency-google] GBP id push failed:", err instanceof Error ? err.message : "error");
+  }
+}
+
+/** After an agency's Google login connects or GBP is turned on: send its clients' GBP ids. */
+export async function pushAgencyGbpIds(agencyId: string): Promise<void> {
+  if (!isMagnetConfigured()) return;
+  if (!(await agencyHasGbpLogin(agencyId))) return;
+  const clients = await prisma.clientAccount.findMany({
+    where: { agencyId, magnetClientId: { not: null }, gbpLocationIds: { not: null } },
+    select: { magnetClientId: true, gbpLocationIds: true },
+  });
+  for (const c of clients) await pushClientGbpIds(c.magnetClientId!, agencyId, c.gbpLocationIds);
+}
+
+/** After an agency's Google login breaks or GBP is turned off: take its clients' GBP ids back. */
+export async function pullAgencyGbpIds(agencyId: string): Promise<void> {
+  if (!isMagnetConfigured()) return;
+  const clients = await prisma.clientAccount.findMany({
+    where: { agencyId, magnetClientId: { not: null } },
+    select: { magnetClientId: true },
+  });
+  for (const c of clients) {
+    try {
+      await updateMagnetClient(c.magnetClientId!, { gbp_location_ids: null });
+    } catch (err) {
+      console.error("[agency-google] GBP id pull failed:", err instanceof Error ? err.message : "error");
+    }
+  }
 }
 
 /**
@@ -58,10 +121,13 @@ export async function syncClientAccountToMagnet(
 ): Promise<number | null> {
   if (!isMagnetConfigured()) return null;
 
+  const isWhiteLabel = !!account.agencyId && account.agencyId !== HOUSE_AGENCY_ID;
   const patch = clientAccountToMagnetPatch(account);
+  const pushGbp = isWhiteLabel && !!account.gbpLocationIds && (await agencyHasGbpLogin(account.agencyId));
 
   if (account.magnetClientId != null) {
     await updateMagnetClient(account.magnetClientId, patch);
+    if (pushGbp) await pushClientGbpIds(account.magnetClientId, account.agencyId, account.gbpLocationIds);
     return account.magnetClientId;
   }
 
@@ -79,6 +145,7 @@ export async function syncClientAccountToMagnet(
     where: { clientAccountId: account.id },
     data: { magnetClientId },
   });
+  if (pushGbp) await pushClientGbpIds(magnetClientId, account.agencyId, account.gbpLocationIds);
 
   return magnetClientId;
 }

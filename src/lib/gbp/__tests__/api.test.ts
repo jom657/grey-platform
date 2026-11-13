@@ -5,6 +5,12 @@ jest.mock("@/lib/gbp/oauth", () => ({
   isGbpConfigured: () => true,
 }));
 
+jest.mock("@/lib/agencies/google", () => ({
+  agencyForGbpLocation: async () => null,
+  getAgencyGoogleToken: jest.fn(),
+  dropAgencyGoogleToken: jest.fn(),
+}));
+
 beforeEach(() => {
   global.fetch = jest.fn();
 });

@@ -9,7 +9,9 @@ import { updateMagnetClient } from '@/lib/magnet/clients-admin'
 
 async function main() {
   const accounts = await prisma.clientAccount.findMany({
-    where: { magnetClientId: { not: null }, gbpLocationIds: { not: null } },
+    // Magnet's own clients only: an agency's ids go through pushAgencyGbpIds, which
+    // names the agency's login for the loader first.
+    where: { magnetClientId: { not: null }, gbpLocationIds: { not: null }, agencyId: 'agency_magnet' },
     select: { businessName: true, magnetClientId: true, gbpLocationIds: true },
   })
   let done = 0

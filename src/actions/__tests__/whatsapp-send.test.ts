@@ -28,6 +28,7 @@ jest.mock("@/lib/prisma", () => ({
 
 jest.mock("@/lib/whatsapp/provider", () => ({
   getProvider: jest.fn(),
+  getProviderForProject: jest.fn((...a: unknown[]) => (jest.requireMock("@/lib/whatsapp/provider") as { getProvider: (...x: unknown[]) => unknown }).getProvider(...a)),
 }));
 
 jest.mock("@/lib/whatsapp/broadcaster", () => ({

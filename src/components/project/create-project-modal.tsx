@@ -4,6 +4,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createProject, getAssignableUsers, ProjectState } from "@/actions/projects";
 import { getDepartmentsWithUsers } from "@/actions/departments";
+import { listAgencies } from "@/actions/agencies";
 import { listUnlinkedClientAccounts } from "@/actions/clients";
 import { Button } from "@/components/ui/button";
 import {
@@ -77,6 +78,8 @@ interface ClientOption {
 // account is provisioned with a reachable address on creation.
 const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 
+type AgencyOption = { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" };
+
 // Per-service accent icon for the service picker.
 const SERVICE_ICON: Record<string, typeof Package> = {
   PACKAGES: Package,
@@ -104,12 +107,15 @@ export function CreateProjectModal({
   open: openProp,
   onOpenChange,
   hideTrigger = false,
+  defaultAgencyId,
 }: {
   /** Pre-select a client + lock to a client project (from the Clients page). */
   presetClient?: { id: string; businessName: string };
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   hideTrigger?: boolean;
+  /** Agency for a new client; defaults to the house agency. */
+  defaultAgencyId?: string | null;
 } = {}) {
   const [openState, setOpenState] = useState(false);
   const open = openProp ?? openState;
@@ -139,6 +145,12 @@ export function CreateProjectModal({
   const [selectedClientId, setSelectedClientId] = useState<string>(presetClient?.id ?? "");
   const [newClientName, setNewClientName] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
+  const [agencies, setAgencies] = useState<AgencyOption[]>([]);
+  const [pickedAgencyId, setPickedAgencyId] = useState(defaultAgencyId ?? "");
+  // With one agency there's nothing to choose. With several, someone must choose.
+  const newClientAgencyId = agencies.length === 1 ? agencies[0].id : pickedAgencyId;
+  const newClientIsWhiteLabel =
+    agencies.find((a) => a.id === newClientAgencyId)?.kind === "WHITE_LABEL";
 
   // Offerings attached to the client at creation — a SET of "code::packageKey"
   // ids (à-la-carte: any mix of packages + individual services).
@@ -157,8 +169,10 @@ export function CreateProjectModal({
         getDepartmentsWithUsers(),
         getTemplatesForSelect(),
         listUnlinkedClientAccounts().catch(() => [] as ClientOption[]),
+        listAgencies().catch(() => [] as AgencyOption[]),
       ])
-        .then(([usersData, deptsData, templatesData, clientsData]) => {
+        .then(([usersData, deptsData, templatesData, clientsData, agenciesData]) => {
+          setAgencies(agenciesData);
           setUsers(usersData);
           setDepartments(deptsData);
           setTemplates(templatesData);
@@ -289,7 +303,9 @@ export function CreateProjectModal({
       case "client":
         return clientMode === "existing"
           ? !!selectedClientId
-          : newClientName.trim().length > 0 && isValidEmail(newClientEmail);
+          : newClientName.trim().length > 0 &&
+              !!newClientAgencyId &&
+              (isValidEmail(newClientEmail) || (newClientIsWhiteLabel && !newClientEmail.trim()));
       default:
         return true;
     }
@@ -490,6 +506,7 @@ export function CreateProjectModal({
                 <>
                   <input type="hidden" name="newClientName" value={newClientName} />
                   <input type="hidden" name="newClientEmail" value={newClientEmail} />
+                  <input type="hidden" name="newClientAgencyId" value={newClientAgencyId} />
                 </>
               )}
               {isClient && selectedOfferings.length > 0 && (
@@ -621,6 +638,29 @@ export function CreateProjectModal({
                           Pick an existing client instead
                         </button>
                       </div>
+                      {agencies.length > 1 && (
+                        <div className="space-y-1.5">
+                          <Label htmlFor="newClientAgency" className="text-[12.5px] font-medium">
+                            Agency <span className="text-rose-500">*</span>
+                          </Label>
+                          <select
+                            id="newClientAgency"
+                            value={newClientAgencyId}
+                            onChange={(e) => setPickedAgencyId(e.target.value)}
+                            disabled={isPending}
+                            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                          >
+                            <option value="" disabled>
+                              Choose an agency
+                            </option>
+                            {agencies.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div className="space-y-1.5">
                           <Label htmlFor="newClientName" className="text-[12.5px] font-medium">
@@ -638,7 +678,8 @@ export function CreateProjectModal({
                         </div>
                         <div className="space-y-1.5">
                           <Label htmlFor="newClientEmail" className="text-[12.5px] font-medium">
-                            Contact email <span className="text-rose-500">*</span>
+                            Contact email{" "}
+                            {!newClientIsWhiteLabel && <span className="text-rose-500">*</span>}
                           </Label>
                           <Input
                             id="newClientEmail"
@@ -656,8 +697,9 @@ export function CreateProjectModal({
                         </div>
                       </div>
                       <p className="text-[11.5px] text-muted-foreground">
-                        We&apos;ll create the client account with this email and link it to the
-                        project — it&apos;s the address their client access is set up against.
+                        {newClientIsWhiteLabel
+                          ? "White label client: this client won't get portal access or emails from us."
+                          : "We'll create the client account with this email and link it to the project. It's the address their client access is set up against."}
                       </p>
                     </div>
                   ) : (

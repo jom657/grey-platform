@@ -1,0 +1,551 @@
+"use client";
+
+import { useState, useTransition, type ComponentType } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  CircleAlert,
+  Copy,
+  Link2,
+  MapPin,
+  Megaphone,
+  MessageCircle,
+  PhoneCall,
+  Trash2,
+  UserRound,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  deleteAgency,
+  disconnectAgencyService,
+  saveCallrailConnection,
+  saveWhatsappConnection,
+  updateAgency,
+  type AgencyDetail,
+} from "@/actions/agencies";
+import type { AgencyService } from "@/lib/agencies/constants";
+import { cn } from "@/lib/utils";
+import { AgencyFeatures } from "./AgencyFeatures";
+import { AgencyKindPill } from "./AgencyKindPill";
+import { SectionHeader } from "./SectionHeader";
+
+type Connection = AgencyDetail["connections"][number];
+type ConnectionState = "connected" | "broken" | "off";
+
+type ServiceRow = {
+  service: AgencyService;
+  title: string;
+  usedFor: string;
+  icon: ComponentType<{ className?: string }>;
+  /** Only the services that connect with a pasted key; the rest sign in with Google. */
+  secretLabel?: string;
+  webhookHint?: string;
+  save?: (agencyId: string, secret: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+};
+
+const SERVICES: ServiceRow[] = [
+  {
+    service: "WHATSAPP",
+    title: "WhatsApp number",
+    usedFor: "Sends call leads to client groups. Use the number already in those groups.",
+    icon: MessageCircle,
+    secretLabel: "Whapi channel token",
+    webhookHint: "Paste this into the agency's Whapi channel so group messages reach MagnetOS.",
+    save: saveWhatsappConnection,
+  },
+  {
+    service: "CALLRAIL",
+    title: "CallRail",
+    usedFor: "Brings in the calls that become leads.",
+    icon: PhoneCall,
+    secretLabel: "CallRail API key",
+    webhookHint: "Paste this into the agency's CallRail account so new calls reach MagnetOS.",
+    save: saveCallrailConnection,
+  },
+  {
+    service: "GOOGLE_GBP",
+    title: "Google Business Profile login",
+    usedFor: "Posts, reviews and photos.",
+    icon: MapPin,
+  },
+  {
+    service: "GOOGLE_ADS",
+    title: "Google Ads manager account",
+    usedFor: "LSA leads and auto-replies.",
+    icon: Megaphone,
+  },
+];
+
+const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
+  connected: { ok: true, text: "Google login connected." },
+  error: { ok: false, text: "Google sign-in didn't finish, so nothing was saved. Try again." },
+  not_configured: { ok: false, text: "Google sign-in isn't set up in this environment." },
+};
+
+function stateOf(connection: Connection | undefined): ConnectionState {
+  if (!connection) return "off";
+  return connection.status === "BROKEN" ? "broken" : "connected";
+}
+
+function CopyUrl({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="mt-2 flex items-center gap-2">
+      <Input readOnly value={url} className="h-8 min-w-0 font-mono text-xs" aria-label="Webhook URL" />
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="shrink-0"
+        onClick={async () => {
+          await navigator.clipboard.writeText(url);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        }}
+      >
+        {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+        {copied ? "Copied" : "Copy"}
+      </Button>
+    </div>
+  );
+}
+
+const STATE_CHIP: Record<ConnectionState, { label: string; chip: string; dot: string }> = {
+  connected: {
+    label: "Connected",
+    chip: "bg-emerald-500/12 text-emerald-700 ring-emerald-500/25 dark:text-emerald-300",
+    dot: "bg-emerald-500",
+  },
+  broken: {
+    label: "Needs reconnecting",
+    chip: "bg-rose-500/12 text-rose-600 ring-rose-500/25 dark:text-rose-300",
+    dot: "bg-rose-500",
+  },
+  off: {
+    label: "Not connected",
+    chip: "bg-muted text-muted-foreground ring-border",
+    dot: "bg-muted-foreground/50",
+  },
+};
+
+function StatusChip({ state }: { state: ConnectionState }) {
+  const s = STATE_CHIP[state];
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium leading-none ring-1 ring-inset",
+        s.chip,
+      )}
+    >
+      <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", s.dot)} />
+      {s.label}
+    </span>
+  );
+}
+
+const ICON_BY_STATE: Record<ConnectionState, string> = {
+  connected: "bg-emerald-500/12 text-emerald-600 ring-emerald-500/25 dark:text-emerald-300",
+  broken: "bg-rose-500/12 text-rose-600 ring-rose-500/25 dark:text-rose-300",
+  off: "bg-muted text-muted-foreground ring-border",
+};
+
+function ServiceCard({ agencyId, row, connection }: {
+  agencyId: string;
+  row: ServiceRow;
+  connection: Connection | undefined;
+}) {
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [secret, setSecret] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const state = stateOf(connection);
+  const usesGoogle = !row.save;
+  const Icon = row.icon;
+
+  function connect(e: React.FormEvent) {
+    e.preventDefault();
+    if (!row.save) return;
+    setError(null);
+    start(async () => {
+      const r = await row.save!(agencyId, secret);
+      if (!r.ok) {
+        setError(r.error);
+        return;
+      }
+      setSecret("");
+      setEditing(false);
+      router.refresh();
+    });
+  }
+
+  function disconnect() {
+    if (!window.confirm(`Disconnect ${row.title}? Work that needs it stops until you reconnect.`)) return;
+    start(async () => {
+      await disconnectAgencyService(agencyId, row.service);
+      router.refresh();
+    });
+  }
+
+  const actionLabel = editing
+    ? "Cancel"
+    : state === "off"
+      ? "Connect"
+      : state === "broken" || usesGoogle
+        ? "Reconnect"
+        : "Replace key";
+
+  return (
+    <div className="border-b border-border/40 px-5 py-4 last:border-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
+        <span
+          className={cn(
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset transition-colors",
+            ICON_BY_STATE[state],
+          )}
+        >
+          <Icon className="h-4 w-4" />
+        </span>
+        <div className="min-w-[220px] flex-1 basis-0">
+          <p className="text-[13.5px] font-semibold leading-tight">{row.title}</p>
+          <p className="mt-1 text-xs leading-snug text-muted-foreground">{row.usedFor}</p>
+          {connection?.label && <p className="mt-1 text-xs font-medium">{connection.label}</p>}
+          {state === "broken" && connection?.lastError && (
+            <p className="mt-1 text-xs text-destructive">{connection.lastError}</p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <StatusChip state={state} />
+          <Button
+            type="button"
+            size="sm"
+            variant={state === "broken" && !editing ? "default" : "outline"}
+            aria-expanded={editing}
+            onClick={() => {
+              setEditing((v) => !v);
+              setError(null);
+            }}
+          >
+            {actionLabel}
+          </Button>
+          {connection && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={pending}
+              className="text-muted-foreground hover:text-destructive"
+              onClick={disconnect}
+            >
+              Disconnect
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {editing && usesGoogle && (
+        <form
+          action="/api/integrations/google/connect"
+          method="get"
+          className="analytics-subcard mt-3 space-y-3 rounded-xl border border-border/60 bg-muted/30 p-4 sm:ml-12"
+        >
+          <input type="hidden" name="agencyId" value={agencyId} />
+          <input type="hidden" name="service" value={row.service} />
+          {row.service === "GOOGLE_ADS" && (
+            <div className="max-w-sm space-y-1.5">
+              <Label htmlFor="manager-customer-id">Google Ads manager account ID</Label>
+              <Input id="manager-customer-id" name="managerCustomerId" placeholder="123-456-7890" required autoFocus />
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Sign in with the agency&apos;s own login, never a Magnet Marketing one.
+          </p>
+          <Button type="submit" size="sm">Sign in with Google</Button>
+        </form>
+      )}
+
+      {editing && !usesGoogle && (
+        <form
+          onSubmit={connect}
+          className="analytics-subcard mt-3 rounded-xl border border-border/60 bg-muted/30 p-4 sm:ml-12"
+        >
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-56 flex-1 space-y-1.5">
+              <Label htmlFor={`secret-${row.service}`}>{row.secretLabel}</Label>
+              <Input
+                id={`secret-${row.service}`}
+                type="password"
+                autoComplete="off"
+                autoFocus
+                value={secret}
+                onChange={(e) => setSecret(e.target.value)}
+              />
+            </div>
+            <Button type="submit" disabled={pending || !secret.trim()}>
+              {pending ? "Checking..." : "Connect"}
+            </Button>
+          </div>
+          {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
+        </form>
+      )}
+
+      {connection?.webhookUrl && (
+        <div className="mt-3 sm:ml-12">
+          <p className="text-xs text-muted-foreground">{row.webhookHint}</p>
+          <CopyUrl url={connection.webhookUrl} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One segment per account, so setup progress reads at a glance. */
+function SetupMeter({ connections }: { connections: Connection[] }) {
+  const states = SERVICES.map((row) => stateOf(connections.find((c) => c.service === row.service)));
+  const connected = states.filter((s) => s === "connected").length;
+  const broken = states.filter((s) => s === "broken").length;
+  const label = broken
+    ? `${broken} ${broken === 1 ? "account needs" : "accounts need"} reconnecting`
+    : connected === states.length
+      ? "All accounts connected"
+      : `${connected} of ${states.length} accounts connected`;
+
+  return (
+    <div className="w-full sm:w-56">
+      <p
+        className={cn(
+          "text-[13px] font-semibold tabular-nums tracking-tight sm:text-right",
+          broken > 0 && "text-rose-600 dark:text-rose-300",
+        )}
+      >
+        {label}
+      </p>
+      <div aria-hidden className="mt-2 grid grid-cols-4 gap-1">
+        {states.map((state, i) => (
+          <span
+            key={SERVICES[i].service}
+            className={cn(
+              "h-1.5 rounded-full transition-colors",
+              state === "connected" && "bg-emerald-500",
+              state === "broken" && "bg-rose-500",
+              state === "off" && "bg-muted-foreground/20",
+            )}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
+  const router = useRouter();
+  const [name, setName] = useState(agency.name);
+  const [brandName, setBrandName] = useState(agency.brandName);
+  const [reportEmail, setReportEmail] = useState(agency.reportEmail ?? "");
+  const [pending, start] = useTransition();
+  const isHouse = agency.kind === "HOUSE";
+  const googleResult = GOOGLE_RESULT[useSearchParams().get("google") ?? ""];
+  const clientCount = agency._count.clients;
+  const dirty =
+    name !== agency.name || brandName !== agency.brandName || reportEmail !== (agency.reportEmail ?? "");
+
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    start(async () => {
+      const r = await updateAgency(agency.id, { name, brandName, reportEmail });
+      if (r.ok) {
+        toast.success("Details saved");
+        router.refresh();
+      } else {
+        toast.error(r.error);
+      }
+    });
+  }
+
+  function remove() {
+    if (!window.confirm(`Delete ${agency.name}? This can't be undone.`)) return;
+    start(async () => {
+      const r = await deleteAgency(agency.id);
+      if (!r.ok) toast.error(r.error);
+      else router.push("/admin/agencies");
+    });
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link
+          href="/admin/agencies"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Agencies
+        </Link>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <span
+              aria-hidden
+              className={cn(
+                "flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-2xl font-bold ring-1 ring-inset",
+                isHouse
+                  ? "bg-primary/12 text-primary ring-primary/25"
+                  : "bg-violet-500/15 text-violet-700 ring-violet-500/30 dark:text-violet-200",
+              )}
+            >
+              {agency.name.trim().charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="truncate text-[28px] font-bold leading-tight tracking-tight">{agency.name}</h1>
+                <AgencyKindPill kind={agency.kind} />
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                <span className="tabular-nums">
+                  {clientCount} {clientCount === 1 ? "client" : "clients"}
+                </span>
+                {agency.brandName !== agency.name && <>, shown to them as {agency.brandName}</>}
+              </p>
+            </div>
+          </div>
+          {!isHouse && <SetupMeter connections={agency.connections} />}
+        </div>
+      </div>
+
+      {googleResult && (
+        <div
+          role="status"
+          className={cn(
+            "flex items-center gap-2 rounded-xl px-4 py-3 text-sm ring-1 ring-inset",
+            googleResult.ok
+              ? "bg-emerald-500/10 text-emerald-700 ring-emerald-500/25 dark:text-emerald-300"
+              : "bg-rose-500/10 text-rose-600 ring-rose-500/25 dark:text-rose-300",
+          )}
+        >
+          {googleResult.ok ? <Check className="h-4 w-4 shrink-0" /> : <CircleAlert className="h-4 w-4 shrink-0" />}
+          {googleResult.text}
+        </div>
+      )}
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-6">
+          {agency.leadProblems.length > 0 && (
+            <Card className="!gap-0 !py-0 overflow-hidden">
+              <SectionHeader
+                icon={AlertTriangle}
+                iconClass="bg-amber-500/12 text-amber-600 ring-amber-500/25 dark:text-amber-300"
+                title="Call leads that need a look"
+                subtitle="These calls haven't reached the client's WhatsApp group."
+              />
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <tbody>
+                    {agency.leadProblems.map((l) => (
+                      <tr key={l.id} className="border-t border-border/40 first:border-0">
+                        <td className="px-5 py-2.5 font-medium">{l.clientAccount.businessName}</td>
+                        <td className="px-5 py-2.5 text-muted-foreground">{l.error ?? l.status}</td>
+                        <td className="whitespace-nowrap px-5 py-2.5 text-right tabular-nums text-muted-foreground">
+                          {new Date(l.callStartedAt).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+
+          <Card className="!gap-0 !py-0 overflow-hidden">
+            <SectionHeader
+              icon={Link2}
+              title="Connected accounts"
+              subtitle={isHouse ? undefined : "This agency's clients only ever run on these, never on ours."}
+            />
+            {isHouse ? (
+              <p className="px-5 py-4 text-sm text-muted-foreground">
+                Magnet Marketing uses the main settings: WhatsApp and GHL under Settings, and Google logins from
+                the server configuration.
+              </p>
+            ) : (
+              SERVICES.map((row) => (
+                <ServiceCard
+                  key={row.service}
+                  agencyId={agency.id}
+                  row={row}
+                  connection={agency.connections.find((c) => c.service === row.service)}
+                />
+              ))
+            )}
+          </Card>
+
+          {!isHouse && <AgencyFeatures agency={agency} />}
+        </div>
+
+        <div className="min-w-0 space-y-6">
+          <Card className="!gap-0 !py-0 overflow-hidden">
+            <SectionHeader icon={UserRound} title="Agency details" />
+            <form onSubmit={save} className="space-y-4 p-5">
+              <div className="space-y-1.5">
+                <Label htmlFor="agency-name">Agency name</Label>
+                <Input id="agency-name" value={name} onChange={(e) => setName(e.target.value)} />
+                <p className="text-xs text-muted-foreground">What your team sees.</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="agency-brand">Name clients see</Label>
+                <Input id="agency-brand" value={brandName} onChange={(e) => setBrandName(e.target.value)} />
+                <p className="text-xs text-muted-foreground">Clients never see Magnet Marketing.</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="agency-report">Owner&apos;s report email</Label>
+                <Input
+                  id="agency-report"
+                  type="email"
+                  value={reportEmail}
+                  onChange={(e) => setReportEmail(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">Where the agency owner gets reports.</p>
+              </div>
+              <div className="flex justify-end pt-1">
+                <Button type="submit" size="sm" disabled={pending || !dirty}>
+                  {pending ? "Saving..." : "Save details"}
+                </Button>
+              </div>
+            </form>
+          </Card>
+
+          {!isHouse && (
+            <Card className="!gap-0 !py-0 overflow-hidden">
+              <div className="space-y-3 p-5">
+                <div>
+                  <h2 className="text-[13.5px] font-semibold tracking-tight">Delete agency</h2>
+                  <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                    {clientCount > 0
+                      ? `Move its ${clientCount} ${clientCount === 1 ? "client" : "clients"} to another agency first.`
+                      : "This removes the agency and its connected accounts. It can't be undone."}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={pending || clientCount > 0}
+                  className="text-destructive hover:text-destructive"
+                  onClick={remove}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete agency
+                </Button>
+              </div>
+            </Card>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,8 +1,10 @@
 "use server";
 
+import { getAgencyScope, magnetClientFilter } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { dropPortalAccessForProject } from "@/lib/agencies/portal-access";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 
 /** Access scope for the analytics surface.
@@ -113,6 +115,24 @@ import type {
   OverallAnalysis,
 } from "@/lib/magnet/analysis-types";
 
+/**
+ * The analytics clients a request covers. One client when asked for one, even
+ * a cancelled one, otherwise every active client, all within the agency the
+ * switcher is on. CLIENT users only ever get their own client: with none linked
+ * they get nothing, never the whole portfolio.
+ */
+async function clientsInView(access: AnalyticsAccess, clientId: number | null | undefined) {
+  if (access.kind === "client" && clientId == null) return { clients: [], agencyEmpty: true };
+  const all = await listMagnetClients();
+  const inAgency = access.kind === "client" ? null : await magnetClientFilter(await getAgencyScope());
+  const visible = inAgency ? all.filter((c) => inAgency(c.id)) : all;
+  const clients =
+    clientId != null
+      ? visible.filter((c) => c.id === clientId)
+      : visible.filter((c) => c.client_status !== false);
+  return { clients, agencyEmpty: !!inAgency && clients.length === 0 };
+}
+
 export type AnalyticsOverview = {
   configured: boolean;
   window: AnalyticsWindow;
@@ -121,6 +141,8 @@ export type AnalyticsOverview = {
   clients: ClientRow[];
   /** Magnet clients with no project linked yet — surfaced as a banner CTA for admins. */
   unlinkedClientCount: number;
+  /** The switcher's agency has no analytics clients to show. */
+  agencyEmpty?: boolean;
 };
 
 export type ProjectAnalytics =
@@ -199,7 +221,7 @@ function customLabel(range: CustomRange): string {
  * 30 days. No client rows / winners / needs-attention — those stay on the
  * dedicated /analytics page.
  */
-export type HomeAnalyticsScope = "global" | "client" | "client-empty";
+export type HomeAnalyticsScope = "global" | "client" | "client-empty" | "agency-empty";
 
 export async function getHomeAnalyticsKpis(): Promise<{
   configured: boolean;
@@ -281,11 +303,24 @@ export async function getHomeAnalyticsKpis(): Promise<{
     };
   }
 
-  // ADMIN / MANAGER / MEMBER — portfolio-wide behavior unchanged.
-  const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
+  // ADMIN / MANAGER / MEMBER — the whole portfolio, or the switcher's agency.
+  const inAgency = await magnetClientFilter(await getAgencyScope());
+  const clients = inAgency ? activeClients.filter((c) => inAgency(c.id)) : activeClients;
+  if (clients.length === 0 && inAgency) {
+    return {
+      configured: true,
+      scope: "agency-empty",
+      windowLabel: fallbackLabel,
+      kpis: emptyKpis(range.days),
+      analysis: emptyOverallAnalysis(fallbackLabel),
+      headline: [],
+    };
+  }
+
+  const projectLookup = await buildProjectLookup(clients.map((c) => c.id));
   const [kpis, analysis] = await Promise.all([
-    computeKpis(activeClients, range),
-    computeOverallAnalysis(activeClients, range, fallbackLabel, projectLookup),
+    computeKpis(clients, range),
+    computeOverallAnalysis(clients, range, fallbackLabel, projectLookup),
   ]);
 
   return {
@@ -326,13 +361,20 @@ export async function getAnalyticsOverview(
     };
   }
 
-  const allClients = await listMagnetClients();
   // When filtering to a specific client, skip the active filter so even
   // archived clients can be inspected on demand.
-  const activeClients =
-    scopedClientId != null
-      ? allClients.filter((c) => c.id === scopedClientId)
-      : allClients.filter((c) => c.client_status !== false);
+  const { clients: activeClients, agencyEmpty } = await clientsInView(access, scopedClientId);
+  if (agencyEmpty) {
+    return {
+      configured: true,
+      window: effectiveWindow,
+      windowLabel,
+      kpis: emptyKpis(range.days),
+      clients: [],
+      unlinkedClientCount: 0,
+      agencyEmpty: true,
+    };
+  }
 
   const [kpis, rows, projectLookup] = await Promise.all([
     computeKpis(activeClients, range),
@@ -476,11 +518,15 @@ export async function getDetailedOverview(
     };
   }
 
-  const allClients = await listMagnetClients();
-  const activeClients =
-    scopedClientId != null
-      ? allClients.filter((c) => c.id === scopedClientId)
-      : allClients.filter((c) => c.client_status !== false);
+  const { clients: activeClients, agencyEmpty } = await clientsInView(access, scopedClientId);
+  if (agencyEmpty) {
+    return {
+      configured: true,
+      window: effectiveWindow,
+      windowLabel,
+      detailed: emptyDetailedAnalytics("All clients"),
+    };
+  }
   const label =
     scopedClientId != null
       ? activeClients[0]?.business_name ??
@@ -538,11 +584,15 @@ export async function getOverallAnalysis(
     };
   }
 
-  const allClients = await listMagnetClients();
-  const activeClients =
-    magnetClientId != null
-      ? allClients.filter((c) => c.id === magnetClientId)
-      : allClients.filter((c) => c.client_status !== false);
+  const { clients: activeClients, agencyEmpty } = await clientsInView(access, magnetClientId);
+  if (agencyEmpty) {
+    return {
+      configured: true,
+      window: effectiveWindow,
+      windowLabel,
+      analysis: emptyOverallAnalysis(windowLabel),
+    };
+  }
 
   const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
   const analysis = await computeOverallAnalysis(
@@ -601,11 +651,15 @@ export async function getClientHealth(
     };
   }
 
-  const allClients = await listMagnetClients();
-  const activeClients =
-    magnetClientId != null
-      ? allClients.filter((c) => c.id === magnetClientId)
-      : allClients.filter((c) => c.client_status !== false);
+  const { clients: activeClients, agencyEmpty } = await clientsInView(access, magnetClientId);
+  if (agencyEmpty) {
+    return {
+      configured: true,
+      window: effectiveWindow,
+      windowLabel,
+      health: emptyClientHealth(windowLabel),
+    };
+  }
   const projectLookup = await buildProjectLookup(activeClients.map((c) => c.id));
   const health = await computeClientHealth(
     activeClients,
@@ -1005,6 +1059,7 @@ export async function linkProjectToMagnetClient(
     where: { id: projectId },
     data: { clientAccountId: account?.id ?? null },
   });
+  if (account) await dropPortalAccessForProject(projectId);
   revalidatePath(`/projects/${projectId}`);
   revalidatePath(`/analytics`);
 }
@@ -1021,7 +1076,8 @@ export async function listMagnetClientsForPicker(): Promise<
     access.kind === "client"
       ? rows.filter((r) => access.magnetClientIds.includes(r.id))
       : rows;
-  return filtered.map((r) => ({
+  const inAgency = access.kind === "client" ? null : await magnetClientFilter(await getAgencyScope());
+  return filtered.filter((r) => !inAgency || inAgency(r.id)).map((r) => ({
     id: r.id,
     businessName: r.business_name ?? r.client_name ?? `Client ${r.id}`,
     clientName: r.client_name,

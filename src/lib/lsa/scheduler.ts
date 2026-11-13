@@ -5,6 +5,9 @@ import { draftLeadReply, selectTemplate } from "./reply-drafter";
 import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
+import { whiteLabelLsaCustomerIds } from "@/lib/agencies/recipients";
+import { AgencyConnectionError } from "@/lib/agencies/connections";
+import { lsaDigits, readyWhiteLabelLsaIds } from "./clients";
 import { notifyLeadEvent } from "./notify";
 import { analyzeLeadsForCustomer, autoSubmitRatingsForCustomer } from "./auto-rate-run";
 import { processCallLeadsForCustomer, archivePendingCallsForCustomer } from "./call-intel";
@@ -120,18 +123,35 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
 export async function tickLsaFollowups(): Promise<{ ran: number; failed: number }> {
   if (!isAdsReplyConfigured()) return { ran: 0, failed: 0 };
   const now = new Date();
+  const dueWhere = {
+    status: LsaLeadStatus.NEW,
+    sequenceComplete: false,
+    nextFollowupAt: { lte: now, not: null },
+  };
+  const [whiteLabel, readyIds] = await Promise.all([whiteLabelLsaCustomerIds(), readyWhiteLabelLsaIds()]);
+  const ready = new Set([...readyIds].map(lsaDigits));
+  // Leads whose agency login isn't usable stay due until it is. Leave them out
+  // of the batch, or 50 of them would starve every other client's follow-ups.
+  const dueAccounts = await prisma.lsaLead.findMany({
+    where: dueWhere,
+    distinct: ["lsaCustomerId"],
+    select: { lsaCustomerId: true },
+  });
+  const parked = dueAccounts
+    .map((a) => a.lsaCustomerId)
+    .filter((id) => whiteLabel.has(lsaDigits(id)) && !ready.has(lsaDigits(id)));
   const due = await prisma.lsaLead.findMany({
-    where: {
-      status: LsaLeadStatus.NEW,
-      sequenceComplete: false,
-      nextFollowupAt: { lte: now, not: null },
-    },
+    where: { ...dueWhere, ...(parked.length ? { lsaCustomerId: { notIn: parked } } : {}) },
+    orderBy: { nextFollowupAt: "asc" },
     take: BATCH,
   });
   let ran = 0;
   let failed = 0;
 
   for (const lead of due) {
+    // Not on our Google login, and its agency's isn't usable right now.
+    const leadId = lsaDigits(lead.lsaCustomerId);
+    if (whiteLabel.has(leadId) && !ready.has(leadId)) continue;
     try {
       const cfg = await prisma.lsaAutomationConfig.findUnique({
         where: { lsaCustomerId: lead.lsaCustomerId },
@@ -201,7 +221,15 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
         err instanceof Error ? err.message : err
       );
       try {
-        await prisma.lsaLead.update({ where: { id: lead.id }, data: { nextFollowupAt: null } });
+        await prisma.lsaLead.update({
+          where: { id: lead.id },
+          // A lost agency login means nothing went out, so put the lead back to
+          // send after reconnecting. Any other failure ends the sequence as before.
+          data:
+            err instanceof AgencyConnectionError
+              ? { followupIndex: lead.followupIndex, nextFollowupAt: lead.nextFollowupAt, sequenceComplete: false }
+              : { nextFollowupAt: null },
+        });
       } catch {}
       failed += 1;
     }

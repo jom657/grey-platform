@@ -4,6 +4,9 @@ import { getMyTasks } from "@/actions/tasks";
 import { MyTasksBoard } from "@/components/board/my-tasks-board";
 import { TaskModal } from "@/components/task/task-modal";
 import { CheckSquare } from "lucide-react";
+import { CompanyOnlyPage } from "@/components/shared/CompanyOnlyPage";
+import { scopeIsWhiteLabel } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { Priority } from "@prisma/client";
 
 const VALID_PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
@@ -15,6 +18,7 @@ export default async function MyTasksPage({
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
+  if (await scopeIsWhiteLabel(await getAgencyScope())) return <CompanyOnlyPage />;
 
   const params = await searchParams;
   const columns = await getMyTasks();

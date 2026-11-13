@@ -12,9 +12,10 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 
-jest.mock("@/lib/whatsapp/provider", () => ({
-  getProvider: jest.fn(),
-}));
+jest.mock("@/lib/whatsapp/provider", () => {
+  const getProvider = jest.fn();
+  return { getProvider, getProviderForProject: () => getProvider() };
+});
 
 jest.mock("@/lib/whatsapp/broadcaster", () => ({
   broadcastMessage: jest.fn(() => {}),

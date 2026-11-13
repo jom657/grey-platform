@@ -1,3 +1,6 @@
+import { FeatureNotEnabled } from "@/components/shared/FeatureNotEnabled";
+import { scopeAllowsFeature } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { Wrench } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { listSeoClients, listSeoFixes } from "@/actions/seo-fixes";
@@ -7,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SeoFixesPage() {
   await requireAdminOrManager(); // any team role (blocks CLIENT)
+  if (!(await scopeAllowsFeature(await getAgencyScope(), "tool:seo-fixes"))) return <FeatureNotEnabled />;
   const [initialFixes, initialClients] = await Promise.all([listSeoFixes({}), listSeoClients()]);
 
   return (

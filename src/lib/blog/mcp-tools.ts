@@ -10,6 +10,13 @@ import { GRAPHIC_TEMPLATES } from "@/lib/blog/media";
 import { submitBlogPost, type BlogSubmitInput } from "@/lib/blog/submit";
 import { submitKeywordResearch, type ResearchCandidate } from "@/lib/blog/research/submit";
 import { getHouseRules, listRuleVersions, saveHouseRules, RULES_MAX_CHARS } from "@/lib/blog/rules";
+import { featureBlockFor } from "@/lib/agencies/features";
+import { automationFeature } from "@/lib/agencies/constants";
+import { BLOG_AUTOMATION_KEY } from "@/lib/blog/constants";
+
+// A white-label agency must have Content (the tool or the automation) on.
+const blocked = (clientAccountId: string) =>
+  featureBlockFor(clientAccountId, ["tool:content", automationFeature(BLOG_AUTOMATION_KEY)], "Content");
 
 /** The calling API key (from the MCP route), for attributing rule changes. */
 type ApiKeyDetails = { createdBy: { id: string; name: string | null } };
@@ -28,6 +35,8 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
     { clientAccountId: CLIENT },
     async ({ clientAccountId }) => {
       try {
+        const block = await blocked(clientAccountId);
+        if (block) return err(block);
         const [ctx, rules] = await Promise.all([buildBlogContext(clientAccountId), getHouseRules()]);
         return ok({ ...ctx, houseRules: rules || null });
       } catch (e) {
@@ -46,6 +55,8 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
     },
     async ({ clientAccountId, driveFileId, size = 1024 }) => {
       try {
+        const block = await blocked(clientAccountId);
+        if (block) return err(block);
         const photoCfg = await prisma.photoAutomationConfig.findUnique({ where: { clientAccountId } });
         const photos = await blogPhotos(clientAccountId, photoCfg);
         if (!photos.some((p) => p.driveFileId === driveFileId)) return err("Not one of this client's blog photos");
@@ -112,6 +123,8 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
     },
     async (args) => {
       try {
+        const block = await blocked(args.clientAccountId);
+        if (block) return err(block);
         const r = await submitKeywordResearch(args as { clientAccountId: string; candidates: ResearchCandidate[]; notes?: string });
         return ok({ headline: r.headline, picked: r.picked, table: r.table, summary: r.summary });
       } catch (e) {
@@ -238,6 +251,8 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
     },
     async (args) => {
       try {
+        const block = await blocked(args.clientAccountId);
+        if (block) return err(block);
         return ok(await submitBlogPost(args as BlogSubmitInput));
       } catch (e) {
         return errOf(e);

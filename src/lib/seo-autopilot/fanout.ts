@@ -1,6 +1,9 @@
 // Weekly SEO Autopilot run. Branched from the shared runAutomation by key so
 // Autopilot keeps its own enrollment (SeoFixConfig, on by default) and does
 // NOT require AI Context, unlike the opt-in AutomationClient fan-out.
+import { featureClientWhere } from "@/lib/agencies/features";
+import { automationFeature } from "@/lib/agencies/constants";
+import { SEO_AUTOPILOT_KEY } from "./constants";
 import prisma from "@/lib/prisma";
 import { isMagnetConfigured, magnetQuery } from "@/lib/magnet/db";
 import type { DueAutomation } from "@/lib/automations/scheduler";
@@ -13,7 +16,12 @@ export async function autopilotClients(
 ): Promise<{ id: string; businessName: string; enabled: boolean }[]> {
   const [clients, activeMagnet] = await Promise.all([
     prisma.clientAccount.findMany({
-      where: { status: "ACTIVE", magnetClientId: { not: null } },
+      where: {
+        status: "ACTIVE",
+        magnetClientId: { not: null },
+        // The settings list belongs to the tool; scheduled scans to the automation.
+        ...featureClientWhere(opts.includeDisabled ? "tool:seo-fixes" : automationFeature(SEO_AUTOPILOT_KEY)),
+      },
       select: { id: true, businessName: true, magnetClientId: true, seoFixConfig: { select: { enabled: true } } },
       orderBy: { businessName: "asc" },
     }),

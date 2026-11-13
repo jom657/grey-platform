@@ -1,5 +1,7 @@
 "use server";
 
+import { whiteLabelAgencyId } from "@/lib/whatsapp/group-policy";
+import { newClientAgencyError, newClientEmailError } from "@/lib/clients/new-client";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -8,7 +10,7 @@ import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { sendEmail, getAppUrl } from "@/lib/email";
 import { ClientInviteEmail } from "@/lib/email-templates";
-import {
+import {ClientAgencyConflictError,
   ensureClientAccount,
   addClientServices,
   parseServiceSelections,
@@ -117,6 +119,7 @@ export async function createProject(
     (formData.get("newClientName") as string | null)?.trim() || "";
   const newClientEmail =
     (formData.get("newClientEmail") as string | null)?.trim() || "";
+  const newClientAgencyId = (formData.get("newClientAgencyId") as string | null)?.trim() || "";
   // Services to attach to the client at creation (JSON array of {code, package}).
   const serviceSelectionsRaw =
     (formData.get("serviceSelections") as string | null) || "";
@@ -141,17 +144,30 @@ export async function createProject(
   // Inline-create the client account when the team chose "new client" instead of
   // picking an existing one. Dedups on (email + business name) via ensureClientAccount.
   if (kind === ProjectKind.CLIENT && !clientAccountId && newClientName) {
-    // Contact email is required for a new client — it's the address their
-    // client access is provisioned against.
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newClientEmail)) {
-      return { error: "Enter a valid contact email for the new client" };
-    }
-    clientEmailForInvite = newClientEmail;
-    clientNameForInvite = newClientName;
-    const ensured = await ensureClientAccount({
-      businessName: newClientName,
-      contactEmail: newClientEmail,
+    const agencyError = newClientAgencyError(newClientAgencyId);
+    if (agencyError) return { error: agencyError };
+    const newClientAgency = await prisma.agency.findUnique({
+      where: { id: newClientAgencyId },
+      select: { kind: true },
     });
+    if (!newClientAgency) return { error: "Selected agency not found" };
+    const emailError = newClientEmailError(newClientEmail, newClientAgency.kind);
+    if (emailError) return { error: emailError };
+    if (newClientAgency.kind !== "WHITE_LABEL") {
+      clientEmailForInvite = newClientEmail;
+      clientNameForInvite = newClientName;
+    }
+    let ensured: Awaited<ReturnType<typeof ensureClientAccount>>;
+    try {
+      ensured = await ensureClientAccount({
+        businessName: newClientName,
+        contactEmail: newClientEmail || null,
+        agencyId: newClientAgencyId,
+      });
+    } catch (err) {
+      if (err instanceof ClientAgencyConflictError) return { error: err.message };
+      throw err;
+    }
     clientAccountId = ensured.id;
     if (ensured.created) {
       const acct = await prisma.clientAccount.findUnique({
@@ -184,6 +200,7 @@ export async function createProject(
         contactEmail: true,
         contactName: true,
         project: { select: { id: true } },
+        agency: { select: { kind: true } },
       },
     });
     if (!client) return { error: "Selected client not found" };
@@ -191,8 +208,10 @@ export async function createProject(
       return { error: "That client already has a project linked" };
     }
     // Provision portal access for an existing client too, when it has an email.
-    clientEmailForInvite = client.contactEmail;
-    clientNameForInvite = client.contactName;
+    // White-label clients never get a portal user or a welcome email from us.
+    const isWhiteLabel = client.agency.kind === "WHITE_LABEL";
+    clientEmailForInvite = isWhiteLabel ? null : client.contactEmail;
+    clientNameForInvite = isWhiteLabel ? null : client.contactName;
   }
 
   // Case-insensitive duplicate guard. Prisma's `mode: "insensitive"` is the
@@ -985,6 +1004,9 @@ export async function addProjectClient(
   if (!target || !target.isActive) return { error: "User not found" };
   if (target.role !== "CLIENT") {
     return { error: "Only CLIENT users can be linked here" };
+  }
+  if (await whiteLabelAgencyId(projectId)) {
+    return { error: "White label clients don't get portal access" };
   }
 
   await prisma.project.update({

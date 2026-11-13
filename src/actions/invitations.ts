@@ -311,10 +311,17 @@ export async function inviteClient(data: {
   // the email label from real names.
   const projects = await prisma.project.findMany({
     where: { id: { in: data.projectIds } },
-    select: { id: true, name: true },
+    select: {
+      id: true,
+      name: true,
+      clientAccount: { select: { agency: { select: { kind: true } } } },
+    },
   });
   if (projects.length === 0) {
     return { success: false, error: "No matching projects found" };
+  }
+  if (projects.some((p) => p.clientAccount?.agency.kind === "WHITE_LABEL")) {
+    return { success: false, error: "White label clients don't get portal access" };
   }
 
   try {

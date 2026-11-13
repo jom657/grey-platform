@@ -1,3 +1,4 @@
+import { featureClientWhere } from "@/lib/agencies/features";
 import prisma from "@/lib/prisma";
 import { getPostProvider } from "./content";
 import { pickPostImage } from "./media";
@@ -45,7 +46,9 @@ export async function tickGbpPosts(): Promise<{
   failed: number;
 }> {
   const now = new Date();
-  const configs = await prisma.gbpAutomationConfig.findMany({ where: { postsEnabled: true } });
+  const configs = await prisma.gbpAutomationConfig.findMany({
+    where: { postsEnabled: true, clientAccount: featureClientWhere("tool:gbp") },
+  });
   let ran = 0;
   let queued = 0;
   let published = 0;

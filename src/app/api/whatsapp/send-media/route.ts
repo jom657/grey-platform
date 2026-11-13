@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { getProvider } from "@/lib/whatsapp/provider";
+import { getProviderForProject } from "@/lib/whatsapp/provider";
+import { groupAllowsManualSend, WHITE_LABEL_READ_ONLY } from "@/lib/whatsapp/group-policy";
 import { broadcastMessage } from "@/lib/whatsapp/broadcaster";
 
 const IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -50,6 +51,10 @@ export async function POST(req: Request): Promise<Response> {
     project.members.some((m: { id: string }) => m.id === session.user!.id);
   if (!isMember) {
     return NextResponse.json({ ok: false, error: "Not a member of this project" }, { status: 403 });
+  }
+
+  if (!(await groupAllowsManualSend(projectId))) {
+    return NextResponse.json({ ok: false, error: WHITE_LABEL_READ_ONLY }, { status: 403 });
   }
 
   // Resolve linked group
@@ -104,7 +109,7 @@ export async function POST(req: Request): Promise<Response> {
   const senderPhone = conn?.phoneNumber ?? "";
 
   try {
-    const prov = await getProvider();
+    const prov = await getProviderForProject(projectId);
     const { messageId } = await prov.sendMediaToGroup({
       groupJid: group.waGroupId,
       kind,

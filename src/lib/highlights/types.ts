@@ -40,7 +40,26 @@ export type MonthFacts = {
     /** Last reported day when GBP hasn't covered the whole month yet. */
     dataThrough: string | null;
   } | null;
+  /**
+   * Google Maps grid (SEO Utils), shown in the gbp block. Optional: months
+   * drafted before the import have no such field. Current = last run inside the
+   * month, prior = last run inside the month before (null when none).
+   */
+  maps?: {
+    locations: {
+      label: string;
+      avgRank: { current: number; prior: number | null };
+      /** Percent of point × keyword cells in the top 3, one decimal. */
+      top3Share: { current: number; prior: number | null };
+      movers: { keyword: string; current: number; prior: number }[];
+    }[];
+  } | null;
 };
+
+/** Whether a block has anything to write about (map facts count for gbp). */
+export function blockHasData(f: MonthFacts, b: Block): boolean {
+  return f[b] != null || (b === "gbp" && !!f.maps?.locations.length);
+}
 
 export type Block = "website" | "search" | "keywords" | "gbp";
 export const BLOCKS: Block[] = ["website", "search", "keywords", "gbp"];

@@ -1,3 +1,9 @@
+import {
+  agencyForLsaCustomer,
+  agencyManagerId,
+  dropAgencyGoogleToken,
+  getAgencyGoogleToken,
+} from "@/lib/agencies/google";
 import { getAccessToken, isLsaConfigured } from "./oauth";
 import type { LeadRecord, ConversationEntry, LeadRating } from "./ads-types";
 
@@ -37,12 +43,27 @@ function mccId(): string {
   return (process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID ?? "").replace(/-/g, "");
 }
 
-async function adsHeaders(): Promise<Record<string, string>> {
-  const token = await getAccessToken();
+/**
+ * A white-label client's customer uses its agency's login and manager account,
+ * which fail rather than falling back to ours.
+ */
+async function loginFor(customerId: string): Promise<{ token: string; managerId: string }> {
+  const agencyId = await agencyForLsaCustomer(customerId);
+  if (agencyId) {
+    return {
+      token: await getAgencyGoogleToken(agencyId, "GOOGLE_ADS"),
+      managerId: await agencyManagerId(agencyId),
+    };
+  }
+  return { token: await getAccessToken(), managerId: mccId() };
+}
+
+async function adsHeaders(customerId: string): Promise<Record<string, string>> {
+  const { token, managerId } = await loginFor(customerId);
   return {
     Authorization: `Bearer ${token}`,
     "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "",
-    "login-customer-id": mccId(),
+    "login-customer-id": managerId,
     "Content-Type": "application/json",
   };
 }
@@ -53,6 +74,19 @@ async function adsHeaders(): Promise<Record<string, string>> {
  * the request URL malformed and 400s the API. Strip everything non-digit before
  * any call. (Stored ids keep their original form; only the URL is normalized.)
  */
+/**
+ * A Google Ads call for this customer. A cached agency token can die early, so a
+ * 401 refreshes once; that notices a revoked grant and marks the connection broken.
+ */
+async function adsFetch(customerId: string, url: string, init: RequestInit): Promise<Response> {
+  const res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
+  if (res.status !== 401) return res;
+  const agencyId = await agencyForLsaCustomer(customerId);
+  if (!agencyId) return res;
+  dropAgencyGoogleToken(agencyId, "GOOGLE_ADS");
+  return fetch(url, { ...init, headers: await adsHeaders(customerId) });
+}
+
 export function normCustomerId(id: string): string {
   return (id ?? "").replace(/\D/g, "");
 }
@@ -179,9 +213,8 @@ export function parseConversationRow(row: unknown): ConversationEntry {
 }
 
 async function adsSearch(customerId: string, query: string): Promise<unknown[]> {
-  const res = await fetch(`${BASE}/customers/${normCustomerId(customerId)}/googleAds:search`, {
+  const res = await adsFetch(customerId, `${BASE}/customers/${normCustomerId(customerId)}/googleAds:search`, {
     method: "POST",
-    headers: await adsHeaders(),
     body: JSON.stringify({ query }),
   });
   if (!res.ok) {
@@ -236,11 +269,10 @@ export async function appendLeadConversation(
   leadResource: string,
   text: string
 ): Promise<void> {
-  const res = await fetch(
+  const res = await adsFetch(customerId,
     `${BASE}/customers/${normCustomerId(customerId)}/localServices:appendLeadConversation`,
     {
       method: "POST",
-      headers: await adsHeaders(),
       body: JSON.stringify({ conversations: [{ localServicesLead: leadResource, text }] }),
     }
   );
@@ -256,8 +288,8 @@ export async function appendLeadConversation(
  * (ads.google.com/localservicesads/attachment/…) returns audio/mpeg when
  * authenticated with the account's OAuth bearer token. Verified live 2026-09-13.
  */
-export async function downloadRecording(url: string): Promise<Buffer> {
-  const token = await getAccessToken();
+export async function downloadRecording(url: string, customerId: string): Promise<Buffer> {
+  const { token } = await loginFor(customerId);
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) {
     throw new Error(`downloadRecording ${res.status}`);
@@ -286,9 +318,9 @@ export async function provideLeadFeedback(
             otherReasonComment: reasonComment ?? "Not a valid lead",
           },
         };
-  const res = await fetch(
+  const res = await adsFetch(customerId,
     `${BASE}/customers/${normCustomerId(customerId)}/localServices:provideLeadFeedback`,
-    { method: "POST", headers: await adsHeaders(), body: JSON.stringify(body) }
+    { method: "POST", body: JSON.stringify(body) }
   );
   if (!res.ok) {
     const t = await res.text();

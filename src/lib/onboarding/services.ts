@@ -1,6 +1,8 @@
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { ServiceCode } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
+import { queueClientDriveFolder } from "@/lib/agencies/drive-folders";
 import { getPackages, type Catalog, type ServiceSelection } from "@/lib/onboarding/catalog";
 
 const ALL_CODES = new Set<string>(Object.values(ServiceCode));
@@ -129,6 +131,13 @@ export function parseServiceSelections(catalog: Catalog, input: unknown): {
   return { valid, invalid };
 }
 
+export class ClientAgencyConflictError extends Error {
+  constructor() {
+    super("This client already exists under another agency. Move it there first, or check the details.");
+    this.name = "ClientAgencyConflictError";
+  }
+}
+
 /**
  * Find-or-create the canonical ClientAccount for a (business, contact) pair.
  * Dedups on `<normEmail>::<normBusinessName>` so one contact can own several
@@ -139,15 +148,22 @@ export async function ensureClientAccount(input: {
   businessName: string;
   contactEmail?: string | null;
   contactName?: string | null;
+  agencyId?: string;
 }): Promise<{ id: string; created: boolean }> {
   const email = normalizeClientEmail(input.contactEmail);
   const dedupKey = buildClientDedupKey(email, input.businessName);
   if (dedupKey) {
     const existing = await prisma.clientAccount.findUnique({
       where: { dedupKey },
-      select: { id: true },
+      select: { id: true, agencyId: true },
     });
-    if (existing) return { id: existing.id, created: false };
+    if (existing) {
+      // Attaching to it would quietly put this client under the wrong agency.
+      if (input.agencyId && existing.agencyId !== input.agencyId) {
+        throw new ClientAgencyConflictError();
+      }
+      return { id: existing.id, created: false };
+    }
   }
   const created = await prisma.clientAccount.create({
     data: {
@@ -155,10 +171,12 @@ export async function ensureClientAccount(input: {
       contactEmail: email,
       contactName: input.contactName ?? null,
       dedupKey,
+      agencyId: input.agencyId ?? HOUSE_AGENCY_ID,
     },
     select: { id: true },
   });
   void enqueueVaultCollection(created.id);
+  queueClientDriveFolder(created.id);
   return { id: created.id, created: true };
 }
 

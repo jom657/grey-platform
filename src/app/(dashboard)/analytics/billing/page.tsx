@@ -1,4 +1,7 @@
 import { Wallet } from "lucide-react";
+import { CompanyOnlyPage } from "@/components/shared/CompanyOnlyPage";
+import { scopeIsWhiteLabel } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { requireAdmin } from "@/lib/agents/auth";
 import { isStripeConfigured } from "@/lib/stripe/client";
 import {
@@ -19,6 +22,7 @@ export default async function BillingPage({
   searchParams: Promise<{ client?: string }>;
 }) {
   await requireAdmin();
+  if (await scopeIsWhiteLabel(await getAgencyScope())) return <CompanyOnlyPage />;
   const { client } = await searchParams;
 
   if (!isStripeConfigured()) {

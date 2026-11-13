@@ -3,6 +3,13 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { buildSeoRunContext, submitSeoFixes, SeoSubmitError, type SubmitItem } from "@/lib/seo-autopilot/submit";
+import { featureBlockFor } from "@/lib/agencies/features";
+import { automationFeature } from "@/lib/agencies/constants";
+import { SEO_AUTOPILOT_KEY } from "@/lib/seo-autopilot/constants";
+
+// A white-label agency must have SEO fixes (the tool or the automation) on.
+const blocked = (clientAccountId: string) =>
+  featureBlockFor(clientAccountId, ["tool:seo-fixes", automationFeature(SEO_AUTOPILOT_KEY)], "SEO fixes");
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] });
 const err = (message: string) => ({ content: [{ type: "text" as const, text: `Error: ${message}` }], isError: true });
@@ -38,6 +45,8 @@ export function registerSeoFixTools(server: McpServer) {
     { clientAccountId: CLIENT, scanId: SCAN },
     async ({ clientAccountId, scanId }) => {
       try {
+        const block = await blocked(clientAccountId);
+        if (block) return err(block);
         return ok(await buildSeoRunContext(clientAccountId, scanId));
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
@@ -62,6 +71,8 @@ export function registerSeoFixTools(server: McpServer) {
     },
     async ({ clientAccountId, scanId, items }) => {
       try {
+        const block = await blocked(clientAccountId);
+        if (block) return err(block);
         return ok(await submitSeoFixes(clientAccountId, scanId, items as SubmitItem[]));
       } catch (e) {
         if (e instanceof SeoSubmitError)

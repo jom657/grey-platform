@@ -4,7 +4,8 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { rejectIfClient } from "@/lib/role-guards";
 import { connect, disconnect, getStatus } from "@/lib/whatsapp/connection";
-import { getProvider } from "@/lib/whatsapp/provider";
+import { getProvider, getProviderForProject } from "@/lib/whatsapp/provider";
+import { groupAllowsManualSend, WHITE_LABEL_READ_ONLY } from "@/lib/whatsapp/group-policy";
 import type { ReconcileResult } from "@/lib/whatsapp/reconcile";
 import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 import { revalidatePath } from "next/cache";
@@ -60,7 +61,8 @@ export async function disconnectWhatsapp() {
 
 // ── Groups ────────────────────────────────────────────────────────────────
 
-export async function getAvailableGroups(): Promise<
+/** Groups on the number that serves this project; our own number if none is given. */
+export async function getAvailableGroups(projectId?: string): Promise<
   { error: string } | { groups: { id: string; name: string }[] }
 > {
   const session = await auth();
@@ -73,7 +75,7 @@ export async function getAvailableGroups(): Promise<
   if (user?.role !== "ADMIN") return { error: "Forbidden" };
 
   try {
-    const provider = await getProvider();
+    const provider = projectId ? await getProviderForProject(projectId) : await getProvider();
     const groups = await provider.getGroups();
     if (groups.length === 0) {
       return { error: "WhatsApp not connected, or business number is not in any groups yet" };
@@ -114,7 +116,7 @@ export async function linkGroupToProject(
   // (e.g. provider disconnected mid-link).
   let name = waGroupId;
   try {
-    const provider = await getProvider();
+    const provider = await getProviderForProject(projectId);
     const groups = await provider.getGroups();
     const match = groups.find((g) => g.jid === waGroupId);
     if (match) name = match.name;
@@ -200,7 +202,8 @@ export async function getProjectWhatsappGroup(projectId: string) {
   if (!session?.user) return null;
   // CLIENT users must never see the WhatsApp surface.
   if (!(await rejectIfClient()).ok) return null;
-  return prisma.whatsappGroup.findUnique({ where: { projectId } });
+  const group = await prisma.whatsappGroup.findUnique({ where: { projectId } });
+  return group && { ...group, canSend: await groupAllowsManualSend(projectId) };
 }
 
 export async function getProjectSubprojects(projectId: string) {
@@ -263,6 +266,7 @@ export async function sendWhatsappMessage(
   const session = await auth();
   if (!session?.user) return { ok: false, error: "Unauthorized" };
   if (!(await rejectIfClient()).ok) return { ok: false, error: "Forbidden" };
+  if (!(await groupAllowsManualSend(projectId))) return { ok: false, error: WHITE_LABEL_READ_ONLY };
 
   // Validation
   const text = body.trim();
@@ -296,10 +300,9 @@ export async function sendWhatsappMessage(
 
   // Send via active provider
   try {
-    const { getProvider } = await import("@/lib/whatsapp/provider");
     const { broadcastMessage } = await import("@/lib/whatsapp/broadcaster");
 
-    const prov = await getProvider();
+    const prov = await getProviderForProject(projectId);
 
     // Auto-extract @-mentions from the body if not explicitly provided.
     // Matches @ followed by 7-15 digits with optional country-code +.
@@ -473,6 +476,9 @@ export async function pinWhatsappMessage(
     include: { group: true },
   });
   if (!message) return { ok: false, error: "Message not found" };
+  if (!(await groupAllowsManualSend(message.group.projectId))) {
+    return { ok: false, error: WHITE_LABEL_READ_ONLY };
+  }
   if (message.isTaskCreated) {
     return { ok: true, taskId: message.taskId ?? undefined };
   }
@@ -525,8 +531,7 @@ export async function pinWhatsappMessage(
   // reaction endpoint fails, the task is already created so nothing is
   // lost.
   try {
-    const { getProvider } = await import("@/lib/whatsapp/provider");
-    const provider = await getProvider();
+    const provider = await getProviderForProject(message.group.projectId);
     await provider.sendReaction({
       groupJid: message.group.waGroupId,
       messageId: message.waMessageId,
@@ -566,7 +571,7 @@ export async function getProjectGroupParticipants(
   if (!group) return [];
 
   try {
-    const provider = await getProvider();
+    const provider = await getProviderForProject(projectId);
     return await provider.getGroupParticipants(group.waGroupId);
   } catch {
     return [];

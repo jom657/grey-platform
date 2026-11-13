@@ -16,6 +16,8 @@ import {
 } from "./ads-api";
 import { zonedNaiveToUtc, LSA_DISPLAY_TZ } from "./tz";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
+import { whiteLabelLsaCustomerIds } from "@/lib/agencies/recipients";
+import { lsaDigits, readyWhiteLabelLsaIds, whiteLabelLsaRows } from "./clients";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { notifyLeadEvent } from "./notify";
 
@@ -136,6 +138,13 @@ export async function listActiveLsaCustomerIds(): Promise<Set<string>> {
     });
     for (const c of enabled) ids.add(c.lsaCustomerId);
   }
+  // White-label ids aren't in analytics. Only ones that can run on their agency's
+  // Google login belong here.
+  const whiteLabel = await whiteLabelLsaCustomerIds();
+  for (const id of [...ids]) {
+    if (whiteLabel.has(lsaDigits(id))) ids.delete(id);
+  }
+  for (const id of await readyWhiteLabelLsaIds()) ids.add(id);
   return ids;
 }
 
@@ -152,6 +161,10 @@ export async function listLinkedLsaCustomerIds(): Promise<Set<string>> {
     for (const id of (r.lsa_customer_id ?? "").split(",").map((s) => s.trim())) {
       if (id) ids.add(id);
     }
+  }
+  // An agency without the tool isn't linked, so its pages and actions refuse.
+  for (const r of await whiteLabelLsaRows()) {
+    if (r.hasFeature) ids.add(r.lsaCustomerId);
   }
   return ids;
 }

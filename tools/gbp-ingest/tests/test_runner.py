@@ -208,12 +208,15 @@ class _Cur:
         return [(t,) for t in gbp_ingest.MagnetStore.TABLES]
 
     def fetchone(self):
-        return (1,) if self.c.has_column else None
+        if not self.c.has_column:
+            return None
+        return None if any(f"'{col}'" in self.last for col in self.c.missing) else (1,)
 
 
 class _Conn:
     def __init__(self, has_column):
         self.has_column = has_column
+        self.missing = set()
         self.sqls = []
 
     def cursor(self):
@@ -257,7 +260,7 @@ def test_load_credentials_from_files(tmp_path, monkeypatch):
                                            "password": "p", "fb_app_id": "ignored"})
     _write(tmp_path / "token_info_gmb.json", {"client_id": "cid", "client_secret": "cs",
                                               "refresh_token": "rt", "token": "ignored"})
-    dsn, google = gbp_ingest.load_credentials(str(tmp_path))
+    dsn, google, _ = gbp_ingest.load_credentials(str(tmp_path))
     assert dsn == {"host": "h", "port": 5432, "dbname": "d", "user": "u", "password": "p"}
     assert google == ("cid", "cs", "rt")
 
@@ -267,7 +270,7 @@ def test_load_credentials_env_fallback(tmp_path, monkeypatch):
     monkeypatch.setenv("GOOGLE_GBP_CLIENT_ID", "cid")
     monkeypatch.setenv("GOOGLE_GBP_CLIENT_SECRET", "cs")
     monkeypatch.setenv("GOOGLE_GBP_REFRESH_TOKEN", "rt")
-    assert gbp_ingest.load_credentials(str(tmp_path)) == ("postgresql://x", ("cid", "cs", "rt"))
+    assert gbp_ingest.load_credentials(str(tmp_path)) == ("postgresql://x", ("cid", "cs", "rt"), {})
 
 
 def test_load_credentials_names_missing_key(tmp_path, monkeypatch):
@@ -275,3 +278,116 @@ def test_load_credentials_names_missing_key(tmp_path, monkeypatch):
     _write(tmp_path / "credentials.json", {"host": "h", "port": 5432, "dbname": "d", "user": "u"})
     with pytest.raises(SystemExit, match="password"):
         gbp_ingest.load_credentials(str(tmp_path))
+
+
+# --- several agency tokens ---------------------------------------------------
+
+import json
+
+from gbp_ingest import LoginRouter, TokenError, load_credentials, location_logins
+
+
+class TokenApi:
+    """One token: `can_read` are the locations it can reach."""
+
+    def __init__(self, can_read=(), token_broken=False):
+        self.can_read = set(can_read)
+        self.token_broken = token_broken
+        self.calls = []
+
+    def _answer(self, location_id):
+        self.calls.append(location_id)
+        if self.token_broken:
+            raise TokenError("token refresh failed")
+        if location_id not in self.can_read:
+            raise LocationError("403 forbidden")
+        return {"from": id(self)}
+
+    def fetch_daily(self, location_id, start, end):
+        return self._answer(location_id)
+
+    def fetch_keywords(self, location_id, month):
+        return self._answer(location_id)
+
+    def access_token(self):
+        return "t"
+
+
+def _write_google(path, token="rt"):
+    path.write_text(json.dumps({"client_id": "c", "client_secret": "s", "refresh_token": token}))
+
+
+def _write_db(path):
+    path.write_text(json.dumps({"host": "h", "port": 5432, "dbname": "d", "user": "u", "password": "p"}))
+
+
+def test_load_credentials_keys_agency_tokens_by_agency_id(tmp_path):
+    _write_db(tmp_path / "credentials.json")
+    _write_google(tmp_path / "token_info_gmb.json", "main")
+    _write_google(tmp_path / "token_info_gmb_agency_b.json", "b")
+    _write_google(tmp_path / "token_info_gmb_cm123.json", "a")
+    _, ours, agencies = load_credentials(str(tmp_path))
+    assert ours[2] == "main"
+    assert {k: v[2] for k, v in agencies.items()} == {"agency_b": "b", "cm123": "a"}
+
+
+def test_load_credentials_with_no_agency_files(tmp_path):
+    _write_db(tmp_path / "credentials.json")
+    _write_google(tmp_path / "token_info_gmb.json", "main")
+    _, _, agencies = load_credentials(str(tmp_path))
+    assert agencies == {}
+
+
+def test_a_bad_agency_token_file_is_skipped_and_named(tmp_path, capsys):
+    _write_db(tmp_path / "credentials.json")
+    _write_google(tmp_path / "token_info_gmb.json", "main")
+    (tmp_path / "token_info_gmb_kogan.json").write_text(json.dumps({"client_id": "c"}))
+    (tmp_path / "token_info_gmb_zbroken.json").write_text("not json")
+    _, _, agencies = load_credentials(str(tmp_path))
+    assert agencies == {}
+    err = capsys.readouterr().err
+    assert "token_info_gmb_kogan.json" in err
+    assert "token_info_gmb_zbroken.json" in err
+
+
+def test_location_logins_follow_the_client_row_and_agency_wins_a_shared_id():
+    rows = [(1, "locations/9, 8", None), (2, "9", "kogan"), (3, "7", None)]
+    assert location_logins(rows) == {"9": "kogan", "8": None, "7": None}
+
+
+def test_location_logins_accept_rows_without_a_login_column():
+    assert location_logins([(1, "5")]) == {"5": None}
+
+
+def test_router_reads_a_location_only_with_its_own_login():
+    ours, kogan = TokenApi(can_read=["1", "2"]), TokenApi(can_read=["2"])
+    router = LoginRouter(ours, {"kogan": kogan})
+    assert router.for_login("kogan").fetch_daily("2", None, None) == {"from": id(kogan)}
+    assert router.for_login(None).fetch_daily("1", None, None) == {"from": id(ours)}
+    assert ours.calls == ["1"]
+
+
+def test_router_never_falls_back_to_ours_for_an_agency_location():
+    ours = TokenApi(can_read=["2"])
+    router = LoginRouter(ours, {})
+    with pytest.raises(TokenError, match="token_info_gmb_kogan.json"):
+        router.for_login("kogan")
+    assert ours.calls == []
+
+
+def test_run_routes_each_location_and_one_missing_agency_token_fails_only_it():
+    ours, kogan = FakeApi(), FakeApi()
+    store = FakeStore([])
+    store.rows = [(1, "1", None), (2, "2", "kogan"), (3, "3", "other")]
+    summary = run(LoginRouter(ours, {"kogan": kogan}), store, TODAY, dry_run=True)
+    assert (summary.ok, summary.failed) == (2, 1)
+    assert {c[0] for c in ours.daily_calls} == {"1"}
+    assert {c[0] for c in kogan.daily_calls} == {"2"}
+
+
+def test_ensure_schema_asks_for_the_login_column():
+    s = _store(True)
+    s._conn.missing = {"gbp_login"}
+    with pytest.raises(SystemExit) as exc:
+        s.ensure_schema()
+    assert "ALTER TABLE clients ADD COLUMN IF NOT EXISTS gbp_login text" in str(exc.value)

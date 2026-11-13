@@ -1,3 +1,6 @@
+import { FeatureNotEnabled } from "@/components/shared/FeatureNotEnabled";
+import { scopeAllowsFeature } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { Radio } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requireAdminOrManager } from "@/lib/agents/auth";
@@ -15,6 +18,7 @@ export default async function LeadDetailPage({
   params: Promise<{ lsaCustomerId: string; leadId: string }>;
 }) {
   await requireAdminOrManager();
+  if (!(await scopeAllowsFeature(await getAgencyScope(), "tool:lsa"))) return <FeatureNotEnabled />;
   const { lsaCustomerId, leadId } = await params;
 
   let detail;

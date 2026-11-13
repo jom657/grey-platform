@@ -1,3 +1,6 @@
+import { FeatureNotEnabled } from "@/components/shared/FeatureNotEnabled";
+import { scopeAllowsFeature } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { Star } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { getGbpConfigured, listGbpClientRows, getGbpOverviewSummary } from "@/actions/gbp";
@@ -7,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function GbpAutomationPage() {
   await requireAdminOrManager();
+  if (!(await scopeAllowsFeature(await getAgencyScope(), "tool:gbp"))) return <FeatureNotEnabled />;
   const configured = await getGbpConfigured();
   const [rows, summary] = configured
     ? await Promise.all([listGbpClientRows(), getGbpOverviewSummary()])

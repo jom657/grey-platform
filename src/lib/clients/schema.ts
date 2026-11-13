@@ -54,6 +54,9 @@ export const clientAccountCreateSchema = clientAccountPatchSchema.extend({
     trimToNull,
     z.string().min(1, "Business name is required").max(255)
   ),
+  // Moving an existing client is a separate action (setClientAgency), so the
+  // shared patch path and the MCP tool can't do it.
+  agencyId: z.string().min(1, "Choose an agency"),
 });
 
 export type ClientAccountCreate = z.infer<typeof clientAccountCreateSchema>;

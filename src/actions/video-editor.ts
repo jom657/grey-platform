@@ -124,7 +124,7 @@ export async function createVideoProject(input: {
 export async function listVideoClients(): Promise<{ id: string; name: string; hasDrive: boolean }[]> {
   const s = await rejectIfClient();
   if (!s.ok) return [];
-  const clients = await listBlogClients(); // active clients (same filter as Tools → Content)
+  const clients = await listBlogClients("tool:video"); // active clients (same filter as Tools → Content)
   const drives = await prisma.clientAccount.findMany({
     where: { id: { in: clients.map((c) => c.id) } },
     select: { id: true, clientDrive: true, project: { select: { googleDriveFolderId: true } } },

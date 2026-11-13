@@ -1,5 +1,6 @@
 'use server'
 
+import { whiteLabelAgencyId } from '@/lib/whatsapp/group-policy'
 import * as React from 'react'
 import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
@@ -66,6 +67,9 @@ export async function sendClientUpdate(
   const ctx = await requireProjectMembership(input.projectId)
   const { client, userId } = ctx
 
+  if (await whiteLabelAgencyId(input.projectId)) {
+    throw new Error("White label client: updates can't be sent from MagnetOS")
+  }
   if (!client.contactEmail) {
     throw new Error('Client has no contact email — set it in client settings.')
   }
@@ -344,7 +348,7 @@ export async function getProjectAiTabData(projectId: string) {
       contactEmail: client.contactEmail,
       ccEmails: client.ccEmails,
     },
-    canSendUpdate: !!client.contactEmail,
+    canSendUpdate: !!client.contactEmail && !(await whiteLabelAgencyId(projectId)),
     lastUpdate: lastUpdate
       ? { sentAt: lastUpdate.sentAt, taskCount: lastUpdate.taskLinks.length }
       : null,

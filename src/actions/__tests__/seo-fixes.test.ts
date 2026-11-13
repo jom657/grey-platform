@@ -1,3 +1,7 @@
+jest.mock("@/lib/agencies/features", () => ({
+  ...jest.requireActual("@/lib/agencies/features"),
+  clientHasFeature: async () => true,
+}));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/agents/auth", () => ({ requireAdminOrManager: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({

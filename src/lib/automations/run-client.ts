@@ -1,3 +1,5 @@
+import { clientHasFeature } from '@/lib/agencies/features'
+import { automationFeature } from '@/lib/agencies/constants'
 import prisma from '@/lib/prisma'
 import { SEO_AUTOPILOT_KEY } from '@/lib/seo-autopilot/constants'
 import { HIGHLIGHTS_KEY } from '@/lib/highlights/constants'
@@ -8,6 +10,8 @@ import { HIGHLIGHTS_KEY } from '@/lib/highlights/constants'
  * No auth check here: callers check first. Safe to call without awaiting (no
  * request APIs), so long runs can continue after the HTTP request ends.
  */
+
+const NOT_ENABLED = "This isn't turned on for this client's agency."
 
 export async function checkClientRunnable(
   clientAccountId: string
@@ -37,9 +41,13 @@ async function automationKey(automationId: string): Promise<string | null> {
 
 export async function runAutomationForClient(
   automationId: string,
-  clientAccountId: string
+  clientAccountId: string,
+  opts: { feature?: string } = {}
 ): Promise<{ ok: boolean; message: string }> {
   const key = await automationKey(automationId)
+  if (key && !(await clientHasFeature(clientAccountId, opts.feature ?? automationFeature(key)))) {
+    return { ok: false, message: NOT_ENABLED }
+  }
   if (key === HIGHLIGHTS_KEY) {
     const automation = await prisma.automation.findUniqueOrThrow({
       where: { id: automationId },
@@ -125,9 +133,14 @@ export async function activeRunsByClient(automationId: string): Promise<Map<stri
  */
 export async function startAutomationForClient(
   automationId: string,
-  clientAccountId: string
+  clientAccountId: string,
+  /** A tool's own Run now is gated by the tool, not the scheduled automation. */
+  opts: { feature?: string } = {}
 ): Promise<{ ok: boolean; message: string }> {
   const key = await automationKey(automationId)
+  if (key && !(await clientHasFeature(clientAccountId, opts.feature ?? automationFeature(key)))) {
+    return { ok: false, message: NOT_ENABLED }
+  }
   if (key === SEO_AUTOPILOT_KEY) {
     const { startSeoScan } = await import('@/lib/seo-autopilot/scan')
     return startSeoScan({ clientAccountId, trigger: 'MANUAL' })
@@ -142,7 +155,7 @@ export async function startAutomationForClient(
     select: { id: true },
   })
   if (active) return { ok: false, message: 'A run is already in progress for this client.' }
-  void runAutomationForClient(automationId, clientAccountId).catch((e) =>
+  void runAutomationForClient(automationId, clientAccountId, opts).catch((e) =>
     console.error('[automations] background run failed', automationId, clientAccountId, e)
   )
   return { ok: true, message: "Run started. It can take several minutes; this page updates when it's done." }

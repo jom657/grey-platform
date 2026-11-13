@@ -1,3 +1,5 @@
+import { scopeIsWhiteLabel } from "@/lib/agencies/features";
+import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
@@ -126,7 +128,11 @@ export default async function DashboardPage() {
         ];
 
   // Stats section: admin/manager see all; member sees their projects; client sees linked projects
-  const statsProjectFilter = isAdminOrManager
+  const agencyScope = await getAgencyScope();
+  // White-label agencies don't use project management yet: Home is analytics only.
+  const isWhiteLabelView = await scopeIsWhiteLabel(agencyScope);
+  const showPulse = isAdminOrManager && !isWhiteLabelView;
+  const baseStatsFilter = isAdminOrManager
     ? {}
     : isClient
       ? { clientUsers: { some: { id: session.user.id } } }
@@ -136,12 +142,16 @@ export default async function DashboardPage() {
             { members: { some: { id: session.user.id } } },
           ],
         };
+  const statsProjectFilter =
+    agencyScope && !isClient
+      ? { AND: [baseStatsFilter, projectScopeWhere(agencyScope)] }
+      : baseStatsFilter;
 
   // Personal task scope — same shape for every non-admin role: tasks where
   // you're an assignee (direct or via subtasks) in non-completed projects.
   const taskWhere = {
     OR: userTaskOr,
-    project: { status: { not: "COMPLETED" as const } },
+    project: { status: { not: "COMPLETED" as const }, ...projectScopeWhere(agencyScope) },
   };
 
   const now = new Date();
@@ -224,11 +234,13 @@ export default async function DashboardPage() {
       where: {
         OR: projectOr,
         status: { not: "COMPLETED" },
+        // In AND because the Magnet filter has its own OR.
+        AND: [projectScopeWhere(agencyScope)],
       },
     }),
 
     // ── Pulse: total overdue across all visible projects ──
-    isAdminOrManager
+    showPulse
       ? prisma.task.count({
           where: {
             project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
@@ -239,7 +251,7 @@ export default async function DashboardPage() {
       : Promise.resolve(0),
 
     // ── Pulse: project counts grouped by status (pipeline funnel) ──
-    isAdminOrManager
+    showPulse
       ? prisma.project.groupBy({
           by: ["status"],
           where: statsProjectFilter,
@@ -250,7 +262,7 @@ export default async function DashboardPage() {
         ),
 
     // ── Pulse: open tasks → workload distribution by assignee ──
-    isAdminOrManager
+    showPulse
       ? prisma.task.findMany({
           where: {
             project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
@@ -274,7 +286,7 @@ export default async function DashboardPage() {
         ),
 
     // ── Pulse: active projects + their tasks (for top-5 attention lists) ──
-    isAdminOrManager
+    showPulse
       ? prisma.project.findMany({
           where: { ...statsProjectFilter, status: { not: "COMPLETED" } },
           select: {
@@ -304,7 +316,7 @@ export default async function DashboardPage() {
         ),
 
     // ── Pulse: completed tasks in last 12 months (throughput, all granularities) ──
-    isAdminOrManager
+    showPulse
       ? prisma.task.findMany({
           where: {
             project: statsProjectFilter,
@@ -493,7 +505,7 @@ export default async function DashboardPage() {
   // ── Compute Company Pulse data ─────────────────────────────────────────────
   let companyPulse: CompanyPulseData | null = null;
 
-  if (isAdminOrManager) {
+  if (showPulse) {
     // Workload — open tasks by assignee, sorted desc, includes inactive flag
     const assigneeMap = new Map<
       string,
@@ -907,6 +919,7 @@ export default async function DashboardPage() {
       {/* ── Section 1: Project Management ─────────────────────────────────
           Sketch layout: 2x2 stat grid (left) | Urgent panel | Overdue panel.
           Panels span both grid rows so their height matches the stat block. */}
+      {!isWhiteLabelView && (
       <section data-tour="dash-snapshot" className="space-y-3">
         <div className="space-y-1">
           <div className="flex items-center gap-3">
@@ -1225,6 +1238,7 @@ export default async function DashboardPage() {
           )}
         </div>
       </section>
+      )}
 
       {/* ── CLIENT-only: Project status ────────────────────────────────────
           Per-project progress bar + counts so the client can scan health
@@ -1326,6 +1340,15 @@ export default async function DashboardPage() {
             </p>
             <p className="text-[11.5px] text-muted-foreground mt-1">
               Contact your account manager to wire up your campaign data.
+            </p>
+          </div>
+        ) : homeAnalytics.scope === "agency-empty" ? (
+          <div className={`${PULSE_SURFACE} px-4 py-6 text-center`}>
+            <p className="text-[13px] font-semibold text-foreground/90">
+              No analytics for this agency yet
+            </p>
+            <p className="text-[11.5px] text-muted-foreground mt-1">
+              None of its clients are linked to analytics.
             </p>
           </div>
         ) : !homeAnalytics.configured ? (

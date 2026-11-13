@@ -12,6 +12,12 @@ import { enqueueVaultCollection } from "@/lib/vault/queue";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
+import { clearAgencyGoogleCache } from "@/lib/agencies/google";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { queueClientDriveFolder } from "@/lib/agencies/drive-folders";
+import { setMagnetGbpLogin } from "@/lib/magnet/clients-admin";
+import { dropPortalAccessForProject, dropPortalAccessIfWhiteLabel } from "@/lib/agencies/portal-access";
+import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { applyClientAccountPatch } from "@/lib/clients/update";
 import {
   clientBrainSchema,
@@ -55,6 +61,7 @@ export type ServiceSummary = {
 export type BillingRollup = "ACTIVE" | "PAID" | "PENDING" | "CANCELED" | null;
 
 export type ClientAccountWithProject = ClientAccount & {
+  agency: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" };
   linkedProject: LinkedProject;
   servicePlans: ServiceSummary[];
   billing: BillingRollup;
@@ -99,6 +106,7 @@ export type HubProjectOption = {
 };
 
 type AccountRow = ClientAccount & {
+  agency: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" };
   project: { id: string; name: string } | null;
   clientServices: ProjectServiceRow[];
 };
@@ -126,6 +134,7 @@ function withProject(
 
 // Services are owned by the ClientAccount (root aggregate) — read them directly.
 const ACCOUNT_INCLUDE = {
+  agency: { select: { id: true, name: true, kind: true } },
   project: { select: { id: true, name: true } },
   clientServices: {
     select: {
@@ -141,6 +150,7 @@ export async function listClientAccounts(): Promise<ClientAccountWithProject[]> 
   const { role } = await requireAdminOrManager();
   const includeFigures = role === "ADMIN";
   const rows = await prisma.clientAccount.findMany({
+    where: clientScopeWhere(await getAgencyScope()),
     include: ACCOUNT_INCLUDE,
     orderBy: { businessName: "asc" },
   });
@@ -193,6 +203,7 @@ export async function createClientAccount(
   const created = await prisma.clientAccount.create({ data: parsed });
   // New clients get their Vaultwarden collection right away (best-effort, async).
   void enqueueVaultCollection(created.id);
+  queueClientDriveFolder(created.id);
   // Push down to the magnet warehouse so analytics can resolve it.
   await syncClientAccountToMagnet(created);
   revalidatePath("/analytics/clients");
@@ -211,6 +222,23 @@ export async function updateClientAccount(
   const result = await returnWithProject(id);
   if (result.linkedProject) revalidatePath(`/projects/${result.linkedProject.id}`);
   return result;
+}
+
+/** Move a client to another agency. Its logins and client-facing rules change with it. */
+export async function setClientAgency(id: string, agencyId: string): Promise<ClientAccountWithProject> {
+  const { role } = await requireAdminOrManager();
+  if (role !== "ADMIN" && role !== "MANAGER") throw new Error("Forbidden");
+  const updated = await prisma.clientAccount.update({ where: { id }, data: { agencyId } });
+  await dropPortalAccessIfWhiteLabel(id, agencyId);
+  queueClientDriveFolder(id);
+  clearAgencyGoogleCache();
+  // Back to Magnet: the loader reads this client with our login again.
+  if (agencyId === HOUSE_AGENCY_ID && updated.magnetClientId != null) {
+    await setMagnetGbpLogin(updated.magnetClientId, null).catch(() => {});
+  }
+  await syncClientAccountToMagnet(updated);
+  revalidatePath("/analytics/clients");
+  return returnWithProject(id);
 }
 
 /**
@@ -237,7 +265,7 @@ export async function listUnlinkedClientAccounts(): Promise<
 > {
   await requireAdminOrManager();
   const rows = await prisma.clientAccount.findMany({
-    where: { project: null },
+    where: { project: null, ...clientScopeWhere(await getAgencyScope()) },
     select: { id: true, businessName: true, contactEmail: true },
     orderBy: { businessName: "asc" },
   });
@@ -327,6 +355,7 @@ export async function setClientAccountProject(
       },
     });
   });
+  await dropPortalAccessForProject(projectId);
 
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");

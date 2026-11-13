@@ -6,6 +6,7 @@ export type ClientAccountForAutomation = {
   website: string | null
   projectId: string | null
   clientDrive: string | null
+  agency: { id: string; name: string; kind: 'HOUSE' | 'WHITE_LABEL' }
 }
 
 // Deterministic clientAccountId → { website, projectId, drive } resolver for
@@ -20,6 +21,7 @@ export async function getClientAccountForAutomation(
       website: true,
       clientDrive: true,
       project: { select: { id: true } },
+      agency: { select: { id: true, name: true, kind: true } },
     },
   })
   if (!row) throw new Error('ClientAccount not found')
@@ -30,5 +32,6 @@ export async function getClientAccountForAutomation(
     website,
     projectId: row.project?.id ?? null,
     clientDrive: row.clientDrive ?? null,
+    agency: row.agency,
   }
 }

@@ -68,6 +68,18 @@ export async function updateClient(
 ): Promise<ClientWithProject> {
   await requireAdminOrManager();
   const parsed = magnetClientPatchSchema.parse(patch);
+  // A white-label client's accounts are read with the agency's logins, never
+  // ours: its platform ids are managed by the client sync, not typed in here.
+  const PLATFORM_IDS = ["ga_id", "fb_account_id", "google_ads_id", "lsa_customer_id", "gbp_location_ids"] as const;
+  if (PLATFORM_IDS.some((k) => parsed[k] != null)) {
+    const account = await prisma.clientAccount.findUnique({
+      where: { magnetClientId: id },
+      select: { agency: { select: { kind: true } } },
+    });
+    if (account?.agency.kind === "WHITE_LABEL") {
+      throw new Error("This is a white label client: set its account ids on the client in MagnetOS, not here");
+    }
+  }
   const row = await updateMagnetClient(id, parsed);
   const [joined] = await joinProjects([row]);
   revalidatePath("/analytics/clients");

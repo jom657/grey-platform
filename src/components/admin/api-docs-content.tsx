@@ -272,6 +272,12 @@ export function ApiDocsContent() {
               { name: "name", type: "string", required: true, description: "Project name" },
               { name: "ownerId", type: "string", required: true, description: "User ID of the project owner (your internal PM)" },
               {
+                name: "agencyId",
+                type: "string",
+                required: true,
+                description: "The agency the client belongs to. Required for every client project; Magnet's own clients use \"agency_magnet\". Missing → 400 (nothing defaults to Magnet). Unknown → 400. A repeat purchase whose client is under another agency → 409. Not needed for kind INTERNAL.",
+              },
+              {
                 name: "clientEmail",
                 type: "string",
                 required: false,
@@ -287,7 +293,7 @@ export function ApiDocsContent() {
                 name: "kind",
                 type: '"CLIENT" | "INTERNAL"',
                 required: false,
-                description: "Project type. CLIENT (default when clientEmail is present) links a ClientAccount and owns services/billing on the client; INTERNAL is a team/personal project with no client or services. Defaults to INTERNAL when no clientEmail is given.",
+                description: "Project type. CLIENT (default when clientEmail or agencyId is present) links a ClientAccount under the agency and owns services/billing on the client; INTERNAL is a team/personal project with no client, agency or services. Defaults to INTERNAL when neither is given.",
               },
               { name: "description", type: "string", required: false, description: "Project description" },
               { name: "memberIds", type: "string[]", required: false, description: "Array of user IDs to add as members" },
@@ -306,6 +312,7 @@ export function ApiDocsContent() {
   -H "Authorization: Bearer mm_your_api_key_here" \\
   -H "Content-Type: application/json" \\
   -d '{
+    "agencyId": "agency_magnet",
     "name": "Acme Corp Website",
     "ownerId": "cm4x7abc123",
     "clientEmail": "owner@acmecorp.com",
@@ -1982,7 +1989,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
   }
 }`}</CodeBlock>
         <div>
-          <p className="text-sm font-medium mb-2">Available tools (63)</p>
+          <p className="text-sm font-medium mb-2">Available tools (65)</p>
           <p className="text-xs text-muted-foreground mb-3">
             <span className="inline-flex items-center gap-1"><span className="text-[10px] font-semibold rounded px-1 py-0.5 bg-muted text-muted-foreground ring-1 ring-inset ring-border/50">R</span> read-only</span>
             {" · "}
@@ -1992,7 +1999,7 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
             {[
               { category: "Projects & boards", tools: [
                 ["search_projects", "R", "Search projects by name → id, name, owner"],
-                ["get_project", "R", "Full project details incl. members, departments, GHL location"],
+                ["get_project", "R", "Full project details incl. members, departments, GHL location, agency"],
                 ["list_subprojects", "R", "List boards (subprojects) in a project"],
                 ["create_subproject", "W", "Create a board — default columns or from a template"],
                 ["apply_template", "W", "Apply a template's columns/tasks to an existing board"],
@@ -2015,8 +2022,10 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
                 ["search_drive_files", "R", "Search Drive files by name"],
               ]},
               { category: "Client details & onboarding", tools: [
+                ["list_agencies", "R", "Agencies a client can belong to (Magnet + white-label partners)"],
+                ["create_client_project", "W", "Create a client + project under a named agency (agencyId required); never contacts the client"],
                 ["get_project_overview", "R", "Client Details — website, contacts, keywords, credentials"],
-                ["assign_project_client", "W", "Assign a client by email (find-or-create + link)"],
+                ["assign_project_client", "W", "Magnet clients only: assign a client by email (find-or-create + link)"],
                 ["set_project_services", "W", "Add purchased services (drives the onboarding wizard)"],
                 ["list_project_services", "R", "List a project's purchased service codes"],
                 ["get_project_forms", "R", "All onboarding answers — fields + values + status, per service"],

@@ -12,15 +12,21 @@ const MAX_ACTIVE_KEYS = 5;
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
-async function requireKeyAdmin(projectId: string): Promise<{ userId: string } | { error: string }> {
+async function requireKeyAdmin(projectId: string): Promise<{ userId: string; whiteLabel: boolean } | { error: string }> {
   const session = await auth();
   if (!session?.user?.id) return { error: "Not signed in" };
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
   if (user?.role !== "ADMIN" && user?.role !== "MANAGER") return { error: "Only admins and managers can manage Muse keys" };
-  const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } });
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { id: true, clientAccount: { select: { agency: { select: { kind: true } } } } },
+  });
   if (!project) return { error: "Project not found" };
-  return { userId: session.user.id };
+  return { userId: session.user.id, whiteLabel: project.clientAccount?.agency.kind === "WHITE_LABEL" };
 }
+
+// Muse is branded as ours ("MagBot"), so white-label clients never get a key.
+const WHITE_LABEL_MUSE = "White label clients can't use the Muse connector";
 
 export type MuseKeyRow = {
   id: string;
@@ -100,6 +106,7 @@ async function activeKeyCount(projectId: string): Promise<number> {
 export async function createMuseKey(projectId: string, name: string): Promise<Result<{ token: string }>> {
   const gate = await requireKeyAdmin(projectId);
   if ("error" in gate) return { ok: false, error: gate.error };
+  if (gate.whiteLabel) return { ok: false, error: WHITE_LABEL_MUSE };
   const label = name.trim().slice(0, 80) || "Client Muse";
   if ((await activeKeyCount(projectId)) >= MAX_ACTIVE_KEYS) {
     return { ok: false, error: `This client already has ${MAX_ACTIVE_KEYS} active keys. Revoke one first.` };
@@ -126,6 +133,7 @@ export async function revokeMuseKey(projectId: string, keyId: string): Promise<R
 export async function rotateMuseKey(projectId: string, keyId: string): Promise<Result<{ token: string }>> {
   const gate = await requireKeyAdmin(projectId);
   if ("error" in gate) return { ok: false, error: gate.error };
+  if (gate.whiteLabel) return { ok: false, error: WHITE_LABEL_MUSE };
   const old = await prisma.museKey.findFirst({
     where: { id: keyId, projectId, revokedAt: null },
     select: { id: true, name: true, expiresAt: true },

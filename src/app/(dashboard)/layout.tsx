@@ -7,6 +7,8 @@ import { NotificationInitializer } from "@/components/notifications/notification
 import { TaskSelectionBar } from "@/components/board/task-selection-bar";
 import { ClientTourProvider } from "@/components/tour/ClientTourProvider";
 import { CatalogProvider } from "@/components/onboarding/catalog-context";
+import { scopedFeatures } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 
 export default async function DashboardLayout({
@@ -36,6 +38,19 @@ export default async function DashboardLayout({
         })
       : [];
 
+  // The agency switcher, for the team only.
+  const isTeam = !!currentUser && currentUser.role !== "CLIENT";
+  const [agencies, agencyScope] = isTeam
+    ? await Promise.all([
+        prisma.agency.findMany({
+          orderBy: [{ kind: "asc" }, { name: "asc" }],
+          select: { id: true, name: true },
+        }),
+        getAgencyScope(),
+      ])
+    : [[], null];
+  const enabledFeatures = await scopedFeatures(agencyScope);
+
   // Loaded once (per-request cached) so every client component under the
   // dashboard can read the DB onboarding catalog via useCatalog().
   const catalog = await loadCatalog();
@@ -51,7 +66,13 @@ export default async function DashboardLayout({
         {/* Sidebar runs full viewport height — its own header (brand +
             collapse button) sits flush with the top of the screen, matching
             the SEO Command Dashboard reference. */}
-        <Sidebar userRole={currentUser?.role} clientProjects={clientProjects} />
+        <Sidebar
+          userRole={currentUser?.role}
+          clientProjects={clientProjects}
+          agencies={agencies}
+          agencyScope={agencyScope}
+          enabledFeatures={enabledFeatures}
+        />
         <div className="flex flex-1 flex-col overflow-hidden">
           {/* The top navbar has been retired — its utility cluster + user
               menu now live at the bottom of the sidebar (see SidebarFooter).

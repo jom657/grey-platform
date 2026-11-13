@@ -1,5 +1,9 @@
 'use server'
 
+import { clientHasFeature, featureClientWhere } from '@/lib/agencies/features'
+import { automationFeature } from '@/lib/agencies/constants'
+import { scopedFeatures } from '@/lib/agencies/features'
+import { clientScopeWhere, getAgencyScope } from '@/lib/agencies/scope'
 import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
 import { requireAdminOrManager } from '@/lib/agents/auth'
@@ -20,7 +24,10 @@ const startOfToday = () => {
 
 export async function listAutomations() {
   await requireAdminOrManager()
-  const rows = await prisma.automation.findMany({ orderBy: { createdAt: 'asc' } })
+  const enabled = await scopedFeatures(await getAgencyScope())
+  const rows = (await prisma.automation.findMany({ orderBy: { createdAt: 'asc' } })).filter(
+    (a) => enabled === null || enabled.includes(automationFeature(a.key)),
+  )
   const today = startOfToday()
   return Promise.all(
     rows.map(async (a) => {
@@ -122,6 +129,12 @@ export async function setAutomationClientEnrollment(
   enabled: boolean,
 ) {
   await requireAdminOrManager()
+  if (enabled) {
+    const automation = await prisma.automation.findUnique({ where: { id: automationId }, select: { key: true } })
+    if (automation && !(await clientHasFeature(clientAccountId, automationFeature(automation.key)))) {
+      return { ok: false, error: "This isn't turned on for this client's agency." }
+    }
+  }
   await prisma.automationClient.upsert({
     where: { automationId_clientAccountId: { automationId, clientAccountId } },
     create: { automationId, clientAccountId, enabled },
@@ -149,7 +162,13 @@ export async function listAutomationClients(automationId: string) {
   // `hasContext` then means "can enroll / run" (the panel words it per key).
   const needsAnalytics = automation?.key === HIGHLIGHTS_KEY
   const clients = await prisma.clientAccount.findMany({
-    where: { OR: [{ status: 'ACTIVE' }, { id: { in: enrolledIds } }] },
+    where: {
+      AND: [
+        clientScopeWhere(await getAgencyScope()),
+        automation ? featureClientWhere(automationFeature(automation.key)) : {},
+        { OR: [{ status: 'ACTIVE' }, { id: { in: enrolledIds } }] },
+      ],
+    },
     select: {
       id: true,
       businessName: true,

@@ -1,6 +1,9 @@
 import prisma from "@/lib/prisma";
 import { broadcastMessage } from "./broadcaster";
+import { markConnectionBroken, markConnectionHealthy } from "@/lib/agencies/connections";
+import { notifyDiscord } from "@/lib/notifications/discord";
 import { createTaskFromMessage } from "./message-handler";
+import { whiteLabelAgencyId } from "./group-policy";
 
 interface WhapiMedia {
   id?: string;
@@ -55,17 +58,20 @@ interface WhapiEvent {
   channel_id?: string;
   messages?: WhapiMessage[];
   groups?: Array<{ id: string; name?: string; subject?: string }>;
-  statuses?: Array<{ status?: string; phone?: string }>;
+  statuses?: Array<{ id?: string; status?: string; phone?: string }>;
 }
 
-export async function handleWhapiEvent(event: WhapiEvent): Promise<void> {
+/** Set when the event came from an agency's number, not our own. */
+type EventSource = { agencyId?: string };
+
+export async function handleWhapiEvent(event: WhapiEvent, source: EventSource = {}): Promise<void> {
   if (event.messages?.length) {
     for (const m of event.messages) {
       // No from_me filter here. Echoes of MagnetOS composer sends are
       // deduped by the unique constraint on waMessageId in the upsert
       // below; phone-side outbound and reactions need to fall through
       // so they create rows + trigger task creation.
-      await handleIncomingMessage(m);
+      await handleIncomingMessage(m, source);
     }
   }
 
@@ -81,6 +87,10 @@ export async function handleWhapiEvent(event: WhapiEvent): Promise<void> {
   if (event.statuses?.length) {
     for (const s of event.statuses) {
       const status = mapWhapiStatus(s.status);
+      if (source.agencyId) {
+        await applyAgencyStatus(source.agencyId, s);
+        continue;
+      }
       if (status) {
         await prisma.whatsappConnection.upsert({
           where: { id: "default" },
@@ -101,6 +111,29 @@ export async function handleWhapiEvent(event: WhapiEvent): Promise<void> {
   }
 }
 
+/**
+ * An agency's number has its own connection; our row stays untouched. A broken
+ * connection stops every lead, so only a real logout breaks it: "failed" can be
+ * one message's delivery state, and a status with an id belongs to a message.
+ */
+async function applyAgencyStatus(
+  agencyId: string,
+  s: { id?: string; status?: string }
+): Promise<void> {
+  if (s.id) return;
+  const v = (s.status ?? "").toLowerCase();
+  if (["disconnected", "logged_out"].includes(v)) {
+    const changed = await markConnectionBroken(agencyId, "WHATSAPP", "WhatsApp number disconnected");
+    if (changed) {
+      await notifyDiscord("agency-leads", {
+        content: "An agency's WhatsApp number disconnected, so its call leads are waiting. Reconnect it under Settings → Agencies.",
+      });
+    }
+  } else if (mapWhapiStatus(v) === "CONNECTED") {
+    await markConnectionHealthy(agencyId, "WHATSAPP");
+  }
+}
+
 function mapWhapiStatus(
   s: string | undefined
 ): "DISCONNECTED" | "QR_PENDING" | "CONNECTED" | null {
@@ -118,7 +151,8 @@ function mapWhapiStatus(
  * lets the reconcile replay history through this same path.
  */
 export async function handleIncomingMessage(
-  m: WhapiMessage
+  m: WhapiMessage,
+  source: EventSource = {}
 ): Promise<WhapiMessageOutcome> {
   if (!m.chat_id.endsWith("@g.us")) return "skipped"; // group-only
 
@@ -126,6 +160,13 @@ export async function handleIncomingMessage(
     where: { waGroupId: m.chat_id },
   });
   if (!group) return "skipped"; // not linked to any project
+
+  // A group belongs to one number: its agency's, or ours for house clients. An
+  // event from any other number is ignored, even if that number is in the group.
+  const whiteLabelAgency = await whiteLabelAgencyId(group.projectId);
+  if (whiteLabelAgency !== (source.agencyId ?? null)) return "skipped";
+  // White-label groups are read only: their messages never create tasks.
+  const createsTasks = whiteLabelAgency === null;
 
   // ── 📌 reaction → create task ─────────────────────────────────────────
   // Whapi sends reactions as `type=action` with the details under `action`:
@@ -147,7 +188,7 @@ export async function handleIncomingMessage(
       );
       return "skipped";
     }
-    await createTaskForPinnedMessage(group, reactionTargetId);
+    if (createsTasks) await createTaskForPinnedMessage(group, reactionTargetId);
     return "skipped"; // reactions are never stored as messages themselves
   }
 
@@ -188,7 +229,7 @@ export async function handleIncomingMessage(
 
   // History reads fold 📌 reactions onto the message itself. A pin whose
   // own webhook was missed still becomes a task once the message is stored.
-  const hasPin = (m.reactions ?? []).some((r) => isPinEmoji(r.emoji));
+  const hasPin = createsTasks && (m.reactions ?? []).some((r) => isPinEmoji(r.emoji));
 
   // Already stored (webhook retry, composer echo, or a reconcile overlap):
   // don't re-broadcast, re-archive or re-run /task, which would duplicate.
@@ -266,7 +307,7 @@ export async function handleIncomingMessage(
     }
 
     // ── /task reply → create task ────────────────────────────────────────
-    if (body.toLowerCase() === "/task") {
+    if (createsTasks && body.toLowerCase() === "/task") {
       const quoted = m.context?.quoted_content?.body;
       if (quoted?.trim()) {
         await createTaskFromMessage(

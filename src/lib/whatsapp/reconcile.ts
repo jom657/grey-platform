@@ -1,4 +1,6 @@
 import prisma from "@/lib/prisma";
+import { getAgencyForProject } from "@/lib/agencies/agency";
+import { getConnectionSecrets } from "@/lib/agencies/connections";
 import { listWhapiChatMessages } from "./provider/whapi";
 import { handleIncomingMessage, type WhapiMessage } from "./whapi-webhook-handler";
 
@@ -30,7 +32,7 @@ export interface ReconcileResult {
  */
 export async function reconcileWhatsappGroups(): Promise<ReconcileResult> {
   const groups = await prisma.whatsappGroup.findMany({
-    select: { id: true, waGroupId: true, name: true, createdAt: true },
+    select: { id: true, projectId: true, waGroupId: true, name: true, createdAt: true },
     orderBy: { name: "asc" },
   });
 
@@ -47,6 +49,7 @@ export async function reconcileWhatsappGroups(): Promise<ReconcileResult> {
 
 async function reconcileGroup(group: {
   id: string;
+  projectId: string;
   waGroupId: string;
   name: string;
   createdAt: Date;
@@ -59,6 +62,13 @@ async function reconcileGroup(group: {
   };
 
   try {
+    // A white-label group is only readable with its agency's number.
+    const agency = await getAgencyForProject(group.projectId);
+    const token =
+      agency.kind === "WHITE_LABEL"
+        ? (await getConnectionSecrets(agency.id, "WHATSAPP")).token
+        : undefined;
+
     const newest = await prisma.whatsappMessage.findFirst({
       where: { groupId: group.id },
       orderBy: { timestamp: "desc" },
@@ -68,18 +78,25 @@ async function reconcileGroup(group: {
     const timeFrom = Math.floor(since.getTime() / 1000) - OVERLAP_SECONDS;
 
     for (let page = 0; page < MAX_PAGES_PER_GROUP; page++) {
-      const messages = await listWhapiChatMessages<WhapiMessage>(group.waGroupId, {
-        timeFrom,
-        offset: page * PAGE_SIZE,
-        count: PAGE_SIZE,
-      });
+      const messages = await listWhapiChatMessages<WhapiMessage>(
+        group.waGroupId,
+        {
+          timeFrom,
+          offset: page * PAGE_SIZE,
+          count: PAGE_SIZE,
+        },
+        token
+      );
 
       for (const m of messages) {
         result.scanned++;
-        const outcome = await handleIncomingMessage({
-          ...m,
-          chat_id: m.chat_id ?? group.waGroupId,
-        });
+        const outcome = await handleIncomingMessage(
+          {
+            ...m,
+            chat_id: m.chat_id ?? group.waGroupId,
+          },
+          { agencyId: agency.kind === "WHITE_LABEL" ? agency.id : undefined }
+        );
         if (outcome === "stored") result.recovered++;
       }
 

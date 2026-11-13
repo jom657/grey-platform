@@ -1,5 +1,10 @@
 "use server";
 
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { clearAgencyGoogleCache, locationUsableByClient } from "@/lib/agencies/google";
+import { agencyHasGbpLogin, pushClientGbpIds } from "@/lib/clients/sync-magnet";
+import { featureClientWhere } from "@/lib/agencies/features";
+import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -111,7 +116,7 @@ export type GbpClientRow = {
 export async function listGbpClientRows(): Promise<GbpClientRow[]> {
   await requireAdminOrManager();
   const clients = await prisma.clientAccount.findMany({
-    where: { status: "ACTIVE" }, // hub-archived clients out
+    where: { status: "ACTIVE", ...clientScopeWhere(await getAgencyScope()), ...featureClientWhere("tool:gbp") }, // hub-archived clients out
     select: {
       id: true,
       businessName: true,
@@ -161,7 +166,7 @@ export async function listGbpCancelledRows(): Promise<GbpClientRow[]> {
   const cancelledIds = cancelled.map((r) => r.id);
   if (cancelledIds.length === 0) return [];
   const clients = await prisma.clientAccount.findMany({
-    where: { magnetClientId: { in: cancelledIds } },
+    where: { magnetClientId: { in: cancelledIds }, ...clientScopeWhere(await getAgencyScope()), ...featureClientWhere("tool:gbp") },
     select: {
       id: true,
       businessName: true,
@@ -332,6 +337,10 @@ export async function listClientGbpLocations(clientAccountId: string): Promise<G
 // unassigned GBP locations to clients by business name. Review-then-apply.
 // ---------------------------------------------------------------------------
 
+function locationBelongsToClient(locationAgencyId: string | null, clientAgencyId: string): boolean {
+  return (locationAgencyId ?? HOUSE_AGENCY_ID) === clientAgencyId;
+}
+
 export type GbpBackfillSuggestion = {
   locationName: string;
   locationId: string;
@@ -348,12 +357,12 @@ export type GbpBackfillSuggestion = {
 export async function suggestGbpBackfill(): Promise<GbpBackfillSuggestion[]> {
   await requireAdminOrManager();
   if (!isGbpConfigured()) return [];
-  const { locations, ownerByLocation } = await resolveGbpLinkage();
+  const { locations, ownerByLocation, agencyByLocation } = await resolveGbpLinkage();
   const unassigned = locations.filter((l) => !ownerByLocation.has(l.name));
   if (unassigned.length === 0) return [];
 
   const clients = await prisma.clientAccount.findMany({
-    select: { id: true, businessName: true, magnetClientId: true, status: true },
+    select: { id: true, businessName: true, magnetClientId: true, status: true, agencyId: true },
   });
 
   let activeMagnet: Set<number> | null = null;
@@ -374,6 +383,8 @@ export async function suggestGbpBackfill(): Promise<GbpBackfillSuggestion[]> {
     const loc = locByName.get(s.locationName);
     const c = meta.get(s.clientAccountId);
     if (!loc || !c) return [];
+    // Only suggest a client of the agency whose login found this location.
+    if (!locationBelongsToClient(agencyByLocation.get(loc.name) ?? null, c.agencyId)) return [];
     return [{
       locationName: loc.name,
       locationId: loc.name.match(/locations\/([^/]+)/)?.[1] ?? loc.name,
@@ -391,6 +402,7 @@ export async function applyGbpBackfill(
   assignments: { clientAccountId: string; locationId: string }[]
 ): Promise<{ applied: number; clients: number }> {
   await requireAdminOrManager();
+  const { locations, agencyByLocation } = await resolveGbpLinkage();
   const byClient = new Map<string, string[]>();
   for (const a of assignments) {
     const arr = byClient.get(a.clientAccountId) ?? [];
@@ -401,10 +413,20 @@ export async function applyGbpBackfill(
   for (const [clientAccountId, ids] of byClient) {
     const client = await prisma.clientAccount.findUnique({
       where: { id: clientAccountId },
-      select: { gbpLocationIds: true, magnetClientId: true },
+      select: { gbpLocationIds: true, magnetClientId: true, agencyId: true },
     });
     const existing = parseGbpIds(client?.gbpLocationIds);
-    const added = ids.filter((id) => !existing.includes(id));
+    const added = ids.filter(
+      (id) =>
+        !existing.includes(id) &&
+        // A location from another agency's login can't be given to this client.
+        locations.some(
+          (l) =>
+            l.name.endsWith(`/locations/${id}`) &&
+            client != null &&
+            locationBelongsToClient(agencyByLocation.get(l.name) ?? null, client.agencyId),
+        ),
+    );
     if (added.length === 0) continue;
     const merged = [...existing, ...added];
     await prisma.clientAccount.update({
@@ -413,13 +435,19 @@ export async function applyGbpBackfill(
     });
     // Narrow push to magnet (only gbp_location_ids, never creates a row).
     // Must not fail the hub write.
+    clearAgencyGoogleCache();
     if (client?.magnetClientId != null && isMagnetConfigured()) {
-      try {
-        await updateMagnetClient(client.magnetClientId, {
-          gbp_location_ids: merged.join(","),
-        });
-      } catch (e) {
-        console.error("[gbp] magnet gbp_location_ids push failed", e);
+      if (client.agencyId === HOUSE_AGENCY_ID) {
+        try {
+          await updateMagnetClient(client.magnetClientId, {
+            gbp_location_ids: merged.join(","),
+          });
+        } catch (e) {
+          console.error("[gbp] magnet gbp_location_ids push failed", e);
+        }
+      } else if (await agencyHasGbpLogin(client.agencyId)) {
+        // Names the agency's login for the loader first; never fails the hub write.
+        await pushClientGbpIds(client.magnetClientId, client.agencyId, merged.join(","));
       }
     }
     applied += added.length;
@@ -550,6 +578,9 @@ export async function postGbpReplyForRecord(
   if (!body) return { error: "Reply text is required" };
   const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
   if (!rec) return { error: "Review not found" };
+  if (!(await locationUsableByClient(rec.clientAccountId, rec.locationName))) {
+    return { error: "This location isn't linked to the client's agency any more" };
+  }
   try {
     await replyToReview(rec.locationName, reviewId, body);
     await prisma.gbpReviewRecord.update({
@@ -578,6 +609,9 @@ export async function deleteGbpReplyForRecord(
   if (!isGbpConfigured()) return { error: "GBP is not configured" };
   const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
   if (!rec) return { error: "Review not found" };
+  if (!(await locationUsableByClient(rec.clientAccountId, rec.locationName))) {
+    return { error: "This location isn't linked to the client's agency any more" };
+  }
   try {
     await deleteReply(rec.locationName, reviewId);
     await prisma.gbpReviewRecord.update({

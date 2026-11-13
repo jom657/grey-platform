@@ -1,6 +1,10 @@
 const updateMention = jest.fn()
 const upsertEnrollment = jest.fn()
 
+jest.mock("@/lib/agencies/features", () => ({
+  ...jest.requireActual("@/lib/agencies/features"),
+  clientHasFeature: async () => true,
+}));
 jest.mock('@/lib/agents/auth', () => ({ requireAdminOrManager: jest.fn().mockResolvedValue({ userId: 'u1' }) }))
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 // Cut the heavy executor import chain that automations.ts pulls in via the scheduler.
@@ -9,6 +13,7 @@ jest.mock('@/lib/prisma', () => ({
   __esModule: true,
   default: {
     forumMention: { update: (...a: unknown[]) => updateMention(...a) },
+    automation: { findUnique: jest.fn() },
     automationClient: { upsert: (...a: unknown[]) => upsertEnrollment(...a) },
   },
 }))

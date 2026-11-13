@@ -1,3 +1,6 @@
+import { FeatureNotEnabled } from "@/components/shared/FeatureNotEnabled";
+import { scopeAllowsFeature } from "@/lib/agencies/features";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { redirect } from "next/navigation";
 import { Clapperboard } from "lucide-react";
 import { rejectIfClient } from "@/lib/role-guards";
@@ -11,6 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function VideoEditorPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const s = await rejectIfClient(); // team only (sidecar runs bill to the Max subscription)
   if (!s.ok) redirect("/dashboard");
+  if (!(await scopeAllowsFeature(await getAgencyScope(), "tool:video"))) return <FeatureNotEnabled />;
   const canCurate = s.role === "ADMIN" || s.role === "MANAGER";
   const [{ tab }, list, presets, clients] = await Promise.all([
     searchParams,

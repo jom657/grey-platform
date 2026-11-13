@@ -1,6 +1,9 @@
 import { auth } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import prisma from '@/lib/prisma'
+import { CompanyOnlyPage } from '@/components/shared/CompanyOnlyPage'
+import { scopeIsWhiteLabel } from '@/lib/agencies/features'
+import { getAgencyScope } from '@/lib/agencies/scope'
 
 export default async function AgentsLayout({
   children,
@@ -25,6 +28,10 @@ export default async function AgentsLayout({
     user?.role !== 'MEMBER'
   ) {
     redirect('/dashboard')
+  }
+
+  if (await scopeIsWhiteLabel(await getAgencyScope())) {
+    return <CompanyOnlyPage />
   }
 
   return <div className="flex flex-col h-full">{children}</div>

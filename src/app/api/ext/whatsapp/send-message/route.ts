@@ -14,6 +14,8 @@ const CODE_TO_STATUS: Record<AgentSendCode, number> = {
   WRONG_PROVIDER: 400,
   RATE_LIMIT: 429,
   SEND_FAILED: 502,
+  WHITE_LABEL_BLOCKED: 403,
+  NOT_WHITE_LABEL: 400,
 };
 
 export async function POST(req: Request): Promise<Response> {

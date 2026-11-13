@@ -1,5 +1,5 @@
 import { monthLabel } from "./month";
-import { BLOCKS, type Block, type MonthFacts, type Paragraphs } from "./types";
+import { BLOCKS, blockHasData, type Block, type MonthFacts, type Paragraphs } from "./types";
 
 /** Prompt + answer parsing for the monthly highlights draft (one `claude -p` run). */
 
@@ -13,7 +13,7 @@ export function buildHighlightPrompt(input: {
 }): string {
   const { facts, lines } = input;
   const blocks = BLOCKS.map((b) =>
-    facts[b] == null
+    !blockHasData(facts, b)
       ? `## ${b}\n(no data: return null)`
       : `## ${b}\n${lines[b].map((l) => `- ${l}`).join("\n") || "- (no changes worth noting)"}`
   ).join("\n\n");

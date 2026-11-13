@@ -1,3 +1,9 @@
+import {
+  agencyForLsaCustomer,
+  agencyManagerId,
+  dropAgencyGoogleToken,
+  getAgencyGoogleToken,
+} from "@/lib/agencies/google";
 import { getAccessToken } from "./oauth";
 import {
   AccountReport,
@@ -79,8 +85,15 @@ function buildDetailedLeadReportsUrl(
   );
 }
 
-async function authedJson<T>(url: string, customerId: string): Promise<T> {
-  const token = await getAccessToken();
+/** The manager account a report runs under: the agency's for a white-label client. */
+async function managerFor(customerId: string): Promise<string | undefined> {
+  const agencyId = await agencyForLsaCustomer(customerId);
+  return agencyId ? agencyManagerId(agencyId) : process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID;
+}
+
+async function authedJson<T>(url: string, customerId: string, retried = false): Promise<T> {
+  const agencyId = await agencyForLsaCustomer(customerId);
+  const token = agencyId ? await getAgencyGoogleToken(agencyId, "GOOGLE_ADS") : await getAccessToken();
   const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
 
   // Local Services API only requires OAuth2; developer-token is optional
@@ -91,6 +104,12 @@ async function authedJson<T>(url: string, customerId: string): Promise<T> {
   if (developerToken) headers["developer-token"] = developerToken;
 
   const res = await fetch(url, { headers });
+
+  // A cached agency token can die early; refreshing notices a revoked grant.
+  if (res.status === 401 && agencyId && !retried) {
+    dropAgencyGoogleToken(agencyId, "GOOGLE_ADS");
+    return authedJson<T>(url, customerId, true);
+  }
 
   if (!res.ok) {
     const text = await res.text();
@@ -118,7 +137,7 @@ export async function fetchAccountReport(
   endDate: string,
   opts?: { bypassCache?: boolean }
 ): Promise<AccountReport | null> {
-  const managerCustomerId = process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID;
+  const managerCustomerId = await managerFor(customerId);
   if (!managerCustomerId) {
     throw new LsaApiError(
       "GOOGLE_LSA_MANAGER_CUSTOMER_ID is not set.",
@@ -157,7 +176,7 @@ export async function fetchSmsLeadCount(
   endDate: string,
   opts?: { bypassCache?: boolean }
 ): Promise<number> {
-  const managerCustomerId = process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID;
+  const managerCustomerId = await managerFor(customerId);
   if (!managerCustomerId) return 0;
 
   const cache = getSmsCache();

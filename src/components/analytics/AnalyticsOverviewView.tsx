@@ -354,7 +354,16 @@ export function AnalyticsOverviewView({
         </div>
       )}
 
-      {data.configured && (
+      {data.agencyEmpty && (
+        <div className="rounded-2xl border border-border/60 bg-card px-4 py-10 text-center">
+          <p className="text-[14px] font-semibold">No analytics for this agency yet</p>
+          <p className="mt-1 text-[12.5px] text-muted-foreground">
+            None of its clients are linked to analytics.
+          </p>
+        </div>
+      )}
+
+      {data.configured && !data.agencyEmpty && (
         <SourceTabsBar
           active={activeSource}
           onChange={handleSourceChange}
@@ -388,7 +397,7 @@ export function AnalyticsOverviewView({
       )}
 
       {/* ────────────── Overview body ────────────── */}
-      {data.configured && activeSource === "overview" && (
+      {data.configured && !data.agencyEmpty && activeSource === "overview" && (
         <div className="fade-up space-y-6 sm:space-y-8">
           {!filteringByClient && overallResult?.analysis && (
             <AiInsightBanner analysis={overallResult.analysis} />
@@ -572,7 +581,7 @@ export function AnalyticsOverviewView({
       )}
 
       {/* ────────────── Single source body ────────────── */}
-      {data.configured && activeSource !== "overview" && (
+      {data.configured && !data.agencyEmpty && activeSource !== "overview" && (
         <div className="source-view fade-up space-y-5">
           {detailedPayload ? (
             <SourceSectionRenderer

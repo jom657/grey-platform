@@ -32,6 +32,7 @@ interface WaMessage {
 }
 
 interface WaGroup {
+  canSend: boolean;
   id: string;
   waGroupId: string;
   name: string;
@@ -628,7 +629,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
 
             {/* Pin button — right side, after the bubble. Only on inbound
                 messages and only when not yet turned into a task. */}
-            {!msg.isOutbound && !msg.isTaskCreated && !msg.pendingStatus && (
+            {group?.canSend && !msg.isOutbound && !msg.isTaskCreated && !msg.pendingStatus && (
               <button
                 onClick={() => void handlePin(msg)}
                 disabled={pinningId === msg.id}
@@ -654,7 +655,14 @@ export function WhatsappChatPanel({ projectId }: Props) {
         <div ref={bottomRef} />
       </div>
 
+      {!group?.canSend && (
+        <p className="shrink-0 border-t bg-card/40 p-3 text-center text-xs text-muted-foreground">
+          Read only: this group uses the agency&apos;s number.
+        </p>
+      )}
+
       {/* Composer */}
+      {group?.canSend && (
       <div className="shrink-0 border-t bg-card/40 p-2 relative">
         {/* @-mention picker */}
         {mentionOpen && filteredParticipants.length > 0 && (
@@ -771,6 +779,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
           </button>
         </div>
       </div>
+      )}
     </div>
   );
 

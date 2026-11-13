@@ -1,5 +1,8 @@
 "use server";
 
+import { automationFeature } from "@/lib/agencies/constants";
+import { clientHasFeature, featureClientWhere } from "@/lib/agencies/features";
+import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -92,6 +95,9 @@ export async function setPhotoEnrollment(clientAccountId: string, enabled: boole
   await requireAdminOrManager();
   const automation = await prisma.automation.findUnique({ where: { key: PHOTO_AUTOMATION_KEY }, select: { id: true } });
   if (!automation) return { ok: false, error: "Photo Optimization automation isn't set up yet" };
+  if (enabled && !(await clientHasFeature(clientAccountId, automationFeature(PHOTO_AUTOMATION_KEY)))) {
+    return { ok: false, error: "Scheduled photo runs aren't turned on for this client's agency." };
+  }
   await prisma.automationClient.upsert({
     where: { automationId_clientAccountId: { automationId: automation.id, clientAccountId } },
     create: { automationId: automation.id, clientAccountId, enabled },
@@ -280,7 +286,7 @@ export async function listPhotoClients(): Promise<{ automationId: string | null;
   const automation = await prisma.automation.findUnique({ where: { key: PHOTO_AUTOMATION_KEY }, select: { id: true } });
   const [clients, enrollments, pendingGroups, runs, linkage, activeMagnet] = await Promise.all([
     prisma.clientAccount.findMany({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", ...clientScopeWhere(await getAgencyScope()), ...featureClientWhere("tool:photos") },
       select: { id: true, businessName: true, magnetClientId: true, ...CHECKLIST_CLIENT_SELECT },
       orderBy: { businessName: "asc" },
     }),
@@ -377,7 +383,7 @@ export async function startPhotoRun(clientAccountId: string): Promise<{ ok: bool
   await requireAdminOrManager();
   const automation = await prisma.automation.findUnique({ where: { key: PHOTO_AUTOMATION_KEY }, select: { id: true } });
   if (!automation) return { ok: false, message: "The Photo Optimization automation isn't set up yet." };
-  const res = await startAutomationForClient(automation.id, clientAccountId);
+  const res = await startAutomationForClient(automation.id, clientAccountId, { feature: "tool:photos" });
   return res.ok ? { ok: true, message: "Run started. It usually takes 5 to 15 minutes; this page updates when it's done." } : res;
 }
 

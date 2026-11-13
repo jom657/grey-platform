@@ -15,6 +15,7 @@ import {
   type SummaryMetric,
   type SummaryPeriod,
 } from "@/actions/project-analytics-summary";
+import { MapRankingsCard } from "./MapRankingsCard";
 import { ActivityCards, type ActivityState } from "./ActivityCards";
 import { HighlightsSection } from "./HighlightsSection";
 import type { TrendMetric } from "@/lib/magnet/trend-queries";
@@ -341,6 +342,8 @@ function Summary({
       )}
 
       <ActivityCards state={activity} days={days} />
+
+      <MapRankingsCard projectId={projectId} />
 
       {sp && <SearchHighlights sp={sp} days={days} />}
 

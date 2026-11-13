@@ -85,7 +85,7 @@ describe("archiveCallMessage", () => {
   it("returns the existing file id without downloading when already archived", async () => {
     const r = await archiveCallMessage(
       { id: "m1", callRecordingUrl: "https://rec/1", callRecordingDriveFileId: "existing" },
-      "folder1"
+      "folder1", "111"
     );
     expect(r).toBe("existing");
     expect(mockDownload).not.toHaveBeenCalled();
@@ -95,7 +95,7 @@ describe("archiveCallMessage", () => {
   it("returns null when the call has no recording", async () => {
     const r = await archiveCallMessage(
       { id: "m1", callRecordingUrl: null, callRecordingDriveFileId: null },
-      "folder1"
+      "folder1", "111"
     );
     expect(r).toBeNull();
     expect(mockDownload).not.toHaveBeenCalled();
@@ -106,10 +106,10 @@ describe("archiveCallMessage", () => {
     mockUpload.mockResolvedValue("drivefile1");
     const r = await archiveCallMessage(
       { id: "m1", callRecordingUrl: "https://rec/1", callRecordingDriveFileId: null },
-      "folder1"
+      "folder1", "111"
     );
     expect(r).toBe("drivefile1");
-    expect(mockDownload).toHaveBeenCalledWith("https://rec/1");
+    expect(mockDownload).toHaveBeenCalledWith("https://rec/1", "111");
     expect(mockUpload).toHaveBeenCalledWith("folder1", "m1", Buffer.from("audio"));
     expect(p.lsaMessage.update).toHaveBeenCalledWith({
       where: { id: "m1" },
@@ -197,7 +197,7 @@ describe("processCallLeadsForCustomer", () => {
 
     const r = await processCallLeadsForCustomer("111");
     expect(r.transcribed).toBe(1);
-    expect(mockDownload).toHaveBeenCalledWith("https://rec/1");
+    expect(mockDownload).toHaveBeenCalledWith("https://rec/1", "111");
     expect(p.lsaMessage.update).toHaveBeenCalledWith({
       where: { id: "m1" },
       data: { body: "Customer wants a roof estimate." },
