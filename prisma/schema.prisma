@@ -2853,6 +2853,26 @@ model Agency {
   updatedAt   DateTime           @updatedAt
   clients     ClientAccount[]
   connections AgencyConnection[]
+  signInLinks AgencySignInLink[]
+}
+
+// A link the team sends an agency so it signs in to Google itself, without a
+// MagnetOS login. Works once, expires, can be cancelled. Only the token's hash is
+// stored, so the link can't be read back from the database.
+model AgencySignInLink {
+  id                String    @id @default(cuid())
+  agencyId          String
+  agency            Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  service           String // GOOGLE_GBP | GOOGLE_ADS
+  managerCustomerId String?
+  tokenHash         String    @unique
+  createdById       String
+  expiresAt         DateTime
+  usedAt            DateTime?
+  cancelledAt       DateTime?
+  createdAt         DateTime  @default(now())
+
+  @@index([agencyId, service])
 }
 
 // One agency's login for one outside service. secretsEnc is an encrypted JSON

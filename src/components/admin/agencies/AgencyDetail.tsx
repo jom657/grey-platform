@@ -23,6 +23,8 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  cancelAgencySignInLink,
+  createAgencySignInLink,
   deleteAgency,
   disconnectAgencyService,
   saveCallrailConnection,
@@ -37,6 +39,7 @@ import { AgencyKindPill } from "./AgencyKindPill";
 import { SectionHeader } from "./SectionHeader";
 
 type Connection = AgencyDetail["connections"][number];
+type OpenLink = AgencyDetail["openLinks"][number];
 type ConnectionState = "connected" | "broken" | "off";
 
 type ServiceRow = {
@@ -94,11 +97,11 @@ function stateOf(connection: Connection | undefined): ConnectionState {
   return connection.status === "BROKEN" ? "broken" : "connected";
 }
 
-function CopyUrl({ url }: { url: string }) {
+function CopyUrl({ url, label = "Webhook URL" }: { url: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="mt-2 flex items-center gap-2">
-      <Input readOnly value={url} className="h-8 min-w-0 font-mono text-xs" aria-label="Webhook URL" />
+      <Input readOnly value={url} className="h-8 min-w-0 font-mono text-xs" aria-label={label} />
       <Button
         type="button"
         size="sm"
@@ -156,14 +159,20 @@ const ICON_BY_STATE: Record<ConnectionState, string> = {
   off: "bg-muted text-muted-foreground ring-border",
 };
 
-function ServiceCard({ agencyId, row, connection }: {
+const shortDate = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+function ServiceCard({ agencyId, row, connection, openLink }: {
   agencyId: string;
   row: ServiceRow;
   connection: Connection | undefined;
+  openLink: OpenLink | undefined;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [secret, setSecret] = useState("");
+  const [managerId, setManagerId] = useState("");
+  const [newLink, setNewLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const state = stateOf(connection);
@@ -182,6 +191,29 @@ function ServiceCard({ agencyId, row, connection }: {
       }
       setSecret("");
       setEditing(false);
+      router.refresh();
+    });
+  }
+
+  function makeLink() {
+    if (row.service !== "GOOGLE_GBP" && row.service !== "GOOGLE_ADS") return;
+    const service = row.service;
+    setError(null);
+    start(async () => {
+      const r = await createAgencySignInLink(agencyId, service, managerId);
+      if (!r.ok) {
+        setError(r.error);
+        return;
+      }
+      setNewLink({ url: r.url, expiresAt: r.expiresAt });
+      router.refresh();
+    });
+  }
+
+  function cancelLink(linkId: string) {
+    start(async () => {
+      await cancelAgencySignInLink(agencyId, linkId);
+      setNewLink(null);
       router.refresh();
     });
   }
@@ -217,6 +249,11 @@ function ServiceCard({ agencyId, row, connection }: {
           <p className="text-[13.5px] font-semibold leading-tight">{row.title}</p>
           <p className="mt-1 text-xs leading-snug text-muted-foreground">{row.usedFor}</p>
           {connection?.label && <p className="mt-1 text-xs font-medium">{connection.label}</p>}
+          {connection?.connectedViaLinkAt && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              The agency signed in through a link on {shortDate(connection.connectedViaLinkAt)}.
+            </p>
+          )}
           {state === "broken" && connection?.lastError && (
             <p className="mt-1 text-xs text-destructive">{connection.lastError}</p>
           )}
@@ -261,14 +298,62 @@ function ServiceCard({ agencyId, row, connection }: {
           {row.service === "GOOGLE_ADS" && (
             <div className="max-w-sm space-y-1.5">
               <Label htmlFor="manager-customer-id">Google Ads manager account ID</Label>
-              <Input id="manager-customer-id" name="managerCustomerId" placeholder="123-456-7890" required autoFocus />
+              <Input
+                id="manager-customer-id"
+                name="managerCustomerId"
+                placeholder="123-456-7890"
+                required
+                autoFocus
+                value={managerId}
+                onChange={(e) => setManagerId(e.target.value)}
+              />
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Sign in with the agency&apos;s own login, never a Magnet Marketing one.
+            Sign in here with the agency&apos;s own login, never a Magnet Marketing one. If the agency won&apos;t
+            share it, send them a sign-in link instead.
           </p>
-          <Button type="submit" size="sm">Sign in with Google</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm">Sign in with Google</Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pending || (row.service === "GOOGLE_ADS" && !managerId.trim())}
+              onClick={makeLink}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              {pending ? "Making link..." : "Get sign-in link"}
+            </Button>
+          </div>
+          {error && <p className="text-xs text-destructive">{error}</p>}
+          {newLink && (
+            <div>
+              <p className="text-xs text-muted-foreground">
+                Send this to the agency. It works once and expires {shortDate(newLink.expiresAt)}. It&apos;s only
+                shown now, so copy it before closing.
+              </p>
+              <CopyUrl url={newLink.url} label="Sign-in link" />
+            </div>
+          )}
         </form>
+      )}
+
+      {usesGoogle && openLink && !(editing && newLink) && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:ml-12">
+          <span>
+            Sign-in link sent {shortDate(openLink.createdAt)}, waiting for the agency. Expires{" "}
+            {shortDate(openLink.expiresAt)}.
+          </span>
+          <button
+            type="button"
+            disabled={pending}
+            className="font-medium text-foreground underline-offset-4 hover:underline disabled:opacity-60"
+            onClick={() => cancelLink(openLink.id)}
+          >
+            Cancel link
+          </button>
+        </div>
       )}
 
       {editing && !usesGoogle && (
@@ -479,6 +564,7 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
                   agencyId={agency.id}
                   row={row}
                   connection={agency.connections.find((c) => c.service === row.service)}
+                  openLink={agency.openLinks.find((l) => l.service === row.service)}
                 />
               ))
             )}

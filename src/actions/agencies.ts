@@ -18,6 +18,15 @@ import {
 } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
 import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
+import { googleClientFor, isAgencyGoogleService, type AgencyGoogleService } from "@/lib/agencies/google-oauth";
+import {
+  cancelSignInLink,
+  createSignInLink,
+  hasWorkingConnection,
+  lastLinkSignIns,
+  listOpenSignInLinks,
+  signInLinkUrl,
+} from "@/lib/agencies/sign-in-links";
 import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -203,8 +212,9 @@ export async function getAgencyDetail(id: string) {
   if (!agency) return null;
   const connections = await prisma.agencyConnection.findMany({
     where: { agencyId: id },
-    select: { id: true, service: true, label: true, status: true, lastError: true },
+    select: { id: true, service: true, label: true, status: true, lastError: true, updatedAt: true },
   });
+  const [openLinks, linkSignIns] = await Promise.all([listOpenSignInLinks(id), lastLinkSignIns(id)]);
   const automations = await prisma.automation.findMany({
     orderBy: { name: "asc" },
     select: { key: true, name: true },
@@ -226,7 +236,13 @@ export async function getAgencyDetail(id: string) {
   });
   return {
     ...agency,
-    connections: connections.map((c) => ({ ...c, webhookUrl: webhookUrl(c.id, c.service) })),
+    connections: connections.map(({ updatedAt, ...c }) => {
+      // Saved within minutes of a link being used means the agency signed in through it.
+      const usedAt = linkSignIns[c.service];
+      const viaLink = !!usedAt && Math.abs(updatedAt.getTime() - usedAt.getTime()) < 5 * 60_000;
+      return { ...c, webhookUrl: webhookUrl(c.id, c.service), connectedViaLinkAt: viaLink ? usedAt.toISOString() : null };
+    }),
+    openLinks: openLinks.map((l) => ({ ...l, expiresAt: l.expiresAt.toISOString(), createdAt: l.createdAt.toISOString() })),
     leadProblems,
     automations,
   };
@@ -269,6 +285,43 @@ export async function saveCallrailConnection(agencyId: string, apiKey: string): 
     return { ok: false, error: "CallRail rejected this API key" };
   }
   await saveConnection(agencyId, "CALLRAIL", { apiKey: trimmed }, label);
+  revalidatePath(`${PATH}/${agencyId}`);
+  return { ok: true };
+}
+
+/** A link the agency opens to sign in to Google itself. Shown once; only its hash is kept. */
+export async function createAgencySignInLink(
+  agencyId: string,
+  service: AgencyGoogleService,
+  managerCustomerId?: string | null,
+): Promise<{ ok: true; url: string; expiresAt: string } | { ok: false; error: string }> {
+  const session = await auth();
+  await requireAgencyManager();
+  if (!session?.user?.id) return { ok: false, error: "Sign in again" };
+  if (!isAgencyGoogleService(service)) return { ok: false, error: "Unknown service" };
+  const refused = await refuseHouse(agencyId);
+  if (refused && !refused.ok) return refused;
+  const mcid = (managerCustomerId ?? "").replace(/\D/g, "");
+  if (service === "GOOGLE_ADS" && !mcid) {
+    return { ok: false, error: "Enter the agency's Google Ads manager account ID first" };
+  }
+  if (await hasWorkingConnection(agencyId, service)) {
+    return { ok: false, error: "This login is already connected. Disconnect it first to let the agency use another account." };
+  }
+  if (!googleClientFor(service)) return { ok: false, error: "Google sign-in isn't set up in this environment" };
+  const { token, expiresAt } = await createSignInLink({
+    agencyId,
+    service,
+    managerCustomerId: service === "GOOGLE_ADS" ? mcid : null,
+    createdById: session.user.id,
+  });
+  revalidatePath(`${PATH}/${agencyId}`);
+  return { ok: true, url: signInLinkUrl(token), expiresAt: expiresAt.toISOString() };
+}
+
+export async function cancelAgencySignInLink(agencyId: string, linkId: string): Promise<Result> {
+  await requireAgencyManager();
+  await cancelSignInLink(linkId, agencyId);
   revalidatePath(`${PATH}/${agencyId}`);
   return { ok: true };
 }

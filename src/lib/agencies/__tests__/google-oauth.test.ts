@@ -21,6 +21,7 @@ import { saveConnection } from "@/lib/agencies/connections";
 import {
   buildAgencyGoogleAuthUrl,
   exchangeAgencyGoogleCode,
+  googleClientFor,
   signAgencyGoogleState,
   verifyAgencyGoogleState,
 } from "../google-oauth";
@@ -58,6 +59,10 @@ beforeEach(() => {
   process.env.GOOGLE_GBP_CLIENT_SECRET = "gbp-secret";
   process.env.GOOGLE_ADS_CLIENT_ID = "ads-id";
   process.env.GOOGLE_ADS_CLIENT_SECRET = "ads-secret";
+  delete process.env.GOOGLE_AGENCY_GBP_CLIENT_ID;
+  delete process.env.GOOGLE_AGENCY_GBP_CLIENT_SECRET;
+  delete process.env.GOOGLE_AGENCY_ADS_CLIENT_ID;
+  delete process.env.GOOGLE_AGENCY_ADS_CLIENT_SECRET;
   as("ADMIN");
   db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL" });
 });
@@ -76,6 +81,18 @@ describe("auth URL", () => {
     const ads = new URL(buildAgencyGoogleAuthUrl("GOOGLE_ADS", "st"));
     expect(ads.searchParams.get("client_id")).toBe("ads-id");
     expect(ads.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/adwords");
+  });
+
+  it("uses the agency web client when set, since a desktop client can't take a redirect URI", () => {
+    process.env.GOOGLE_AGENCY_GBP_CLIENT_ID = "agency-gbp-web";
+    process.env.GOOGLE_AGENCY_GBP_CLIENT_SECRET = "agency-gbp-secret";
+    expect(googleClientFor("GOOGLE_GBP")).toEqual({ id: "agency-gbp-web", secret: "agency-gbp-secret" });
+    expect(googleClientFor("GOOGLE_ADS")).toEqual({ id: "ads-id", secret: "ads-secret" });
+  });
+
+  it("ignores a half-set agency client", () => {
+    process.env.GOOGLE_AGENCY_GBP_CLIENT_ID = "agency-gbp-web";
+    expect(googleClientFor("GOOGLE_GBP")).toEqual({ id: "gbp-id", secret: "gbp-secret" });
   });
 });
 
