@@ -1,10 +1,13 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { randomUUID } from "node:crypto";
+import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import type { VoiceExample } from "./voice-examples";
 
 /**
  * Learn a client's reply voice from their own past Google review replies and
  * write it down as a signature + style rules the team can edit (Tools → GBP →
- * Settings → Reply voice). API-billed, team-facing, one call per click.
+ * Settings → Reply voice). Runs one `claude -p` on the Claude Code sidecar (Max
+ * subscription), never the API key: it's team-triggered and a person reviews
+ * the result before saving, so it's a team-facing surface.
  */
 
 export type LearnedVoice = { signature: string | null; rules: string };
@@ -41,18 +44,16 @@ export function parseLearnedVoice(text: string): LearnedVoice | null {
 }
 
 export async function learnVoice(examples: VoiceExample[]): Promise<LearnedVoice | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return null;
+  if (!process.env.CLAUDE_SIDECAR_URL || !process.env.CLAUDE_SIDECAR_TOKEN) return null;
   try {
-    const client = new Anthropic({ apiKey });
-    const res = await client.messages.create({
-      model: "claude-sonnet-5-5",
-      max_tokens: 800,
-      messages: [{ role: "user", content: buildVoiceLearnPrompt(examples) }],
+    const out = await runSidecarPrompt({
+      runId: `gbp-reply-voice-${randomUUID()}`,
+      skillName: "gbp-reply-voice",
+      prompt: buildVoiceLearnPrompt(examples),
     });
-    const text = res.content.find((b) => b.type === "text")?.text ?? "";
-    return parseLearnedVoice(text);
-  } catch {
+    return parseLearnedVoice(out);
+  } catch (e) {
+    console.error("[gbp-voice] sidecar learn failed:", e instanceof Error ? e.message : e);
     return null;
   }
 }

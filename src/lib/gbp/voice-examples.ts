@@ -42,6 +42,29 @@ export function toVoiceExample(rec: {
 
 const SELECT = { reviewId: true, starRating: true, comment: true, ownerReplyComment: true } as const;
 
+export const LEARN_MIN = 5;
+const LEARN_MAX = 40;
+const LEARN_NEGATIVE_MAX = 10;
+
+/** Replies to learn a voice from: up to 10 at ≤3★ first (so complaint handling
+ *  is represented on mostly-5★ profiles), then ≥4★, 40 total, newest first. */
+export async function collectLearnExamples(clientAccountId: string): Promise<VoiceExample[]> {
+  const base = clientWrittenReplyWhere(clientAccountId);
+  const negative = await prisma.gbpReviewRecord.findMany({
+    where: { ...base, starRating: { lte: 3 } },
+    orderBy: { reviewCreateTime: "desc" },
+    take: LEARN_NEGATIVE_MAX,
+    select: SELECT,
+  });
+  const positive = await prisma.gbpReviewRecord.findMany({
+    where: { ...base, starRating: { gte: 4 } },
+    orderBy: { reviewCreateTime: "desc" },
+    take: LEARN_MAX - negative.length,
+    select: SELECT,
+  });
+  return [...negative, ...positive].map(toVoiceExample);
+}
+
 /** Up to `limit` client-written replies, same rating band first, newest first.
  *  Never throws: a failed lookup just means drafting without examples. */
 export async function pickVoiceExamples(
