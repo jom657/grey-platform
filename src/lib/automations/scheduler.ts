@@ -49,7 +49,8 @@ export async function runClientOnce(params: {
         status: 'QUEUED',
       },
     })
-    const out = await executeSkill(run.id, { forceSystemDefault: true })
+    // Automations never use an LLM API: PROMPT_ONLY skills run on the sidecar too.
+    const out = await executeSkill(run.id, { forceSystemDefault: true, viaSidecar: true })
     const summary =
       typeof out.result === 'string' ? out.result : out.success ? 'done' : (out.error ?? 'failed')
 

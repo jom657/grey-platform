@@ -51,6 +51,16 @@ it('fans out one run per ENROLLED + eligible client only', async () => {
   expect(out.ran).toBe(2)
 })
 
+it('runs the skill on the Claude Code sidecar (never an LLM API)', async () => {
+  findEnrollments.mockResolvedValue([{ clientAccount: { id: 'c1', businessName: 'A' } }])
+  createRun.mockResolvedValue({ id: 'r1' })
+  executeSkill.mockResolvedValue({ success: true, result: 'ok' })
+
+  await runAutomation(automation as never, new Date('2026-08-01T02:00:00Z'))
+
+  expect(executeSkill).toHaveBeenCalledWith('r1', expect.objectContaining({ viaSidecar: true }))
+})
+
 it('claims the automation (advances nextRunAt) before running the batch', async () => {
   findEnrollments.mockResolvedValue([{ clientAccount: { id: 'c1', businessName: 'A' } }])
   createRun.mockResolvedValue({ id: 'r1' })

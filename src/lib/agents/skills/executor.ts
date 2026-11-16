@@ -35,6 +35,13 @@ export interface ExecuteSkillOptions {
    * `/agents/settings`, not by per-skill or per-agent surprises.
    */
   forceSystemDefault?: boolean
+  /**
+   * Automations and Tools pass this: PROMPT_ONLY skills (including chain
+   * steps) run one `claude -p` on the Claude Code sidecar (Max subscription)
+   * instead of the provider API, with no API fallback. AI Agents runs leave it
+   * off and keep using the provider layer.
+   */
+  viaSidecar?: boolean
 }
 
 export async function executeSkill(
@@ -94,6 +101,11 @@ export async function executeSkill(
   }
 }
 
+const PROMPT_SKILL_SYSTEM =
+  'You are a precise assistant executing a task. Return only the requested output, no preamble. ' +
+  'Format your response with Markdown: use ## or ### for section headings, "-" for bullet lists, ' +
+  '"1." for numbered lists, and **bold** for emphasis. If the user prompt specifies a format, follow it exactly.'
+
 async function executePromptSkill(
   run: SkillRunWithRelations,
   input: SkillInput,
@@ -103,6 +115,16 @@ async function executePromptSkill(
   if (!skill.promptTemplate) throw new Error('PROMPT_ONLY skill has no promptTemplate')
 
   const prompt = fillTemplate(skill.promptTemplate, input)
+
+  if (options.viaSidecar) {
+    const { runSidecarPrompt } = await import('./sidecar')
+    const out = await runSidecarPrompt({
+      runId: run.id,
+      skillName: skill.name,
+      prompt: `${PROMPT_SKILL_SYSTEM}\n\n${prompt}`,
+    })
+    return out.trim()
+  }
 
   // Resolve provider + model. Normal precedence: skill-level overrides win,
   // then the calling agent, then the admin-editable system default. When
@@ -122,10 +144,7 @@ async function executePromptSkill(
   const provider = await getProvider(providerName)
   const result = await provider.chat({
     model,
-    system:
-      'You are a precise assistant executing a task. Return only the requested output, no preamble. ' +
-      'Format your response with Markdown: use ## or ### for section headings, "-" for bullet lists, ' +
-      '"1." for numbered lists, and **bold** for emphasis. If the user prompt specifies a format, follow it exactly.',
+    system: PROMPT_SKILL_SYSTEM,
     messages: [{ role: 'user', content: prompt }],
     maxTokens: 2048,
     temperature: 0.3,

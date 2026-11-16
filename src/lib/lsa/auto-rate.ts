@@ -1,4 +1,5 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { randomUUID } from "node:crypto";
+import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 
 export type RatingReasonCategory =
   | "SPAM"
@@ -110,17 +111,15 @@ export async function judgeLead(input: {
   rateInstructions: string | null;
   sensitivity: number;
 }): Promise<LeadJudgment | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey || !input.conversationText.trim()) return null;
+  // One `claude -p` on the Claude Code sidecar (Max subscription), never the API key.
+  if (!process.env.CLAUDE_SIDECAR_URL || !process.env.CLAUDE_SIDECAR_TOKEN || !input.conversationText.trim()) return null;
   try {
-    const client = new Anthropic({ apiKey });
-    const res = await client.messages.create({
-      model: "claude-haiku-4-5-20251001",
-      max_tokens: 400,
-      messages: [{ role: "user", content: buildJudgePrompt(input) }],
+    const out = await runSidecarPrompt({
+      runId: `lsa-lead-rating-${randomUUID()}`,
+      skillName: "lsa-lead-rating",
+      prompt: buildJudgePrompt(input),
     });
-    const text = res.content.find((b) => b.type === "text")?.text ?? "";
-    return parseJudgment(text);
+    return parseJudgment(out);
   } catch {
     return null;
   }

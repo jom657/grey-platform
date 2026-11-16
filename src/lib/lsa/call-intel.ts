@@ -1,5 +1,6 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { randomUUID } from "node:crypto";
 import os from "os";
+import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import path from "path";
 import { writeFile, unlink } from "fs/promises";
 import prisma from "@/lib/prisma";
@@ -61,19 +62,15 @@ export async function summarizeCall(
   transcript: string,
   businessInfo: string | null
 ): Promise<CallSummary | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey || !transcript.trim()) return null;
+  // One `claude -p` on the Claude Code sidecar (Max subscription), never the API key.
+  if (!process.env.CLAUDE_SIDECAR_URL || !process.env.CLAUDE_SIDECAR_TOKEN || !transcript.trim()) return null;
   try {
-    const client = new Anthropic({ apiKey });
-    const res = await client.messages.create({
-      model: "claude-haiku-4-5-20251001",
-      max_tokens: 400,
-      messages: [
-        { role: "user", content: buildCallSummaryPrompt(transcript, businessInfo) },
-      ],
+    const out = await runSidecarPrompt({
+      runId: `lsa-call-summary-${randomUUID()}`,
+      skillName: "lsa-call-summary",
+      prompt: buildCallSummaryPrompt(transcript, businessInfo),
     });
-    const text = res.content.find((b) => b.type === "text")?.text ?? "";
-    return parseCallSummary(text);
+    return parseCallSummary(out);
   } catch {
     return null;
   }
@@ -211,7 +208,7 @@ export async function archivePendingCallsForCustomer(
 /**
  * For one client: (1) if callTranscription is on, transcribe pending call
  * recordings (free, self-hosted Whisper); (2) if rateCallAnalysis is on,
- * summarize calls that now have a transcript (Haiku). The two steps are
+ * summarize calls that now have a transcript (sidecar `claude -p`). The two steps are
  * INDEPENDENT — transcription works without AI analysis. Rating itself is handled
  * by the auto-rate engine (call-eligible once a transcript exists). Skips calls
  * under 10s; never throws into the loop.
