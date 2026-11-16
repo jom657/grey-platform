@@ -42,3 +42,10 @@ it("deletes when the location is usable", async () => {
   expect(await deleteGbpReplyForRecord("r1")).toEqual({ ok: true });
   expect(deleteReply).toHaveBeenCalledWith("accounts/1/locations/9", "r1");
 });
+
+it("clears who posted the reply, so a reply the client writes later counts as theirs", async () => {
+  (locationUsableByClient as jest.Mock).mockResolvedValue(true);
+  await deleteGbpReplyForRecord("r1");
+  const update = (prisma as unknown as { gbpReviewRecord: { update: jest.Mock } }).gbpReviewRecord.update;
+  expect(update.mock.calls[0][0].data).toMatchObject({ postedByUserId: null, autoPosted: false });
+});

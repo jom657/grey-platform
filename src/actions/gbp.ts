@@ -14,6 +14,7 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
 import { listLocations, listReviews, replyToReview, deleteReply } from "@/lib/gbp/api";
 import { draftReviewReply } from "@/lib/gbp/reply-drafter";
+import { pickVoiceExamples } from "@/lib/gbp/voice-examples";
 import { getOrCreateGbpConfig, pickGbpConfigPatch, type GbpConfigInput } from "@/lib/gbp/config";
 import { suggestLocationMatches } from "@/lib/gbp/mapping";
 import {
@@ -40,59 +41,6 @@ export async function listGbpReviews(locationName: string): Promise<GbpReview[]>
   await requireAdminOrManager();
   if (!isGbpConfigured()) return [];
   return listReviews(locationName);
-}
-
-/** Draft an AI reply for one review (no write). */
-export async function draftGbpReply(
-  locationName: string,
-  reviewId: string
-): Promise<{ text: string } | { error: string }> {
-  await requireAdminOrManager();
-  if (!isGbpConfigured()) return { error: "GBP is not configured" };
-  try {
-    const reviews = await listReviews(locationName);
-    const review = reviews.find((r) => r.reviewId === reviewId);
-    if (!review) return { error: "Review not found" };
-    const text = await draftReviewReply(review, null);
-    return { text };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Draft failed" };
-  }
-}
-
-/** Post (create or overwrite) the owner reply to a review. */
-export async function postGbpReply(
-  locationName: string,
-  reviewId: string,
-  text: string
-): Promise<{ ok: true } | { error: string }> {
-  await requireAdminOrManager();
-  if (!isGbpConfigured()) return { error: "GBP is not configured" };
-  const body = text.trim();
-  if (!body) return { error: "Reply text is required" };
-  try {
-    await replyToReview(locationName, reviewId, body);
-    revalidatePath(GBP_PATH);
-    return { ok: true };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Failed to post reply" };
-  }
-}
-
-/** Delete the owner reply on a review. */
-export async function deleteGbpReply(
-  locationName: string,
-  reviewId: string
-): Promise<{ ok: true } | { error: string }> {
-  await requireAdminOrManager();
-  if (!isGbpConfigured()) return { error: "GBP is not configured" };
-  try {
-    await deleteReply(locationName, reviewId);
-    revalidatePath(GBP_PATH);
-    return { ok: true };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Failed to delete reply" };
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -543,18 +491,20 @@ export async function draftGbpReplyForRecord(
   if (!isGbpConfigured()) return { error: "GBP is not configured" };
   const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
   if (!rec) return { error: "Review not found" };
-  const [cfg, account] = await Promise.all([
+  const [cfg, account, examples] = await Promise.all([
     getOrCreateGbpConfig(rec.clientAccountId),
     prisma.clientAccount.findUnique({
       where: { id: rec.clientAccountId },
       select: { aiContext: true },
     }),
+    pickVoiceExamples(rec.clientAccountId, rec.starRating),
   ]);
   try {
     const text = await draftReviewReply(recordToReview(rec), {
       businessInfo: account?.aiContext ?? null,
       signature: cfg.signature,
       replyInstructions: cfg.replyInstructions,
+      examples,
     });
     await prisma.gbpReviewRecord.update({
       where: { reviewId },
@@ -623,6 +573,8 @@ export async function deleteGbpReplyForRecord(
         draftText: null,
         draftedAt: null,
         postedAt: null,
+        postedByUserId: null,
+        autoPosted: false,
       },
     });
     revalidatePath(GBP_PATH);
