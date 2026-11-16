@@ -1,13 +1,13 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { randomUUID } from "node:crypto";
+import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import type { GbpReview } from "./types";
 import type { VoiceExample } from "./voice-examples";
 
 /**
- * Draft an on-brand owner reply to a Google review. API-billed Haiku (same
- * pattern as src/lib/lsa/reply-drafter.ts), NOT the subscription-billed
- * review_responder sidecar skill. Review-first: callers show the draft to a
- * human before posting. Falls back to a rating-appropriate template when there's
- * no API key or the model errors.
+ * Draft an on-brand owner reply to a Google review: one `claude -p` on the
+ * Claude Code sidecar (Max subscription), never the API key. The team runs this
+ * tool for the client, like the Automations. Falls back to a rating-appropriate
+ * template when the sidecar isn't configured, errors or returns nothing.
  */
 
 /** Voice inputs for a drafted reply. `businessInfo` accepts the client's brand
@@ -96,16 +96,14 @@ export async function draftReviewReply(
   review: GbpReview,
   opts?: string | ReplyDraftOpts | null
 ): Promise<string> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return fallbackReply(review);
+  if (!process.env.CLAUDE_SIDECAR_URL || !process.env.CLAUDE_SIDECAR_TOKEN) return fallbackReply(review);
   try {
-    const client = new Anthropic({ apiKey });
-    const res = await client.messages.create({
-      model: "claude-haiku-4-5-20251001",
-      max_tokens: 300,
-      messages: [{ role: "user", content: buildReplyPrompt(review, opts) }],
+    const out = await runSidecarPrompt({
+      runId: `gbp-review-reply-${randomUUID()}`,
+      skillName: "gbp-review-reply",
+      prompt: buildReplyPrompt(review, opts),
     });
-    const text = res.content.find((b) => b.type === "text")?.text?.trim() ?? "";
+    const text = out.trim();
     if (!text) return fallbackReply(review);
     // The client's own voice may use dashes; only enforce the house rule without examples.
     return normOpts(opts).examples?.length ? text : stripDashes(text);

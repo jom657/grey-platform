@@ -1,9 +1,11 @@
+jest.mock("@/lib/agents/skills/sidecar", () => ({ runSidecarPrompt: jest.fn() }));
 const mockCreate = jest.fn();
 jest.mock("@anthropic-ai/sdk", () => ({
   __esModule: true,
   default: jest.fn().mockImplementation(() => ({ messages: { create: mockCreate } })),
 }));
 
+import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import { buildReplyPrompt, fallbackReply, draftReviewReply, stripDashes } from "@/lib/gbp/reply-drafter";
 import type { GbpReview } from "@/lib/gbp/types";
 
@@ -91,23 +93,44 @@ it("without examples the prompt is unchanged", () => {
   expect(buildReplyPrompt(positive, { examples: null })).toBe(buildReplyPrompt(positive));
 });
 
-describe("dash stripping with the model", () => {
-  const OLD = process.env.ANTHROPIC_API_KEY;
-  beforeAll(() => { process.env.ANTHROPIC_API_KEY = "test"; });
-  afterAll(() => { process.env.ANTHROPIC_API_KEY = OLD; });
+describe("drafting runs on the Claude Code sidecar, never the API key", () => {
+  const OLD = { ...process.env };
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.CLAUDE_SIDECAR_URL = "https://sidecar";
+    process.env.CLAUDE_SIDECAR_TOKEN = "t";
+    process.env.ANTHROPIC_API_KEY = "k";
+  });
+  afterAll(() => { process.env = OLD; });
+
+  it("sends the reply prompt to the sidecar and returns its text", async () => {
+    (runSidecarPrompt as jest.Mock).mockResolvedValue("  Thanks Jane, glad you loved it!  ");
+    expect(await draftReviewReply(positive, { examples })).toBe("Thanks Jane, glad you loved it!");
+    const call = (runSidecarPrompt as jest.Mock).mock.calls[0][0];
+    expect(call.skillName).toBe("gbp-review-reply");
+    expect(call.prompt).toBe(buildReplyPrompt(positive, { examples }));
+    expect(call.runId).toMatch(/^gbp-review-reply-/);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
 
   it("keeps the client's dashes when examples are given, strips them otherwise", async () => {
-    mockCreate.mockResolvedValue({ content: [{ type: "text", text: "Thanks — see you soon" }] });
+    (runSidecarPrompt as jest.Mock).mockResolvedValue("Thanks — see you soon");
     expect(await draftReviewReply(positive, { examples })).toBe("Thanks — see you soon");
     expect(await draftReviewReply(positive, {})).toBe("Thanks, see you soon");
   });
-});
 
-it("falls back to a template when no API key", async () => {
-  const OLD = process.env.ANTHROPIC_API_KEY;
-  delete process.env.ANTHROPIC_API_KEY;
-  const out = await draftReviewReply(positive, null);
-  expect(out.length).toBeGreaterThan(0);
-  expect(out).toContain("Jane");
-  process.env.ANTHROPIC_API_KEY = OLD;
+  it("falls back to the template when the sidecar errors or returns nothing, never the API", async () => {
+    (runSidecarPrompt as jest.Mock).mockRejectedValueOnce(new Error("usage cap")).mockResolvedValueOnce("   ");
+    expect(await draftReviewReply(positive, null)).toBe(fallbackReply(positive));
+    expect(await draftReviewReply(positive, null)).toBe(fallbackReply(positive));
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the template when the sidecar isn't configured", async () => {
+    delete process.env.CLAUDE_SIDECAR_TOKEN;
+    const out = await draftReviewReply(positive, null);
+    expect(out).toContain("Jane");
+    expect(runSidecarPrompt).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
 });
