@@ -34,7 +34,7 @@ npm run db:seed      # seed demo data
 - Prisma client is generated into `src/generated/prisma/`.
 - **Credentials are never returned.** Client passwords live in `ProjectOverview.sectionData` credential rows and in Vaultwarden. Every read path runs through the redact helpers in `src/lib/vault/redact.ts`; never add one that returns raw `sectionData`.
 - **White-label clients never use our logins** and hear nothing automatic from us. See the checklist under Dev Workflow and `.claude/rules/white-label.md`.
-- **Claude Code sidecar** (`CLAUDE_SIDECAR_URL`) runs `claude -p` on the agency's Max subscription. Team-facing only: never back a client-facing surface with it.
+- **Claude Code sidecar** (`CLAUDE_SIDECAR_URL`) runs `claude -p` on the agency's Max subscription. **Every LLM text call in Automations and Tools, existing and future, goes through it** (`runSidecarPrompt`, a short label as `skillName`, the full prompt), client-facing outputs included (GBP replies and posts, LSA replies). Never the Anthropic API key, OpenRouter or OpenAI chat there, and no API fallback: on failure use the feature's safe fallback (template, or throw and keep it queued). Embeddings, transcription and image generation keep their providers. The AI Agents module (agent chat, memory, client updates, WhatsApp task agent) still uses the provider layer and stays team-facing.
 - Voyage embeddings are called via REST `fetch`, not the `voyageai` SDK (its ESM build crashes Node).
 - The magnet analytics DB is read-only, except `src/lib/magnet/clients-admin.ts` via `magnetExecute`.
 - "Active client" = `ClientAccount.status` ACTIVE (not cancelled); analytics features also need `magnetClientId`.

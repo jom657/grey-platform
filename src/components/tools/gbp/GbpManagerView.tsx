@@ -25,6 +25,7 @@ import {
   suggestGbpBackfill, applyGbpBackfill,
   type GbpClientRow, type GbpOverviewSummary, type GbpBackfillSuggestion,
 } from "@/actions/gbp";
+import { learnGbpReplyVoice } from "@/actions/gbp-voice";
 import {
   listGbpPosts, approveGbpPost, editGbpPost, discardGbpPost, regenerateGbpPost,
 } from "@/actions/gbp-posts";
@@ -999,6 +1000,16 @@ function SettingsTab({ clientId, config, setConfig }: {
   function set<K extends keyof GbpConfigInput>(k: K, v: GbpConfigInput[K]) { setForm((f) => ({ ...f, [k]: v })); }
   function setWa<K extends keyof GbpWhatsappNotify>(k: K, v: GbpWhatsappNotify[K]) { setForm((f) => ({ ...f, notifyWhatsapp: { ...(f.notifyWhatsapp ?? DEFAULT_WA), [k]: v } })); }
   function save() { startSaving(async () => { const updated = await updateGbpConfig(clientId, form); setConfig(updated); toast.success("Settings saved"); }); }
+  const [learning, startLearning] = useTransition();
+  function learnVoice() {
+    startLearning(async () => {
+      const res = await learnGbpReplyVoice(clientId);
+      if ("error" in res) { toast.error(res.error); return; }
+      set("replyInstructions", res.replyInstructions);
+      if (res.signature) set("signature", res.signature); // no consistent sign-off → keep the current one
+      toast.success(`Learned from ${res.sampleSize} replies. Review, then Save.`);
+    });
+  }
   const waCfg = form.notifyWhatsapp ?? DEFAULT_WA;
 
   return (
@@ -1025,9 +1036,15 @@ function SettingsTab({ clientId, config, setConfig }: {
 
       <SettingsSection title="Reply voice" icon={Sparkles}>
         <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 ring-1 ring-inset ring-border/50">
+            <p className="text-[12px] text-muted-foreground">Fill these from replies the client wrote on Google themselves.</p>
+            <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 text-[12.5px]" disabled={learning} onClick={learnVoice}>
+              <Wand2 className="h-3.5 w-3.5" />{learning ? "Learning…" : "Learn from past replies"}
+            </Button>
+          </div>
           <div><label className="text-[12.5px] text-muted-foreground">Signature</label><Input value={form.signature ?? ""} onChange={(e) => set("signature", e.target.value || null)} placeholder="— The Founders Team" className="mt-1 h-9 text-[13px]" /></div>
           <div><label className="text-[12.5px] text-muted-foreground">Style / do &amp; don&apos;t rules</label><Textarea value={form.replyInstructions ?? ""} onChange={(e) => set("replyInstructions", e.target.value || null)} rows={3} placeholder="Never mention pricing. Keep it friendly and local." className="mt-1 text-[13px]" /></div>
-          <p className="text-[11.5px] text-muted-foreground">The client&apos;s Client Brain is also used automatically for brand context.</p>
+          <p className="text-[11.5px] text-muted-foreground">Drafts also copy the client&apos;s own past replies automatically. The Client Brain adds brand context.</p>
         </div>
       </SettingsSection>
 

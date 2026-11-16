@@ -1,3 +1,11 @@
+jest.mock("@/lib/agents/skills/sidecar", () => ({ runSidecarPrompt: jest.fn() }));
+const mockCreate = jest.fn();
+jest.mock("@anthropic-ai/sdk", () => ({
+  __esModule: true,
+  default: jest.fn().mockImplementation(() => ({ messages: { create: mockCreate } })),
+}));
+
+import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import { isAfterHours, selectTemplate, draftLeadReply } from "@/lib/lsa/reply-drafter";
 
 const cfg = {
@@ -56,27 +64,44 @@ describe("template selection", () => {
   });
 });
 
-describe("draftLeadReply fallback", () => {
-  it("returns the raw template when ANTHROPIC_API_KEY is missing", async () => {
-    const prev = process.env.ANTHROPIC_API_KEY;
-    try {
-      delete process.env.ANTHROPIC_API_KEY;
-      const out = await draftLeadReply({
-        template: "Hi there!",
-        leadMessage: "Do you fix leaks?",
-      });
-      expect(out).toBe("Hi there!");
-    } finally {
-      if (prev !== undefined) process.env.ANTHROPIC_API_KEY = prev;
-      else delete process.env.ANTHROPIC_API_KEY;
-    }
+describe("draftLeadReply runs on the Claude Code sidecar, never the API key", () => {
+  const OLD = { ...process.env };
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.CLAUDE_SIDECAR_URL = "https://sidecar";
+    process.env.CLAUDE_SIDECAR_TOKEN = "t";
+    process.env.ANTHROPIC_API_KEY = "k";
+  });
+  afterAll(() => { process.env = OLD; });
+
+  it("sends the personalize prompt to the sidecar and returns its text", async () => {
+    (runSidecarPrompt as jest.Mock).mockResolvedValue("  Hi Sam, yes we fix leaks! What's a good time to call?  ");
+    const out = await draftLeadReply({ template: "Hi there!", leadMessage: "Do you fix leaks?", contactName: "Sam" });
+    expect(out).toBe("Hi Sam, yes we fix leaks! What's a good time to call?");
+    const call = (runSidecarPrompt as jest.Mock).mock.calls[0][0];
+    expect(call.skillName).toBe("lsa-lead-reply");
+    expect(call.runId).toMatch(/^lsa-lead-reply-/);
+    expect(call.prompt).toContain("Do you fix leaks?");
+    expect(call.prompt).toContain("TEMPLATE:\nHi there!");
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it("returns the raw template when leadMessage is empty or whitespace, without any network call", async () => {
-    const out = await draftLeadReply({
-      template: "Hi there!",
-      leadMessage: "   ",
-    });
-    expect(out).toBe("Hi there!");
+  it("returns the raw template when the sidecar isn't configured", async () => {
+    delete process.env.CLAUDE_SIDECAR_TOKEN;
+    expect(await draftLeadReply({ template: "Hi there!", leadMessage: "Do you fix leaks?" })).toBe("Hi there!");
+    expect(runSidecarPrompt).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("returns the raw template when the sidecar errors or returns nothing, never the API", async () => {
+    (runSidecarPrompt as jest.Mock).mockRejectedValueOnce(new Error("usage cap")).mockResolvedValueOnce("  ");
+    expect(await draftLeadReply({ template: "Hi there!", leadMessage: "Leak" })).toBe("Hi there!");
+    expect(await draftLeadReply({ template: "Hi there!", leadMessage: "Leak" })).toBe("Hi there!");
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("returns the raw template when leadMessage is empty or whitespace, without any call", async () => {
+    expect(await draftLeadReply({ template: "Hi there!", leadMessage: "   " })).toBe("Hi there!");
+    expect(runSidecarPrompt).not.toHaveBeenCalled();
   });
 });

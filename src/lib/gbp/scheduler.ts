@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import { replyToReview } from "./api";
 import { syncGbpReviewsForClient } from "./sync";
 import { draftReviewReply } from "./reply-drafter";
+import { pickVoiceExamples } from "./voice-examples";
 import { notifyGbpReview } from "./notify";
 
 /** A review at or below the client's negative threshold. */
@@ -91,9 +92,10 @@ export async function tickGbpAutoDraft(): Promise<{ ran: number; drafted: number
       });
       if (pending.length) ran++;
       for (const r of pending) {
+        const examples = await pickVoiceExamples(config.clientAccountId, r.starRating);
         const text = await draftReviewReply(
           { reviewId: r.reviewId, name: r.locationName, reviewer: r.reviewer, starRating: r.starRating, comment: r.comment ?? "", createTime: r.reviewCreateTime?.toISOString() ?? "", reply: null },
-          { businessInfo: account?.aiContext ?? null, signature: config.signature, replyInstructions: config.replyInstructions }
+          { businessInfo: account?.aiContext ?? null, signature: config.signature, replyInstructions: config.replyInstructions, examples }
         );
         await prisma.gbpReviewRecord.update({
           where: { reviewId: r.reviewId },
