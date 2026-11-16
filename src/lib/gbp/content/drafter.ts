@@ -1,22 +1,24 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { randomUUID } from "node:crypto";
+import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import { stripDashes } from "../reply-drafter";
 
 /**
- * Shared Haiku wrapper for GBP local-post copy. Mirrors reply-drafter.ts but,
- * unlike replies, a post has no safe generic fallback — an empty or templated
- * post published to a live listing is worse than none. So this THROWS on a
- * missing key or model error; the caller holds the post in QUEUED with the error.
+ * Shared GBP local-post copy writer: one `claude -p` on the Claude Code sidecar
+ * (Max subscription), never the API key. Unlike replies, a post has no safe
+ * generic fallback (an empty or templated post on a live listing is worse than
+ * none), so this THROWS when the sidecar is missing, errors or returns nothing;
+ * the caller holds the post in QUEUED with the error.
  */
 export async function draftPostBody(prompt: string): Promise<string> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY not set — cannot draft GBP post");
-  const client = new Anthropic({ apiKey });
-  const res = await client.messages.create({
-    model: "claude-haiku-4-5-20251001",
-    max_tokens: 400,
-    messages: [{ role: "user", content: prompt }],
+  if (!process.env.CLAUDE_SIDECAR_URL || !process.env.CLAUDE_SIDECAR_TOKEN) {
+    throw new Error("Claude Code sidecar not configured, cannot draft GBP post");
+  }
+  const out = await runSidecarPrompt({
+    runId: `gbp-post-copy-${randomUUID()}`,
+    skillName: "gbp-post-copy",
+    prompt,
   });
-  const text = res.content.find((b) => b.type === "text")?.text?.trim() ?? "";
+  const text = out.trim();
   if (!text) throw new Error("GBP post drafter returned empty text");
   return stripDashes(text);
 }

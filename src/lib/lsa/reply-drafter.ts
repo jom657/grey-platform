@@ -1,4 +1,5 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { randomUUID } from "node:crypto";
+import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 
 export type TemplateVariant = "initial" | "afterHours" | "noPhone";
 
@@ -56,9 +57,12 @@ export type DraftArgs = {
   contactName?: string | null;
 };
 
+/** Personalize the template on the Claude Code sidecar (`claude -p`, Max
+ *  subscription), never the API key. Falls back to the raw template when the
+ *  sidecar is missing, errors or returns nothing, so a send is never blocked. */
 export async function draftLeadReply(args: DraftArgs): Promise<string> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey || !args.leadMessage.trim()) return args.template;
+  const sidecarReady = !!(process.env.CLAUDE_SIDECAR_URL && process.env.CLAUDE_SIDECAR_TOKEN);
+  if (!sidecarReady || !args.leadMessage.trim()) return args.template;
 
   const prompt = [
     "You are drafting a short SMS-style reply to a Google Local Services Ads lead.",
@@ -73,14 +77,13 @@ export async function draftLeadReply(args: DraftArgs): Promise<string> {
   ].join("\n");
 
   try {
-    const client = new Anthropic({ apiKey });
-    const res = await client.messages.create({
-      model: "claude-haiku-4-5-20251001",
-      max_tokens: 300,
-      messages: [{ role: "user", content: prompt }],
+    const out = await runSidecarPrompt({
+      runId: `lsa-lead-reply-${randomUUID()}`,
+      skillName: "lsa-lead-reply",
+      prompt,
     });
-    const text = res.content.find((b) => b.type === "text")?.text?.trim();
-    return text && text.length > 0 ? text : args.template;
+    const text = out.trim();
+    return text.length > 0 ? text : args.template;
   } catch {
     return args.template; // never block a send on the drafter
   }
