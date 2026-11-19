@@ -318,8 +318,13 @@ export async function provideLeadFeedback(
             otherReasonComment: reasonComment ?? "Not a valid lead",
           },
         };
+  // The REST binding is on the lead resource itself
+  // (`{resource_name=customers/*/localServicesLeads/*}:provideLeadFeedback`),
+  // unlike appendLeadConversation which hangs off `customers/*/localServices`.
+  // Posting to `customers/<id>/localServices:provideLeadFeedback` 404s with an
+  // HTML page.
   const res = await adsFetch(customerId,
-    `${BASE}/customers/${normCustomerId(customerId)}/localServices:provideLeadFeedback`,
+    `${BASE}/${leadResource}:provideLeadFeedback`,
     { method: "POST", body: JSON.stringify(body) }
   );
   if (!res.ok) {
