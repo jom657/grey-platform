@@ -429,13 +429,21 @@ export async function provideLeadFeedback(
   rating: LeadRating,
   reasonComment?: string
 ): Promise<void> {
-  // surveyAnswer / dissatisfied-reason enum values are docs-verified against
-  // the LocalServicesLeadSurveyAnswerEnum.SurveyAnswer reference (v22): valid
-  // values are VERY_SATISFIED, SATISFIED, NEUTRAL, DISSATISFIED,
-  // VERY_DISSATISFIED. A live smoke test during pilot is still recommended.
+  // surveyAnswer values: VERY_SATISFIED, SATISFIED, NEUTRAL, DISSATISFIED,
+  // VERY_DISSATISFIED. Google requires the matching survey details for both
+  // sides (a bare SATISFIED 400s with REQUIRED_FIELD_MISSING "Survey details is
+  // required for SATISFIED survey answer"). We send the OTHER_* reason with the
+  // AI rationale as the comment, which Google requires for OTHER_*.
   const body =
     rating === "GOOD"
-      ? { resourceName: leadResource, surveyAnswer: "SATISFIED" }
+      ? {
+          resourceName: leadResource,
+          surveyAnswer: "SATISFIED",
+          surveySatisfied: {
+            surveySatisfiedReason: "OTHER_SATISFIED_REASON",
+            otherReasonComment: reasonComment?.trim() || "Valid lead",
+          },
+        }
       : {
           resourceName: leadResource,
           surveyAnswer: "DISSATISFIED",

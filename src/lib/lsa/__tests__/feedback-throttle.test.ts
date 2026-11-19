@@ -81,6 +81,26 @@ describe("Ads quota pause", () => {
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/customers\/1234567890\/localServicesLeads\/9:provideLeadFeedback$/);
   });
 
+  it("GOOD sends surveySatisfied details (Google 400s without them)", async () => {
+    fetchMock.mockResolvedValue(ok());
+    await provideLeadFeedback("123", "customers/123/localServicesLeads/9", "GOOD", "Booked an estimate");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      resourceName: "customers/123/localServicesLeads/9",
+      surveyAnswer: "SATISFIED",
+      surveySatisfied: {
+        surveySatisfiedReason: "OTHER_SATISFIED_REASON",
+        otherReasonComment: "Booked an estimate",
+      },
+    });
+  });
+
+  it("GOOD without a rationale still sends a comment", async () => {
+    fetchMock.mockResolvedValue(ok());
+    await provideLeadFeedback("123", "customers/123/localServicesLeads/9", "GOOD");
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.surveySatisfied.otherReasonComment).toBe("Valid lead");
+  });
+
   it("a DEVELOPER-scoped 429 pauses every Ads call, not just ratings", async () => {
     fetchMock.mockResolvedValue(throttled());
     await expect(searchLeads("111")).rejects.toBeInstanceOf(AdsQuotaPausedError);
