@@ -249,6 +249,12 @@ export async function publishBlogTargets(
       ...(opts.auto ? { autoPublished: true } : {}),
     },
   });
+  // The video channels ticked in the Post video dialog that waited for the live post.
+  if (wpState === "published" && post.video?.autoShareChannels.length) {
+    void import("@/lib/blog/video-posts")
+      .then((m) => m.runRememberedVideoPosts(id))
+      .catch((e) => console.error("[blog-publish] posting the video failed:", msg(e)));
+  }
   return { ok: true, status };
 }
 

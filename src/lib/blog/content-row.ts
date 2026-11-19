@@ -4,7 +4,7 @@
 import type { BlogContentRunKind } from "@prisma/client";
 import type { TrackerRow } from "./tracker";
 import type { ClientReadiness } from "./content-runs";
-import type { Destination, Placement, PlacementPart } from "./placements";
+import { DESTINATION_ORDER, type Destination, type Placement, type PlacementPart } from "./placements";
 import type { ResearchRow } from "./research/score";
 import { panelFocusFor, type PanelFocus } from "./placement-actions";
 
@@ -18,7 +18,16 @@ export type ContentAction =
   | { kind: "PUBLISHING_SETUP"; clientAccountId: string }
   | { kind: "PANEL"; blogPostId: string; focus?: PanelFocus }
   | { kind: "MAKE_VIDEO"; blogPostId: string }
+  /** The Post video dialog: versions, where to post, one button. */
+  | { kind: "VIDEO"; blogPostId: string }
   | { kind: "LINK"; url: string };
+
+/**
+ * The video icon's badge on every post row: MAKING (spinner), REVIEW (a version to
+ * check), READY (not posted anywhere yet), WAITING (ticked, posts when the final or
+ * the live post is there), POSTING, POSTED, FAILED, IDLE (nothing to do).
+ */
+export type VideoBadge = "MAKING" | "REVIEW" | "READY" | "WAITING" | "POSTING" | "POSTED" | "FAILED" | "IDLE";
 
 /** The row as the Videos filter shows it: the video's status and next step, not the post's. */
 export type VideoRowFields = {
@@ -27,6 +36,9 @@ export type VideoRowFields = {
   label: string;
   primary: boolean;
   action: ContentAction;
+  badge: VideoBadge;
+  /** The icon's hover text: the status, plus where it will post when it's waiting. */
+  hover: string;
 };
 
 export type ContentRowView = {
@@ -186,7 +198,7 @@ function postRow(t: TrackerRow): ContentRowView {
   if (t.postStatus === "PENDING_APPROVAL") {
     if (hasNowhereToGo(t))
       return fromTracker(t, {
-        statusLine: "Nowhere to publish yet",
+        statusLine: "Nowhere to publish the post yet",
         tone: "warning",
         label: "Set up publishing",
         action: { kind: "PUBLISHING_SETUP", clientAccountId: t.clientAccountId },
@@ -195,7 +207,8 @@ function postRow(t: TrackerRow): ContentRowView {
     return fromTracker(t, { statusLine: "Draft ready for you to read", label: "Review draft", primary: true, action: panel(), filters: ["NEEDS_YOU"] });
   }
   const videoReady = parts.some((x) => (x.ref.type === "youtube" || x.ref.type === "reel") && x.state === "NEEDS_APPROVAL" && !x.waitingForWebsite);
-  if (videoReady) return fromTracker(t, { statusLine: "Video ready to share", label: "Share video", action: panel("video"), filters: alsoLive });
+  if (videoReady)
+    return fromTracker(t, { statusLine: "Video ready to post", label: "Post video", action: { kind: "VIDEO", blogPostId: id }, filters: alsoLive });
 
   const live = destinationsWhere(t.placements, (x) => x.state === "LIVE");
   return fromTracker(t, {
@@ -214,42 +227,51 @@ function videoFields(t: TrackerRow): VideoRowFields | null {
   const v = t.video;
   if (!v || (!v.status && !v.projectStatus)) return null;
   const id = t.blogPostId!;
-  const open: ContentAction = { kind: "PANEL", blogPostId: id, focus: "video" };
-  const fields = (statusLine: string, over: Partial<VideoRowFields> = {}): VideoRowFields => ({
+  const open: ContentAction = { kind: "VIDEO", blogPostId: id };
+  const waiting = names((v.waiting ?? []).filter((c): c is Destination => c in DESTINATION_NAME).map((c) => DESTINATION_NAME[c]));
+  const fields = (statusLine: string, badge: VideoBadge, over: Partial<VideoRowFields> = {}): VideoRowFields => ({
     statusLine,
     tone: "default",
     label: "Open video",
     primary: false,
     action: open,
+    badge,
+    hover: statusLine,
     ...over,
   });
 
-  if (v.pendingFinal) return fields(MAKING_FINAL);
-  if (v.projectStatus === "RUNNING" || v.status === "RENDERING") return fields(MAKING_VIDEO);
+  if (v.pendingFinal) return fields(MAKING_FINAL, "MAKING", waiting ? { hover: `${MAKING_FINAL}. Then it posts to ${waiting}` } : {});
+  if (v.projectStatus === "RUNNING" || v.status === "RENDERING") return fields(MAKING_VIDEO, "MAKING");
 
   if (v.status === "READY") {
     const parts = t.placements.flatMap((p) => p.parts).filter(isVideoPart);
     const where = (match: (x: PlacementPart) => boolean) => names(destinationsWhere(t.placements, (x) => isVideoPart(x) && match(x)));
     const needsSharing = (x: PlacementPart) => x.state === "NEEDS_APPROVAL" && !x.waitingForWebsite;
-    if (parts.some((x) => x.state === "FAILED")) return fields(`Couldn't share to ${where((x) => x.state === "FAILED")}`, { tone: "danger", label: "Fix it" });
-    if (parts.some(needsSharing)) return fields(`Ready to share on ${where(needsSharing)}`, { label: "Share video", primary: true });
-    if (parts.some((x) => x.state === "GOING_OUT")) return fields(SHARING);
-    if (parts.some((x) => x.waitingForWebsite)) return fields("Ready. It can be shared once the post is live");
-    if (parts.some((x) => x.state === "LIVE")) return fields(`Shared on ${where((x) => x.state === "LIVE")}`, { tone: "success" });
-    return fields("Ready. Nothing connected to share it to");
+    if (parts.some((x) => x.state === "FAILED"))
+      return fields(`Couldn't post to ${where((x) => x.state === "FAILED")}`, "FAILED", { tone: "danger", label: "Fix it" });
+    if (parts.some((x) => x.state === "GOING_OUT")) return fields(SHARING, "POSTING");
+    if (waiting && parts.some((x) => x.waitingForWebsite))
+      return fields(`Posts to ${waiting} once the post is live`, "WAITING");
+    if (parts.some(needsSharing)) return fields(`Ready to post on ${where(needsSharing)}`, "READY", { label: "Post video", primary: true });
+    if (parts.some((x) => x.waitingForWebsite)) return fields("Ready. It can be posted once the post is live", "READY", { label: "Post video" });
+    if (parts.some((x) => x.state === "LIVE")) return fields(`Posted on ${where((x) => x.state === "LIVE")}`, "POSTED", { tone: "success" });
+    return fields("Ready. Nothing connected to post it to", "READY", { label: "Post video" });
   }
 
   if (v.versions > 0)
     return v.onWordPress
-      ? fields("Not in the post: it went live first")
+      ? fields("Not in the post: it went live first", "IDLE")
       : v.status === "FAILED"
-        ? fields("The final version couldn't be made", { tone: "danger" })
-        : fields("New version to check", { label: "Choose version", primary: true });
+        ? fields("The final version couldn't be made", "FAILED", { tone: "danger" })
+        : fields("New version to check", "REVIEW", { label: "Check and post", primary: true });
   if (v.status === "FAILED" || v.projectStatus === "FAILED") {
     const canRetry = !v.projectStatus && !v.onWordPress;
-    return fields("The video couldn't be made", { tone: "danger", ...(canRetry ? { label: "Try again", action: { kind: "MAKE_VIDEO", blogPostId: id } } : {}) });
+    return fields("The video couldn't be made", "FAILED", {
+      tone: "danger",
+      ...(canRetry ? { label: "Try again", action: { kind: "MAKE_VIDEO", blogPostId: id } } : {}),
+    });
   }
-  return fields("No version yet");
+  return fields("No version yet", "IDLE");
 }
 
 function withVideo(row: ContentRowView, t: TrackerRow): ContentRowView {
@@ -258,6 +280,21 @@ function withVideo(row: ContentRowView, t: TrackerRow): ContentRowView {
   const canMakeVideo =
     t.postStatus !== "PUBLISHING" && !t.liveUrl && !v?.onWordPress && !v?.projectStatus && (!v?.status || v.status === "FAILED");
   return { ...row, video, canMakeVideo, filters: video ? [...row.filters, "VIDEOS"] : row.filters };
+}
+
+/**
+ * The icon rail's columns for the rows in view: every destination any row has, in
+ * the fixed order, plus a video slot when any row has or can make a video. Each row
+ * fills the same slots (empty where it has nothing), so icons line up across rows.
+ */
+export function iconSlots(rows: ContentRowView[]): { destinations: Destination[]; video: boolean } {
+  const present = new Set<Destination>();
+  let video = false;
+  for (const r of rows) {
+    for (const p of r.tracker?.placements ?? []) if (p.state !== "NOT_MADE") present.add(p.destination);
+    if (r.video || r.canMakeVideo) video = true;
+  }
+  return { destinations: DESTINATION_ORDER.filter((d) => present.has(d)), video };
 }
 
 /** The row as the Videos filter shows it. */

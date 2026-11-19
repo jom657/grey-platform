@@ -4,11 +4,21 @@ export async function register() {
     // must never be blocked by a slow/hanging startup step — previously it ran
     // AFTER an awaited WhatsApp auto-connect, so a pending baileys connection
     // starved every automation (LSA, GBP, digests, GHL reconcile) of its timer.
-    try {
-      const { startScheduler } = await import("@/lib/scheduler");
-      startScheduler();
-    } catch (err) {
-      console.error("[instrumentation] startScheduler failed:", err);
+    //
+    // Not in local dev unless ENABLE_SCHEDULER_IN_DEV=true: dev shares the prod
+    // database and API credentials, so a second scheduler double-sends and burns
+    // shared quotas (the Google Ads developer token's daily operations cap).
+    const runScheduler =
+      process.env.NODE_ENV === "production" || process.env.ENABLE_SCHEDULER_IN_DEV === "true";
+    if (!runScheduler) {
+      console.log("[instrumentation] dev: scheduler off (set ENABLE_SCHEDULER_IN_DEV=true to run it)");
+    } else {
+      try {
+        const { startScheduler } = await import("@/lib/scheduler");
+        startScheduler();
+      } catch (err) {
+        console.error("[instrumentation] startScheduler failed:", err);
+      }
     }
 
     // WhatsApp auto-connect — fire-and-forget so a pending connection can't block

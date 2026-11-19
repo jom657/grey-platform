@@ -102,12 +102,14 @@ export async function chooseVersionForPost(versionId: string, userId: string): P
   if (!found) return { ok: false, error: "This video isn't linked to a blog post" };
   const { v, post } = found;
   if (post.wpPostId) return { ok: false, error: "This post is on WordPress already." };
-  const latest = await prisma.videoVersion.findFirst({ where: { projectId: v.projectId }, orderBy: { number: "desc" }, select: { id: true } });
-  if (latest?.id !== v.id) return { ok: false, error: "Only the latest version can be used. Open the video editor to go back to an older one." };
   if (v.kind === "FINAL") {
+    // Any final can be used: it's only a file copy.
     await adoptVersion(v.id);
     return { ok: true, rendering: false };
   }
+  // A draft becomes a final through the editor's FINAL run, which renders the latest state.
+  const latest = await prisma.videoVersion.findFirst({ where: { projectId: v.projectId }, orderBy: { number: "desc" }, select: { id: true } });
+  if (latest?.id !== v.id) return { ok: false, error: "Only the latest draft can be made final. Open the video editor to go back to an older one." };
   let runId: string | null;
   try {
     runId = await startRun(v.projectId, "FINAL", userId);
@@ -126,10 +128,17 @@ export async function chooseVersionForPost(versionId: string, userId: string): P
 
 const WENT_LIVE = "The post went to WordPress before the final was ready, so it wasn't added. Use Tools → Video editor for live posts.";
 
-/** Stop waiting for a FINAL: an earlier video stays READY, a row with none becomes FAILED (the card shows why). */
+/**
+ * Stop waiting for a FINAL: an earlier video stays READY, a row with none becomes
+ * FAILED (the card shows why). Channels ticked for the new final are forgotten, so
+ * the earlier video never goes out in its place.
+ */
 async function failPending(row: { id: string; driveFileId: string | null }, error: string) {
   await prisma.blogVideo
-    .update({ where: { id: row.id }, data: { pendingRunId: null, status: row.driveFileId ? "READY" : "FAILED", error } })
+    .update({
+      where: { id: row.id },
+      data: { pendingRunId: null, status: row.driveFileId ? "READY" : "FAILED", error, autoShareChannels: [], autoShareById: null },
+    })
     .catch(() => undefined);
 }
 
@@ -195,10 +204,15 @@ export async function adoptVersion(versionId: string): Promise<boolean> {
 
 /** Called when a version registers: adopts it if a post was waiting for this FINAL run. */
 export async function adoptIfPending(runId: string, versionId: string): Promise<void> {
-  const waiting = await prisma.blogVideo.findFirst({ where: { pendingRunId: runId }, select: { id: true, driveFileId: true } }).catch(() => null);
+  const waiting = await prisma.blogVideo
+    .findFirst({ where: { pendingRunId: runId }, select: { id: true, driveFileId: true, blogPostId: true } })
+    .catch(() => null);
   if (!waiting) return;
   try {
-    if (!(await adoptVersion(versionId))) await failPending(waiting, WENT_LIVE);
+    if (!(await adoptVersion(versionId))) return void (await failPending(waiting, WENT_LIVE));
+    // Post to the channels ticked in the Post video dialog (imported late: video-posts imports this file).
+    const { runRememberedVideoPosts } = await import("@/lib/blog/video-posts");
+    void runRememberedVideoPosts(waiting.blogPostId).catch((e) => console.error("[blog-qa-video] posting the final failed:", msg(e)));
   } catch (e) {
     console.error("[blog-qa-video] adopting the final failed:", e);
     await failPending(waiting, `Couldn't save the final as the post's video: ${msg(e)}`);

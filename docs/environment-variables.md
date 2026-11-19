@@ -16,6 +16,10 @@ NEXT_PUBLIC_APP_URL="http://localhost:3000"
 # Cron security - optional (used by /api/email/digest route auth)
 CRON_SECRET="your-cron-secret"
 
+# node-cron scheduler (src/lib/scheduler.ts) runs only when NODE_ENV=production.
+# Local dev shares the prod DB + API quotas, so it stays off unless you set:
+# ENABLE_SCHEDULER_IN_DEV="true"
+
 # AI task enrichment - optional, falls back to raw message text if not set
 ANTHROPIC_API_KEY="sk-ant-..."
 

@@ -51,10 +51,13 @@ export function startScheduler() {
     }
   });
 
-  // LSA reply pass — every 2 minutes. Syncs enabled+active accounts and sends
-  // the first auto-reply to new message leads (claim-guarded).
+  // LSA reply pass — every 10 minutes. Syncs enabled+active accounts and sends
+  // the first auto-reply to new message leads (claim-guarded). Was every 2 min:
+  // one lead search per enabled account (~30) every 2 min spent the developer
+  // token's Basic 15k/day operations cap (confirmed 2026-11-19, rateName
+  // "Number of operations for basic access"). Offset from tickLsaSync (:00).
   // Single-Railway-instance caveat: same as the other ticks.
-  cron.schedule("*/2 * * * *", async () => {
+  cron.schedule("5-59/10 * * * *", async () => {
     try {
       const { ran, failed } = await tickLsaReply();
       if (ran > 0 || failed > 0) console.log(`[scheduler] lsa reply: ${ran} sent, ${failed} failed`);

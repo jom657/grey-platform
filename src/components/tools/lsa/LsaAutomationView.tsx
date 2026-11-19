@@ -1016,7 +1016,7 @@ function ConfigDialog({
           <TabsContent value="message" className="space-y-6 pt-4">
             <TabIntro>
               When enabled, we auto-reply to each new Google message lead within
-              ~2 minutes, then send your follow-ups until the lead responds.{" "}
+              ~10 minutes, then send your follow-ups until the lead responds.{" "}
               <span className="text-foreground/80 font-medium">
                 These messages go to real customers on the client&apos;s behalf
               </span>{" "}

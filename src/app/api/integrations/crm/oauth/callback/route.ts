@@ -13,6 +13,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { encryptKey } from "@/lib/agents/security/crypto";
 import prisma from "@/lib/prisma";
+import { appUrl } from "@/lib/app-url";
 import { exchangeCodeForToken, isCrmConfigured } from "@/lib/crm/oauth";
 
 /** Where the installer lands after a successful (or failed) connect. */
@@ -132,7 +133,7 @@ function redirectWithStatus(
   status: "success" | "error",
   message: string
 ): NextResponse {
-  const url = new URL(SETTINGS_URL, req.url);
+  const url = appUrl(SETTINGS_URL);
   url.searchParams.set("status", status);
   url.searchParams.set("message", message);
   return NextResponse.redirect(url);

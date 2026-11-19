@@ -35,6 +35,68 @@ export function adsErrorMessage(label: string, status: number, body: string): st
   return `${label} ${status}: ${body.slice(0, 200)}`;
 }
 
+export type AdsFailureInfo = {
+  status: number;
+  requestId: string | null;
+  errorCode: string | null;
+  message: string | null;
+  /** Which limit fired, e.g. "Number of operations for basic access". */
+  rateName: string | null;
+  /** ACCOUNT | DEVELOPER | … */
+  rateScope: string | null;
+  retryDelay: string | null;
+};
+
+/**
+ * The parts of a failed Google Ads call that tell us WHICH limit or rule fired:
+ * the request id (what Google support asks for) and, for quota errors,
+ * `quotaErrorDetails` (rateName / rateScope / retryDelay). adsErrorMessage keeps
+ * only the short message for the UI; this is for the logs.
+ */
+export function adsFailureInfo(status: number, body: string, headers?: Headers): AdsFailureInfo {
+  const info: AdsFailureInfo = {
+    status,
+    requestId: headers?.get("request-id") ?? null,
+    errorCode: null,
+    message: null,
+    rateName: null,
+    rateScope: null,
+    retryDelay: null,
+  };
+  try {
+    type Err = {
+      errorCode?: Record<string, string>;
+      message?: string;
+      details?: { quotaErrorDetails?: { rateName?: string; rateScope?: string; retryDelay?: string } };
+    };
+    const json = JSON.parse(body) as {
+      error?: { message?: string; details?: { requestId?: string; errors?: Err[] }[] };
+    };
+    const details = json.error?.details ?? [];
+    info.requestId ??= details.find((d) => d.requestId)?.requestId ?? null;
+    const first = details.flatMap((d) => d.errors ?? [])[0];
+    info.errorCode = first?.errorCode ? Object.values(first.errorCode)[0] ?? null : null;
+    info.message = first?.message ?? json.error?.message ?? null;
+    const q = first?.details?.quotaErrorDetails;
+    info.rateName = q?.rateName ?? null;
+    info.rateScope = q?.rateScope ?? null;
+    info.retryDelay = q?.retryDelay ?? null;
+  } catch {
+    info.message = body.slice(0, 200);
+  }
+  return info;
+}
+
+/** One searchable log line per failed Ads call: `[lsa-ads] <label> failed {json}`. */
+function logAdsFailure(label: string, customerId: string, res: Response, body: string): void {
+  console.error(
+    `[lsa-ads] ${label} failed ${JSON.stringify({
+      customerId: normCustomerId(customerId),
+      ...adsFailureInfo(res.status, body, res.headers),
+    })}`
+  );
+}
+
 export function isAdsReplyConfigured(): boolean {
   return isLsaConfigured() && !!process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
 }
@@ -79,12 +141,76 @@ async function adsHeaders(customerId: string): Promise<Record<string, string>> {
  * 401 refreshes once; that notices a revoked grant and marks the connection broken.
  */
 async function adsFetch(customerId: string, url: string, init: RequestInit): Promise<Response> {
-  const res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
-  if (res.status !== 401) return res;
-  const agencyId = await agencyForLsaCustomer(customerId);
-  if (!agencyId) return res;
-  dropAgencyGoogleToken(agencyId, "GOOGLE_ADS");
-  return fetch(url, { ...init, headers: await adsHeaders(customerId) });
+  const paused = adsQuotaPausedUntil(customerId);
+  if (paused) throw new AdsQuotaPausedError(paused);
+  let res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
+  if (res.status === 401) {
+    const agencyId = await agencyForLsaCustomer(customerId);
+    if (agencyId) {
+      dropAgencyGoogleToken(agencyId, "GOOGLE_ADS");
+      res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
+    }
+  }
+  if (res.status === 429) await pauseOnQuotaError(customerId, url, res);
+  return res;
+}
+
+/**
+ * Quota pause. Google answers `429 RESOURCE_EXHAUSTED` with `quotaErrorDetails`
+ * naming the limit — on 2026-11-19 it was "Number of operations for basic
+ * access", scope DEVELOPER: the developer token's 15k/day Basic cap, a sliding
+ * 24 h window shared by every app using the token. Rejected calls still count,
+ * so polling through it keeps us locked out. So on that error we stop calling
+ * until `retryDelay`: every Ads call for a DEVELOPER-scoped limit, just the one
+ * account for an ACCOUNT-scoped one. In memory (single Railway instance); a
+ * restart costs one more 429 to re-learn it.
+ */
+let globalPausedUntil = 0;
+const accountPausedUntil = new Map<string, number>();
+
+export class AdsQuotaPausedError extends Error {
+  constructor(public readonly until: Date) {
+    super(adsQuotaPausedMessage(until));
+    this.name = "AdsQuotaPausedError";
+  }
+}
+
+export function adsQuotaPausedMessage(until: Date, now = Date.now()): string {
+  const mins = Math.max(1, Math.ceil((until.getTime() - now) / 60_000));
+  const wait =
+    mins >= 90 ? `about ${Math.round(mins / 60)} hours` : mins === 1 ? "about a minute" : `about ${mins} minutes`;
+  return `Google Ads API limit reached for our developer token (Basic access daily operations). LSA calls resume in ${wait}.`;
+}
+
+/** When Ads calls are paused (for this account, or all), or null when allowed. */
+export function adsQuotaPausedUntil(customerId?: string, now = Date.now()): Date | null {
+  const acct = customerId ? accountPausedUntil.get(normCustomerId(customerId)) ?? 0 : 0;
+  const until = Math.max(globalPausedUntil, acct);
+  return until > now ? new Date(until) : null;
+}
+
+/** Test hook. */
+export function resetAdsQuotaPause(): void {
+  globalPausedUntil = 0;
+  accountPausedUntil.clear();
+}
+
+/** Seconds from "Retry in N seconds" or a details `retryDelay: "Ns"`; null if absent. */
+export function parseRetryAfterSeconds(body: string): number | null {
+  const m = body.match(/Retry in (\d+) seconds/i) ?? body.match(/"retryDelay"\s*:\s*"(\d+)(?:\.\d+)?s"/);
+  return m ? Number(m[1]) : null;
+}
+
+async function pauseOnQuotaError(customerId: string, url: string, res: Response): Promise<never> {
+  const body = await res.text();
+  const label = url.split("/").pop()?.split(":").pop() ?? "call";
+  logAdsFailure(label, customerId, res, body);
+  const info = adsFailureInfo(res.status, body, res.headers);
+  const secs = parseRetryAfterSeconds(body) ?? 3600;
+  const until = Date.now() + secs * 1000;
+  if (info.rateScope === "ACCOUNT") accountPausedUntil.set(normCustomerId(customerId), until);
+  else globalPausedUntil = until;
+  throw new AdsQuotaPausedError(new Date(until));
 }
 
 export function normCustomerId(id: string): string {
@@ -219,7 +345,7 @@ async function adsSearch(customerId: string, query: string): Promise<unknown[]> 
   });
   if (!res.ok) {
     const text = await res.text();
-    console.error(`[lsa-ads] search ${res.status} cust=${customerId} :: ${text.slice(0, 300)}`);
+    logAdsFailure("search", customerId, res, text);
     throw new Error(adsErrorMessage("Google Ads search", res.status, text));
   }
   const json = (await res.json()) as { results?: unknown[] };
@@ -278,7 +404,7 @@ export async function appendLeadConversation(
   );
   if (!res.ok) {
     const t = await res.text();
-    console.error(`[lsa-ads] append ${res.status} :: ${t.slice(0, 300)}`);
+    logAdsFailure("appendLeadConversation", customerId, res, t);
     throw new Error(adsErrorMessage("appendLeadConversation", res.status, t));
   }
 }
@@ -329,7 +455,7 @@ export async function provideLeadFeedback(
   );
   if (!res.ok) {
     const t = await res.text();
-    console.error(`[lsa-ads] feedback ${res.status} :: ${t.slice(0, 300)}`);
+    logAdsFailure("provideLeadFeedback", customerId, res, t);
     throw new Error(adsErrorMessage("provideLeadFeedback", res.status, t));
   }
 }
