@@ -108,6 +108,7 @@ export async function loadTrackerRows(clientAccountId?: string): Promise<Tracker
             pendingRunId: true,
             startedAt: true,
             renderStartedAt: true,
+            autoShareChannels: true,
           },
         },
         videoProject: { select: { id: true, status: true, _count: { select: { versions: true } } } },
@@ -158,6 +159,7 @@ export async function loadTrackerRows(clientAccountId?: string): Promise<Tracker
           projectStatus: videoProject?.status ?? null,
           versions: videoProject?._count.versions ?? 0,
           onWordPress: !!wpPostId,
+          waiting: video?.autoShareChannels ?? [],
         },
         manualTexts,
       };

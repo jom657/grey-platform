@@ -181,7 +181,7 @@ describe("posts", () => {
   it("a draft with no destinations offers Set up publishing", () => {
     const noVideo = placement("YOUTUBE", part({ kind: "video", ref: { type: "video" }, state: "NOT_MADE" }));
     expect(one(post("PENDING_APPROVAL", { placements: [noVideo] }))).toMatchObject({
-      statusLine: "Nowhere to publish yet",
+      statusLine: "Nowhere to publish the post yet",
       tone: "warning",
       label: "Set up publishing",
       action: { kind: "PUBLISHING_SETUP", clientAccountId: "c1" },
@@ -203,10 +203,10 @@ describe("posts", () => {
     expect(r).toMatchObject({ label: "Fix it", filters: ["NEEDS_YOU", "PUBLISHED"] });
   });
 
-  it("a ready video on a published post asks to be shared", () => {
+  it("a ready video on a published post asks to be posted, in the Post video dialog", () => {
     const reel = placement("FACEBOOK", part({ kind: "reel", ref: { type: "reel", channel: "FACEBOOK" } }));
     const r = one(post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", placements: [website("LIVE"), reel] }));
-    expect(r).toMatchObject({ statusLine: "Video ready to share", label: "Share video", action: { kind: "PANEL", focus: "video" }, filters: ["NEEDS_YOU", "PUBLISHED"] });
+    expect(r).toMatchObject({ statusLine: "Video ready to post", label: "Post video", action: { kind: "VIDEO", blogPostId: "p1" }, filters: ["NEEDS_YOU", "PUBLISHED"] });
   });
 
   it("a video waiting for the website doesn't ask to be shared", () => {
@@ -264,39 +264,49 @@ describe("videos", () => {
   });
 
   it.each([
-    ["the first version is being made", video({ projectStatus: "RUNNING" }), [], "Making the video", "Open video", false],
-    ["the final is being made", video({ projectStatus: "RUNNING", versions: 1, pendingFinal: true, status: "RENDERING" }), [], "Making the final version", "Open video", false],
-    ["a version waits to be chosen", video({ projectStatus: "IDLE", versions: 2 }), [], "New version to check", "Choose version", true],
-    ["no version came out", video({ projectStatus: "IDLE" }), [], "No version yet", "Open video", false],
-    ["the editor run failed", video({ projectStatus: "FAILED" }), [], "The video couldn't be made", "Open video", false],
-    ["a video is waiting for the website", video({ status: "READY" }), [reel({ waitingForWebsite: true })], "Ready. It can be shared once the post is live", "Open video", false],
-    ["nothing is connected", video({ status: "READY" }), [], "Ready. Nothing connected to share it to", "Open video", false],
-    ["a share is going out", video({ status: "READY" }), [reel({ state: "GOING_OUT" })], "Sharing now", "Open video", false],
-  ])("%s", (_name, v, placements, line, label, primary) => {
+    ["the first version is being made", video({ projectStatus: "RUNNING" }), [], "Making the video", "Open video", false, "MAKING"],
+    ["the final is being made", video({ projectStatus: "RUNNING", versions: 1, pendingFinal: true, status: "RENDERING" }), [], "Making the final version", "Open video", false, "MAKING"],
+    ["a version waits to be chosen", video({ projectStatus: "IDLE", versions: 2 }), [], "New version to check", "Check and post", true, "REVIEW"],
+    ["no version came out", video({ projectStatus: "IDLE" }), [], "No version yet", "Open video", false, "IDLE"],
+    ["the editor run failed", video({ projectStatus: "FAILED" }), [], "The video couldn't be made", "Open video", false, "FAILED"],
+    ["a video is waiting for the website", video({ status: "READY" }), [reel({ waitingForWebsite: true })], "Ready. It can be posted once the post is live", "Post video", false, "READY"],
+    ["nothing is connected", video({ status: "READY" }), [], "Ready. Nothing connected to post it to", "Post video", false, "READY"],
+    ["a share is going out", video({ status: "READY" }), [reel({ state: "GOING_OUT" })], "Sharing now", "Open video", false, "POSTING"],
+  ])("%s", (_name, v, placements, line, label, primary, badge) => {
     const r = one(post("PENDING_APPROVAL", { video: v, placements: [website(), ...placements] }));
     expect(r.filters).toContain("VIDEOS");
-    expect(r.video).toMatchObject({ statusLine: line, label, primary, action: { kind: "PANEL", blogPostId: "p1", focus: "video" } });
+    expect(r.video).toMatchObject({ statusLine: line, label, primary, badge, action: { kind: "VIDEO", blogPostId: "p1" } });
   });
 
-  it("names where a finished video can still be shared", () => {
+  it("names where a finished video can still be posted", () => {
     const r = one(post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", video: video({ status: "READY", onWordPress: true }), placements: [website("LIVE"), youtube({ state: "LIVE" }), reel()] }));
-    expect(r.video).toMatchObject({ statusLine: "Ready to share on Facebook", label: "Share video", primary: true });
+    expect(r.video).toMatchObject({ statusLine: "Ready to post on Facebook", label: "Post video", primary: true, badge: "READY" });
   });
 
-  it("names where it's live once nothing is left to share", () => {
+  it("names where it's live once nothing is left to post", () => {
     const r = one(post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", video: video({ status: "READY", onWordPress: true }), placements: [website("LIVE"), youtube({ state: "LIVE" }), reel({ state: "LIVE" })] }));
-    expect(r.video).toMatchObject({ statusLine: "Shared on YouTube and Facebook", tone: "success", label: "Open video" });
+    expect(r.video).toMatchObject({ statusLine: "Posted on YouTube and Facebook", tone: "success", label: "Open video", badge: "POSTED" });
   });
 
-  it("a share that failed comes first and doesn't count the post's own failures", () => {
+  it("a post that failed comes first and doesn't count the post's own failures", () => {
     const r = one(post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", video: video({ status: "READY", onWordPress: true }), placements: [google("FAILED"), youtube({ state: "FAILED" }), reel()] }));
-    expect(r.video).toMatchObject({ statusLine: "Couldn't share to YouTube", tone: "danger", label: "Fix it" });
+    expect(r.video).toMatchObject({ statusLine: "Couldn't post to YouTube", tone: "danger", label: "Fix it", badge: "FAILED" });
   });
 
-  it("a Facebook post that's live doesn't read as a shared video", () => {
+  it("a Facebook post that's live doesn't read as a posted video", () => {
     const fbPost = placement("FACEBOOK", part({ state: "LIVE", ref: { type: "social", channel: "FACEBOOK" } }));
     const r = one(post("PUBLISHED", { status: "PUBLISHED", liveUrl: "https://a.com/p", video: video({ status: "READY", onWordPress: true }), placements: [website("LIVE"), fbPost] }));
-    expect(r.video?.statusLine).toBe("Ready. Nothing connected to share it to");
+    expect(r.video?.statusLine).toBe("Ready. Nothing connected to post it to");
+  });
+
+  it("ticked channels show on the icon while the final is made", () => {
+    const r = one(post("PENDING_APPROVAL", { video: video({ projectStatus: "RUNNING", versions: 2, pendingFinal: true, waiting: ["YOUTUBE", "INSTAGRAM"] }) }));
+    expect(r.video).toMatchObject({ badge: "MAKING", hover: "Making the final version. Then it posts to YouTube and Instagram" });
+  });
+
+  it("ticked channels waiting for the live post show as waiting, not as a job for someone", () => {
+    const r = one(post("PENDING_APPROVAL", { video: video({ status: "READY", waiting: ["YOUTUBE"] }), placements: [website(), youtube({ waitingForWebsite: true })] }));
+    expect(r.video).toMatchObject({ statusLine: "Posts to YouTube once the post is live", badge: "WAITING", label: "Open video", primary: false });
   });
 
   it("a failed older video with no project can be tried again from the row", () => {
@@ -312,7 +322,7 @@ describe("videos", () => {
   it("the Videos view shows the video's status and button instead of the post's", () => {
     const r = one(post("PENDING_APPROVAL", { video: video({ projectStatus: "IDLE", versions: 1 }) }));
     expect(r.label).toBe("Review draft");
-    expect(asVideoRow(r)).toMatchObject({ statusLine: "New version to check", label: "Choose version", dismissRunId: null });
+    expect(asVideoRow(r)).toMatchObject({ statusLine: "New version to check", label: "Check and post", dismissRunId: null });
   });
 
   it("polls while a video is being made", () => {

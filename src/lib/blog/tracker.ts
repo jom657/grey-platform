@@ -42,6 +42,8 @@ export type VideoSummary = {
   projectStatus: string | null;
   versions: number;
   onWordPress: boolean;
+  /** Channels ticked in the Post video dialog that still wait (final render or live post). */
+  waiting?: string[];
 };
 
 export type TrackerPost = {

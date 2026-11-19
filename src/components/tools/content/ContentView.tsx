@@ -26,6 +26,7 @@ import type { StartRunResult } from "@/lib/blog/content-runs";
 import type { PanelFocus } from "@/lib/blog/placement-actions";
 import { BlogSettingsSheet } from "@/components/automations/BlogSettingsSheet";
 import { BlogPostPanel } from "./BlogPostPanel";
+import { PostVideoDialog } from "./PostVideoDialog";
 import { ChooseIdeasDialog } from "./ChooseIdeasDialog";
 import { ClientSelect } from "./ClientSelect";
 import { ContentRow } from "./ContentRow";
@@ -90,6 +91,7 @@ export function ContentView({
   const [sticky, setSticky] = useState<Set<string>>(new Set());
   const [starting, setStarting] = useState<string | null>(null);
   const [openPost, setOpenPost] = useState<{ id: string; focus?: PanelFocus } | null>(null);
+  const [videoPost, setVideoPost] = useState<string | null>(null);
   const [dialog, setDialog] = useState<
     | { kind: "new" | "ideas"; clientId?: string }
     | { kind: "choose"; researchId: string }
@@ -197,6 +199,8 @@ export function ContentView({
         return openSettings(action.clientAccountId, "wordpress");
       case "PANEL":
         return setOpenPost({ id: action.blogPostId, focus: action.focus });
+      case "VIDEO":
+        return setVideoPost(action.blogPostId);
       case "LINK":
         return void window.open(action.url, "_blank", "noopener,noreferrer");
     }
@@ -403,6 +407,16 @@ export function ContentView({
             setSettingsFor(null);
             void refetch();
           }}
+        />
+      )}
+
+      {videoPost && (
+        <PostVideoDialog
+          key={videoPost}
+          postId={videoPost}
+          onOpenChange={(o) => !o && setVideoPost(null)}
+          onChanged={() => void refetch()}
+          onOpenSettings={(clientId) => openSettings(clientId)}
         />
       )}
 

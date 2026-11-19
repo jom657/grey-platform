@@ -2,9 +2,9 @@
 
 import { useTransition } from "react";
 import { format } from "date-fns";
-import { Clapperboard, Loader2, X } from "lucide-react";
+import { ArrowUp, Check, Clapperboard, Clock, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { isWorkingLine, type ContentAction, type ContentRowView } from "@/lib/blog/content-row";
+import { isWorkingLine, type ContentAction, type ContentRowView, type VideoBadge, type VideoRowFields } from "@/lib/blog/content-row";
 import { TRACKER_STATUS_LABEL, type TrackerRow } from "@/lib/blog/tracker";
 import type { PanelFocus } from "@/lib/blog/placement-actions";
 import { LocalChip } from "./shared";
@@ -40,6 +40,57 @@ function Facts({ t }: { t: TrackerRow }) {
           </div>
         ))}
     </dl>
+  );
+}
+
+const VIDEO_TONE: Record<VideoBadge, string> = {
+  MAKING: "text-muted-foreground ring-1 ring-inset ring-border",
+  REVIEW: "bg-amber-500/12 text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-500/35",
+  READY: "bg-primary/12 text-primary ring-1 ring-inset ring-primary/35",
+  WAITING: "text-muted-foreground ring-1 ring-inset ring-border",
+  POSTING: "bg-sky-500/12 text-sky-700 dark:text-sky-300 ring-1 ring-inset ring-sky-500/35",
+  POSTED: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-500/35",
+  FAILED: "bg-rose-500/12 text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-500/40",
+  IDLE: "text-muted-foreground border border-dashed border-border",
+};
+
+/** Corner badge, so the state reads without color too (same size as the placement icons'). */
+function VideoBadgeDot({ badge }: { badge: VideoBadge }) {
+  const dot = "absolute -bottom-0.5 -right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full text-[9px] font-bold leading-none ring-2 ring-background";
+  const g = "h-2.5 w-2.5";
+  switch (badge) {
+    case "MAKING":
+      return <span aria-hidden className={`${dot} bg-muted text-muted-foreground`}><Loader2 className={`${g} animate-spin`} strokeWidth={3} /></span>;
+    case "REVIEW":
+      return <span aria-hidden className={`${dot} bg-amber-500 text-white`}>!</span>;
+    case "READY":
+      return <span aria-hidden className={`${dot} bg-primary text-primary-foreground`}><ArrowUp className={g} strokeWidth={3} /></span>;
+    case "WAITING":
+      return <span aria-hidden className={`${dot} bg-muted text-muted-foreground`}><Clock className={g} strokeWidth={3} /></span>;
+    case "POSTING":
+      return <span aria-hidden className={`${dot} bg-sky-500`}><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" /></span>;
+    case "POSTED":
+      return <span aria-hidden className={`${dot} bg-emerald-500 text-white`}><Check className={g} strokeWidth={3} /></span>;
+    case "FAILED":
+      return <span aria-hidden className={`${dot} bg-rose-500 text-white`}><X className={g} strokeWidth={3} /></span>;
+    default:
+      return null;
+  }
+}
+
+/** The post's video at a glance; opens the Post video dialog. */
+function VideoIcon({ video, onClick }: { video: VideoRowFields; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Video: ${video.hover}`}
+      title={`Video: ${video.hover}`}
+      className={`relative grid h-7 w-7 shrink-0 place-items-center rounded-full transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${VIDEO_TONE[video.badge]}`}
+    >
+      <Clapperboard className="h-3.5 w-3.5" />
+      <VideoBadgeDot badge={video.badge} />
+    </button>
   );
 }
 
@@ -89,6 +140,7 @@ export function ContentRow({
       </div>
 
       <div onClick={(e) => e.stopPropagation()} className="flex flex-wrap items-center gap-2 sm:justify-end sm:justify-self-end">
+        {row.video && t?.blogPostId && <VideoIcon video={row.video} onClick={() => onAction(row, { kind: "VIDEO", blogPostId: t.blogPostId! })} />}
         {t && <PlacementIcons row={t} onOpen={onOpen} onChanged={onChanged} showNotMade={details && !row.canMakeVideo} />}
         {row.canMakeVideo && t?.blogPostId && (
           <Button

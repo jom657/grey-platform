@@ -2807,6 +2807,10 @@ model BlogVideo {
   youtubeClaimedAt    DateTime?
   youtubeUploadedAt   DateTime?
   youtubeUploadedById String?
+  // Post video dialog: where to post this video as soon as it can go (final ready,
+  // post live when WordPress is set up). The team member's click is the approval.
+  autoShareChannels   String[]         @default([]) // YOUTUBE | FACEBOOK | INSTAGRAM
+  autoShareById       String?
   shares              BlogVideoShare[]
   updatedAt           DateTime         @updatedAt
 

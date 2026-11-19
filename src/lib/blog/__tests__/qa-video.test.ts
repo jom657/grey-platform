@@ -16,7 +16,8 @@ jest.mock("@/lib/video-editor/run", () => ({
   startRun: jest.fn(async () => "runF"),
   VideoEditorError: class VideoEditorError extends Error {},
 }));
-jest.mock("@/lib/video-editor/sources", () => ({ ensureOutputFolder: jest.fn(async () => "out1") }));
+jest.mock("@/lib/blog/video-posts", () => ({ runRememberedVideoPosts: jest.fn(async () => undefined) }));
+jest.mock("@/lib/video-editor/sources",() => ({ ensureOutputFolder: jest.fn(async () => "out1") }));
 jest.mock("@/lib/video-editor/drive-upload", () => ({
   driveFileMeta: jest.fn(async (id: string) => (id === "gone" ? null : { id, parents: [], size: "1000", mimeType: "image/jpeg" })),
 }));
@@ -31,6 +32,7 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { submitTurn, startRun } from "@/lib/video-editor/run";
 import { clientDriveRoot, uploadReplace } from "@/lib/blog/video/drive";
+import { runRememberedVideoPosts } from "@/lib/blog/video-posts";
 import { adoptIfPending, adoptVersion, postPhotoIds, settlePendingFinal, startPostQaVideo, chooseVersionForPost } from "@/lib/blog/qa-video";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
@@ -113,12 +115,19 @@ describe("chooseVersionForPost", () => {
     db.videoVersion.findFirst.mockResolvedValue({ id: "v3" });
     db.blogVideo.findUnique.mockResolvedValue(null);
   });
-  it("only allows the latest version", async () => {
+  it("only makes the latest draft final", async () => {
+    db.videoVersion.findUnique.mockResolvedValue({ ...VERSION, kind: "DRAFT", project: PROJECT });
     db.videoVersion.findFirst.mockResolvedValue({ id: "v4" });
     expect(await chooseVersionForPost("v3", "u1")).toEqual({
       ok: false,
-      error: "Only the latest version can be used. Open the video editor to go back to an older one.",
+      error: "Only the latest draft can be made final. Open the video editor to go back to an older one.",
     });
+    expect(startRun).not.toHaveBeenCalled();
+  });
+  it("uses an older FINAL version directly", async () => {
+    db.videoVersion.findFirst.mockResolvedValue({ id: "v4" });
+    expect(await chooseVersionForPost("v3", "u1")).toEqual({ ok: true, rendering: false });
+    expect(db.blogVideo.upsert.mock.calls[0][0].update).toMatchObject({ videoVersionId: "v3", status: "READY" });
   });
   it("refuses once the post is on WordPress", async () => {
     db.blogPost.findUnique.mockResolvedValue({ ...POST, wpPostId: 9 });
@@ -195,14 +204,22 @@ describe("adoptIfPending", () => {
     await adoptIfPending("runF", "v3");
     expect(db.blogVideo.update).toHaveBeenCalledWith({
       where: { id: "bv1" },
-      data: { pendingRunId: null, status: "FAILED", error: "Couldn't save the final as the post's video: Drive quota" },
+      data: {
+        pendingRunId: null,
+        status: "FAILED",
+        error: "Couldn't save the final as the post's video: Drive quota",
+        autoShareChannels: [],
+        autoShareById: null,
+      },
     });
+    expect(runRememberedVideoPosts).not.toHaveBeenCalled();
   });
-  it("adopts the version from the awaited run", async () => {
+  it("adopts the version from the awaited run, then posts where the team asked", async () => {
     db.blogVideo.findFirst.mockResolvedValue({ id: "bv1", blogPostId: "post1" });
     db.videoVersion.findUnique.mockResolvedValue({ ...VERSION, project: PROJECT });
     await adoptIfPending("runF", "v3");
     expect(db.blogVideo.upsert).toHaveBeenCalled();
+    expect(runRememberedVideoPosts).toHaveBeenCalledWith("post1");
   });
 });
 
@@ -247,7 +264,13 @@ describe("review fixes", () => {
     await settlePendingFinal("post1");
     expect(db.blogVideo.update).toHaveBeenCalledWith({
       where: { id: "bv1" },
-      data: { pendingRunId: null, status: "READY", error: "The final render failed. Try Use this version again." },
+      data: {
+        pendingRunId: null,
+        status: "READY",
+        error: "The final render failed. Try Use this version again.",
+        autoShareChannels: [],
+        autoShareById: null,
+      },
     });
   });
   it("a running final keeps waiting", async () => {
