@@ -9,7 +9,8 @@ import { auth } from "@/lib/auth";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
-import { appendLeadConversation, provideLeadFeedback, leadResourceName } from "@/lib/lsa/ads-api";
+import { appendLeadConversation, leadResourceName } from "@/lib/lsa/ads-api";
+import { submitRatingOnce, type SubmitRatingResult } from "@/lib/lsa/submit-rating";
 import {
   listActiveLsaCustomerIds,
   listLinkedLsaCustomerIds,
@@ -478,21 +479,11 @@ export async function submitLsaLeadFeedback(
   leadId: string,
   rating: "GOOD" | "BAD",
   reason?: string
-): Promise<{ ok: true } | { error: string }> {
+): Promise<SubmitRatingResult> {
   const lead = await loadOwnedLead(projectId, leadId);
-  try {
-    await provideLeadFeedback(
-      lead.lsaCustomerId,
-      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
-      rating,
-      reason
-    );
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Feedback failed" };
-  }
-  await prisma.lsaLead.update({ where: { id: leadId }, data: { feedbackSubmitted: true, rating } });
-  revalidatePath(`/projects/${projectId}`);
-  return { ok: true };
+  const res = await submitRatingOnce(lead, rating, reason);
+  if ("ok" in res) revalidatePath(`/projects/${projectId}`);
+  return res;
 }
 
 /* ---- Admin (Tools page) client-scoped, read-only lead viewer ---- */
@@ -769,21 +760,11 @@ export async function submitClientLsaFeedback(
   leadId: string,
   rating: "GOOD" | "BAD",
   reason?: string
-): Promise<{ ok: true } | { error: string }> {
+): Promise<SubmitRatingResult> {
   const lead = await loadClientOwnedLead(lsaCustomerId, leadId);
-  try {
-    await provideLeadFeedback(
-      lead.lsaCustomerId,
-      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
-      rating,
-      reason
-    );
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Feedback failed" };
-  }
-  await prisma.lsaLead.update({ where: { id: leadId }, data: { feedbackSubmitted: true, rating } });
-  revalidatePath(TOOLS_PATH);
-  return { ok: true };
+  const res = await submitRatingOnce(lead, rating, reason);
+  if ("ok" in res) revalidatePath(TOOLS_PATH);
+  return res;
 }
 
 /** Project-tab Refresh: live pull for every LSA account linked to the project. */
@@ -909,28 +890,18 @@ export async function listClientLsaProposals(
 export async function submitClientLsaRating(
   lsaCustomerId: string,
   leadId: string
-): Promise<{ ok: true } | { error: string }> {
+): Promise<SubmitRatingResult> {
   const lead = await loadClientOwnedLead(lsaCustomerId, leadId);
   if (lead.ratingProposal !== "GOOD" && lead.ratingProposal !== "BAD") {
     return { error: "No proposal to submit for this lead" };
   }
-  const rating = lead.ratingProposal as "GOOD" | "BAD";
-  try {
-    await provideLeadFeedback(
-      lead.lsaCustomerId,
-      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
-      rating,
-      lead.ratingRationale ?? undefined
-    );
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Feedback failed" };
-  }
-  await prisma.lsaLead.update({
-    where: { id: leadId },
-    data: { feedbackSubmitted: true, rating },
-  });
-  revalidatePath(TOOLS_PATH);
-  return { ok: true };
+  const res = await submitRatingOnce(
+    lead,
+    lead.ratingProposal as "GOOD" | "BAD",
+    lead.ratingRationale ?? undefined
+  );
+  if ("ok" in res) revalidatePath(TOOLS_PATH);
+  return res;
 }
 
 /**

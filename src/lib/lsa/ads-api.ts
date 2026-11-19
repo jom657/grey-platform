@@ -428,7 +428,7 @@ export async function provideLeadFeedback(
   leadResource: string,
   rating: LeadRating,
   reasonComment?: string
-): Promise<void> {
+): Promise<{ alreadyRated: boolean }> {
   // surveyAnswer values: VERY_SATISFIED, SATISFIED, NEUTRAL, DISSATISFIED,
   // VERY_DISSATISFIED. Google requires the matching survey details for both
   // sides (a bare SATISFIED 400s with REQUIRED_FIELD_MISSING "Survey details is
@@ -463,7 +463,14 @@ export async function provideLeadFeedback(
   );
   if (!res.ok) {
     const t = await res.text();
+    // Google takes one rating per lead. If it already has one (rated in the
+    // LSA dashboard, or by an earlier submit), our job is done: treat it as
+    // submitted so the proposal leaves the queue instead of failing forever.
+    if (res.status === 400 && t.includes("RESOURCE_ALREADY_EXISTS")) {
+      return { alreadyRated: true };
+    }
     logAdsFailure("provideLeadFeedback", customerId, res, t);
     throw new Error(adsErrorMessage("provideLeadFeedback", res.status, t));
   }
+  return { alreadyRated: false };
 }

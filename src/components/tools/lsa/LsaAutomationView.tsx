@@ -1587,7 +1587,7 @@ function AutoRateDialog({
         toast.error(res.error);
         return;
       }
-      toast.success("Submitted to Google");
+      toast.success(res.alreadySubmitted ? "Already submitted to Google" : "Submitted to Google");
       setRows((rs) => rs.filter((r) => r.leadId !== leadId));
     });
   }

@@ -9,6 +9,7 @@ import {
   adsFailureInfo,
 } from "@/lib/lsa/ads-api";
 import { autoSubmitRatingsForCustomer, AUTO_SUBMIT_PER_RUN } from "@/lib/lsa/auto-rate-run";
+import { submitRatingOnce } from "@/lib/lsa/submit-rating";
 import prisma from "@/lib/prisma";
 
 jest.mock("@/lib/agencies/google", () => ({
@@ -92,6 +93,25 @@ describe("Ads quota pause", () => {
         otherReasonComment: "Booked an estimate",
       },
     });
+  });
+
+  it("a lead Google already rated counts as submitted, not an error", async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 400,
+      headers: new Headers(),
+      text: async () =>
+        JSON.stringify({
+          error: {
+            code: 400,
+            status: "INVALID_ARGUMENT",
+            details: [{ errors: [{ errorCode: { resourceCountLimitExceededError: "RESOURCE_ALREADY_EXISTS" }, message: "The resource being created already exists." }] }],
+          },
+        }),
+    });
+    await expect(
+      provideLeadFeedback("123", "customers/123/localServicesLeads/9", "GOOD")
+    ).resolves.toEqual({ alreadyRated: true });
   });
 
   it("GOOD without a rationale still sends a comment", async () => {
@@ -187,5 +207,38 @@ describe("autoSubmitRatingsForCustomer throttle", () => {
     expect(res).toEqual({ submitted: 0, failed: 0 });
     expect(db.lsaLead.findMany).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("submitRatingOnce", () => {
+  const lead = { id: "L1", lsaCustomerId: "123", googleLeadId: "9" };
+
+  it("claims the lead, sends once, and keeps it marked submitted", async () => {
+    db.lsaLead.updateMany.mockResolvedValue({ count: 1 });
+    fetchMock.mockResolvedValue(ok());
+    await expect(submitRatingOnce(lead, "GOOD")).resolves.toEqual({ ok: true, alreadySubmitted: false });
+    expect(db.lsaLead.updateMany).toHaveBeenCalledWith({
+      where: { id: "L1", feedbackSubmitted: false },
+      data: { feedbackSubmitted: true, rating: "GOOD" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(db.lsaLead.update).not.toHaveBeenCalled();
+  });
+
+  it("an already-submitted lead never calls Google again", async () => {
+    db.lsaLead.updateMany.mockResolvedValue({ count: 0 });
+    await expect(submitRatingOnce(lead, "GOOD")).resolves.toEqual({ ok: true, alreadySubmitted: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a rejected rating releases the claim so it can be retried", async () => {
+    db.lsaLead.updateMany.mockResolvedValue({ count: 1 });
+    fetchMock.mockResolvedValue({ ok: false, status: 400, headers: new Headers(), text: async () => "{}" });
+    const res = await submitRatingOnce(lead, "BAD", "spam");
+    expect(res).toHaveProperty("error");
+    expect(db.lsaLead.update).toHaveBeenCalledWith({
+      where: { id: "L1" },
+      data: { feedbackSubmitted: false, rating: null },
+    });
   });
 });
