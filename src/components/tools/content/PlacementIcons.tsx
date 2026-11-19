@@ -325,14 +325,34 @@ export function PlacementIcons({
   onOpen,
   onChanged,
   showNotMade = false,
+  slots,
 }: {
   row: TrackerRow;
   onOpen: (blogPostId: string, focus: PanelFocus) => void;
   onChanged: () => void;
   /** The grey "no video yet" icon reads as a real destination, so it's for the details view. */
   showNotMade?: boolean;
+  /**
+   * Fixed columns shared by every row in view: each destination keeps its slot and
+   * an empty slot keeps its space, so the icons line up from row to row.
+   */
+  slots?: Destination[];
 }) {
   const placements = showNotMade ? row.placements : row.placements.filter((p) => p.state !== "NOT_MADE");
+  if (slots) {
+    return (
+      <div className="flex items-center gap-1.5">
+        {slots.map((d) => {
+          const p = row.blogPostId ? placements.find((x) => x.destination === d) : undefined;
+          return p ? (
+            <TeamIcon key={d} row={row} placement={p} onOpen={onOpen} onChanged={onChanged} />
+          ) : (
+            <span key={d} aria-hidden className="h-7 w-7 shrink-0" />
+          );
+        })}
+      </div>
+    );
+  }
   if (!row.blogPostId || placements.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">

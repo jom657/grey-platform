@@ -1,4 +1,4 @@
-import { asVideoRow, buildContentRows, chooserRows, countByFilter, defaultFilter, settleRuns, shouldPoll, type ContentData, type ContentRunView } from "../content-row";
+import { asVideoRow, buildContentRows, chooserRows, countByFilter, defaultFilter, iconSlots, settleRuns, shouldPoll, type ContentData, type ContentRunView } from "../content-row";
 import type { TrackerRow } from "../tracker";
 import type { Placement, PlacementPart } from "../placements";
 import type { ResearchRow } from "../research/score";
@@ -329,6 +329,27 @@ describe("videos", () => {
     expect(shouldPoll(data({ rows: [post("PENDING_APPROVAL", { video: video({ projectStatus: "IDLE", versions: 1 }) })] }))).toBe(false);
     expect(shouldPoll(data({ rows: [post("PENDING_APPROVAL", { video: video({ projectStatus: "RUNNING" }) })] }))).toBe(true);
     expect(shouldPoll(data({ rows: [post("PENDING_APPROVAL", { video: video({ pendingFinal: true }) })] }))).toBe(true);
+  });
+});
+
+describe("iconSlots: one icon column per destination across the rows in view", () => {
+  it("lists every destination any row has, in the fixed order, and leaves out the no-video placeholder", () => {
+    const rows = buildContentRows(
+      data({
+        rows: [
+          post("PENDING_APPROVAL", { key: "a", blogPostId: "pa", placements: [placement("INSTAGRAM", part({ ref: { type: "social", channel: "INSTAGRAM" } })), website()] }),
+          post("PENDING_APPROVAL", {
+            key: "b",
+            blogPostId: "pb",
+            placements: [google(), placement("YOUTUBE", part({ kind: "video", ref: { type: "video" }, state: "NOT_MADE" }))],
+          }),
+        ],
+      })
+    );
+    expect(iconSlots(rows)).toEqual({ destinations: ["WEBSITE", "GOOGLE", "INSTAGRAM"], video: true });
+  });
+  it("has no video slot when no row can have a video", () => {
+    expect(iconSlots(buildContentRows(data({ rows: [row()] })))).toEqual({ destinations: [], video: false });
   });
 });
 

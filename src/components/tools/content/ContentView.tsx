@@ -11,6 +11,7 @@ import { dismissRun, getContentData, retryRun, writeTopicNow } from "@/actions/b
 import { makePostQaVideo } from "@/actions/blog-qa-video";
 import {
   asVideoRow,
+  iconSlots,
   buildContentRows,
   countByFilter,
   defaultFilter,
@@ -139,6 +140,7 @@ export function ContentView({
   const visibleFilters = FILTERS.filter((f) => f.id !== "REJECTED" || counts.REJECTED > 0);
   const filter: ContentFilter = picked && visibleFilters.some((f) => f.id === picked) ? picked : defaultFilter(counts);
   const shown = rows.filter((r) => r.filters.includes(filter) || sticky.has(r.key));
+  const slots = iconSlots(shown);
 
   const choose = (f: ContentFilter) => {
     setPicked(f);
@@ -322,6 +324,7 @@ export function ContentView({
                 await refetch();
               }}
               onMakeVideo={makeVideo}
+              slots={slots}
             />
           ))}
         </ul>

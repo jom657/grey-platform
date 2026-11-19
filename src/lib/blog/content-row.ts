@@ -4,7 +4,7 @@
 import type { BlogContentRunKind } from "@prisma/client";
 import type { TrackerRow } from "./tracker";
 import type { ClientReadiness } from "./content-runs";
-import type { Destination, Placement, PlacementPart } from "./placements";
+import { DESTINATION_ORDER, type Destination, type Placement, type PlacementPart } from "./placements";
 import type { ResearchRow } from "./research/score";
 import { panelFocusFor, type PanelFocus } from "./placement-actions";
 
@@ -280,6 +280,21 @@ function withVideo(row: ContentRowView, t: TrackerRow): ContentRowView {
   const canMakeVideo =
     t.postStatus !== "PUBLISHING" && !t.liveUrl && !v?.onWordPress && !v?.projectStatus && (!v?.status || v.status === "FAILED");
   return { ...row, video, canMakeVideo, filters: video ? [...row.filters, "VIDEOS"] : row.filters };
+}
+
+/**
+ * The icon rail's columns for the rows in view: every destination any row has, in
+ * the fixed order, plus a video slot when any row has or can make a video. Each row
+ * fills the same slots (empty where it has nothing), so icons line up across rows.
+ */
+export function iconSlots(rows: ContentRowView[]): { destinations: Destination[]; video: boolean } {
+  const present = new Set<Destination>();
+  let video = false;
+  for (const r of rows) {
+    for (const p of r.tracker?.placements ?? []) if (p.state !== "NOT_MADE") present.add(p.destination);
+    if (r.video || r.canMakeVideo) video = true;
+  }
+  return { destinations: DESTINATION_ORDER.filter((d) => present.has(d)), video };
 }
 
 /** The row as the Videos filter shows it. */

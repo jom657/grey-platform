@@ -2,7 +2,8 @@
 
 import { useTransition } from "react";
 import { format } from "date-fns";
-import { ArrowUp, Check, Clapperboard, Clock, Loader2, X } from "lucide-react";
+import { ArrowUp, Check, Clapperboard, Clock, Loader2, Plus, X } from "lucide-react";
+import type { Destination } from "@/lib/blog/placements";
 import { Button } from "@/components/ui/button";
 import { isWorkingLine, type ContentAction, type ContentRowView, type VideoBadge, type VideoRowFields } from "@/lib/blog/content-row";
 import { TRACKER_STATUS_LABEL, type TrackerRow } from "@/lib/blog/tracker";
@@ -94,6 +95,27 @@ function VideoIcon({ video, onClick }: { video: VideoRowFields; onClick: () => v
   );
 }
 
+/** A post with no video yet: one click starts the Q&A video (same as the panel's Make video). */
+function MakeVideoIcon({ busy, onClick }: { busy: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={onClick}
+      aria-label="Make video"
+      title="Make video"
+      className="relative grid h-7 w-7 shrink-0 place-items-center rounded-full border border-dashed border-border text-muted-foreground transition-[transform,color,border-color] hover:scale-105 hover:border-foreground/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+    >
+      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Clapperboard className="h-3.5 w-3.5" />}
+      {!busy && (
+        <span aria-hidden className="absolute -bottom-0.5 -right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-muted-foreground/70 text-white ring-2 ring-background">
+          <Plus className="h-2.5 w-2.5" strokeWidth={3} />
+        </span>
+      )}
+    </button>
+  );
+}
+
 /** One post or idea: where it stands in plain words, and one button for its next step. */
 export function ContentRow({
   row,
@@ -105,8 +127,11 @@ export function ContentRow({
   onChanged,
   onDismiss,
   onMakeVideo,
+  slots,
 }: {
   row: ContentRowView;
+  /** The icon rail's columns, the same for every row in view (`iconSlots`). */
+  slots: { destinations: Destination[]; video: boolean };
   showClient: boolean;
   details: boolean;
   /** This row's button was just clicked and the server hasn't answered yet. */
@@ -139,20 +164,24 @@ export function ContentRow({
         {details && t && <Facts t={t} />}
       </div>
 
-      <div onClick={(e) => e.stopPropagation()} className="flex flex-wrap items-center gap-2 sm:justify-end sm:justify-self-end">
-        {row.video && t?.blogPostId && <VideoIcon video={row.video} onClick={() => onAction(row, { kind: "VIDEO", blogPostId: t.blogPostId! })} />}
-        {t && <PlacementIcons row={t} onOpen={onOpen} onChanged={onChanged} showNotMade={details && !row.canMakeVideo} />}
-        {row.canMakeVideo && t?.blogPostId && (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={makingVideo}
-            onClick={() => startMakingVideo(() => onMakeVideo(row, t.blogPostId!))}
-            className="h-8 gap-1.5 text-[12.5px] text-muted-foreground hover:text-foreground"
-          >
-            {makingVideo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Clapperboard className="h-3.5 w-3.5" />}
-            Make video
-          </Button>
+      {/* The icon rail: the same slots on every row in view, so icons line up as columns. */}
+      <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1.5 sm:justify-self-end">
+        {t ? (
+          <PlacementIcons row={t} onOpen={onOpen} onChanged={onChanged} slots={slots.destinations} />
+        ) : (
+          slots.destinations.map((d) => <span key={d} aria-hidden className="h-7 w-7 shrink-0" />)
+        )}
+        {slots.video && (
+          <>
+            {slots.destinations.length > 0 && <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />}
+            {row.video && t?.blogPostId ? (
+              <VideoIcon video={row.video} onClick={() => onAction(row, { kind: "VIDEO", blogPostId: t.blogPostId! })} />
+            ) : row.canMakeVideo && t?.blogPostId ? (
+              <MakeVideoIcon busy={makingVideo} onClick={() => startMakingVideo(() => onMakeVideo(row, t.blogPostId!))} />
+            ) : (
+              <span aria-hidden className="h-7 w-7 shrink-0" />
+            )}
+          </>
         )}
       </div>
 

@@ -55,7 +55,9 @@ export type PlacementInput = {
   connections: { youtube: boolean; facebook: boolean; instagram: boolean };
 };
 
-const ORDER: Destination[] = ["WEBSITE", "GOOGLE", "YOUTUBE", "FACEBOOK", "INSTAGRAM", "LINKEDIN", "X", "PINTEREST"];
+/** The one order destinations are listed in, everywhere (icons, slots, CSV). */
+export const DESTINATION_ORDER: Destination[] = ["WEBSITE", "GOOGLE", "YOUTUBE", "FACEBOOK", "INSTAGRAM", "LINKEDIN", "X", "PINTEREST"];
+const ORDER = DESTINATION_ORDER;
 const SEVERITY: PlacementState[] = ["FAILED", "REJECTED", "NEEDS_APPROVAL", "GOING_OUT", "MANUAL", "NOT_MADE", "LIVE"];
 
 /** The state an icon shows when it holds several parts (e.g. a Facebook post and a Reel). */
