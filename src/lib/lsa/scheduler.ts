@@ -1,6 +1,12 @@
 import prisma from "@/lib/prisma";
 import { LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
-import { isAdsReplyConfigured, appendLeadConversation, leadResourceName } from "./ads-api";
+import {
+  isAdsReplyConfigured,
+  appendLeadConversation,
+  leadResourceName,
+  adsQuotaPausedUntil,
+  AdsQuotaPausedError,
+} from "./ads-api";
 import { draftLeadReply, selectTemplate } from "./reply-drafter";
 import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
@@ -21,7 +27,8 @@ const BATCH = 50;
  * tickLsaReply). Read-only — never sends.
  */
 export async function tickLsaSync(): Promise<{ synced: number; failed: number }> {
-  if (!isAdsReplyConfigured()) return { synced: 0, failed: 0 };
+  // Quota spent: rejected calls still count, so calling now only extends it.
+  if (!isAdsReplyConfigured() || adsQuotaPausedUntil()) return { synced: 0, failed: 0 };
   const activeIds = await listActiveLsaCustomerIds();
   const enabled = new Set(
     (
@@ -35,6 +42,7 @@ export async function tickLsaSync(): Promise<{ synced: number; failed: number }>
   let failed = 0;
   for (const id of activeIds) {
     if (enabled.has(id)) continue; // covered by tickLsaReply
+    if (adsQuotaPausedUntil(id)) continue;
     try {
       await syncClientLeads(id);
       synced += 1;
@@ -52,7 +60,7 @@ export async function tickLsaSync(): Promise<{ synced: number; failed: number }>
  * claim is the idempotency guard against a double customer-facing send.
  */
 export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
-  if (!isAdsReplyConfigured()) return { ran: 0, failed: 0 };
+  if (!isAdsReplyConfigured() || adsQuotaPausedUntil()) return { ran: 0, failed: 0 };
   const activeIds = await listActiveLsaCustomerIds();
   const configs = await prisma.lsaAutomationConfig.findMany({ where: { enabled: true } });
   let ran = 0;
@@ -60,6 +68,7 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
 
   for (const cfg of configs) {
     if (!activeIds.has(cfg.lsaCustomerId)) continue; // cancelled client — skip
+    if (adsQuotaPausedUntil(cfg.lsaCustomerId)) continue;
     try {
       const synced = await syncClientLeads(cfg.lsaCustomerId);
       for (const s of synced) {
@@ -82,7 +91,19 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
           contactName: s.lead.contactName,
         });
         const resource = leadResourceName(cfg.lsaCustomerId, s.lead.googleLeadId);
-        await appendLeadConversation(cfg.lsaCustomerId, resource, reply);
+        try {
+          await appendLeadConversation(cfg.lsaCustomerId, resource, reply);
+        } catch (err) {
+          // Quota-paused: nothing went out, so release the claim and the lead
+          // gets its first reply once calls resume.
+          if (err instanceof AdsQuotaPausedError) {
+            await prisma.lsaLead.updateMany({
+              where: { id: s.lead.id, firstAutoReplyAt: now },
+              data: { firstAutoReplyAt: null },
+            });
+          }
+          throw err;
+        }
         await prisma.lsaMessage.create({
           data: {
             leadId: s.lead.id,
@@ -121,7 +142,7 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
 }
 
 export async function tickLsaFollowups(): Promise<{ ran: number; failed: number }> {
-  if (!isAdsReplyConfigured()) return { ran: 0, failed: 0 };
+  if (!isAdsReplyConfigured() || adsQuotaPausedUntil()) return { ran: 0, failed: 0 };
   const now = new Date();
   const dueWhere = {
     status: LsaLeadStatus.NEW,
@@ -223,10 +244,10 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
       try {
         await prisma.lsaLead.update({
           where: { id: lead.id },
-          // A lost agency login means nothing went out, so put the lead back to
-          // send after reconnecting. Any other failure ends the sequence as before.
+          // A lost agency login or a quota pause means nothing went out, so put
+          // the lead back to send later. Any other failure ends the sequence.
           data:
-            err instanceof AgencyConnectionError
+            err instanceof AgencyConnectionError || err instanceof AdsQuotaPausedError
               ? { followupIndex: lead.followupIndex, nextFollowupAt: lead.nextFollowupAt, sequenceComplete: false }
               : { nextFollowupAt: null },
         });
