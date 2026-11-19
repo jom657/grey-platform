@@ -3,6 +3,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { appUrl } from "@/lib/app-url";
 import { saveConnection } from "@/lib/agencies/connections";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { exchangeAgencyGoogleCode, verifyAgencyGoogleState } from "@/lib/agencies/google-oauth";
@@ -57,7 +58,7 @@ async function fromLink(
   state: { agencyId: string; service: "GOOGLE_GBP" | "GOOGLE_ADS"; managerCustomerId?: string },
   code: string | null,
 ) {
-  const done = (r: string) => NextResponse.redirect(new URL(`/connect/google/done?r=${r}`, req.url));
+  const done = (r: string) => NextResponse.redirect(appUrl(`/connect/google/done?r=${r}`));
   const link = await findOpenSignInLinkById(linkId);
   if (!link || link.agencyId !== state.agencyId || link.service !== state.service) return done("expired");
   if (await hasWorkingConnection(link.agencyId, link.service)) return done("already");
@@ -94,7 +95,7 @@ export async function GET(req: NextRequest) {
     return new NextResponse("Only admins and managers can connect agency accounts", { status: 403 });
   }
 
-  const back = (result: string) => NextResponse.redirect(new URL(`/admin/agencies/${state.agencyId}?google=${result}`, req.url));
+  const back = (result: string) => NextResponse.redirect(appUrl(`/admin/agencies/${state.agencyId}?google=${result}`));
 
   const agency = await prisma.agency.findUnique({ where: { id: state.agencyId }, select: { kind: true } });
   if (agency?.kind !== "WHITE_LABEL") return back("error");
