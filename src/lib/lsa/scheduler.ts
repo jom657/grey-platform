@@ -17,7 +17,7 @@ const BATCH = 50;
 
 /**
  * Ingestion for VIEW-ONLY clients: sync every active client with an LSA id
- * that is NOT enabled (enabled clients are synced every 2 min by
+ * that is NOT enabled (enabled clients are synced every 10 min by
  * tickLsaReply). Read-only — never sends.
  */
 export async function tickLsaSync(): Promise<{ synced: number; failed: number }> {
