@@ -128,6 +128,7 @@ const brand = {
   logoUrl: "https://acme.com/l.png",
   businessName: "Acme Roofing",
   website: "https://acme.com",
+  phone: "(813) 315-9500",
   roles: { bg: "#0A2342", bg2: "#1B3A5E", accent: "#C9A227", text: "#FFFFFF", muted: "#B5BDC8", onAccent: "#111111" },
   source: { colors: "client-details", logo: "detected" },
   detectFailed: false,
@@ -140,6 +141,7 @@ it("BRAND section lists roles, logo route, name and sources", () => {
   expect(q).toContain("- Logo: https://app.magnetos.io/api/video/runs/r1/brand/logo?t=tok123 (404 = use the business name wordmark)");
   expect(q).toContain("- Business name: Acme Roofing");
   expect(q).toContain("- Website: https://acme.com");
+  expect(q).toContain("- Phone: (813) 315-9500 (the call to action: the end card's button)");
   expect(q).toContain("- From: colours client-details, logo detected");
   expect(q.indexOf("BRAND")).toBeLessThan(q.indexOf("SETTINGS"));
 });

@@ -39,6 +39,7 @@ function setup(opts: { frontPage?: Row; overviewColors?: string | null; agentCli
     id: "ca1",
     businessName: "Acme Roofing",
     website: "https://acme.com",
+    phone: "(813) 315-9500",
     agency: opts.agency ?? { kind: "HOUSE" },
     agentClient: opts.agentClient ?? null,
     blogConfig: opts.design ? { design: opts.design } : null,
@@ -190,4 +191,11 @@ test("no website → no detection, not a failure", async () => {
   const b = await resolveClientBrand("ca1", { detect: true });
   expect(detect).not.toHaveBeenCalled();
   expect(b.detectFailed).toBe(false);
+});
+
+test("the client's phone comes through for the call to action", async () => {
+  setup();
+  expect((await resolveClientBrand("ca1")).phone).toBe("(813) 315-9500");
+  account!.phone = "  ";
+  expect((await resolveClientBrand("ca1")).phone).toBeNull();
 });

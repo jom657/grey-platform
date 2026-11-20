@@ -16,6 +16,8 @@ export type ResolvedBrand = {
   roles: BrandRoles;
   businessName: string;
   website: string | null;
+  /** The client's own number, for the end card's call to action. */
+  phone: string | null;
   source: { colors: BrandSource; logo: BrandSource };
   /** Detection was attempted and found nothing. */
   detectFailed: boolean;
@@ -43,6 +45,7 @@ export async function resolveClientBrand(clientAccountId: string, opts: { detect
     select: {
       businessName: true,
       website: true,
+      phone: true,
       agentClient: { select: { primaryColor: true, secondaryColor: true, accentColor: true, logoUrl: true } },
       blogConfig: { select: { design: true } },
       project: { select: { id: true, overview: { select: { brandColors: true, sectionData: true } } } },
@@ -96,6 +99,7 @@ export async function resolveClientBrand(clientAccountId: string, opts: { detect
     roles: brandRoles(colors),
     businessName: a?.businessName ?? "",
     website,
+    phone: str(a?.phone),
     source: { colors: colorSrc, logo: logoSrc },
     detectFailed,
   };

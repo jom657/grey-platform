@@ -79,6 +79,7 @@ export function buildEditorPrompt(i: EditorPromptInput): string {
       `- Business name: ${b.businessName}`
     );
     if (b.website) lines.push(`- Website: ${b.website}`);
+    if (b.phone) lines.push(`- Phone: ${b.phone} (the call to action: the end card's button)`);
     lines.push(`- From: colours ${b.source.colors}, logo ${b.source.logo}`, "- The client's colours and logo: use exactly these, never Magnet's.");
   }
   if (i.preset) {

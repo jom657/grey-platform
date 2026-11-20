@@ -205,7 +205,7 @@ it("posts the outcome to Discord", async () => {
 it("resolves the client brand with detection, puts it in the prompt and notes a failed detection", async () => {
   tables.videoProject[0].clientAccountId = "ca1";
   (resolveClientBrand as jest.Mock).mockResolvedValue({
-    colors: [], logoUrl: null, businessName: "Acme Roofing", website: "https://acme.com", detectFailed: true,
+    colors: [], logoUrl: null, businessName: "Acme Roofing", website: "https://acme.com", phone: null, detectFailed: true,
     roles: { bg: "#0F172A", bg2: "#1E293B", accent: "#38BDF8", text: "#FFFFFF", muted: "#B7BAC2", onAccent: "#111111" },
     source: { colors: "none", logo: "none" },
   });
