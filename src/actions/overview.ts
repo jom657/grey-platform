@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { upsertClientAccountForProject } from "@/lib/clients/upsert";
+import { applyBrandHint } from "@/lib/clients/brand-hint";
 import { CREDENTIAL_SECTIONS, redactCredential, redactSectionData, redactSectionDataString, type CredRow } from "@/lib/vault/redact";
 import { vaultCredentialRows, vaultSingleCredential, VaultSaveError } from "@/lib/vault/rows";
 import { VaultBridgeError } from "@/lib/vault/bridge";
@@ -471,6 +472,11 @@ export async function updateSectionData(
       }
     }
 
+    // Keep or clear the video editor's "auto-detected" brand hint (brand-hint.ts).
+    if (sectionKey === "frontPage" && data && typeof data === "object" && !Array.isArray(data)) {
+      data = applyBrandHint((current.frontPage as Record<string, unknown>) ?? {}, data as Record<string, unknown>);
+    }
+
     const merged = { ...current, [sectionKey]: data };
 
     await prisma.projectOverview.upsert({
@@ -496,6 +502,25 @@ export async function updateSectionData(
     if (isCredentials) {
       return { success: true, rows: redactSectionData({ [sectionKey]: data })[sectionKey] as CredRow[] };
     }
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : "Failed to update" };
+  }
+}
+
+/** "Looks right" on Client Details: drop the auto-detected brand hint without other changes. */
+export async function dismissBrandHint(projectId: string): Promise<ActionResult> {
+  try {
+    const userId = await getSessionUser();
+    await ensureProjectAccess(projectId, userId);
+    const row = await prisma.projectOverview.findUnique({ where: { projectId }, select: { sectionData: true } });
+    if (!row?.sectionData) return { success: true };
+    const all = JSON.parse(row.sectionData) as Record<string, unknown>;
+    const front = { ...((all.frontPage as Record<string, unknown>) ?? {}) };
+    if (!front.brandDetectedAt) return { success: true };
+    delete front.brandDetectedAt;
+    await prisma.projectOverview.update({ where: { projectId }, data: { sectionData: JSON.stringify({ ...all, frontPage: front }) } });
+    revalidatePath(`/projects/${projectId}`);
     return { success: true };
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : "Failed to update" };

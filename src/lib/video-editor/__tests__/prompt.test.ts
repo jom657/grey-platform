@@ -17,6 +17,7 @@ const base: EditorPromptInput = {
   latestBackupUrl: null,
   clientDrive: false,
   referencePage: null,
+  brand: null,
   sources: [
     { driveFileId: "f1", name: "a.jpg", mimeType: "image/jpeg", sizeBytes: 10, kind: "IMAGE", folder: "" },
     { driveFileId: "f2", name: "b.mp4", mimeType: "video/mp4", sizeBytes: 10, kind: "VIDEO", folder: "Roof" },
@@ -120,4 +121,33 @@ describe("blog post reference", () => {
   it("has no REFERENCE without a URL or a post", () => {
     expect(buildEditorPrompt({ ...base, referenceUrl: null, blogPostTitle: null, referencePage: null })).not.toContain("REFERENCE");
   });
+});
+
+const brand = {
+  colors: ["#0A2342", "#C9A227"],
+  logoUrl: "https://acme.com/l.png",
+  businessName: "Acme Roofing",
+  website: "https://acme.com",
+  phone: "(813) 315-9500",
+  roles: { bg: "#0A2342", bg2: "#1B3A5E", accent: "#C9A227", text: "#FFFFFF", muted: "#B5BDC8", onAccent: "#111111" },
+  source: { colors: "client-details", logo: "detected" },
+  detectFailed: false,
+} as const;
+
+it("BRAND section lists roles, logo route, name and sources", () => {
+  const q = buildEditorPrompt({ ...base, brand: { ...brand, colors: [...brand.colors], roles: { ...brand.roles }, source: { ...brand.source } } });
+  expect(q).toContain("\nBRAND\n");
+  expect(q).toContain("- bg #0A2342, bg2 #1B3A5E, accent #C9A227, text #FFFFFF, muted #B5BDC8, onAccent #111111");
+  expect(q).toContain("- Logo: https://app.magnetos.io/api/video/runs/r1/brand/logo?t=tok123 (404 = use the business name wordmark)");
+  expect(q).toContain("- Business name: Acme Roofing");
+  expect(q).toContain("- Website: https://acme.com");
+  expect(q).toContain("- Phone: (813) 315-9500 (the call to action: the end card's button)");
+  expect(q).toContain("- From: colours client-details, logo detected");
+  expect(q.indexOf("BRAND")).toBeLessThan(q.indexOf("SETTINGS"));
+});
+
+it("no logo → wordmark line; no brand → no BRAND section", () => {
+  const q = buildEditorPrompt({ ...base, brand: { ...brand, colors: [], roles: { ...brand.roles }, logoUrl: null, source: { colors: "none", logo: "none" } } });
+  expect(q).toContain("- Logo: none, use the business name wordmark");
+  expect(buildEditorPrompt(base)).not.toContain("\nBRAND\n");
 });

@@ -4,6 +4,7 @@
 import { WORKFLOW_SKILL, type Workflow } from "@/lib/video-editor/presets";
 import type { SourceFile } from "@/lib/video-editor/sources";
 import type { ReferencePage } from "@/lib/video-editor/reference";
+import type { ResolvedBrand } from "@/lib/video-editor/brand";
 
 export type EditorPromptInput = {
   projectId: string;
@@ -26,6 +27,8 @@ export type EditorPromptInput = {
   clientDrive: boolean;
   /** The reference page as MagnetOS read it (reference.ts), or null when it couldn't. */
   referencePage: ReferencePage | null;
+  /** The client's brand (brand.ts), or null when the project has no client. */
+  brand: ResolvedBrand | null;
   sources: SourceFile[];
   thread: { role: string; content: string }[];
   message: string;
@@ -65,6 +68,20 @@ export function buildEditorPrompt(i: EditorPromptInput): string {
     `- ${i.allowPaid ? "Paid services: allowed" : "Paid services: NOT allowed"} (ElevenLabs, Kie.ai, Gemini).`,
   ];
   if (i.clientContext) lines.push("", "CLIENT", i.clientContext.trim());
+  if (i.brand) {
+    const b = i.brand;
+    const r = b.roles;
+    lines.push(
+      "",
+      "BRAND",
+      `- bg ${r.bg}, bg2 ${r.bg2}, accent ${r.accent}, text ${r.text}, muted ${r.muted}, onAccent ${r.onAccent}`,
+      b.logoUrl ? `- Logo: ${runBase}/brand/logo${q} (404 = use the business name wordmark)` : "- Logo: none, use the business name wordmark",
+      `- Business name: ${b.businessName}`
+    );
+    if (b.website) lines.push(`- Website: ${b.website}`);
+    if (b.phone) lines.push(`- Phone: ${b.phone} (the call to action: the end card's button)`);
+    lines.push(`- From: colours ${b.source.colors}, logo ${b.source.logo}`, "- The client's colours and logo: use exactly these, never Magnet's.");
+  }
   if (i.preset) {
     lines.push("", "PRESET", `- ${i.preset.name}`, `- Start from the ${WORKFLOW_SKILL[i.preset.workflow]} skill.`);
     if (i.preset.instructions) lines.push(`- ${i.preset.instructions.trim()}`);

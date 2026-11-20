@@ -58,10 +58,12 @@ jest.mock("@/lib/video-editor/limits", () => ({ checkRunAllowed: jest.fn() }));
 jest.mock("@/lib/agents/skills/sidecar", () => ({ runSidecarPrompt: jest.fn() }));
 jest.mock("@/lib/agents/skills/run-broadcaster", () => ({ broadcastRunEvent: jest.fn() }));
 jest.mock("@/lib/notifications/discord", () => ({ notifyDiscord: jest.fn(async () => undefined) }));
+jest.mock("@/lib/video-editor/brand", () => ({ resolveClientBrand: jest.fn() }));
 
 import { checkRunAllowed } from "@/lib/video-editor/limits";
 import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import { notifyDiscord } from "@/lib/notifications/discord";
+import { resolveClientBrand } from "@/lib/video-editor/brand";
 import { finishRun, hashToken, isRunStale, runForToken, submitTurn, sweepStaleRuns } from "@/lib/video-editor/run";
 
 const allowed = checkRunAllowed as jest.Mock;
@@ -198,4 +200,25 @@ it("posts the outcome to Discord", async () => {
   expect(channel).toBe("video-editor");
   expect(JSON.stringify(payload)).toContain("Roof promo");
   expect(JSON.stringify(payload)).toContain("https://app.magnetos.io/tools/video/p1");
+});
+
+it("resolves the client brand with detection, puts it in the prompt and notes a failed detection", async () => {
+  tables.videoProject[0].clientAccountId = "ca1";
+  (resolveClientBrand as jest.Mock).mockResolvedValue({
+    colors: [], logoUrl: null, businessName: "Acme Roofing", website: "https://acme.com", phone: null, detectFailed: true,
+    roles: { bg: "#0F172A", bg2: "#1E293B", accent: "#38BDF8", text: "#FFFFFF", muted: "#B7BAC2", onAccent: "#111111" },
+    source: { colors: "none", logo: "none" },
+  });
+  await submitTurn("p1", { userId: "u", message: "Start." });
+  expect(resolveClientBrand).toHaveBeenCalledWith("ca1", { detect: true });
+  expect(sidecar.mock.calls[0][0].prompt).toContain("- Business name: Acme Roofing");
+  expect(tables.videoMessage.some((m) => m.role === "SYSTEM" && m.content === "Couldn't read the brand from https://acme.com; add the logo and brand colours in the project's Client Details.")).toBe(true);
+});
+
+it("a brand lookup error does not stop the run", async () => {
+  tables.videoProject[0].clientAccountId = "ca1";
+  (resolveClientBrand as jest.Mock).mockRejectedValue(new Error("db down"));
+  const r = await submitTurn("p1", { userId: "u", message: "Start." });
+  expect(r.started).toBe(true);
+  expect(sidecar.mock.calls[0][0].prompt).not.toContain("\nBRAND\n");
 });

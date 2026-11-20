@@ -17,7 +17,7 @@ import {
   HardDrive, FileText,
 } from "lucide-react";
 import type { FullOverview } from "@/actions/overview";
-import { updateSectionData } from "@/actions/overview";
+import { dismissBrandHint, updateSectionData } from "@/actions/overview";
 import { getCredentialUiContext, moveProjectCredentialsToVault } from "@/actions/vault";
 import { CredentialPasswordCell } from "@/components/project/credential-password-cell";
 
@@ -634,15 +634,26 @@ function SaveCancel({ onSave, onCancel, isPending }: { onSave: () => void; onCan
 // INFO TAB (Front Page)
 // ============================================================================
 
+const BRAND_HINT_KEYS = new Set(["logo", "brandColors"]);
+
 function InfoTab({
   groups,
   data,
   onSave,
+  onDismissBrandHint,
 }: {
   groups: FieldGroup[];
   data: Row;
   onSave: (data: Row) => Promise<void>;
+  /** Client Details only: clears the video editor's "auto-detected" brand hint. */
+  onDismissBrandHint?: () => Promise<void>;
 }) {
+  const [hintDismissed, setHintDismissed] = useState(false);
+  const showBrandHint = !!onDismissBrandHint && !!data.brandDetectedAt && !hintDismissed;
+  const dismissHint = () => {
+    setHintDismissed(true);
+    void onDismissBrandHint?.();
+  };
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Row>(data);
   const [isPending, startTransition] = useTransition();
@@ -680,6 +691,14 @@ function InfoTab({
             {group.fields.map((f) => (
               <div key={f.key} className={cn(f.span === 2 ? "md:col-span-2" : "")}>
                 <SLabel icon={f.icon}>{f.label}</SLabel>
+                {showBrandHint && !editing && BRAND_HINT_KEYS.has(f.key) && (
+                  <p className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                    <span>Auto-detected from the website, check it</span>
+                    <button type="button" onClick={dismissHint} className="font-medium text-primary hover:underline">
+                      Looks right
+                    </button>
+                  </p>
+                )}
                 {editing ? (
                   f.type === "textarea" ? (
                     <Textarea
@@ -1190,6 +1209,7 @@ export function ProjectOverview({ projectId, initialOverview, group, canManage }
           groups={infoGroups}
           data={(rawSectionData[key] as Row) ?? {}}
           onSave={(data) => save(key, data)}
+          onDismissBrandHint={key === "frontPage" ? async () => { await dismissBrandHint(projectId); } : undefined}
         />
       );
     }
