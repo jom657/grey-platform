@@ -92,11 +92,15 @@ const WP_CORE = new Set([
 // Same idea as pickBrand in blog/template/detect.ts: names that are UI greys, not brand.
 const GENERIC = /(white|black|base|background|contrast|foreground|text|cyan-bluish-gray|pale|light|gray|grey)/;
 
+// Elementor's starter kit (primary/secondary/text/accent) on sites that never set their own.
+const ELEMENTOR_DEFAULTS = new Set(["#6EC1E4", "#54595F", "#7A7A7A", "#61CE70"]);
+
 /** Brand colours from CSS custom properties: Elementor globals first, then theme presets. */
 function brandColorsFromCss(css: string): string[] {
   const found = colorsFromCss(css).filter((c) => {
     const short = c.name.replace(/^e-global-color-|^wp--preset--color--/, "");
     if (c.name.startsWith("wp--preset--color--") && WP_CORE.has(short)) return false;
+    if (c.name.startsWith("e-global-color-") && ELEMENTOR_DEFAULTS.has(c.hex.toUpperCase())) return false;
     return !GENERIC.test(short);
   });
   const rank = (n: string) => (n.startsWith("e-global-color-") ? 0 : 1);

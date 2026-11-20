@@ -57,7 +57,13 @@ export async function fetchLogoPng(url: string, fetchFn: FetchFn = fetch): Promi
     const raw = fileId ? await fetchFullImage(fileId) : await download(url, fetchFn);
     if (!raw || raw.length > MAX_BYTES) return null;
     // limitInputPixels: a small PNG can declare a huge canvas and exhaust memory.
-    return await sharp(raw, { density: 300, limitInputPixels: MAX_PIXELS })
+    // Trim plain margins (many site logos sit small in a big square canvas), then size.
+    const trimmed = await sharp(raw, { density: 300, limitInputPixels: MAX_PIXELS })
+      .trim({ threshold: 12 })
+      .png()
+      .toBuffer()
+      .catch(() => raw); // a logo with no margin to trim (or a flat image) stays as is
+    return await sharp(trimmed, { density: 300, limitInputPixels: MAX_PIXELS })
       .resize({ width: 1200, height: 1200, fit: "inside", withoutEnlargement: true })
       .png()
       .toBuffer();

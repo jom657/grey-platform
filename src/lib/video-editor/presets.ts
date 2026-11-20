@@ -111,7 +111,7 @@ export const SEED_PRESETS: Seed[] = [
     music: true,
     captionStyle: "bold word-by-word captions",
     instructions:
-      "Turn the reference blog post into a Q&A short built with the qa-short template (MAGNETOS.md → Q&A short, templates/qa-short): fill content.json from the reference post and brand.json from the BRAND section. Use the questions a customer would really ask that the post answers (as many as the title promises when the post answers that many, else 3); each answer one or two short spoken lines taken from the post, no facts or claims it doesn't make. Free voiceover, music low under it. Close with the business name and \"Read the full guide on\" the site.",
+      "Turn the reference blog post into a Q&A short built with the qa-short template (MAGNETOS.md → Q&A short, templates/qa-short): fill content.json from the reference post and brand.json from the BRAND section. Use the questions a customer would really ask that the post answers (as many as the title promises when the post answers that many, else 3); each answer one or two short spoken lines taken from the post, no facts or claims it doesn't make. Use the client's own job photos from their Drive (or the source photos when given) on most scenes. Free voiceover, music low under it. Close with the business name and \"Read the full guide on\" the site.",
   },
   {
     name: "Match a reference video",

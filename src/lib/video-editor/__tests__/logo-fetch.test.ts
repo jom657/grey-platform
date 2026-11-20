@@ -74,3 +74,13 @@ test("a decompression bomb (huge pixel count) is refused", async () => {
   const bomb = await sharp({ create: { width: 8000, height: 8000, channels: 3, background: "#000000" } }).png().toBuffer();
   expect(await fetchLogoPng("https://acme.com/bomb.png", jest.fn(async () => imgRes(bomb)))).toBeNull();
 });
+
+test("empty margins around the logo are trimmed", async () => {
+  const mark = await sharp({ create: { width: 300, height: 80, channels: 4, background: "#36B2AB" } }).png().toBuffer();
+  const padded = await sharp({ create: { width: 900, height: 900, channels: 4, background: "#FFFFFF" } })
+    .composite([{ input: mark, left: 300, top: 410 }]).png().toBuffer();
+  const out = await fetchLogoPng("https://acme.com/l.png", jest.fn(async () => imgRes(padded)));
+  const meta = await sharp(out!).metadata();
+  expect(meta.width).toBeLessThan(400);
+  expect(meta.height).toBeLessThan(150);
+});

@@ -67,3 +67,8 @@ it("the Q&A preset builds from the qa-short template and the BRAND section", () 
   expect(qa.instructions).toContain("BRAND");
   expect(qa.instructions).not.toMatch(/brand colors/i); // colours come from BRAND, not the agent's guess
 });
+
+it("the Q&A preset asks for the client's own Drive photos", () => {
+  const qa = SEED_PRESETS.find((p) => p.name === "Blog → Q&A short")!;
+  expect(qa.instructions).toMatch(/client's own job photos from their Drive/);
+});

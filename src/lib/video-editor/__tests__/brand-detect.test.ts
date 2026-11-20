@@ -85,3 +85,17 @@ test("stylesheets are not fetched when colours aren't wanted, and never through 
   await detectBrandFromSite(base, fetchFn);
   expect(fetchFn.mock.calls.some((c) => String(c[0]).startsWith("https://r.jina.ai/") && String(c[0]).endsWith(".css"))).toBe(false);
 });
+
+test("Elementor's untouched starter-kit colours are not a brand", async () => {
+  const kit = `:root{--e-global-color-primary:#6EC1E4;--e-global-color-secondary:#54595F;--e-global-color-text:#7A7A7A;--e-global-color-accent:#61CE70}`;
+  const fetchFn = jest.fn(async () => res(`<style>${kit}</style><header><img class="custom-logo" src="/l.png"></header>`));
+  const out = await detectBrandFromSite(base, fetchFn);
+  expect(out?.colors).toEqual([]);
+  expect(out?.logoUrl).toBe("https://acme-roofing.com/l.png");
+});
+
+test("a site that customised one kit colour keeps its own colours only", async () => {
+  const kit = `:root{--e-global-color-primary:#0A2342;--e-global-color-secondary:#54595F;--e-global-color-accent:#61CE70}`;
+  const out = await detectBrandFromSite(base, jest.fn(async () => res(`<style>${kit}</style>`)));
+  expect(out?.colors).toEqual(["#0A2342"]);
+});
