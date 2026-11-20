@@ -60,3 +60,10 @@ it("the Q&A preset works from a blog URL alone (website workflow, vertical)", ()
   expect(qa).toMatchObject({ workflow: "website_to_video", aspectRatio: "9:16", targetSeconds: 45 });
   expect(qa.instructions).toMatch(/question/i);
 });
+
+it("the Q&A preset builds from the qa-short template and the BRAND section", () => {
+  const qa = SEED_PRESETS.find((p) => p.name === "Blog → Q&A short")!;
+  expect(qa.instructions).toContain("templates/qa-short");
+  expect(qa.instructions).toContain("BRAND");
+  expect(qa.instructions).not.toMatch(/brand colors/i); // colours come from BRAND, not the agent's guess
+});

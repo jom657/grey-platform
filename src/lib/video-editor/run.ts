@@ -13,6 +13,7 @@ import { notifyDiscord } from "@/lib/notifications/discord";
 import { checkRunAllowed } from "@/lib/video-editor/limits";
 import { buildEditorPrompt } from "@/lib/video-editor/prompt";
 import { readBlogPostReference, readReferencePage } from "@/lib/video-editor/reference";
+import { resolveClientBrand } from "@/lib/video-editor/brand";
 import type { Workflow } from "@/lib/video-editor/presets";
 import type { SourceFile } from "@/lib/video-editor/sources";
 
@@ -116,6 +117,18 @@ async function launchRun(project: ProjectWithPreset, appUrl: string, kind: "EDIT
     const c = await prisma.clientAccount.findUnique({ where: { id: project.clientAccountId }, select: { brain: true, aiContext: true } });
     clientContext = buildClientContextFromBrain(c?.brain, null) || c?.aiContext?.trim() || null;
   }
+  const brand = project.clientAccountId ? await resolveClientBrand(project.clientAccountId, { detect: true }).catch(() => null) : null;
+  if (brand?.detectFailed && brand.website)
+    await prisma.videoMessage
+      .create({
+        data: {
+          projectId,
+          role: "SYSTEM",
+          content: `Couldn't read the brand from ${brand.website}; add the logo and brand colours in the project's Client Details.`,
+          runId: run.id,
+        },
+      })
+      .catch(() => undefined);
   const settings = (project.settings ?? {}) as Record<string, unknown>;
   const blogPost = project.blogPostId
     ? await prisma.blogPost.findUnique({ where: { id: project.blogPostId }, select: { title: true } }).catch(() => null)
@@ -155,6 +168,7 @@ async function launchRun(project: ProjectWithPreset, appUrl: string, kind: "EDIT
     latestBackupUrl: backup ? `${appUrl.replace(/\/$/, "")}/api/video/runs/${run.id}/backup?t=${token}` : null,
     clientDrive: !!project.clientDriveFolderId,
     referencePage,
+    brand,
     sources: sources.map(
       (s): SourceFile => ({
         driveFileId: s.driveFileId,
