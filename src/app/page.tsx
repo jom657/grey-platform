@@ -528,6 +528,10 @@ export default async function Home() {
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <div className="flex flex-col items-center justify-between gap-5 sm:flex-row">
               <BrandLogo variant="full" size="sm" onDark />
+              <nav className="flex gap-5 text-[11px] sm:text-xs text-foreground/50">
+                <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
+                <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>
+              </nav>
               <p className="text-[11px] sm:text-xs text-foreground/40 text-center">
                 &copy; {new Date().getFullYear()} Magnet Marketing. All rights reserved.
               </p>
