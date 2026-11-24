@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Sparkles, Zap, Brain, BookOpen, Layers, Bell } from "lucide-react";
 
@@ -149,6 +150,13 @@ export default function AuthLayout({
 
         {/* Form container */}
         <div className="relative w-full max-w-[420px]">{children}</div>
+
+        {/* Legal links: API reviewers (Google, LinkedIn…) check they're reachable from sign-in */}
+        <nav className="relative mt-8 flex gap-4 text-[11px] text-muted-foreground">
+          <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
+          <span aria-hidden>·</span>
+          <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>
+        </nav>
 
         {/* Mobile footer */}
         <p className="mt-10 text-[11px] uppercase tracking-[0.14em] text-muted-foreground lg:hidden">
