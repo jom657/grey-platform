@@ -55,7 +55,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | Analytics KPIs + Health Score | `.claude/rules/analytics-scoring.md` |
 | Analytics UI (source switcher, files, design) | `.claude/rules/analytics-ui.md` |
 | Blog & Social automation, Tools → Content | `.claude/rules/blog.md` |
-| Blog video, YouTube, Facebook/Instagram, Placements | `.claude/rules/blog-media-social.md` |
+| Blog video, YouTube, Facebook/Instagram, LinkedIn/Pinterest/X/WordPress.com/Blogger/Tumblr connections, Placements | `.claude/rules/blog-media-social.md` |
 | Photo Optimization | `.claude/rules/photos.md` |
 | SEO Autopilot (Tools → SEO Fixes) | `.claude/rules/seo-autopilot.md` |
 | Video editor | `.claude/rules/video-editor.md` |

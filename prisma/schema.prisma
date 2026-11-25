@@ -275,6 +275,7 @@ model ClientAccount {
   seoScans              SeoScan[]
   youtubeConnection     YoutubeConnection?
   metaConnection        MetaConnection?
+  socialConnections     SocialConnection[]
 
   @@index([magnetClientId])
   @@index([ghlLocationId])
@@ -2570,6 +2571,9 @@ enum SocialChannel {
   LINKEDIN
   X
   PINTEREST
+  WORDPRESS_COM
+  BLOGGER
+  TUMBLR
 }
 
 enum SocialPostStatus {
@@ -2929,6 +2933,32 @@ model MetaConnection {
   connectedAt     DateTime      @default(now())
   lastError       String?
   updatedAt       DateTime      @updatedAt
+}
+
+// A client's OAuth login on LinkedIn / Pinterest / X / WordPress.com / Blogger /
+// Tumblr (one per client per provider), used by the blog's channel connectors.
+// `target` is where posts go (LinkedIn member or company page, Pinterest board,
+// blog); null while the team still has to pick one. Tokens AES-encrypted.
+// Spec: docs/superpowers/specs/2026-11-25-social-oauth-connections-design.md
+model SocialConnection {
+  id               String        @id @default(cuid())
+  clientAccountId  String
+  clientAccount    ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  provider         String // linkedin | pinterest | x | wordpresscom | blogger | tumblr
+  accountId        String?
+  accountName      String?
+  targetId         String?
+  targetName       String?
+  targetUrl        String?
+  accessTokenEnc   String        @db.Text
+  refreshTokenEnc  String?       @db.Text
+  expiresAt        DateTime?
+  connectedById    String?
+  connectedAt      DateTime      @default(now())
+  lastError        String?
+  updatedAt        DateTime      @updatedAt
+
+  @@unique([clientAccountId, provider])
 }
 
 // A blog Short shared as a Reel (team click = approval). YouTube stays on BlogVideo.youtube*.

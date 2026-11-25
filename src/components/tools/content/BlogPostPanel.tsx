@@ -453,7 +453,8 @@ export function BlogPostPanel({
               {post.socialPosts.map((s) => {
                 const st = SOCIAL_STATUS[s.status];
                 const text = draft.social[s.channel] ?? s.text;
-                const connected = CONNECTED_CHANNELS.includes(s.channel);
+                // A Manual row means the client hadn't connected the channel when the post was written.
+                const connected = CONNECTED_CHANNELS.includes(s.channel) && s.status !== "MANUAL";
                 const canPost = connected && !locked && (s.status === "PENDING" || s.status === "FAILED");
                 return (
                   <div key={s.id} className="space-y-2 rounded-xl border border-border/60 p-3">

@@ -133,7 +133,7 @@ it("publishes WordPress then GBP with the blog link; manual channels untouched",
     expect.objectContaining({ slug: "t", categoryId: 3, featuredMediaId: 9, seo: "yoast" })
   );
   expect(db.blogPost.update.mock.calls[0][0].data).toEqual(expect.objectContaining({ wpPostId: 42, wpUrl: "https://acme.com/t/" }));
-  expect(gbp.publish).toHaveBeenCalledWith({ clientAccountId: "cla", text: "g", link: "https://acme.com/t/", imageUrl: "https://drive/img1" });
+  expect(gbp.publish).toHaveBeenCalledWith({ clientAccountId: "cla", text: "g", link: "https://acme.com/t/", imageUrl: "https://drive/img1", title: "T" });
   expect(db.socialPost.update).toHaveBeenCalledTimes(1);
   expect(finalData()).toEqual(expect.objectContaining({ status: "PUBLISHED", approvedById: "u1" }));
 });

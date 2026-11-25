@@ -170,6 +170,25 @@ META_APP_ID="..."
 META_APP_SECRET="..."          # also signs appsecret_proof on every Graph call
 META_GRAPH_VERSION="v24.0"     # optional
 
+# Blog channels via OAuth (Blog settings → Other accounts). Each app's redirect URL:
+# https://magnetos.io/api/integrations/<linkedin|pinterest|x|wordpresscom|blogger|tumblr>/oauth/callback
+# A missing pair = that row shows "Not set up yet". See docs/superpowers/specs/2026-11-25-social-oauth-connections-design.md
+LINKEDIN_CLIENT_ID="..."
+LINKEDIN_CLIENT_SECRET="..."
+LINKEDIN_COMPANY_PAGES="1"      # only after LinkedIn approves the Community Management API; else member profile only
+LINKEDIN_API_VERSION="202609"   # optional, YYYYMM
+PINTEREST_CLIENT_ID="..."
+PINTEREST_CLIENT_SECRET="..."
+PINTEREST_API_BASE="https://api-sandbox.pinterest.com"  # optional: trial-access apps can only write to the sandbox
+X_CLIENT_ID="..."               # OAuth 2.0 client (confidential), pay-per-use credit
+X_CLIENT_SECRET="..."
+WPCOM_CLIENT_ID="..."           # WordPress.com app (developer.wordpress.com/apps)
+WPCOM_CLIENT_SECRET="..."
+GOOGLE_BLOGGER_CLIENT_ID="..."  # Google OAuth client with the Blogger API enabled
+GOOGLE_BLOGGER_CLIENT_SECRET="..."
+TUMBLR_CLIENT_ID="..."          # OAuth consumer key
+TUMBLR_CLIENT_SECRET="..."
+
 # Discord webhook for white-label call lead failures. Missing = no-op.
 DISCORD_WEBHOOK_AGENCY_LEADS="https://discord.com/api/webhooks/..."
 
