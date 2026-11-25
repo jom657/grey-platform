@@ -115,12 +115,12 @@ function featuredImageUrl(post: { id: string; imageDriveFileId: string | null })
 
 async function publishChannel(
   s: { id: string; channel: SocialChannel; text: string },
-  ctx: { clientAccountId: string; link: string | null; imageUrl: string | null }
+  ctx: { clientAccountId: string; link: string | null; imageUrl: string | null; title: string | null }
 ): Promise<SocialPostStatus> {
   const connector = getConnector(s.channel);
   if (!connector) return "MANUAL";
   try {
-    const r = await connector.publish({ clientAccountId: ctx.clientAccountId, text: s.text, link: ctx.link, imageUrl: ctx.imageUrl });
+    const r = await connector.publish({ clientAccountId: ctx.clientAccountId, text: s.text, link: ctx.link, imageUrl: ctx.imageUrl, title: ctx.title });
     await prisma.socialPost.update({
       where: { id: s.id },
       data: { status: "PUBLISHED", externalId: r.externalId, url: r.url ?? null, error: null, publishedAt: new Date() },
@@ -231,7 +231,7 @@ export async function publishBlogTargets(
       finals.push({ status: s.status });
       continue;
     }
-    finals.push({ status: await publishChannel(s, { clientAccountId: post.clientAccountId, link: wpUrl, imageUrl }) });
+    finals.push({ status: await publishChannel(s, { clientAccountId: post.clientAccountId, link: wpUrl, imageUrl, title: post.title }) });
   }
 
   // Nothing went out (e.g. no target chosen): keep the post where it was in review.

@@ -93,6 +93,9 @@ const DESTINATION_NAME: Record<Destination, string> = {
   LINKEDIN: "LinkedIn",
   X: "X",
   PINTEREST: "Pinterest",
+  WORDPRESS_COM: "WordPress.com",
+  BLOGGER: "Blogger",
+  TUMBLR: "Tumblr",
 };
 
 const WRITING = "Writing now. You can leave this page";

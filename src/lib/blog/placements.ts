@@ -5,7 +5,7 @@
 import type { BlogPostStatus, SocialChannel, SocialPostStatus } from "@prisma/client";
 
 export type PlacementState = "NEEDS_APPROVAL" | "GOING_OUT" | "LIVE" | "FAILED" | "REJECTED" | "MANUAL" | "NOT_MADE";
-export type Destination = "WEBSITE" | "GOOGLE" | "YOUTUBE" | "FACEBOOK" | "INSTAGRAM" | "LINKEDIN" | "X" | "PINTEREST";
+export type Destination = "WEBSITE" | "GOOGLE" | "YOUTUBE" | "FACEBOOK" | "INSTAGRAM" | "LINKEDIN" | "X" | "PINTEREST" | "WORDPRESS_COM" | "BLOGGER" | "TUMBLR";
 
 export type PartRef =
   | { type: "wordpress" }
@@ -56,7 +56,7 @@ export type PlacementInput = {
 };
 
 /** The one order destinations are listed in, everywhere (icons, slots, CSV). */
-export const DESTINATION_ORDER: Destination[] = ["WEBSITE", "GOOGLE", "YOUTUBE", "FACEBOOK", "INSTAGRAM", "LINKEDIN", "X", "PINTEREST"];
+export const DESTINATION_ORDER: Destination[] = ["WEBSITE", "GOOGLE", "YOUTUBE", "FACEBOOK", "INSTAGRAM", "LINKEDIN", "X", "PINTEREST", "WORDPRESS_COM", "BLOGGER", "TUMBLR"];
 const ORDER = DESTINATION_ORDER;
 const SEVERITY: PlacementState[] = ["FAILED", "REJECTED", "NEEDS_APPROVAL", "GOING_OUT", "MANUAL", "NOT_MADE", "LIVE"];
 

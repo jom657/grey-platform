@@ -8,24 +8,27 @@ import { getContentData } from "@/actions/blog-content";
 import { ContentView } from "@/components/tools/content/ContentView";
 import { YoutubeConnectToast } from "@/components/tools/content/YoutubeConnectToast";
 import { MetaConnectToast } from "@/components/tools/content/MetaConnectToast";
+import { SocialConnectToast } from "@/components/tools/content/SocialConnectToast";
 
 export const dynamic = "force-dynamic";
 
 export default async function ContentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ youtube?: string; meta?: string; code?: string }>;
+  searchParams: Promise<{ youtube?: string; meta?: string; social?: string; status?: string; code?: string }>;
 }) {
   await requireAdminOrManager(); // any team role (blocks CLIENT)
   if (!(await scopeAllowsFeature(await getAgencyScope(), "tool:content"))) return <FeatureNotEnabled />;
-  const [{ youtube, meta, code }, clients, content] = await Promise.all([searchParams, listBlogClients(), getContentData()]);
+  const [{ youtube, meta, social, status, code }, clients, content] = await Promise.all([searchParams, listBlogClients(), getContentData()]);
   const youtubeStatus = youtube === "connected" || youtube === "error" ? youtube : null;
   const metaStatus = meta === "connected" || meta === "pick" || meta === "error" ? meta : null;
+  const socialStatus = status === "connected" || status === "pick" || status === "error" ? status : null;
 
   return (
     <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
       <YoutubeConnectToast status={youtubeStatus} code={code ?? null} />
       <MetaConnectToast status={metaStatus} code={code ?? null} />
+      <SocialConnectToast provider={social ?? null} status={socialStatus} code={code ?? null} />
       <header className="space-y-3">
         <div className="flex items-center gap-2.5">
           <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-sky-600 dark:text-sky-400">

@@ -13,6 +13,9 @@ const CSV_PLACEMENTS: { label: string; destination: Destination; kind: Placement
   { label: "LinkedIn", destination: "LINKEDIN", kind: "post" },
   { label: "X", destination: "X", kind: "post" },
   { label: "Pinterest", destination: "PINTEREST", kind: "post" },
+  { label: "WordPress.com", destination: "WORDPRESS_COM", kind: "post" },
+  { label: "Blogger", destination: "BLOGGER", kind: "post" },
+  { label: "Tumblr", destination: "TUMBLR", kind: "post" },
 ];
 
 const liveUrlOf = (r: TrackerRow, destination: Destination, kind: PlacementPart["kind"]) =>

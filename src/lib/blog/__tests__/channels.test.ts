@@ -10,13 +10,10 @@ import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
 import { getConnector } from "@/lib/blog/channels";
 import { CONNECTED_CHANNELS, ALL_CHANNELS } from "@/lib/blog/constants";
 
-it("GBP, Facebook and Instagram have connectors, matching CONNECTED_CHANNELS", () => {
-  expect(getConnector("GBP")?.channel).toBe("GBP");
-  expect(getConnector("FACEBOOK")?.channel).toBe("FACEBOOK");
-  expect(getConnector("INSTAGRAM")?.channel).toBe("INSTAGRAM");
-  expect(getConnector("LINKEDIN")).toBeNull();
+it("every channel has a connector, matching CONNECTED_CHANNELS", () => {
+  for (const ch of ["GBP", "FACEBOOK", "INSTAGRAM", "LINKEDIN", "X", "PINTEREST", "WORDPRESS_COM", "BLOGGER", "TUMBLR"] as const)
+    expect(getConnector(ch)?.channel).toBe(ch);
   expect(ALL_CHANNELS.filter((c) => getConnector(c))).toEqual(CONNECTED_CHANNELS);
-  expect(CONNECTED_CHANNELS).toEqual(["GBP", "FACEBOOK", "INSTAGRAM"]);
 });
 
 it("GBP posts with a Learn more button to the blog", async () => {

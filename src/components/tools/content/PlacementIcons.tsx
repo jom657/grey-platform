@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { SocialChannel } from "@prisma/client";
 import {
+  BookOpen,
   Check,
   Facebook,
   Globe,
@@ -47,6 +48,9 @@ const ICON: Record<Destination, LucideIcon> = {
   LINKEDIN: Linkedin,
   X: Twitter,
   PINTEREST: Pin,
+  WORDPRESS_COM: Globe,
+  BLOGGER: BookOpen,
+  TUMBLR: BookOpen,
 };
 
 export const DESTINATION_LABEL: Record<Destination, string> = {
@@ -58,6 +62,9 @@ export const DESTINATION_LABEL: Record<Destination, string> = {
   LINKEDIN: "LinkedIn",
   X: "X",
   PINTEREST: "Pinterest",
+  WORDPRESS_COM: "WordPress.com",
+  BLOGGER: "Blogger",
+  TUMBLR: "Tumblr",
 };
 
 const STATE_LABEL: Record<PlacementState, string> = {

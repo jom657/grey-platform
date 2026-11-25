@@ -26,6 +26,7 @@ import type { BlogDesign } from '@/lib/blog/template/brand'
 import { BlogDesignSection } from './BlogDesignSection'
 import { YoutubeConnectRow } from './YoutubeConnectRow'
 import { MetaConnectRow } from './MetaConnectRow'
+import { SocialConnectRows } from './SocialConnectRows'
 
 type Settings = Awaited<ReturnType<typeof getBlogSettings>>
 
@@ -368,6 +369,15 @@ export function BlogSettingsSheet({
             <section className="space-y-2 border-t border-border/60 pt-4">
               <Label>Facebook &amp; Instagram</Label>
               <MetaConnectRow clientAccountId={clientAccountId} />
+            </section>
+
+            <section className="space-y-2 border-t border-border/60 pt-4">
+              <Label>Other accounts</Label>
+              <p className="text-[12px] text-muted-foreground">
+                Connect an account and tick its channel above. WordPress.com, Blogger and Tumblr get a short summary with a link to the
+                full post.
+              </p>
+              <SocialConnectRows clientAccountId={clientAccountId} />
             </section>
 
             <section className="space-y-2 border-t border-border/60 pt-4">

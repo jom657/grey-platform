@@ -9,7 +9,11 @@ import { readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/
 import { listImagesRecursive } from "@/lib/photos/drive";
 import { resolvePhotosFolder } from "@/lib/photos/context";
 import { listChannelVideos, isYoutubeConfigured } from "@/lib/youtube/channel";
-import { CHANNEL_LIMITS, SOCIAL_ENABLED } from "@/lib/blog/constants";
+import { CHANNEL_LIMITS, SOCIAL_ENABLED, SYNDICATION_CHANNELS } from "@/lib/blog/constants";
+
+/** What the writer drafts for WordPress.com / Blogger / Tumblr (posted with the title and a "Read the full article" link). */
+const SYNDICATION_HINT =
+  "A 150-300 word standalone summary of the post in plain paragraphs (blank line between them), written fresh rather than copied from the article, for a second blog. No hashtags, no links: MagnetOS adds the post title and a link to the full article.";
 import { nextPostKind, defaultLocalAreas, type PostKind } from "@/lib/blog/local";
 import { planLocalPost, type LocalPlan } from "@/lib/blog/local-context";
 
@@ -84,7 +88,7 @@ export type BlogContext = {
   photos: { driveFileId: string; name: string; source: "optimized" | "client"; folder: string }[];
   /** The client's latest YouTube uploads (Blog settings → YouTube channel), for an embed. */
   videos: { youtubeId: string; title: string; publishedAt: string }[];
-  channels: { channel: SocialChannel; maxChars: number }[];
+  channels: { channel: SocialChannel; maxChars: number; hint?: string }[];
   /** WRITE runs: AUTHORITY (keyword post from the queue) or LOCAL (one area, no topic). null in RESEARCH. */
   postKind: PostKind | null;
   /** LOCAL runs: the area, service and the local facts the post must rest on. */
@@ -167,7 +171,13 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
     sitePages: [],
     photos: [],
     videos: [],
-    channels: SOCIAL_ENABLED ? config.channels.map((channel) => ({ channel, maxChars: CHANNEL_LIMITS[channel] })) : [],
+    channels: SOCIAL_ENABLED
+      ? config.channels.map((channel) => ({
+          channel,
+          maxChars: CHANNEL_LIMITS[channel],
+          ...(SYNDICATION_CHANNELS.includes(channel) ? { hint: SYNDICATION_HINT } : {}),
+        }))
+      : [],
     postKind: null,
     local: null,
     localSkippedNote: null,
