@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, ClipboardList } from "lucide-react";
+import { ArrowLeft, ClipboardList, Zap } from "lucide-react";
 import { agencyAuth } from "@/lib/auth";
 import { getPortalClient } from "@/lib/portal/clients";
 import { getPortalOnboarding } from "@/lib/portal/onboarding";
 import { PortalOnboardingForm } from "@/components/portal/PortalOnboardingForm";
+import { getPortalAutomations } from "@/lib/portal/automations";
+import { PortalAutomations } from "@/components/portal/PortalAutomations";
 
 export default async function PortalClientPage({ params }: { params: Promise<{ clientId: string }> }) {
   const me = await agencyAuth();
@@ -12,7 +14,10 @@ export default async function PortalClientPage({ params }: { params: Promise<{ c
   const { clientId } = await params;
   const client = await getPortalClient(me.agencyId, clientId);
   if (!client) notFound();
-  const forms = await getPortalOnboarding(me.agencyId, clientId);
+  const [forms, automations] = await Promise.all([
+    getPortalOnboarding(me.agencyId, clientId),
+    getPortalAutomations(me.agencyId, clientId),
+  ]);
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
@@ -23,6 +28,16 @@ export default async function PortalClientPage({ params }: { params: Promise<{ c
       <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">{client.businessName}</h1>
 
       <section className="mt-8">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+            <Zap className="h-4 w-4" />
+          </div>
+          <h2 className="text-base font-semibold tracking-tight text-foreground">Automations</h2>
+        </div>
+        <PortalAutomations rows={automations ?? []} />
+      </section>
+
+      <section className="mt-10">
         <div className="flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
             <ClipboardList className="h-4 w-4" />
