@@ -18,6 +18,7 @@ import {
   WidthType,
   AlignmentType,
 } from "docx";
+import { houseBrandName } from "@/lib/platform/brand";
 
 export type ExportPost = {
   title: string;
@@ -272,7 +273,8 @@ export async function postToDocx(p: ExportPost): Promise<Buffer> {
   const label = (k: string, v: string) =>
     new Paragraph({ children: [new TextRun({ text: `${k}: `, bold: true }), new TextRun(v)], spacing: { after: 60 } });
   const doc = new Document({
-    creator: "MagnetOS",
+    // TODO(brand): use the client's agency brand
+    creator: houseBrandName(),
     title: p.title,
     description: p.metaDescription,
     numbering: {

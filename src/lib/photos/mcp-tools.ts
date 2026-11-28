@@ -98,7 +98,7 @@ export function registerPhotoTools(server: McpServer) {
 
   server.tool(
     "photo_submit",
-    "Photo Optimization: submit this run's decisions once (every candidate in exactly one list). MagnetOS optimizes, geotags, renames and uploads the picks, then publishes them or queues them for approval. Returns the run headline.",
+    "Photo Optimization: submit this run's decisions once (every candidate in exactly one list). The app optimizes, geotags, renames and uploads the picks, then publishes them or queues them for approval. Returns the run headline.",
     {
       clientAccountId: CLIENT,
       picked: z.array(

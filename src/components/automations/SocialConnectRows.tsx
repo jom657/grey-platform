@@ -151,7 +151,7 @@ function SocialRow({ v, clientAccountId, reload }: { v: SocialConnectionView; cl
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect {v.label}?</AlertDialogTitle>
             <AlertDialogDescription>
-              MagnetOS stops posting to {v.state === 'connected' ? v.targetName : v.label}. Posts already there stay there.
+              The app stops posting to {v.state === 'connected' ? v.targetName : v.label}. Posts already there stay there.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

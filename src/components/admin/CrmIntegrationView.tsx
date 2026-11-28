@@ -442,7 +442,7 @@ function AgencySyncCard({ locations }: { locations: ConnectedLocationView[] }) {
         <CardContent>
           <p className="text-sm text-muted-foreground">
             To fan out tokens for every sub-account in one click, install
-            MagnetOS at the <strong>agency</strong> level (not sub-account).
+            our app at the <strong>agency</strong> level (not sub-account).
             That gives us a company-scoped token we can use to mint
             per-sub-account tokens via the <code className="font-mono text-xs">oauth.write</code> scope.
           </p>
@@ -477,7 +477,7 @@ function AgencySyncCard({ locations }: { locations: ConnectedLocationView[] }) {
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          Enumerates every sub-account that has MagnetOS installed, mints
+          Enumerates every sub-account that has our app installed, mints
           a token for each, and upserts a row. Idempotent — safe to re-run
           when new sub-accounts onboard.
         </p>

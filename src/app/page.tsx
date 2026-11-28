@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/shared/brand-logo";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import { Reveal } from "@/components/landing/Reveal";
 import { HeroBackdrop } from "@/components/landing/HeroBackdrop";
 import { StatCounter } from "@/components/landing/StatCounter";
@@ -98,6 +99,7 @@ export default async function Home() {
   if (session?.user) {
     redirect("/dashboard");
   }
+  const brandName = getPlatformBrand().name;
 
   return (
     /* Wrap in `dark` — landing committed to the deep-navy editorial aesthetic */
@@ -197,7 +199,7 @@ export default async function Home() {
                   className="mx-auto mt-6 max-w-2xl text-center text-foreground/55 px-4"
                   style={{ fontSize: "1.0625rem", lineHeight: 1.7 }}
                 >
-                  MagnetOS unifies project management, client knowledge, AI
+                  {brandName} unifies project management, client knowledge, AI
                   agents, and team chat — so your work moves at the speed of
                   your ideas.
                 </p>
@@ -533,7 +535,7 @@ export default async function Home() {
                 <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>
               </nav>
               <p className="text-[11px] sm:text-xs text-foreground/40 text-center">
-                &copy; {new Date().getFullYear()} Magnet Marketing. All rights reserved.
+                &copy; {new Date().getFullYear()} {brandName}. All rights reserved.
               </p>
             </div>
           </div>

@@ -89,7 +89,7 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
 
   server.tool(
     "blog_rules_update",
-    "Blog & Social: replace the house rules with a new full version (only when a person asks you to change them; never during a blog run). Read them first with blog_rules_get and send the COMPLETE new text, not a diff: short markdown bullets, specific and checkable. Rules can't change the tool steps, the allowed HTML or MagnetOS's checks (800-2200 words, Short answer block, 3+ H2, FAQ, meta 120-160, real internal links, no dashes). Saved as a new version the team can restore.",
+    "Blog & Social: replace the house rules with a new full version (only when a person asks you to change them; never during a blog run). Read them first with blog_rules_get and send the COMPLETE new text, not a diff: short markdown bullets, specific and checkable. Rules can't change the tool steps, the allowed HTML or the app's checks (800-2200 words, Short answer block, 3+ H2, FAQ, meta 120-160, real internal links, no dashes). Saved as a new version the team can restore.",
     {
       rules: z.string().describe(`The complete new house rules, at most ${RULES_MAX_CHARS} characters`),
       note: z.string().optional().describe("One line: what changed and why"),
@@ -107,7 +107,7 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
 
   server.tool(
     "blog_research_submit",
-    "Blog & Social, RESEARCH mode (kw-weakness-finder): send 10-15 long-tail candidate keywords, best first, each with a real working headline and the client service it supports (one of blog_run_context.services, exactly; keywords that fit none are refused). MagnetOS scores each against the live Google top 10 (forums/social/directories/weak titles/small sites) and assigns Tier 1/Tier 2/Skip + content angle. When research.autoPick is true (a blog run) it picks the keyword, queues it and returns `picked`: call blog_run_context again and WRITE. Otherwise the list waits for the team's APPROVE: stop.",
+    "Blog & Social, RESEARCH mode (kw-weakness-finder): send 10-15 long-tail candidate keywords, best first, each with a real working headline and the client service it supports (one of blog_run_context.services, exactly; keywords that fit none are refused). The app scores each against the live Google top 10 (forums/social/directories/weak titles/small sites) and assigns Tier 1/Tier 2/Skip + content angle. When research.autoPick is true (a blog run) it picks the keyword, queues it and returns `picked`: call blog_run_context again and WRITE. Otherwise the list waits for the team's APPROVE: stop.",
     {
       clientAccountId: CLIENT,
       candidates: z
@@ -135,7 +135,7 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
 
   server.tool(
     "blog_submit",
-    "Blog & Social: submit this run's blog post once. MagnetOS validates it (fix what it lists and resubmit on error), stores it, and publishes it to WordPress + the social channels now or after approval. Returns the headline.",
+    "Blog & Social: submit this run's blog post once. The app validates it (fix what it lists and resubmit on error), stores it, and publishes it to WordPress + the social channels now or after approval. Returns the headline.",
     {
       clientAccountId: CLIENT,
       topicId: z.string().nullable().optional().describe("The queued topic's id, when the context gave one (never on a LOCAL post)"),
@@ -168,7 +168,7 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
           relatedPosts: z.array(z.string()).optional().describe("Up to 6 post URLs from recentPosts for the Related Reading cards"),
         })
         .optional()
-        .describe("The post as the agency blog template config. MagnetOS renders the design in the client's brand colours."),
+        .describe("The post as the agency blog template config. The app renders the design in the client's brand colours."),
       html: z
         .string()
         .optional()

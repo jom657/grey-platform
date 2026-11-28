@@ -60,7 +60,7 @@ const SERVICES: ServiceRow[] = [
     usedFor: "Sends call leads to client groups. Use the number already in those groups.",
     icon: MessageCircle,
     secretLabel: "Whapi channel token",
-    webhookHint: "Paste this into the agency's Whapi channel so group messages reach MagnetOS.",
+    webhookHint: "Paste this into the agency's Whapi channel so group messages reach the app.",
     save: saveWhatsappConnection,
   },
   {
@@ -69,7 +69,7 @@ const SERVICES: ServiceRow[] = [
     usedFor: "Brings in the calls that become leads.",
     icon: PhoneCall,
     secretLabel: "CallRail API key",
-    webhookHint: "Paste this into the agency's CallRail account so new calls reach MagnetOS.",
+    webhookHint: "Paste this into the agency's CallRail account so new calls reach the app.",
     save: saveCallrailConnection,
   },
   {
@@ -310,7 +310,7 @@ function ServiceCard({ agencyId, row, connection, openLink }: {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Sign in here with the agency&apos;s own login, never a Magnet Marketing one. If the agency won&apos;t
+            Sign in here with the agency&apos;s own login, never the house agency&apos;s. If the agency won&apos;t
             share it, send them a sign-in link instead.
           </p>
           <div className="flex flex-wrap gap-2">
@@ -554,7 +554,7 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
             />
             {isHouse ? (
               <p className="px-5 py-4 text-sm text-muted-foreground">
-                Magnet Marketing uses the main settings: WhatsApp and GHL under Settings, and Google logins from
+                This agency uses the main settings: WhatsApp and GHL under Settings, and Google logins from
                 the server configuration.
               </p>
             ) : (
@@ -585,7 +585,7 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
               <div className="space-y-1.5">
                 <Label htmlFor="agency-brand">Name clients see</Label>
                 <Input id="agency-brand" value={brandName} onChange={(e) => setBrandName(e.target.value)} />
-                <p className="text-xs text-muted-foreground">Clients never see Magnet Marketing.</p>
+                <p className="text-xs text-muted-foreground">Clients never see the house agency&apos;s name.</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="agency-report">Owner&apos;s report email</Label>

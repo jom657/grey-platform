@@ -1,5 +1,6 @@
 import { sendEmail, getAppUrl } from "@/lib/email";
 import { ClientInviteEmail } from "@/lib/email-templates";
+import { houseBrandName } from "@/lib/platform/brand";
 
 // Join project names into a human-friendly label for the welcome email.
 // "Acme" / "Acme and Brand" / "Acme, Brand, and Foo".
@@ -25,7 +26,7 @@ export async function sendClientWelcomeEmail(opts: {
   projectNames: string[];
 }): Promise<void> {
   const portalUrl = `${getAppUrl()}/client-login?email=${encodeURIComponent(opts.email)}`;
-  const agencyName = process.env.AGENCY_NAME ?? "Magnet Marketing";
+  const agencyName = process.env.AGENCY_NAME ?? houseBrandName();
   await sendEmail({
     to: opts.email,
     subject: `Welcome to ${agencyName} — your client portal`,

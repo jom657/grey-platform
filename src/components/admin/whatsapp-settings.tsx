@@ -356,7 +356,7 @@ export function WhatsappSettings({ initialStatus, initialPhone }: Props) {
               </p>
               <p className="text-xs text-muted-foreground">
                 Pulls each linked group&apos;s history from Whapi since the
-                newest message MagnetOS has, and adds anything the webhook
+                newest message the app has, and adds anything the webhook
                 missed. Missed /task replies and 📌 pins create their tasks.
               </p>
               <div className="flex flex-wrap items-center gap-3">

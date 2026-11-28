@@ -2072,16 +2072,16 @@ curl "https://your-domain.com/api/ext/projects/cm5abc123xyz/drive-files?q=logo" 
               { category: "Photo Optimization (automation)", tools: [
                 ["photo_run_context", "R", "Client services, locations, per-run limit + new Drive photos to judge"],
                 ["photo_preview", "R", "One candidate photo as an image + near-duplicate check"],
-                ["photo_submit", "W", "Submit picks/held/rejected — MagnetOS optimizes, uploads, publishes or queues"],
+                ["photo_submit", "W", "Submit picks/held/rejected — the app optimizes, uploads, publishes or queues"],
               ]},
               { category: "SEO Autopilot (automation)", tools: [
                 ["seo_fix_run_context", "R", "A scan's fix candidates (title/meta, schema, refresh) + GSC evidence, client facts, services, skip reasons"],
-                ["seo_fix_submit", "W", "Submit drafts per candidate. MagnetOS validates and queues them in Tools → SEO Fixes"],
+                ["seo_fix_submit", "W", "Submit drafts per candidate. The app validates and queues them in Tools → SEO Fixes"],
               ]},
               { category: "Blog & Social (automation)", tools: [
                 ["blog_run_context", "R", "Run mode (RESEARCH / WRITE), client site, location, approved topic + research, site pages, recent posts, photos"],
-                ["blog_research_submit", "W", "Submit 10-15 candidate keywords. MagnetOS scores SERP weakness (Tier 1/2/Skip + angle) for team approval"],
-                ["blog_submit", "W", "Submit the blog post written from an approved keyword. MagnetOS validates, stores, publishes or queues"],
+                ["blog_research_submit", "W", "Submit 10-15 candidate keywords. The app scores SERP weakness (Tier 1/2/Skip + angle) for team approval"],
+                ["blog_submit", "W", "Submit the blog post written from an approved keyword. The app validates, stores, publishes or queues"],
                 ["blog_photo_preview", "R", "Look at one of the client's blog photos (optimized or the client's own folder) before using it"],
                 ["blog_rules_get", "R", "The team's house rules for the blog writer + recent version history"],
                 ["blog_rules_update", "W", "Replace the house rules with a new full version (saved as a restorable version)"],

@@ -77,7 +77,7 @@ export async function updateClient(
       select: { agency: { select: { kind: true } } },
     });
     if (account?.agency.kind === "WHITE_LABEL") {
-      throw new Error("This is a white label client: set its account ids on the client in MagnetOS, not here");
+      throw new Error("This is a white label client: set its account ids on its client account, not here");
     }
   }
   const row = await updateMagnetClient(id, parsed);

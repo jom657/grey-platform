@@ -13,7 +13,7 @@ export const gbpConnector: ChannelConnector = {
     return (await getClientGbpLocationNames(clientAccountId)).length > 0;
   },
   async publish({ clientAccountId, text, link, imageUrl }) {
-    if (!isGbpConfigured()) throw new Error("GBP is not configured in MagnetOS");
+    if (!isGbpConfigured()) throw new Error("GBP is not configured in this app");
     const [location] = await getClientGbpLocationNames(clientAccountId);
     if (!location) {
       const agency = await getAgencyForClient(clientAccountId);

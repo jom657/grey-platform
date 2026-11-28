@@ -148,7 +148,7 @@ export function MetaConnectRow({ clientAccountId }: { clientAccountId: string })
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect Facebook?</AlertDialogTitle>
             <AlertDialogDescription>
-              MagnetOS stops posting to {v.state === 'connected' ? v.pageName : 'this Page'}. Posts already on Facebook and Instagram stay there.
+              The app stops posting to {v.state === 'connected' ? v.pageName : 'this Page'}. Posts already on Facebook and Instagram stay there.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

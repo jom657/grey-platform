@@ -311,7 +311,7 @@ export function EmailReplyPanel({ taskId }: { taskId: string }) {
             </div>
           )}
           {!data.gmailConfigured && (
-            <p className="text-[11.5px] text-muted-foreground">Sending email isn&apos;t set up in MagnetOS.</p>
+            <p className="text-[11.5px] text-muted-foreground">Sending email isn&apos;t set up in the app.</p>
           )}
         </div>
       )}

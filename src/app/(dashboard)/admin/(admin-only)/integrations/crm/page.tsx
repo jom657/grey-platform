@@ -38,7 +38,7 @@ export default async function AdminCrmIntegrationPage({
         <div>
           <h1 className="text-2xl font-bold">HighLevel (CRM) Integration</h1>
           <p className="text-muted-foreground mt-1 text-sm">
-            Connect HighLevel sub-accounts so MagnetOS can surface messages,
+            Connect HighLevel sub-accounts so the app can surface messages,
             calendar, and contacts inside projects.
           </p>
         </div>

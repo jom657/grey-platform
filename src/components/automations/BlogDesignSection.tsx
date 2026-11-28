@@ -133,7 +133,7 @@ export function BlogDesignSection({
         <div>
           <Label>Blog design</Label>
           <p className="mt-1 text-[12px] text-muted-foreground">
-            The agency blog template in this client&apos;s colours. Brand colour is for fills and borders; MagnetOS derives a
+            The agency blog template in this client&apos;s colours. Brand colour is for fills and borders; the app derives a
             readable text shade and refuses colours that fail contrast.
             {!saved && ' Not saved yet: posts use the colours below until you save.'}
           </p>

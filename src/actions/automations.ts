@@ -67,7 +67,7 @@ export async function updateAutomationInstructions(automationId: string, promptT
   })
   // Blog & Social's process is code-owned (seeded); its editable part is the house rules.
   if (automation.key === BLOG_AUTOMATION_KEY) {
-    return { ok: false, error: 'Blog & Social instructions are managed by MagnetOS. Edit the House rules instead.' }
+    return { ok: false, error: 'Blog & Social instructions are built in. Edit the House rules instead.' }
   }
   await prisma.skill.update({
     where: { id: automation.skillId },

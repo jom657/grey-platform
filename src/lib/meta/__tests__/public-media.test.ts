@@ -36,5 +36,5 @@ test("publicMediaUrl builds the route URL", () => {
 
 test("publicMediaUrl throws on localhost", () => {
   process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
-  expect(() => publicMediaUrl("video", "v1")).toThrow(/public MagnetOS URL/);
+  expect(() => publicMediaUrl("video", "v1")).toThrow(/public app URL/);
 });

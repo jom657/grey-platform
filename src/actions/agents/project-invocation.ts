@@ -12,8 +12,10 @@ import { sendEmail, type SendEmailAttachment } from '@/lib/email'
 import { ClientUpdateEmail } from '@/lib/email-templates/client-update/client-update'
 import type { DraftPayload, AttachmentRef } from '@/lib/agents/client-updates/types'
 import type { Prisma } from '@prisma/client'
+import { houseBrandName } from '@/lib/platform/brand'
 
-const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
+// Client updates only go to HOUSE clients (white-label is refused below).
+const AGENCY_NAME = process.env.AGENCY_NAME ?? houseBrandName()
 const AGENCY_LOGO_URL = process.env.AGENCY_LOGO_URL ?? null
 const AGENCY_PRIMARY_COLOR = process.env.AGENCY_PRIMARY_COLOR ?? '#0EA5E9'
 const AGENCY_REPLY_TO = process.env.AGENCY_REPLY_TO ?? undefined
@@ -68,7 +70,7 @@ export async function sendClientUpdate(
   const { client, userId } = ctx
 
   if (await whiteLabelAgencyId(input.projectId)) {
-    throw new Error("White label client: updates can't be sent from MagnetOS")
+    throw new Error("White label client: updates can't be sent from here")
   }
   if (!client.contactEmail) {
     throw new Error('Client has no contact email — set it in client settings.')

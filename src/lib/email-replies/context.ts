@@ -3,13 +3,15 @@ import prisma from "@/lib/prisma";
 import { buildClientContext } from "@/lib/clients/brain-context";
 import { readThread, replyAllRecipients, replySubject } from "@/lib/email-replies/gmail";
 import type { DraftContext } from "@/lib/email-replies/prompt";
+import { houseBrandName } from "@/lib/platform/brand";
 
 const DONE = /\b(done|complete|completed)\b/i;
 const DONE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const FOLLOW_UP = "📧 Follow-up email";
 
 export function signOff(): string {
-  return `Best,\n${process.env.AGENCY_NAME || "Magnet Marketing SEO"} team`;
+  // Unchanged for Magnet's clients: "<house name> SEO team".
+  return `Best,\n${process.env.AGENCY_NAME || `${houseBrandName()} SEO`} team`;
 }
 
 export async function buildDraftContext(

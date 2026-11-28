@@ -4,7 +4,7 @@
 
 export const META_BROKEN = "Reconnect Facebook";
 export const META_LIMIT_MESSAGE = "Meta's posting limit is reached. Try again tomorrow.";
-export const META_PERMISSION_MESSAGE = "MagnetOS lost permission to post on this Page. Reconnect Facebook";
+export const META_PERMISSION_MESSAGE = "We lost permission to post on this Page. Reconnect Facebook";
 
 export type MetaErrorKind = "AUTH" | "LIMIT" | "PERMISSION" | "OTHER";
 

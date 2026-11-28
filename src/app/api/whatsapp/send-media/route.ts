@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import { getProviderForProject } from "@/lib/whatsapp/provider";
 import { groupAllowsManualSend, WHITE_LABEL_READ_ONLY } from "@/lib/whatsapp/group-policy";
 import { broadcastMessage } from "@/lib/whatsapp/broadcaster";
@@ -124,7 +125,7 @@ export async function POST(req: Request): Promise<Response> {
       data: {
         waMessageId: messageId,
         groupId: group.id,
-        senderName: `${session.user.name ?? "Team"} (via MagnetOS)`,
+        senderName: `${session.user.name ?? "Team"} (via ${getPlatformBrand().name})`,
         senderPhone,
         content: caption.trim(),
         timestamp: new Date(),

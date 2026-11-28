@@ -3,6 +3,7 @@
 // as GMAIL_USER_EMAIL (info@). Pure builders are exported for tests.
 import type { gmail_v1 } from "googleapis";
 import { encodeAddress, encodeHeaderValue, getGmailClient } from "@/lib/gmail";
+import { houseBrandName } from "@/lib/platform/brand";
 
 export type ThreadMessage = {
   id: string;
@@ -147,7 +148,7 @@ export function buildReplyRaw(a: {
   messageId?: string;
 }): string {
   const fromEmail = process.env.GMAIL_USER_EMAIL || AGENCY_INBOX;
-  const fromName = process.env.AGENCY_NAME || "Magnet Marketing SEO";
+  const fromName = process.env.AGENCY_NAME || houseBrandName();
   const headers = [`From: ${encodeAddress(fromName, fromEmail)}`, `To: ${a.to.join(", ")}`];
   if (a.cc.length) headers.push(`Cc: ${a.cc.join(", ")}`);
   headers.push(`Subject: ${encodeHeaderValue(a.subject.replace(/[\r\n]+/g, " "))}`);
@@ -163,7 +164,7 @@ export function buildReplyRaw(a: {
 
 export async function sendGmailReply(a: { threadId: string; raw: string }): Promise<{ id: string }> {
   const gmail = getGmailClient();
-  if (!gmail) throw new Error("Sending email isn't set up in MagnetOS (Gmail credentials missing)");
+  if (!gmail) throw new Error("Sending email isn't set up (Gmail credentials missing)");
   const res = await gmail.users.messages.send({
     userId: "me",
     requestBody: { raw: Buffer.from(a.raw).toString("base64url"), threadId: a.threadId },

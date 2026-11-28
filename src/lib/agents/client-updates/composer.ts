@@ -5,8 +5,16 @@ import { executePatterns } from './pattern-executor'
 import { runFinalAssembly } from './final-assembly'
 import { getOrCreateGenericPatternSkill } from './generic-skill'
 import type { ComposeInput, DraftPayload, TaskBreakdownEntry, TaskCategory } from './types'
+import { getAgencyForProject } from '@/lib/agencies/agency'
+import { brandForAgency, houseBrandName } from '@/lib/platform/brand'
 
-const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
+// The agency the update is signed by: the house name (AGENCY_NAME override kept)
+// for HOUSE clients, else the project's agency brand.
+async function agencyNameForProject(projectId: string): Promise<string> {
+  const agency = await getAgencyForProject(projectId)
+  if (agency.kind === 'HOUSE') return process.env.AGENCY_NAME ?? houseBrandName()
+  return brandForAgency({ brandName: agency.brandName, logoUrl: null }).name
+}
 
 export async function composeClientUpdate(input: ComposeInput): Promise<DraftPayload> {
   // 1. Load context
@@ -125,7 +133,7 @@ export async function composeClientUpdate(input: ComposeInput): Promise<DraftPay
     clientName: client.name,
     toneOfVoice: client.toneOfVoice,
     targetAudience: client.targetAudience,
-    agencyName: AGENCY_NAME,
+    agencyName: await agencyNameForProject(input.projectId),
     triggeredByName: triggeredBy?.name ?? null,
     taskBreakdown,
     patternStatements: successfulStatements,

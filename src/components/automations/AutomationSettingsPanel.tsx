@@ -170,10 +170,10 @@ export function AutomationSettingsPanel({ automation }: { automation: Automation
       {/* Instructions — the editable logic */}
       <SectionCard
         icon={FileCode2}
-        title={isBlog ? 'Process (managed by MagnetOS)' : 'Instructions'}
+        title={isBlog ? 'Process (managed by the app)' : 'Instructions'}
         description={
           isBlog
-            ? 'The fixed steps every run follows: research, writing structure, tool calls. Read-only; it updates with MagnetOS releases. Put your own rules in House rules above.'
+            ? 'The fixed steps every run follows: research, writing structure, tool calls. Read-only; it updates with app releases. Put your own rules in House rules above.'
             : 'The full logic the agent follows for each enrolled client — this is what the automation does.'
         }
       >

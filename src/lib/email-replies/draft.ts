@@ -17,7 +17,7 @@ export async function requestDraft(
 ): Promise<{ replyId: string }> {
   const task = await prisma.task.findUnique({ where: { id: taskId }, select: { sourceThreadId: true } });
   if (!task?.sourceThreadId) throw new Error("This task is not an email task");
-  if (await isWhiteLabelTask(taskId)) throw new Error("White label client: replies can't be sent from MagnetOS");
+  if (await isWhiteLabelTask(taskId)) throw new Error("White label client: replies can't be sent from here");
   const threadId = task.sourceThreadId;
   const created = await prisma.$transaction(async (tx) => {
     await tx.emailReply.updateMany({

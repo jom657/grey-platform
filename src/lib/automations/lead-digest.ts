@@ -19,7 +19,7 @@ export function formatLeadDigest(clientName: string, mentions: DigestMention[]):
   const header = `🔎 ${n} new local lead${n === 1 ? '' : 's'} for ${clientName}`
   const shown = mentions.slice(0, MAX_LISTED)
   const lines = shown.map((m, i) => `${i + 1}. "${title(m.snippet)}"\n   ${m.threadUrl}`)
-  const overflow = n > MAX_LISTED ? [`\n…and ${n - MAX_LISTED} more in MagnetOS`] : []
+  const overflow = n > MAX_LISTED ? [`\n…and ${n - MAX_LISTED} more in the portal`] : []
   const body = [header, '', ...lines, ...overflow].join('\n')
   return body.length > MAX_BODY ? body.slice(0, MAX_BODY) : body
 }

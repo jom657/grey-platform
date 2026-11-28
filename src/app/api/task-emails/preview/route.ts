@@ -6,8 +6,10 @@ import prisma from '@/lib/prisma'
 import { requireProjectMembership } from '@/lib/agents/auth'
 import { TaskEmailTemplate } from '@/lib/email-templates/task-email/task-email'
 import { renderMarkdownToHtml } from '@/lib/markdown'
+import { houseBrandName } from '@/lib/platform/brand'
 
-const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
+// Task emails only go to HOUSE clients, so the preview shows the house name.
+const AGENCY_NAME = process.env.AGENCY_NAME ?? houseBrandName()
 const AGENCY_LOGO_URL = process.env.AGENCY_LOGO_URL ?? null
 const AGENCY_PRIMARY_COLOR = process.env.AGENCY_PRIMARY_COLOR ?? '#0EA5E9'
 

@@ -66,7 +66,7 @@ export function registerGhlTools(server: McpServer) {
   // ── ghl_list_locations ───────────────────────────────────────────────
   server.tool(
     "ghl_list_locations",
-    "List every connected HighLevel (GHL) sub-account and the MagnetOS project/client each is linked to. Use this to discover a valid locationId before calling other ghl_* tools.",
+    "List every connected HighLevel (GHL) sub-account and the project/client in this app each is linked to. Use this to discover a valid locationId before calling other ghl_* tools.",
     {},
     async () => {
       const rows = await prisma.ghlLocation.findMany({

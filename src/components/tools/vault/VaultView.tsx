@@ -356,7 +356,7 @@ function AuditTab() {
   }, []);
 
   function moveAll() {
-    if (!window.confirm("Move every password still stored in MagnetOS into Vaultwarden? This clears them from MagnetOS.")) return;
+    if (!window.confirm("Move every password still stored in the app into Vaultwarden? This clears them from the app.")) return;
     startMoving(async () => {
       const res = await moveAllCredentialsToVault();
       setSkipped(res.skipped);
@@ -373,7 +373,7 @@ function AuditTab() {
             <ShieldAlert className="h-4 w-4 shrink-0" />
             <span>
               {legacy.passwords} password{legacy.passwords === 1 ? "" : "s"} in {legacy.projects} project{legacy.projects === 1 ? "" : "s"} still
-              stored in MagnetOS.
+              stored in the app.
             </span>
           </div>
           <Button size="sm" variant="outline" className="h-8" disabled={moving} onClick={moveAll}>

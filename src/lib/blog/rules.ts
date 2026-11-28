@@ -83,7 +83,7 @@ export function buildImprovePrompt(input: { current: string; idea: string; proce
     "Do not call any tools. Do not run anything. Reply with the rules text only.",
     "",
     "The writer already follows a fixed PROCESS (below). House rules sit on top of it: they refine topic choice, quality, tone, local detail and SEO choices, and they win over the process's writing guidance.",
-    "They can NOT change: the tool steps, the allowed HTML tags, or these checks MagnetOS enforces on every post:",
+    "They can NOT change: the tool steps, the allowed HTML tags, or these checks the app enforces on every post:",
     `${BLOG_LIMITS.wordsMin}-${BLOG_LIMITS.wordsMax} words; starts with a "Short answer:" paragraph; at least ${BLOG_LIMITS.minH2} H2 sections; an FAQ with at least ${BLOG_LIMITS.minFaq} questions; meta description ${BLOG_LIMITS.metaMin}-${BLOG_LIMITS.metaMax} characters; internal links only to pages that exist; no em/en dashes; no AI buzzwords.`,
     "",
     "Your job: merge the IDEA into the CURRENT RULES.",

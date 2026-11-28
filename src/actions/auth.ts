@@ -7,6 +7,7 @@ import { AuthError } from "next-auth";
 import { Role } from "@prisma/client";
 import { sendEmail, getAppUrl } from "@/lib/email";
 import { PasswordResetEmail } from "@/lib/email-templates/password-reset";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import * as React from "react";
 
 export interface AuthState {
@@ -124,7 +125,7 @@ export async function requestPasswordReset(
 
       await sendEmail({
         to: email,
-        subject: "Reset your MagnetOS password",
+        subject: `Reset your ${getPlatformBrand().name} password`,
         react: React.createElement(PasswordResetEmail, { resetUrl, expiresInMinutes: 60 }),
       });
     }

@@ -8,6 +8,7 @@
 import { CreditCard } from "lucide-react";
 import type { ServicePlanItem } from "@/actions/onboarding";
 import { AddServiceDialog } from "@/components/dashboard/AddServiceDialog";
+import { usePlatformBrand } from "@/components/shared/brand-context";
 
 export interface PlanProject {
   projectId: string;
@@ -41,6 +42,7 @@ function formatDate(iso: string | null): string {
 }
 
 export function PlanView({ projects }: { projects: PlanProject[] }) {
+  const { houseName } = usePlatformBrand();
   const multi = projects.length > 1;
   const allVisible = projects.flatMap((p) =>
     p.plan.filter((s) => s.billingStatus !== "CANCELED"),
@@ -177,7 +179,7 @@ export function PlanView({ projects }: { projects: PlanProject[] }) {
               <div className="min-w-0">
                 <p className="text-[14px] font-medium">Billing &amp; payments</p>
                 <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted-foreground">
-                  Billing is handled by your Magnet Marketing account team. Online
+                  Billing is handled by your {houseName} account team. Online
                   payments and invoices are coming soon — for now, anything you add
                   shows as <span className="text-amber-600 dark:text-amber-400">pending payment</span> until
                   we confirm it with you.
