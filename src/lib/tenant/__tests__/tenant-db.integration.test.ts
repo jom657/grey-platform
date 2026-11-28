@@ -104,7 +104,11 @@ run("tenantDb against canary data", () => {
     await expect(getPortalAutomations(B, aClient.id)).resolves.toBeNull();
     const bClient = await prisma.clientAccount.findFirstOrThrow({ where: { agencyId: B }, select: { id: true } });
     await expect(getPortalAutomations(B, bClient.id)).resolves.toEqual(expect.any(Array));
-  });
+    const { getPortalReport } = await import("@/lib/portal/reports");
+    await expect(getPortalReport(B, aClient.id, "month")).resolves.toBeNull();
+    const mine = await getPortalReport(B, bClient.id, "month");
+    expect(JSON.stringify(mine)).not.toContain("CANARY_A_");
+  }, 30_000); // many round trips to the remote database
 
   it("reads shared catalog models but can't write them", async () => {
     const db = tenantDb(B);

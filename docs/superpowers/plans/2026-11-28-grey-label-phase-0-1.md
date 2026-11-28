@@ -238,3 +238,11 @@ git commit -m "docs: white-label phase 0 runbook"
 - [ ] **Step 1: Failing tests.** Grant-to substitution (set / unset), cross-agency: `getPortalClient(B, aClient)` null, `getPortalOnboarding(B, aClient)` null, `savePortalOnboarding(B, aClient, …)` throws and writes nothing, `listPortalClients(B)` has no `CANARY_A_`; action refuses with no agency session and never reads `agencyId` from input.
 - [ ] **Step 2: Implement** the lib, action and pages (StepFields reused; per-step Save; light and dark).
 - [ ] **Step 3: Verify** tests, `npm run test:tenant`, tsc, lint; in the browser as `canary-b-owner`: list shows only Canary B clients, editing and saving an answer persists, A's client URL shows not found.
+
+### Task P3: Portal reports (work, performance, monthly highlights)
+
+**Files:** Create `src/lib/portal/reports.ts`, `src/lib/platform/report-data.ts`, `src/components/portal/PortalReports.tsx`; modify `src/app/(portal)/portal/clients/[clientId]/page.tsx`. Test `src/lib/portal/__tests__/reports.test.ts`, cross-agency case in the tenant suite.
+
+**Interfaces:** `getPortalReport(agencyId, clientId, period: "week" | "month")` → `null` for another agency's client, else `{ period, range, work: WorkDone & { gbpPosts }, reviews: ReviewSummary | null, performance: { state: "ready", metrics, dataThrough } | { state: "not_connected" }, highlights: { month, sections: { key, text }[] }[] }`. Ownership through `tenantDb` first; then `workDone` / `reviewSummary` (src/lib/project-analytics/activity.ts) and the magnet trend queries (read-only) for the client's `magnetClientId`; metrics limited to connected sources. `approvedHighlights(magnetClientId, brandName)` (platform helper; MonthlyHighlight is platform-only): APPROVED only, newest 3, `edited ?? paragraphs`, "Magnet Marketing" / "MagnetOS" replaced by the agency's brand.
+
+- [ ] Failing tests → implement → tests, tenant suite, tsc, lint → browser as a canary owner (work section shows the canary tasks moved to done; performance "not connected"; highlights empty) in light and dark.
