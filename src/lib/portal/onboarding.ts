@@ -1,5 +1,6 @@
 import { tenantDb } from "@/lib/tenant/db";
 import { getProjectFormsData, setProjectFormAnswers, type ProjectFormsView } from "@/lib/onboarding/forms";
+import { swapAccessEmail } from "@/lib/platform/access-email";
 
 // Portal onboarding. Ownership is always checked through tenantDb first; only
 // then do the shared form helpers (the same ones the team's Forms tab and the
@@ -21,27 +22,13 @@ async function ownedProjectId(agencyId: string, clientId: string): Promise<strin
   return client.project?.id ?? null;
 }
 
-/**
- * Agency clients grant access to the platform's account, never the house
- * agency's: the address is swapped in grantTo and in the instruction text
- * (which embeds it). Unset PLATFORM_ACCESS_EMAIL → no address at all.
- */
+/** Agency clients grant access to the platform's account, never the house agency's. */
 function withPlatformAccessEmail(view: ProjectFormsView): ProjectFormsView {
-  const email = process.env.PLATFORM_ACCESS_EMAIL?.trim() || null;
-  const replacement = email ?? "the email your account manager gives you";
   return {
     ...view,
     groups: view.groups.map((g) => ({
       ...g,
-      steps: g.steps.map((s) => ({
-        ...s,
-        fields: s.fields.map((f) => {
-          if (!("grantTo" in f)) return f;
-          const original = f.grantTo ?? "";
-          const instructions = f.instructions?.map((line) => (original ? line.split(original).join(replacement) : line));
-          return { ...f, grantTo: email, ...(instructions ? { instructions } : {}) };
-        }),
-      })),
+      steps: g.steps.map((s) => ({ ...s, fields: s.fields.map(swapAccessEmail) })),
     })),
   };
 }

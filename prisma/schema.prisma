@@ -2877,6 +2877,49 @@ model Agency {
   connections AgencyConnection[]
   signInLinks AgencySignInLink[]
   users       User[]             @relation("AgencyUsers")
+  // Offerings shown on this agency's public intake form, as "CODE:packageKey".
+  intakeOfferings   String[]           @default([])
+  intakeLink        AgencyIntakeLink?
+  intakeSubmissions IntakeSubmission[]
+}
+
+// One public intake link per agency (/start/<token>). Only the token's sha256
+// is stored, so the URL is shown once; rotating replaces it.
+model AgencyIntakeLink {
+  id        String    @id @default(cuid())
+  agencyId  String    @unique
+  agency    Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  createdAt DateTime  @default(now())
+  rotatedAt DateTime?
+}
+
+enum IntakeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// A new client submitted through an agency's intake form, waiting for the
+// platform team to review it. Approve provisions the client and project.
+model IntakeSubmission {
+  id                     String       @id @default(cuid())
+  agencyId               String
+  agency                 Agency       @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  status                 IntakeStatus @default(PENDING)
+  businessName           String
+  contactName            String?
+  contactEmail           String?
+  services               Json
+  answers                Json
+  duplicateOfOtherAgency Boolean      @default(false)
+  projectId              String?
+  reviewedById           String?
+  reviewedAt             DateTime?
+  rejectReason           String?
+  createdAt              DateTime     @default(now())
+
+  @@index([agencyId, status])
 }
 
 // A link the team sends an agency so it signs in to Google itself, without a
