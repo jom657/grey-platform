@@ -26,6 +26,7 @@ PLATFORM_SUPPORT_EMAIL=""
 PLATFORM_GOOGLE_CLIENT_ID=""      # grey account (info@team.marketing) OAuth client
 PLATFORM_GOOGLE_CLIENT_SECRET=""
 PLATFORM_DRIVE_ROOT_ID=""         # grey account Drive root for agency client folders
+PLATFORM_ACCESS_EMAIL=""          # shown to agency clients in "grant access" steps (never the house address); unset = "ask your account manager"
 HOUSE_SENDER_NAME="Magnet Marketing"
 
 # Email — sent via Gmail API (OAuth2). Reuses the Gmail/Drive OAuth

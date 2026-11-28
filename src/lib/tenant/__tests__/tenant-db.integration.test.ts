@@ -90,6 +90,18 @@ run("tenantDb against canary data", () => {
     await expect(db.agencyConnection.findMany()).rejects.toBeInstanceOf(TenantModelError);
   });
 
+  it("portal helpers: B sees only its own clients and can't open or edit A's", async () => {
+    const { listPortalClients, getPortalClient } = await import("@/lib/portal/clients");
+    const { getPortalOnboarding, savePortalOnboarding, PortalNotFoundError } = await import("@/lib/portal/onboarding");
+    const aClient = await prisma.clientAccount.findFirstOrThrow({ where: { agencyId: A }, select: { id: true } });
+    const list = await listPortalClients(B);
+    expect(list.length).toBeGreaterThan(0);
+    expect(JSON.stringify(list)).not.toContain("CANARY_A_");
+    await expect(getPortalClient(B, aClient.id)).resolves.toBeNull();
+    await expect(getPortalOnboarding(B, aClient.id)).resolves.toBeNull();
+    await expect(savePortalOnboarding(B, aClient.id, { business_name: "x" })).rejects.toBeInstanceOf(PortalNotFoundError);
+  });
+
   it("reads shared catalog models but can't write them", async () => {
     const db = tenantDb(B);
     await expect(db.question.findMany({ take: 1 })).resolves.toEqual(expect.any(Array));

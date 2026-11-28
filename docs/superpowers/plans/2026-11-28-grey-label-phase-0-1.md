@@ -216,3 +216,25 @@ git commit -m "docs: white-label phase 0 runbook"
 - [ ] **Step 2: Run** `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build`, and `npm run test:tenant` against `platform_staging`. Expected: all pass.
 - [ ] **Step 3: Walk the checklist** on staging and fill every row.
 - [ ] **Step 4: Commit** `docs: grey-label phase 1 sign-off checklist`.
+
+---
+
+## Phase 2 (agency portal), added 2026-11-28
+
+### Task P1: Portal clients list and onboarding edit
+
+**Files:**
+- Create: `src/lib/portal/clients.ts`, `src/lib/portal/onboarding.ts`, `src/actions/portal.ts`, `src/app/(portal)/portal/clients/[clientId]/page.tsx`, `src/components/portal/PortalOnboardingForm.tsx`, `src/components/portal/PortalClientList.tsx`
+- Modify: `src/lib/onboarding/forms.ts` (`FormFieldView` gains optional `options`, `help`, `placeholder`, `required`, `instructions`, `grantTo`, additive), `src/app/(portal)/portal/page.tsx`, `.env.example` + `docs/environment-variables.md` (`PLATFORM_ACCESS_EMAIL`)
+- Test: `src/lib/portal/__tests__/onboarding.test.ts`, `src/actions/__tests__/portal.test.ts`, cases added to `src/lib/tenant/__tests__/tenant-db.integration.test.ts`
+
+**Interfaces:**
+- `listPortalClients(agencyId)`: `{ id, businessName, status, projectId, onboardingPct }[]` via `tenantDb` only.
+- `getPortalClient(agencyId, clientId)`: `{ id, businessName, status, projectId } | null` via `tenantDb` (another agency's id → `null`).
+- `getPortalOnboarding(agencyId, clientId)`: `ProjectFormsView | null`, ownership checked through `tenantDb` first; every field's `grantTo` replaced by `PLATFORM_ACCESS_EMAIL` (unset → `null`, the UI says to ask the account manager).
+- `savePortalOnboarding(agencyId, clientId, values)`: ownership through `tenantDb`, then `setProjectFormAnswers`; unknown client → `PortalNotFoundError`.
+- Server action `savePortalOnboardingAnswers(clientId, values)`: agency from `agencyAuth()` only (never the body); zod-validated (≤ 200 keys, values ≤ 20 kB as JSON); returns `{ ok: true, completion } | { ok: false, error }`.
+
+- [ ] **Step 1: Failing tests.** Grant-to substitution (set / unset), cross-agency: `getPortalClient(B, aClient)` null, `getPortalOnboarding(B, aClient)` null, `savePortalOnboarding(B, aClient, …)` throws and writes nothing, `listPortalClients(B)` has no `CANARY_A_`; action refuses with no agency session and never reads `agencyId` from input.
+- [ ] **Step 2: Implement** the lib, action and pages (StepFields reused; per-step Save; light and dark).
+- [ ] **Step 3: Verify** tests, `npm run test:tenant`, tsc, lint; in the browser as `canary-b-owner`: list shows only Canary B clients, editing and saving an answer persists, A's client URL shows not found.

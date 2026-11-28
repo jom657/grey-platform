@@ -1,0 +1,42 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { ArrowLeft, ClipboardList } from "lucide-react";
+import { agencyAuth } from "@/lib/auth";
+import { getPortalClient } from "@/lib/portal/clients";
+import { getPortalOnboarding } from "@/lib/portal/onboarding";
+import { PortalOnboardingForm } from "@/components/portal/PortalOnboardingForm";
+
+export default async function PortalClientPage({ params }: { params: Promise<{ clientId: string }> }) {
+  const me = await agencyAuth();
+  if (!me) redirect("/client-login");
+  const { clientId } = await params;
+  const client = await getPortalClient(me.agencyId, clientId);
+  if (!client) notFound();
+  const forms = await getPortalOnboarding(me.agencyId, clientId);
+
+  return (
+    <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
+      <Link href="/portal" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="h-4 w-4" />
+        All clients
+      </Link>
+      <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">{client.businessName}</h1>
+
+      <section className="mt-8">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+            <ClipboardList className="h-4 w-4" />
+          </div>
+          <h2 className="text-base font-semibold tracking-tight text-foreground">Onboarding</h2>
+        </div>
+        {forms ? (
+          <PortalOnboardingForm clientId={client.id} forms={forms} />
+        ) : (
+          <p className="mt-4 rounded-2xl border border-border/60 bg-card px-5 py-8 text-center text-sm text-muted-foreground">
+            The onboarding form will appear here once this client is set up.
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}
