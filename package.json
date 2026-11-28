@@ -12,7 +12,8 @@
     "lint": "eslint",
     "postinstall": "npx prisma generate",
     "db:seed": "tsx prisma/seed.ts",
-    "test": "jest"
+    "test": "jest",
+    "db:seed:canary": "tsx prisma/seed-canary.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.82.0",

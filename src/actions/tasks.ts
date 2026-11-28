@@ -776,7 +776,8 @@ export async function getMentionableUsers(
   if (!session?.user) return [];
 
   const team = await prisma.user.findMany({
-    where: { isActive: true, role: { not: "CLIENT" } },
+    // Team only: never clients or agency staff (AGENCY).
+    where: { isActive: true, role: { in: ["ADMIN", "MANAGER", "MEMBER"] } },
     select: { id: true, name: true, email: true, image: true },
     orderBy: [{ name: "asc" }, { email: "asc" }],
   });

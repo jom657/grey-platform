@@ -61,7 +61,8 @@ export async function findWhiteLabelRecipients(emails: string[]): Promise<Set<st
   // missing an email is the smaller harm than exposing us to a white-label client.
   const team = await prisma.user.findMany({
     where: {
-      role: { not: "CLIENT" },
+      // Team only: agency staff (AGENCY) are not exempt.
+      role: { in: ["ADMIN", "MANAGER", "MEMBER"] },
       isActive: true,
       OR: [...hits].map((email) => ({ email: { equals: email, mode: "insensitive" as const } })),
     },

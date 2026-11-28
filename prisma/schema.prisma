@@ -36,6 +36,12 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Agency staff (role AGENCY) only: which agency they belong to and their
+  // role there. Null for team and client users.
+  agencyId   String?
+  agency     Agency?         @relation("AgencyUsers", fields: [agencyId], references: [id], onDelete: SetNull)
+  agencyRole AgencyUserRole?
+
   videoProjects VideoProject[]
 
   // Set the first time a CLIENT user finishes OR skips the guided product
@@ -79,6 +85,8 @@ model User {
   approvalBoardsCreated  ApprovalBoard[]             @relation("ApprovalBoardCreator")
   approvalItemsDecided   ApprovalItem[]              @relation("ApprovalItemDecider")
   museKeysCreated        MuseKey[]                   @relation("MuseKeyCreator")
+
+  @@index([agencyId])
 }
 
 model Project {
@@ -491,6 +499,12 @@ enum Role {
   MANAGER
   MEMBER
   CLIENT
+  AGENCY
+}
+
+enum AgencyUserRole {
+  OWNER
+  STAFF
 }
 
 enum Priority {
@@ -2862,6 +2876,7 @@ model Agency {
   clients     ClientAccount[]
   connections AgencyConnection[]
   signInLinks AgencySignInLink[]
+  users       User[]             @relation("AgencyUsers")
 }
 
 // A link the team sends an agency so it signs in to Google itself, without a

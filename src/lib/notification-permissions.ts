@@ -123,7 +123,8 @@ export function canReceiveNotification(
   context?: NotificationContext,
   userId?: string
 ): boolean {
-  const permission = PERMISSION_MATRIX[event]?.[userRole];
+  // Roles missing from the matrix (AGENCY staff) receive no team notifications.
+  const permission = (PERMISSION_MATRIX[event] as Partial<Record<Role, PermissionValue>> | undefined)?.[userRole];
 
   if (permission === undefined) {
     return false;
