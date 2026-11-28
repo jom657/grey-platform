@@ -2,6 +2,7 @@
 // media the agency Google account can read, apply the caps, and create each project's
 // folder in the agency's "Video Editor" results folder.
 import { getDriveClient } from "@/lib/google-drive";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 export type SourceKind = "VIDEO" | "IMAGE" | "AUDIO";
 export type SourceFile = { driveFileId: string; name: string; mimeType: string; sizeBytes: number; kind: SourceKind; folder: string };
@@ -124,5 +125,6 @@ export const resultsFolderId = () => process.env.VIDEO_EDITOR_DRIVE_ROOT || RESU
 
 /** `<results folder>/<title>/` (a new folder per project). Source folders are never written to. */
 export async function ensureOutputFolder(title: string): Promise<string> {
+  assertOutboundAllowed("drive", resultsFolderId());
   return createFolder(resultsFolderId(), title);
 }

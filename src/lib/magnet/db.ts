@@ -1,4 +1,5 @@
 import { Pool, type QueryResult, type QueryResultRow } from "pg";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 const globalForMagnet = globalThis as unknown as {
   magnetReadPool: Pool | undefined;
@@ -54,6 +55,8 @@ export async function magnetExecute<T extends QueryResultRow = QueryResultRow>(
   text: string,
   params: ReadonlyArray<unknown> = []
 ): Promise<QueryResult<T>> {
+  // The magnet DB is the live one MagnetOS also uses: writes only in live.
+  assertOutboundAllowed("magnet", "");
   return getWritePool().query<T>(text, params as unknown[]);
 }
 

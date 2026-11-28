@@ -1,5 +1,6 @@
 import { getDriveClient } from "@/lib/google-drive";
 import type { GbpAutomationConfig } from "@prisma/client";
+import { outboundAllowed } from "@/lib/platform/outbound";
 
 /** Drive's direct-content URL — Google fetches this when creating a post/media. */
 export function driveDirectUrl(fileId: string): string {
@@ -23,6 +24,7 @@ export async function pickPostImage(
   config: GbpAutomationConfig
 ): Promise<{ driveFileId: string; publicUrl: string } | null> {
   if (!config.postDriveFolderId) return null;
+  if (!outboundAllowed("drive", config.postDriveFolderId)) return null;
   const drive = getDriveClient();
   if (!drive) return null;
 

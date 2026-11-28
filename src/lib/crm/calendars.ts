@@ -8,6 +8,7 @@
 // for resolving the right location from project context.
 
 import { crmFetchJson } from "./client";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 /** One calendar configured in a sub-account. The Messages-style
  *  picker uses these to filter the appointment list. */
@@ -281,6 +282,7 @@ export type CreateAppointmentInput = {
 export async function createAppointment(
   args: CreateAppointmentInput
 ): Promise<{ id: string }> {
+  assertOutboundAllowed("crm", args.contactId);
   const payload: Record<string, unknown> = {
     locationId: args.locationId,
     calendarId: args.calendarId,

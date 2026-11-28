@@ -1,3 +1,4 @@
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 // Minimal WordPress REST client (application-password Basic auth). Used by the
 // photo automation (media library + the first Gutenberg gallery on a chosen
 // page) and the blog automation (live posts). Never restructures a page:
@@ -17,6 +18,7 @@ async function wpFetch(
   path: string,
   init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}
 ) {
+  if ((init.method ?? "GET").toUpperCase() !== "GET") assertOutboundAllowed("wordpress", creds.siteUrl);
   const res = await fetch(`${creds.siteUrl}/wp-json/wp/v2${path}`, {
     ...init,
     headers: headers(creds, init.headers ?? {}),

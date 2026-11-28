@@ -1,6 +1,7 @@
 import { google } from "googleapis";
 import { render } from "@react-email/components";
 import type { ReactElement } from "react";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 // Initialize OAuth2 client
 export function getGmailClient() {
@@ -166,6 +167,7 @@ export async function sendEmailViaGmail({
   replyTo,
   fromName,
 }: GmailSendOptions): Promise<GmailSendResult> {
+  for (const r of [...(Array.isArray(to) ? to : [to]), ...(cc ?? [])]) assertOutboundAllowed("email", r);
   const gmail = getGmailClient();
 
   if (!gmail) {

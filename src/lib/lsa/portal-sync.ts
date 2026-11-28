@@ -1,6 +1,7 @@
 import { agencyForLsaCustomer } from "@/lib/agencies/google";
 import prisma from "@/lib/prisma";
 import { LsaLeadStatus } from "@prisma/client";
+import { outboundAllowed } from "@/lib/platform/outbound";
 
 export type PortalAction = "BOOKED" | "ARCHIVE";
 
@@ -36,6 +37,9 @@ export async function pushLeadStatusToPortal(params: {
   googleLeadId: string;
   action: PortalAction;
 }): Promise<PortalSyncResult> {
+  if (!outboundAllowed("lsa", params.googleLeadId)) {
+    return { ok: false, code: "NOT_CONFIGURED", error: "LSA portal sync is off (OUTBOUND_MODE)" };
+  }
   const base = process.env.CLAUDE_SIDECAR_URL;
   const token = process.env.CLAUDE_SIDECAR_TOKEN;
   if (!base || !token) {

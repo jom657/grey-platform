@@ -1,6 +1,7 @@
 import { google, drive_v3 } from "googleapis";
 import prisma from "@/lib/prisma";
 import { broadcastMessage } from "./broadcaster";
+import { outboundAllowed } from "@/lib/platform/outbound";
 
 const WHATSAPP_SUBFOLDER_NAME = "Whatsapp Files";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
@@ -123,6 +124,7 @@ export async function archiveWhatsappMediaToDrive(input: {
   bearerToken?: string;
 }): Promise<void> {
   const { messageId, whapiUrl, mimeType, filename, projectId, bearerToken } = input;
+  if (!outboundAllowed("drive", projectId)) return;
 
   try {
     // Resolve the project's task-attachments Drive folder. If none is

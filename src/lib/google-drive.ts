@@ -1,5 +1,6 @@
 import { google, drive_v3 } from "googleapis";
 import { Readable } from "stream";
+import { assertOutboundAllowed, outboundAllowed } from "@/lib/platform/outbound";
 
 /** OAuth2 client for Google APIs (reuses the Gmail OAuth credentials). null = not configured. */
 export function getGoogleOAuthClient() {
@@ -125,6 +126,7 @@ export async function uploadFileToDrive(
     mimeType: string;
   }
 ): Promise<UploadResult> {
+  if (!outboundAllowed("drive", folderId)) return { success: false, error: "Drive writes are off (OUTBOUND_MODE)" };
   const drive = getDriveClient();
 
   if (!drive) {
@@ -174,6 +176,7 @@ export async function ensureChildFolder(
   parentFolderId: string,
   name: string
 ): Promise<string | null> {
+  if (!outboundAllowed("drive", parentFolderId)) return null;
   const drive = getDriveClient();
   if (!drive) return null;
 
@@ -212,6 +215,7 @@ export async function ensureChildFolder(
 export async function deleteFileFromDrive(
   fileId: string
 ): Promise<{ success: boolean; error?: string }> {
+  if (!outboundAllowed("drive", fileId)) return { success: false, error: "Drive writes are off (OUTBOUND_MODE)" };
   const drive = getDriveClient();
 
   if (!drive) {
@@ -349,6 +353,7 @@ export async function copyFolderTreeWith(
   destParentId: string,
   depth = 0
 ): Promise<{ folderId: string; filesCopied: number }> {
+  assertOutboundAllowed("drive", destParentId);
   const srcMeta = await drive.files.get({
     fileId: sourceFolderId,
     fields: "id, name",

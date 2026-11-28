@@ -9,6 +9,7 @@ import { downloadFile } from "@/lib/blog/video/drive";
 import { localMapFor } from "@/lib/blog/template/map";
 import { stateFromAddress } from "@/lib/photos/service-area";
 import { notifyDiscord } from "@/lib/notifications/discord";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 export const STALE_UPLOAD_MS = 30 * 60 * 1000;
 // Every Google call ends well inside the stale window, so a reclaimed row can't
@@ -157,6 +158,7 @@ async function googleError(res: { status: number; text: () => Promise<string> })
 }
 
 export async function uploadBlogVideo(postId: string, userId: string): Promise<UploadResult> {
+  assertOutboundAllowed("youtube", postId);
   const inputs = await loadUploadInputs(postId);
   if (!inputs) return { ok: false, error: "Post not found" };
   const { post, video, connection, gate } = inputs;

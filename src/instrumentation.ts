@@ -1,5 +1,17 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Safe mode: with OUTBOUND_MODE off (the default) nothing in the background
+    // starts — no scheduler, no workers, no WhatsApp connection. A copied
+    // database must never act on real clients. Sends are also refused at the
+    // send layer (src/lib/platform/outbound.ts), for the inline fallbacks.
+    const { shouldStartBackgroundJobs, getOutboundMode } = await import("@/lib/platform/outbound");
+    if (!shouldStartBackgroundJobs()) {
+      console.log(
+        `[instrumentation] OUTBOUND_MODE=${getOutboundMode()}: scheduler, workers and WhatsApp connection not started`
+      );
+      return;
+    }
+
     // Boot the cron scheduler FIRST, in its own try/catch. It's synchronous and
     // must never be blocked by a slow/hanging startup step — previously it ran
     // AFTER an awaited WhatsApp auto-connect, so a pending baileys connection

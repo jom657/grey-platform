@@ -1,6 +1,7 @@
 import { Readable } from "stream";
 import { getDriveClient, getDriveAccessToken } from "@/lib/google-drive";
 import { toPreviewJpeg } from "@/lib/photos/image";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 const FOLDER = "application/vnd.google-apps.folder";
 const IMAGE_RE = /^image\/(jpeg|png|webp|heic|heif)$/;
@@ -56,6 +57,7 @@ export async function findChildFolder(parentId: string, name: string): Promise<s
 }
 
 export async function ensureChildFolder(parentId: string, name: string): Promise<string> {
+  assertOutboundAllowed("drive", parentId);
   const existing = await findChildFolder(parentId, name);
   if (existing) return existing;
   const res = await drive().files.create({
@@ -99,6 +101,7 @@ export async function fetchFullImage(fileId: string): Promise<Buffer> {
 
 /** Upload (or replace a same-named file) and share anyone-with-link so GBP can fetch it. */
 export async function uploadJpeg(buf: Buffer, filename: string, parentId: string): Promise<string> {
+  assertOutboundAllowed("drive", parentId);
   const existing = await drive().files.list({
     q: `'${parentId}' in parents and name = '${esc(filename)}' and trashed = false`,
     fields: "files(id)",

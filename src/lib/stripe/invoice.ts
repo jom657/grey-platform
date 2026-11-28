@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 export type InvoiceLineInput = { description: string; amountCents: number };
 export type SendInvoiceOpts = { daysUntilDue?: number; memo?: string };
@@ -28,6 +29,7 @@ export async function sendStripeInvoice(params: {
   memo?: string;
   idempotencyKey: string;
 }): Promise<{ invoiceId: string; hostedInvoiceUrl: string | null }> {
+  assertOutboundAllowed("billing", params.customerId);
   const { stripe, customerId, lineItems, daysUntilDue, memo, idempotencyKey } = params;
 
   for (const li of lineItems) {

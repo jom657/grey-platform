@@ -4,6 +4,7 @@
 import prisma from "@/lib/prisma";
 import { isWhiteLabelTask } from "@/lib/agencies/agency";
 import { buildReplyRaw, readThread, sendGmailReply } from "@/lib/email-replies/gmail";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 export type ReplyEdits = { to: string[]; cc: string[]; subject: string; body: string };
 export type SendResult =
@@ -46,6 +47,7 @@ export async function sendEmailReply(
   userId: string,
   opts: { force?: boolean } = {}
 ): Promise<SendResult> {
+  for (const r of [...edits.to, ...edits.cc]) assertOutboundAllowed("email", r.trim());
   const row = await prisma.emailReply.findUnique({
     where: { id: replyId },
     select: { id: true, taskId: true, threadId: true, status: true, inReplyToMessageId: true, createdAt: true },

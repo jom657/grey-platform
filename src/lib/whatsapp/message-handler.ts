@@ -4,6 +4,7 @@ import { broadcastMessage } from "./broadcaster";
 import { getSocket } from "./connection";
 import { generateTaskFromMessages } from "./ai-task-agent";
 import { whiteLabelAgencyId } from "./group-policy";
+import { outboundAllowed } from "@/lib/platform/outbound";
 
 const CONTEXT_WINDOW = 5; // messages before and after the target to feed AI
 
@@ -137,6 +138,16 @@ export async function handleIncomingMessages({
       console.error("[WhatsApp] failed to process message:", err);
     }
   }
+}
+
+/** "Task created" reply in the group. Non-fatal; refused in safe mode. */
+export async function sendTaskConfirmation(
+  sock: { sendMessage: (jid: string, content: { text: string }) => Promise<unknown> },
+  waGroupId: string,
+  text: string
+): Promise<void> {
+  if (!outboundAllowed("whatsapp", waGroupId)) return;
+  await sock.sendMessage(waGroupId, { text }).catch(() => {});
 }
 
 export async function createTaskFromMessage(
@@ -277,9 +288,7 @@ export async function createTaskFromMessage(
     const subtaskNote = subtaskTitles.length > 0
       ? ` with ${subtaskTitles.length} subtask${subtaskTitles.length > 1 ? "s" : ""}`
       : "";
-    await sock
-      .sendMessage(waGroupId, { text: `✅ Task created${subtaskNote}: *${title.slice(0, 100)}*` })
-      .catch(() => {}); // non-fatal
+    await sendTaskConfirmation(sock, waGroupId, `✅ Task created${subtaskNote}: *${title.slice(0, 100)}*`);
   }
 
   // Re-fetch and broadcast the updated message so clients get complete data
