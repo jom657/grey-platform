@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { CATALOG_MODELS, TENANT_MODELS, TenantModelError, type TenantSpec } from "./model-paths";
 import { scopeArgs, tenantWhere } from "./scope";
+import { assertSafeRelations } from "./relations";
 
 // The only database handle agency (portal) code may use (spec §6.4; ESLint bans
 // @/lib/prisma under src/app/(portal) and src/lib/portal).
@@ -95,6 +96,7 @@ function buildTenantClient(agencyId: string) {
     query: {
       $allModels: {
         async $allOperations({ model, operation, args, query }) {
+          assertSafeRelations(model, args);
           if (CATALOG_MODELS.includes(model)) {
             if (READ_OPS.has(operation)) return query(args);
             throw new TenantModelError(`${model} is read-only from the agency portal`);

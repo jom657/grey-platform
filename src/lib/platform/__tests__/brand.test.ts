@@ -71,3 +71,21 @@ describe("houseBrandName (what Magnet's own clients see)", () => {
     expect(houseBrandName()).toBe("Magnet Marketing");
   });
 });
+
+describe("house name never ships to agency-facing pages", () => {
+  // The root layout wraps /portal, /start and /client-login: it must not put
+  // houseBrandName() into the client-side brand context (it would be in the
+  // page data). Only the team/house dashboard layout may.
+  const fs = jest.requireActual("fs") as typeof import("fs");
+  const path = jest.requireActual("path") as typeof import("path");
+  const root = fs.readFileSync(path.join(__dirname, "..", "..", "..", "app", "layout.tsx"), "utf8");
+  const dashboard = fs.readFileSync(path.join(__dirname, "..", "..", "..", "app", "(dashboard)", "layout.tsx"), "utf8");
+
+  it("the root layout doesn't use houseBrandName", () => {
+    expect(root).not.toMatch(/houseBrandName/);
+  });
+
+  it("the dashboard layout provides the house name", () => {
+    expect(dashboard).toMatch(/houseBrandName\(\)/);
+  });
+});

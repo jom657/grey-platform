@@ -65,7 +65,23 @@ it("shows only metrics from connected sources", async () => {
   expect(approvedHighlights).toHaveBeenCalledWith(7, "Acme SEO");
 });
 
+it("scrubs the house name from task and blog titles shown to the agency", async () => {
+  clientFindFirst.mockResolvedValue({ id: "c1", project: { id: "p1", magnetClientId: null } });
+  workDone.mockResolvedValueOnce({
+    tasks: [{ id: "t1", title: "Add to Magnet GBP login", board: "B", at: "2026-11-20T00:00:00Z" }],
+    taskCount: 1,
+    blogPosts: [{ title: "MagnetOS tips", url: null, at: "2026-11-20T00:00:00Z" }],
+    photosPublished: 0,
+    seoFixesDone: 0,
+    reviewReplies: 0,
+  } as never);
+  const r = await getPortalReport("B", "c1", "month");
+  expect(JSON.stringify(r)).not.toMatch(/Magnet/);
+  expect(r!.work.tasks[0].title).toBe("Add to Acme SEO GBP login");
+});
+
 it("replaces the house agency's name in highlight text", () => {
   expect(sanitizeHouseName("Magnet Marketing grew traffic; MagnetOS shows it.", "Acme SEO")).toBe("Acme SEO grew traffic; Acme SEO shows it.");
   expect(sanitizeHouseName("A magnetic month.", "Acme SEO")).toBe("A magnetic month.");
+  expect(sanitizeHouseName("Ask MagBot or Magnet, or mail access@magnetmarketingseo.com", "Acme SEO")).toBe("Ask Acme SEO or Acme SEO, or mail Acme SEO");
 });

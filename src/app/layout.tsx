@@ -3,7 +3,7 @@ import localFont from "next/font/local";
 import { Providers } from "@/components/providers";
 import { Toaster } from "sonner";
 import { BrandProvider } from "@/components/shared/brand-context";
-import { getPlatformBrand, houseBrandName } from "@/lib/platform/brand";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import "./globals.css";
 
 // Bundled in the repo (src/app/fonts, see its README) so a build never needs Google
@@ -61,7 +61,7 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} ${plusJakartaSans.variable} antialiased`}
         suppressHydrationWarning
       >
-        <BrandProvider brand={{ name, logoLightUrl, logoDarkUrl, houseName: houseBrandName() }}>
+        <BrandProvider brand={{ name, logoLightUrl, logoDarkUrl, houseName: "" }}>
           <Providers>{children}</Providers>
         </BrandProvider>
         <Toaster richColors position="top-right" />

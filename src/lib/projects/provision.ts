@@ -201,11 +201,18 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
   if (clientEmail && clientDedupKey) {
     const keyless = await prisma.project.findMany({
       where: { clientDedupKey: null, clientUsers: { some: { email: clientEmail } } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, clientAccount: { select: { agencyId: true } } },
     });
     const wantName = normalizeBusinessName(name);
     const match = keyless.find((p) => normalizeBusinessName(p.name) === wantName);
     if (match) {
+      // Check the agency before writing anything to the matched project.
+      if (match.clientAccount && agency && match.clientAccount.agencyId !== agency.id) {
+        throw new ProvisionError(
+          "This project's client is under another agency. Move it there first, or check the details.",
+          409,
+        );
+      }
       let adopted = true;
       try {
         await prisma.project.update({ where: { id: match.id }, data: { clientEmail, clientDedupKey } });

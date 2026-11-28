@@ -7,7 +7,7 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { findAgencyByIntakeToken, rotateIntakeLink } from "@/lib/intake/links";
 import { allowedSelections, buildIntakeForm } from "@/lib/intake/form";
-import { checkIntakeRateLimit } from "@/lib/intake/rate-limit";
+import { checkIntakeRateLimit, recordIntakeSubmission } from "@/lib/intake/rate-limit";
 import { provisionProject, ProvisionError } from "@/lib/projects/provision";
 import { setProjectFormAnswers } from "@/lib/onboarding/forms";
 import { queueClientDriveFolder } from "@/lib/agencies/drive-folders";
@@ -24,9 +24,11 @@ export type SubmitIntakeResult =
   | { ok: false; fieldErrors: Record<string, string> }
   | { ok: false; error: "rate_limited" | "invalid_link" };
 
+/** The IP our proxy saw: the right-most X-Forwarded-For entry (left ones are client-supplied). */
 async function clientIp(): Promise<string> {
   const h = await headers();
-  return (h.get("x-forwarded-for") ?? "").split(",")[0]?.trim() ?? "";
+  const hops = (h.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return hops[hops.length - 1] ?? "";
 }
 
 function str(v: unknown): string | null {
@@ -44,7 +46,8 @@ export async function submitIntake(
   if (payload?.website2) return { ok: true };
 
   const linkKey = `link:${createHash("sha256").update(String(token)).digest("hex").slice(0, 32)}`;
-  if (!(await checkIntakeRateLimit(linkKey, await clientIp())).ok) return { ok: false, error: "rate_limited" };
+  const ip = await clientIp();
+  if (!(await checkIntakeRateLimit(linkKey, ip)).ok) return { ok: false, error: "rate_limited" };
 
   const posted = Array.isArray(payload?.offerings) ? payload.offerings.filter((o) => typeof o === "string") : [];
   const form = await buildIntakeForm(agency, posted);
@@ -87,6 +90,7 @@ export async function submitIntake(
       answers: answers as object,
     },
   });
+  await recordIntakeSubmission(linkKey, ip);
   return { ok: true };
 }
 

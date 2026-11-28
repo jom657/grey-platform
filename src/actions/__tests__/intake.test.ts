@@ -2,7 +2,8 @@
 const findAgencyByIntakeToken = jest.fn();
 jest.mock("@/lib/intake/links", () => ({ findAgencyByIntakeToken, rotateIntakeLink: jest.fn() }));
 const checkIntakeRateLimit = jest.fn(async () => ({ ok: true }));
-jest.mock("@/lib/intake/rate-limit", () => ({ checkIntakeRateLimit }));
+const recordIntakeSubmission = jest.fn(async () => undefined);
+jest.mock("@/lib/intake/rate-limit", () => ({ checkIntakeRateLimit, recordIntakeSubmission }));
 const buildIntakeForm = jest.fn(async () => ({
   offerings: [{ code: "SEO", packageKey: "local", label: "Local SEO" }],
   groups: [
@@ -98,9 +99,15 @@ describe("submitIntake", () => {
     expect(submissionCreate).not.toHaveBeenCalled();
   });
 
-  it("rate-limits by link and by the client's first forwarded IP", async () => {
+  it("rate-limits by link and by the IP the trusted proxy saw (right-most entry)", async () => {
     await submitIntake("tok", { offerings: [], answers: { companyName: "X" } });
-    expect(checkIntakeRateLimit).toHaveBeenCalledWith(expect.stringMatching(/^link:/), "1.2.3.4");
+    expect(checkIntakeRateLimit).toHaveBeenCalledWith(expect.stringMatching(/^link:/), "10.0.0.1");
+    expect(recordIntakeSubmission).toHaveBeenCalledWith(expect.stringMatching(/^link:/), "10.0.0.1");
+  });
+
+  it("doesn't count a submission that fails validation", async () => {
+    await submitIntake("tok", { offerings: [], answers: {} });
+    expect(recordIntakeSubmission).not.toHaveBeenCalled();
   });
 
   it("returns field errors for missing required answers", async () => {

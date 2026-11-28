@@ -5,6 +5,7 @@ import { getMagnetClient, resolveWindow } from "@/lib/magnet/queries";
 import { computeClientTrends, type TrendMetric } from "@/lib/magnet/trend-queries";
 import { gbpLocationIdsOf } from "@/lib/magnet/gbp-queries";
 import { agencyBrandName, approvedHighlights, type ReportHighlight } from "@/lib/platform/report-data";
+import { sanitizeHouseName } from "@/lib/platform/report-text";
 
 // Portal reports for one of the agency's clients: work delivered (all
 // clients), performance (only from connected sources in the read-only
@@ -59,13 +60,17 @@ export async function getPortalReport(agencyId: string, clientId: string, period
   const current = { start: day(win.currentStart), end: day(win.currentEnd) };
   const prior = { start: day(win.priorStart), end: day(win.priorEnd) };
 
-  const [work, gbpPosts, reviews] = await Promise.all([
+  const [work, gbpPosts, reviews, brandName] = await Promise.all([
     client.project
       ? workDone(client.project.id, client.id, current.start, current.end)
       : Promise.resolve<WorkDone>({ tasks: [], taskCount: 0, blogPosts: [], photosPublished: 0, seoFixesDone: 0, reviewReplies: 0 }),
     db.gbpPost.count({ where: { clientAccountId: client.id, status: "PUBLISHED", publishedAt: { gte: current.start, lt: current.end } } }),
     reviewSummary(client.id, current, prior),
+    agencyBrandName(agencyId),
   ]);
+  // Internal task and post titles can name the house agency: scrub them.
+  work.tasks = work.tasks.map((t) => ({ ...t, title: sanitizeHouseName(t.title, brandName) }));
+  work.blogPosts = work.blogPosts.map((b) => ({ ...b, title: sanitizeHouseName(b.title, brandName) }));
 
   let performance: PortalReport["performance"] = { state: "not_connected" };
   let highlights: ReportHighlight[] = [];
@@ -100,7 +105,7 @@ export async function getPortalReport(agencyId: string, clientId: string, period
           }),
         };
       }
-      highlights = await approvedHighlights(magnetId, await agencyBrandName(agencyId));
+      highlights = await approvedHighlights(magnetId, brandName);
     }
   }
 

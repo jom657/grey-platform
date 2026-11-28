@@ -40,13 +40,24 @@ async function record(bucket: string, ms: number, nowMs: number): Promise<void> 
   }
 }
 
-/** `linkKey` identifies the link (never the raw token); `ip` may be empty. */
-export async function checkIntakeRateLimit(linkKey: string, ip: string, nowMs: number = Date.now()): Promise<{ ok: boolean }> {
+function bucketsFor(linkKey: string, ip: string) {
   const buckets = [{ key: `intake:${linkKey}`, ...LIMITS.link }];
   if (ip) buckets.push({ key: `intake:ip:${ip}`, ...LIMITS.ip });
-  for (const b of buckets) {
+  return buckets;
+}
+
+/**
+ * Whether another submission is allowed. Spends nothing: call
+ * recordIntakeSubmission only for accepted submissions, so junk or invalid
+ * posts can't lock an agency's link. `linkKey` never contains the raw token.
+ */
+export async function checkIntakeRateLimit(linkKey: string, ip: string, nowMs: number = Date.now()): Promise<{ ok: boolean }> {
+  for (const b of bucketsFor(linkKey, ip)) {
     if ((await count(b.key, b.ms, nowMs)) >= b.cap) return { ok: false };
   }
-  for (const b of buckets) await record(b.key, b.ms, nowMs);
   return { ok: true };
+}
+
+export async function recordIntakeSubmission(linkKey: string, ip: string, nowMs: number = Date.now()): Promise<void> {
+  for (const b of bucketsFor(linkKey, ip)) await record(b.key, b.ms, nowMs);
 }

@@ -110,6 +110,13 @@ run("tenantDb against canary data", () => {
     expect(JSON.stringify(mine)).not.toContain("CANARY_A_");
   }, 30_000); // many round trips to the remote database
 
+  it("nested include/select can't reach other agencies or platform secrets", async () => {
+    const db = tenantDb(B);
+    await expect(db.automation.findMany({ include: { clients: { include: { clientAccount: true } } } })).rejects.toBeInstanceOf(TenantModelError);
+    await expect(db.clientAccount.findMany({ include: { agency: { include: { connections: true, users: true } } } })).rejects.toBeInstanceOf(TenantModelError);
+    await expect(db.task.findMany({ include: { creator: { include: { tasks: true } } } })).rejects.toBeInstanceOf(TenantModelError);
+  });
+
   it("reads shared catalog models but can't write them", async () => {
     const db = tenantDb(B);
     await expect(db.question.findMany({ take: 1 })).resolves.toEqual(expect.any(Array));
