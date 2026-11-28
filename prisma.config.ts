@@ -2,6 +2,12 @@
 // npm install --save-dev prisma dotenv
 import "dotenv/config";
 import { defineConfig } from "prisma/config";
+import { assertPlatformDatabase } from "./src/lib/platform/db-guard";
+
+// Migrations may only ever touch platform_* databases. Skipped when unset so
+// `prisma generate` (postinstall, Docker build) works without a database.
+if (process.env["DATABASE_URL"]) assertPlatformDatabase(process.env["DATABASE_URL"]);
+if (process.env["SHADOW_DATABASE_URL"]) assertPlatformDatabase(process.env["SHADOW_DATABASE_URL"]);
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
