@@ -3,6 +3,7 @@ import { render } from "@react-email/components";
 import type { ReactElement } from "react";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { houseBrandName } from "@/lib/platform/brand";
+import type { GmailSender } from "@/lib/platform/sender";
 
 // Initialize OAuth2 client
 export function getGmailClient() {
@@ -150,6 +151,11 @@ export interface GmailSendOptions {
   attachments?: GmailAttachment[];
   replyTo?: string;
   fromName?: string;
+  /**
+   * The account to send as (src/lib/platform/sender.ts). sendEmail always
+   * passes one; without it this falls back to the env (house) Gmail.
+   */
+  sender?: GmailSender;
 }
 
 export interface GmailSendResult {
@@ -167,9 +173,10 @@ export async function sendEmailViaGmail({
   attachments,
   replyTo,
   fromName,
+  sender,
 }: GmailSendOptions): Promise<GmailSendResult> {
   for (const r of [...(Array.isArray(to) ? to : [to]), ...(cc ?? [])]) assertOutboundAllowed("email", r);
-  const gmail = getGmailClient();
+  const gmail = sender ? google.gmail({ version: "v1", auth: sender.auth }) : getGmailClient();
 
   if (!gmail) {
     console.warn("Gmail API not configured. Email not sent.");
@@ -179,11 +186,11 @@ export async function sendEmailViaGmail({
   try {
     const html = await render(react);
     const recipients = Array.isArray(to) ? to : [to];
-    const fromEmail = process.env.GMAIL_USER_EMAIL || "noreply@example.com";
+    const fromEmail = sender?.fromEmail ?? (process.env.GMAIL_USER_EMAIL || "noreply@example.com");
     const rawMessage = buildRawEmail({
       to: recipients,
       cc,
-      fromName: fromName ?? houseBrandName(),
+      fromName: fromName ?? sender?.fromName ?? houseBrandName(),
       fromEmail,
       replyTo,
       subject,

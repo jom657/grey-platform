@@ -7,6 +7,13 @@ jest.mock("@/lib/gmail", () => ({
 jest.mock("@/lib/agencies/recipients", () => ({
   findWhiteLabelRecipients: jest.fn(),
 }));
+// Sender choice has its own tests (platform/__tests__/sender.test.ts); here it's the house sender.
+const houseSenderStub = { auth: {}, fromEmail: "house@x.test", fromName: "House" };
+jest.mock("@/lib/platform/sender", () => ({
+  pickSenderKind: jest.fn(async () => "house"),
+  houseSender: jest.fn(() => houseSenderStub),
+  platformSender: jest.fn(async () => null),
+}));
 
 import { sendEmail } from "@/lib/email";
 import { sendEmailViaGmail } from "@/lib/gmail";
@@ -53,6 +60,6 @@ it("sends nothing when the recipient lookup fails", async () => {
 it("leaves a normal send unchanged", async () => {
   mockRecipients([]);
   const r = await sendEmail({ to: "team@y.com", cc: ["a@y.com"], subject: "s", react: el, fromName: "N" });
-  expect(gmail.mock.calls[0][0]).toMatchObject({ to: "team@y.com", cc: ["a@y.com"], fromName: "N" });
+  expect(gmail.mock.calls[0][0]).toMatchObject({ to: "team@y.com", cc: ["a@y.com"], fromName: "N", sender: houseSenderStub });
   expect(r).toEqual({ success: true, id: "m1", error: undefined });
 });

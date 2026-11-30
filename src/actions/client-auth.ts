@@ -60,26 +60,24 @@ export async function requestClientCode(
         expiresAt: new Date(Date.now() + CODE_TTL_MS),
       },
     });
-    if (isAgencyUser) {
-      // Agency mail goes out from the grey sender only (CLAUDE.md grey-label
-      // rule 2), which isn't built yet (Task 7): never Magnet's Gmail. Local
-      // dev logs the code so agency sign-in can be tested.
-      if (process.env.NODE_ENV === "development") {
-        console.info(`[client-auth] dev only: sign-in code for ${normalized}: ${code}`);
-      } else {
-        console.warn("[client-auth] agency sign-in code not sent: grey sender not connected");
-      }
-      return { success: true, expiresInSeconds: Math.floor(CODE_TTL_MS / 1000) };
+    // Local dev logs agency codes (outbound mail is off there) so agency
+    // sign-in can be tested. Never outside development.
+    if (isAgencyUser && process.env.NODE_ENV === "development") {
+      console.info(`[client-auth] dev only: sign-in code for ${normalized}: ${code}`);
     }
     try {
-      await sendEmail({
+      const result = await sendEmail({
         to: normalized,
         subject: "Your sign-in code",
         react: ClientCodeEmail({
           code,
           expiresInMinutes: Math.floor(CODE_TTL_MS / 60_000),
         }),
+        // Agency mail goes out only as the platform grey account (CLAUDE.md
+        // grey-label rule 2): not connected means not sent, never Magnet's Gmail.
+        ...(isAgencyUser ? { platformOnly: true } : {}),
       });
+      if (!result.success) console.warn("[client-auth] sign-in code not sent:", result.error);
     } catch (err) {
       // Don't leak failures to the caller — generic success regardless.
       console.error("[client-auth] failed to send code email:", err);

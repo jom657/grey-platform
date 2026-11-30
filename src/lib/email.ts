@@ -1,5 +1,7 @@
 import { findWhiteLabelRecipients } from './agencies/recipients';
 import { sendEmailViaGmail, type GmailAttachment } from './gmail';
+import { assertOutboundAllowed } from './platform/outbound';
+import { houseSender, pickSenderKind, platformSender } from './platform/sender';
 
 export type SendEmailAttachment = GmailAttachment;
 
@@ -11,7 +13,10 @@ export interface SendEmailOptions {
   text?: string;
   attachments?: SendEmailAttachment[];
   replyTo?: string;
+  /** Display name for mail from the house sender. The platform sender always uses the platform brand. */
   fromName?: string;
+  /** Agency-facing mail (e.g. agency sign-in codes): only ever the platform grey sender. */
+  platformOnly?: boolean;
 }
 
 export interface SendEmailResult {
@@ -26,6 +31,10 @@ export interface SendEmailResult {
  * Send an email using Gmail API. The single guard against emailing a
  * white-label client: their addresses are dropped here, and if the lookup fails
  * nothing is sent, because a stray email would expose us to them.
+ *
+ * Then the sender (src/lib/platform/sender.ts): Magnet's own clients get the
+ * house Gmail; everything else goes out as the platform grey account, and if
+ * that isn't connected nothing is sent (never the env Gmail instead).
  */
 export async function sendEmail({
   to,
@@ -36,6 +45,7 @@ export async function sendEmail({
   attachments,
   replyTo,
   fromName,
+  platformOnly,
 }: SendEmailOptions): Promise<SendEmailResult> {
   const toList = Array.isArray(to) ? to : [to];
   let blockedEmails: Set<string>;
@@ -57,7 +67,35 @@ export async function sendEmail({
     cc = cc?.filter(allowed);
   }
 
-  const result = await sendEmailViaGmail({ to, cc, subject, react, text, attachments, replyTo, fromName });
+  // Safe mode first, so a refused send never fetches a token either.
+  const finalTo = Array.isArray(to) ? to : [to];
+  for (const r of [...finalTo, ...(cc ?? [])]) assertOutboundAllowed('email', r);
+
+  let kind: 'house' | 'platform';
+  try {
+    kind = platformOnly ? 'platform' : await pickSenderKind([...finalTo, ...(cc ?? [])]);
+  } catch (err) {
+    console.error('[email] sender check failed, not sending:', err instanceof Error ? err.message : err);
+    return { success: false, error: 'Could not choose a sender, email not sent' };
+  }
+  const sender = kind === 'house' ? houseSender() : await platformSender();
+  if (!sender) {
+    console.warn(`[email] ${kind} sender not connected, email not sent`);
+    return { success: false, error: kind === 'house' ? 'Gmail service not configured' : 'Platform sender not connected' };
+  }
+
+  const result = await sendEmailViaGmail({
+    to,
+    cc,
+    subject,
+    react,
+    text,
+    attachments,
+    replyTo,
+    // The platform sender never takes a caller's name: it may be Magnet's.
+    fromName: kind === 'house' ? fromName : undefined,
+    sender,
+  });
   return {
     success: result.success,
     id: result.messageId,

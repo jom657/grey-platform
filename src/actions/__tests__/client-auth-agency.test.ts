@@ -1,6 +1,6 @@
-// Agency users sign in by emailed code, like clients. Until the grey sender
-// (info@team.marketing, Task 7) exists their code is never sent through
-// Magnet's Gmail (CLAUDE.md grey-label rule 2); local dev logs it instead.
+// Agency users sign in by emailed code, like clients. Their code goes out only
+// as the platform grey sender (info@team.marketing; CLAUDE.md grey-label rule 2),
+// never Magnet's Gmail. Local dev also logs it.
 const findUnique = jest.fn();
 const count = jest.fn(async () => 0);
 const create = jest.fn();
@@ -22,11 +22,20 @@ afterAll(() => {
   process.env = ENV;
 });
 
-it("creates a code for an active agency user but never sends it through Magnet's Gmail", async () => {
+it("sends an active agency user's code through the platform sender only", async () => {
   findUnique.mockResolvedValue({ id: "u1", role: "AGENCY", isActive: true, agencyId: "ag1" });
   await expect(requestClientCode("owner@acme.test")).resolves.toMatchObject({ success: true });
   expect(create).toHaveBeenCalledTimes(1);
-  expect(sendEmail).not.toHaveBeenCalled();
+  expect(sendEmail).toHaveBeenCalledTimes(1);
+  expect(sendEmail.mock.calls[0][0]).toMatchObject({ to: "owner@acme.test", platformOnly: true });
+});
+
+it("still answers generic success when the platform sender isn't connected", async () => {
+  findUnique.mockResolvedValue({ id: "u1", role: "AGENCY", isActive: true, agencyId: "ag1" });
+  sendEmail.mockResolvedValueOnce({ success: false, error: "Platform sender not connected" });
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  await expect(requestClientCode("owner@acme.test")).resolves.toMatchObject({ success: true });
+  warn.mockRestore();
 });
 
 it("logs the code only in local development", async () => {
@@ -48,9 +57,10 @@ it("does nothing for an agency user without an agency", async () => {
   expect(create).not.toHaveBeenCalled();
 });
 
-it("still emails CLIENT users as before", async () => {
+it("still emails CLIENT users as before (sender picked by recipient)", async () => {
   findUnique.mockResolvedValue({ id: "c1", role: "CLIENT", isActive: true, agencyId: null });
   await requestClientCode("c@d.test");
   expect(create).toHaveBeenCalledTimes(1);
   expect(sendEmail).toHaveBeenCalledTimes(1);
+  expect(sendEmail.mock.calls[0][0].platformOnly).toBeUndefined();
 });
