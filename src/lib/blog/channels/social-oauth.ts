@@ -3,6 +3,7 @@ import { appCreds, providerForChannel } from "@/lib/social/providers";
 import { freshAccessToken, getSocialConnection, isWhiteLabelClient, markSocialBroken, WHITE_LABEL_REFUSAL } from "@/lib/social/connection";
 import { SocialError } from "@/lib/social/http";
 import type { ChannelConnector } from "./types";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 /**
  * One connector per OAuth provider (LinkedIn, Pinterest, X, WordPress.com,
@@ -21,6 +22,7 @@ export function socialOAuthConnector(channel: SocialChannel): ChannelConnector {
       return !(await isWhiteLabelClient(clientAccountId));
     },
     async publish({ clientAccountId, text, link, imageUrl, title }) {
+      assertOutboundAllowed("social", clientAccountId);
       if (await isWhiteLabelClient(clientAccountId)) throw new Error(WHITE_LABEL_REFUSAL);
       const c = await getSocialConnection(clientAccountId, p.id);
       if (!c) throw new Error(`Connect ${p.label} in Blog settings first`);

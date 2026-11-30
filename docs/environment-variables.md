@@ -8,6 +8,27 @@ DATABASE_URL="postgresql://..."
 NEXTAUTH_URL="http://localhost:3000"
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
 
+# Grey-label platform. DATABASE_URL and SHADOW_DATABASE_URL must name a
+# platform_* database (platform_dev, platform_staging, platform_shadow,
+# platform_prod): the app, the seed scripts and prisma.config.ts refuse to
+# start otherwise (src/lib/platform/db-guard.ts).
+# Safe mode: off | test | live. Unset or unknown = off (no schedulers/workers,
+# every outbound send refused). test = manual sends only to the allowlist,
+# still no schedulers/workers. live = everything (switch-over only). Writes to
+# the live magnet analytics DB (magnetExecute) are allowed only in live.
+OUTBOUND_MODE=off
+OUTBOUND_TEST_ALLOWLIST=""        # comma-separated emails / ids allowed in test
+PLATFORM_NAME=""                  # neutral platform name shown to agencies
+PLATFORM_URL=""
+PLATFORM_LOGO_LIGHT_URL=""
+PLATFORM_LOGO_DARK_URL=""
+PLATFORM_SUPPORT_EMAIL=""
+PLATFORM_GOOGLE_CLIENT_ID=""      # grey account (info@team.marketing) OAuth client
+PLATFORM_GOOGLE_CLIENT_SECRET=""
+PLATFORM_DRIVE_ROOT_ID=""         # grey account Drive root for agency client folders
+PLATFORM_ACCESS_EMAIL=""          # shown to agency clients in "grant access" steps (never the house address); unset = "ask your account manager"
+HOUSE_SENDER_NAME="Magnet Marketing"
+
 # Email — sent via Gmail API (OAuth2). Reuses the Gmail/Drive OAuth
 # credentials below (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET /
 # GMAIL_REFRESH_TOKEN / GMAIL_USER_EMAIL). When those are unset, email
@@ -103,7 +124,7 @@ GHL_CLIENT_SECRET="..."
 GHL_WEBHOOK_SECRET="..."
 
 # Prisma migrations — separate shadow DB on the same VPS
-SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"
+SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/platform_shadow"
 
 # Gmail OAuth (also used for Google Drive)
 GMAIL_CLIENT_ID="..."

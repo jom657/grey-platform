@@ -5,6 +5,7 @@ import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 import { substituteVariables, parseFirstNameFromEmail } from '@/lib/email-templates/substitute'
+import { houseBrandName } from '@/lib/platform/brand'
 
 export interface EmailTemplateInput {
   name: string
@@ -100,7 +101,8 @@ export async function toggleEmailTemplate(id: string, enabled: boolean) {
   revalidatePath('/templates')
 }
 
-const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
+// Task emails only go to HOUSE clients (white-label is refused at send).
+const AGENCY_NAME = process.env.AGENCY_NAME ?? houseBrandName()
 
 function buildSyntheticVars(): Record<string, string> {
   return {

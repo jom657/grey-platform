@@ -160,3 +160,14 @@ describe("provisionProject: repeat purchases", () => {
     expect(e.statusCode).toBe(409);
   });
 });
+
+describe("provisionProject: adopting a keyless project", () => {
+  it("doesn't touch another agency's project before refusing (intake can reach this)", async () => {
+    db.project.findMany.mockResolvedValue([{ id: "pHouse", name: "Joe's Roofing", clientAccount: { agencyId: "agency_magnet" } }]);
+    const e = await failure(
+      provisionProject({ name: "Joe's Roofing", ownerId: "u1", clientEmail: "joe@roof.test", agencyId: "kogan" }),
+    );
+    expect(e.statusCode).toBe(409);
+    expect(db.project.update).not.toHaveBeenCalled();
+  });
+});

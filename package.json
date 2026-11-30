@@ -1,5 +1,5 @@
 {
-  "name": "mm_tasktracker",
+  "name": "grey-platform",
   "version": "0.2.1",
   "private": true,
   "engines": {
@@ -12,7 +12,9 @@
     "lint": "eslint",
     "postinstall": "npx prisma generate",
     "db:seed": "tsx prisma/seed.ts",
-    "test": "jest"
+    "test": "jest",
+    "db:seed:canary": "tsx prisma/seed-canary.ts",
+    "test:tenant": "jest --runInBand src/lib/tenant/__tests__/tenant-db.integration.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.82.0",

@@ -4,6 +4,7 @@
 import prisma from "@/lib/prisma";
 import { isWhiteLabelTask } from "@/lib/agencies/agency";
 import { buildReplyRaw, readThread, sendGmailReply } from "@/lib/email-replies/gmail";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 export type ReplyEdits = { to: string[]; cc: string[]; subject: string; body: string };
 export type SendResult =
@@ -46,6 +47,7 @@ export async function sendEmailReply(
   userId: string,
   opts: { force?: boolean } = {}
 ): Promise<SendResult> {
+  for (const r of [...edits.to, ...edits.cc]) assertOutboundAllowed("email", r.trim());
   const row = await prisma.emailReply.findUnique({
     where: { id: replyId },
     select: { id: true, taskId: true, threadId: true, status: true, inReplyToMessageId: true, createdAt: true },
@@ -55,7 +57,7 @@ export async function sendEmailReply(
   if (row.status !== "READY") return { ok: false, code: "NOT_READY", error: "This reply isn't ready to send" };
   // Sends straight through Gmail, past sendEmail's guard.
   if (await isWhiteLabelTask(row.taskId)) {
-    return { ok: false, code: "INVALID", error: "White label client: replies can't be sent from MagnetOS" };
+    return { ok: false, code: "INVALID", error: "White label client: replies can't be sent from here" };
   }
 
   const clean: ReplyEdits = {
@@ -119,7 +121,7 @@ export async function sendEmailReply(
     return {
       ok: false,
       code: "SEND_FAILED",
-      error: "It may have been sent. MagnetOS will check the Gmail thread in a couple of minutes before it can be sent again.",
+      error: "It may have been sent. We'll check the Gmail thread in a couple of minutes before it can be sent again.",
     };
   }
 

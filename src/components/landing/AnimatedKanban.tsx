@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { CheckCircle2, GripVertical } from "lucide-react";
+import { usePlatformBrand } from "@/components/shared/brand-context";
 
 /**
  * Kanban mockup with one card auto-dragging from "To Do" to "In Progress"
@@ -11,6 +12,7 @@ import { CheckCircle2, GripVertical } from "lucide-react";
  * column-width via `calc(100% + 16px)`, so it works at any width.
  */
 export function AnimatedKanban() {
+  const brand = usePlatformBrand();
   return (
     <div className="drift-soft relative">
       {/* Glow halo */}
@@ -47,7 +49,7 @@ export function AnimatedKanban() {
                 style={{ mixBlendMode: "screen" }}
               />
             </div>
-            <span className="font-medium">MagnetOS · Web Design Sprint</span>
+            <span className="font-medium">{brand.name} · Web Design Sprint</span>
           </div>
           <div className="hidden sm:block sm:w-12" />
         </div>

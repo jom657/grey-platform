@@ -5,6 +5,7 @@
 import { Readable } from "stream";
 import { getDriveClient, extractFolderIdFromUrl } from "@/lib/google-drive";
 import prisma from "@/lib/prisma";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 const FOLDER = "application/vnd.google-apps.folder";
 const COMMON = { supportsAllDrives: true, includeItemsFromAllDrives: true } as const;
@@ -37,6 +38,7 @@ async function childFolders(parentId: string): Promise<{ id: string; name: strin
 
 /** A child folder matched case-insensitively (or by prefix, for "Media Eclipse Roofing"), created when missing. */
 export async function ensureFolder(parentId: string, name: string, allowPrefix = false): Promise<string> {
+  assertOutboundAllowed("drive", parentId);
   const kids = await childFolders(parentId);
   const want = name.toLowerCase();
   const hit =
@@ -56,6 +58,7 @@ export async function editedVideosFolders(root: string): Promise<{ videos: strin
 
 /** Upload, or replace the content of a same-named file (stable link). */
 export async function uploadReplace(parentId: string, name: string, mimeType: string, buf: Buffer): Promise<{ id: string; url: string }> {
+  assertOutboundAllowed("drive", parentId);
   const existing = await drive().files.list({
     q: `'${parentId}' in parents and name = '${esc(name)}' and trashed = false`,
     fields: "files(id)",

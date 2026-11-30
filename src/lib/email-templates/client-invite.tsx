@@ -1,12 +1,15 @@
 import { Button, Section, Text } from '@react-email/components';
 import * as React from 'react';
 import { BaseLayout } from './base-layout';
+import { houseBrandName } from '@/lib/platform/brand';
 
 export interface ClientInviteEmailProps {
   recipientName?: string;
   projectName: string;
   portalUrl: string;
   agencyName: string;
+  /** Portal name shown to the client. Defaults to houseBrandName(). */
+  brandName?: string;
 }
 
 const features: { title: string; body: string }[] = [
@@ -37,18 +40,19 @@ export function ClientInviteEmail({
   projectName,
   portalUrl,
   agencyName,
+  brandName,
 }: ClientInviteEmailProps) {
+  const portalName = brandName ?? houseBrandName();
   return (
-    <BaseLayout previewText={`Welcome to ${agencyName}, your client portal is ready`}>
+    <BaseLayout previewText={`Welcome to ${agencyName}, your client portal is ready`} brandName={portalName}>
       <Text style={greeting}>Welcome aboard, {recipientName || 'there'} 👋</Text>
       <Text style={paragraph}>
         We&apos;re delighted to have you working with <strong>{agencyName}</strong>. To
-        keep everything in one place, we&apos;ve set up your access to{' '}
-        <strong>MagnetOS</strong>, your private client portal for{' '}
+        keep everything in one place, we&apos;ve set up your private client portal for{' '}
         <strong>{projectName}</strong>.
       </Text>
       <Text style={paragraph}>
-        MagnetOS is where your project lives. Instead of chasing email threads and
+        Your portal is where your project lives. Instead of chasing email threads and
         spreadsheets, you get a single, always-up-to-date view of the work we&apos;re
         doing for you, plus a direct line to the team.
       </Text>

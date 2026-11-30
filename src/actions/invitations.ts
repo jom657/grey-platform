@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { sendEmail, getAppUrl } from "@/lib/email";
 import { UserInvitationEmail } from "@/lib/email-templates";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 
 const INVITATION_EXPIRY_DAYS = 7;
@@ -114,7 +115,7 @@ export async function sendInvitation(data: {
 
     await sendEmail({
       to: data.email,
-      subject: `You've been invited to join MagnetOS`,
+      subject: `You've been invited to join ${getPlatformBrand().name}`,
       react: UserInvitationEmail({
         recipientName: data.name,
         recipientEmail: data.email,
@@ -445,7 +446,7 @@ export async function resendInvitation(invitationId: string): Promise<{ success:
 
     await sendEmail({
       to: invitation.email,
-      subject: `Reminder: You've been invited to join MagnetOS`,
+      subject: `Reminder: You've been invited to join ${getPlatformBrand().name}`,
       react: UserInvitationEmail({
         recipientName: invitation.name || undefined,
         recipientEmail: invitation.email,

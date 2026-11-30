@@ -6,6 +6,7 @@ import {
 } from "@/lib/agencies/google";
 import { getAccessToken, isLsaConfigured } from "./oauth";
 import type { LeadRecord, ConversationEntry, LeadRating } from "./ads-types";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 // Google sunsets each Google Ads API version about a year after release; a
 // retired version answers 400 UNSUPPORTED_VERSION. v22 was blocked 2026-10;
@@ -395,6 +396,7 @@ export async function appendLeadConversation(
   leadResource: string,
   text: string
 ): Promise<void> {
+  assertOutboundAllowed("lsa", leadResource);
   const res = await adsFetch(customerId,
     `${BASE}/customers/${normCustomerId(customerId)}/localServices:appendLeadConversation`,
     {
@@ -429,6 +431,7 @@ export async function provideLeadFeedback(
   rating: LeadRating,
   reasonComment?: string
 ): Promise<{ alreadyRated: boolean }> {
+  assertOutboundAllowed("lsa", leadResource);
   // surveyAnswer values: VERY_SATISFIED, SATISFIED, NEUTRAL, DISSATISFIED,
   // VERY_DISSATISFIED. Google requires the matching survey details for both
   // sides (a bare SATISFIED 400s with REQUIRED_FIELD_MISSING "Survey details is

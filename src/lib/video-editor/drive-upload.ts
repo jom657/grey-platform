@@ -2,6 +2,7 @@
 // Google through a resumable upload session MagnetOS opens (nothing large passes
 // through Railway), then MagnetOS checks the file landed in the project's folder.
 import { getDriveAccessToken, getDriveClient } from "@/lib/google-drive";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
@@ -27,6 +28,7 @@ async function trashSameName(parentId: string, name: string) {
 
 /** Opens a Drive resumable upload session; returns the session URL the uploader PUTs bytes to. */
 export async function createResumableUpload(parentId: string, name: string, mimeType: string, size: number): Promise<string> {
+  assertOutboundAllowed("drive", parentId);
   await trashSameName(parentId, name);
   const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id", {
     method: "POST",

@@ -1,6 +1,7 @@
 import { google, type drive_v3 } from 'googleapis'
 import { Readable } from 'stream'
 import prisma from '@/lib/prisma'
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 // Drive storage for AI-generated images. Auto-creates a per-project
 // subfolder under a DISTINCT parent from the existing task-attachments
@@ -86,6 +87,7 @@ export async function ensureProjectAiImagesFolder(projectId: string): Promise<{
   folderId: string
   projectName: string
 }> {
+  assertOutboundAllowed('drive', projectId)
   const drive = getDriveClient()
   if (!drive) {
     throw new Error(
@@ -156,6 +158,7 @@ export async function uploadGeneratedImageToDrive(opts: {
   mimeType: string
   filename: string
 }): Promise<DriveImageUpload> {
+  assertOutboundAllowed('drive', opts.projectId)
   const drive = getDriveClient()
   if (!drive) throw new Error('Google Drive is not configured')
 

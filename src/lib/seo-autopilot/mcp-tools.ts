@@ -77,7 +77,7 @@ export function registerSeoFixTools(server: McpServer) {
       } catch (e) {
         if (e instanceof SeoSubmitError)
           return err(
-            `Some drafts failed MagnetOS's checks. Fix only these items and submit again.\n${e.errors
+            `Some drafts failed the app's checks. Fix only these items and submit again.\n${e.errors
               .map((x) => `- ${x.key}: ${x.errors.join("; ")}`)
               .join("\n")}`
           );

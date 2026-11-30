@@ -10,9 +10,12 @@ import {
   Text,
 } from '@react-email/components'
 import * as React from 'react'
+import { houseBrandName } from '@/lib/platform/brand'
 
 interface Props {
   previewText?: string
+  /** "Powered by" name in the footer. Defaults to houseBrandName() (client mail). */
+  brandName?: string
   agencyName: string
   agencyLogoUrl?: string | null
   agencyPrimaryColor?: string
@@ -21,6 +24,7 @@ interface Props {
 
 export function ClientUpdateBaseLayout({
   previewText,
+  brandName,
   agencyName,
   agencyLogoUrl,
   agencyPrimaryColor = '#0EA5E9',
@@ -45,7 +49,7 @@ export function ClientUpdateBaseLayout({
             <Text style={footerText}>
               {agencyName} · Reply to this email if you have questions.
             </Text>
-            <Text style={footerSmall}>Powered by MagnetOS</Text>
+            <Text style={footerSmall}>Powered by {brandName ?? houseBrandName()}</Text>
           </Section>
         </Container>
       </Body>

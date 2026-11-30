@@ -1,6 +1,6 @@
 export async function extractUrl(url: string): Promise<string> {
   const res = await fetch(url, {
-    headers: { 'User-Agent': 'MagnetOS-KB-Ingester/1.0' },
+    headers: { 'User-Agent': 'KB-Ingester/1.0' },
     signal: AbortSignal.timeout(15_000),
   })
   if (!res.ok) throw new Error(`Failed to fetch URL: ${res.status} ${res.statusText}`)

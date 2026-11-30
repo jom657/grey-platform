@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
+import { usePlatformBrand } from "@/components/shared/brand-context";
 
 const initialState: AuthState = {};
 
 export function LoginForm() {
   const [state, formAction, isPending] = useActionState(loginUser, initialState);
   const [showPassword, setShowPassword] = useState(false);
+  const brand = usePlatformBrand();
 
   useEffect(() => {
     if (state.success) {
@@ -38,7 +40,7 @@ export function LoginForm() {
               letterSpacing: "-0.02em",
             }}
           >
-            MagnetOS
+            {brand.name}
           </span>
         </h1>
         <p className="text-sm text-muted-foreground">

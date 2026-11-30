@@ -65,7 +65,7 @@ describe("findWhiteLabelRecipients", () => {
     const hits = await findWhiteLabelRecipients(["team@magnet.com", "client@x.com"]);
     expect([...hits]).toEqual(["client@x.com"]);
     expect(db.user.findMany.mock.calls[0][0].where).toMatchObject({
-      role: { not: "CLIENT" },
+      role: { in: ["ADMIN", "MANAGER", "MEMBER"] },
       isActive: true,
     });
   });

@@ -18,6 +18,7 @@ import {
   type AgencyItem,
 } from "@/lib/vault/bridge";
 import { requireAdmin, requireAdminOrManager } from "@/lib/agents/auth";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import { ensureClientVaultCollection } from "@/lib/vault/collections";
 import type { VaultScope } from "@prisma/client";
 import { vaultCredentialRows } from "@/lib/vault/rows";
@@ -360,7 +361,7 @@ export async function saveVaultLogin(
         url: input.url?.trim() || null,
         username: input.username?.trim() || null,
         password: input.password,
-        notes: input.notes?.trim() || "Added via MagnetOS",
+        notes: input.notes?.trim() || `Added via ${getPlatformBrand().name}`,
       },
       "error"
     );

@@ -16,7 +16,7 @@ const ERROR_TEXT = {
   cancelled: (l: string) => `Connecting ${l} was cancelled.`,
   no_code: (l: string) => `${l} didn't finish the sign-in. Try again.`,
   not_configured: (l: string) => `${l} isn't set up yet.`,
-  no_targets: (l: string) => `That ${l} account has nowhere MagnetOS can post.`,
+  no_targets: (l: string) => `That ${l} account has nowhere we can post.`,
   white_label: () => "This client belongs to a white-label agency, so it can't use Magnet's apps.",
   failed: (l: string) => `Couldn't connect ${l}. Try again.`,
 } as const;

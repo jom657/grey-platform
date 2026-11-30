@@ -10,6 +10,7 @@ import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { sendEmail, getAppUrl } from "@/lib/email";
 import { ClientInviteEmail } from "@/lib/email-templates";
+import { houseBrandName } from "@/lib/platform/brand";
 import {ClientAgencyConflictError,
   ensureClientAccount,
   addClientServices,
@@ -1035,7 +1036,7 @@ export async function addProjectClient(
       ]);
       if (client?.email && project?.name) {
         const portalUrl = `${getAppUrl()}/client-login?email=${encodeURIComponent(client.email)}`;
-        const agencyName = process.env.AGENCY_NAME ?? "Magnet Marketing";
+        const agencyName = process.env.AGENCY_NAME ?? houseBrandName();
         await sendEmail({
           to: client.email,
           subject: `Welcome to ${agencyName} — your client portal`,

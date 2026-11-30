@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { decryptKey } from "@/lib/agents/security/crypto";
 import type { WhatsappProvider, WhatsappConnectionStatus } from "./types";
 
@@ -66,6 +67,7 @@ async function buildClient(tokenOverride?: string): Promise<InternalClient> {
 
   return {
     async sendTextToGroup({ groupJid, body, mentions }) {
+      assertOutboundAllowed("whatsapp", groupJid);
       // Whapi expects mentions as full JIDs (`<phone>@s.whatsapp.net`).
       const mentionJids = (mentions ?? [])
         .map((m) => m.replace(/^@/, "").trim())
@@ -130,6 +132,7 @@ async function buildClient(tokenOverride?: string): Promise<InternalClient> {
     },
 
     async sendMediaToGroup({ groupJid, kind, mimeType, filename, bytes, caption, mentions }) {
+      assertOutboundAllowed("whatsapp", groupJid);
       // Whapi accepts `media` as a data URI `data:<mime>;base64,<b64>` OR
       // as a fetched URL. We send base64 since the file came up from the
       // browser and is already in memory.
@@ -167,6 +170,7 @@ async function buildClient(tokenOverride?: string): Promise<InternalClient> {
     },
 
     async sendReaction({ groupJid, messageId, emoji }) {
+      assertOutboundAllowed("whatsapp", groupJid);
       // Whapi's reaction endpoint: PUT /messages/{message_id}/reaction
       // with body `{ emoji, to }`. If a different path is expected on
       // this tier (e.g. POST /messages/reactions), adjust here.

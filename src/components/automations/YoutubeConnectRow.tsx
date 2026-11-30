@@ -105,7 +105,7 @@ export function YoutubeConnectRow({ clientAccountId }: { clientAccountId: string
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect YouTube?</AlertDialogTitle>
             <AlertDialogDescription>
-              MagnetOS stops uploading to {v.connected ? v.channelTitle : 'this channel'}. Videos already on YouTube stay there.
+              The app stops uploading to {v.connected ? v.channelTitle : 'this channel'}. Videos already on YouTube stay there.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

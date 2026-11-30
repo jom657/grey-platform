@@ -6,6 +6,7 @@ import {
   ensureChildFolder,
   uploadFileToDrive,
 } from "@/lib/google-drive";
+import { outboundAllowed } from "@/lib/platform/outbound";
 
 const RECORDINGS_FOLDER_NAME = "LSA Recording";
 
@@ -65,6 +66,7 @@ export async function uploadCallRecording(
   messageId: string,
   buffer: Buffer
 ): Promise<string | null> {
+  if (!outboundAllowed("drive", folderId)) return null;
   const res = await uploadFileToDrive(folderId, {
     buffer,
     originalName: `lsa-call-${messageId}.mp3`,

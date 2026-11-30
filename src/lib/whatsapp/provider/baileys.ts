@@ -1,5 +1,6 @@
 import { getSocket } from "../connection";
 import prisma from "@/lib/prisma";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import type { WhatsappProvider, WhatsappConnectionStatus } from "./types";
 
 /**
@@ -47,6 +48,7 @@ export const baileysProvider: WhatsappProvider = {
   },
 
   async sendReaction({ groupJid, messageId, emoji }) {
+    assertOutboundAllowed("whatsapp", groupJid);
     const sock = getSocket();
     if (!sock) {
       throw new Error("Baileys socket is not connected");

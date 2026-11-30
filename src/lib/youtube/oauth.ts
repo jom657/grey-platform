@@ -100,7 +100,7 @@ async function tokenCall(params: Record<string, string>) {
 export async function exchangeCode(code: string): Promise<{ refreshToken: string; accessToken: string; expiresIn: number }> {
   const b = await tokenCall({ code, grant_type: "authorization_code", redirect_uri: redirectUri() });
   if (!b.refresh_token || !b.access_token)
-    throw new YoutubeAuthError("FAILED", "Google didn't return a refresh token. Remove MagnetOS from the account's third-party access and connect again.");
+    throw new YoutubeAuthError("FAILED", "Google didn't return a refresh token. Remove this app from the account's third-party access and connect again.");
   return { refreshToken: b.refresh_token, accessToken: b.access_token, expiresIn: b.expires_in ?? 3600 };
 }
 

@@ -1,5 +1,6 @@
 import { agencyForGbpLocation, dropAgencyGoogleToken, getAgencyGoogleToken } from "@/lib/agencies/google";
 import { getGbpAccessToken } from "./oauth";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { parseLocation, parseReview } from "./parse";
 import type { GbpLocation, GbpReview } from "./types";
 
@@ -149,6 +150,7 @@ export async function batchGetReviews(
 
 /** Create or overwrite the owner reply on a review. */
 export async function replyToReview(locationName: string, reviewId: string, comment: string): Promise<void> {
+  assertOutboundAllowed("gbp", locationName);
   await authed(`${V4}/${locationName}/reviews/${reviewId}/reply`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -158,6 +160,7 @@ export async function replyToReview(locationName: string, reviewId: string, comm
 
 /** Delete the owner reply on a review. */
 export async function deleteReply(locationName: string, reviewId: string): Promise<void> {
+  assertOutboundAllowed("gbp", locationName);
   await authed(`${V4}/${locationName}/reviews/${reviewId}/reply`, { method: "DELETE" });
 }
 
@@ -166,6 +169,7 @@ export async function createLocalPost(
   locationName: string,
   opts: { summary: string; cta?: { actionType: string; url: string } | null; mediaSourceUrl?: string | null }
 ): Promise<string> {
+  assertOutboundAllowed("gbp", locationName);
   const body: Record<string, unknown> = { languageCode: "en", summary: opts.summary, topicType: "STANDARD" };
   if (opts.cta) body.callToAction = { actionType: opts.cta.actionType, url: opts.cta.url };
   if (opts.mediaSourceUrl) body.media = [{ mediaFormat: "PHOTO", sourceUrl: opts.mediaSourceUrl }];
@@ -179,11 +183,13 @@ export async function createLocalPost(
 
 /** Delete a local post by its full resource name (the localPosts resource path). */
 export async function deleteLocalPost(postName: string): Promise<void> {
+  assertOutboundAllowed("gbp", postName);
   await authed(`${V4}/${postName}`, { method: "DELETE" });
 }
 
 /** Upload a photo to a location's gallery. Google fetches the (public) sourceUrl. */
 export async function uploadMedia(locationName: string, sourceUrl: string): Promise<string> {
+  assertOutboundAllowed("gbp", locationName);
   const res = await authed(`${V4}/${locationName}/media`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

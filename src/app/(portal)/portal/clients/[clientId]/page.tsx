@@ -1,0 +1,79 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { ArrowLeft, BarChart3, ClipboardList, Zap } from "lucide-react";
+import { agencyAuth } from "@/lib/auth";
+import { getPortalClient } from "@/lib/portal/clients";
+import { getPortalOnboarding } from "@/lib/portal/onboarding";
+import { PortalOnboardingForm } from "@/components/portal/PortalOnboardingForm";
+import { getPortalAutomations } from "@/lib/portal/automations";
+import { PortalAutomations } from "@/components/portal/PortalAutomations";
+import { getPortalReport } from "@/lib/portal/reports";
+import { PortalReports } from "@/components/portal/PortalReports";
+
+export default async function PortalClientPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ clientId: string }>;
+  searchParams: Promise<{ period?: string }>;
+}) {
+  const me = await agencyAuth();
+  if (!me) redirect("/client-login");
+  const { clientId } = await params;
+  const client = await getPortalClient(me.agencyId, clientId);
+  if (!client) notFound();
+  const period = (await searchParams).period === "week" ? "week" : "month";
+  const [forms, automations, report] = await Promise.all([
+    getPortalOnboarding(me.agencyId, clientId),
+    getPortalAutomations(me.agencyId, clientId),
+    getPortalReport(me.agencyId, clientId, period),
+  ]);
+
+  return (
+    <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
+      <Link href="/portal" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="h-4 w-4" />
+        All clients
+      </Link>
+      <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">{client.businessName}</h1>
+
+      {report && (
+        <section className="mt-8">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+              <BarChart3 className="h-4 w-4" />
+            </div>
+            <h2 className="text-base font-semibold tracking-tight text-foreground">Reports</h2>
+          </div>
+          <PortalReports report={report} clientId={client.id} />
+        </section>
+      )}
+
+      <section className="mt-10">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+            <Zap className="h-4 w-4" />
+          </div>
+          <h2 className="text-base font-semibold tracking-tight text-foreground">Automations</h2>
+        </div>
+        <PortalAutomations rows={automations ?? []} />
+      </section>
+
+      <section className="mt-10">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+            <ClipboardList className="h-4 w-4" />
+          </div>
+          <h2 className="text-base font-semibold tracking-tight text-foreground">Onboarding</h2>
+        </div>
+        {forms ? (
+          <PortalOnboardingForm clientId={client.id} forms={forms} />
+        ) : (
+          <p className="mt-4 rounded-2xl border border-border/60 bg-card px-5 py-8 text-center text-sm text-muted-foreground">
+            The onboarding form will appear here once this client is set up.
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}

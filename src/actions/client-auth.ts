@@ -42,13 +42,15 @@ export async function requestClientCode(
   }
 
   // Generic success — only actually send when the email belongs to an
-  // active CLIENT. This is the email-enumeration guard.
+  // active CLIENT or agency user. This is the email-enumeration guard.
   const user = await prisma.user.findUnique({
     where: { email: normalized },
-    select: { id: true, role: true, isActive: true },
+    select: { id: true, role: true, isActive: true, agencyId: true },
   });
+  const isClient = user?.role === "CLIENT" && user.isActive;
+  const isAgencyUser = user?.role === "AGENCY" && user.isActive && !!user.agencyId;
 
-  if (user && user.role === "CLIENT" && user.isActive) {
+  if (isClient || isAgencyUser) {
     const code = generateCode();
     const codeHash = await bcrypt.hash(code, 10);
     await prisma.emailVerificationCode.create({
@@ -58,6 +60,17 @@ export async function requestClientCode(
         expiresAt: new Date(Date.now() + CODE_TTL_MS),
       },
     });
+    if (isAgencyUser) {
+      // Agency mail goes out from the grey sender only (CLAUDE.md grey-label
+      // rule 2), which isn't built yet (Task 7): never Magnet's Gmail. Local
+      // dev logs the code so agency sign-in can be tested.
+      if (process.env.NODE_ENV === "development") {
+        console.info(`[client-auth] dev only: sign-in code for ${normalized}: ${code}`);
+      } else {
+        console.warn("[client-auth] agency sign-in code not sent: grey sender not connected");
+      }
+      return { success: true, expiresInSeconds: Math.floor(CODE_TTL_MS / 1000) };
+    }
     try {
       await sendEmail({
         to: normalized,

@@ -1,9 +1,43 @@
-import NextAuth from "next-auth";
+import NextAuth, { type Session } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
 import prisma from "./prisma";
 
-export const { handlers, signIn, signOut, auth } = NextAuth({
+type AgencyUserRole = "OWNER" | "STAFF";
+
+/**
+ * Email-code sign-in (6-digit code from requestClientCode). For CLIENT users
+ * and AGENCY staff; team roles keep the password form for now. Exported for tests.
+ */
+export async function authorizeEmailCode(credentials: Partial<Record<"email" | "code", unknown>> | undefined) {
+  const email = String(credentials?.email ?? "").toLowerCase();
+  const code = String(credentials?.code ?? "");
+  if (!email || !code) return null;
+
+  // Dynamic import to avoid a circular dependency with the action file
+  const { verifyClientCode } = await import("@/actions/client-auth");
+  const result = await verifyClientCode(email, code);
+  if (!("success" in result) || !result.success) return null;
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user || !user.isActive) return null;
+  if (user.role === "AGENCY") {
+    if (!user.agencyId || !user.agencyRole) return null;
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      image: user.image,
+      role: user.role,
+      agencyId: user.agencyId,
+      agencyRole: user.agencyRole,
+    };
+  }
+  if (user.role !== "CLIENT") return null;
+  return { id: user.id, email: user.email, name: user.name, image: user.image, role: user.role };
+}
+
+const nextAuth = NextAuth({
   providers: [
     Credentials({
       name: "credentials",
@@ -32,6 +66,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           return null;
         }
 
+        // Agency staff sign in by emailed code only.
+        if (user.role === "AGENCY") {
+          return null;
+        }
+
         const isPasswordValid = await compare(password, user.password);
 
         if (!isPasswordValid) {
@@ -47,8 +86,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         };
       },
     }),
-    // Magic-link sign-in for CLIENT users. Credentials are {email, code};
-    // code is verified against EmailVerificationCode via the client-auth action.
+    // Email-code sign-in for CLIENT users and AGENCY staff. Credentials are
+    // {email, code}; code is verified against EmailVerificationCode.
     Credentials({
       id: "client-code",
       name: "Client code",
@@ -56,29 +95,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         email: { label: "Email", type: "email" },
         code: { label: "Code", type: "text" },
       },
-      async authorize(credentials) {
-        const email = String(credentials?.email ?? "").toLowerCase();
-        const code = String(credentials?.code ?? "");
-        if (!email || !code) return null;
-
-        // Dynamic import to avoid a circular dependency with the action file
-        const { verifyClientCode } = await import("@/actions/client-auth");
-        const result = await verifyClientCode(email, code);
-        if (!("success" in result) || !result.success) return null;
-
-        const user = await prisma.user.findUnique({
-          where: { email },
-        });
-        if (!user || user.role !== "CLIENT" || !user.isActive) return null;
-
-        return {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          image: user.image,
-          role: user.role,
-        };
-      },
+      authorize: authorizeEmailCode,
     }),
   ],
   pages: {
@@ -100,6 +117,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.role = (user as { role?: string }).role;
         // Explicitly store image so it persists in the JWT cookie
         token.picture = (user as { image?: string | null }).image ?? null;
+        const agency = user as { agencyId?: string; agencyRole?: AgencyUserRole };
+        if (agency.agencyId) {
+          token.agencyId = agency.agencyId;
+          token.agencyRole = agency.agencyRole;
+        }
       }
       if (trigger === "update" && token.sub) {
         const dbUser = await prisma.user.findUnique({
@@ -118,3 +140,38 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     strategy: "jwt",
   },
 });
+
+export const { handlers, signIn, signOut } = nextAuth;
+
+/**
+ * NextAuth's own `auth`, which also sees AGENCY sessions. Only src/proxy.ts
+ * and agencyAuth() may use it; everything else uses `auth()`.
+ */
+export const baseAuth = nextAuth.auth;
+
+/**
+ * The session for team and client code (same use as before). Returns null for
+ * AGENCY staff, so every existing check that relies on auth() treats an agency
+ * user as signed out, however the request got there (spec §6.4).
+ */
+export async function auth(): Promise<Session | null> {
+  const session = await baseAuth();
+  if (session?.user?.role === "AGENCY") return null;
+  return session;
+}
+
+/**
+ * The signed-in agency user, re-read from the database on every call so a
+ * removed or deactivated user loses access at once. Null unless the user is
+ * an active AGENCY user with an agency.
+ */
+export async function agencyAuth(): Promise<{ userId: string; agencyId: string; agencyRole: AgencyUserRole } | null> {
+  const session = await baseAuth();
+  if (session?.user?.role !== "AGENCY" || !session.user.id) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { id: true, role: true, isActive: true, agencyId: true, agencyRole: true },
+  });
+  if (!user || user.role !== "AGENCY" || !user.isActive || !user.agencyId || !user.agencyRole) return null;
+  return { userId: user.id, agencyId: user.agencyId, agencyRole: user.agencyRole };
+}

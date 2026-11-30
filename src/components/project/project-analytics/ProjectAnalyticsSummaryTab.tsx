@@ -213,7 +213,7 @@ export function ProjectAnalyticsSummaryTab({
       ) : !data ? (
         <SummarySkeleton />
       ) : data.state === "not-configured" ? (
-        <EmptyPanel title="Analytics isn't set up yet" body="The analytics database isn't connected to MagnetOS." />
+        <EmptyPanel title="Analytics isn't set up yet" body="The analytics database isn't connected to the app." />
       ) : data.state === "unlinked" ? (
         isClientUser ? (
           <EmptyPanel

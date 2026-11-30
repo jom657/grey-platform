@@ -1,0 +1,56 @@
+// Agency users sign in by emailed code, like clients. Until the grey sender
+// (info@team.marketing, Task 7) exists their code is never sent through
+// Magnet's Gmail (CLAUDE.md grey-label rule 2); local dev logs it instead.
+const findUnique = jest.fn();
+const count = jest.fn(async () => 0);
+const create = jest.fn();
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: { user: { findUnique }, emailVerificationCode: { count, create, findFirst: jest.fn(), update: jest.fn() } },
+}));
+const sendEmail = jest.fn().mockResolvedValue({ success: true });
+jest.mock("@/lib/email", () => ({ sendEmail }));
+
+import { requestClientCode } from "../client-auth";
+
+const ENV = { ...process.env };
+beforeEach(() => {
+  jest.clearAllMocks();
+  process.env = { ...ENV };
+});
+afterAll(() => {
+  process.env = ENV;
+});
+
+it("creates a code for an active agency user but never sends it through Magnet's Gmail", async () => {
+  findUnique.mockResolvedValue({ id: "u1", role: "AGENCY", isActive: true, agencyId: "ag1" });
+  await expect(requestClientCode("owner@acme.test")).resolves.toMatchObject({ success: true });
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(sendEmail).not.toHaveBeenCalled();
+});
+
+it("logs the code only in local development", async () => {
+  findUnique.mockResolvedValue({ id: "u1", role: "AGENCY", isActive: true, agencyId: "ag1" });
+  const info = jest.spyOn(console, "info").mockImplementation(() => {});
+  (process.env as Record<string, string>).NODE_ENV = "development";
+  await requestClientCode("owner@acme.test");
+  expect(info.mock.calls.flat().join(" ")).toMatch(/\b\d{6}\b/);
+  info.mockClear();
+  (process.env as Record<string, string>).NODE_ENV = "production";
+  await requestClientCode("owner@acme.test");
+  expect(info.mock.calls.flat().join(" ")).not.toMatch(/\b\d{6}\b/);
+  info.mockRestore();
+});
+
+it("does nothing for an agency user without an agency", async () => {
+  findUnique.mockResolvedValue({ id: "u1", role: "AGENCY", isActive: true, agencyId: null });
+  await expect(requestClientCode("x@y.test")).resolves.toMatchObject({ success: true });
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("still emails CLIENT users as before", async () => {
+  findUnique.mockResolvedValue({ id: "c1", role: "CLIENT", isActive: true, agencyId: null });
+  await requestClientCode("c@d.test");
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(sendEmail).toHaveBeenCalledTimes(1);
+});

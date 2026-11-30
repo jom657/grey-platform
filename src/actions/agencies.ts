@@ -170,7 +170,7 @@ export async function setAgencyFeatures(id: string, features: string[]): Promise
 
 export async function deleteAgency(id: string): Promise<Result> {
   await requireAgencyManager();
-  if (id === HOUSE_AGENCY_ID) return { ok: false, error: "Magnet Marketing can't be deleted" };
+  if (id === HOUSE_AGENCY_ID) return { ok: false, error: "The house agency can't be deleted" };
   const agency = await prisma.agency.findUnique({
     where: { id },
     select: { _count: { select: { clients: true } } },
@@ -252,7 +252,7 @@ async function refuseHouse(agencyId: string): Promise<Result | null> {
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true } });
   if (!agency) return { ok: false, error: "Agency not found" };
   if (agency.kind === "HOUSE") {
-    return { ok: false, error: "Magnet Marketing uses the main settings for this" };
+    return { ok: false, error: "The house agency uses the main settings for this" };
   }
   return null;
 }

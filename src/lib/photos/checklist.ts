@@ -77,7 +77,7 @@ export function photoSetupChecklist(i: PhotoChecklistInput): PhotoChecklist {
       label: "GBP linked",
       required: true,
       state: i.gbpLinked === null ? "unknown" : i.gbpLinked ? "ok" : "missing",
-      hint: i.gbpLinked === null ? "GBP isn't configured in MagnetOS, can't check." : "Link the client's GBP location in Tools → GBP.",
+      hint: i.gbpLinked === null ? "GBP isn't configured in this app, can't check." : "Link the client's GBP location in Tools → GBP.",
     },
     {
       key: "wordpress",

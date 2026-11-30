@@ -52,7 +52,7 @@ describe('formatLeadDigest', () => {
     )
     expect(body).toContain('10. ')
     expect(body).not.toContain('11. ')
-    expect(body).toContain('…and 4 more in MagnetOS')
+    expect(body).toContain('…and 4 more in the portal')
   })
 
   it('caps the body at 4000 chars', () => {

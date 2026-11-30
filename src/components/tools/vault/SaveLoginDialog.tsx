@@ -74,7 +74,7 @@ export function SaveLoginDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Save login</DialogTitle>
-          <DialogDescription>Stored in Vaultwarden. MagnetOS never keeps the password.</DialogDescription>
+          <DialogDescription>Stored in Vaultwarden. The app never keeps the password.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3.5">

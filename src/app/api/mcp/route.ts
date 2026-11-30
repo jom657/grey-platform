@@ -1176,7 +1176,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── read_whatsapp_messages ───────────────────────────────────────────────
   server.tool(
     "read_whatsapp_messages",
-    "Read messages from a client's linked WhatsApp group (MagnetOS's own log of the group: client messages plus the team's sends). Provide clientId OR projectId (same rules as send_whatsapp_message). Returns the newest `limit` messages matching the filters, oldest first, with sender, text, media info and any task created from the message. Page back by passing the returned nextBefore as `before`. Read-only.",
+    "Read messages from a client's linked WhatsApp group (the app's own log of the group: client messages plus the team's sends). Provide clientId OR projectId (same rules as send_whatsapp_message). Returns the newest `limit` messages matching the filters, oldest first, with sender, text, media info and any task created from the message. Page back by passing the returned nextBefore as `before`. Read-only.",
     {
       clientId: z.string().optional().describe("Client ID from list_clients_with_whatsapp (either this or projectId required)"),
       projectId: z.string().optional().describe("Project ID (either this or clientId required)"),

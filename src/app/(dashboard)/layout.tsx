@@ -10,6 +10,12 @@ import { CatalogProvider } from "@/components/onboarding/catalog-context";
 import { scopedFeatures } from "@/lib/agencies/features";
 import { getAgencyScope } from "@/lib/agencies/scope";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { BrandProvider } from "@/components/shared/brand-context";
+import { getPlatformBrand, houseBrandName } from "@/lib/platform/brand";
+
+function pickBrand(b: { name: string; logoLightUrl: string | null; logoDarkUrl: string | null }) {
+  return { name: b.name, logoLightUrl: b.logoLightUrl, logoDarkUrl: b.logoDarkUrl };
+}
 
 export default async function DashboardLayout({
   children,
@@ -88,7 +94,10 @@ export default async function DashboardLayout({
               the lifted-glass palette. Light mode is unaffected. See
               docs/ui-patterns.md "App canvas theme" for the full reference. */}
           <main className="app-canvas flex-1 overflow-auto">
-            <CatalogProvider catalog={catalog}>{children}</CatalogProvider>
+            {/* House name only here (team + house-client pages), never in the root layout. */}
+            <BrandProvider brand={{ ...pickBrand(getPlatformBrand()), houseName: houseBrandName() }}>
+              <CatalogProvider catalog={catalog}>{children}</CatalogProvider>
+            </BrandProvider>
           </main>
         </div>
         {/* Bulk task action bar — appears bottom-center when 1+ tasks

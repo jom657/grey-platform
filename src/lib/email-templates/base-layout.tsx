@@ -10,18 +10,23 @@ import {
   Text,
 } from '@react-email/components';
 import * as React from 'react';
+import { getPlatformBrand } from '@/lib/platform/brand';
 
 interface BaseLayoutProps {
   previewText?: string;
   unsubscribeUrl?: string;
+  /** Name in the header and footer. Defaults to the platform brand (team mail); client mail passes houseBrandName(). */
+  brandName?: string;
   children: React.ReactNode;
 }
 
 export function BaseLayout({
   previewText,
   unsubscribeUrl,
+  brandName,
   children,
 }: BaseLayoutProps) {
+  const name = brandName ?? getPlatformBrand().name;
   return (
     <Html>
       <Head />
@@ -30,7 +35,7 @@ export function BaseLayout({
         <Container style={container}>
           {/* Header */}
           <Section style={header}>
-            <Text style={logo}>MagnetOS</Text>
+            <Text style={logo}>{name}</Text>
           </Section>
 
           {/* Content */}
@@ -42,7 +47,7 @@ export function BaseLayout({
           <Hr style={hr} />
           <Section style={footer}>
             <Text style={footerText}>
-              This email was sent by MagnetOS.
+              This email was sent by {name}.
             </Text>
             {unsubscribeUrl && (
               <Text style={footerText}>

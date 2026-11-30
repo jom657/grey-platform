@@ -9,7 +9,7 @@ const ERROR_TEXT = {
   no_code: "Google didn't finish the sign-in. Try again.",
   not_configured: "YouTube isn't set up yet.",
   no_channel: "That Google account has no YouTube channel. Pick the client's channel when Google asks.",
-  no_refresh: "Google didn't grant lasting access. Remove MagnetOS from the account's third-party access, then connect again.",
+  no_refresh: "Google didn't grant lasting access. Remove this app from the account's third-party access, then connect again.",
   failed: "Couldn't connect YouTube. Try again.",
 } as const;
 

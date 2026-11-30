@@ -11,6 +11,7 @@ const config: Config = {
     '^server-only$': '<rootDir>/jest.server-only-stub.js',
   },
   testMatch: ['**/src/**/__tests__/**/*.test.ts'],
+  setupFiles: ['<rootDir>/jest.setup.ts'],
   transform: {
     '^.+\\.tsx?$': ['ts-jest', { tsconfig: { module: 'commonjs' } }],
   },

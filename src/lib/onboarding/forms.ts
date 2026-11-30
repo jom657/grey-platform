@@ -33,6 +33,14 @@ export interface FormFieldView {
   type: string;
   /** The client's answer, or null when unanswered. */
   value: unknown;
+  /** Catalog details for rendering the field (all optional, from the catalog). */
+  options?: string[];
+  help?: string;
+  placeholder?: string;
+  required?: boolean;
+  instructions?: string[];
+  /** grant-access only: the account to grant access to (portal replaces it). */
+  grantTo?: string | null;
 }
 
 export interface FormStepView {
@@ -296,6 +304,12 @@ export async function getProjectFormsData(
           label: f.label,
           type: f.type,
           value: isEmpty(answers[f.key]) ? null : answers[f.key],
+          ...(f.options ? { options: f.options } : {}),
+          ...(f.help ? { help: f.help } : {}),
+          ...(f.placeholder ? { placeholder: f.placeholder } : {}),
+          ...(f.required ? { required: f.required } : {}),
+          ...(f.instructions ? { instructions: f.instructions } : {}),
+          ...(f.grantTo ? { grantTo: f.grantTo } : {}),
         })),
       };
     });

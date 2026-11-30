@@ -2,6 +2,7 @@
 
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import { rejectIfClient } from "@/lib/role-guards";
 import { connect, disconnect, getStatus } from "@/lib/whatsapp/connection";
 import { getProvider, getProviderForProject } from "@/lib/whatsapp/provider";
@@ -323,7 +324,7 @@ export async function sendWhatsappMessage(
       data: {
         waMessageId: messageId,
         groupId: group.id,
-        senderName: `${session.user.name ?? "Team"} (via MagnetOS)`,
+        senderName: `${session.user.name ?? "Team"} (via ${getPlatformBrand().name})`,
         senderPhone,
         content: text,
         timestamp: new Date(),

@@ -40,7 +40,7 @@ export class SeoSubmitError extends Error {
   errors: { key: string; errors: string[] }[];
   constructor(errors: { key: string; errors: string[] }[]) {
     super(
-      `Some drafts failed MagnetOS's checks. Fix only these items and submit again.\n${errors
+      `Some drafts failed the app's checks. Fix only these items and submit again.\n${errors
         .map((x) => `- ${x.key}: ${x.errors.join("; ")}`)
         .join("\n")}`
     );

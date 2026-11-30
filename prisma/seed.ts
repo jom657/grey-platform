@@ -3,7 +3,9 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { hash } from "bcryptjs";
 import "dotenv/config";
+import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
 
+assertPlatformDatabase(process.env.DATABASE_URL);
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });

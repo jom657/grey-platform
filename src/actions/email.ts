@@ -1,6 +1,7 @@
 "use server";
 
 import prisma from "@/lib/prisma";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import { sendEmail, getUnsubscribeUrl, getTaskUrl, getProjectUrl, getAppUrl } from "@/lib/email";
 import { EmailType, EmailStatus, EmailFrequency } from "@prisma/client";
 import {
@@ -148,7 +149,7 @@ function getEmailSubject(type: EmailType, metadata?: Record<string, unknown>): s
       return `[${projectName || "Project"}] Changes requested: ${item}`;
     }
     default:
-      return "MagnetOS Notification";
+      return `${getPlatformBrand().name} Notification`;
   }
 }
 

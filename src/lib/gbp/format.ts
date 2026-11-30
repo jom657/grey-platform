@@ -11,7 +11,7 @@ export function gbpAlertContent(kind: GbpAlertKind, r: GbpReviewRecord): { subje
   if (kind === "negative") {
     return {
       subject: `⚠️ New ${r.starRating}★ review needs a reply`,
-      body: `${stars} from ${r.reviewer}\n\n"${snippet}"\n\nReply in MagnetOS → Tools → GBP Reputation Manager.`,
+      body: `${stars} from ${r.reviewer}\n\n"${snippet}"\n\nReply in Tools → GBP Reputation Manager.`,
     };
   }
   if (kind === "autoPosted") {

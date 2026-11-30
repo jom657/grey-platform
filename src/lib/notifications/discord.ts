@@ -1,3 +1,4 @@
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 export type DiscordChannelKey =
   | "email-tasks"
   | "meeting-notes"
@@ -61,6 +62,15 @@ export async function notifyDiscord(
   payload: DiscordPayload,
 ): Promise<void> {
   const url = process.env[ENV_VAR_BY_CHANNEL[channel]];
+  // Safe mode: refuse, but never block the caller (Discord is fire-and-forget).
+  if (url) {
+    try {
+      assertOutboundAllowed("discord", "discord");
+    } catch (err) {
+      console.warn(`[notifyDiscord:${channel}] ${(err as Error).message}`);
+      return;
+    }
+  }
   if (!url) {
     // Debug-only — don't escalate.
     return;

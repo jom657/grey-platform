@@ -6,7 +6,7 @@ export function publicAppUrl(): string {
   const u = process.env.NEXT_PUBLIC_APP_URL ?? "";
   if (!/^https:\/\//.test(u) || /localhost|127\.0\.0\.1/.test(u))
     throw new Error(
-      "Videos need a public MagnetOS URL the sidecar can reach (NEXT_PUBLIC_APP_URL is not https or is localhost). Run this from staging or production."
+      "Videos need a public app URL the sidecar can reach (NEXT_PUBLIC_APP_URL is not https or is localhost). Run this from staging or production."
     );
   return u;
 }

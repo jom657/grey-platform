@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
 import { getAgencyForProject } from "@/lib/agencies/agency";
+import { houseBrandName } from "@/lib/platform/brand";
 import { checkAndRecordRateLimit } from "./agent-send-rate-limit";
 import { groupAllowsManualSend, WHITE_LABEL_READ_ONLY } from "./group-policy";
 
@@ -307,7 +308,7 @@ export async function sendSystemMessageToProject(params: {
     where: { id: "default" },
   });
   const senderName =
-    params.senderName ?? process.env.AGENCY_NAME ?? "Magnet Marketing";
+    params.senderName ?? process.env.AGENCY_NAME ?? houseBrandName();
 
   return deliverToGroup({
     group,

@@ -126,7 +126,7 @@ export async function buildRunContext(clientAccountId: string): Promise<RunConte
   const block = (reason: string): RunContext => ({ ...base, blocked: reason });
 
   if (!client) return block("Client not found");
-  if (!isDriveConfigured()) return block("Google Drive is not configured in MagnetOS");
+  if (!isDriveConfigured()) return block("Google Drive is not configured in this app");
   if (base.services.length === 0) {
     // Once: clean answers in the onboarding form are saved to AI Context. AI is
     // never called from a run; the team triggers it from Tools → Photos.
