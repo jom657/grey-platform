@@ -28,11 +28,12 @@ export type VideoSettingsInput = {
   music: boolean;
 };
 
-export async function previewDriveLinks(urls: string[]): Promise<Result<ResolveResult>> {
+/** `clientAccountId`: the client picked in the dialog, so an agency client's links are read with the platform account. */
+export async function previewDriveLinks(urls: string[], clientAccountId: string | null = null): Promise<Result<ResolveResult>> {
   const s = await rejectIfClient();
   if (!s.ok) return s;
   try {
-    const r = await resolveDriveLinks(urls ?? []);
+    const r = await resolveDriveLinks(urls ?? [], { clientAccountId });
     if (r.error) return { ok: false, error: r.error };
     return { ok: true, ...r };
   } catch (e) {
@@ -65,7 +66,8 @@ export async function createVideoProject(input: {
 
     // Re-resolve server-side: the browser's list is only a filter.
     const links = (input.sourceLinks ?? []).map((l) => l.trim()).filter(Boolean);
-    const resolved = links.length ? await resolveDriveLinks(links) : { files: [], skipped: [], firstFolderId: null };
+    const owner = { clientAccountId: input.clientAccountId || null };
+    const resolved = links.length ? await resolveDriveLinks(links, owner) : { files: [], skipped: [], firstFolderId: null };
     if ("error" in resolved && resolved.error) return { ok: false, error: resolved.error };
     const wanted = new Set(input.includedFileIds ?? []);
     const files = resolved.files.filter((f) => wanted.has(f.driveFileId));
@@ -75,7 +77,7 @@ export async function createVideoProject(input: {
     if (!files.length && !websiteOnly && !clientDriveFolderId)
       return { ok: false, error: "Pick at least one file, or a client whose Drive Claude can search" };
 
-    const outputDriveFolderId = await ensureOutputFolder(title);
+    const outputDriveFolderId = await ensureOutputFolder(title, owner);
     const st = input.settings;
     const project = await prisma.videoProject.create({
       data: {

@@ -3,6 +3,10 @@ jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { videoProject: { 
 jest.mock("@/lib/app-url", () => ({ publicAppUrl: () => "https://app.example" }));
 jest.mock("@/lib/google-drive", () => ({ getDriveAccessToken: jest.fn() }));
 jest.mock("@/lib/photos/drive", () => ({ fetchPreview: jest.fn() }));
+jest.mock("@/lib/platform/client-drive", () => ({
+  ...jest.requireActual("@/lib/platform/client-drive"),
+  getClientDrive: jest.fn(),
+}));
 jest.mock("@/lib/video-editor/client-drive", () => ({
   ...jest.requireActual("@/lib/video-editor/client-drive"),
   countDriveCall: jest.fn(),
@@ -15,6 +19,7 @@ jest.mock("@/lib/video-editor/client-drive", () => ({
 import prisma from "@/lib/prisma";
 import { runForToken } from "@/lib/video-editor/run";
 import { countDriveCall, ClientDriveError, listClientFolder, pickClientFile } from "@/lib/video-editor/client-drive";
+import { DriveAccountError, getClientDrive } from "@/lib/platform/client-drive";
 import { GET as list } from "../[runId]/drive/list/route";
 import { GET as search } from "../[runId]/drive/search/route";
 import { POST as pick } from "../[runId]/drive/pick/route";
@@ -28,6 +33,17 @@ beforeEach(() => {
   (runForToken as jest.Mock).mockResolvedValue({ id: "r1", projectId: "p1", status: "RUNNING" });
   db.videoProject.findUnique.mockResolvedValue({ clientDriveFolderId: "root" });
   (countDriveCall as jest.Mock).mockResolvedValue(true);
+  (getClientDrive as jest.Mock).mockResolvedValue({ account: "house", drive: {}, accessToken: async () => "t" });
+});
+
+it("browses an agency client's Drive with its own account, and refuses with none (no env Drive)", async () => {
+  db.videoProject.findUnique.mockResolvedValue({ clientDriveFolderId: "root", clientAccountId: "agency-client" });
+  await list(new Request("https://x/l?t=good"), p({ runId: "r1" }));
+  expect(getClientDrive).toHaveBeenCalledWith({ clientAccountId: "agency-client" }, "root");
+  (getClientDrive as jest.Mock).mockRejectedValueOnce(new DriveAccountError("The platform Google account isn't connected", "platform"));
+  const r = await list(new Request("https://x/l?t=good"), p({ runId: "r1" }));
+  expect(r.status).toBe(503);
+  expect(listClientFolder).toHaveBeenCalledTimes(1);
 });
 
 it("refuses an invalid run link", async () => {

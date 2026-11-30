@@ -70,7 +70,7 @@ export function NewVideoDialog({
   const check = () =>
     startCheck(async () => {
       setCheckError(null);
-      const r = await previewDriveLinks(links.split(/\s+/).filter(Boolean));
+      const r = await previewDriveLinks(links.split(/\s+/).filter(Boolean), clientId ?? null);
       if (!r.ok) {
         setFiles(null);
         setCheckError(r.error);

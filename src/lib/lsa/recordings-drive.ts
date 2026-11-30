@@ -1,32 +1,23 @@
 import { lsaDigits, whiteLabelLsaRows } from "./clients";
 import prisma from "@/lib/prisma";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
-import {
-  isDriveConfigured,
-  ensureChildFolder,
-  uploadFileToDrive,
-} from "@/lib/google-drive";
+import { ensureChildFolder, uploadFileToDrive } from "@/lib/google-drive";
 import { outboundAllowed } from "@/lib/platform/outbound";
+import { clientDriveOrNull, type DriveOwner } from "@/lib/platform/client-drive";
 
 const RECORDINGS_FOLDER_NAME = "LSA Recording";
 
+type LsaTarget = { owner: DriveOwner; parentFolderId: string };
+
 /**
- * Resolve the Drive folder where a client's LSA call recordings should be
- * archived: lsaCustomerId → magnet client → MagnetOS project → the project's
- * Drive folder → a "LSA Recording" subfolder (find-or-create).
- *
- * Returns null (silent skip) when Drive isn't configured, the magnet mapping is
- * missing, or the project has no Drive folder wired. Comma-aware: the magnet
- * `clients.lsa_customer_id` column can hold "111,222".
+ * lsaCustomerId → whose client it is and the project's Drive folder. White-label
+ * ids are withheld from analytics, so those come from the hub; the rest map
+ * through the magnet DB. Comma-aware: `clients.lsa_customer_id` can hold "111,222".
  */
-export async function resolveLsaRecordingsFolder(
-  lsaCustomerId: string
-): Promise<string | null> {
-  if (!isDriveConfigured()) return null;
+async function lsaTarget(lsaCustomerId: string): Promise<LsaTarget | null> {
   const id = lsaCustomerId.trim();
   if (!id) return null;
 
-  // White-label ids are withheld from analytics, so these come from the hub.
   const whiteLabel = (await whiteLabelLsaRows()).find((r) => lsaDigits(r.lsaCustomerId) === lsaDigits(id));
   if (whiteLabel) {
     const client = await prisma.clientAccount.findUnique({
@@ -34,7 +25,7 @@ export async function resolveLsaRecordingsFolder(
       select: { project: { select: { googleDriveFolderId: true } } },
     });
     const folder = client?.project?.googleDriveFolderId;
-    return folder ? ensureChildFolder(folder, RECORDINGS_FOLDER_NAME) : null;
+    return folder ? { owner: { clientAccountId: whiteLabel.clientAccountId }, parentFolderId: folder } : null;
   }
   if (!isMagnetConfigured()) return null;
 
@@ -47,12 +38,34 @@ export async function resolveLsaRecordingsFolder(
 
   const project = await prisma.project.findFirst({
     where: { magnetClientId },
-    select: { googleDriveFolderId: true },
+    select: { id: true, googleDriveFolderId: true },
   });
-  const parentFolderId = project?.googleDriveFolderId;
-  if (!parentFolderId) return null;
+  if (!project?.googleDriveFolderId) return null;
+  return { owner: { projectId: project.id }, parentFolderId: project.googleDriveFolderId };
+}
 
-  return ensureChildFolder(parentFolderId, RECORDINGS_FOLDER_NAME);
+/** Whose Drive holds this LSA client's recordings (house env Drive or the grey account). */
+export async function lsaDriveOwner(lsaCustomerId: string): Promise<DriveOwner> {
+  return (await lsaTarget(lsaCustomerId))?.owner ?? null;
+}
+
+/**
+ * Resolve the Drive folder where a client's LSA call recordings should be
+ * archived: the project's Drive folder → a "LSA Recording" subfolder
+ * (find-or-create), in the client's Drive account (house env Drive, or the grey
+ * account for agency clients).
+ *
+ * Returns null (silent skip) when there's no Drive for the client, the mapping is
+ * missing, or the project has no Drive folder wired.
+ */
+export async function resolveLsaRecordingsFolder(
+  lsaCustomerId: string
+): Promise<string | null> {
+  const target = await lsaTarget(lsaCustomerId);
+  if (!target) return null;
+  const cd = await clientDriveOrNull(target.owner, target.parentFolderId, "lsa-recordings");
+  if (!cd) return null;
+  return ensureChildFolder(target.parentFolderId, RECORDINGS_FOLDER_NAME, cd.drive);
 }
 
 /**
@@ -64,13 +77,16 @@ export async function resolveLsaRecordingsFolder(
 export async function uploadCallRecording(
   folderId: string,
   messageId: string,
-  buffer: Buffer
+  buffer: Buffer,
+  lsaCustomerId: string
 ): Promise<string | null> {
   if (!outboundAllowed("drive", folderId)) return null;
-  const res = await uploadFileToDrive(folderId, {
-    buffer,
-    originalName: `lsa-call-${messageId}.mp3`,
-    mimeType: "audio/mpeg",
-  });
+  const cd = await clientDriveOrNull(await lsaDriveOwner(lsaCustomerId), folderId, "lsa-recordings");
+  if (!cd) return null;
+  const res = await uploadFileToDrive(
+    folderId,
+    { buffer, originalName: `lsa-call-${messageId}.mp3`, mimeType: "audio/mpeg" },
+    cd.drive
+  );
   return res.success ? (res.fileId ?? null) : null;
 }

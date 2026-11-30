@@ -60,7 +60,7 @@ export function registerBlogTools(server: McpServer, apiKey?: ApiKeyDetails) {
         const photoCfg = await prisma.photoAutomationConfig.findUnique({ where: { clientAccountId } });
         const photos = await blogPhotos(clientAccountId, photoCfg);
         if (!photos.some((p) => p.driveFileId === driveFileId)) return err("Not one of this client's blog photos");
-        const img = await fetchPreview(driveFileId, size);
+        const img = await fetchPreview(driveFileId, size, { clientAccountId });
         return { content: [{ type: "image" as const, data: img.toString("base64"), mimeType: "image/jpeg" }] };
       } catch (e) {
         return errOf(e);

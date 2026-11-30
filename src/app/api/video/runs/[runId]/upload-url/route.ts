@@ -37,7 +37,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ runId: 
   if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
   const name = versionFileName(project.title, (latest?.number ?? 0) + 1, kind);
   try {
-    const uploadUrl = await createResumableUpload(project.outputDriveFolderId, name, body.mimeType, size);
+    const uploadUrl = await createResumableUpload(project.outputDriveFolderId, name, body.mimeType, size, { clientAccountId: project.clientAccountId });
     return NextResponse.json({ uploadUrl, name });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });

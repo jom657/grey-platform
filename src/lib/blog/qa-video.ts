@@ -39,7 +39,7 @@ export async function startPostQaVideo(postId: string, userId: string): Promise<
 
   const sources = [];
   for (const [i, id] of postPhotoIds(post).entries()) {
-    const meta = await driveFileMeta(id).catch(() => null);
+    const meta = await driveFileMeta(id, { clientAccountId: post.clientAccountId }).catch(() => null);
     if (!meta || !meta.mimeType?.startsWith("image/")) continue;
     sources.push({ driveFileId: id, name: `Post photo ${i + 1}`, mimeType: meta.mimeType, sizeBytes: BigInt(meta.size ?? 0), kind: "IMAGE", folder: "Blog post" });
   }
@@ -63,7 +63,7 @@ export async function startPostQaVideo(postId: string, userId: string): Promise<
         instructions: null,
         referenceUrl: null,
         sourceLinks: [],
-        outputDriveFolderId: await ensureOutputFolder(title),
+        outputDriveFolderId: await ensureOutputFolder(title, { clientAccountId: post.clientAccountId }),
         clientDriveFolderId: await clientDriveRoot(post.clientAccountId),
         sources: { create: sources },
       },
@@ -157,9 +157,10 @@ export async function adoptVersion(versionId: string): Promise<boolean> {
   if (root) {
     const client = await prisma.clientAccount.findUnique({ where: { id: post.clientAccountId }, select: { businessName: true } });
     const name = client?.businessName ?? "Client";
-    const folders = await editedVideosFolders(root);
-    video = await uploadReplace(folders.videos, videoFileName(post.title, name, "mp4"), "video/mp4", await downloadFile(v.driveFileId));
-    thumbId = (await uploadReplace(folders.thumbnails, videoFileName(post.title, name, "jpg", true), "image/jpeg", await downloadFile(v.thumbDriveFileId))).id;
+    const owner = { clientAccountId: post.clientAccountId };
+    const folders = await editedVideosFolders(root, owner);
+    video = await uploadReplace(folders.videos, videoFileName(post.title, name, "mp4"), "video/mp4", await downloadFile(v.driveFileId, owner), owner);
+    thumbId = (await uploadReplace(folders.thumbnails, videoFileName(post.title, name, "jpg", true), "image/jpeg", await downloadFile(v.thumbDriveFileId, owner), owner)).id;
   }
   const now = await prisma.blogPost.findUnique({ where: { id: post.id }, select: { wpPostId: true } });
   if (!now || now.wpPostId) return false;

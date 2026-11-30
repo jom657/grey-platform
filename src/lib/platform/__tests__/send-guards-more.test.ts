@@ -130,7 +130,7 @@ describe("hard refusals", () => {
 
   it("video editor resumable upload to Drive", async () => {
     const { createResumableUpload } = await import("@/lib/video-editor/drive-upload");
-    await refused(createResumableUpload("parent", "a.mp4", "video/mp4", 10));
+    await refused(createResumableUpload("parent", "a.mp4", "video/mp4", 10, null));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -188,7 +188,7 @@ describe("soft refusals (fire-and-forget helpers behave as if Drive were not con
 
   it("LSA call recording upload", async () => {
     const { uploadCallRecording } = await import("@/lib/lsa/recordings-drive");
-    await expect(uploadCallRecording("folder", "m1", Buffer.from("x"))).resolves.toBeNull();
+    await expect(uploadCallRecording("folder", "m1", Buffer.from("x"), "123")).resolves.toBeNull();
     expect(driveCreate).not.toHaveBeenCalled();
   });
 

@@ -36,7 +36,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const item = parseMedia(post.media).find((m) => m.n === Number(n));
   if (!item || item.kind === "video" || !item.driveFileId) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
-    const jpeg = await fetchPreview(item.driveFileId, 1600);
+    const jpeg = await fetchPreview(item.driveFileId, 1600, { clientAccountId: post.clientAccountId });
     return new NextResponse(new Uint8Array(jpeg), {
       headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" },
     });

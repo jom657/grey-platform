@@ -1,8 +1,11 @@
 // Video editor sources: the team pastes Drive links (folders or files); we list the
 // media the agency Google account can read, apply the caps, and create each project's
 // folder in the agency's "Video Editor" results folder.
-import { getDriveClient } from "@/lib/google-drive";
+import type { drive_v3 } from "googleapis";
+import { ensureChildFolder } from "@/lib/google-drive";
+import { ensureClientDriveFolder } from "@/lib/agencies/drive-folders";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
+import { DriveAccountError, driveAccountFor, getClientDrive, type DriveOwner } from "@/lib/platform/client-drive";
 
 export type SourceKind = "VIDEO" | "IMAGE" | "AUDIO";
 export type SourceFile = { driveFileId: string; name: string; mimeType: string; sizeBytes: number; kind: SourceKind; folder: string };
@@ -37,17 +40,11 @@ export function driveIdFromLink(url: string): string | null {
 
 type DriveFile = { id?: string | null; name?: string | null; mimeType?: string | null; size?: string | null };
 
-function drive() {
-  const d = getDriveClient();
-  if (!d) throw new Error("Google Drive is not configured");
-  return d;
-}
-
-async function listChildren(folderId: string): Promise<DriveFile[]> {
+async function listChildren(d: drive_v3.Drive, folderId: string): Promise<DriveFile[]> {
   const out: DriveFile[] = [];
   let pageToken: string | undefined;
   do {
-    const res = await drive().files.list({
+    const res = await d.files.list({
       q: `'${folderId}' in parents and trashed = false`,
       fields: "nextPageToken, files(id, name, mimeType, size)",
       orderBy: "name",
@@ -61,25 +58,41 @@ async function listChildren(folderId: string): Promise<DriveFile[]> {
   return out;
 }
 
-const shareError = () => `Share this folder with ${process.env.GMAIL_USER_EMAIL ?? "the agency Google account"}`;
+// House projects read with Magnet's Google account; agency clients' with the
+// platform grey account, which is what their folders must be shared with.
+const shareError = (account: "house" | "platform") =>
+  account === "house"
+    ? `Share this folder with ${process.env.GMAIL_USER_EMAIL ?? "the agency Google account"}`
+    : `Share this folder with ${process.env.PLATFORM_GOOGLE_EMAIL || "the platform Google account"}`;
 
-export async function resolveDriveLinks(urls: string[]): Promise<ResolveResult> {
+/** `owner` = the project's client (null = house work). */
+export async function resolveDriveLinks(urls: string[], owner: DriveOwner): Promise<ResolveResult> {
   const result: ResolveResult = { files: [], skipped: [], firstFolderId: null };
+  const links = urls.map((u) => u.trim()).filter(Boolean);
+  if (!links.length) return result;
+  let cd;
+  try {
+    cd = await getClientDrive(owner, driveIdFromLink(links[0]) ?? links[0]);
+  } catch (err) {
+    if (err instanceof DriveAccountError) return { ...result, error: err.message };
+    throw err;
+  }
+  const d = cd.drive;
   const candidates: { f: DriveFile; folder: string }[] = [];
-  for (const raw of urls.map((u) => u.trim()).filter(Boolean)) {
+  for (const raw of links) {
     const id = driveIdFromLink(raw);
     if (!id) return { ...result, files: [], error: `Not a Google Drive link: ${raw}` };
     let meta: DriveFile;
     try {
-      meta = (await drive().files.get({ fileId: id, fields: "id, name, mimeType, size", supportsAllDrives: true })).data as DriveFile;
+      meta = (await d.files.get({ fileId: id, fields: "id, name, mimeType, size", supportsAllDrives: true })).data as DriveFile;
     } catch {
-      return { ...result, files: [], error: shareError() };
+      return { ...result, files: [], error: shareError(cd.account) };
     }
     if (meta.mimeType === FOLDER) {
       result.firstFolderId ??= id;
-      for (const child of await listChildren(id)) {
+      for (const child of await listChildren(d, id)) {
         if (child.mimeType === FOLDER) {
-          for (const grandchild of await listChildren(child.id!))
+          for (const grandchild of await listChildren(d, child.id!))
             if (grandchild.mimeType !== FOLDER) candidates.push({ f: grandchild, folder: child.name ?? "" });
         } else candidates.push({ f: child, folder: "" });
       }
@@ -109,8 +122,8 @@ export async function resolveDriveLinks(urls: string[]): Promise<ResolveResult> 
 }
 
 /** Always a NEW folder: two projects with the same title must never share (and overwrite) files. */
-async function createFolder(parentId: string, name: string): Promise<string> {
-  const res = await drive().files.create({
+async function createFolder(d: drive_v3.Drive, parentId: string, name: string): Promise<string> {
+  const res = await d.files.create({
     requestBody: { name, mimeType: FOLDER, parents: [parentId] },
     fields: "id",
     supportsAllDrives: true,
@@ -123,8 +136,26 @@ async function createFolder(parentId: string, name: string): Promise<string> {
 const RESULTS_FOLDER_ID = "153xKEN33PwW56HStflpKBl99CLwAYhf-";
 export const resultsFolderId = () => process.env.VIDEO_EDITOR_DRIVE_ROOT || RESULTS_FOLDER_ID;
 
-/** `<results folder>/<title>/` (a new folder per project). Source folders are never written to. */
-export async function ensureOutputFolder(title: string): Promise<string> {
-  assertOutboundAllowed("drive", resultsFolderId());
-  return createFolder(resultsFolderId(), title);
+export const AGENCY_RESULTS_FOLDER_NAME = "Video Editor";
+
+/**
+ * `<results folder>/<title>/` (a new folder per project). Source folders are never
+ * written to. House work goes in Magnet's results folder; an agency client's in
+ * "Video Editor" inside its own folder in the grey account's Drive.
+ */
+export async function ensureOutputFolder(title: string, owner: DriveOwner): Promise<string> {
+  if ((await driveAccountFor(owner)) === "house") {
+    assertOutboundAllowed("drive", resultsFolderId());
+    return createFolder((await getClientDrive(owner, resultsFolderId())).drive, resultsFolderId(), title);
+  }
+  // Agency client: ensureClientDriveFolder checks OUTBOUND_MODE and the grey account itself.
+  const clientAccountId = owner && "clientAccountId" in owner ? owner.clientAccountId : null;
+  const clientFolder = clientAccountId ? await ensureClientDriveFolder(clientAccountId) : null;
+  if (!clientFolder)
+    throw new DriveAccountError("No Drive folder for this agency client (platform account not connected, or PLATFORM_DRIVE_ROOT_ID unset)", "platform");
+  const cd = await getClientDrive(owner, clientFolder);
+  const results = await ensureChildFolder(clientFolder, AGENCY_RESULTS_FOLDER_NAME, cd.drive);
+  if (!results) throw new Error("Drive did not create the Video Editor folder");
+  assertOutboundAllowed("drive", results);
+  return createFolder(cd.drive, results, title);
 }

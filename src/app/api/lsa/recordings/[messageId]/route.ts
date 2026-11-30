@@ -9,6 +9,8 @@ import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { downloadFileFromDrive } from "@/lib/google-drive";
+import { clientDriveOrNull } from "@/lib/platform/client-drive";
+import { lsaDriveOwner } from "@/lib/lsa/recordings-drive";
 
 export const dynamic = "force-dynamic";
 
@@ -35,13 +37,17 @@ export async function GET(
   const { messageId } = await params;
   const msg = await prisma.lsaMessage.findUnique({
     where: { id: messageId },
-    select: { callRecordingDriveFileId: true },
+    select: { callRecordingDriveFileId: true, lead: { select: { lsaCustomerId: true } } },
   });
   if (!msg?.callRecordingDriveFileId) {
     return new Response("Not found", { status: 404 });
   }
 
-  const file = await downloadFileFromDrive(msg.callRecordingDriveFileId);
+  // House recordings live in the env Drive, agency ones in the grey account's.
+  const fileId = msg.callRecordingDriveFileId;
+  const cd = await clientDriveOrNull(await lsaDriveOwner(msg.lead.lsaCustomerId), fileId, "lsa-recordings");
+  if (!cd) return new Response("Recording unavailable", { status: 503 });
+  const file = await downloadFileFromDrive(fileId, cd.drive);
   if (!file) return new Response("Recording unavailable", { status: 502 });
 
   const contentType = file.mimeType?.startsWith("audio/")
