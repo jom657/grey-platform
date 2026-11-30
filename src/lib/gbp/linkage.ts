@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
+import { PlatformConnectionError } from "@/lib/platform/connections";
 import { listLocations } from "./api";
 import type { GbpLocation } from "./types";
 
@@ -50,7 +51,7 @@ export type GbpLinkage = {
  * pasted id field. One `listLocations()` call; buckets each location once.
  */
 export async function resolveGbpLinkage(): Promise<GbpLinkage> {
-  const [houseLocations, houseClients, agencies] = await Promise.all([
+  const [houseLocations, houseClients, agencies, greyAgencies] = await Promise.all([
     listLocations(),
     prisma.clientAccount.findMany({
       where: { gbpLocationIds: { not: null }, agency: { kind: "HOUSE" } },
@@ -61,6 +62,15 @@ export async function resolveGbpLinkage(): Promise<GbpLinkage> {
         kind: "WHITE_LABEL",
         features: { has: "tool:gbp" },
         connections: { some: { service: "GOOGLE_GBP", status: "CONNECTED" } },
+      },
+      select: { id: true },
+    }),
+    // No GBP login of their own → they run on the platform grey account.
+    prisma.agency.findMany({
+      where: {
+        kind: "WHITE_LABEL",
+        features: { has: "tool:gbp" },
+        connections: { none: { service: "GOOGLE_GBP" } },
       },
       select: { id: true },
     }),
@@ -88,7 +98,37 @@ export async function resolveGbpLinkage(): Promise<GbpLinkage> {
       console.error(`[gbp] agency ${id} locations failed:`, err instanceof Error ? err.message : "error");
     }
   }
+  await addGreyAgencies(result, greyAgencies.map((a) => a.id));
   return result;
+}
+
+/**
+ * Agencies on the grey account all share one Google account, so it is listed
+ * once and each location goes to the agency whose client pasted its id. A
+ * location no agency's client claims is left out: it belongs to nobody we know.
+ */
+async function addGreyAgencies(into: GbpLinkage, agencyIds: string[]): Promise<void> {
+  if (agencyIds.length === 0) return;
+  let shared: GbpLocation[];
+  try {
+    shared = await listLocations(false, agencyIds[0]);
+  } catch (err) {
+    console.error("[gbp] platform account locations failed:", err instanceof Error ? err.message : "error");
+    return;
+  }
+  for (const id of agencyIds) {
+    try {
+      const clients = await prisma.clientAccount.findMany({
+        where: { gbpLocationIds: { not: null }, agencyId: id },
+        select: { id: true, gbpLocationIds: true },
+      });
+      const tokens = clients.flatMap((c) => parseGbpIds(c.gbpLocationIds));
+      const claimed = shared.filter((loc) => tokens.some((t) => idMatchesLocation(t, loc)));
+      addToLinkage(into, id, claimed, clients);
+    } catch (err) {
+      console.error(`[gbp] agency ${id} clients failed:`, err instanceof Error ? err.message : "error");
+    }
+  }
 }
 
 function addToLinkage(
@@ -143,7 +183,7 @@ export async function getClientGbpLocations(clientAccountId: string): Promise<Gb
     try {
       locations = await listLocations(false, whiteLabel.id);
     } catch (err) {
-      if (err instanceof AgencyConnectionError) return [];
+      if (err instanceof AgencyConnectionError || err instanceof PlatformConnectionError) return [];
       throw err;
     }
   } else {

@@ -110,6 +110,62 @@ describe("resolveGbpLinkage", () => {
     expect(findMany.mock.calls[0][0].where).toMatchObject({ agency: { kind: "HOUSE" } });
   });
 
+  describe("agencies on the platform grey account (no GBP login of their own)", () => {
+    const G1 = { name: "accounts/5/locations/51", title: "Grey A client" };
+    const G2 = { name: "accounts/5/locations/52", title: "Grey B client" };
+    const G3 = { name: "accounts/5/locations/53", title: "Nobody's" };
+
+    beforeEach(() => {
+      agencies.mockImplementation(async ({ where }: { where: { connections: object } }) =>
+        "none" in where.connections ? [{ id: "g1" }, { id: "g2" }] : [{ id: "a1" }],
+      );
+      locations.mockImplementation(async (_force?: boolean, agencyId?: string) =>
+        agencyId === "a1" ? [AGENCY_LOC] : agencyId ? [G1, G2, G3] : [LOC],
+      );
+      findMany.mockImplementation(async ({ where }: { where: { agencyId?: string } }) =>
+        where.agencyId === "g1"
+          ? [{ id: "ga-client", gbpLocationIds: "51" }]
+          : where.agencyId === "g2"
+            ? [{ id: "gb-client", gbpLocationIds: "52" }]
+            : [],
+      );
+    });
+
+    it("asks for agencies with the feature and no GBP connection row", async () => {
+      await resolveGbpLinkage();
+      expect(agencies.mock.calls.map((c) => c[0].where)).toContainEqual({
+        kind: "WHITE_LABEL",
+        features: { has: "tool:gbp" },
+        connections: { none: { service: "GOOGLE_GBP" } },
+      });
+    });
+
+    it("each grey location goes to the agency whose client claims it; unclaimed ones are left out", async () => {
+      const r = await resolveGbpLinkage();
+      expect(r.agencyByLocation.get(G1.name)).toBe("g1");
+      expect(r.agencyByLocation.get(G2.name)).toBe("g2");
+      expect(r.ownerByLocation.get(G1.name)).toBe("ga-client");
+      expect(r.ownerByLocation.get(G2.name)).toBe("gb-client");
+      expect(r.agencyByLocation.has(G3.name)).toBe(false);
+      expect(r.locations.map((l) => l.name)).not.toContain(G3.name);
+    });
+
+    it("lists the grey account once, not once per agency", async () => {
+      await resolveGbpLinkage();
+      const greyCalls = locations.mock.calls.filter((c) => c[1] === "g1" || c[1] === "g2");
+      expect(greyCalls).toHaveLength(1);
+    });
+
+    it("grey account not connected: those agencies are skipped, the rest still resolve", async () => {
+      locations.mockImplementation(async (_force?: boolean, agencyId?: string) => {
+        if (agencyId === "g1" || agencyId === "g2") throw new Error("not connected");
+        return agencyId === "a1" ? [AGENCY_LOC] : [LOC];
+      });
+      const r = await resolveGbpLinkage();
+      expect(r.locations.map((l) => l.name)).toEqual([LOC.name, AGENCY_LOC.name]);
+    });
+  });
+
   it("one failing agency doesn't break the rest", async () => {
     locations.mockImplementation(async (_force?: boolean, agencyId?: string) => {
       if (agencyId === "a1") throw new Error("boom");

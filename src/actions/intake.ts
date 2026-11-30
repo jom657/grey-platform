@@ -158,9 +158,9 @@ export async function approveIntake(
       console.error("[intake] answers not written for", projectId, err);
     }
   }
-  // Drive folders for agency clients need the platform's grey account (Task 6);
-  // never the house agency's Drive. House clients keep today's folder.
-  if (clientAccountId && sub.agency.kind === "HOUSE") queueClientDriveFolder(clientAccountId);
+  // Agency clients' folders go in the platform grey account's Drive (never the
+  // house Drive; drive-folders.ts makes nothing without the grey account).
+  if (clientAccountId) queueClientDriveFolder(clientAccountId);
 
   await prisma.intakeSubmission.update({
     where: { id },

@@ -23,6 +23,7 @@ import {
   cancelSignInLink,
   createSignInLink,
   hasWorkingConnection,
+  hasWorkingGoogle,
   lastLinkSignIns,
   listOpenSignInLinks,
   signInLinkUrl,
@@ -245,6 +246,11 @@ export async function getAgencyDetail(id: string) {
     openLinks: openLinks.map((l) => ({ ...l, expiresAt: l.expiresAt.toISOString(), createdAt: l.createdAt.toISOString() })),
     leadProblems,
     automations,
+    // No GBP login of its own, so GBP runs on the platform grey account (if that's connected).
+    gbpOnPlatform:
+      agency.kind === "WHITE_LABEL" &&
+      !connections.some((c) => c.service === "GOOGLE_GBP") &&
+      (await hasWorkingGoogle(id, "GOOGLE_GBP")),
   };
 }
 

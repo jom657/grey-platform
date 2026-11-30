@@ -10,6 +10,8 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     agency: { findUnique: jest.fn() },
+    // The agency's own login exists (grey-account fallback: platform/google-resolver.test).
+    agencyConnection: { findUnique: jest.fn(async () => ({ status: "CONNECTED" })) },
     automation: { findUnique: jest.fn() },
     automationClient: { upsert: jest.fn(), findMany: jest.fn(async () => []) },
     clientAccount: { findMany: jest.fn(async () => []), findUnique: jest.fn() },

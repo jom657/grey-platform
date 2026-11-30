@@ -25,7 +25,8 @@ PLATFORM_LOGO_DARK_URL=""
 PLATFORM_SUPPORT_EMAIL=""
 PLATFORM_GOOGLE_CLIENT_ID=""      # grey account (info@team.marketing) OAuth client
 PLATFORM_GOOGLE_CLIENT_SECRET=""
-PLATFORM_DRIVE_ROOT_ID=""         # grey account Drive root for agency client folders
+PLATFORM_GOOGLE_EMAIL=""          # optional: the only address the grey account connect accepts (e.g. info@team.marketing)
+PLATFORM_DRIVE_ROOT_ID=""         # grey account Drive root for agency client folders (unset = no folders)
 PLATFORM_ACCESS_EMAIL=""          # shown to agency clients in "grant access" steps (never the house address); unset = "ask your account manager"
 HOUSE_SENDER_NAME="Magnet Marketing"
 

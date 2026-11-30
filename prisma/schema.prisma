@@ -2958,6 +2958,19 @@ model AgencyConnection {
   @@unique([agencyId, service])
 }
 
+/// The platform's own grey account (info@team.marketing): the fallback for every
+/// agency without its own connection. One row per service. Never Magnet's env logins.
+model PlatformConnection {
+  id           String   @id @default(cuid())
+  service      String   @unique // GOOGLE
+  secretsEnc   String   @db.Text
+  accountEmail String?
+  status       String   @default("CONNECTED") // CONNECTED | BROKEN
+  lastError    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 // One CallRail call on its way to a client's WhatsApp group. The unique callId
 // plus the status claim are what make each call go out at most once.
 model CallrailLead {

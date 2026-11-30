@@ -40,7 +40,8 @@ import { SectionHeader } from "./SectionHeader";
 
 type Connection = AgencyDetail["connections"][number];
 type OpenLink = AgencyDetail["openLinks"][number];
-type ConnectionState = "connected" | "broken" | "off";
+/** "platform": no login of its own, running on the platform grey account (GBP only). */
+type ConnectionState = "connected" | "broken" | "off" | "platform";
 
 type ServiceRow = {
   service: AgencyService;
@@ -92,8 +93,8 @@ const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
   not_configured: { ok: false, text: "Google sign-in isn't set up in this environment." },
 };
 
-function stateOf(connection: Connection | undefined): ConnectionState {
-  if (!connection) return "off";
+function stateOf(connection: Connection | undefined, onPlatform = false): ConnectionState {
+  if (!connection) return onPlatform ? "platform" : "off";
   return connection.status === "BROKEN" ? "broken" : "connected";
 }
 
@@ -136,6 +137,11 @@ const STATE_CHIP: Record<ConnectionState, { label: string; chip: string; dot: st
     chip: "bg-muted text-muted-foreground ring-border",
     dot: "bg-muted-foreground/50",
   },
+  platform: {
+    label: "Platform account",
+    chip: "bg-sky-500/12 text-sky-700 ring-sky-500/25 dark:text-sky-300",
+    dot: "bg-sky-500",
+  },
 };
 
 function StatusChip({ state }: { state: ConnectionState }) {
@@ -157,16 +163,18 @@ const ICON_BY_STATE: Record<ConnectionState, string> = {
   connected: "bg-emerald-500/12 text-emerald-600 ring-emerald-500/25 dark:text-emerald-300",
   broken: "bg-rose-500/12 text-rose-600 ring-rose-500/25 dark:text-rose-300",
   off: "bg-muted text-muted-foreground ring-border",
+  platform: "bg-sky-500/12 text-sky-600 ring-sky-500/25 dark:text-sky-300",
 };
 
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-function ServiceCard({ agencyId, row, connection, openLink }: {
+function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false }: {
   agencyId: string;
   row: ServiceRow;
   connection: Connection | undefined;
   openLink: OpenLink | undefined;
+  onPlatform?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -175,7 +183,7 @@ function ServiceCard({ agencyId, row, connection, openLink }: {
   const [newLink, setNewLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const state = stateOf(connection);
+  const state = stateOf(connection, onPlatform);
   const usesGoogle = !row.save;
   const Icon = row.icon;
 
@@ -228,7 +236,7 @@ function ServiceCard({ agencyId, row, connection, openLink }: {
 
   const actionLabel = editing
     ? "Cancel"
-    : state === "off"
+    : state === "off" || state === "platform"
       ? "Connect"
       : state === "broken" || usesGoogle
         ? "Reconnect"
@@ -249,6 +257,11 @@ function ServiceCard({ agencyId, row, connection, openLink }: {
           <p className="text-[13.5px] font-semibold leading-tight">{row.title}</p>
           <p className="mt-1 text-xs leading-snug text-muted-foreground">{row.usedFor}</p>
           {connection?.label && <p className="mt-1 text-xs font-medium">{connection.label}</p>}
+          {state === "platform" && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Running on the platform Google account until the agency connects its own login.
+            </p>
+          )}
           {connection?.connectedViaLinkAt && (
             <p className="mt-1 text-xs text-muted-foreground">
               The agency signed in through a link on {shortDate(connection.connectedViaLinkAt)}.
@@ -565,6 +578,7 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
                   row={row}
                   connection={agency.connections.find((c) => c.service === row.service)}
                   openLink={agency.openLinks.find((l) => l.service === row.service)}
+                  onPlatform={row.service === "GOOGLE_GBP" && agency.gbpOnPlatform}
                 />
               ))
             )}

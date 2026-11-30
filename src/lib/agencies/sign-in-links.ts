@@ -4,6 +4,7 @@
 // login: the team disconnects first. Only the token's hash is stored.
 import { createHash, randomBytes } from "crypto";
 import prisma from "@/lib/prisma";
+import { getPlatformConnection } from "@/lib/platform/connections";
 import type { AgencyGoogleService } from "./google-oauth";
 
 export const SIGN_IN_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -106,6 +107,22 @@ export async function hasWorkingConnection(agencyId: string, service: AgencyGoog
     select: { status: true },
   });
   return c?.status === "CONNECTED";
+}
+
+/**
+ * Whether this agency's Google work for a service has a working login: its own
+ * CONNECTED one, or (GBP only, and only with no own row at all) the platform grey
+ * account. For display; hasWorkingConnection stays own-only so an agency on the
+ * grey account can still connect its own login through a link.
+ */
+export async function hasWorkingGoogle(agencyId: string, service: AgencyGoogleService): Promise<boolean> {
+  const own = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId, service } },
+    select: { status: true },
+  });
+  if (own) return own.status === "CONNECTED";
+  if (service !== "GOOGLE_GBP") return false;
+  return !!(await getPlatformConnection("GOOGLE"));
 }
 
 /** Uses the link up. False when someone else got there first. */

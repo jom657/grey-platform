@@ -26,6 +26,10 @@ jest.mock("@/lib/agencies/connections", () => ({
   ...jest.requireActual("@/lib/agencies/connections"),
   saveConnection: jest.fn(),
 }));
+jest.mock("@/lib/platform/connections", () => ({
+  ...jest.requireActual("@/lib/platform/connections"),
+  getPlatformConnection: jest.fn(async () => null),
+}));
 jest.mock("@/lib/callrail/client", () => ({ listAccounts: jest.fn() }));
 jest.mock("@/lib/whatsapp/provider/whapi", () => ({ checkWhapiToken: jest.fn() }));
 
@@ -176,6 +180,40 @@ describe("connections", () => {
     const detail = await getAgencyDetail("a1");
     expect(JSON.stringify(detail)).not.toContain("secretsEnc");
     expect(db.agencyConnection.findMany.mock.calls[0][0].select.secretsEnc).toBeUndefined();
+  });
+
+  describe("GBP on the platform grey account", () => {
+    const platConn = jest.requireMock("@/lib/platform/connections").getPlatformConnection as jest.Mock;
+    beforeEach(() => {
+      db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", name: "K", brandName: "K", features: ["tool:gbp"] });
+      db.agencyConnection.findUnique.mockResolvedValue(null);
+    });
+
+    it("is true with no own GBP row and the platform account connected", async () => {
+      db.agencyConnection.findMany.mockResolvedValue([]);
+      platConn.mockResolvedValue({ refreshToken: "rt", accountEmail: "info@team.marketing" });
+      expect((await getAgencyDetail("a1"))?.gbpOnPlatform).toBe(true);
+    });
+
+    it("is false when the platform account isn't connected", async () => {
+      db.agencyConnection.findMany.mockResolvedValue([]);
+      platConn.mockResolvedValue(null);
+      expect((await getAgencyDetail("a1"))?.gbpOnPlatform).toBe(false);
+    });
+
+    it("is false when the agency has its own GBP login, even a broken one", async () => {
+      db.agencyConnection.findMany.mockResolvedValue([{ id: "g", service: "GOOGLE_GBP", status: "BROKEN" }]);
+      db.agencyConnection.findUnique.mockResolvedValue({ status: "BROKEN" });
+      platConn.mockResolvedValue({ refreshToken: "rt", accountEmail: "info@team.marketing" });
+      expect((await getAgencyDetail("a1"))?.gbpOnPlatform).toBe(false);
+    });
+
+    it("is false for the house agency", async () => {
+      db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE", name: "M", brandName: "M", features: [] });
+      db.agencyConnection.findMany.mockResolvedValue([]);
+      platConn.mockResolvedValue({ refreshToken: "rt", accountEmail: "info@team.marketing" });
+      expect((await getAgencyDetail(HOUSE_AGENCY_ID))?.gbpOnPlatform).toBe(false);
+    });
   });
 
   it("shows call leads that failed or are waiting on a connection", async () => {

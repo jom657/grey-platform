@@ -1,0 +1,255 @@
+/**
+ * @jest-environment node
+ */
+// Whose Google login an agency's GBP/Ads work uses: the agency's own connection
+// → the platform grey account → fail. Never Magnet's env login.
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    agency: { findUnique: jest.fn() },
+    agencyConnection: { findUnique: jest.fn() },
+    platformConnection: { findUnique: jest.fn(), updateMany: jest.fn(), upsert: jest.fn(), deleteMany: jest.fn() },
+    clientAccount: { findMany: jest.fn(async () => []) },
+  },
+}));
+jest.mock("@/lib/agents/security/crypto", () => ({
+  encryptKey: (s: string) => `enc:${s}`,
+  decryptKey: (s: string) => s.replace(/^enc:/, ""),
+}));
+jest.mock("@/lib/notifications/discord", () => ({ notifyDiscord: jest.fn() }));
+jest.mock("@/lib/clients/sync-magnet", () => ({ pullAgencyGbpIds: jest.fn(async () => {}) }));
+jest.mock("@/lib/google-drive", () => ({ getGoogleOAuthClient: jest.fn(), getDriveClient: jest.fn() }));
+jest.mock("@/lib/gbp/oauth", () => ({ getGbpAccessToken: jest.fn(async () => "ENV-HOUSE-TOKEN") }));
+
+import prisma from "@/lib/prisma";
+import { notifyDiscord } from "@/lib/notifications/discord";
+import { getGoogleOAuthClient, getDriveClient } from "@/lib/google-drive";
+import { AgencyConnectionError } from "@/lib/agencies/connections";
+import { clearAgencyGoogleCache, getAgencyGoogleToken } from "@/lib/agencies/google";
+import { hasWorkingGoogle } from "@/lib/agencies/sign-in-links";
+import {
+  PlatformConnectionError,
+  getPlatformConnection,
+  savePlatformConnection,
+} from "@/lib/platform/connections";
+import { clearPlatformGoogleCache, getPlatformGoogleToken } from "@/lib/platform/google";
+
+const agencyFind = prisma.agency.findUnique as jest.Mock;
+const ownFind = prisma.agencyConnection.findUnique as jest.Mock;
+const platFind = prisma.platformConnection.findUnique as jest.Mock;
+const platUpdateMany = prisma.platformConnection.updateMany as jest.Mock;
+const platUpsert = prisma.platformConnection.upsert as jest.Mock;
+const fetchMock = jest.fn();
+const ENV = { ...process.env };
+
+const enc = (o: object) => `enc:${JSON.stringify(o)}`;
+
+/** Own-connection rows by service. findUnique is used both with and without secrets. */
+function own(rows: Record<string, "CONNECTED" | "BROKEN">) {
+  ownFind.mockImplementation(async ({ where }: { where: { agencyId_service: { service: string } } }) => {
+    const status = rows[where.agencyId_service.service];
+    return status
+      ? { status, secretsEnc: enc({ refreshToken: "own-rt", managerCustomerId: "999" }), agency: { name: "Canary A" } }
+      : null;
+  });
+}
+
+function platform(status: "CONNECTED" | "BROKEN" | null) {
+  platFind.mockResolvedValue(
+    status ? { status, secretsEnc: enc({ refreshToken: "plat-rt" }), accountEmail: "info@team.marketing" } : null,
+  );
+}
+
+function tokenOk(token: string) {
+  fetchMock.mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    json: async () => ({ access_token: token, expires_in: 3600 }),
+    text: async () => "",
+  });
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  fetchMock.mockReset();
+  clearAgencyGoogleCache();
+  clearPlatformGoogleCache();
+  global.fetch = fetchMock as unknown as typeof fetch;
+  process.env.GOOGLE_GBP_CLIENT_ID = "gbp-id";
+  process.env.GOOGLE_GBP_CLIENT_SECRET = "gbp-secret";
+  process.env.GOOGLE_ADS_CLIENT_ID = "ads-id";
+  process.env.GOOGLE_ADS_CLIENT_SECRET = "ads-secret";
+  process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
+  process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
+  agencyFind.mockResolvedValue({ features: ["tool:gbp", "tool:lsa"] });
+  platUpdateMany.mockResolvedValue({ count: 1 });
+});
+afterAll(() => {
+  process.env = ENV;
+});
+
+const refreshBody = (i: number) => fetchMock.mock.calls[i][1].body as URLSearchParams;
+
+describe("getAgencyGoogleToken resolution order", () => {
+  it("uses the agency's own CONNECTED GBP login and never the platform's", async () => {
+    own({ GOOGLE_GBP: "CONNECTED" });
+    platform("CONNECTED");
+    tokenOk("own-token");
+    expect(await getAgencyGoogleToken("a1", "GOOGLE_GBP")).toBe("own-token");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(refreshBody(0).get("refresh_token")).toBe("own-rt");
+    expect(platFind).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the platform grey account when the agency has no own GBP row", async () => {
+    own({});
+    platform("CONNECTED");
+    tokenOk("plat-token");
+    expect(await getAgencyGoogleToken("a1", "GOOGLE_GBP")).toBe("plat-token");
+    expect(refreshBody(0).get("client_id")).toBe("plat-id");
+    expect(refreshBody(0).get("refresh_token")).toBe("plat-rt");
+  });
+
+  it("a BROKEN own login fails with AgencyConnectionError, no platform fallback", async () => {
+    own({ GOOGLE_GBP: "BROKEN" });
+    platform("CONNECTED");
+    await expect(getAgencyGoogleToken("a1", "GOOGLE_GBP")).rejects.toBeInstanceOf(AgencyConnectionError);
+    expect(platFind).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("GOOGLE_ADS with no own row fails (there is no grey Ads account)", async () => {
+    own({});
+    platform("CONNECTED");
+    await expect(getAgencyGoogleToken("a1", "GOOGLE_ADS")).rejects.toBeInstanceOf(AgencyConnectionError);
+    expect(platFind).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("feature off fails before any token call", async () => {
+    agencyFind.mockResolvedValue({ features: [] });
+    own({});
+    platform("CONNECTED");
+    await expect(getAgencyGoogleToken("a1", "GOOGLE_GBP")).rejects.toBeInstanceOf(AgencyConnectionError);
+    expect(ownFind).not.toHaveBeenCalled();
+    expect(platFind).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("platform BROKEN and no own row: PlatformConnectionError, env Google never touched (Review Focus 4)", async () => {
+    own({});
+    platform("BROKEN");
+    await expect(getAgencyGoogleToken("a1", "GOOGLE_GBP")).rejects.toBeInstanceOf(PlatformConnectionError);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getGoogleOAuthClient).not.toHaveBeenCalled();
+    expect(getDriveClient).not.toHaveBeenCalled();
+  });
+
+  it("platform grant revoked mid-run: marks BROKEN, alerts once, throws, never uses env Google", async () => {
+    own({});
+    platform("CONNECTED");
+    fetchMock.mockResolvedValue({ ok: false, status: 400, text: async () => '{"error":"invalid_grant"}' });
+    await expect(getAgencyGoogleToken("a1", "GOOGLE_GBP")).rejects.toBeInstanceOf(PlatformConnectionError);
+    expect(platUpdateMany).toHaveBeenCalledWith({
+      where: { service: "GOOGLE", status: "CONNECTED" },
+      data: { status: "BROKEN", lastError: expect.any(String) },
+    });
+    expect(notifyDiscord).toHaveBeenCalledTimes(1);
+    expect(getGoogleOAuthClient).not.toHaveBeenCalled();
+
+    // Already broken: second failure doesn't alert again.
+    platUpdateMany.mockResolvedValue({ count: 0 });
+    await expect(getPlatformGoogleToken()).rejects.toBeInstanceOf(PlatformConnectionError);
+    expect(notifyDiscord).toHaveBeenCalledTimes(1);
+  });
+
+  it("GBP API call: cached grey token gets 401, refresh is invalid_grant → PlatformConnectionError, env GBP login never used", async () => {
+    const { getGbpAccessToken } = await import("@/lib/gbp/oauth");
+    const { listLocations } = await import("@/lib/gbp/api");
+    own({});
+    platform("CONNECTED");
+    tokenOk("cached-grey");
+    expect(await getPlatformGoogleToken()).toBe("cached-grey");
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401, text: async () => "expired", json: async () => ({}) });
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 400, text: async () => '{"error":"invalid_grant"}' });
+
+    await expect(listLocations(true, "a1")).rejects.toBeInstanceOf(PlatformConnectionError);
+    expect(getGbpAccessToken).not.toHaveBeenCalled();
+    expect(platUpdateMany).toHaveBeenCalledTimes(1);
+    expect(notifyDiscord).toHaveBeenCalledTimes(1);
+    const authHeaders = fetchMock.mock.calls
+      .map((c) => (c[1]?.headers as Record<string, string> | undefined)?.Authorization)
+      .filter(Boolean);
+    expect(authHeaders).toEqual(["Bearer cached-grey"]);
+  });
+
+  it("platform client not configured: PlatformConnectionError", async () => {
+    delete process.env.PLATFORM_GOOGLE_CLIENT_ID;
+    own({});
+    platform("CONNECTED");
+    await expect(getAgencyGoogleToken("a1", "GOOGLE_GBP")).rejects.toBeInstanceOf(PlatformConnectionError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("caches the platform token", async () => {
+    own({});
+    platform("CONNECTED");
+    tokenOk("p1");
+    expect(await getPlatformGoogleToken()).toBe("p1");
+    expect(await getPlatformGoogleToken()).toBe("p1");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("platform connection store", () => {
+  it("getPlatformConnection is null unless CONNECTED", async () => {
+    platform("BROKEN");
+    expect(await getPlatformConnection("GOOGLE")).toBeNull();
+    platform(null);
+    expect(await getPlatformConnection("GOOGLE")).toBeNull();
+    platform("CONNECTED");
+    expect(await getPlatformConnection("GOOGLE")).toEqual({ refreshToken: "plat-rt", accountEmail: "info@team.marketing" });
+  });
+
+  it("savePlatformConnection encrypts the secrets and resets status", async () => {
+    await savePlatformConnection("GOOGLE", { refreshToken: "new-rt" }, "info@team.marketing");
+    const arg = platUpsert.mock.calls[0][0];
+    expect(arg.where).toEqual({ service: "GOOGLE" });
+    expect(arg.create.secretsEnc).toBe(enc({ refreshToken: "new-rt" }));
+    expect(arg.update.secretsEnc).toBe(enc({ refreshToken: "new-rt" }));
+    expect(arg.update).toMatchObject({ status: "CONNECTED", lastError: null, accountEmail: "info@team.marketing" });
+  });
+});
+
+describe("hasWorkingGoogle", () => {
+  it("is true for GBP when only the platform account is connected", async () => {
+    own({});
+    platform("CONNECTED");
+    expect(await hasWorkingGoogle("a1", "GOOGLE_GBP")).toBe(true);
+  });
+
+  it("is false for GBP when the own login is BROKEN, even with the platform connected", async () => {
+    own({ GOOGLE_GBP: "BROKEN" });
+    platform("CONNECTED");
+    expect(await hasWorkingGoogle("a1", "GOOGLE_GBP")).toBe(false);
+  });
+
+  it("is false for Ads with only the platform account", async () => {
+    own({});
+    platform("CONNECTED");
+    expect(await hasWorkingGoogle("a1", "GOOGLE_ADS")).toBe(false);
+  });
+});
+
+describe("platformAccountAllowed", () => {
+  it("refuses the house Gmail address and anything but PLATFORM_GOOGLE_EMAIL when pinned", async () => {
+    const { platformAccountAllowed } = await import("@/lib/platform/google");
+    process.env.GMAIL_USER_EMAIL = "house@magnet.test";
+    delete process.env.PLATFORM_GOOGLE_EMAIL;
+    expect(platformAccountAllowed("House@Magnet.test")).toBe(false);
+    expect(platformAccountAllowed("info@team.marketing")).toBe(true);
+    process.env.PLATFORM_GOOGLE_EMAIL = "info@team.marketing";
+    expect(platformAccountAllowed("someone@else.test")).toBe(false);
+    expect(platformAccountAllowed("INFO@team.marketing")).toBe(true);
+  });
+});

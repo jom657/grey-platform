@@ -174,10 +174,12 @@ export async function uploadFileToDrive(
  */
 export async function ensureChildFolder(
   parentFolderId: string,
-  name: string
+  name: string,
+  /** Another account's Drive (the platform grey account); defaults to the house Drive. */
+  driveClient?: drive_v3.Drive
 ): Promise<string | null> {
   if (!outboundAllowed("drive", parentFolderId)) return null;
-  const drive = getDriveClient();
+  const drive = driveClient ?? getDriveClient();
   if (!drive) return null;
 
   try {

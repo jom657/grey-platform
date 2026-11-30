@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { AgencyConnectionError, getConnectionSecrets, markConnectionBroken } from "./connections";
 import { googleClientFor, type AgencyGoogleService } from "./google-oauth";
+import { dropPlatformGoogleToken, getPlatformGoogleToken } from "@/lib/platform/google";
 
 const MAP_TTL_MS = 60_000;
 const REFRESH_BUFFER_MS = 5 * 60 * 1000;
@@ -26,6 +27,17 @@ export function clearAgencyGoogleCache(): void {
 /** After Google rejects a token: the next call refreshes, which notices a revoked grant. */
 export function dropAgencyGoogleToken(agencyId: string, service: AgencyGoogleService): void {
   tokens.delete(`${agencyId}:${service}`);
+  // The agency may be on the grey account; refreshing it is cheap.
+  if (service === "GOOGLE_GBP") dropPlatformGoogleToken();
+}
+
+/** Any own row, CONNECTED or BROKEN. Read fresh: a stale miss would mean using the grey account. */
+async function hasOwnConnection(agencyId: string, service: AgencyGoogleService): Promise<boolean> {
+  const row = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId, service } },
+    select: { status: true },
+  });
+  return !!row;
 }
 
 const SERVICE_FEATURE: Record<AgencyGoogleService, string> = {
@@ -93,6 +105,11 @@ export async function getAgencyGoogleToken(agencyId: string, service: AgencyGoog
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { features: true } });
   if (!agency?.features.includes(SERVICE_FEATURE[service])) {
     throw new AgencyConnectionError(service, null);
+  }
+  // No login of its own → the platform grey account (GBP only; there is no grey
+  // Ads account). A BROKEN own login still fails below: it never drops to grey.
+  if (service === "GOOGLE_GBP" && !(await hasOwnConnection(agencyId, service))) {
+    return getPlatformGoogleToken();
   }
   const key = `${agencyId}:${service}`;
   const cached = tokens.get(key);

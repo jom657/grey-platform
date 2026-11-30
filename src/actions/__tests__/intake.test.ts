@@ -150,11 +150,11 @@ describe("approveIntake", () => {
     expect(submissionUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "s1" }, data: expect.objectContaining({ status: "APPROVED", projectId: "p1", reviewedById: "team1" }) }));
   });
 
-  it("sends no email and makes no Drive folder with house logins for a white-label agency", async () => {
+  it("sends no email and queues the client's Drive folder (grey account Drive, see drive-folders-platform.test)", async () => {
     provisionProject.mockResolvedValue({ status: 201, data: { projectId: "p1", clientAccountId: "c1" } });
     await approveIntake("s1");
     expect(sendEmail).not.toHaveBeenCalled();
-    expect(queueClientDriveFolder).not.toHaveBeenCalled();
+    expect(queueClientDriveFolder).toHaveBeenCalledWith("c1");
   });
 
   it("flags a business that belongs to another agency and keeps it PENDING (Review Focus 3)", async () => {
