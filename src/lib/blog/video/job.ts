@@ -206,13 +206,15 @@ export async function deliverBlogVideo(
   const client = await prisma.clientAccount.findUnique({ where: { id: job.clientAccountId }, select: { businessName: true } });
   const root = await clientDriveRoot(job.clientAccountId);
   if (!client || !root) return { ok: false, problems: ["the client has no Drive folder"] };
-  const folders = await editedVideosFolders(root);
-  const video = await uploadReplace(folders.videos, videoFileName(meta.title, client.businessName, "mp4"), "video/mp4", files.video);
+  const owner = { clientAccountId: job.clientAccountId };
+  const folders = await editedVideosFolders(root, owner);
+  const video = await uploadReplace(folders.videos, videoFileName(meta.title, client.businessName, "mp4"), "video/mp4", files.video, owner);
   const thumb = await uploadReplace(
     folders.thumbnails,
     videoFileName(meta.title, client.businessName, "jpg", true),
     "image/jpeg",
-    files.thumbnail
+    files.thumbnail,
+    owner
   );
   await prisma.blogVideo.update({
     where: { id: job.id },

@@ -110,7 +110,7 @@ describe("archiveCallMessage", () => {
     );
     expect(r).toBe("drivefile1");
     expect(mockDownload).toHaveBeenCalledWith("https://rec/1", "111");
-    expect(mockUpload).toHaveBeenCalledWith("folder1", "m1", Buffer.from("audio"));
+    expect(mockUpload).toHaveBeenCalledWith("folder1", "m1", Buffer.from("audio"), "111");
     expect(p.lsaMessage.update).toHaveBeenCalledWith({
       where: { id: "m1" },
       data: { callRecordingDriveFileId: "drivefile1" },
@@ -227,7 +227,7 @@ describe("processCallLeadsForCustomer", () => {
     const r = await processCallLeadsForCustomer("111");
     expect(r.transcribed).toBe(1);
     expect(mockResolveFolder).toHaveBeenCalledWith("111");
-    expect(mockUpload).toHaveBeenCalledWith("folder1", "m1", Buffer.from("audio"));
+    expect(mockUpload).toHaveBeenCalledWith("folder1", "m1", Buffer.from("audio"), "111");
     expect(p.lsaMessage.update).toHaveBeenCalledWith({
       where: { id: "m1" },
       data: { callRecordingDriveFileId: "drivefile1" },

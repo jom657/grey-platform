@@ -32,7 +32,9 @@ jest.mock("@/lib/agencies/google", () => ({
 jest.mock("@/lib/google-drive", () => ({
   isDriveConfigured: () => true,
   ensureChildFolder: jest.fn(async () => "rec-folder"),
+  uploadFileToDrive: jest.fn(async () => ({ success: true, fileId: "f1" })),
 }));
+jest.mock("@/lib/platform/client-drive", () => ({ clientDriveOrNull: jest.fn() }));
 jest.mock("../clients", () => ({
   lsaDigits: (id: string) => id.replace(/\D/g, ""),
   whiteLabelLsaRows: jest.fn(),
@@ -45,7 +47,9 @@ import { getAgencyScope, scopedMagnetClientIds } from "@/lib/agencies/scope";
 import prisma from "@/lib/prisma";
 import { whiteLabelLsaRows } from "../clients";
 import { syncLeadStatus } from "../portal-sync";
-import { resolveLsaRecordingsFolder } from "../recordings-drive";
+import { resolveLsaRecordingsFolder, uploadCallRecording } from "../recordings-drive";
+import { ensureChildFolder, uploadFileToDrive } from "@/lib/google-drive";
+import { clientDriveOrNull } from "@/lib/platform/client-drive";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const ROW = {
@@ -64,7 +68,9 @@ beforeEach(() => {
   (whiteLabelLsaRows as jest.Mock).mockResolvedValue([ROW]);
   (getAgencyScope as jest.Mock).mockResolvedValue(null);
   (scopedMagnetClientIds as jest.Mock).mockResolvedValue(null);
+  (clientDriveOrNull as jest.Mock).mockResolvedValue({ account: "platform", drive: GREY });
 });
+const GREY = { grey: true };
 
 describe("Tools → LSA", () => {
   it("lists white-label accounts with their project", async () => {
@@ -90,6 +96,25 @@ describe("recordings folder", () => {
   it("resolves through the hub for a white-label client", async () => {
     db.clientAccount.findUnique.mockResolvedValue({ project: { googleDriveFolderId: "drive-1" } });
     expect(await resolveLsaRecordingsFolder("333")).toBe("rec-folder");
+    expect(clientDriveOrNull).toHaveBeenCalledWith({ clientAccountId: "c1" }, "drive-1", "lsa-recordings");
+    expect(ensureChildFolder).toHaveBeenCalledWith("drive-1", "LSA Recording", GREY);
+  });
+
+  it("uploads an agency client's recording with the grey Drive", async () => {
+    process.env.OUTBOUND_MODE = "live";
+    db.clientAccount.findUnique.mockResolvedValue({ project: { googleDriveFolderId: "drive-1" } });
+    expect(await uploadCallRecording("rec-folder", "m1", Buffer.from("a"), "333")).toBe("f1");
+    expect(uploadFileToDrive).toHaveBeenCalledWith("rec-folder", expect.anything(), GREY);
+  });
+
+  it("skips (no env Drive) when the client has no Drive account", async () => {
+    process.env.OUTBOUND_MODE = "live";
+    db.clientAccount.findUnique.mockResolvedValue({ project: { googleDriveFolderId: "drive-1" } });
+    (clientDriveOrNull as jest.Mock).mockResolvedValue(null);
+    expect(await resolveLsaRecordingsFolder("333")).toBeNull();
+    expect(await uploadCallRecording("rec-folder", "m1", Buffer.from("a"), "333")).toBeNull();
+    expect(ensureChildFolder).not.toHaveBeenCalled();
+    expect(uploadFileToDrive).not.toHaveBeenCalled();
   });
 
   it("is null when the project has no Drive folder", async () => {

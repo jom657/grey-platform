@@ -50,7 +50,7 @@ export async function publishPhotoCandidate(
   let wpOk = !creds || !!c.wpMediaId;
   if (creds && !c.wpMediaId) {
     try {
-      const bytes = await fetchFullImage(c.optimizedFileId);
+      const bytes = await fetchFullImage(c.optimizedFileId, { clientAccountId: c.clientAccountId });
       const media = await wpUploadMedia(creds, bytes, c.filename ?? `${c.id}.jpg`, {
         altText: c.altText ?? "",
         caption: c.caption ?? "",

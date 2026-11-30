@@ -101,7 +101,7 @@ export async function transcribeCallMessage(
   // Archive the audio to Drive (best-effort, idempotent) reusing the same buffer.
   if (opts.driveFolderId && !msg.callRecordingDriveFileId) {
     try {
-      const fileId = await uploadCallRecording(opts.driveFolderId, msg.id, buf);
+      const fileId = await uploadCallRecording(opts.driveFolderId, msg.id, buf, opts.lsaCustomerId);
       if (fileId) {
         await prisma.lsaMessage.update({
           where: { id: msg.id },
@@ -148,7 +148,7 @@ export async function archiveCallMessage(
   if (msg.callRecordingDriveFileId) return msg.callRecordingDriveFileId;
   if (!msg.callRecordingUrl) return null;
   const buf = await downloadRecording(msg.callRecordingUrl, lsaCustomerId);
-  const fileId = await uploadCallRecording(driveFolderId, msg.id, buf);
+  const fileId = await uploadCallRecording(driveFolderId, msg.id, buf, lsaCustomerId);
   if (fileId) {
     await prisma.lsaMessage.update({
       where: { id: msg.id },

@@ -15,7 +15,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const allowed = Array.isArray(job.photoIds) ? (job.photoIds as string[]) : [];
   if (!allowed.includes(fileId)) return NextResponse.json({ error: "Not one of this job's photos" }, { status: 404 });
   try {
-    const jpeg = await sharp(await fetchFullImage(fileId))
+    const jpeg = await sharp(await fetchFullImage(fileId, { clientAccountId: job.clientAccountId }))
       .rotate()
       .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 90 })

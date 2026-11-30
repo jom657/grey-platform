@@ -16,7 +16,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ runId: s
   const project = await prisma.videoProject.findUnique({ where: { id: run.projectId }, select: { clientAccountId: true } });
   if (!project?.clientAccountId) return NextResponse.json({ error: "This project has no client" }, { status: 404 });
   const brand = await resolveClientBrand(project.clientAccountId);
-  const png = brand.logoUrl ? await fetchLogoPng(brand.logoUrl) : null;
+  const png = brand.logoUrl ? await fetchLogoPng(brand.logoUrl, { clientAccountId: project.clientAccountId }) : null;
   if (!png) return NextResponse.json({ error: "No usable logo" }, { status: 404 });
   return new NextResponse(new Uint8Array(png), { headers: { "Content-Type": "image/png", "Cache-Control": "no-store" } });
 }

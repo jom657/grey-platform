@@ -2,6 +2,7 @@
 // padded (white) into Instagram's 4:5 to 1.91:1 range, camera metadata dropped.
 import sharp from "sharp";
 import { fetchFullImage } from "@/lib/photos/drive";
+import type { DriveOwner } from "@/lib/platform/client-drive";
 
 const MIN_RATIO = 0.8; // 4:5
 const MAX_RATIO = 1.91;
@@ -24,8 +25,8 @@ export function padToAspect(w: number, h: number): { top: number; bottom: number
   return none;
 }
 
-export async function featuredImageJpeg(driveFileId: string): Promise<Buffer> {
-  const { data, info } = await sharp(await fetchFullImage(driveFileId))
+export async function featuredImageJpeg(driveFileId: string, owner: DriveOwner): Promise<Buffer> {
+  const { data, info } = await sharp(await fetchFullImage(driveFileId, owner))
     .rotate()
     .resize({ width: 1440, height: 1800, fit: "inside", withoutEnlargement: true })
     .toBuffer({ resolveWithObject: true });

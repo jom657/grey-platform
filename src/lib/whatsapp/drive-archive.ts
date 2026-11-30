@@ -1,5 +1,6 @@
-import { google, drive_v3 } from "googleapis";
+import type { drive_v3 } from "googleapis";
 import prisma from "@/lib/prisma";
+import { clientDriveOrNull } from "@/lib/platform/client-drive";
 import { broadcastMessage } from "./broadcaster";
 import { outboundAllowed } from "@/lib/platform/outbound";
 
@@ -10,21 +11,6 @@ const FOLDER_MIME = "application/vnd.google-apps.folder";
 // Refreshed lazily if a cached id 404s (folder was moved or deleted).
 const subfolderCache = new Map<string, string>();
 
-function getDrive(): drive_v3.Drive | null {
-  if (
-    !process.env.GMAIL_CLIENT_ID ||
-    !process.env.GMAIL_CLIENT_SECRET ||
-    !process.env.GMAIL_REFRESH_TOKEN
-  ) {
-    return null;
-  }
-  const auth = new google.auth.OAuth2(
-    process.env.GMAIL_CLIENT_ID,
-    process.env.GMAIL_CLIENT_SECRET
-  );
-  auth.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN });
-  return google.drive({ version: "v3", auth });
-}
 
 /**
  * Finds an existing "Whatsapp Files" subfolder inside the given parent,
@@ -140,13 +126,11 @@ export async function archiveWhatsappMediaToDrive(input: {
       return;
     }
 
-    const drive = getDrive();
-    if (!drive) {
-      console.warn(
-        "[wa-archive] Gmail/Drive OAuth env not configured — skipping archive"
-      );
-      return;
-    }
+    // House projects: env Drive. Agency clients' projects: the grey account's
+    // Drive; with none connected the archive is skipped (never the env Drive).
+    const cd = await clientDriveOrNull({ projectId }, project.googleDriveFolderId, "wa-archive");
+    if (!cd) return;
+    const drive = cd.drive;
 
     // Download bytes from Whapi. Whapi typically serves media over a
     // signed URL that doesn't require auth, but include bearer if given.

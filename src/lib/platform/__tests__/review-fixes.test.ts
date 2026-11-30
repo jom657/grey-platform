@@ -80,11 +80,11 @@ it("LSA portal status push resolves to a failure result (never throws) when bloc
 });
 
 it.each([
-  ["photos ensureChildFolder", async () => (await import("@/lib/photos/drive")).ensureChildFolder("parent", "Optimized")],
-  ["photos uploadJpeg", async () => (await import("@/lib/photos/drive")).uploadJpeg(Buffer.from("x"), "a.jpg", "parent")],
-  ["blog video ensureFolder", async () => (await import("@/lib/blog/video/drive")).ensureFolder("parent", "Media")],
-  ["blog video uploadReplace", async () => (await import("@/lib/blog/video/drive")).uploadReplace("parent", "a.mp4", "video/mp4", Buffer.from("x"))],
-  ["video editor ensureOutputFolder", async () => (await import("@/lib/video-editor/sources")).ensureOutputFolder("Project")],
+  ["photos ensureChildFolder", async () => (await import("@/lib/photos/drive")).ensureChildFolder("parent", "Optimized", null)],
+  ["photos uploadJpeg", async () => (await import("@/lib/photos/drive")).uploadJpeg(Buffer.from("x"), "a.jpg", "parent", null)],
+  ["blog video ensureFolder", async () => (await import("@/lib/blog/video/drive")).ensureFolder("parent", "Media", null)],
+  ["blog video uploadReplace", async () => (await import("@/lib/blog/video/drive")).uploadReplace("parent", "a.mp4", "video/mp4", Buffer.from("x"), null)],
+  ["video editor ensureOutputFolder", async () => (await import("@/lib/video-editor/sources")).ensureOutputFolder("Project", null)],
 ])("%s is refused before Drive is touched", async (_n, call) => {
   await expect(call()).rejects.toBeInstanceOf(OutboundBlockedError);
   expect(driveCreate).not.toHaveBeenCalled();

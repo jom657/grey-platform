@@ -183,7 +183,7 @@ export async function uploadBlogVideo(postId: string, userId: string): Promise<U
   try {
     const meta = await buildMetaFor(post);
     const token = await getAccessToken(connection.id, connection.refreshTokenEnc);
-    const bytes = await downloadFile(video.driveFileId);
+    const bytes = await downloadFile(video.driveFileId, { clientAccountId: post.clientAccountId });
 
     const init = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
       method: "POST",

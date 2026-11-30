@@ -81,7 +81,7 @@ export function registerPhotoTools(server: McpServer) {
         const ctx = await contextForPreview(clientAccountId);
         if (ctx.blocked) return err(ctx.blocked);
         if (!ctx.candidates.some((c) => c.sourceFileId === sourceFileId)) return err("Not a current candidate for this client");
-        const img = await fetchPreview(sourceFileId, size);
+        const img = await fetchPreview(sourceFileId, size, { clientAccountId });
         const hash = await dHash(img);
         const duplicateOf = await findDuplicate(clientAccountId, hash, ctx.gbpLocationName);
         return {

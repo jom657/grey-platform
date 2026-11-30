@@ -51,7 +51,7 @@ export async function registerVersion(
   ];
   for (const [field, fileId] of files) {
     if (!fileId) continue;
-    const meta = await driveFileMeta(fileId);
+    const meta = await driveFileMeta(fileId, { clientAccountId: project.clientAccountId });
     if (!meta) problems.push(`${field}: file not found in Drive`);
     else if (!meta.parents.includes(project.outputDriveFolderId)) problems.push(`${field}: file is not in this project's output folder`);
     else if (field === "driveFileId" && Number(meta.size ?? 0) < MIN_VIDEO_BYTES) problems.push("video file is empty or too small");

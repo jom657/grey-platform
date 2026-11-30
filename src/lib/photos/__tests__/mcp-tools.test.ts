@@ -55,7 +55,7 @@ it("photo_run_context hides internal folder/location ids", async () => {
 it("photo_preview returns an image block plus duplicate info", async () => {
   (buildRunContext as jest.Mock).mockResolvedValue({ blocked: null, gbpLocationName: "loc", candidates: [{ sourceFileId: "f1" }] });
   const res = await handlers.photo_preview({ clientAccountId: "cla-preview", sourceFileId: "f1", size: 2048 });
-  expect(fetchPreview).toHaveBeenCalledWith("f1", 2048);
+  expect(fetchPreview).toHaveBeenCalledWith("f1", 2048, { clientAccountId: "cla-preview" });
   expect(res.content[0]).toEqual({ type: "image", data: Buffer.from("jpeg").toString("base64"), mimeType: "image/jpeg" });
   expect(JSON.parse(res.content[1].text!)).toEqual({ dHash: "abcd", duplicateOf: { kind: "gbp", distance: 3 } });
 });

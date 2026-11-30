@@ -1,10 +1,10 @@
 import sharp from "sharp";
 import { NextResponse } from "next/server";
-import { getDriveAccessToken } from "@/lib/google-drive";
 import { fetchPreview } from "@/lib/photos/drive";
 import { ClientDriveError, isInside } from "@/lib/video-editor/client-drive";
 import { kindOf } from "@/lib/video-editor/sources";
 import { withClientDrive } from "@/lib/video-editor/client-drive-route";
+import { videoProjectOwner } from "@/lib/video-editor/owner";
 
 // GET /api/video/runs/[runId]/drive/preview/[fileId]?t=<run token>
 // A small JPEG (≤ 640 px, no metadata) of a client photo, or a video's Drive
@@ -15,7 +15,7 @@ const SIZE = 640;
 
 export async function GET(req: Request, { params }: { params: Promise<{ runId: string; fileId: string }> }) {
   const { runId, fileId } = await params;
-  return withClientDrive(req, runId, async ({ api, rootId }) => {
+  return withClientDrive(req, runId, async ({ api, rootId, drive, projectId }) => {
     const meta = await api.get(fileId).catch(() => null);
     if (!meta) throw new ClientDriveError("File not found", 404);
     const kind = kindOf(meta.mimeType);
@@ -23,10 +23,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ runId: s
     if (!(await isInside(api, rootId, fileId))) throw new ClientDriveError("That file is outside the client's Drive", 403);
 
     let jpeg: Buffer;
-    if (kind === "IMAGE") jpeg = await fetchPreview(fileId, SIZE);
+    if (kind === "IMAGE") jpeg = await fetchPreview(fileId, SIZE, await videoProjectOwner(projectId));
     else {
       // Videos: Drive's thumbnail only (never download the video for a preview).
-      const token = await getDriveAccessToken();
+      const token = await drive.accessToken();
       const res = await fetch(
         `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=thumbnailLink&supportsAllDrives=true`,
         { headers: { Authorization: `Bearer ${token}` } }

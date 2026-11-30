@@ -46,14 +46,15 @@ async function uploadBodyMedia(
   creds: WpCreds,
   slug: string,
   items: MediaItem[],
-  warnings: string[]
+  warnings: string[],
+  clientAccountId: string
 ): Promise<MediaItem[]> {
   const out = [...items];
   for (let i = 0; i < out.length; i++) {
     const m = out[i];
     if (m.kind === "video" || m.wpUrl || !m.driveFileId) continue;
     try {
-      const bytes = await sharp(await fetchFullImage(m.driveFileId))
+      const bytes = await sharp(await fetchFullImage(m.driveFileId, { clientAccountId }))
         .rotate()
         .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
         .jpeg({ quality: 85, mozjpeg: true })
@@ -79,13 +80,13 @@ async function uploadBlogVideo(video: BlogVideo | null, creds: WpCreds, slug: st
   try {
     let { wpUrl, posterWpUrl } = video;
     if (!wpUrl) {
-      const up = await wpUploadMedia(creds, await downloadFile(video.driveFileId), `${slug}-video.mp4`, { altText: title, caption: "", title }, "video/mp4");
+      const up = await wpUploadMedia(creds, await downloadFile(video.driveFileId, { clientAccountId: video.clientAccountId }), `${slug}-video.mp4`, { altText: title, caption: "", title }, "video/mp4");
       wpUrl = up.url;
       await prisma.blogVideo.update({ where: { id: video.id }, data: { wpMediaId: up.id, wpUrl } });
     }
     if (!posterWpUrl && video.thumbDriveFileId) {
       try {
-        const bytes = await sharp(await fetchFullImage(video.thumbDriveFileId)).rotate().jpeg({ quality: 85 }).toBuffer();
+        const bytes = await sharp(await fetchFullImage(video.thumbDriveFileId, { clientAccountId: video.clientAccountId })).rotate().jpeg({ quality: 85 }).toBuffer();
         posterWpUrl = (await wpUploadMedia(creds, bytes, `${slug}-video-poster.jpg`, { altText: title, caption: "", title })).url;
         await prisma.blogVideo.update({ where: { id: video.id }, data: { posterWpUrl } });
       } catch (e) {
@@ -179,7 +180,7 @@ export async function publishBlogTargets(
       if (post.imageDriveFileId) {
         try {
           // AI images are PNG; wpUploadMedia always sends image/jpeg.
-          const bytes = await sharp(await fetchFullImage(post.imageDriveFileId)).rotate().jpeg({ quality: 85 }).toBuffer();
+          const bytes = await sharp(await fetchFullImage(post.imageDriveFileId, { clientAccountId: post.clientAccountId })).rotate().jpeg({ quality: 85 }).toBuffer();
           featuredMediaId = (
             await wpUploadMedia(creds, bytes, `${post.slug}.jpg`, { altText: post.title, caption: "", title: post.title })
           ).id;
@@ -187,7 +188,7 @@ export async function publishBlogTargets(
           warnings.push(`Featured image not uploaded (${msg(e)})`);
         }
       }
-      const media = await uploadBodyMedia(id, creds, post.slug, parseMedia(post.media), warnings);
+      const media = await uploadBodyMedia(id, creds, post.slug, parseMedia(post.media), warnings, post.clientAccountId);
       const videoBlock = await uploadBlogVideo(post.video, creds, post.slug, warnings);
       // Template post: the agency layout, as ONE Custom HTML block (no wpautop damage).
       const designed = await renderDesignedPost(post, "wordpress", { media, afterFirstSection: videoBlock, config });

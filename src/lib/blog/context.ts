@@ -397,7 +397,7 @@ async function blogReviews(clientAccountId: string): Promise<BlogContext["review
  */
 export async function blogPhotos(clientAccountId: string, photoCfg: PhotoAutomationConfig | null): Promise<BlogContext["photos"]> {
   const optimized = photoCfg?.optimizedFolderId
-    ? (await listImagesRecursive(photoCfg.optimizedFolderId, null, 0).catch(() => []))
+    ? (await listImagesRecursive(photoCfg.optimizedFolderId, null, 0, { clientAccountId }).catch(() => []))
         .slice(0, MAX_PHOTOS)
         .map((f) => ({ driveFileId: f.id, name: f.name, source: "optimized" as const, folder: f.folderPath }))
     : [];
@@ -405,7 +405,7 @@ export async function blogPhotos(clientAccountId: string, photoCfg: PhotoAutomat
     ? await resolvePhotosFolder(clientAccountId, photoCfg).catch(() => null)
     : null;
   const own = root
-    ? (await listImagesRecursive(root, photoCfg?.optimizedFolderId ?? null, 2).catch(() => []))
+    ? (await listImagesRecursive(root, photoCfg?.optimizedFolderId ?? null, 2, { clientAccountId }).catch(() => []))
         .sort((a, b) => b.createdTime.localeCompare(a.createdTime))
         .slice(0, MAX_CLIENT_PHOTOS)
         .map((f) => ({ driveFileId: f.id, name: f.name, source: "client" as const, folder: f.folderPath }))

@@ -124,10 +124,12 @@ export async function uploadFileToDrive(
     buffer: Buffer;
     originalName: string;
     mimeType: string;
-  }
+  },
+  /** Another account's Drive (the platform grey account); defaults to the house Drive. */
+  driveClient?: drive_v3.Drive
 ): Promise<UploadResult> {
   if (!outboundAllowed("drive", folderId)) return { success: false, error: "Drive writes are off (OUTBOUND_MODE)" };
-  const drive = getDriveClient();
+  const drive = driveClient ?? getDriveClient();
 
   if (!drive) {
     return { success: false, error: "Google Drive is not configured" };
@@ -249,9 +251,11 @@ export async function deleteFileFromDrive(
  * Returns the file buffer and metadata, or null if failed
  */
 export async function downloadFileFromDrive(
-  fileId: string
+  fileId: string,
+  /** Another account's Drive (the platform grey account); defaults to the house Drive. */
+  driveClient?: drive_v3.Drive
 ): Promise<{ buffer: Buffer; mimeType: string; name: string } | null> {
-  const drive = getDriveClient();
+  const drive = driveClient ?? getDriveClient();
   if (!drive) return null;
 
   try {

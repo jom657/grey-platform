@@ -1,4 +1,4 @@
-import { getDriveClient } from "@/lib/google-drive";
+import { clientDriveOrNull } from "@/lib/platform/client-drive";
 import type { GbpAutomationConfig } from "@prisma/client";
 import { outboundAllowed } from "@/lib/platform/outbound";
 
@@ -25,8 +25,10 @@ export async function pickPostImage(
 ): Promise<{ driveFileId: string; publicUrl: string } | null> {
   if (!config.postDriveFolderId) return null;
   if (!outboundAllowed("drive", config.postDriveFolderId)) return null;
-  const drive = getDriveClient();
-  if (!drive) return null;
+  // House clients: env Drive. Agency clients: the grey account's Drive, or nothing.
+  const cd = await clientDriveOrNull({ clientAccountId: config.clientAccountId }, config.postDriveFolderId, "gbp-media");
+  if (!cd) return null;
+  const drive = cd.drive;
 
   const used = usedIds(config);
   const res = await drive.files.list({
