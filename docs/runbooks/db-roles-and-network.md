@@ -1,0 +1,315 @@
+# Runbook: database roles, network and TLS (VPS 1)
+
+For the owner (Postgres superuser) to apply on VPS 1. The app login can't create roles, so nothing here runs from the app or CI. Design: operations design §5 (`docs/superpowers/specs/2026-12-01-platform-operations-design.md`) and scalability design §3.6.
+
+Facts this runbook assumes: PostgreSQL **16** on VPS 1 (`145.79.0.25`), `max_connections = 100`, shared with **live MagnetOS until switch-over**. Every step below is reloadable (`pg_reload_conf()`); **nothing here needs a server restart**, and nothing may restart the server while MagnetOS runs on it.
+
+Placeholders (never paste real secrets into this file, a ticket or chat):
+
+| Placeholder | Meaning |
+|---|---|
+| `<env>` | `dev`, `staging` or `prod` |
+| `<DB_HOST>` | DNS name clients use for VPS 1 (if they use the bare IP, the certificate's IP SAN covers it) |
+| `<RAILWAY_PROD_IP_n>`, `<RAILWAY_STAGING_IP_n>` | Railway static egress IPs of `platform-prod` / `platform-staging` (Railway Pro → service → Settings → Networking → Static outbound IPs) |
+| `<CURRENT_OWNER>` | role that owns the objects in `platform_staging` / `platform_dev` today (`\dt` shows it) |
+
+Passwords are set interactively with psql's `\password <role>` (scram-sha-256 hashed client-side, never in shell history or server logs) and stored straight into Vaultwarden.
+
+---
+
+## 0. Before you start
+
+```sql
+SHOW server_version;                 -- 16.x
+SHOW max_connections;                -- 100
+SHOW superuser_reserved_connections; -- usually 3
+SHOW password_encryption;            -- must be scram-sha-256
+SHOW ssl;                            -- note whether MagnetOS already uses TLS
+SELECT datname, usename, client_addr, ssl, count(*)
+FROM pg_stat_activity LEFT JOIN pg_stat_ssl USING (pid)
+GROUP BY 1, 2, 3, 4 ORDER BY 1, 2;   -- who connects from where today (MagnetOS included)
+```
+
+Save that last result: steps 4 and 5 must keep every MagnetOS client working.
+
+---
+
+## 1. Roles (per environment)
+
+| Role | Used by | `statement_timeout` | `idle_in_transaction_session_timeout` | `CONNECTION LIMIT` |
+|---|---|---|---|---|
+| `platform_<env>_web` | app (`DATABASE_URL`) | `15s` | `60s` | prod 12, staging 7, dev 5 |
+| `platform_<env>_jobs` | separate worker service (`PROCESS_ROLE=worker`), only once the multi-instance design is built; create it now so the budget is reserved | `5min` | `60s` | 5 |
+| `platform_<env>_migrate` | `prisma migrate` (`MIGRATE_DATABASE_URL` on Railway pre-deploy; dev runs it locally); owns the schema | `0` (none) | `60s` | 2 |
+
+Pool sizes (`DB_POOL_MAX`) sit below each limit: prod 10, staging 5, dev default 10 is fine with limit 5 only if you set `DB_POOL_MAX=4` locally. Today one process runs web, workers and schedules with `DATABASE_URL`, so it runs under the **web** role's 15 s limit; a job query that legitimately needs longer sets `SET LOCAL statement_timeout = '5min'` inside its transaction.
+
+Analytics roles (`analytics_<env>_writer`, `analytics_<env>_reader`, `analytics_<env>_tenant`) and the backup role are created by the analytics-store and backup tasks, not here.
+
+Run as superuser, once per environment (replace `<env>`; for `dev`, the databases are `platform_dev` **and** `platform_shadow`):
+
+```sql
+-- 1a. Login roles. No password yet: \password below.
+CREATE ROLE platform_<env>_web     LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION INHERIT CONNECTION LIMIT 12;
+CREATE ROLE platform_<env>_jobs    LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION INHERIT CONNECTION LIMIT 5;
+CREATE ROLE platform_<env>_migrate LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION INHERIT CONNECTION LIMIT 2;
+-- staging: ALTER ROLE platform_staging_web CONNECTION LIMIT 7;   dev: ALTER ROLE platform_dev_web CONNECTION LIMIT 5;
+
+-- 1b. Per-role timeouts (apply to every new session of that role).
+ALTER ROLE platform_<env>_web     SET statement_timeout = '15s';
+ALTER ROLE platform_<env>_jobs    SET statement_timeout = '5min';
+ALTER ROLE platform_<env>_migrate SET statement_timeout = 0;
+ALTER ROLE platform_<env>_web     SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE platform_<env>_jobs    SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE platform_<env>_migrate SET idle_in_transaction_session_timeout = '60s';
+
+-- 1c. Slow-query log on the app roles (operations design §7; superuser-only setting).
+ALTER ROLE platform_<env>_web  SET log_min_duration_statement = '500ms';
+ALTER ROLE platform_<env>_jobs SET log_min_duration_statement = '500ms';
+
+-- 1d. pgvector lives in the "extensions" schema.
+ALTER ROLE platform_<env>_web     SET search_path = public, extensions;
+ALTER ROLE platform_<env>_jobs    SET search_path = public, extensions;
+ALTER ROLE platform_<env>_migrate SET search_path = public, extensions;
+```
+
+```
+\password platform_<env>_web
+\password platform_<env>_jobs
+\password platform_<env>_migrate
+```
+
+### 1e. Databases, ownership and grants
+
+**Prod** (created empty, so the migrate role owns everything it creates):
+
+```sql
+CREATE DATABASE platform_prod OWNER platform_prod_migrate;
+\c platform_prod
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS vector SCHEMA extensions;   -- superuser
+ALTER SCHEMA public OWNER TO platform_prod_migrate;
+```
+
+**Staging / dev** (already exist; hand the objects to the migrate role). Do **not** use `REASSIGN OWNED BY <CURRENT_OWNER>`: it also moves databases that role owns, and `<CURRENT_OWNER>` may own MagnetOS's database. Change owners object by object, inside the platform database only:
+
+```sql
+\c platform_<env>
+ALTER DATABASE platform_<env> OWNER TO platform_<env>_migrate;
+ALTER SCHEMA public OWNER TO platform_<env>_migrate;
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT format('ALTER TABLE %I.%I OWNER TO platform_<env>_migrate', schemaname, tablename) AS s
+           FROM pg_tables WHERE schemaname = 'public'
+  UNION ALL SELECT format('ALTER SEQUENCE %I.%I OWNER TO platform_<env>_migrate', schemaname, sequencename)
+           FROM pg_sequences s WHERE schemaname = 'public'
+             -- serial/identity sequences follow their table (ALTER SEQUENCE on them errors)
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                             WHERE d.objid = format('%I.%I', s.schemaname, s.sequencename)::regclass
+                               AND d.classid = 'pg_class'::regclass AND d.deptype IN ('a', 'i'))
+  UNION ALL SELECT format('ALTER VIEW %I.%I OWNER TO platform_<env>_migrate', schemaname, viewname)
+           FROM pg_views WHERE schemaname = 'public'
+  UNION ALL SELECT format('ALTER MATERIALIZED VIEW %I.%I OWNER TO platform_<env>_migrate', schemaname, matviewname)
+           FROM pg_matviews WHERE schemaname = 'public'
+  UNION ALL SELECT format('ALTER TYPE %I.%I OWNER TO platform_<env>_migrate', n.nspname, t.typname)
+           FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+           WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd', 'c')
+             AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.reltype = t.oid AND c.relkind <> 'c')
+  UNION ALL SELECT format('ALTER FUNCTION %s OWNER TO platform_<env>_migrate', p.oid::regprocedure)
+           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'public' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE r.s;
+  END LOOP;
+END $$;
+-- dev only, also: ALTER DATABASE platform_shadow OWNER TO platform_dev_migrate;
+-- and repeat the ALTER SCHEMA / DO block inside platform_shadow (Prisma resets it).
+```
+
+**Every environment**, inside the database (`\c platform_<env>`):
+
+```sql
+GRANT USAGE ON SCHEMA public, extensions TO platform_<env>_web, platform_<env>_jobs;
+GRANT USAGE ON SCHEMA extensions TO platform_<env>_migrate;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO platform_<env>_web, platform_<env>_jobs;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO platform_<env>_web, platform_<env>_jobs;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO platform_<env>_web, platform_<env>_jobs;
+-- Objects future migrations create get the same grants:
+ALTER DEFAULT PRIVILEGES FOR ROLE platform_<env>_migrate IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO platform_<env>_web, platform_<env>_jobs;
+ALTER DEFAULT PRIVILEGES FOR ROLE platform_<env>_migrate IN SCHEMA public
+  GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO platform_<env>_web, platform_<env>_jobs;
+ALTER DEFAULT PRIVILEGES FOR ROLE platform_<env>_migrate IN SCHEMA public
+  GRANT EXECUTE ON FUNCTIONS TO platform_<env>_web, platform_<env>_jobs;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+```
+
+### 1f. Who may connect to which database
+
+By default every role may connect to every database. Lock each platform database to its own environment's roles, so a wrong `.env` on the dev machine can't reach staging or prod:
+
+```sql
+REVOKE CONNECT ON DATABASE platform_dev     FROM PUBLIC;
+REVOKE CONNECT ON DATABASE platform_shadow  FROM PUBLIC;
+REVOKE CONNECT ON DATABASE platform_staging FROM PUBLIC;
+REVOKE CONNECT ON DATABASE platform_prod    FROM PUBLIC;
+
+GRANT CONNECT ON DATABASE platform_dev, platform_shadow TO platform_dev_web, platform_dev_jobs, platform_dev_migrate;
+GRANT CONNECT ON DATABASE platform_staging TO platform_staging_web, platform_staging_jobs, platform_staging_migrate;
+GRANT CONNECT ON DATABASE platform_prod    TO platform_prod_web, platform_prod_jobs, platform_prod_migrate;
+```
+
+The same default lets the new platform roles connect to MagnetOS's database (they get no table rights there, but they can open a session). Closing that means `REVOKE CONNECT ON DATABASE <magnetos_db> FROM PUBLIC` **plus** an explicit `GRANT CONNECT` to every MagnetOS login seen in step 0 first; do it only with that list in hand, in a quiet hour, and watch MagnetOS's health right after. Optional until switch-over.
+
+If the existing app login for `platform_staging` (the one in today's Railway `DATABASE_URL`) should keep working during the move, grant it `CONNECT` too, then drop that grant once Railway uses `platform_staging_web`.
+
+---
+
+## 2. TLS with a private CA (`verify-full`)
+
+On a trusted machine (not the VPS; the CA key never lives on a server):
+
+```bash
+# CA: 10 years. Store platform-db-ca.key in Vaultwarden (attachment) and delete the local copy.
+openssl req -x509 -new -nodes -newkey rsa:4096 -sha256 -days 3650 \
+  -subj "/CN=platform-db-ca" -keyout platform-db-ca.key -out platform-db-ca.crt
+
+# Server certificate: SANs must match what clients put in the host (DNS name and/or IP).
+openssl req -new -nodes -newkey rsa:2048 -subj "/CN=<DB_HOST>" -keyout server.key -out server.csr
+printf "subjectAltName=DNS:<DB_HOST>,IP:145.79.0.25\nextendedKeyUsage=serverAuth\n" > san.ext
+openssl x509 -req -in server.csr -CA platform-db-ca.crt -CAkey platform-db-ca.key -CAcreateserial \
+  -days 825 -sha256 -extfile san.ext -out server.crt
+openssl verify -CAfile platform-db-ca.crt server.crt
+```
+
+On VPS 1:
+
+```bash
+sudo install -o postgres -g postgres -m 0644 server.crt /etc/postgresql/16/main/platform-server.crt
+sudo install -o postgres -g postgres -m 0600 server.key /etc/postgresql/16/main/platform-server.key
+```
+
+```sql
+ALTER SYSTEM SET ssl = on;
+ALTER SYSTEM SET ssl_cert_file = '/etc/postgresql/16/main/platform-server.crt';
+ALTER SYSTEM SET ssl_key_file  = '/etc/postgresql/16/main/platform-server.key';
+ALTER SYSTEM SET ssl_min_protocol_version = 'TLSv1.2';
+SELECT pg_reload_conf();
+SELECT name, setting, pending_restart FROM pg_settings WHERE name LIKE 'ssl%';  -- pending_restart must be false
+```
+
+**MagnetOS check first:** there is one server certificate for the whole server. If any MagnetOS client verifies the old certificate (`sslmode=verify-ca`/`verify-full` in its URL), swapping it breaks MagnetOS. `sslmode=require` / `prefer` / none keep working. Look at MagnetOS's `DATABASE_URL` before the reload.
+
+App side:
+- The CA **certificate** (not the key) is public. Commit it as `certs/platform-db-ca.crt` and add `COPY certs ./certs` to the `Dockerfile` in the same change.
+- Railway (`platform-staging`, `platform-prod`): `PGSSLROOTCERT=/app/certs/platform-db-ca.crt`. With it set, `src/lib/platform/db-pool.ts` sends `ssl: { ca, rejectUnauthorized: true }` (CA chain **and** host name checked) and ignores any `ssl*` parameters in the URL, so `DATABASE_URL` may stay a plain `postgresql://platform_<env>_web:<password>@<DB_HOST>:5432/platform_<env>`.
+- `prisma migrate deploy` (the Prisma CLI, not node-postgres) reads TLS only from its URL. Give `MIGRATE_DATABASE_URL` Prisma's parameters: `postgresql://platform_<env>_migrate:<password>@<DB_HOST>:5432/platform_<env>?sslmode=require&sslcert=/app/certs/platform-db-ca.crt&sslaccept=strict` (Prisma's `sslcert` is the server CA; `strict` rejects an unverifiable certificate). The advisory-lock connection in `prisma/deploy-migrate.ts` uses the same CA through `db-pool.ts`. Check on staging that a deploy with a **wrong** CA file fails.
+- Local development uses the SSH tunnel (section 4) and leaves `PGSSLROOTCERT` unset.
+
+Verify from a machine with the CA (after section 3 allows it):
+
+```bash
+psql "host=<DB_HOST> dbname=platform_staging user=platform_staging_web sslmode=verify-full sslrootcert=platform-db-ca.crt" \
+  -c "SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid();"
+```
+
+Renew the server certificate before day 825 (calendar reminder): new CSR, sign, install, `pg_reload_conf()`; clients don't change because the CA doesn't.
+
+---
+
+## 3. `pg_hba.conf`
+
+`/etc/postgresql/16/main/pg_hba.conf`. First matching line wins: put these **above** any broader existing line, and do **not** delete MagnetOS's lines. No `trust`, no `md5` for platform databases.
+
+```
+# --- platform: prod (Railway platform-prod static egress) ---
+hostssl platform_prod    platform_prod_web,platform_prod_jobs,platform_prod_migrate          <RAILWAY_PROD_IP_1>/32    scram-sha-256
+hostssl platform_prod    platform_prod_web,platform_prod_jobs,platform_prod_migrate          <RAILWAY_PROD_IP_2>/32    scram-sha-256
+# --- platform: staging (Railway platform-staging static egress) ---
+hostssl platform_staging platform_staging_web,platform_staging_jobs,platform_staging_migrate <RAILWAY_STAGING_IP_1>/32 scram-sha-256
+hostssl platform_staging platform_staging_web,platform_staging_jobs,platform_staging_migrate <RAILWAY_STAGING_IP_2>/32 scram-sha-256
+# --- platform: dev, only through the SSH tunnel (arrives from localhost) ---
+host platform_dev,platform_shadow platform_dev_web,platform_dev_migrate 127.0.0.1/32 scram-sha-256
+# --- platform: refuse everything else for platform databases ---
+host    platform_dev,platform_shadow,platform_staging,platform_prod all 0.0.0.0/0 reject
+host    platform_dev,platform_shadow,platform_staging,platform_prod all ::/0      reject
+```
+
+(One line per Railway IP; Railway lists one or more static IPs per service.) Then:
+
+```sql
+SELECT pg_reload_conf();
+SELECT line_number, type, database, user_name, address, auth_method, error
+FROM pg_hba_file_rules WHERE error IS NOT NULL OR 'platform_prod' = ANY(database) OR 'platform_dev' = ANY(database);
+```
+
+`error` must be empty on every row; a broken file is not loaded (the old rules stay). Superuser admin work keeps using the local socket (`sudo -u postgres psql`, a `local` line), which these `host` lines don't touch.
+
+---
+
+## 4. Firewall (`ufw`) and the dev tunnel
+
+**MagnetOS warning:** the firewall is server-wide. Before denying 5432, every MagnetOS client address from step 0 must have its own `allow` line (or come from the VPS itself). If MagnetOS connects from Railway without static IPs, **do not** add the deny line until switch-over; keep the allow lines and `pg_hba` (section 3) as the control meanwhile.
+
+If Postgres runs in Docker, Docker's iptables rules bypass `ufw`; check `docker ps` first (the packaged `postgresql` service is assumed here).
+
+```bash
+sudo ufw status numbered
+sudo ufw allow OpenSSH                       # first, so you can't lock yourself out
+sudo ufw allow from <RAILWAY_PROD_IP_1>    to any port 5432 proto tcp comment 'platform-prod'
+sudo ufw allow from <RAILWAY_PROD_IP_2>    to any port 5432 proto tcp comment 'platform-prod'
+sudo ufw allow from <RAILWAY_STAGING_IP_1> to any port 5432 proto tcp comment 'platform-staging'
+sudo ufw allow from <RAILWAY_STAGING_IP_2> to any port 5432 proto tcp comment 'platform-staging'
+# sudo ufw allow from <MAGNETOS_CLIENT_IP> to any port 5432 proto tcp comment 'magnetos'   # one per step-0 address
+sudo ufw deny 5432/tcp                       # only after the MagnetOS check above
+sudo ufw enable
+sudo ufw status numbered                     # allows listed above the deny
+```
+
+No home or office IP is ever added. Development connects through SSH:
+
+```bash
+# On the dev machine; keep it open while working. Local port 15432 avoids a local Postgres.
+ssh -N -L 15432:127.0.0.1:5432 <ssh_user>@145.79.0.25
+```
+
+Dev `.env`: `DATABASE_URL="postgresql://platform_dev_web:<password>@127.0.0.1:15432/platform_dev"`, `SHADOW_DATABASE_URL` the same with `platform_dev_migrate` and `platform_shadow`. For `prisma migrate dev`, run with `DATABASE_URL` pointing at `platform_dev_migrate` (the web role can't create tables). `PGSSLROOTCERT` stays unset (traffic is inside SSH).
+
+---
+
+## 5. Connection budget (operations design §5.3)
+
+| Consumer | Pool / limit | Where it's set |
+|---|---|---|
+| Platform prod app (single process) | 10 (role limit 12) | `DB_POOL_MAX=10`, `CONNECTION LIMIT` |
+| Platform staging app | 5 (role limit 7) | `DB_POOL_MAX=5` |
+| Platform dev (tunnel) | 4 (role limit 5) | `DB_POOL_MAX=4` in local `.env` |
+| `*_jobs` roles (reserved, not used yet) | 5 each, 0 in use | `CONNECTION LIMIT` |
+| Analytics writer + readers (prod) | 4 + 2 | analytics-store task |
+| Migrations / admin | 2 per environment | `CONNECTION LIMIT 2` |
+| MagnetOS (until switch-over) | its current pool | step 0 count |
+| Superuser reserve | 3 | `superuser_reserved_connections` |
+
+Planned platform peak (prod 12 + staging 7 + dev 5 + analytics 6 + migrations 2 + reserve 3) = **35**, leaving ~65 of 100 for MagnetOS. Re-check before go-live and before any new instance:
+
+```sql
+SHOW max_connections;
+SELECT usename, datname, count(*) FROM pg_stat_activity GROUP BY 1, 2 ORDER BY 3 DESC;
+SELECT rolname, rolconnlimit FROM pg_roles WHERE rolname LIKE 'platform\_%' OR rolname LIKE 'analytics\_%';
+```
+
+---
+
+## 6. Verify (each environment)
+
+```bash
+# Right role, right database: works; shows the role's timeouts.
+psql "<web URL>" -c "SELECT current_user, current_setting('statement_timeout'), current_setting('idle_in_transaction_session_timeout');"
+# Wrong environment: must fail with "permission denied for database" (CONNECT revoked) or a pg_hba reject.
+psql "postgresql://platform_dev_web:<password>@127.0.0.1:15432/platform_staging" -c "select 1"
+# Web role can't change the schema:
+psql "<web URL>" -c "CREATE TABLE should_fail(x int);"   # ERROR: permission denied for schema public
+```
+
+Then deploy staging with the new `DATABASE_URL` / `MIGRATE_DATABASE_URL` / `PGSSLROOTCERT` / `DB_POOL_MAX`, check `/api/health`, and only then retire the old staging login.

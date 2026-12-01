@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { Client } from "pg";
 import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
+import { buildPoolConfig } from "../src/lib/platform/db-pool";
 
 // Arbitrary constant shared by every deploy of this platform.
 const LOCK_KEY = 7_204_017_001;
@@ -17,10 +18,14 @@ export async function runAnalyticsMigrations(): Promise<void> {
 }
 
 async function main() {
-  const url = process.env.DATABASE_URL;
+  // Migrations run as platform_<env>_migrate when MIGRATE_DATABASE_URL is set
+  // (docs/runbooks/db-roles-and-network.md); unset = DATABASE_URL as before.
+  const url = process.env.MIGRATE_DATABASE_URL || process.env.DATABASE_URL;
   assertPlatformDatabase(url);
+  const env = { ...process.env, DATABASE_URL: url };
 
-  const client = new Client({ connectionString: url });
+  // Same TLS policy as the app (PGSSLROOTCERT → verify-full).
+  const client = new Client(buildPoolConfig(env));
   await client.connect();
   let locked = false;
   try {
@@ -32,7 +37,7 @@ async function main() {
     const prismaBin = path.join(process.cwd(), "node_modules", "prisma", "build", "index.js");
     const res = spawnSync(process.execPath, [prismaBin, "migrate", "deploy"], {
       stdio: "inherit",
-      env: process.env,
+      env,
     });
     if (res.status !== 0) {
       throw new Error(`prisma migrate deploy failed (exit ${res.status ?? res.signal})`);

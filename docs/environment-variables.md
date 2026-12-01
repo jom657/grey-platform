@@ -30,6 +30,25 @@ PLATFORM_DRIVE_ROOT_ID=""         # grey account Drive root for agency client fo
 PLATFORM_ACCESS_EMAIL=""          # shown to agency clients in "grant access" steps (never the house address); unset = "ask your account manager"
 HOUSE_SENDER_NAME="Magnet Marketing"
 
+# Database connection (src/lib/platform/db-pool.ts; roles, TLS and the
+# connection budget: docs/runbooks/db-roles-and-network.md).
+DB_POOL_MAX="10"                  # app pool size; default 10 (prod 10, staging 5 per the budget)
+PGSSLROOTCERT=""                  # path to the private CA cert. Set = TLS required and verified
+                                  # (verify-full: CA + host name); unset = no TLS override (local dev / tunnel)
+MIGRATE_DATABASE_URL=""           # optional: platform_<env>_migrate login used by prisma/deploy-migrate.ts
+                                  # (Railway pre-deploy); unset = DATABASE_URL
+
+# Encryption of stored OAuth tokens, credentials and API keys
+# (src/lib/agents/security/crypto.ts, AES-256-GCM). Escrow every key in
+# Vaultwarden: without it, a restored database can't be decrypted.
+# AGENT_ENCRYPTION_KEYS: comma-separated "k<n>:<64 hex chars>" (openssl rand -hex 32),
+# NEWEST LAST; new writes use the last key, reads pick the key by the ciphertext's
+# "k<n>:" prefix, and legacy unprefixed ciphertexts are read with k1.
+# Unset: AGENT_ENCRYPTION_KEY alone is used as k1 (existing environments).
+# Rotation: docs/runbooks/secret-rotation.md.
+AGENT_ENCRYPTION_KEYS="k1:<64-hex>,k2:<64-hex>"
+AGENT_ENCRYPTION_KEY="<64-hex>"   # legacy single key; ignored when AGENT_ENCRYPTION_KEYS is set
+
 # Email — sent via Gmail API (OAuth2). Reuses the Gmail/Drive OAuth
 # credentials below (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET /
 # GMAIL_REFRESH_TOKEN / GMAIL_USER_EMAIL). When those are unset, email
