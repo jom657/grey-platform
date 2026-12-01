@@ -1,5 +1,7 @@
 SET lock_timeout = '5s';
 
+CREATE SCHEMA IF NOT EXISTS extensions;
+
 -- pgvector already lives in the "extensions" schema; keep pg_trgm beside it.
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
 

@@ -47,6 +47,16 @@ jobs:
       - name: Create shadow database
         run: PGPASSWORD=postgres psql -h localhost -U postgres -c 'CREATE DATABASE platform_ci_shadow'
 
+      # Same layout as the VPS: extensions live in the `extensions` schema, which
+      # is on the database search_path (the baseline uses an unqualified `vector`).
+      - name: Create extensions schema and vector extension
+        run: |
+          export PGPASSWORD=postgres
+          for db in platform_ci platform_ci_shadow; do
+            psql -h localhost -U postgres -d $db -c 'CREATE SCHEMA IF NOT EXISTS extensions' -c 'CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions'
+            psql -h localhost -U postgres -d $db -c "ALTER DATABASE $db SET search_path = \"\$user\", public, extensions"
+          done
+
       - name: Type check
         run: npx tsc --noEmit
 
@@ -69,6 +79,9 @@ jobs:
 
       - name: Tenant / RLS integration tests
         run: npm run test:tenant
+
+      - name: Foreign key index coverage
+        run: npm run test:fk-indexes
 
       - name: Build
         run: npm run build
