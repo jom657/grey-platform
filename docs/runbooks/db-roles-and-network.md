@@ -11,6 +11,7 @@ Placeholders (never paste real secrets into this file, a ticket or chat):
 | `<env>` | `dev`, `staging` or `prod` |
 | `<DB_HOST>` | DNS name clients use for VPS 1 (if they use the bare IP, the certificate's IP SAN covers it) |
 | `<RAILWAY_PROD_IP_n>`, `<RAILWAY_STAGING_IP_n>` | Railway static egress IPs of `platform-prod` / `platform-staging` (Railway Pro → service → Settings → Networking → Static outbound IPs) |
+| `<OLD_STAGING_LOGIN>` | the user in today's Railway `platform-staging` `DATABASE_URL`; kept working until section 6 retires it |
 | `<CURRENT_OWNER>` | role that owns the objects in `platform_staging` / `platform_dev` today (`\dt` shows it) |
 
 Passwords are set interactively with psql's `\password <role>` (scram-sha-256 hashed client-side, never in shell history or server logs) and stored straight into Vaultwarden.
@@ -38,11 +39,18 @@ Save that last result: steps 4 and 5 must keep every MagnetOS client working.
 
 | Role | Used by | `statement_timeout` | `idle_in_transaction_session_timeout` | `CONNECTION LIMIT` |
 |---|---|---|---|---|
-| `platform_<env>_web` | app (`DATABASE_URL`) | `15s` | `60s` | prod 12, staging 7, dev 5 |
-| `platform_<env>_jobs` | separate worker service (`PROCESS_ROLE=worker`), only once the multi-instance design is built; create it now so the budget is reserved | `5min` | `60s` | 5 |
+| `platform_<env>_web` | the app (`DATABASE_URL`). **Today** one process runs web, workers and schedules under this one role | **`5min` until the worker split**, then `15s` | `60s` | prod 12, staging 7, dev 5 |
+| `platform_<env>_jobs` | separate worker service (`PROCESS_ROLE=worker`), only once the multi-instance design is built. Created now with `CONNECTION LIMIT 0` (can't log in, uses no budget) | `5min` | `60s` | `0` until the split, then 5 |
 | `platform_<env>_migrate` | `prisma migrate` (`MIGRATE_DATABASE_URL` on Railway pre-deploy; dev runs it locally); owns the schema | `0` (none) | `60s` | 2 |
 
-Pool sizes (`DB_POOL_MAX`) sit below each limit: prod 10, staging 5, dev default 10 is fine with limit 5 only if you set `DB_POOL_MAX=4` locally. Today one process runs web, workers and schedules with `DATABASE_URL`, so it runs under the **web** role's 15 s limit; a job query that legitimately needs longer sets `SET LOCAL statement_timeout = '5min'` inside its transaction.
+Pool sizes (`DB_POOL_MAX`) sit below each limit: prod 10, staging 5, dev 4 (set `DB_POOL_MAX=4` in the local `.env`; the default 10 would exceed the dev limit of 5).
+
+**Why the web role is 5 min today:** the single app process also runs the in-process jobs (BullMQ workers, cron schedules), and they connect with the same `DATABASE_URL`. A 15 s limit on that role would kill existing long job queries. The 15 s web limit applies only once web runs as its own service and the jobs move to `platform_<env>_jobs`. At that split, run:
+
+```sql
+ALTER ROLE platform_<env>_web  SET statement_timeout = '15s';
+ALTER ROLE platform_<env>_jobs CONNECTION LIMIT 5;
+```
 
 Analytics roles (`analytics_<env>_writer`, `analytics_<env>_reader`, `analytics_<env>_tenant`) and the backup role are created by the analytics-store and backup tasks, not here.
 
@@ -51,12 +59,13 @@ Run as superuser, once per environment (replace `<env>`; for `dev`, the database
 ```sql
 -- 1a. Login roles. No password yet: \password below.
 CREATE ROLE platform_<env>_web     LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION INHERIT CONNECTION LIMIT 12;
-CREATE ROLE platform_<env>_jobs    LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION INHERIT CONNECTION LIMIT 5;
+CREATE ROLE platform_<env>_jobs    LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION INHERIT CONNECTION LIMIT 0;  -- 5 at the worker split
 CREATE ROLE platform_<env>_migrate LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION INHERIT CONNECTION LIMIT 2;
 -- staging: ALTER ROLE platform_staging_web CONNECTION LIMIT 7;   dev: ALTER ROLE platform_dev_web CONNECTION LIMIT 5;
 
 -- 1b. Per-role timeouts (apply to every new session of that role).
-ALTER ROLE platform_<env>_web     SET statement_timeout = '15s';
+-- web is 5min while one process runs web + jobs; 15s only after the worker split (see above).
+ALTER ROLE platform_<env>_web     SET statement_timeout = '5min';
 ALTER ROLE platform_<env>_jobs    SET statement_timeout = '5min';
 ALTER ROLE platform_<env>_migrate SET statement_timeout = 0;
 ALTER ROLE platform_<env>_web     SET idle_in_transaction_session_timeout = '60s';
@@ -81,7 +90,7 @@ ALTER ROLE platform_<env>_migrate SET search_path = public, extensions;
 
 ### 1e. Databases, ownership and grants
 
-**Prod** (created empty, so the migrate role owns everything it creates):
+**Prod, at switch-over only** (`platform_prod` and the `platform_prod_*` roles are created then; created empty, so the migrate role owns everything it creates):
 
 ```sql
 CREATE DATABASE platform_prod OWNER platform_prod_migrate;
@@ -153,17 +162,17 @@ By default every role may connect to every database. Lock each platform database
 REVOKE CONNECT ON DATABASE platform_dev     FROM PUBLIC;
 REVOKE CONNECT ON DATABASE platform_shadow  FROM PUBLIC;
 REVOKE CONNECT ON DATABASE platform_staging FROM PUBLIC;
-REVOKE CONNECT ON DATABASE platform_prod    FROM PUBLIC;
 
 GRANT CONNECT ON DATABASE platform_dev, platform_shadow TO platform_dev_web, platform_dev_jobs, platform_dev_migrate;
 GRANT CONNECT ON DATABASE platform_staging TO platform_staging_web, platform_staging_jobs, platform_staging_migrate;
+-- Transition: today's staging login keeps working until Railway is switched (removed in section 6).
+GRANT CONNECT ON DATABASE platform_staging TO <OLD_STAGING_LOGIN>;
+
+-- At switch-over only (platform_prod and the platform_prod_* roles don't exist before then):
+REVOKE CONNECT ON DATABASE platform_prod    FROM PUBLIC;
 GRANT CONNECT ON DATABASE platform_prod    TO platform_prod_web, platform_prod_jobs, platform_prod_migrate;
 ```
-
 The same default lets the new platform roles connect to MagnetOS's database (they get no table rights there, but they can open a session). Closing that means `REVOKE CONNECT ON DATABASE <magnetos_db> FROM PUBLIC` **plus** an explicit `GRANT CONNECT` to every MagnetOS login seen in step 0 first; do it only with that list in hand, in a quiet hour, and watch MagnetOS's health right after. Optional until switch-over.
-
-If the existing app login for `platform_staging` (the one in today's Railway `DATABASE_URL`) should keep working during the move, grant it `CONNECT` too, then drop that grant once Railway uses `platform_staging_web`.
-
 ---
 
 ## 2. TLS with a private CA (`verify-full`)
@@ -222,13 +231,19 @@ Renew the server certificate before day 825 (calendar reminder): new CSR, sign, 
 
 `/etc/postgresql/16/main/pg_hba.conf`. First matching line wins: put these **above** any broader existing line, and do **not** delete MagnetOS's lines. No `trust`, no `md5` for platform databases.
 
+Prerequisite: Railway static egress IPs are enabled on `platform-staging` (the old staging login must also come from them, or the reject lines below cut it off).
+
 ```
-# --- platform: prod (Railway platform-prod static egress) ---
+# --- platform: prod (Railway platform-prod static egress) — add at switch-over, when platform_prod exists ---
 hostssl platform_prod    platform_prod_web,platform_prod_jobs,platform_prod_migrate          <RAILWAY_PROD_IP_1>/32    scram-sha-256
 hostssl platform_prod    platform_prod_web,platform_prod_jobs,platform_prod_migrate          <RAILWAY_PROD_IP_2>/32    scram-sha-256
 # --- platform: staging (Railway platform-staging static egress) ---
 hostssl platform_staging platform_staging_web,platform_staging_jobs,platform_staging_migrate <RAILWAY_STAGING_IP_1>/32 scram-sha-256
 hostssl platform_staging platform_staging_web,platform_staging_jobs,platform_staging_migrate <RAILWAY_STAGING_IP_2>/32 scram-sha-256
+# --- TEMPORARY: today's staging login until Railway uses the new roles; removed in section 6 ---
+# hostssl once section 2 (TLS) is live; plain "host" if TLS isn't live yet.
+hostssl platform_staging <OLD_STAGING_LOGIN> <RAILWAY_STAGING_IP_1>/32 scram-sha-256
+hostssl platform_staging <OLD_STAGING_LOGIN> <RAILWAY_STAGING_IP_2>/32 scram-sha-256
 # --- platform: dev, only through the SSH tunnel (arrives from localhost) ---
 host platform_dev,platform_shadow platform_dev_web,platform_dev_migrate 127.0.0.1/32 scram-sha-256
 # --- platform: refuse everything else for platform databases ---
@@ -236,7 +251,7 @@ host    platform_dev,platform_shadow,platform_staging,platform_prod all 0.0.0.0/
 host    platform_dev,platform_shadow,platform_staging,platform_prod all ::/0      reject
 ```
 
-(One line per Railway IP; Railway lists one or more static IPs per service.) Then:
+(One line per Railway IP; Railway lists one or more static IPs per service.) If `<OLD_STAGING_LOGIN>`'s stored password is still an MD5 hash (`SELECT rolpassword LIKE 'md5%' FROM pg_authid WHERE rolname = '<OLD_STAGING_LOGIN>';` is true), `scram-sha-256` rejects it: use `md5` on the temporary lines only, they go away in section 6. Then:
 
 ```sql
 SELECT pg_reload_conf();
@@ -282,16 +297,20 @@ Dev `.env`: `DATABASE_URL="postgresql://platform_dev_web:<password>@127.0.0.1:15
 
 | Consumer | Pool / limit | Where it's set |
 |---|---|---|
-| Platform prod app (single process) | 10 (role limit 12) | `DB_POOL_MAX=10`, `CONNECTION LIMIT` |
+| Platform prod app (single process; from switch-over) | 10 (role limit 12) | `DB_POOL_MAX=10`, `CONNECTION LIMIT` |
 | Platform staging app | 5 (role limit 7) | `DB_POOL_MAX=5` |
 | Platform dev (tunnel) | 4 (role limit 5) | `DB_POOL_MAX=4` in local `.env` |
-| `*_jobs` roles (reserved, not used yet) | 5 each, 0 in use | `CONNECTION LIMIT` |
+| `*_jobs` roles | **0** (`CONNECTION LIMIT 0` until the worker split; then 5 each, and the budget is redone) | `CONNECTION LIMIT` |
 | Analytics writer + readers (prod) | 4 + 2 | analytics-store task |
-| Migrations / admin | 2 per environment | `CONNECTION LIMIT 2` |
+| Migrations / admin (`*_migrate`) | 2 per environment | `CONNECTION LIMIT 2` |
 | MagnetOS (until switch-over) | its current pool | step 0 count |
 | Superuser reserve | 3 | `superuser_reserved_connections` |
 
-Planned platform peak (prod 12 + staging 7 + dev 5 + analytics 6 + migrations 2 + reserve 3) = **35**, leaving ~65 of 100 for MagnetOS. Re-check before go-live and before any new instance:
+Platform role limits, worst case:
+- **Before switch-over** (dev + staging only): staging 7 + dev 5 + migrations 2 × 2 + reserve 3 = **19**, plus the temporary old staging login until section 6.
+- **From switch-over**: prod 12 + staging 7 + dev 5 + analytics 6 + migrations 2 × 3 + reserve 3 = **39**, leaving ~61 of 100 for MagnetOS until it is switched off.
+
+Re-check before go-live and before any new instance:
 
 ```sql
 SHOW max_connections;
@@ -312,4 +331,9 @@ psql "postgresql://platform_dev_web:<password>@127.0.0.1:15432/platform_staging"
 psql "<web URL>" -c "CREATE TABLE should_fail(x int);"   # ERROR: permission denied for schema public
 ```
 
-Then deploy staging with the new `DATABASE_URL` / `MIGRATE_DATABASE_URL` / `PGSSLROOTCERT` / `DB_POOL_MAX`, check `/api/health`, and only then retire the old staging login.
+Then switch staging over and retire the old login:
+
+1. Railway `platform-staging`: set `DATABASE_URL` (`platform_staging_web`), `MIGRATE_DATABASE_URL` (`platform_staging_migrate`), `PGSSLROOTCERT`, `DB_POOL_MAX=5`; deploy; check the pre-deploy migration step and `/api/health`.
+2. Confirm nothing uses the old login any more: `SELECT count(*) FROM pg_stat_activity WHERE usename = '<OLD_STAGING_LOGIN>' AND datname = 'platform_staging';` is 0.
+3. Remove the two **TEMPORARY** `<OLD_STAGING_LOGIN>` lines from `pg_hba.conf`, `SELECT pg_reload_conf();`, and `REVOKE CONNECT ON DATABASE platform_staging FROM <OLD_STAGING_LOGIN>;`.
+4. Re-run the checks above.

@@ -50,6 +50,15 @@ function stripSslParams(url: string | undefined): string | undefined {
   const kept = url
     .slice(q + 1)
     .split("&")
-    .filter((pair) => pair && !SSL_PARAMS.has(decodeURIComponent(pair.split("=")[0]).toLowerCase()));
+    .filter((pair) => pair && !SSL_PARAMS.has(paramName(pair)));
   return kept.length ? `${url.slice(0, q)}?${kept.join("&")}` : url.slice(0, q);
+}
+
+function paramName(pair: string): string {
+  const raw = pair.split("=")[0];
+  try {
+    return decodeURIComponent(raw).toLowerCase();
+  } catch {
+    return raw.toLowerCase(); // malformed % escape: not an ssl param, keep the pair as-is
+  }
 }

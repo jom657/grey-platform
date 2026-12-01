@@ -15,6 +15,8 @@ Encrypts every stored OAuth token, credential and API key (`src/lib/agents/secur
 
 Format: `AGENT_ENCRYPTION_KEYS="k1:<64 hex>,k2:<64 hex>"`, **newest last**. New writes use the last key; reads pick the key named by the prefix; an unknown id fails with `Unknown encryption key id "kN"`. When `AGENT_ENCRYPTION_KEYS` is unset the app uses `AGENT_ENCRYPTION_KEY` as `k1`.
 
+**Rollback warning:** from the first deploy of key versioning (commit `f555d19`, `feat(ops): versioned encryption keys…`) every new or refreshed token is written as `k1:…` (or `k2:…`), even with only `AGENT_ENCRYPTION_KEY` set. An image **older than that commit** can't read prefixed values (it fails with `Invalid encrypted key format`), so rolling back past it breaks every connection written or refreshed since. Roll back only to images that contain key versioning; if an older image is unavoidable, the affected connections must be reconnected.
+
 **Losing a key that still has ciphertexts = those tokens and credentials are gone** (every agency reconnects). Never remove a key before step 1.5 says zero rows use it.
 
 ### 1.1 Move to the keyring (first time only)

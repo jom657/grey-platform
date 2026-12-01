@@ -56,6 +56,17 @@ describe("buildPoolConfig", () => {
     expect(params.application_name).toBe("platform-web");
   });
 
+  it("keeps a query pair with a malformed % escape instead of throwing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pgca-"));
+    const caPath = join(dir, "root.crt");
+    writeFileSync(caPath, "CA-PEM");
+    const cfg = buildPoolConfig({
+      DATABASE_URL: `${URL}?bad%ZZkey=1&sslmode=require`,
+      PGSSLROOTCERT: caPath,
+    });
+    expect(cfg.connectionString).toBe(`${URL}?bad%ZZkey=1`);
+  });
+
   it("leaves DATABASE_URL untouched when PGSSLROOTCERT is unset", () => {
     const withMode = `${URL}?sslmode=require`;
     expect(buildPoolConfig({ DATABASE_URL: withMode }).connectionString).toBe(withMode);
