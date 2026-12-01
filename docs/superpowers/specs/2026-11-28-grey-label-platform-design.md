@@ -1,5 +1,7 @@
 # Grey-label platform (MagnetOS → neutral multi-agency app)
 
+> **Superseded on data (Jom, 2026-12-01):** nothing is copied, restored or read from MagnetOS's database or the magnet analytics DB, at any time. Staging is seeded fresh, `platform_prod` starts empty, and Magnet Marketing is onboarded fresh like any agency; all analytics come from the source APIs into `platform_analytics`. Where §6.1 (staging data), §7 (switch-over `pg_dump`/restore) or §8.4 (magnet analytics DB) say otherwise, they are void. See CLAUDE.md and `2026-12-01-grey-client-parity-design.md`.
+
 Status: draft for review (2026-11-28). Author: Jom + Claude. Decisions from Bryce are quoted from Discord, 2026-11-25 → 11-28.
 
 ## 1. Why

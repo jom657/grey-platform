@@ -1,5 +1,7 @@
 # Grey-label platform: Phase 0 + Phase 1 Implementation Plan
 
+> **Superseded on data (Jom, 2026-12-01):** no task may copy, restore or read MagnetOS's database or the magnet analytics DB; staging is seeded fresh and Magnet Marketing is onboarded fresh. See CLAUDE.md.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Let waiting agencies start this week on today's MagnetOS (Phase 0), and build the grey-label platform foundation on staging (Phase 1): its own repo, databases and safe mode, neutral branding, agency users fenced out of the team app, a tenant-scoped data layer, the grey Google account and sender, and the public intake form.

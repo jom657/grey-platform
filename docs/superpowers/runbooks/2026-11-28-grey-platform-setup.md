@@ -1,5 +1,7 @@
 # Grey-platform setup: step by step
 
+> **Superseded on data (Jom, 2026-12-01):** don't copy or restore MagnetOS's database (or the magnet analytics DB) into any `platform_*` database. Create `platform_staging` empty and seed it with test data; Magnet Marketing is onboarded fresh. Any step below that dumps or restores MagnetOS data is void. See CLAUDE.md.
+
 Sets up the new `grey-platform` project next to `mm-tracker` so live MagnetOS is never touched. Spec: `docs/superpowers/specs/2026-11-28-grey-label-platform-design.md`. Plan: `docs/superpowers/plans/2026-11-28-grey-label-phase-0-1.md`.
 
 Run the PowerShell commands one at a time. Anything in `<angle brackets>` is a value you fill in.
