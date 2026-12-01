@@ -31,12 +31,10 @@ export async function platformSender(): Promise<GmailSender | null> {
 }
 
 /**
- * A Magnet (HOUSE) project: its client account is on the HOUSE agency, or it has
- * no client account at all (getAgencyForProject treats those as HOUSE).
+ * A Magnet (HOUSE) project: its own agency (Project.agencyId, equal to its
+ * client's) is the HOUSE agency. A client-less project keeps its agency.
  */
-const HOUSE_PROJECT = {
-  OR: [{ clientAccount: { agency: { kind: "HOUSE" as const } } }, { clientAccountId: null }],
-};
+const HOUSE_PROJECT = { agency: { kind: "HOUSE" as const } };
 
 const norm = (e: string | null | undefined) => (e ?? "").trim().toLowerCase();
 const anyEmail = (emails: string[]) => emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } }));
@@ -82,7 +80,7 @@ export async function pickSenderKind(recipients: string[]): Promise<SenderKind> 
     add(a.project?.clientEmail);
   }
   const unlinked = await prisma.project.findMany({
-    where: { clientAccountId: null, clientEmail: { not: null } },
+    where: { clientAccountId: null, agency: { kind: "HOUSE" }, clientEmail: { not: null } },
     select: { clientEmail: true },
   });
   for (const p of unlinked) add(p.clientEmail);

@@ -50,6 +50,17 @@ export async function findWhiteLabelRecipients(emails: string[]): Promise<Set<st
     c.project?.clientUsers.forEach((u) => add(u.email));
   }
 
+  // A project carries its own agency: a white-label project with no client
+  // account (a copy, or unlinked) still belongs to the agency's client.
+  const projects = await prisma.project.findMany({
+    where: { agency: { kind: "WHITE_LABEL" } },
+    select: { clientEmail: true, clientUsers: { select: { email: true } } },
+  });
+  for (const p of projects) {
+    add(p.clientEmail);
+    p.clientUsers.forEach((u) => add(u.email));
+  }
+
   for (const email of emails) {
     const normalized = email.trim().toLowerCase();
     if (blocked.has(normalized)) hits.add(normalized);

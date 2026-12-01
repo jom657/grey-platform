@@ -12,11 +12,6 @@ import { assertPlatformDatabase } from "@/lib/platform/db-guard";
 const mockSession = { user: { id: "" } };
 jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => mockSession) }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn() }));
-// Archiving syncs the client to the magnet warehouse, which is a live database: never from a test.
-jest.mock("@/lib/clients/sync-magnet", () => ({
-  ...jest.requireActual("@/lib/clients/sync-magnet"),
-  syncClientAccountToMagnet: jest.fn(async () => null),
-}));
 
 const URL_ = process.env.TENANT_TEST_DATABASE_URL;
 const run = URL_ ? describe : describe.skip;
@@ -75,6 +70,8 @@ run("Project.agencyId enforced by the database", () => {
     mockSession.user.id = ownerId;
     // Real database, real send paths: nothing may leave (jest.setup defaults to live).
     process.env.OUTBOUND_MODE = "off";
+    // Never reach the magnet database from here, even if a local .env sets it.
+    delete process.env.MAGNET_DATABASE_URL;
     for (const a of [A, B]) {
       await pool.query(
         `INSERT INTO "Agency" (id, name, "brandName", kind, "updatedAt") VALUES ($1, $1, $1, 'WHITE_LABEL', now())`,
@@ -222,6 +219,21 @@ run("Project.agencyId enforced by the database", () => {
     const internal = await newProject("tenantInternal", null, A);
     await expect(tenantDb(A).project.findUnique({ where: { id: internal } })).resolves.toMatchObject({ id: internal });
     await expect(tenantDb(B).project.findUnique({ where: { id: internal } })).resolves.toBeNull();
+  }, 30_000);
+
+  it("blocks a client-less white-label project's address, not a house project's", async () => {
+    const wl = await newProject("unlinkedB", null, B);
+    const house = await newProject("unlinkedHouse", null, "agency_magnet");
+    const wlEmail = `${tag.toLowerCase()}-b@example.test`;
+    const houseEmail = `${tag.toLowerCase()}-house@example.test`;
+    await pool.query(`UPDATE "Project" SET "clientEmail" = $1 WHERE id = $2`, [wlEmail, wl]);
+    await pool.query(`UPDATE "Project" SET "clientEmail" = $1 WHERE id = $2`, [houseEmail, house]);
+    const { findWhiteLabelRecipients } = await import("@/lib/agencies/recipients");
+    const hits = await findWhiteLabelRecipients([wlEmail, houseEmail]);
+    expect([...hits]).toEqual([wlEmail]);
+    const { pickSenderKind } = await import("@/lib/platform/sender");
+    expect(await pickSenderKind([wlEmail])).toBe("platform");
+    expect(await pickSenderKind([houseEmail])).toBe("house");
   }, 30_000);
 
   describe("a copied white-label project (no client, keeps its agency)", () => {

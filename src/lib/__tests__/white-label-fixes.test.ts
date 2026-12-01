@@ -9,7 +9,7 @@ jest.mock("@/lib/prisma", () => ({
     clientAccount: { findMany: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
     client: { findMany: jest.fn() },
     user: { findMany: jest.fn() },
-    project: { findUnique: jest.fn() },
+    project: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     whatsappMessage: { create: jest.fn(), findUnique: jest.fn() },
     agencyConnection: { updateMany: jest.fn(), findUnique: jest.fn() },
   },

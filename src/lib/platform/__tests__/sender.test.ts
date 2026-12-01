@@ -114,29 +114,27 @@ describe("pickSenderKind", () => {
     expect(await pickSenderKind(["owner@houseclient.test", "owner@agency-a.test"])).toBe("platform");
   });
 
-  // A project with no ClientAccount is Magnet's own (getAgencyForProject → HOUSE).
-  describe("Magnet projects not linked to a client account", () => {
-    it("a CLIENT user on an unlinked project → house", async () => {
+  // A project with no ClientAccount keeps its own agency (Project.agencyId):
+  // house only when that agency is the HOUSE one.
+  const houseOnly = (where: unknown) => JSON.stringify(where).includes('"agency":{"kind":"HOUSE"}');
+  describe("projects not linked to a client account", () => {
+    it("a CLIENT user on an unlinked HOUSE project → house", async () => {
       userFind.mockImplementation(async ({ where }: { where: { role: string; clientOf?: unknown } }) =>
-        where.role === "CLIENT" && JSON.stringify(where.clientOf).includes('"clientAccountId":null')
-          ? [{ email: "portal@unlinked.test" }]
-          : [],
+        where.role === "CLIENT" && houseOnly(where.clientOf) ? [{ email: "portal@unlinked.test" }] : [],
       );
       expect(await pickSenderKind(["portal@unlinked.test"])).toBe("house");
     });
 
-    it("an unlinked project's clientEmail → house", async () => {
+    it("an unlinked HOUSE project's clientEmail → house; the query is limited to the HOUSE agency", async () => {
       (prisma.project.findMany as jest.Mock).mockImplementation(async ({ where }: { where: object }) =>
-        JSON.stringify(where).includes('"clientAccountId":null') ? [{ clientEmail: "Boss@Unlinked.test" }] : [],
+        houseOnly(where) && JSON.stringify(where).includes('"clientAccountId":null') ? [{ clientEmail: "Boss@Unlinked.test" }] : [],
       );
       expect(await pickSenderKind(["boss@unlinked.test"])).toBe("house");
     });
 
-    it("an AI Agents client on an unlinked project → house", async () => {
+    it("an AI Agents client on an unlinked HOUSE project → house", async () => {
       agentClientFind.mockImplementation(async ({ where }: { where: object }) =>
-        JSON.stringify(where).includes('"clientAccountId":null')
-          ? [{ contactEmail: "agent@unlinked.test", ccEmails: [] }]
-          : [],
+        houseOnly(where) ? [{ contactEmail: "agent@unlinked.test", ccEmails: [] }] : [],
       );
       expect(await pickSenderKind(["agent@unlinked.test"])).toBe("house");
     });

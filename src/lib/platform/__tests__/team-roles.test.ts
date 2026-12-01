@@ -8,6 +8,7 @@ const prismaMock = {
     findMany: jest.fn(async () => [{ contactEmail: "owner@agencyclient.test", ccEmails: [], project: null }]),
   },
   client: { findMany: jest.fn(async () => []) },
+  project: { findMany: jest.fn(async () => []) },
 };
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: prismaMock, prisma: prismaMock }));
 jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "u1", role: "ADMIN" } })) }));
