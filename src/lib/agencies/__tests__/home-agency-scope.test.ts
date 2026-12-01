@@ -80,11 +80,11 @@ describe("Home tasks and projects", () => {
   it("follow a white-label agency", async () => {
     scope.mockResolvedValue("a1");
     await loadHome();
-    const expected = { status: { not: "COMPLETED" }, clientAccount: { agencyId: "a1" } };
+    const expected = { status: { not: "COMPLETED" }, agencyId: "a1" };
     for (const call of [...db.task.count.mock.calls, ...db.task.findMany.mock.calls]) {
       expect(call[0].where.project).toEqual(expected);
     }
-    expect(db.project.count.mock.calls[0][0].where.AND).toEqual([{ clientAccount: { agencyId: "a1" } }]);
+    expect(db.project.count.mock.calls[0][0].where.AND).toEqual([{ agencyId: "a1" }]);
   });
 
   it("keep the member's own projects on Magnet, whose filter also uses OR", async () => {
@@ -93,7 +93,7 @@ describe("Home tasks and projects", () => {
     const where = db.project.count.mock.calls[0][0].where;
     expect(where.OR).toEqual([{ ownerId: "u1" }, { members: { some: { id: "u1" } } }]);
     expect(where.AND).toEqual([
-      { OR: [{ clientAccount: { agencyId: HOUSE_AGENCY_ID } }, { clientAccountId: null }] },
+      { agencyId: HOUSE_AGENCY_ID },
     ]);
   });
 });

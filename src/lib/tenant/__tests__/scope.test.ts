@@ -10,12 +10,20 @@ describe("tenantWhere", () => {
     expect(tenantWhere("BlogPost", "A")).toEqual({ clientAccount: { agencyId: "A" } });
   });
 
-  it("filters a project model through project → clientAccount", () => {
-    expect(tenantWhere("Task", "A")).toEqual({ project: { clientAccount: { agencyId: "A" } } });
+  it("filters Project by its own agencyId (client-less projects included)", () => {
+    expect(tenantWhere("Project", "A")).toEqual({ agencyId: "A" });
   });
 
-  it("filters a deep model through its whole chain", () => {
-    expect(tenantWhere("OverviewCredential", "A")).toEqual({ overview: { project: { clientAccount: { agencyId: "A" } } } });
+  it.each(["Task", "Column", "ActivityLog", "Subproject", "ProjectOverview"])("filters %s in one hop through project.agencyId", (m) => {
+    expect(tenantWhere(m, "A")).toEqual({ project: { agencyId: "A" } });
+  });
+
+  it.each(["Subtask", "Comment"])("filters %s through task → project.agencyId", (m) => {
+    expect(tenantWhere(m, "A")).toEqual({ task: { project: { agencyId: "A" } } });
+  });
+
+  it("filters a deep model up to the nearest carrier only", () => {
+    expect(tenantWhere("OverviewCredential", "A")).toEqual({ overview: { project: { agencyId: "A" } } });
   });
 
   it.each(["User", "Agency", "AgencyConnection", "Agent", "Nope"])("throws for %s", (m) => {
@@ -28,7 +36,7 @@ describe("tenantWhere", () => {
 });
 
 describe("scopeArgs", () => {
-  const T = { project: { clientAccount: { agencyId: "A" } } };
+  const T = { project: { agencyId: "A" } };
 
   it("AND-merges the tenant filter into findMany, keeping the caller's filter", () => {
     expect(scopeArgs("Task", "findMany", { where: { title: "x" } }, "A")).toEqual({ where: { title: "x", AND: [T] } });

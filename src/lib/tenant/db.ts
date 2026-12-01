@@ -26,7 +26,7 @@ function lowerFirst(s: string): string {
 }
 
 function relationName(spec: TenantSpec): string | null {
-  return spec.chain[0] ?? null;
+  return spec.parent?.relation ?? null;
 }
 
 /** The parent id this data points at (foreign key or `{ <relation>: { connect: { id } } }`), if any. */
@@ -77,6 +77,12 @@ async function checkCreate(model: string, spec: TenantSpec, data: Data, agencyId
   const ref = parentRef(spec, data);
   if (!ref.present) throw new TenantModelError(`${model} needs ${spec.parent?.fk} through tenantDb`);
   await assertParentOwned(spec, ref.id, agencyId);
+  if (model === "Project") {
+    // Carries the agency itself; the composite FK also ties it to the client's.
+    if ("agency" in data) throw new TenantModelError("Set agencyId, not agency, through tenantDb");
+    if (data.agencyId !== undefined && data.agencyId !== agencyId) throw new TenantModelError("A project can only be created for this agency");
+    return { ...data, agencyId };
+  }
   return data;
 }
 
@@ -84,6 +90,9 @@ async function checkUpdate(model: string, spec: TenantSpec, data: Data, agencyId
   refuseNestedWrites(model, spec, data);
   if (model === "ClientAccount" && ("agencyId" in data || "agency" in data)) {
     throw new TenantModelError("A client's agency can't be changed through tenantDb");
+  }
+  if (model === "Project" && ("agencyId" in data || "agency" in data)) {
+    throw new TenantModelError("A project's agency follows its client; it can't be changed through tenantDb");
   }
   const ref = parentRef(spec, data);
   if (ref.present) await assertParentOwned(spec, ref.id, agencyId);

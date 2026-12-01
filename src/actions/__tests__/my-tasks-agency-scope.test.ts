@@ -36,7 +36,7 @@ it("shows every agency's tasks on All agencies", async () => {
 it("shows only that agency's tasks on a white-label agency", async () => {
   scope.mockResolvedValue("a1");
   await getMyTasks();
-  expect(projectWhere()).toEqual({ status: { not: "COMPLETED" }, clientAccount: { agencyId: "a1" } });
+  expect(projectWhere()).toEqual({ status: { not: "COMPLETED" }, agencyId: "a1" });
 });
 
 it("keeps internal projects on Magnet", async () => {
@@ -44,6 +44,6 @@ it("keeps internal projects on Magnet", async () => {
   await getMyTasks();
   expect(projectWhere()).toEqual({
     status: { not: "COMPLETED" },
-    OR: [{ clientAccount: { agencyId: HOUSE_AGENCY_ID } }, { clientAccountId: null }],
+    agencyId: HOUSE_AGENCY_ID,
   });
 });

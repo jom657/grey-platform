@@ -31,7 +31,7 @@ async function seedClients(agencyId: string, marker: string, ownerId: string) {
     );
   }
   const project = await prisma.project.create({
-    data: { name: `${marker} Project`, ownerId, clientAccountId: clients[0].id },
+    data: { name: `${marker} Project`, ownerId, clientAccountId: clients[0].id, agencyId },
   });
   const sub = await prisma.subproject.create({ data: { name: `${marker} Board`, projectId: project.id } });
   const column = await prisma.column.create({ data: { name: "To do", position: 0, projectId: project.id, subprojectId: sub.id } });

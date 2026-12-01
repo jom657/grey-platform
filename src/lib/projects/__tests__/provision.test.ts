@@ -141,9 +141,18 @@ describe("provisionProject: repeat purchases", () => {
   });
 
   it("drops portal access when it links a project to a white-label client", async () => {
-    db.project.findUnique.mockResolvedValueOnce({ id: "p0", clientAccountId: null, clientAccount: null });
+    db.project.findUnique.mockResolvedValueOnce({ id: "p0", agencyId: "agency_magnet", clientAccountId: null, clientAccount: null });
     await provisionProject({ name: "Acme", ownerId: "u1", clientEmail: "jane@acme.com", agencyId: "kogan" });
     expect(dropPortal).toHaveBeenCalledWith("p0");
+    // Linking moves the house project to the client's agency with the client.
+    expect(db.project.update).toHaveBeenCalledWith({ where: { id: "p0" }, data: { clientAccountId: expect.any(String), agencyId: "kogan" } });
+  });
+
+  it("won't pull another agency's client-less project into this agency", async () => {
+    db.project.findUnique.mockResolvedValueOnce({ id: "p0", agencyId: "other", clientAccountId: null, clientAccount: null });
+    await expect(
+      provisionProject({ name: "Acme", ownerId: "u1", clientEmail: "jane@acme.com", agencyId: "kogan" }),
+    ).rejects.toMatchObject({ statusCode: 409 });
   });
 
   it("leaves portal access alone for a Magnet repeat purchase", async () => {

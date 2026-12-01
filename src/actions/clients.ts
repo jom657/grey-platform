@@ -19,6 +19,7 @@ import { setMagnetGbpLogin } from "@/lib/magnet/clients-admin";
 import { dropPortalAccessForProject, dropPortalAccessIfWhiteLabel } from "@/lib/agencies/portal-access";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { applyClientAccountPatch } from "@/lib/clients/update";
+import { archiveClientAccount } from "@/lib/clients/archive";
 import {
   clientBrainSchema,
   renderBrainToMarkdown,
@@ -242,21 +243,16 @@ export async function setClientAgency(id: string, agencyId: string): Promise<Cli
 }
 
 /**
- * Delete a hub record. Leaves the magnet warehouse row intact (analytics KPI
- * history lives there). The linked project's `clientAccountId` auto-nulls via
- * the FK; we also clear its legacy `magnetClientId` so it fully detaches.
+ * "Delete" a hub record: archives it and cancels its projects (no re-homing,
+ * no cascade delete; the project FK restricts a hard delete). Leaves the magnet
+ * warehouse row untouched, as deleting always did.
  */
 export async function deleteClientAccount(id: string): Promise<void> {
   await requireAdminOrManager();
-  await prisma.$transaction(async (tx) => {
-    await tx.project.updateMany({
-      where: { clientAccountId: id },
-      data: { magnetClientId: null },
-    });
-    await tx.clientAccount.delete({ where: { id } });
-  });
+  await archiveClientAccount(id);
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");
+  revalidatePath("/projects");
 }
 
 /** Clients not yet linked to a project — for the create-project client picker. */
@@ -321,7 +317,7 @@ export async function setClientAccountProject(
   await prisma.$transaction(async (tx) => {
     const account = await tx.clientAccount.findUnique({
       where: { id: clientAccountId },
-      select: { magnetClientId: true },
+      select: { magnetClientId: true, agencyId: true },
     });
     if (!account) throw new Error(`ClientAccount ${clientAccountId} not found`);
 
@@ -351,6 +347,8 @@ export async function setClientAccountProject(
       where: { id: projectId },
       data: {
         clientAccountId,
+        // The project takes its client's agency (composite FK).
+        agencyId: account.agencyId,
         magnetClientId: account.magnetClientId,
       },
     });

@@ -1052,12 +1052,13 @@ export async function linkProjectToMagnetClient(
     magnetClientId != null
       ? await prisma.clientAccount.findUnique({
           where: { magnetClientId },
-          select: { id: true },
+          select: { id: true, agencyId: true },
         })
       : null;
   await prisma.project.update({
     where: { id: projectId },
-    data: { clientAccountId: account?.id ?? null },
+    // Linking moves the project to its client's agency (composite FK); unlinking keeps its agency.
+    data: account ? { clientAccountId: account.id, agencyId: account.agencyId } : { clientAccountId: null },
   });
   if (account) await dropPortalAccessForProject(projectId);
   revalidatePath(`/projects/${projectId}`);

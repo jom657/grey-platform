@@ -151,7 +151,12 @@ model Project {
   messageReadCursors ProjectMessageReadCursor[]
   whatsappGroup      WhatsappGroup?
   clientLinks        ClientProjectLink[]
-  clientAccount      ClientAccount?             @relation(fields: [clientAccountId], references: [id], onDelete: SetNull)
+  // The tenant key. Kept equal to the client's agency by the composite foreign
+  // key below (moving a client cascades here in the same statement); a project
+  // with no client carries an explicit agency. Never defaulted.
+  agencyId           String
+  agency             Agency                     @relation("AgencyProjects", fields: [agencyId], references: [id], onDelete: Restrict)
+  clientAccount      ClientAccount?             @relation(fields: [clientAccountId, agencyId], references: [id, agencyId], onUpdate: Cascade, onDelete: Restrict)
   clientUpdates      ClientUpdate[]
   agentConversations AgentConversation[]        @relation("ProjectConversations")
   globalAgentAccess  GlobalAgentProject[]
@@ -160,10 +165,12 @@ model Project {
   onboarding         ProjectOnboarding?
   museKeys           MuseKey[]
 
+  @@unique([clientAccountId, agencyId])
   @@index([magnetClientId])
   @@index([clientAccountId])
   @@index([ghlLocationId])
   @@index([ownerId])
+  @@index([agencyId, status])
 }
 
 // Canonical business-level client record — the single source of truth for
@@ -286,6 +293,8 @@ model ClientAccount {
   metaConnection        MetaConnection?
   socialConnections     SocialConnection[]
 
+  // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
+  @@unique([id, agencyId])
   @@index([magnetClientId])
   @@index([ghlLocationId])
   @@index([stripeCustomerId])
@@ -2947,19 +2956,20 @@ enum AgencyKind {
 // An agency whose clients we serve. Magnet Marketing is the seeded HOUSE row;
 // WHITE_LABEL agencies stay invisible to their clients.
 model Agency {
-  id          String             @id @default(cuid())
-  name        String             @unique
-  kind        AgencyKind         @default(WHITE_LABEL)
-  brandName   String
-  logoUrl     String?
-  reportEmail String?
-  features    String[]           @default([])
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-  clients     ClientAccount[]
-  connections AgencyConnection[]
-  signInLinks AgencySignInLink[]
-  users       User[]             @relation("AgencyUsers")
+  id                String             @id @default(cuid())
+  name              String             @unique
+  kind              AgencyKind         @default(WHITE_LABEL)
+  brandName         String
+  logoUrl           String?
+  reportEmail       String?
+  features          String[]           @default([])
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  clients           ClientAccount[]
+  projects          Project[]          @relation("AgencyProjects")
+  connections       AgencyConnection[]
+  signInLinks       AgencySignInLink[]
+  users             User[]             @relation("AgencyUsers")
   // Offerings shown on this agency's public intake form, as "CODE:packageKey".
   intakeOfferings   String[]           @default([])
   intakeLink        AgencyIntakeLink?

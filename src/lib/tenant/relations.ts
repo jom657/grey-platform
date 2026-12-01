@@ -17,11 +17,11 @@ for (const m of Prisma.dmmf.datamodel.models) {
 function allowedTarget(model: string, field: string, target: string): boolean {
   const spec = TENANT_MODELS[model];
   if (spec) {
-    if (spec.chain[0] === field) return true; // own parent
+    if (spec.parent?.relation === field) return true; // own parent
     const child = TENANT_MODELS[target];
-    if (child?.parent?.model === model && child.chain[0] && relationTargets.get(target)) {
+    if (child?.parent?.model === model && relationTargets.get(target)) {
       // the child's parent relation must point back at this model
-      return relationTargets.get(target)!.get(child.chain[0]) === model;
+      return relationTargets.get(target)!.get(child.parent.relation) === model;
     }
     return CATALOG_MODELS.includes(target);
   }

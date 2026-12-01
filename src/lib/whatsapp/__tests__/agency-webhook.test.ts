@@ -30,9 +30,8 @@ const GROUP = { id: "g1", projectId: "p1", waGroupId: "1@g.us", defaultSubprojec
 const MESSAGE = { id: "w1", type: "text", chat_id: "1@g.us", timestamp: 1, text: { body: "hello" } };
 
 function agency(kind: "HOUSE" | "WHITE_LABEL", id = "a1") {
-  db.project.findUnique.mockResolvedValue({
-    clientAccount: { agency: { id, kind, name: "K", brandName: "K" } },
-  });
+  // The project's own agency (Project.agencyId).
+  db.project.findUnique.mockResolvedValue({ agency: { id, kind, name: "K", brandName: "K" } });
 }
 
 function call(token: string, body: unknown = {}) {

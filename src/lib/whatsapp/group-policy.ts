@@ -11,9 +11,9 @@ import prisma from "@/lib/prisma";
 export async function whiteLabelAgencyId(projectId: string): Promise<string | null> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { clientAccount: { select: { agency: { select: { id: true, kind: true } } } } },
+    select: { agency: { select: { id: true, kind: true } } },
   });
-  const agency = project?.clientAccount?.agency;
+  const agency = project?.agency;
   return agency?.kind === "WHITE_LABEL" ? agency.id : null;
 }
 

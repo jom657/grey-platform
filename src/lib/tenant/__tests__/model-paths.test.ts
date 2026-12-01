@@ -18,20 +18,41 @@ describe("tenant model coverage", () => {
     expect(all.filter((m) => !models.includes(m))).toEqual([]);
   });
 
-  it("every tenant chain walks real relations down to ClientAccount", () => {
-    const relationTarget = (model: string, field: string): string | undefined => {
-      const body = schema.match(new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m"))?.[1] ?? "";
-      const line = body.split(/\r?\n/).map((l) => l.trim()).find((l) => l.split(/\s+/)[0] === field);
-      return line?.split(/\s+/)[1]?.replace(/[?[\]]/g, "");
-    };
+  const relationTarget = (model: string, field: string): string | undefined => {
+    const body = schema.match(new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m"))?.[1] ?? "";
+    const line = body.split(/\r?\n/).map((l) => l.trim()).find((l) => l.split(/\s+/)[0] === field);
+    return line?.split(/\s+/)[1]?.replace(/[?[\]]/g, "");
+  };
+
+  it("every tenant path walks real relations to its carrier, which has agencyId", () => {
     for (const [model, spec] of Object.entries(TENANT_MODELS)) {
       let current = model;
-      for (const rel of spec.chain) {
+      for (const rel of spec.path) {
         const next = relationTarget(current, rel);
         expect({ model, rel, next }).toEqual({ model, rel, next: expect.any(String) });
         current = next!;
       }
-      expect({ model, endsAt: current }).toEqual({ model, endsAt: "ClientAccount" });
+      expect({ model, endsAt: current }).toEqual({ model, endsAt: spec.carrier });
+      expect({ model, carrierHasAgencyId: relationTarget(spec.carrier, "agencyId") }).toEqual({ model, carrierHasAgencyId: "String" });
     }
+  });
+
+  it("the parent link is a real relation to the parent model", () => {
+    for (const [model, spec] of Object.entries(TENANT_MODELS)) {
+      if (!spec.parent) continue;
+      expect({ model, target: relationTarget(model, spec.parent.relation) }).toEqual({ model, target: spec.parent.model });
+    }
+  });
+
+  it("Project carries its own agency; project children are one hop from it", () => {
+    expect(TENANT_MODELS.ClientAccount).toMatchObject({ carrier: "ClientAccount", path: [] });
+    expect(TENANT_MODELS.Project).toMatchObject({ carrier: "Project", path: [] });
+    for (const m of ["Task", "Column", "ActivityLog"]) {
+      expect({ m, ...TENANT_MODELS[m] }).toMatchObject({ m, carrier: "Project", path: ["project"] });
+    }
+    for (const m of ["Subtask", "Comment"]) {
+      expect({ m, ...TENANT_MODELS[m] }).toMatchObject({ m, carrier: "Project", path: ["task", "project"] });
+    }
+    expect(TENANT_MODELS.BlogPost).toMatchObject({ carrier: "ClientAccount", path: ["clientAccount"] });
   });
 });

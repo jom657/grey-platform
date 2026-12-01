@@ -112,6 +112,7 @@ async function main() {
   const project1 = await prisma.project.create({
     data: {
       name: "Website Redesign",
+      agencyId: "agency_magnet", // the house agency: demo projects have no client
       description: "Complete overhaul of the company website with modern design and improved UX",
       ownerId: managerUser.id,
       members: {
@@ -319,6 +320,7 @@ async function main() {
   const project2 = await prisma.project.create({
     data: {
       name: "Mobile App Development",
+      agencyId: "agency_magnet", // the house agency: demo projects have no client
       description: "Native mobile app for iOS and Android platforms",
       ownerId: adminUser.id,
       members: {
@@ -421,6 +423,7 @@ async function main() {
   const project3 = await prisma.project.create({
     data: {
       name: "Q1 Marketing Campaign",
+      agencyId: "agency_magnet", // the house agency: demo projects have no client
       description: "Marketing initiatives for Q1 2024",
       ownerId: clientUser.id,
       members: {

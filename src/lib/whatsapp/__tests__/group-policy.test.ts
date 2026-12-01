@@ -32,11 +32,11 @@ const send = jest.fn(async () => ({ messageId: "wa1" }));
 const GROUP = { id: "g1", waGroupId: "1@g.us", name: "G", projectId: "p1" };
 const KEY = { id: "k", createdBy: { id: "u", name: "A", email: "a@b.c" } };
 
+// The project's own agency (Project.agencyId); null = a client-less house project.
 function project(kind: "HOUSE" | "WHITE_LABEL" | null) {
+  const k = kind ?? "HOUSE";
   db.project.findUnique.mockResolvedValue({
-    clientAccount: kind
-      ? { agency: { id: kind === "HOUSE" ? "agency_magnet" : "a1", kind, name: "Kogan", brandName: "Kogan LLC" } }
-      : null,
+    agency: { id: k === "HOUSE" ? "agency_magnet" : "a1", kind: k, name: "Kogan", brandName: "Kogan LLC" },
   });
 }
 

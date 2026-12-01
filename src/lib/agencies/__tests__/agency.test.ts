@@ -26,14 +26,14 @@ const KOGAN = { id: "a1", kind: "WHITE_LABEL", name: "Kogan LLC", brandName: "Ko
 beforeEach(() => jest.clearAllMocks());
 
 describe("getAgencyForProject", () => {
-  it("resolves a project with no client to the house agency", async () => {
-    db.project.findUnique.mockResolvedValue({ clientAccount: null });
-    db.agency.findUniqueOrThrow.mockResolvedValue(HOUSE);
+  it("returns the project's own agency (a client-less house project included)", async () => {
+    db.project.findUnique.mockResolvedValue({ agency: HOUSE });
     expect((await getAgencyForProject("p1")).id).toBe(HOUSE_AGENCY_ID);
+    expect(db.agency.findUniqueOrThrow).not.toHaveBeenCalled();
   });
 
-  it("resolves a client's project to the client's agency", async () => {
-    db.project.findUnique.mockResolvedValue({ clientAccount: { agency: KOGAN } });
+  it("keeps a client-less project with its white-label agency, never the house", async () => {
+    db.project.findUnique.mockResolvedValue({ agency: KOGAN });
     expect(await getAgencyForProject("p1")).toEqual(KOGAN);
     expect(db.agency.findUniqueOrThrow).not.toHaveBeenCalled();
   });

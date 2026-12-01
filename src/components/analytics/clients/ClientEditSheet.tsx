@@ -208,12 +208,12 @@ export function ClientEditSheet({
     setDeleting(true);
     try {
       await deleteClientAccount(client.id);
-      toast.success("Client deleted");
+      toast.success("Client archived");
       onDeleted?.(client.id);
       setConfirmOpen(false);
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Delete failed");
+      toast.error(err instanceof Error ? err.message : "Archive failed");
     } finally {
       setDeleting(false);
     }
@@ -462,7 +462,7 @@ export function ClientEditSheet({
                 disabled={isSubmitting || deleting}
                 className="text-rose-500 hover:bg-rose-500/10 hover:text-rose-500 gap-1.5"
               >
-                <Trash2 className="h-3.5 w-3.5" /> Delete
+                <Trash2 className="h-3.5 w-3.5" /> Archive
               </Button>
             )}
           </div>
@@ -485,14 +485,15 @@ export function ClientEditSheet({
         <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete this client?</AlertDialogTitle>
+              <AlertDialogTitle>Archive this client?</AlertDialogTitle>
               <AlertDialogDescription>
-                This removes{" "}
+                This archives{" "}
                 <span className="font-medium text-foreground">
                   {client?.businessName ?? "this client"}
                 </span>{" "}
-                from the central client list and unlinks any project. Analytics
-                history in the warehouse is left untouched. This cannot be undone.
+                and cancels its projects. Nothing is deleted: set the client back
+                to Active to restore it. Analytics history in the warehouse is
+                left untouched.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -506,7 +507,7 @@ export function ClientEditSheet({
                 className="bg-rose-500 text-white hover:bg-rose-500/90 focus-visible:ring-rose-500/40"
               >
                 {deleting && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
-                Delete
+                Archive
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

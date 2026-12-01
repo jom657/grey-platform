@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { ProjectKind } from "@prisma/client";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { sendEmail, getAppUrl } from "@/lib/email";
@@ -193,11 +194,15 @@ export async function createProject(
     }
   }
 
+  // The project's agency: its client's, or the house agency for the team's own
+  // internal work (only the team creates projects here).
+  let projectAgencyId: string = HOUSE_AGENCY_ID;
   if (clientAccountId) {
     const client = await prisma.clientAccount.findUnique({
       where: { id: clientAccountId },
       select: {
         id: true,
+        agencyId: true,
         contactEmail: true,
         contactName: true,
         project: { select: { id: true } },
@@ -208,6 +213,7 @@ export async function createProject(
     if (client.project) {
       return { error: "That client already has a project linked" };
     }
+    projectAgencyId = client.agencyId;
     // Provision portal access for an existing client too, when it has an email.
     // White-label clients never get a portal user or a welcome email from us.
     const isWhiteLabel = client.agency.kind === "WHITE_LABEL";
@@ -289,6 +295,7 @@ export async function createProject(
         description: description?.trim() || null,
         ownerId: session.user.id,
         kind,
+        agencyId: projectAgencyId,
         ...(clientAccountId && { clientAccountId }),
         members: {
           connect: allMemberIds.map((id) => ({ id })),
@@ -656,6 +663,8 @@ export async function copyProject(projectId: string): Promise<ProjectState> {
         name: `${project.name} (Copy)`,
         description: project.description,
         ownerId: session.user.id,
+        // The copy has no client; it stays with the original's agency.
+        agencyId: project.agencyId,
       },
     });
 

@@ -1,9 +1,12 @@
 // Which agency owns each row (spec §6.4 tenant data layer).
 //
-// TENANT_MODELS: rows that belong to one agency through a chain of relations
-//   ending at ClientAccount (whose agencyId is the owner). `parent` is the first
-//   link (its foreign key and model), used to check new rows point at the
-//   agency's own records.
+// TENANT_MODELS: rows that belong to one agency. Two models carry the agency
+//   themselves (`agencyId`): ClientAccount and Project (kept equal to its
+//   client's by a composite foreign key; a client-less project carries its own).
+//   Every other tenant model reaches its nearest carrier through `path`, so
+//   tasks, columns and activity filter on `project: { agencyId }` in one hop.
+//   `parent` is the first link (relation, foreign key and model), used to check
+//   new rows point at the agency's own records.
 // CATALOG_MODELS: shared, agency-neutral definitions (onboarding questions,
 //   service packages, automation definitions). Readable through tenantDb,
 //   never writable there.
@@ -20,12 +23,19 @@ export class TenantModelError extends Error {
   }
 }
 
+/** The models that hold `agencyId` themselves. */
+export type TenantCarrier = "ClientAccount" | "Project";
+
 export interface TenantSpec {
-  /** Relation names from this model down to ClientAccount ([] for ClientAccount itself). */
-  chain: readonly string[];
-  /** The first link: foreign key on this model and the model it points at. */
-  parent: { fk: string; model: string } | null;
+  /** Relation names from this model to its nearest carrier ([] for a carrier). */
+  path: readonly string[];
+  /** The nearest model holding `agencyId`; the tenant filter ends there. */
+  carrier: TenantCarrier;
+  /** The first link: relation, foreign key on this model and the model it points at. */
+  parent: { relation: string; fk: string; model: string } | null;
 }
+
+const CARRIERS: readonly TenantCarrier[] = ["ClientAccount", "Project"];
 
 const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   Project: ["clientAccount", "clientAccountId", "ClientAccount"],
@@ -91,17 +101,18 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   VideoVersion: ["project", "projectId", "VideoProject"],
 };
 
-function chainOf(model: string, seen: string[] = []): string[] {
-  if (model === "ClientAccount") return [];
+function pathOf(model: string, seen: string[] = []): { path: string[]; carrier: TenantCarrier } {
+  if ((CARRIERS as readonly string[]).includes(model)) return { path: [], carrier: model as TenantCarrier };
   const p = PARENTS[model];
   if (!p || seen.includes(model)) throw new TenantModelError(`No tenant path for ${model}`);
-  return [p[0], ...chainOf(p[2], [...seen, model])];
+  const up = pathOf(p[2], [...seen, model]);
+  return { path: [p[0], ...up.path], carrier: up.carrier };
 }
 
 export const TENANT_MODELS: Readonly<Record<string, TenantSpec>> = Object.freeze({
-  ClientAccount: { chain: [], parent: null },
+  ClientAccount: { path: [], carrier: "ClientAccount", parent: null },
   ...Object.fromEntries(
-    Object.entries(PARENTS).map(([model, [, fk, parent]]) => [model, { chain: chainOf(model), parent: { fk, model: parent } }])
+    Object.entries(PARENTS).map(([model, [relation, fk, parent]]) => [model, { ...pathOf(model), parent: { relation, fk, model: parent } }])
   ),
 });
 
