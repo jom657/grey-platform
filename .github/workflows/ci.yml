@@ -50,11 +50,10 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
-      # Non-blocking until the pre-existing lint errors (identical to upstream
-      # MagnetOS) are cleared; remove continue-on-error then.
-      - name: Lint
-        run: npm run lint
-        continue-on-error: true
+      # Ratchet: fails only if errors exceed .eslint-baseline.json (the errors
+      # inherited from upstream MagnetOS). Lower the baseline as they are fixed.
+      - name: Lint (ratchet)
+        run: node .github/scripts/lint-ratchet.mjs
 
       - name: Unit tests
         run: npm test

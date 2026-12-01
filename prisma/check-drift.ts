@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
 import { RAW_OBJECTS } from "./raw-objects";
+import { isAllowedRawDrop } from "./drift-matcher";
 
 assertPlatformDatabase(process.env.DATABASE_URL);
 assertPlatformDatabase(process.env.SHADOW_DATABASE_URL);
@@ -32,11 +33,7 @@ const statements = res.stdout
   .split(/;\s*\n/)
   .map((s) => s.replace(/^\s*(--.*\n)+/gm, "").trim())
   .filter(Boolean)
-  .filter((stmt) => {
-    return !RAW_OBJECTS.some(
-      (o) => new RegExp(`^DROP\s+(INDEX|TRIGGER|FUNCTION)\b[^\n]*"?${o.name}"?`, "i").test(stmt),
-    );
-  })
+  .filter((stmt) => !isAllowedRawDrop(stmt, RAW_OBJECTS))
   .filter((s) => !/^-- This is an empty migration\.?$/i.test(s));
 
 if (statements.length > 0) {
