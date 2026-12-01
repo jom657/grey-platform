@@ -38,11 +38,11 @@ export async function driveAccountFor(owner: DriveOwner): Promise<DriveAccount> 
   if ("projectId" in owner) {
     const p = await prisma.project.findUnique({
       where: { id: owner.projectId },
-      select: { clientAccount: { select: { agency: { select: { kind: true } } } } },
+      select: { agency: { select: { kind: true } } },
     });
     if (!p) throw new Error("Project not found");
-    // A project with no client is internal work: the house agency's.
-    kind = p.clientAccount?.agency.kind ?? "HOUSE";
+    // The project's own agency: a client-less project keeps the agency it belongs to.
+    kind = p.agency.kind;
   } else {
     if (!owner.clientAccountId) return "house";
     const c = await prisma.clientAccount.findUnique({

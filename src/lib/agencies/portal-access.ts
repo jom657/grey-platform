@@ -28,10 +28,10 @@ export async function dropPortalAccessForProject(projectId: string): Promise<num
     select: {
       id: true,
       clientUsers: { select: { id: true } },
-      clientAccount: { select: { agency: { select: { kind: true } } } },
+      agency: { select: { kind: true } },
     },
   });
-  if (project?.clientAccount?.agency.kind !== "WHITE_LABEL") return 0;
+  if (project?.agency.kind !== "WHITE_LABEL") return 0;
   return dropUsers([project]);
 }
 

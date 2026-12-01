@@ -71,13 +71,13 @@ export async function assignClientToProject(
     select: {
       id: true,
       name: true,
-      clientAccount: { select: { agency: { select: { kind: true } } } },
+      agency: { select: { kind: true } },
     },
   });
   if (!project) {
     throw new ClientAssignValidationError("Project not found", 404);
   }
-  if (project.clientAccount?.agency.kind === "WHITE_LABEL") {
+  if (project.agency.kind === "WHITE_LABEL") {
     throw new ClientAssignValidationError("White label clients don't get portal access", 409);
   }
 

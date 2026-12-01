@@ -1,18 +1,11 @@
-import prisma from "@/lib/prisma";
+import { applyClientAccountPatch } from "./update";
 
 /**
- * "Deleting" a client archives it: the client goes to ARCHIVED and its projects
- * to CANCELED, all in one transaction. Nothing is re-homed or removed: the
- * projects keep their client and agency (the Project → ClientAccount foreign key
- * restricts a hard delete anyway). Database only, so callers decide what else
- * to sync.
+ * "Deleting" a client archives it: the normal archive path (status ARCHIVED,
+ * which cancels its projects and syncs the client like any edit). Nothing is
+ * re-homed or removed: projects keep their client and agency, and the
+ * Project → ClientAccount foreign key restricts a hard delete anyway.
  */
 export async function archiveClientAccount(id: string): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    await tx.clientAccount.update({ where: { id }, data: { status: "ARCHIVED" } });
-    await tx.project.updateMany({
-      where: { clientAccountId: id, status: { not: "CANCELED" } },
-      data: { status: "CANCELED", endedAt: null },
-    });
-  });
+  await applyClientAccountPatch(id, { status: "ARCHIVED" });
 }

@@ -7,6 +7,17 @@ import { Pool, type PoolClient } from "pg";
 import { randomBytes } from "crypto";
 import { assertPlatformDatabase } from "@/lib/platform/db-guard";
 
+// copyProject / inviteClient are server actions: give them a signed-in admin
+// and a no-op revalidatePath.
+const mockSession = { user: { id: "" } };
+jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => mockSession) }));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn() }));
+// Archiving syncs the client to the magnet warehouse, which is a live database: never from a test.
+jest.mock("@/lib/clients/sync-magnet", () => ({
+  ...jest.requireActual("@/lib/clients/sync-magnet"),
+  syncClientAccountToMagnet: jest.fn(async () => null),
+}));
+
 const URL_ = process.env.TENANT_TEST_DATABASE_URL;
 const run = URL_ ? describe : describe.skip;
 
@@ -39,6 +50,17 @@ run("Project.agencyId enforced by the database", () => {
     return pid;
   }
 
+  /** Wait until backend `pid` is blocked on a lock (pg_stat_activity), so the race is real. */
+  async function waitForLock(pid: number): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      const { rows } = await pool.query(`SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1`, [pid]);
+      if (rows[0]?.wait_event_type === "Lock") return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error(`backend ${pid} never waited on a lock`);
+  }
+  const pidOf = async (c: PoolClient): Promise<number> => (await c.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+
   const agencyOf = async (projectId: string) =>
     (await pool.query(`SELECT "agencyId" FROM "Project" WHERE id = $1`, [projectId])).rows[0]?.agencyId;
 
@@ -50,6 +72,9 @@ run("Project.agencyId enforced by the database", () => {
     process.env.DATABASE_URL = URL_;
     pool = new Pool({ connectionString: URL_, max: 4 });
     ownerId = (await pool.query(`SELECT id FROM "User" WHERE role = 'ADMIN' ORDER BY "createdAt" LIMIT 1`)).rows[0].id;
+    mockSession.user.id = ownerId;
+    // Real database, real send paths: nothing may leave (jest.setup defaults to live).
+    process.env.OUTBOUND_MODE = "off";
     for (const a of [A, B]) {
       await pool.query(
         `INSERT INTO "Agency" (id, name, "brandName", kind, "updatedAt") VALUES ($1, $1, $1, 'WHITE_LABEL', now())`,
@@ -61,9 +86,12 @@ run("Project.agencyId enforced by the database", () => {
 
   afterAll(async () => {
     if (pool) {
-      await pool.query(`DELETE FROM "Project" WHERE id LIKE $1`, [`${tag}%`]);
+      // Copies get generated ids, so match the name too (children cascade).
+      await pool.query(`DELETE FROM "Project" WHERE id LIKE $1 OR name LIKE $1`, [`${tag}%`]);
       await pool.query(`DELETE FROM "ClientAccount" WHERE id LIKE $1`, [`${tag}%`]);
       await pool.query(`DELETE FROM "Agency" WHERE id LIKE $1`, [`${tag}%`]);
+      // Only if a portal-access refusal regressed and created a CLIENT user.
+      await pool.query(`DELETE FROM "User" WHERE email = $1 AND role = 'CLIENT'`, [`${tag.toLowerCase()}@example.test`]);
       await pool.end();
     }
     await prisma?.$disconnect?.();
@@ -95,12 +123,12 @@ run("Project.agencyId enforced by the database", () => {
       await mover.query(`UPDATE "ClientAccount" SET "agencyId" = $1 WHERE id = $2`, [B, c]);
       // Connection 2 creates a project for the client with the OLD agency while
       // the move is uncommitted. The FK check has to wait on the client row.
+      const inserterPid = await pidOf(inserter);
       const insert = newProject("race", c, A, inserter).then(
         () => ({ ok: true as const }),
         (e: { code?: string }) => ({ ok: false as const, code: e.code }),
       );
-      // Give the insert time to reach the row lock, then commit the move.
-      await new Promise((r) => setTimeout(r, 500));
+      await waitForLock(inserterPid);
       await mover.query("COMMIT");
       const result = await insert;
       if (result.ok) {
@@ -111,6 +139,28 @@ run("Project.agencyId enforced by the database", () => {
       }
     } finally {
       await mover.query("ROLLBACK").catch(() => {});
+      mover.release();
+      inserter.release();
+    }
+  });
+
+  it("a client moved while a project insert is open drags the project along", async () => {
+    const c = await newClient("race2", A);
+    const mover = await pool.connect();
+    const inserter = await pool.connect();
+    try {
+      // Connection 1 inserts a project with agency A and holds its transaction.
+      await inserter.query("BEGIN");
+      await newProject("race2", c, A, inserter);
+      // Connection 2 moves the client; it has to wait for the inserter's key lock.
+      const moverPid = await pidOf(mover);
+      const move = mover.query(`UPDATE "ClientAccount" SET "agencyId" = $1 WHERE id = $2`, [B, c]);
+      await waitForLock(moverPid);
+      await inserter.query("COMMIT");
+      await move;
+      expect(await agencyOf(id("race2"))).toBe(B);
+    } finally {
+      await inserter.query("ROLLBACK").catch(() => {});
       mover.release();
       inserter.release();
     }
@@ -151,7 +201,7 @@ run("Project.agencyId enforced by the database", () => {
     const project = (await pool.query(`SELECT status, "agencyId", "clientAccountId" FROM "Project" WHERE id = $1`, [p])).rows[0];
     expect(client).toEqual({ status: "ARCHIVED", agencyId: A });
     expect(project).toEqual({ status: "CANCELED", agencyId: A, clientAccountId: c });
-  });
+  }, 30_000); // loads the client edit path and makes several remote round trips
 
   it("tenantDb pins a project's agency to the caller's", async () => {
     const { tenantDb } = await import("@/lib/tenant/db");
@@ -173,4 +223,64 @@ run("Project.agencyId enforced by the database", () => {
     await expect(tenantDb(A).project.findUnique({ where: { id: internal } })).resolves.toMatchObject({ id: internal });
     await expect(tenantDb(B).project.findUnique({ where: { id: internal } })).resolves.toBeNull();
   }, 30_000);
+
+  describe("a copied white-label project (no client, keeps its agency)", () => {
+    let copyId: string;
+    let copyTaskId: string;
+
+    beforeAll(async () => {
+      const c = await newClient("wl", A);
+      const p = await newProject("wl", c, A);
+      const sub = await prisma.subproject.create({ data: { name: id("wl board"), projectId: p } });
+      const col = await prisma.column.create({ data: { name: "To do", position: 0, projectId: p, subprojectId: sub.id } });
+      await prisma.task.create({ data: { title: id("wl task"), position: 0, columnId: col.id, projectId: p, subprojectId: sub.id, creatorId: ownerId } });
+      const { copyProject } = await import("@/actions/projects");
+      const res = await copyProject(p);
+      expect(res).not.toHaveProperty("error");
+      const copy = await prisma.project.findFirstOrThrow({
+        where: { name: `${id("wl")} (Copy)` },
+        select: { id: true, agencyId: true, clientAccountId: true, tasks: { select: { id: true } } },
+      });
+      expect(copy).toMatchObject({ agencyId: A, clientAccountId: null });
+      copyId = copy.id;
+      copyTaskId = copy.tasks[0].id;
+    }, 30_000);
+
+    it("resolves to its own agency, not the house", async () => {
+      const { getAgencyForProject, isWhiteLabelTask } = await import("@/lib/agencies/agency");
+      expect((await getAgencyForProject(copyId)).id).toBe(A);
+      expect(await isWhiteLabelTask(copyTaskId)).toBe(true);
+      const { whiteLabelAgencyId } = await import("@/lib/whatsapp/group-policy");
+      expect(await whiteLabelAgencyId(copyId)).toBe(A);
+    });
+
+    it("never gets the env (house) Drive", async () => {
+      const { driveAccountFor, clientDriveOrNull } = await import("@/lib/platform/client-drive");
+      expect(await driveAccountFor({ projectId: copyId })).toBe("platform");
+      const prev = process.env.OUTBOUND_MODE;
+      process.env.OUTBOUND_MODE = "off";
+      try {
+        await expect(clientDriveOrNull({ projectId: copyId }, "folder", "test")).resolves.toBeNull();
+      } finally {
+        process.env.OUTBOUND_MODE = prev;
+      }
+    });
+
+    it("gets no portal access (inviteClient, assignClientToProject)", async () => {
+      const { inviteClient } = await import("@/actions/invitations");
+      await expect(inviteClient({ email: `${tag.toLowerCase()}@example.test`, projectIds: [copyId] })).resolves.toEqual({
+        success: false,
+        error: "White label clients don't get portal access",
+      });
+      const { assignClientToProject } = await import("@/lib/onboarding/assign-client");
+      await expect(assignClientToProject({ projectId: copyId, clientEmail: `${tag.toLowerCase()}@example.test` })).rejects.toMatchObject({ statusCode: 409 });
+    });
+
+    it("MCP project reads report its agency", async () => {
+      const { searchProjectsForAgent, getProjectForAgent } = await import("@/lib/projects/agent-read");
+      const found = await searchProjectsForAgent(`${id("wl")} (Copy)`, 5);
+      expect(found).toEqual([expect.objectContaining({ id: copyId, agency: expect.objectContaining({ id: A, kind: "WHITE_LABEL" }) })]);
+      await expect(getProjectForAgent(copyId)).resolves.toMatchObject({ id: copyId, agency: { id: A, kind: "WHITE_LABEL" } });
+    });
+  });
 });

@@ -315,13 +315,15 @@ export async function inviteClient(data: {
     select: {
       id: true,
       name: true,
-      clientAccount: { select: { agency: { select: { kind: true } } } },
+      agency: { select: { kind: true } },
     },
   });
   if (projects.length === 0) {
     return { success: false, error: "No matching projects found" };
   }
-  if (projects.some((p) => p.clientAccount?.agency.kind === "WHITE_LABEL")) {
+  // The project's own agency: a white-label project without a client (a copy,
+  // or unlinked) is still the agency's.
+  if (projects.some((p) => p.agency.kind === "WHITE_LABEL")) {
     return { success: false, error: "White label clients don't get portal access" };
   }
 

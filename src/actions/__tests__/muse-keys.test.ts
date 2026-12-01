@@ -23,7 +23,8 @@ const db = prisma as unknown as {
 
 const project = (kind: string | null) => ({
   id: "p1",
-  clientAccount: kind ? { agency: { kind } } : null,
+  // The project's own agency; null = a client-less house project.
+  agency: { kind: kind ?? "HOUSE" },
 });
 
 beforeEach(() => jest.clearAllMocks());

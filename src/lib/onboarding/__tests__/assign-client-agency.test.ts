@@ -25,7 +25,7 @@ it("refuses a white-label project with 409 and creates no user", async () => {
   projectFind.mockResolvedValue({
     id: "p1",
     name: "Example",
-    clientAccount: { agency: { kind: "WHITE_LABEL" } },
+    agency: { kind: "WHITE_LABEL" },
   });
   const err = await assignClientToProject({ projectId: "p1", clientEmail: "c@x.com" }).catch((e) => e);
   expect(err).toBeInstanceOf(ClientAssignValidationError);

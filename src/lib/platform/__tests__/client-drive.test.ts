@@ -54,7 +54,7 @@ describe("house client", () => {
   it("treats owner-less work and client-less projects as house", async () => {
     expect((await getClientDrive(null, "f")).account).toBe("house");
     expect((await getClientDrive({ clientAccountId: null }, "f")).account).toBe("house");
-    projectFind.mockResolvedValue({ clientAccount: null });
+    projectFind.mockResolvedValue({ agency: { kind: "HOUSE" } });
     expect((await getClientDrive({ projectId: "p1" }, "f")).account).toBe("house");
     expect(greyDrive).not.toHaveBeenCalled();
   });
@@ -78,7 +78,7 @@ describe("agency client", () => {
   });
 
   it("resolves a project through its client's agency", async () => {
-    projectFind.mockResolvedValue({ clientAccount: AGENCY });
+    projectFind.mockResolvedValue(AGENCY);
     expect((await getClientDrive({ projectId: "p1" }, "f")).account).toBe("platform");
     expect(envDrive).not.toHaveBeenCalled();
   });

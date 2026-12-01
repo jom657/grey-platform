@@ -10,7 +10,9 @@ const config: Config = {
     // `server-only` throws outside RSC; stub it so server modules import cleanly.
     '^server-only$': '<rootDir>/jest.server-only-stub.js',
   },
-  testPathIgnorePatterns: ['/node_modules/', '/\.claude/'],
+  // Suites that need a migrated, seeded database are run only by explicit
+  // scripts (test:tenant, test:fk-indexes), never by plain `npm test`.
+  testPathIgnorePatterns: ['/node_modules/', '/\.claude/', '[.]integration[.]test[.]ts$', 'fk-index-coverage[.]test[.]ts$'],
   testMatch: ['**/src/**/__tests__/**/*.test.ts'],
   setupFiles: ['<rootDir>/jest.setup.ts'],
   transform: {

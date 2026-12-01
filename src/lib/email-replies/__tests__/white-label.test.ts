@@ -27,7 +27,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   db.task.findUnique.mockResolvedValue({
     sourceThreadId: "th1",
-    column: { project: { clientAccount: { agency: { kind: "WHITE_LABEL" } } } },
+    project: { agency: { kind: "WHITE_LABEL" } },
   });
 });
 

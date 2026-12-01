@@ -301,16 +301,17 @@ export async function reclassifyProjectKinds(
     }
     try {
       if (!dryRun) {
-        // Unlink first (the project FK restricts deleting a client that still
-        // has one; the project keeps its agency), then delete the hub record,
-        // which cascades its ClientService rows.
-        await prisma.project.update({
-          where: { id: p.id },
-          data: { kind: "INTERNAL", clientAccountId: null, magnetClientId: null },
+        // One transaction: unlink first (the project FK restricts deleting a
+        // client that still has one; the project keeps its agency), then delete
+        // the hub record, which cascades its ClientService rows.
+        const clientAccountId = p.clientAccountId;
+        await prisma.$transaction(async (tx) => {
+          await tx.project.update({
+            where: { id: p.id },
+            data: { kind: "INTERNAL", clientAccountId: null, magnetClientId: null },
+          });
+          if (clientAccountId) await tx.clientAccount.delete({ where: { id: clientAccountId } });
         });
-        if (p.clientAccountId) {
-          await prisma.clientAccount.delete({ where: { id: p.clientAccountId } });
-        }
       }
       report.markedInternal.push({
         projectId: p.id,

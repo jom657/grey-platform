@@ -74,7 +74,7 @@ describe("dropPortalAccessForProject", () => {
     db.project.findUnique.mockResolvedValue({
       id: "p9",
       clientUsers: [{ id: "cu9" }],
-      clientAccount: { agency: { kind: "WHITE_LABEL" } },
+      agency: { kind: "WHITE_LABEL" },
     });
     expect(await dropPortalAccessForProject("p9")).toBe(1);
     expect(db.project.update).toHaveBeenCalledWith({
@@ -84,9 +84,9 @@ describe("dropPortalAccessForProject", () => {
   });
 
   it("leaves house and unlinked projects alone", async () => {
-    db.project.findUnique.mockResolvedValue({ id: "p9", clientUsers: [{ id: "cu9" }], clientAccount: { agency: { kind: "HOUSE" } } });
+    db.project.findUnique.mockResolvedValue({ id: "p9", clientUsers: [{ id: "cu9" }], agency: { kind: "HOUSE" } });
     expect(await dropPortalAccessForProject("p9")).toBe(0);
-    db.project.findUnique.mockResolvedValue({ id: "p9", clientUsers: [{ id: "cu9" }], clientAccount: null });
+    db.project.findUnique.mockResolvedValue(null);
     expect(await dropPortalAccessForProject("p9")).toBe(0);
     expect(db.project.update).not.toHaveBeenCalled();
   });

@@ -243,9 +243,9 @@ export async function setClientAgency(id: string, agencyId: string): Promise<Cli
 }
 
 /**
- * "Delete" a hub record: archives it and cancels its projects (no re-homing,
- * no cascade delete; the project FK restricts a hard delete). Leaves the magnet
- * warehouse row untouched, as deleting always did.
+ * "Delete" a hub record: archives it and cancels its projects through the
+ * normal archive path (no re-homing, no cascade delete; the project FK
+ * restricts a hard delete). Analytics history in the warehouse is kept.
  */
 export async function deleteClientAccount(id: string): Promise<void> {
   await requireAdminOrManager();

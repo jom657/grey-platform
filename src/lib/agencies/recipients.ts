@@ -29,7 +29,7 @@ export async function findWhiteLabelRecipients(emails: string[]): Promise<Set<st
     where: {
       OR: [
         { clientAccount: { agency: { kind: "WHITE_LABEL" } } },
-        { projectLink: { project: { clientAccount: { agency: { kind: "WHITE_LABEL" } } } } },
+        { projectLink: { project: { agency: { kind: "WHITE_LABEL" } } } },
       ],
     },
     select: { contactEmail: true, ccEmails: true },

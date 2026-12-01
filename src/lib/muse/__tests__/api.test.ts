@@ -167,7 +167,7 @@ describe("pipeline", () => {
       projectId: "projWL",
       revokedAt: null,
       expiresAt: null,
-      project: { clientAccount: { agency: { kind: "WHITE_LABEL" } } },
+      project: { agency: { kind: "WHITE_LABEL" } },
     });
     const handler = jest.fn();
     expect((await call(withMuse("read", handler))).status).toBe(401);
@@ -180,7 +180,7 @@ describe("pipeline", () => {
       projectId: "projH",
       revokedAt: null,
       expiresAt: null,
-      project: { clientAccount: { agency: { kind: "HOUSE" } } },
+      project: { agency: { kind: "HOUSE" } },
     });
     expect((await call(withMuse("read", async () => ({ ok: 1 })))).status).toBe(200);
   });

@@ -58,6 +58,7 @@ import { registerVaultTools } from "@/lib/vault/mcp-tools";
 import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
+import { searchProjectsForAgent, getProjectForAgent } from "@/lib/projects/agent-read";
 import { applyClientAccountPatch } from "@/lib/clients/update";
 import { PROJECT_STATUSES, setProjectStatus } from "@/lib/projects/status";
 import {
@@ -170,45 +171,20 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── 1. search_projects ──────────────────────────────────────────────────
   server.tool(
     "search_projects",
-    "Search for projects by name. Returns matching projects with id, name, description, owner, and the agency the client belongs to (WHITE_LABEL = a partner's client: never contact them).",
+    "Search for projects by name. Returns matching projects with id, name, description, owner, and the agency the project belongs to (WHITE_LABEL = a partner's: never contact its client).",
     { query: z.string().describe("Project name to search for"), limit: z.number().optional().describe("Max results (default 20)") },
-    async ({ query, limit = 20 }) => {
-      const projects = await prisma.project.findMany({
-        where: { name: { contains: query, mode: "insensitive" } },
-        take: Math.min(limit, 50),
-        select: {
-          id: true, name: true, description: true, createdAt: true,
-          clientAccountId: true,
-          clientAccount: { select: { agency: { select: { id: true, name: true, kind: true } } } },
-          owner: { select: { id: true, name: true, email: true } },
-          _count: { select: { subprojects: true, members: true } },
-        },
-      });
-      return ok(projects.map(({ clientAccount, ...p }) => ({ ...p, agency: clientAccount?.agency ?? null })));
-    }
+    async ({ query, limit = 20 }) => ok(await searchProjectsForAgent(query, limit))
   );
 
   // ── 2. get_project ───────────────────────────────────────────────────────
   server.tool(
     "get_project",
-    "Get full details of a project including members, departments, and the agency its client belongs to (null for an internal project). WHITE_LABEL = a partner's client: never contact them.",
+    "Get full details of a project including members, departments, and the agency the project belongs to (internal team projects belong to the house agency). WHITE_LABEL = a partner's: never contact its client.",
     { projectId: z.string().describe("Project ID") },
     async ({ projectId }) => {
-      const project = await prisma.project.findUnique({
-        where: { id: projectId },
-        select: {
-          id: true, name: true, description: true, createdAt: true,
-          ghlLocationId: true, clientAccountId: true,
-          clientAccount: { select: { agency: { select: { id: true, name: true, kind: true } } } },
-          owner: { select: { id: true, name: true, email: true } },
-          members: { select: { id: true, name: true, email: true } },
-          departments: { select: { id: true, name: true } },
-          _count: { select: { subprojects: true } },
-        },
-      });
+      const project = await getProjectForAgent(projectId);
       if (!project) return err("Project not found");
-      const { clientAccount, ...rest } = project;
-      return ok({ ...rest, agency: clientAccount?.agency ?? null });
+      return ok(project);
     }
   );
 

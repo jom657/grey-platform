@@ -52,7 +52,7 @@ describe("findWhiteLabelRecipients", () => {
     expect(db.client.findMany.mock.calls[0][0].where).toEqual({
       OR: [
         { clientAccount: { agency: { kind: "WHITE_LABEL" } } },
-        { projectLink: { project: { clientAccount: { agency: { kind: "WHITE_LABEL" } } } } },
+        { projectLink: { project: { agency: { kind: "WHITE_LABEL" } } } },
       ],
     });
   });

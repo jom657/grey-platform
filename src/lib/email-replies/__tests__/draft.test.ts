@@ -35,7 +35,7 @@ const TASK = {
   sourceFromEmail: "bob@acme.com",
   sourceKind: "email",
   projectId: "p1",
-  project: { clientAccountId: "ca1", clientAccount: { businessName: "Acme Plumbing" } },
+  project: { clientAccountId: "ca1", clientAccount: { businessName: "Acme Plumbing" }, agency: { kind: "HOUSE" } },
   comments: [{ content: "📧 Follow-up email from bob@acme.com\n\nAlso the footer phone.", createdAt: new Date("2026-10-02") }],
 };
 const clientMsg: ThreadMessage = {

@@ -18,13 +18,13 @@ export async function authenticateMuse(req: Request, ip: string | null): Promise
       projectId: true,
       revokedAt: true,
       expiresAt: true,
-      project: { select: { clientAccount: { select: { agency: { select: { kind: true } } } } } },
+      project: { select: { agency: { select: { kind: true } } } },
     },
   });
   if (!key || !isKeyUsable(key)) return null;
   // Muse is branded as ours ("MagBot"): a white-label client never reaches it,
   // even with a key made before its client moved to the agency.
-  if (key.project?.clientAccount?.agency.kind === "WHITE_LABEL") return null;
+  if (key.project?.agency.kind === "WHITE_LABEL") return null;
 
   prisma.museKey
     .update({ where: { id: key.id }, data: { lastUsedAt: new Date(), lastUsedIp: ip } })

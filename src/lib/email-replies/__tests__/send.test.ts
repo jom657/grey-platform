@@ -51,7 +51,7 @@ beforeEach(() => {
   db.emailReply.findUnique.mockResolvedValue(ROW);
   db.emailReply.updateMany.mockResolvedValue({ count: 1 });
   db.emailReply.update.mockResolvedValue({});
-  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", subprojectId: "s1", column: { name: "New" } });
+  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", subprojectId: "s1", column: { name: "New" }, project: { agency: { kind: "HOUSE" } } });
   db.column.findFirst.mockResolvedValue({ id: "col-review" });
   db.activityLog.create.mockResolvedValue({});
   thread.mockResolvedValue({ ok: true, messages: [m("a", "<a@acme>", "2026-09-30T10:00:00Z"), m("m1", "<m1@acme>", "2026-10-01T10:00:00Z")] });
@@ -197,7 +197,7 @@ describe("reconcileSending", () => {
 });
 
 it("leaves a task outside New where it is", async () => {
-  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", subprojectId: "s1", column: { name: "In Progress" } });
+  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", subprojectId: "s1", column: { name: "In Progress" }, project: { agency: { kind: "HOUSE" } } });
   await sendEmailReply("r1", edits, "u1");
   expect(db.task.update).not.toHaveBeenCalled();
 });
