@@ -44,7 +44,7 @@ Prod is in the pre-launch window: `OUTBOUND_MODE=off`, `ANALYTICS_FETCH=on`. Mag
 
 | Item | How to verify | Owner | Done |
 |---|---|---|---|
-| Backups running | `ls -l /var/backups/platform/` on VPS 1 shows last night's `pg_dump -Fc` of `platform_prod`; 30-day rotation in place; file shipped to the chosen target (ops §6) | Jom | |
+| Backups running | On VPS 1: `ls -lt /var/backups/platform/ \| head -2` shows last night's `pg_dump -Fc` of `platform_prod`. At the target, list the newest object and compare: `rclone lsl <remote>:<bucket>/platform --max-depth 1 \| sort -k2,3 \| tail -1` (size, date, time, name). The name, size and timestamp must match the local file (same size to the byte, within minutes). 30-day rotation in place (ops §6) | Jom | |
 | One restore tested | Restore the latest dump into a scratch database (or staging); row counts of key tables match; the app boots against it and decrypts a stored token with the escrowed key | Jom | |
 | Backup dead-man check set | Healthchecks.io check for the backup job exists; skip one run on purpose and confirm the alert arrives | Jom | |
 | Uptime check on prod and staging | UptimeRobot or Better Stack monitors `/api/health` for both; pause the service for a minute and confirm the email and phone push arrive. Ops §7 | Jom | |
@@ -72,7 +72,7 @@ Order, and why: (1) turn the platform live and prove it healthy while nothing po
 |---|---|---|---|
 | Before touching anything, record the current webhook URLs, domains and redirect URIs | A note in Vaultwarden lists every old value | Jom | |
 | 1. `OUTBOUND_MODE=live` set on `platform-prod`, then health verified | Railway env shows `live`; redeploy; startup log shows live mode and schedulers started; `curl https://<railway-prod-host>/api/health` returns OK (Railway's own host, the domain isn't moved yet) | Jom | |
-| 2. Google OAuth redirect URIs repointed | OAuth client in the Google Cloud console lists the platform callback URLs; sign in with Google on the Railway prod host completes | Jom | |
+| 2. Google OAuth redirect URIs: first confirm which OAuth client MagnetOS uses (check MagnetOS's `GOOGLE_CLIENT_ID` against the Google Cloud console). The platform uses the separate team.marketing client, so MagnetOS sign-in must not break. **Add** the platform callback URIs to the platform's client alongside the existing ones. Remove old URIs only after the domain has moved (step 4), and only on a client MagnetOS no longer uses | OAuth client in the Google Cloud console lists both old and new callback URLs; sign in with Google on the Railway prod host completes, and MagnetOS sign-in still works | Jom | |
 | 3a. WhatsApp (Whapi) webhook repointed | Whapi channel settings show the platform URL; send a test message and see it in the platform | Jom | |
 | 3b. CallRail webhook repointed | CallRail integration settings show the platform URL; a test call or lead arrives | Jom | |
 | 3c. Stripe webhook repointed | Stripe dashboard webhook endpoint shows the platform URL; "Send test webhook" returns 2xx | Jom | |
@@ -80,7 +80,7 @@ Order, and why: (1) turn the platform live and prove it healthy while nothing po
 | 3e. n8n webhooks repointed | Each n8n workflow's webhook or HTTP node points at the platform URL; run one workflow | Jom | |
 | 4. Platform domain points at `platform-prod` | `curl -I https://<platform-domain>/api/health` returns 200 from the prod service | Jom | |
 | HighLevel connected in prod | Magnet's HighLevel locations authorized for the platform's app now, after the webhooks moved. Connection shows healthy | Jom | |
-| First live send checked | One real, expected send (for example a team digest from `info@team.marketing`) arrives. Agency end clients got nothing automatic: in the outbound log and the `EmailQueue` table, filter by agency client recipients since go-live and confirm zero rows (CallRail lead alerts are the only allowed exception) | Jom | |
+| First live send checked | One real, expected send (for example a team digest from `info@team.marketing`) arrives. Agency end clients got nothing automatic. Run on `platform_prod` (read-only): `select q."createdAt", q.type, q.status, u.email, ca."businessName", ca."agencyId" from "EmailQueue" q join "User" u on u.id = q."userId" join "_ProjectClients" pc on pc."B" = u.id join "Project" p on p.id = pc."A" join "ClientAccount" ca on ca.id = p."clientAccountId" where ca."agencyId" <> 'agency_magnet' and q."createdAt" > '<go-live timestamp>';` Zero rows expected. (`_ProjectClients` is Prisma's join table for `User.clientOf` / `Project.clients`; A = Project, B = User. Confirm with `\d "_ProjectClients"`.) Also check the outbound log for sends to those clients; CallRail lead alerts are the only allowed exception | Jom | |
 | Watch for the first hour | Sentry quiet; uptime check green; no refusal spikes in the outbound log | Jom | |
 
 ### Rollback
