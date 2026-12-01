@@ -51,3 +51,27 @@ it("development without REDIS_URL skips redis and stays healthy", async () => {
   expect((await res.json()).redis).toBe("skipped");
   expect(getRedisConnection).not.toHaveBeenCalled();
 });
+
+it("503 within the 2s timeout when the db query never resolves", async () => {
+  jest.useFakeTimers();
+  try {
+    queryRaw.mockReturnValue(new Promise(() => {}));
+    const pending = GET();
+    await jest.advanceTimersByTimeAsync(2_001);
+    const res = await pending;
+    expect(res.status).toBe(503);
+    expect((await res.json()).db).toBe("fail");
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("clears its timers after fast checks", async () => {
+  jest.useFakeTimers();
+  try {
+    await GET();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});

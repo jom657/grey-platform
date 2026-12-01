@@ -61,69 +61,77 @@ export async function register() {
     // because the integration is admin-facing, not agent-facing).
     // Redis is optional: when unavailable, the receiver route falls
     // back to inline processing so events don't drop on the floor.
-    if (!skipWorkers) try {
-      const { startCrmWebhookWorker } = await import("@/lib/crm/webhooks/worker");
-      const crmWorker = startCrmWebhookWorker();
-      crmWorker.on("error", (err: NodeJS.ErrnoException) => {
-        if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
-          console.error("[crm-webhook] worker error:", err.message);
-        }
-      });
-      console.log("[crm-webhook] BullMQ worker started (Redis optional)");
-    } catch (err) {
-      console.warn(
-        "[crm-webhook] worker could not start — inline fallback active:",
-        (err as Error).message
-      );
+    if (!skipWorkers) {
+      try {
+        const { startCrmWebhookWorker } = await import("@/lib/crm/webhooks/worker");
+        const crmWorker = startCrmWebhookWorker();
+        crmWorker.on("error", (err: NodeJS.ErrnoException) => {
+          if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
+            console.error("[crm-webhook] worker error:", err.message);
+          }
+        });
+        console.log("[crm-webhook] BullMQ worker started (Redis optional)");
+      } catch (err) {
+        console.warn(
+          "[crm-webhook] worker could not start — inline fallback active:",
+          (err as Error).message
+        );
+      }
     }
 
     // Provisioning worker — always on (independent of AGENTS_MODULE_ENABLED).
     // Redis optional: completeOnboarding falls back to inline provisioning when
     // the queue can't be reached.
-    if (!skipWorkers) try {
-      const { startProvisioningWorker } = await import("@/lib/provisioning/worker");
-      const provWorker = startProvisioningWorker();
-      provWorker.on("error", (err: NodeJS.ErrnoException) => {
-        if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
-          console.error("[provisioning] worker error:", err.message);
-        }
-      });
-      console.log("[provisioning] BullMQ worker started (Redis optional)");
-    } catch (err) {
-      console.warn(
-        "[provisioning] worker could not start — inline fallback active:",
-        (err as Error).message
-      );
+    if (!skipWorkers) {
+      try {
+        const { startProvisioningWorker } = await import("@/lib/provisioning/worker");
+        const provWorker = startProvisioningWorker();
+        provWorker.on("error", (err: NodeJS.ErrnoException) => {
+          if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
+            console.error("[provisioning] worker error:", err.message);
+          }
+        });
+        console.log("[provisioning] BullMQ worker started (Redis optional)");
+      } catch (err) {
+        console.warn(
+          "[provisioning] worker could not start — inline fallback active:",
+          (err as Error).message
+        );
+      }
     }
 
     // Email reply drafts — one sidecar draft at a time. Redis optional
     // (enqueueDraft falls back to an in-process one-at-a-time chain).
-    if (!skipWorkers) try {
-      const { startEmailReplyWorker } = await import("@/lib/email-replies/worker");
-      const replyWorker = startEmailReplyWorker();
-      replyWorker.on("error", (err: NodeJS.ErrnoException) => {
-        if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
-          console.error("[email-reply] worker error:", err.message);
-        }
-      });
-      console.log("[email-reply] BullMQ worker started (Redis optional)");
-    } catch (err) {
-      console.warn("[email-reply] worker could not start — inline fallback active:", (err as Error).message);
+    if (!skipWorkers) {
+      try {
+        const { startEmailReplyWorker } = await import("@/lib/email-replies/worker");
+        const replyWorker = startEmailReplyWorker();
+        replyWorker.on("error", (err: NodeJS.ErrnoException) => {
+          if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
+            console.error("[email-reply] worker error:", err.message);
+          }
+        });
+        console.log("[email-reply] BullMQ worker started (Redis optional)");
+      } catch (err) {
+        console.warn("[email-reply] worker could not start — inline fallback active:", (err as Error).message);
+      }
     }
 
     // Vault worker — creates new clients' Vaultwarden collections. Redis optional
     // (enqueueVaultCollection falls back inline); no-op when the vault isn't configured.
-    if (!skipWorkers) try {
-      const { startVaultWorker } = await import("@/lib/vault/worker");
-      const vaultWorker = startVaultWorker();
-      vaultWorker.on("error", (err: NodeJS.ErrnoException) => {
-        if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
-          console.error("[vault] worker error:", err.message);
-        }
-      });
-      console.log("[vault] BullMQ worker started (Redis optional)");
-    } catch (err) {
-      console.warn("[vault] worker could not start — inline fallback active:", (err as Error).message);
+    if (!skipWorkers) {
+      try {
+        const { startVaultWorker } = await import("@/lib/vault/worker");
+        const vaultWorker = startVaultWorker();
+        vaultWorker.on("error", (err: NodeJS.ErrnoException) => {
+          if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
+            console.error("[vault] worker error:", err.message);
+          }
+        });
+        console.log("[vault] BullMQ worker started (Redis optional)");
+      } catch (err) {
+        console.warn("[vault] worker could not start — inline fallback active:", (err as Error).message);
+      }
     }
 
     if (process.env.AGENTS_MODULE_ENABLED === "true" && !skipWorkers) {
