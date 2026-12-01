@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        # pgvector image: the schema uses the `vector` extension.
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: platform_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Database names must start with platform_ (assertPlatformDatabase).
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci
+      SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci_shadow
+      TENANT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci
+      ANALYTICS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci
+      OUTBOUND_MODE: "off"
+      AUTH_SECRET: ci-only-secret
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Create shadow database
+        run: PGPASSWORD=postgres psql -h localhost -U postgres -c 'CREATE DATABASE platform_ci_shadow'
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      # Non-blocking until the pre-existing lint errors (identical to upstream
+      # MagnetOS) are cleared; remove continue-on-error then.
+      - name: Lint
+        run: npm run lint
+        continue-on-error: true
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Apply migrations (deploy-migrate, as Railway runs it)
+        run: npx tsx prisma/deploy-migrate.ts
+
+      - name: Schema drift check
+        run: npx tsx prisma/check-drift.ts
+
+      - name: Seed canary data
+        run: npm run db:seed:canary
+
+      - name: Tenant / RLS integration tests
+        run: npm run test:tenant
+
+      - name: Build
+        run: npm run build

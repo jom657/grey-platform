@@ -10,6 +10,7 @@ const config: Config = {
     // `server-only` throws outside RSC; stub it so server modules import cleanly.
     '^server-only$': '<rootDir>/jest.server-only-stub.js',
   },
+  testPathIgnorePatterns: ['/node_modules/', '/\.claude/'],
   testMatch: ['**/src/**/__tests__/**/*.test.ts'],
   setupFiles: ['<rootDir>/jest.setup.ts'],
   transform: {

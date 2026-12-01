@@ -15,6 +15,9 @@ RUN npm ci
 
 # Copy application source
 COPY src ./src
+# Pre-deploy migration runner (railway preDeployCommand)
+COPY prisma/migrations ./prisma/migrations
+COPY prisma/raw-objects.ts prisma/deploy-migrate.ts ./prisma/
 COPY public ./public
 COPY next.config.ts ./
 COPY tsconfig.json ./
