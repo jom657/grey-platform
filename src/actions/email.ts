@@ -912,8 +912,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
       const tasksCompleted = await prisma.task.count({
         where: {
           assignees: { some: { id: prefs.userId } },
-          updatedAt: { gte: lastWeekStart, lt: weekStart },
-          column: { name: { in: ["Done", "Completed", "Closed"] } },
+          completedAt: { gte: lastWeekStart, lt: weekStart },
         },
       });
 
@@ -956,7 +955,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
         where: {
           assignees: { some: { id: prefs.userId } },
           dueDate: { lt: new Date() },
-          column: { name: { notIn: ["Done", "Completed", "Closed"] } },
+          completedAt: null,
           // Cancelled-client lockdown: exclude tasks in cancelled clients' projects.
           NOT: { project: { clientAccount: { status: "ARCHIVED" } } },
         },

@@ -1378,7 +1378,7 @@ export function ApiDocsContent() {
       <GroupHeader
         step={10}
         title="Project & Board Progress"
-        description="Get completion stats for a project or individual board. Tasks in columns whose name contains 'done' or 'complete' are counted as completed."
+        description="Get completion stats for a project or individual board. Tasks in columns marked as done (Mark as done column in the board's column menu) are counted as completed."
       />
 
       <Endpoint

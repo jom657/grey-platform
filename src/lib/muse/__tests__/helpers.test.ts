@@ -1,5 +1,5 @@
 import { generateMuseToken, hashMuseToken, readBearer, isKeyUsable, MUSE_TOKEN_PREFIX } from "../token";
-import { taskStatus, isDoneColumnName } from "../status";
+import { taskStatus } from "../status";
 import { stripCredentialSections, isInternalComment } from "../serializers";
 import { completeBodySchema, noteBodySchema, stalledBodySchema } from "../schemas";
 import { evaluateMuseWindows, checkMuseRateLimit, resetMuseRateLimitForTests } from "../rate-limit";
@@ -42,10 +42,11 @@ describe("token", () => {
 
 describe("status", () => {
   it("maps columns to todo / in_progress / done", () => {
-    expect(isDoneColumnName("Completed ✅")).toBe(true);
-    expect(taskStatus({ name: "To Do", position: 0 }, 0)).toBe("todo");
-    expect(taskStatus({ name: "In Review", position: 2 }, 0)).toBe("in_progress");
-    expect(taskStatus({ name: "Done", position: 3 }, 0)).toBe("done");
+    expect(taskStatus({ isDone: false, position: 0 }, 0)).toBe("todo");
+    expect(taskStatus({ isDone: false, position: 2 }, 0)).toBe("in_progress");
+    expect(taskStatus({ isDone: true, position: 3 }, 0)).toBe("done");
+    // The flag decides, not the name.
+    expect(taskStatus({ isDone: true, position: 0 }, 0)).toBe("done");
   });
 });
 

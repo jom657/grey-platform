@@ -137,7 +137,7 @@ async function main() {
       { name: "To Do",       position: 1, color: "#6366f1", projectId: project1.id, subprojectId: sp1.id },
       { name: "In Progress", position: 2, color: "#f59e0b", projectId: project1.id, subprojectId: sp1.id },
       { name: "Review",      position: 3, color: "#8b5cf6", projectId: project1.id, subprojectId: sp1.id },
-      { name: "Done",        position: 4, color: "#22c55e", projectId: project1.id, subprojectId: sp1.id },
+      { name: "Done",        position: 4, color: "#22c55e", isDone: true, projectId: project1.id, subprojectId: sp1.id },
     ],
   });
 
@@ -342,7 +342,7 @@ async function main() {
     data: [
       { name: "To Do",       position: 0, color: "#6366f1", projectId: project2.id, subprojectId: sp2.id },
       { name: "In Progress", position: 1, color: "#f59e0b", projectId: project2.id, subprojectId: sp2.id },
-      { name: "Done",        position: 2, color: "#22c55e", projectId: project2.id, subprojectId: sp2.id },
+      { name: "Done",        position: 2, color: "#22c55e", isDone: true, projectId: project2.id, subprojectId: sp2.id },
     ],
   });
 
@@ -445,7 +445,7 @@ async function main() {
       { name: "Ideas",       position: 0, color: "#ec4899", projectId: project3.id, subprojectId: sp3.id },
       { name: "Planning",    position: 1, color: "#6366f1", projectId: project3.id, subprojectId: sp3.id },
       { name: "In Progress", position: 2, color: "#f59e0b", projectId: project3.id, subprojectId: sp3.id },
-      { name: "Completed",   position: 3, color: "#22c55e", projectId: project3.id, subprojectId: sp3.id },
+      { name: "Completed",   position: 3, color: "#22c55e", isDone: true, projectId: project3.id, subprojectId: sp3.id },
     ],
   });
 

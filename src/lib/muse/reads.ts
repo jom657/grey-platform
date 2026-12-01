@@ -97,7 +97,7 @@ export function parseListTasksQuery(url: URL): ListTasksQuery {
 
 export async function listTasks(projectId: string, q: ListTasksQuery) {
   const firsts = await firstColumnPositions(projectId);
-  // Status is derived from column names, so filter after loading; boards are
+  // Status is derived from the column, so filter after loading; boards are
   // small (tens to low hundreds of tasks per client).
   const rows = await prisma.task.findMany({
     where: { projectId, ...(q.board ? { subprojectId: q.board } : {}) },
@@ -110,7 +110,7 @@ export async function listTasks(projectId: string, q: ListTasksQuery) {
       updatedAt: true,
       subprojectId: true,
       subproject: { select: { name: true } },
-      column: { select: { name: true, position: true } },
+      column: { select: { name: true, position: true, isDone: true } },
       subtasks: { select: { completed: true } },
     },
   });
@@ -148,7 +148,7 @@ export async function getTask(projectId: string, taskId: string) {
       updatedAt: true,
       subprojectId: true,
       subproject: { select: { name: true } },
-      column: { select: { name: true, position: true } },
+      column: { select: { name: true, position: true, isDone: true } },
       assignees: { select: { name: true } },
       subtasks: { orderBy: { position: "asc" }, select: { title: true, description: true, completed: true } },
       links: { orderBy: { position: "asc" }, select: { url: true, title: true } },

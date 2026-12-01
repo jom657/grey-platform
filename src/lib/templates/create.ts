@@ -4,12 +4,14 @@ import { Priority } from "@prisma/client";
 export const DEFAULT_TEMPLATE_COLUMNS: CreateTemplateColumn[] = [
   { name: "To Do", color: "#6366f1" },
   { name: "In Progress", color: "#f59e0b" },
-  { name: "Done", color: "#22c55e" },
+  { name: "Done", color: "#22c55e", isDone: true },
 ];
 
 export interface CreateTemplateColumn {
   name: string;
   color: string;
+  /** Finished column: tasks moved here get completedAt. */
+  isDone?: boolean;
 }
 
 export interface CreateTemplateSubtaskLink {
@@ -108,6 +110,7 @@ export async function createTemplateFromPayload(
           create: input.columns.map((c, i) => ({
             name: c.name,
             color: c.color,
+            isDone: c.isDone ?? false,
             position: i,
           })),
         },

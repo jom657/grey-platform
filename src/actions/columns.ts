@@ -197,6 +197,60 @@ export async function updateColumn(
   }
 }
 
+/** Marks (or unmarks) a column as the "done" column. The database then sets or
+ *  clears completedAt on the column's tasks (trg_column_is_done). */
+export async function setColumnDone(
+  columnId: string,
+  isDone: boolean
+): Promise<ColumnState> {
+  const session = await auth();
+  if (!session?.user) {
+    return { error: "Unauthorized" };
+  }
+
+  try {
+    const column = await prisma.column.findUnique({
+      where: { id: columnId },
+      select: {
+        subprojectId: true,
+        project: {
+          select: {
+            id: true,
+            ownerId: true,
+            members: {
+              where: { id: session.user.id },
+              select: { id: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!column) {
+      return { error: "Column not found" };
+    }
+
+    const hasAccess =
+      column.project.ownerId === session.user.id ||
+      column.project.members.length > 0;
+
+    if (!hasAccess) {
+      return { error: "Access denied" };
+    }
+
+    await prisma.column.update({
+      where: { id: columnId },
+      data: { isDone },
+    });
+
+    revalidatePath(`/projects/${column.project.id}`);
+    revalidatePath(`/projects/${column.project.id}/${column.subprojectId}`);
+    return { success: true };
+  } catch {
+    return { error: "Failed to update column" };
+  }
+}
+
 export async function reorderColumns(
   projectId: string,
   subprojectId: string,

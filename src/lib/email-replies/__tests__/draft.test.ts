@@ -56,8 +56,8 @@ beforeEach(() => {
   db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
   db.task.findUnique.mockResolvedValue(TASK);
   db.task.findMany.mockResolvedValue([
-    { title: "Rewrite About page", updatedAt: new Date(), column: { name: "In Progress" } },
-    { title: "Speed fix", updatedAt: new Date(), column: { name: "Done" } },
+    { title: "Rewrite About page", completedAt: null, column: { name: "In Progress" } },
+    { title: "Speed fix", completedAt: new Date(), column: { name: "Done" } },
   ]);
   db.emailReply.findMany.mockResolvedValue([]);
   db.emailReply.findUnique.mockResolvedValue({ id: "r1", taskId: "t1", status: "DRAFTING", note: null, createdAt: new Date() });

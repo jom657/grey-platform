@@ -342,6 +342,8 @@ model Column {
   name         String
   position     Int
   color        String @default("#6366f1")
+  // Completion is state, not a name match. Triggers keep Task.completedAt in step.
+  isDone       Boolean @default(false)
   projectId    String
   subprojectId String
 
@@ -380,6 +382,8 @@ model Task {
   defaultEmailTemplateId String?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
+  // Set/cleared by the database (trg_task_completed_at / trg_column_is_done).
+  completedAt            DateTime? @db.Timestamptz(3)
 
   column               Column             @relation(fields: [columnId], references: [id], onDelete: Cascade)
   project              Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -404,7 +408,7 @@ model Task {
   @@index([columnId])
   @@index([creatorId])
   @@index([defaultEmailTemplateId])
-  @@index([projectId])
+  @@index([projectId, completedAt])
   @@index([dueDate])
 }
 
@@ -1025,6 +1029,7 @@ model TemplateColumn {
   name       String
   position   Int
   color      String @default("#6366f1")
+  isDone     Boolean @default(false)
   templateId String
 
   template ProjectTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)

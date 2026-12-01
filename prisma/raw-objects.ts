@@ -13,4 +13,10 @@ export const RAW_OBJECTS: readonly RawObject[] = [
   { name: "Project_name_trgm_idx", kind: "index", table: "Project" },
   { name: "ProjectTemplate_name_trgm_idx", kind: "index", table: "ProjectTemplate" },
   { name: "EmailTemplate_name_trgm_idx", kind: "index", table: "EmailTemplate" },
+  // A3: completion maintained by the database.
+  { name: "Task_dueDate_id_open_idx", kind: "index", table: "Task" },
+  { name: "trg_task_completed_at", kind: "trigger", table: "Task" },
+  { name: "task_set_completed_at", kind: "function", table: "Task" },
+  { name: "trg_column_is_done", kind: "trigger", table: "Column" },
+  { name: "column_sync_task_completed_at", kind: "function", table: "Column" },
 ];

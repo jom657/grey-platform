@@ -159,9 +159,7 @@ export async function POST() {
             { creatorId: userId },
           ],
           dueDate: { lt: now },
-          column: {
-            name: { not: "Done" },
-          },
+          completedAt: null,
         },
         select: {
           id: true,

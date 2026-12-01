@@ -4,11 +4,10 @@ import prisma from "@/lib/prisma";
 import { createSubproject } from "@/lib/subprojects/create";
 
 export type ColumnKind = "first" | "review" | "done";
-const DONE = /^(done|completed|complete|closed)$/i;
 
-export function pickColumn<T extends { name: string; position: number }>(columns: T[], kind: ColumnKind): T | null {
+export function pickColumn<T extends { name: string; position: number; isDone?: boolean }>(columns: T[], kind: ColumnKind): T | null {
   const sorted = [...columns].sort((a, b) => a.position - b.position);
-  if (kind === "done") return sorted.find((c) => DONE.test(c.name.trim())) ?? null;
+  if (kind === "done") return sorted.find((c) => c.isDone) ?? null;
   if (kind === "review") return sorted.find((c) => /review/i.test(c.name)) ?? sorted[0] ?? null;
   return sorted[0] ?? null;
 }
@@ -23,7 +22,7 @@ export async function ensureContentBoard(projectId: string) {
   const subprojectId = sub?.id ?? (await createSubproject({ projectId, name: "Blog & Content" })).subprojectId;
   const columns = await prisma.column.findMany({
     where: { subprojectId },
-    select: { id: true, name: true, position: true },
+    select: { id: true, name: true, position: true, isDone: true },
     orderBy: { position: "asc" },
   });
   return { subprojectId, columns };

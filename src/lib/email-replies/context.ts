@@ -5,7 +5,6 @@ import { readThread, replyAllRecipients, replySubject } from "@/lib/email-replie
 import type { DraftContext } from "@/lib/email-replies/prompt";
 import { houseBrandName } from "@/lib/platform/brand";
 
-const DONE = /\b(done|complete|completed)\b/i;
 const DONE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const FOLLOW_UP = "📧 Follow-up email";
 
@@ -44,7 +43,7 @@ export async function buildDraftContext(
       where: { projectId: task.projectId, id: { not: task.id } },
       orderBy: { updatedAt: "desc" },
       take: 200,
-      select: { title: true, updatedAt: true, column: { select: { name: true } } },
+      select: { title: true, completedAt: true, column: { select: { name: true } } },
     }),
     prisma.emailReply.findMany({
       where: { taskId, status: "SENT" },
@@ -67,10 +66,10 @@ export async function buildDraftContext(
       contactName: r.answers?.from.replace(/<[^>]*>/, "").replace(/"/g, "").trim() || null,
       thread,
       fallbackEmail: [task.description ?? "", ...followUps].join("\n\n"),
-      openTasks: others.filter((t) => !DONE.test(t.column.name)).map((t) => ({ title: t.title, column: t.column.name })),
+      openTasks: others.filter((t) => !t.completedAt).map((t) => ({ title: t.title, column: t.column.name })),
       doneTasks: others
-        .filter((t) => DONE.test(t.column.name) && t.updatedAt.getTime() >= since)
-        .map((t) => ({ title: t.title, doneAt: t.updatedAt })),
+        .filter((t) => t.completedAt && t.completedAt.getTime() >= since)
+        .map((t) => ({ title: t.title, doneAt: t.completedAt as Date })),
       sentReplies: sent.filter((s) => s.sentAt).map((s) => ({ sentAt: s.sentAt!, body: s.body })),
       note,
       signOff: signOff(),

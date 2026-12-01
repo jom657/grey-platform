@@ -80,6 +80,9 @@ jobs:
       - name: Tenant / RLS integration tests
         run: npm run test:tenant
 
+      - name: Task completion triggers
+        run: npm run test:completion
+
       - name: Foreign key index coverage
         run: npm run test:fk-indexes
 

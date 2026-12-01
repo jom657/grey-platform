@@ -184,7 +184,7 @@ export default async function DashboardPage() {
       where: {
         ...taskWhere,
         priority: { in: ["URGENT", "HIGH"] },
-        column: { name: { notIn: ["Done", "Completed"] } },
+        completedAt: null,
       },
     }),
 
@@ -193,7 +193,7 @@ export default async function DashboardPage() {
       where: {
         ...taskWhere,
         dueDate: { lt: now },
-        column: { name: { notIn: ["Done", "Completed"] } },
+        completedAt: null,
       },
     }),
 
@@ -202,7 +202,7 @@ export default async function DashboardPage() {
       where: {
         ...taskWhere,
         priority: { in: ["URGENT", "HIGH"] },
-        column: { name: { notIn: ["Done", "Completed"] } },
+        completedAt: null,
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -218,7 +218,7 @@ export default async function DashboardPage() {
       where: {
         ...taskWhere,
         dueDate: { lt: now },
-        column: { name: { notIn: ["Done", "Completed"] } },
+        completedAt: null,
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -244,7 +244,7 @@ export default async function DashboardPage() {
       ? prisma.task.count({
           where: {
             project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
-            column: { name: { notIn: ["Done", "Completed"] } },
+            completedAt: null,
             dueDate: { lt: now },
           },
         })
@@ -266,7 +266,7 @@ export default async function DashboardPage() {
       ? prisma.task.findMany({
           where: {
             project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
-            column: { name: { notIn: ["Done", "Completed"] } },
+            completedAt: null,
           },
           select: {
             assignees: {
@@ -297,7 +297,7 @@ export default async function DashboardPage() {
               select: {
                 priority: true,
                 dueDate: true,
-                column: { select: { name: true } },
+                completedAt: true,
               },
             },
           },
@@ -310,7 +310,7 @@ export default async function DashboardPage() {
             tasks: {
               priority: string;
               dueDate: Date | null;
-              column: { name: string };
+              completedAt: Date | null;
             }[];
           }[]
         ),
@@ -320,12 +320,11 @@ export default async function DashboardPage() {
       ? prisma.task.findMany({
           where: {
             project: statsProjectFilter,
-            column: { name: { in: ["Done", "Completed"] } },
-            updatedAt: { gte: oneYearAgo },
+            completedAt: { gte: oneYearAgo },
           },
-          select: { updatedAt: true },
+          select: { completedAt: true },
         })
-      : Promise.resolve([] as { updatedAt: Date }[]),
+      : Promise.resolve([] as { completedAt: Date | null }[]),
 
     // ── Marketing KPIs — auth-only, available to every signed-in user
     getHomeAnalyticsKpis(),
@@ -378,8 +377,7 @@ export default async function DashboardPage() {
         prisma.task.count({
           where: {
             project: { clientUsers: { some: { id: session.user.id } } },
-            column: { name: { in: ["Done", "Completed"] } },
-            updatedAt: { gte: sevenDaysAgo },
+            completedAt: { gte: sevenDaysAgo },
           },
         }),
         // Tasks in progress — team workload (any assignee)
@@ -389,7 +387,7 @@ export default async function DashboardPage() {
               clientUsers: { some: { id: session.user.id } },
               status: { not: "COMPLETED" },
             },
-            column: { name: { notIn: ["Done", "Completed"] } },
+            completedAt: null,
           },
         }),
         // Per-project status (active only) — for the Project Status section
@@ -405,7 +403,7 @@ export default async function DashboardPage() {
               status: true,
               updatedAt: true,
               columns: {
-                select: { name: true, _count: { select: { tasks: true } } },
+                select: { name: true, isDone: true, _count: { select: { tasks: true } } },
               },
             },
             orderBy: { updatedAt: "desc" },
@@ -417,7 +415,7 @@ export default async function DashboardPage() {
                 0
               );
               const doneTasks = p.columns
-                .filter((c) => ["Done", "Completed"].includes(c.name))
+                .filter((c) => c.isDone)
                 .reduce((s, c) => s + c._count.tasks, 0);
               const progress =
                 totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
@@ -440,7 +438,7 @@ export default async function DashboardPage() {
               status: { not: "COMPLETED" },
             },
             dueDate: { gte: now, lt: sevenDaysAhead },
-            column: { name: { notIn: ["Done", "Completed"] } },
+            completedAt: null,
           },
           select: {
             id: true,
@@ -462,7 +460,7 @@ export default async function DashboardPage() {
           where: {
             assignees: { some: { id: session.user.id } },
             project: { clientUsers: { some: { id: session.user.id } } },
-            column: { name: { notIn: ["Done", "Completed"] } },
+            completedAt: null,
             OR: [
               { dueDate: { lt: now } },
               { priority: { in: ["URGENT", "HIGH"] } },
@@ -554,12 +552,12 @@ export default async function DashboardPage() {
         (t) =>
           t.dueDate &&
           t.dueDate < now &&
-          !["Done", "Completed"].includes(t.column.name)
+          !t.completedAt
       ).length;
       const urgentCount = p.tasks.filter(
         (t) =>
           (t.priority === "URGENT" || t.priority === "HIGH") &&
-          !["Done", "Completed"].includes(t.column.name)
+          !t.completedAt
       ).length;
       return {
         id: p.id,
@@ -603,9 +601,10 @@ export default async function DashboardPage() {
     const weeklyMap = new Map<string, number>();
     const monthlyMap = new Map<string, number>();
     for (const t of pulseCompletions) {
-      const dKey = startOfDay(t.updatedAt).toISOString();
-      const wKey = startOfWeek(t.updatedAt, { weekStartsOn: 1 }).toISOString();
-      const mKey = startOfMonth(t.updatedAt).toISOString();
+      if (!t.completedAt) continue;
+      const dKey = startOfDay(t.completedAt).toISOString();
+      const wKey = startOfWeek(t.completedAt, { weekStartsOn: 1 }).toISOString();
+      const mKey = startOfMonth(t.completedAt).toISOString();
       dailyMap.set(dKey, (dailyMap.get(dKey) ?? 0) + 1);
       weeklyMap.set(wKey, (weeklyMap.get(wKey) ?? 0) + 1);
       monthlyMap.set(mKey, (monthlyMap.get(mKey) ?? 0) + 1);

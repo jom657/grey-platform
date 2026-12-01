@@ -39,7 +39,7 @@ interface SubprojectCardProps {
     department?: { id: string; name: string } | null;
     members?: ProjectMember[];
     _count?: { tasks: number; columns: number };
-    columns?: { id: string; name: string; position: number; _count: { tasks: number } }[];
+    columns?: { id: string; name: string; position: number; isDone: boolean; _count: { tasks: number } }[];
   };
   projectId: string;
   departments: { id: string; name: string }[];
@@ -83,15 +83,9 @@ export function SubprojectCard({
   //  subprojectId got out of sync from a cross-subproject move.)
   const totalTasks = cols.reduce((sum, c) => sum + c._count.tasks, 0);
 
-  // Match the broader DONE_NAMES list used by API routes + agent tools
-  // (src/app/api/mcp/route.ts, project-tools.ts, progress route). Done
-  // columns can be named Done / Complete / Completed / Finished.
-  const DONE_NAMES = ["done", "complete", "completed", "finished"];
+  // A column is done when its isDone flag is set (Column menu on the board).
   const doneTasks = cols
-    .filter((c) => {
-      const name = c.name.trim().toLowerCase();
-      return DONE_NAMES.some((d) => name === d || name.includes(d));
-    })
+    .filter((c) => c.isDone)
     .reduce((sum, c) => sum + c._count.tasks, 0);
 
   // Clamp to [0, 100] as a final safety net in case some other invariant

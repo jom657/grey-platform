@@ -46,7 +46,7 @@ export interface SubprojectType {
   department?: { id: string; name: string } | null;
   members?: { id: string; name: string | null; email: string; image: string | null }[];
   _count?: { tasks: number; columns: number };
-  columns?: { id: string; name: string; position: number; _count: { tasks: number } }[];
+  columns?: { id: string; name: string; position: number; isDone: boolean; _count: { tasks: number } }[];
 }
 
 export interface ColumnWithTasks {
@@ -54,6 +54,7 @@ export interface ColumnWithTasks {
   name: string;
   position: number;
   color: string;
+  isDone: boolean;
   projectId: string;
   subprojectId: string;
   tasks: TaskWithDetails[];

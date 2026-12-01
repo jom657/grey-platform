@@ -14,7 +14,7 @@ export interface SubprojectState {
 const DEFAULT_COLUMNS = [
   { name: "To Do", position: 0, color: "#6366f1" },
   { name: "In Progress", position: 1, color: "#f59e0b" },
-  { name: "Done", position: 2, color: "#22c55e" },
+  { name: "Done", position: 2, color: "#22c55e", isDone: true },
 ];
 
 async function getProjectAccess(projectId: string, userId: string) {
@@ -57,7 +57,7 @@ export async function getSubprojectsForProject(projectId: string) {
       members: { select: { id: true, name: true, email: true, image: true } },
       _count: { select: { tasks: true, columns: true } },
       columns: {
-        select: { id: true, name: true, position: true, _count: { select: { tasks: true } } },
+        select: { id: true, name: true, position: true, isDone: true, _count: { select: { tasks: true } } },
         orderBy: { position: "asc" },
       },
     },
@@ -222,6 +222,7 @@ export async function createSubproject(
               name: tCol.name,
               position: tCol.position,
               color: tCol.color,
+              isDone: tCol.isDone,
               projectId,
               subprojectId: subproject.id,
             },

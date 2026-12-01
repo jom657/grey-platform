@@ -1,22 +1,14 @@
 import prisma from "@/lib/prisma";
-import { ActivityTypes } from "@/lib/activity";
 
 /**
  * MagnetOS-side facts for the project Analytics summary: the work the team
  * finished in the period, and the client's Google reviews. Read-only.
  */
 
-const DONE_NAMES = ["done", "complete", "completed", "finished"];
-/** Same rule as the MCP progress tools: a column whose name says it's done. */
-export function isDoneColumnName(name: string): boolean {
-  const n = name.toLowerCase();
-  return DONE_NAMES.some((d) => n.includes(d));
-}
-
 export type WorkDone = {
   /** Newest first, at most 10. */
   tasks: { id: string; title: string; board: string; at: string }[];
-  /** Every task moved to a done column in the period (and still there). */
+  /** Every task completed in the period (and still completed). */
   taskCount: number;
   blogPosts: { title: string; url: string | null; at: string }[];
   photosPublished: number;
@@ -36,27 +28,6 @@ export type ReviewSummary = {
   recent: { reviewer: string; stars: number; comment: string | null; at: string; replied: boolean }[];
 };
 
-/** Distinct task ids moved into a done column, newest move first. */
-export function doneMoves(
-  logs: { taskId: string | null; metadata: string | null; createdAt: Date }[]
-): { taskId: string; at: Date }[] {
-  const seen = new Set<string>();
-  const out: { taskId: string; at: Date }[] = [];
-  for (const l of logs) {
-    if (!l.taskId || seen.has(l.taskId) || !l.metadata) continue;
-    let to = "";
-    try {
-      to = String((JSON.parse(l.metadata) as { toColumn?: unknown }).toColumn ?? "");
-    } catch {
-      continue;
-    }
-    if (!to || !isDoneColumnName(to)) continue;
-    seen.add(l.taskId);
-    out.push({ taskId: l.taskId, at: l.createdAt });
-  }
-  return out;
-}
-
 export async function workDone(
   projectId: string,
   clientAccountId: string | null,
@@ -64,13 +35,16 @@ export async function workDone(
   end: Date
 ): Promise<WorkDone> {
   const range = { gte: start, lt: end };
-  const [logs, blogPosts, photosPublished, seoFixesDone, reviewReplies] = await Promise.all([
-    prisma.activityLog.findMany({
-      where: { projectId, type: ActivityTypes.TASK_MOVED, createdAt: range },
-      select: { taskId: true, metadata: true, createdAt: true },
-      orderBy: { createdAt: "desc" },
-      take: 500,
+  const [doneTasks, doneCount, blogPosts, photosPublished, seoFixesDone, reviewReplies] = await Promise.all([
+    // completedAt is kept by the database: set on entering a done column,
+    // cleared on leaving, so a task moved back is simply not counted.
+    prisma.task.findMany({
+      where: { projectId, completedAt: range },
+      select: { id: true, title: true, completedAt: true, subproject: { select: { name: true } } },
+      orderBy: { completedAt: "desc" },
+      take: 10,
     }),
+    prisma.task.count({ where: { projectId, completedAt: range } }),
     clientAccountId
       ? prisma.blogPost.findMany({
           where: { clientAccountId, publishedAt: range, wpUrl: { not: null } },
@@ -92,23 +66,14 @@ export async function workDone(
       : Promise.resolve(0),
   ]);
 
-  // Keep tasks that are still in a done column (moved back = not done).
-  const moves = doneMoves(logs);
-  const tasks = moves.length
-    ? await prisma.task.findMany({
-        where: { id: { in: moves.map((m) => m.taskId) }, projectId },
-        select: { id: true, title: true, column: { select: { name: true } }, subproject: { select: { name: true } } },
-      })
-    : [];
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const done = moves
-    .map((m) => ({ m, t: byId.get(m.taskId) }))
-    .filter((x) => x.t && isDoneColumnName(x.t.column.name))
-    .map(({ m, t }) => ({ id: t!.id, title: t!.title, board: t!.subproject.name, at: m.at.toISOString() }));
-
   return {
-    tasks: done.slice(0, 10),
-    taskCount: done.length,
+    tasks: doneTasks.map((t) => ({
+      id: t.id,
+      title: t.title,
+      board: t.subproject.name,
+      at: (t.completedAt ?? new Date()).toISOString(),
+    })),
+    taskCount: doneCount,
     blogPosts: blogPosts.map((p) => ({
       title: p.title,
       url: p.wpUrl,

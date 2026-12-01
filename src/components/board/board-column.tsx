@@ -33,8 +33,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ArrowDownUp, Check, GripVertical, MoreVertical, Plus, Trash2 } from "lucide-react";
-import { deleteColumn } from "@/actions/columns";
+import { ArrowDownUp, Check, CheckCircle2, GripVertical, MoreVertical, Plus, Trash2 } from "lucide-react";
+import { deleteColumn, setColumnDone } from "@/actions/columns";
 import { toast } from "sonner";
 
 type SortOption =
@@ -158,6 +158,16 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false 
     }
   };
 
+  const handleToggleDone = async () => {
+    const next = !column.isDone;
+    const result = await setColumnDone(column.id, next);
+    if (result.error) {
+      toast.error(result.error);
+    } else {
+      toast.success(next ? "Marked as done column" : "No longer a done column");
+    }
+  };
+
   const filteredAndSortedTasks = useMemo(() => {
     const filtered = column.tasks.filter((task) =>
       taskMatchesFilters(task, {
@@ -198,6 +208,11 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false 
             style={{ backgroundColor: column.color }}
           />
           <h3 className="font-semibold">{column.name}</h3>
+          {column.isDone && (
+            <span title="Done column" aria-label="Done column">
+              <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+            </span>
+          )}
           <span className="text-sm text-muted-foreground">
             {hasActiveFilters ? (
               <>({filteredAndSortedTasks.length}/{column.tasks.length})</>
@@ -257,6 +272,13 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false 
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={handleToggleDone}>
+                  <CheckCircle2
+                    className={`mr-2 h-4 w-4 ${column.isDone ? "text-primary" : "text-muted-foreground"}`}
+                  />
+                  {column.isDone ? "Unmark as done column" : "Mark as done column"}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => setShowDeleteDialog(true)}
                   className="text-destructive focus:text-destructive"

@@ -118,7 +118,7 @@ export type ProjectRow = {
   members: { id: string; name: string | null; image: string | null }[];
   clientUsers: { id: string; name: string | null; image: string | null }[];
   owner: { name: string | null };
-  columns: { name: string; _count: { tasks: number } }[];
+  columns: { name: string; isDone: boolean; _count: { tasks: number } }[];
   _count: { tasks: number; members: number; clientUsers: number };
 };
 
@@ -177,8 +177,9 @@ const ALL_STATUSES: { value: ProjectStatusValue; label: string }[] = [
 function getProgress(project: ProjectRow): number {
   const total = project._count.tasks;
   if (total === 0) return 0;
-  const done =
-    project.columns.find((c) => c.name === "Done")?._count.tasks ?? 0;
+  const done = project.columns
+    .filter((c) => c.isDone)
+    .reduce((s, c) => s + c._count.tasks, 0);
   return Math.round((done / total) * 100);
 }
 
@@ -986,8 +987,9 @@ function AssignDialog({
 
 function ProgressCell({ project }: { project: ProjectRow }) {
   const progress = getProgress(project);
-  const done =
-    project.columns.find((c) => c.name === "Done")?._count.tasks ?? 0;
+  const done = project.columns
+    .filter((c) => c.isDone)
+    .reduce((s, c) => s + c._count.tasks, 0);
   const total = project._count.tasks;
 
   // Three-tier visual progression: starting → almost-there → complete

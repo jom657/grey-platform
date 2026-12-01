@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma";
 export const DEFAULT_SUBPROJECT_COLUMNS = [
   { name: "To Do", position: 0, color: "#6366f1" },
   { name: "In Progress", position: 1, color: "#f59e0b" },
-  { name: "Done", position: 2, color: "#22c55e" },
+  { name: "Done", position: 2, color: "#22c55e", isDone: true },
 ];
 
 export class SubprojectValidationError extends Error {
@@ -134,6 +134,7 @@ export async function applyTemplateToSubproject(
           name: tCol.name,
           position: maxPosition,
           color: tCol.color,
+          isDone: tCol.isDone,
           projectId,
           subprojectId,
         },

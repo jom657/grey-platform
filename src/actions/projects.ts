@@ -87,7 +87,7 @@ export async function getAssignableUsers() {
 const DEFAULT_COLUMNS = [
   { name: "To Do", position: 0, color: "#6366f1" },
   { name: "In Progress", position: 1, color: "#f59e0b" },
-  { name: "Done", position: 2, color: "#22c55e" },
+  { name: "Done", position: 2, color: "#22c55e", isDone: true },
 ];
 
 export async function createProject(
@@ -285,6 +285,7 @@ export async function createProject(
           name: col.name,
           position: col.position,
           color: col.color,
+          isDone: col.isDone,
         }))
       : DEFAULT_COLUMNS;
 
@@ -354,6 +355,7 @@ export async function createProject(
           name: col.name,
           position: col.position,
           color: col.color,
+          isDone: col.isDone,
           projectId: project.id,
           subprojectId: subproject.id,
         },
@@ -682,6 +684,7 @@ export async function copyProject(projectId: string): Promise<ProjectState> {
             name: col.name,
             position: col.position,
             color: col.color,
+            isDone: col.isDone,
             projectId: newProject.id,
             subprojectId: newSp.id,
           },

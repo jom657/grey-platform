@@ -77,9 +77,6 @@ import type {
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 const VALID_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
-const DONE_NAMES = ["done", "complete", "completed", "finished"];
-const isDoneColumn = (name: string) =>
-  DONE_NAMES.some((d) => name.toLowerCase().includes(d));
 
 const TASK_INCLUDE = {
   column: { select: { id: true, name: true } },
@@ -452,6 +449,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
             orderBy: { position: "asc" },
             select: {
               name: true,
+              isDone: true,
               tasks: { select: { id: true, subtasks: { select: { completed: true } } } },
             },
           },
@@ -460,7 +458,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
 
       let totalTasks = 0, totalCompleted = 0, totalSub = 0, totalSubDone = 0;
       const subprojectStats = subprojects.map((sp) => {
-        const cols = sp.columns.map((c) => ({ name: c.name, taskCount: c.tasks.length, isDone: isDoneColumn(c.name), tasks: c.tasks }));
+        const cols = sp.columns.map((c) => ({ name: c.name, taskCount: c.tasks.length, isDone: c.isDone, tasks: c.tasks }));
         const spTotal = cols.reduce((s, c) => s + c.taskCount, 0);
         const spDone = cols.filter((c) => c.isDone).reduce((s, c) => s + c.taskCount, 0);
         const allSub = cols.flatMap((c) => c.tasks.flatMap((t) => t.subtasks));
@@ -496,6 +494,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
             orderBy: { position: "asc" },
             select: {
               name: true,
+              isDone: true,
               tasks: { select: { id: true, title: true, priority: true, dueDate: true, subtasks: { select: { completed: true } } } },
             },
           },
@@ -503,7 +502,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
       });
       if (!sp || sp.projectId !== projectId) return err("Subproject not found");
 
-      const cols = sp.columns.map((c) => ({ name: c.name, tasks: c.tasks, isDone: isDoneColumn(c.name) }));
+      const cols = sp.columns.map((c) => ({ name: c.name, tasks: c.tasks, isDone: c.isDone }));
       const totalTasks = cols.reduce((s, c) => s + c.tasks.length, 0);
       const completedTasks = cols.filter((c) => c.isDone).reduce((s, c) => s + c.tasks.length, 0);
       const completedTaskList = cols.filter((c) => c.isDone).flatMap((c) => c.tasks.map((t) => ({ id: t.id, title: t.title, priority: t.priority, dueDate: t.dueDate, column: c.name })));
@@ -522,7 +521,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── 12. list_completed_tasks ─────────────────────────────────────────────
   server.tool(
     "list_completed_tasks",
-    "List all completed tasks across a project (tasks in 'Done' columns). Ideal for showing clients what has been accomplished.",
+    "List all completed tasks across a project (tasks in columns marked as done). Ideal for showing clients what has been accomplished.",
     {
       projectId: z.string(),
       subprojectId: z.string().optional().describe("Optionally filter to a specific board"),
@@ -532,12 +531,12 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         where: {
           projectId,
           ...(subprojectId ? { subprojectId } : {}),
-          name: { contains: "done", mode: "insensitive" },
+          isDone: true,
         },
         select: { id: true, name: true, subprojectId: true },
       });
 
-      if (doneColumns.length === 0) return ok({ completedTasks: [], message: "No 'Done' columns found" });
+      if (doneColumns.length === 0) return ok({ completedTasks: [], message: "No done columns found" });
 
       const tasks = await prisma.task.findMany({
         where: { columnId: { in: doneColumns.map((c) => c.id) } },
@@ -651,6 +650,10 @@ async function buildServer(apiKey?: ApiKeyDetails) {
               .string()
               .optional()
               .describe("Hex color (defaults to #6366f1)"),
+            isDone: z
+              .boolean()
+              .optional()
+              .describe("Mark as the finished column (tasks moved here count as completed)"),
           })
         )
         .optional()
@@ -716,6 +719,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
           ? columns.map((c) => ({
               name: c.name,
               color: c.color?.trim() || "#6366f1",
+              isDone: c.isDone === true,
             }))
           : DEFAULT_TEMPLATE_COLUMNS;
 

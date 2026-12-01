@@ -62,6 +62,7 @@ export default async function ProjectsPage() {
       columns: {
         select: {
           name: true,
+          isDone: true,
           _count: { select: { tasks: true } },
         },
       },

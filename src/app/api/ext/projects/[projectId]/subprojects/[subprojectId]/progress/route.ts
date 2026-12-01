@@ -6,12 +6,6 @@ interface RouteContext {
   params: Promise<{ projectId: string; subprojectId: string }>;
 }
 
-const DONE_NAMES = ["done", "complete", "completed", "finished"];
-function isDoneColumn(name: string): boolean {
-  const lower = name.toLowerCase();
-  return DONE_NAMES.some((d) => lower.includes(d));
-}
-
 // ---------------------------------------------------------------------------
 // GET /api/ext/projects/[projectId]/subprojects/[subprojectId]/progress
 // Returns task + subtask progress for a single subproject.
@@ -32,6 +26,7 @@ export async function GET(request: Request, { params }: RouteContext) {
         select: {
           id: true,
           name: true,
+          isDone: true,
           tasks: {
             select: {
               id: true,
@@ -51,7 +46,7 @@ export async function GET(request: Request, { params }: RouteContext) {
   }
 
   const columns = subproject.columns.map((col) => {
-    const done = isDoneColumn(col.name);
+    const done = col.isDone;
     return { name: col.name, taskCount: col.tasks.length, isDone: done, tasks: col.tasks };
   });
 

@@ -110,7 +110,7 @@ describe("writes", () => {
     id: "t1",
     title: "Upload Team Photos",
     subprojectId: "b1",
-    column: { id: "c1", name: "To Do" },
+    column: { id: "c1", name: "To Do", isDone: false },
     assignees: [{ id: "u2" }],
     project: { ownerId: "u1", name: "Rise Up" },
   };
@@ -127,7 +127,7 @@ describe("writes", () => {
   });
 
   it("is a no-op when already done", async () => {
-    p.task.findFirst.mockResolvedValue({ ...task, column: { id: "cDone", name: "Done" } });
+    p.task.findFirst.mockResolvedValue({ ...task, column: { id: "cDone", name: "Done", isDone: true } });
     const r = await completeTask("projA", "t1", { summary: "x", files: [], notes: "" });
     expect(r.alreadyDone).toBe(true);
     expect(p.$transaction).not.toHaveBeenCalled();

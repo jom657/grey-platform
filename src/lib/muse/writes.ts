@@ -2,7 +2,6 @@ import prisma from "@/lib/prisma";
 import { ActivityTypes, logActivity } from "@/lib/activity";
 import { getMuseBotUserId, MUSE_BOT_NAME } from "./bot-user";
 import { MuseError } from "./http";
-import { isDoneColumnName } from "./status";
 import type { CompleteBody, NoteBody, StalledBody } from "./schemas";
 
 // The only things Muse can change: move a task to its board's done column,
@@ -16,7 +15,7 @@ async function loadTask(projectId: string, taskId: string) {
       id: true,
       title: true,
       subprojectId: true,
-      column: { select: { id: true, name: true } },
+      column: { select: { id: true, name: true, isDone: true } },
       assignees: { select: { id: true } },
       project: { select: { ownerId: true, name: true } },
     },
@@ -48,12 +47,12 @@ export function formatCompletionComment(body: CompleteBody): string {
 
 export async function completeTask(projectId: string, taskId: string, body: CompleteBody) {
   const task = await loadTask(projectId, taskId);
-  if (isDoneColumnName(task.column.name)) {
+  if (task.column.isDone) {
     return { ok: true, alreadyDone: true, task: task.title, status: "done" as const };
   }
 
   const doneColumn = await prisma.column.findFirst({
-    where: { subprojectId: task.subprojectId, OR: ["done", "complete", "finished"].map((w) => ({ name: { contains: w, mode: "insensitive" as const } })) },
+    where: { subprojectId: task.subprojectId, isDone: true },
     orderBy: { position: "asc" },
     select: { id: true, name: true },
   });
@@ -70,13 +69,15 @@ export async function completeTask(projectId: string, taskId: string, body: Comp
     prisma.comment.create({ data: { taskId: task.id, authorId: botId, content: formatCompletionComment(body) } }),
   ]);
 
+  const fromName = task.column.name;
+  const toName = doneColumn.name;
   logActivity({
     projectId,
     subprojectId: task.subprojectId,
     taskId: task.id,
     userId: botId,
     type: ActivityTypes.TASK_MOVED,
-    metadata: { from: task.column.name, to: doneColumn.name, via: "muse" },
+    metadata: { from: fromName, to: toName, via: "muse" },
   });
   await notify(recipients(task, botId), task.id, `Client finished: ${task.title}`, `${task.project.name}: ${body.summary}`);
 
