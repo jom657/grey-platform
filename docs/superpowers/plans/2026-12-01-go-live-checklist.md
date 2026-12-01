@@ -1,0 +1,104 @@
+# Go-live checklist
+
+Gates switch-over. Nothing in "Switch-over day" starts until every row in "Before Phase C" and "Before go-live" is done. Sources: operations design (`docs/superpowers/specs/2026-12-01-platform-operations-design.md`, "ops §") and parity design §9 (`2026-12-01-grey-client-parity-design.md`).
+
+Runbooks (follow these, don't repeat them here): [db-roles-and-network](../../runbooks/db-roles-and-network.md), [secret-rotation](../../runbooks/secret-rotation.md), [failed-migration](../../runbooks/failed-migration.md).
+
+Rules that hold throughout:
+- Pre-launch prod is disposable (ops §6). Until a backup target exists and one restore is tested, prod holds only what can be redone: Magnet's account connections and an analytics backfill. No real team work (projects, tasks, client data entry) goes into prod before backups run.
+- Prod stays `OUTBOUND_MODE=off` until switch-over day. The one exception is `ANALYTICS_FETCH=on`, which only reads and sends nothing.
+- Switch-over moves no data from MagnetOS. It changes domains, OAuth redirect URIs, webhooks and `OUTBOUND_MODE=live`.
+- Never connect to the MagnetOS database. Never push to `upstream`.
+
+## Before Phase C
+
+Slow approvals and base infrastructure. Start the approvals now: they have long lead times.
+
+| Item | How to verify | Owner | Done |
+|---|---|---|---|
+| Postgres version confirmed (16.15 on 2026-12-01) | `psql -h <DB_HOST> -c "show server_version;"` shows 16.x; CI uses `postgres:17`, so check no 17-only SQL is in migrations | Jom | |
+| First push runs CI green | GitHub Actions tab: tsc, lint, test, build, migrations and drift check all pass on the first push | Claude | |
+| Railway "wait for CI" on, for `platform-staging` and `platform-prod` | Railway service settings, Deploys: "Wait for CI" is enabled. Push a commit with a failing check on a branch and confirm no deploy starts | Jom | |
+| Pre-deploy command set | Railway service settings show the one `preDeployCommand` (migrate deploy, then analytics runner). A test deploy applies migrations | Claude | |
+| Google OAuth app published to "In production" | Google Cloud console, OAuth consent screen: status "In production", not "Testing" (Testing tokens expire after 7 days). Ops §11a | Jom | |
+| Google OAuth verification submitted for the sensitive scopes | Console shows "Verification in progress" or "Verified". Ops §11a | Jom | |
+| Restricted Gmail scopes: verified, or send-only plus inbox reading off for all agencies | Either the console shows restricted-scope verification and the CASA assessment done, or the app requests send-only Gmail scopes and Inbox → Email Tasks is off. Ops §11a | Jom | |
+| Google Business Profile API access requested | Request submitted in the project's GBP API access form; approval email saved. Ops §11a | Jom | |
+| Meta developer app under team.marketing submitted for review | Meta app dashboard shows "In review" or "Live". Parity §9 | Jom | |
+| Grey Google Ads manager account created and Ads API developer token (Basic access) applied for | Ads API Center shows the token status. Parity §9 | Jom | |
+| YouTube OAuth client created in the team.marketing Google Cloud project | Client ID exists in the console. Parity §9 | Jom | |
+| Grey account `info@team.marketing` hardened | Hardware-key 2-step verification on; a second super-admin exists; recovery email and phone documented in Vaultwarden (ops §10). Open the Vaultwarden entry and the Workspace admin security page | Jom | |
+| Backup storage target chosen | Decision recorded: Backblaze B2, Cloudflare R2, or VPS 2 after freeing disk (ops §6). Target bucket or path exists | Jom | |
+| Secrets escrowed in Vaultwarden | Vaultwarden has entries for `AGENT_ENCRYPTION_KEYS`, every `platform_*` database password, `AUTH_SECRET`, `CRON_SECRET`. Compare against the Railway env of each service. Ops §5.2 | Jom | |
+| Database network and TLS applied per the runbook | `ufw status` lists only Railway egress IPs and the VPS; `pg_hba.conf` has one `hostssl ... scram-sha-256` line per database and role and no `trust` or `md5`; a client with `sslmode=verify-full` and `PGSSLROOTCERT` connects. Runbook: db-roles-and-network | Jom | |
+| Dev-tunnel `pg_hba` rule applied | Only `host platform_dev,platform_shadow platform_dev_web,platform_dev_migrate 127.0.0.1/32 scram-sha-256` for dev | Jom | |
+| `REVOKE CONNECT ... FROM PUBLIC` applied on every database | `select datname, datacl from pg_database where datname like 'platform_%';` shows no PUBLIC grant. From the dev tunnel, a connection to `platform_staging` and `platform_prod` is refused | Jom | |
+| Per-env roles exist with timeouts | `\du+` and `select rolname, rolconfig from pg_roles where rolname like '%platform_%' or rolname like 'analytics_%';` show `statement_timeout` and `idle_in_transaction_session_timeout` on each role | Jom | |
+| Connection budget checked | `show max_connections;` (100) against the ops §5.3 table, MagnetOS pool included | Jom | |
+| Redis settings verified on Railway Redis | `redis-cli config get maxmemory-policy` returns `noeviction`; `config get appendonly` returns `yes`. For staging and prod. Ops §9 | Jom | |
+| `/api/health` works as the Railway healthcheck | `curl https://<prod-host>/api/health` returns OK; stop Redis on staging and confirm it turns unhealthy (no silent fallback) | Claude | |
+
+## Before go-live
+
+Prod is in the pre-launch window: `OUTBOUND_MODE=off`, `ANALYTICS_FETCH=on`. Magnet connects its own accounts and the backfill runs.
+
+| Item | How to verify | Owner | Done |
+|---|---|---|---|
+| Backups running | `ls -l /var/backups/platform/` on VPS 1 shows last night's `pg_dump -Fc` of `platform_prod`; 30-day rotation in place; file shipped to the chosen target (ops §6) | Jom | |
+| One restore tested | Restore the latest dump into a scratch database (or staging); row counts of key tables match; the app boots against it and decrypts a stored token with the escrowed key | Jom | |
+| Backup dead-man check set | Healthchecks.io check for the backup job exists; skip one run on purpose and confirm the alert arrives | Jom | |
+| Uptime check on prod and staging | UptimeRobot or Better Stack monitors `/api/health` for both; pause the service for a minute and confirm the email and phone push arrive. Ops §7 | Jom | |
+| Healthchecks dead-man checks for analytics fetch, retention and partition monitor | Healthchecks.io dashboard lists each check as "up" after its latest run | Jom | |
+| Sentry receiving errors from app and workers | Trigger a test error on staging; it appears in Sentry within a minute | Claude | |
+| VPS 1 disk alerts at 80 % and 90 %, plus memory and I/O wait | Hostinger panel alerts or the cron that pings Healthchecks; check the alert settings screen. Disk is below the 70 % move trigger (`df -h`) | Jom | |
+| Slow-query log on the app roles | `show log_min_duration_statement;` as an app role returns 500ms | Jom | |
+| Grey Ads Basic-access limit checked | Estimated nightly 30-day and weekly 90-day pulls for all Ads clients (batched per manager account) sit under half the daily operation limit; if not, Standard access applied for. Ops §10 | Jom | |
+| Magnet's accounts connected in prod on its agency page | Agency page shows Google, Ads manager, Gmail, Meta and CallRail as connected. **HighLevel is not connected yet** (it waits for switch-over: its refresh tokens are single-use and would break live MagnetOS). Ops §11 | Jom | |
+| Grey account reconnected after the scope change; `Agency.replyToEmail` set per agency | Grey connection shows the new scopes; each agency row has a reply-to | Jom | |
+| Analytics backfill complete (`ANALYTICS_FETCH=on`) | Backfill status shows every Magnet client at full history (Search Console 16 months); no failed fetch jobs; dead-man checks green | Claude | |
+| No queued sends | With `OUTBOUND_MODE=off`, refused sends are dropped and logged, never queued. Run the test that pins this and check the outbound queue is empty. Ops §11 | Claude | |
+| Team email sender works | Grey `PlatformConnection` is connected; a team sign-in code and a digest arrive from `info@team.marketing` on staging. Break-glass sign-in path tested. Ops §11b | Jom | |
+| No real team work in prod | Prod has no projects, tasks or client data entry made by hand. If any exists, confirm backups have been running since before it was entered | Jom | |
+| Rollback written and readable | The "Rollback" section below is current and Jom has read it | Jom | |
+| Tests green on the release commit | `npx tsc --noEmit`, `npm run lint`, `npm test` and the CI run on the commit being released | Claude | |
+
+## Switch-over day
+
+Order matters. MagnetOS keeps running untouched the whole time. Write down each old value before changing it, so rollback is a copy-paste.
+
+| Item | How to verify | Owner | Done |
+|---|---|---|---|
+| Before touching anything, record the current webhook URLs, domains and redirect URIs | A note in Vaultwarden lists every old value | Jom | |
+| Platform domain points at `platform-prod` | `curl -I https://<platform-domain>/api/health` returns 200 from the prod service | Jom | |
+| Google OAuth redirect URIs repointed | OAuth client in the Google Cloud console lists the platform callback URLs; sign in with Google on the platform domain completes | Jom | |
+| WhatsApp (Whapi) webhook repointed | Whapi channel settings show the platform URL; send a test message and see it in the platform | Jom | |
+| CallRail webhook repointed | CallRail integration settings show the platform URL; a test call or lead arrives | Jom | |
+| Stripe webhook repointed | Stripe dashboard webhook endpoint shows the platform URL; "Send test webhook" returns 2xx | Jom | |
+| GHL webhooks repointed | GHL marketplace app and workflow webhooks show the platform URL | Jom | |
+| n8n webhooks repointed | Each n8n workflow's webhook or HTTP node points at the platform URL; run one workflow | Jom | |
+| HighLevel connected in prod | Magnet's HighLevel locations authorized for the platform's app now, after the webhooks moved. Connection shows healthy | Jom | |
+| `OUTBOUND_MODE=live` set on `platform-prod` | Railway env shows `live`; redeploy; startup log shows live mode and schedulers started. Do this last | Jom | |
+| First live send checked | One real, expected send (for example a team digest from `info@team.marketing`) arrives. Agency end clients receive nothing automatic | Jom | |
+| Watch for the first hour | Sentry quiet; uptime check green; no refusal spikes in the outbound log | Jom | |
+
+### Rollback
+
+MagnetOS was never changed, so rollback is only pointing things back.
+1. Set `OUTBOUND_MODE=off` on `platform-prod` and redeploy. Nothing more is sent.
+2. Repoint each webhook (Whapi, CallRail, Stripe, GHL, n8n) back to MagnetOS, using the old values recorded above.
+3. Repoint the Google OAuth redirect URIs and the domain back.
+4. Disconnect HighLevel in the platform and reauthorize it in MagnetOS if its token stopped working (single-use refresh tokens).
+5. MagnetOS carries on as before. Fix the platform, then try again.
+
+## After go-live
+
+| Item | How to verify | Owner | Done |
+|---|---|---|---|
+| MagnetOS still untouched and running until a deliberate decision to retire it | Its jobs and webhooks are quiet; the platform handles all traffic. Don't switch it off in the first week | Jom | |
+| Backups ran after launch | Dead-man check green; fresh dump in `/var/backups/platform/` and at the target each morning for a week | Jom | |
+| Monthly scrubbed restore into staging scheduled | Calendar entry exists; first drill done (ops §3, §6) | Jom | |
+| Move triggers watched monthly | VPS 1 disk under 70 %, I/O wait under 20 %, analytics detail under 50 GB, first paying agency beyond Magnet. If MagnetOS is switched off, plan restarts and pgBackRest (ops §2) | Jom | |
+| Online-migration conventions now apply | New migrations use lock timeout, batched backfills, `NOT VALID`/`VALIDATE` and single-statement `CONCURRENTLY` files. A failed one follows the failed-migration runbook (ops §4) | Claude | |
+| Slow log reviewed weekly | Look at the Postgres slow-query log for the app roles | Jom | |
+| OAuth approvals still pending are tracked | Meta review, Ads Standard access, Gmail restricted-scope verification: each has an owner and a date | Jom | |
+| Secret rotation scheduled yearly | Calendar entry for the encryption key and database passwords. Runbook: secret-rotation | Jom | |
