@@ -34,10 +34,23 @@ describe("instrumentation under safe mode", () => {
   });
 
   it("starts the scheduler and workers in production when OUTBOUND_MODE is live", async () => {
-    process.env = { ...ENV, NEXT_RUNTIME: "nodejs", NODE_ENV: "production", OUTBOUND_MODE: "live", WHATSAPP_PROVIDER: "whapi" };
+    process.env = { ...ENV, NEXT_RUNTIME: "nodejs", NODE_ENV: "production", OUTBOUND_MODE: "live", WHATSAPP_PROVIDER: "whapi", REDIS_URL: "redis://r:6379" };
     await register();
     expect(startScheduler).toHaveBeenCalledTimes(1);
     expect(startCrmWebhookWorker).toHaveBeenCalledTimes(1);
     expect(startVaultWorker).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no BullMQ workers in production without REDIS_URL (no silent inline fallback)", async () => {
+    const env = { ...ENV, NEXT_RUNTIME: "nodejs", NODE_ENV: "production", OUTBOUND_MODE: "live", WHATSAPP_PROVIDER: "whapi" } as Record<string, string | undefined>;
+    delete env.REDIS_URL;
+    process.env = env as NodeJS.ProcessEnv;
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    await register();
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+    expect(startScheduler).toHaveBeenCalledTimes(1);
+    expect(startCrmWebhookWorker).not.toHaveBeenCalled();
+    expect(startVaultWorker).not.toHaveBeenCalled();
   });
 });

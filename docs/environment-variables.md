@@ -260,6 +260,21 @@ STRIPE_SECRET_KEY="sk_live_..."
 # STRIPE_WEBHOOK_SECRET="whsec_..."
 ```
 
+### Operations (health, Redis, dead-man pings)
+
+`GET /api/health` is public and returns only `{ ok, db, redis }` (`ok` / `fail` / `skipped`): 200 when healthy, 503 otherwise (Railway healthcheck). DB check has a 2 s timeout.
+
+```bash
+# REQUIRED when NODE_ENV=production: missing -> /api/health 503 and BullMQ workers
+# are not started (no silent inline fallback). Unset in local dev (health: redis "skipped").
+REDIS_URL="redis://..."
+# One per nightly job, Healthchecks.io-style URL; unset = no ping. Name is upper-cased,
+# non-alphanumerics become "_" (heartbeat("analytics-fetch") -> HEARTBEAT_URL_ANALYTICS_FETCH).
+HEARTBEAT_URL_OVERDUE="https://hc-ping.com/..."
+HEARTBEAT_URL_RETENTION="https://hc-ping.com/..."
+HEARTBEAT_URL_ANALYTICS_FETCH="https://hc-ping.com/..."
+```
+
 **Deployment:** App runs on **Railway** (Docker). `vercel.json` crons do **not** run — email digests are scheduled via `node-cron` inside `instrumentation.ts`.
 
 **Note:** Google Drive integration reuses the Gmail OAuth credentials (`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`). The refresh token must include the `https://www.googleapis.com/auth/drive.file` scope in addition to Gmail scopes.

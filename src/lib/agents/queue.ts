@@ -5,6 +5,9 @@ let connection: IORedis | null = null
 
 export function getRedisConnection(): IORedis {
   if (!connection) {
+    if (process.env.NODE_ENV === 'production' && !process.env.REDIS_URL?.trim()) {
+      console.error('[redis] REDIS_URL is not set in production: queues are unavailable and inline fallbacks are active (health reports 503)')
+    }
     connection = new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
       maxRetriesPerRequest: null,
       // Don't retry forever in dev — fail fast so the fallback kicks in
