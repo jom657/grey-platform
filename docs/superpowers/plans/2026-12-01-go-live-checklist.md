@@ -28,13 +28,13 @@ Slow approvals and base infrastructure. Start the approvals now: they have long 
 | Grey Google Ads manager account created and Ads API developer token (Basic access) applied for | Ads API Center shows the token status. Parity §9 | Jom | |
 | YouTube OAuth client created in the team.marketing Google Cloud project | Client ID exists in the console. Parity §9 | Jom | |
 | Grey account `info@team.marketing` hardened | Hardware-key 2-step verification on; a second super-admin exists; recovery email and phone documented in Vaultwarden (ops §10). Open the Vaultwarden entry and the Workspace admin security page | Jom | |
-| Backup storage target chosen | Decision recorded: Backblaze B2, Cloudflare R2, or VPS 2 after freeing disk (ops §6). Target bucket or path exists | Jom | |
+| Backup storage target chosen | Decision recorded: Backblaze B2, Cloudflare R2, or VPS 2 after freeing disk (ops §6). Target bucket or path exists: list it (for example `rclone lsd <remote>:<bucket>` or `ls` on the VPS 2 folder) and it responds | Jom | |
 | Secrets escrowed in Vaultwarden | Vaultwarden has entries for `AGENT_ENCRYPTION_KEYS`, every `platform_*` database password, `AUTH_SECRET`, `CRON_SECRET`. Compare against the Railway env of each service. Ops §5.2 | Jom | |
-| Database network and TLS applied per the runbook | `ufw status` lists only Railway egress IPs and the VPS; `pg_hba.conf` has one `hostssl ... scram-sha-256` line per database and role and no `trust` or `md5`; a client with `sslmode=verify-full` and `PGSSLROOTCERT` connects. Runbook: db-roles-and-network | Jom | |
+| Database network and TLS applied per the runbook | `ufw status` lists only Railway's static egress IPs (from the static IP setting, a Railway Pro feature; see the runbook) and the VPS; `pg_hba.conf` has one `hostssl ... scram-sha-256` line per database and role and no `trust` or `md5`; a client with `sslmode=verify-full` and `PGSSLROOTCERT` connects. Runbook: db-roles-and-network | Jom | |
 | Dev-tunnel `pg_hba` rule applied | Only `host platform_dev,platform_shadow platform_dev_web,platform_dev_migrate 127.0.0.1/32 scram-sha-256` for dev | Jom | |
 | `REVOKE CONNECT ... FROM PUBLIC` applied on every database | `select datname, datacl from pg_database where datname like 'platform_%';` shows no PUBLIC grant. From the dev tunnel, a connection to `platform_staging` and `platform_prod` is refused | Jom | |
-| Per-env roles exist with timeouts | `\du+` and `select rolname, rolconfig from pg_roles where rolname like '%platform_%' or rolname like 'analytics_%';` show `statement_timeout` and `idle_in_transaction_session_timeout` on each role | Jom | |
-| Connection budget checked | `show max_connections;` (100) against the ops §5.3 table, MagnetOS pool included | Jom | |
+| Per-env roles exist with timeouts | `\du+` and `select rolname, rolconfig from pg_roles where rolname like 'platform\_%' or rolname like 'analytics\_%';` show `statement_timeout` and `idle_in_transaction_session_timeout` on each role | Jom | |
+| Connection budget checked | `show max_connections;` returns the expected value per the runbook (100 on 2026-12-01), checked against the ops §5.3 table, MagnetOS pool included | Jom | |
 | Redis settings verified on Railway Redis | `redis-cli config get maxmemory-policy` returns `noeviction`; `config get appendonly` returns `yes`. For staging and prod. Ops §9 | Jom | |
 | `/api/health` works as the Railway healthcheck | `curl https://<prod-host>/api/health` returns OK; stop Redis on staging and confirm it turns unhealthy (no silent fallback) | Claude | |
 
@@ -66,19 +66,21 @@ Prod is in the pre-launch window: `OUTBOUND_MODE=off`, `ANALYTICS_FETCH=on`. Mag
 
 Order matters. MagnetOS keeps running untouched the whole time. Write down each old value before changing it, so rollback is a copy-paste.
 
+Order, and why: (1) turn the platform live and prove it healthy while nothing points at it, (2) repoint OAuth redirect URIs, (3) repoint webhooks one at a time, (4) point the domain last. Until step 2 the platform receives nothing from outside, so being live early can't process a half-moved event. Each webhook has one URL, so at any moment an event goes to exactly one system: MagnetOS until its row is done, the platform after. **Accepted brief window:** between step 1 and the last webhook, both systems are live and both run their own schedulers. A scheduled job could run on each for a few minutes. We accept it because the platform sends nothing automatic to agency end clients, Magnet's own clients are the only overlap, and keeping MagnetOS in `live` is what makes rollback trivial. Don't leave this window open overnight. The opposite gap (a webhook hitting the platform while it is still `off`) can't happen, because step 1 comes first.
+
 | Item | How to verify | Owner | Done |
 |---|---|---|---|
 | Before touching anything, record the current webhook URLs, domains and redirect URIs | A note in Vaultwarden lists every old value | Jom | |
-| Platform domain points at `platform-prod` | `curl -I https://<platform-domain>/api/health` returns 200 from the prod service | Jom | |
-| Google OAuth redirect URIs repointed | OAuth client in the Google Cloud console lists the platform callback URLs; sign in with Google on the platform domain completes | Jom | |
-| WhatsApp (Whapi) webhook repointed | Whapi channel settings show the platform URL; send a test message and see it in the platform | Jom | |
-| CallRail webhook repointed | CallRail integration settings show the platform URL; a test call or lead arrives | Jom | |
-| Stripe webhook repointed | Stripe dashboard webhook endpoint shows the platform URL; "Send test webhook" returns 2xx | Jom | |
-| GHL webhooks repointed | GHL marketplace app and workflow webhooks show the platform URL | Jom | |
-| n8n webhooks repointed | Each n8n workflow's webhook or HTTP node points at the platform URL; run one workflow | Jom | |
+| 1. `OUTBOUND_MODE=live` set on `platform-prod`, then health verified | Railway env shows `live`; redeploy; startup log shows live mode and schedulers started; `curl https://<railway-prod-host>/api/health` returns OK (Railway's own host, the domain isn't moved yet) | Jom | |
+| 2. Google OAuth redirect URIs repointed | OAuth client in the Google Cloud console lists the platform callback URLs; sign in with Google on the Railway prod host completes | Jom | |
+| 3a. WhatsApp (Whapi) webhook repointed | Whapi channel settings show the platform URL; send a test message and see it in the platform | Jom | |
+| 3b. CallRail webhook repointed | CallRail integration settings show the platform URL; a test call or lead arrives | Jom | |
+| 3c. Stripe webhook repointed | Stripe dashboard webhook endpoint shows the platform URL; "Send test webhook" returns 2xx | Jom | |
+| 3d. GHL webhooks repointed | GHL marketplace app and workflow webhooks show the platform URL | Jom | |
+| 3e. n8n webhooks repointed | Each n8n workflow's webhook or HTTP node points at the platform URL; run one workflow | Jom | |
+| 4. Platform domain points at `platform-prod` | `curl -I https://<platform-domain>/api/health` returns 200 from the prod service | Jom | |
 | HighLevel connected in prod | Magnet's HighLevel locations authorized for the platform's app now, after the webhooks moved. Connection shows healthy | Jom | |
-| `OUTBOUND_MODE=live` set on `platform-prod` | Railway env shows `live`; redeploy; startup log shows live mode and schedulers started. Do this last | Jom | |
-| First live send checked | One real, expected send (for example a team digest from `info@team.marketing`) arrives. Agency end clients receive nothing automatic | Jom | |
+| First live send checked | One real, expected send (for example a team digest from `info@team.marketing`) arrives. Agency end clients got nothing automatic: in the outbound log and the `EmailQueue` table, filter by agency client recipients since go-live and confirm zero rows (CallRail lead alerts are the only allowed exception) | Jom | |
 | Watch for the first hour | Sentry quiet; uptime check green; no refusal spikes in the outbound log | Jom | |
 
 ### Rollback
