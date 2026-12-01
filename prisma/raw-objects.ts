@@ -9,4 +9,8 @@ export type RawObject = {
   table: string;
 };
 
-export const RAW_OBJECTS: readonly RawObject[] = [];
+export const RAW_OBJECTS: readonly RawObject[] = [
+  { name: "Project_name_trgm_idx", kind: "index", table: "Project" },
+  { name: "ProjectTemplate_name_trgm_idx", kind: "index", table: "ProjectTemplate" },
+  { name: "EmailTemplate_name_trgm_idx", kind: "index", table: "EmailTemplate" },
+];

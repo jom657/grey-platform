@@ -14,7 +14,8 @@
     "db:seed": "tsx prisma/seed.ts",
     "test": "jest",
     "db:seed:canary": "tsx prisma/seed-canary.ts",
-    "test:tenant": "jest --runInBand src/lib/tenant/__tests__/tenant-db.integration.test.ts"
+    "test:tenant": "jest --runInBand src/lib/tenant/__tests__/tenant-db.integration.test.ts",
+    "test:fk-indexes": "jest --runInBand src/lib/__tests__/fk-index-coverage.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.82.0",

@@ -163,6 +163,7 @@ model Project {
   @@index([magnetClientId])
   @@index([clientAccountId])
   @@index([ghlLocationId])
+  @@index([ownerId])
 }
 
 // Canonical business-level client record — the single source of truth for
@@ -288,6 +289,7 @@ model ClientAccount {
   @@index([magnetClientId])
   @@index([ghlLocationId])
   @@index([stripeCustomerId])
+  @@index([agencyId])
 }
 
 model Subproject {
@@ -323,6 +325,7 @@ model Subproject {
   waGroupDefaults WhatsappGroup[] @relation("WaGroupDefaultSubproject")
 
   @@index([projectId])
+  @@index([departmentId])
 }
 
 model Column {
@@ -338,6 +341,7 @@ model Column {
   tasks      Task[]
 
   @@index([subprojectId])
+  @@index([projectId])
 }
 
 model Task {
@@ -388,6 +392,11 @@ model Task {
   clientUpdateLinks    ClientUpdateTask[]
 
   @@index([subprojectId])
+  @@index([columnId])
+  @@index([creatorId])
+  @@index([defaultEmailTemplateId])
+  @@index([projectId])
+  @@index([dueDate])
 }
 
 model TaskLink {
@@ -414,6 +423,9 @@ model Subtask {
   task     Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
   assignee User?         @relation("SubtaskAssignee", fields: [assigneeId], references: [id])
   links    SubtaskLink[]
+
+  @@index([assigneeId])
+  @@index([taskId])
 }
 
 model SubtaskLink {
@@ -424,6 +436,8 @@ model SubtaskLink {
   subtaskId String
 
   subtask Subtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
+
+  @@index([subtaskId])
 }
 
 model Comment {
@@ -436,6 +450,9 @@ model Comment {
 
   task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   author User @relation(fields: [authorId], references: [id])
+
+  @@index([authorId])
+  @@index([taskId])
 }
 
 enum EmailReplyStatus {
@@ -492,6 +509,7 @@ model Attachment {
   uploadedBy User @relation(fields: [uploadedById], references: [id])
 
   @@index([taskId])
+  @@index([uploadedById])
 }
 
 enum Role {
@@ -772,6 +790,7 @@ model OfferingSection {
   section  FormSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
 
   @@unique([offeringId, sectionId])
+  @@index([sectionId])
 }
 
 // Notification System Models
@@ -795,6 +814,8 @@ model Notification {
   createdAt    DateTime         @default(now())
 
   @@index([userId, isRead])
+  @@index([taskId])
+  @@index([createdAt])
 }
 
 model Reminder {
@@ -813,6 +834,7 @@ model Reminder {
 
   @@index([triggerAt, status])
   @@index([userId])
+  @@index([taskId])
 }
 
 model UserNotificationPreference {
@@ -924,6 +946,8 @@ model EmailQueue {
 
   @@index([userId, status])
   @@index([status, createdAt])
+  @@index([projectId])
+  @@index([taskId])
 }
 
 model Invitation {
@@ -940,6 +964,7 @@ model Invitation {
 
   @@index([email])
   @@index([token])
+  @@index([createdBy])
 }
 
 model PasswordResetToken {
@@ -966,6 +991,7 @@ model AgentAccessKey {
   createdBy User @relation("AgentAccessKeyCreator", fields: [createdById], references: [id], onDelete: Cascade)
 
   @@index([key])
+  @@index([createdById])
 }
 
 // Project Template Models
@@ -981,6 +1007,8 @@ model ProjectTemplate {
   createdBy User             @relation("TemplateCreator", fields: [createdById], references: [id])
   columns   TemplateColumn[]
   tasks     TemplateTask[]
+
+  @@index([createdById])
 }
 
 model TemplateColumn {
@@ -992,6 +1020,8 @@ model TemplateColumn {
 
   template ProjectTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   tasks    TemplateTask[]
+
+  @@index([templateId])
 }
 
 model TemplateTask {
@@ -1011,6 +1041,10 @@ model TemplateTask {
   departments          Department[]      @relation("TemplateTaskDepartments")
   subtasks             TemplateSubtask[]
   defaultEmailTemplate EmailTemplate?    @relation("TemplateTaskDefaultEmail", fields: [defaultEmailTemplateId], references: [id], onDelete: SetNull)
+
+  @@index([columnId])
+  @@index([defaultEmailTemplateId])
+  @@index([templateId])
 }
 
 model TemplateSubtask {
@@ -1024,6 +1058,9 @@ model TemplateSubtask {
   task     TemplateTask          @relation(fields: [taskId], references: [id], onDelete: Cascade)
   assignee User?                 @relation("TemplateSubtaskAssignee", fields: [assigneeId], references: [id])
   links    TemplateSubtaskLink[]
+
+  @@index([assigneeId])
+  @@index([taskId])
 }
 
 model TemplateSubtaskLink {
@@ -1034,6 +1071,8 @@ model TemplateSubtaskLink {
   subtaskId String
 
   subtask TemplateSubtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
+
+  @@index([subtaskId])
 }
 
 // System-level settings singleton
@@ -1129,6 +1168,8 @@ model Automation {
   skillRuns      SkillRun[]
 
   @@index([enabled, nextRunAt])
+  @@index([createdById])
+  @@index([skillId])
 }
 
 model AutomationClient {
@@ -1151,6 +1192,7 @@ model AutomationClient {
 
   @@unique([automationId, clientAccountId])
   @@index([automationId, enabled])
+  @@index([clientAccountId])
 }
 
 // Project Overview Models
@@ -1187,6 +1229,8 @@ model OverviewCredential {
   position    Int             @default(0)
   // Set when the password lives in Vaultwarden (password is then null).
   vaultItemId String?
+
+  @@index([overviewId])
 }
 
 model OverviewChecklistItem {
@@ -1196,6 +1240,8 @@ model OverviewChecklistItem {
   title      String
   completed  Boolean         @default(false)
   position   Int             @default(0)
+
+  @@index([overviewId])
 }
 
 model OverviewLink {
@@ -1205,6 +1251,8 @@ model OverviewLink {
   title      String?
   url        String
   position   Int             @default(0)
+
+  @@index([overviewId])
 }
 
 model OverviewFile {
@@ -1221,6 +1269,9 @@ model OverviewFile {
   uploadedById String
   uploadedBy   User            @relation(fields: [uploadedById], references: [id])
   createdAt    DateTime        @default(now())
+
+  @@index([overviewId])
+  @@index([uploadedById])
 }
 
 // Activity Log
@@ -1242,6 +1293,8 @@ model ActivityLog {
 
   @@index([projectId, createdAt])
   @@index([subprojectId, createdAt])
+  @@index([taskId])
+  @@index([userId])
 }
 
 // Project Chat
@@ -1262,6 +1315,8 @@ model ProjectMessage {
   attachments ProjectMessageAttachment[]
 
   @@index([projectId, createdAt])
+  @@index([authorId])
+  @@index([replyToId])
 }
 
 model ProjectMessageAttachment {
@@ -1276,6 +1331,8 @@ model ProjectMessageAttachment {
   storageType  String  @default("local")
 
   message ProjectMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
 }
 
 model ProjectMessageReadCursor {
@@ -1287,6 +1344,7 @@ model ProjectMessageReadCursor {
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@id([userId, projectId])
+  @@index([projectId])
 }
 
 // ─── WhatsApp Integration ────────────────────────────────────────────────────
@@ -1324,6 +1382,8 @@ model WhatsappGroup {
   project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
   defaultSubproject Subproject?       @relation("WaGroupDefaultSubproject", fields: [defaultSubprojectId], references: [id], onDelete: SetNull)
   messages          WhatsappMessage[]
+
+  @@index([defaultSubprojectId])
 }
 
 model WhatsappMessage {
@@ -1347,6 +1407,8 @@ model WhatsappMessage {
   task  Task?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
   @@index([groupId, timestamp])
+  @@index([taskId])
+  @@index([timestamp])
 }
 
 // ─── Agents Module ────────────────────────────────────────────────────────────
@@ -1369,6 +1431,7 @@ model ApiKey {
   createdAt    DateTime   @default(now())
 
   @@unique([provider, keyName])
+  @@index([createdById])
 }
 
 model Client {
@@ -1416,6 +1479,7 @@ model Client {
 
   @@index([slug])
   @@index([ghlLocationId])
+  @@index([createdById])
 }
 
 model Agent {
@@ -1550,6 +1614,7 @@ model KnowledgeDocument {
   chunks KnowledgeChunk[]
 
   @@index([clientId, status])
+  @@index([createdById])
 }
 
 model KnowledgeChunk {
@@ -1597,6 +1662,9 @@ model AgentConversation {
   skillRuns SkillRun[]
 
   @@index([clientId, agentId])
+  @@index([agentId])
+  @@index([projectId])
+  @@index([startedById])
 }
 
 enum MessageRole {
@@ -1648,6 +1716,7 @@ model AgentMemory {
   updatedAt       DateTime   @updatedAt
 
   @@index([clientId, agentId, active])
+  @@index([agentId])
 }
 
 enum SkillType {
@@ -1707,6 +1776,8 @@ model Skill {
   runs          SkillRun[]
   scheduledRuns ScheduledSkill[]
   automations   Automation[]
+
+  @@index([createdById])
 }
 
 // One scheduled, recurring run of a skill. The in-process scheduler ticks
@@ -1744,6 +1815,7 @@ model ScheduledSkill {
   @@index([enabled, nextRunAt])
   @@index([clientId])
   @@index([skillId])
+  @@index([createdById])
 }
 
 model AgentSkill {
@@ -1756,6 +1828,7 @@ model AgentSkill {
   config  Json?
 
   @@unique([agentId, skillId])
+  @@index([skillId])
 }
 
 model SkillRun {
@@ -1789,6 +1862,10 @@ model SkillRun {
   @@index([clientId, status])
   @@index([status, queuedAt])
   @@index([automationId])
+  @@index([agentId])
+  @@index([clientAccountId])
+  @@index([conversationId])
+  @@index([skillId])
 }
 
 model ContentOutput {
@@ -1841,6 +1918,7 @@ model EmailTemplate {
   sends                  ClientUpdate[] @relation("EmailTemplateSends")
 
   @@index([enabled, name])
+  @@index([createdById])
 }
 
 model ClientUpdate {
@@ -1873,6 +1951,8 @@ model ClientUpdate {
 
   @@index([projectId, createdAt])
   @@index([clientId, status])
+  @@index([emailTemplateId])
+  @@index([triggeredById])
 }
 
 model ClientUpdateTask {
@@ -1905,6 +1985,7 @@ model EmailVerificationCode {
   createdAt  DateTime  @default(now())
 
   @@index([email, createdAt])
+  @@index([expiresAt])
 }
 
 // ─── HighLevel (GHL) integration ─────────────────────────────────────────
@@ -2038,6 +2119,7 @@ model ApprovalBoard {
   items     ApprovalItem[]
 
   @@index([projectId])
+  @@index([createdById])
 }
 
 model ApprovalItem {
@@ -2064,6 +2146,7 @@ model ApprovalItem {
 
   @@unique([boardId, driveFileId])
   @@index([boardId])
+  @@index([decidedById])
 }
 
 // Persisted snapshot of an on-demand, single-client analytics result (Site
@@ -2987,6 +3070,7 @@ model CallrailLead {
   updatedAt         DateTime      @updatedAt
 
   @@index([status, callStartedAt])
+  @@index([clientAccountId])
 }
 
 model MetaConnection {
@@ -3090,6 +3174,7 @@ model MuseKey {
   createdBy User    @relation("MuseKeyCreator", fields: [createdById], references: [id])
 
   @@index([projectId])
+  @@index([createdById])
 }
 
 // One row per Muse API call (incl. 401/429). Writes keep their response body
@@ -3109,6 +3194,7 @@ model MuseAuditLog {
 
   @@unique([keyId, idempotencyKey])
   @@index([projectId, createdAt])
+  @@index([createdAt])
 }
 
 // ─── Tools → Video editor (herk-edit-kit + HyperFrames on the sidecar) ───────
@@ -3163,6 +3249,9 @@ model VideoProject {
   versions            VideoVersion[]
 
   @@index([archivedAt, updatedAt])
+  @@index([clientAccountId])
+  @@index([createdById])
+  @@index([presetId])
 }
 
 model VideoSource {
@@ -3218,6 +3307,7 @@ model VideoMessage {
   createdAt   DateTime     @default(now())
 
   @@index([projectId, createdAt])
+  @@index([runId])
 }
 
 model VideoVersion {
@@ -3240,6 +3330,7 @@ model VideoVersion {
   createdAt               DateTime     @default(now())
 
   @@unique([projectId, number])
+  @@index([runId])
 }
 
 // ─── SEO Autopilot (Tools → SEO Fixes) ──────────────────────────────────────
@@ -3364,6 +3455,7 @@ model SeoFix {
   // in migration 20261027010000_seo_fix_open_unique (Prisma can't model it).
   @@index([clientAccountId, pageUrl, type])
   @@index([status, doneAt])
+  @@index([scanId])
 }
 
 // ── SEO Utils import (docs/superpowers/specs/2026-11-13-seo-utils-import-design.md) ──
