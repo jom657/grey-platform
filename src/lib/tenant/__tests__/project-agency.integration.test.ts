@@ -87,8 +87,8 @@ run("Project.agencyId enforced by the database", () => {
       await pool.query(`DELETE FROM "Project" WHERE id LIKE $1 OR name LIKE $1`, [`${tag}%`]);
       await pool.query(`DELETE FROM "ClientAccount" WHERE id LIKE $1`, [`${tag}%`]);
       await pool.query(`DELETE FROM "Agency" WHERE id LIKE $1`, [`${tag}%`]);
-      // The CLIENT user the portal-access test creates (E2).
-      await pool.query(`DELETE FROM "User" WHERE email = $1 AND role = 'CLIENT'`, [`${tag.toLowerCase()}@example.test`]);
+      // The CLIENT users the portal-access tests create (E2).
+      await pool.query(`DELETE FROM "User" WHERE email LIKE $1 AND role = 'CLIENT'`, [`${tag.toLowerCase()}%@example.test`]);
       await pool.end();
     }
     await prisma?.$disconnect?.();
@@ -235,6 +235,20 @@ run("Project.agencyId enforced by the database", () => {
     expect([...(await findBlockedRecipients([wlEmail, houseEmail], B))]).toEqual([houseEmail]);
   }, 30_000);
 
+  it("a project moved to another client drops the previous client's portal users (E2 review ruling)", async () => {
+    const c1 = await newClient("moveA", A);
+    const c2 = await newClient("moveB", B);
+    const p = await newProject("moveP", c1, A);
+    const email = `${tag.toLowerCase()}-moved@example.test`;
+    const u = await prisma.user.create({ data: { email, role: "CLIENT", isActive: true, clientOf: { connect: { id: p } } } });
+    const { setClientAccountProject } = await import("@/actions/clients");
+    await setClientAccountProject(c2, p, { reassign: true });
+    const after = await prisma.project.findUnique({ where: { id: p }, select: { agencyId: true, clientAccountId: true, clientUsers: { select: { id: true } } } });
+    expect(after).toMatchObject({ agencyId: B, clientAccountId: c2, clientUsers: [] });
+    // No other project: switched off, so no sign-in code for the old client in the new agency.
+    expect(await prisma.user.findUnique({ where: { id: u.id }, select: { isActive: true } })).toEqual({ isActive: false });
+  }, 30_000);
+
   describe("a copied white-label project (no client, keeps its agency)", () => {
     let copyId: string;
     let copyTaskId: string;
@@ -286,6 +300,19 @@ run("Project.agencyId enforced by the database", () => {
       expect(user).toMatchObject({ role: "CLIENT", clientOf: [{ id: copyId }] });
       const { assignClientToProject } = await import("@/lib/onboarding/assign-client");
       await expect(assignClientToProject({ projectId: copyId, clientEmail: email })).resolves.toMatchObject({ clientUserId: expect.any(String) });
+    }, 30_000);
+
+    it("pickSender resolves the agency from Project.agencyId, never the house (E2 review)", async () => {
+      const { agencyIdForContext, pickSender } = await import("@/lib/platform/sender");
+      expect(await agencyIdForContext({ projectId: copyId })).toBe(A);
+      // A stray agencyId never wins over the project.
+      expect(await agencyIdForContext({ projectId: copyId, agencyId: "agency_magnet" })).toBe(A);
+      const picked = await pickSender({ projectId: copyId, agencyId: "agency_magnet" });
+      // platform_dev may have no sender for A: then NONE, never another agency's sender.
+      if (picked.kind === "NONE") expect(picked.reason).not.toMatch(/not found/i);
+      else expect(picked.agencyId).toBe(A);
+      const { brandForContext } = await import("@/lib/platform/agency-brand");
+      expect((await brandForContext({ projectId: copyId })).name).toBe(A);
     }, 30_000);
 
     it("MCP project reads report its agency", async () => {

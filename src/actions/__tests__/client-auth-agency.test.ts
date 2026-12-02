@@ -13,8 +13,10 @@ jest.mock("@/lib/email", () => ({ sendEmail, TEAM_EMAIL: "team" }));
 const emailContextForUser = jest.fn(async () => ({ projectId: "p1" }));
 const emailBrandForUser = jest.fn(async (ctx: unknown) => (ctx === "team" ? null : { name: "Bravo Digital", logoUrl: null }));
 jest.mock("@/lib/email-context", () => ({ emailContextForUser, emailBrandForUser }));
+jest.mock("@/lib/platform/sender", () => ({ agencyIdForContext: jest.fn(async () => "ag_b") }));
 
 import { requestClientCode } from "../client-auth";
+import { signBrandToken } from "@/lib/platform/brand-link";
 
 const ENV = { ...process.env };
 beforeEach(() => {
@@ -73,11 +75,24 @@ it("emails CLIENT users as their project's agency (context from the user, Task E
   expect(sendEmail.mock.calls[0][0].react.props.brandName).toBe("Bravo Digital");
 });
 
-it("a client whose agency has no sender is told so on the sign-in page (E2 follow-up)", async () => {
+it("no sender: anyone without the address's signed link gets the generic answer (no enumeration)", async () => {
+  process.env.AUTH_SECRET = "E2_test_secret";
+  findUnique.mockResolvedValue({ id: "c1", role: "CLIENT", isActive: true, agencyId: null });
+  sendEmail.mockResolvedValue({ success: false, error: "Agency sender not connected", noSender: true });
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  await expect(requestClientCode("c@d.test")).resolves.toMatchObject({ success: true });
+  await expect(requestClientCode("c@d.test", "ag_b")).resolves.toMatchObject({ success: true });
+  await expect(requestClientCode("c@d.test", signBrandToken("ag_b", "x@y.test"))).resolves.toMatchObject({ success: true });
+  await expect(requestClientCode("c@d.test", signBrandToken("ag_other", "c@d.test"))).resolves.toMatchObject({ success: true });
+  warn.mockRestore();
+});
+
+it("no sender: the address's own signed welcome link shows 'contact your agency'", async () => {
+  process.env.AUTH_SECRET = "E2_test_secret";
   findUnique.mockResolvedValue({ id: "c1", role: "CLIENT", isActive: true, agencyId: null });
   sendEmail.mockResolvedValueOnce({ success: false, error: "Agency sender not connected", noSender: true });
   const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-  await expect(requestClientCode("c@d.test")).resolves.toEqual({
+  await expect(requestClientCode("c@d.test", signBrandToken("ag_b", "c@d.test"))).resolves.toEqual({
     error: "Your sign-in email isn't set up yet, contact your agency.",
   });
   warn.mockRestore();

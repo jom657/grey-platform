@@ -13,9 +13,11 @@ type Step = "email" | "code";
 
 interface ClientLoginFormProps {
   initialEmail?: string;
+  /** The signed brand token from a welcome link (`?b=`), passed back with the code request. */
+  brandToken?: string;
 }
 
-export function ClientLoginForm({ initialEmail = "" }: ClientLoginFormProps) {
+export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFormProps) {
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
@@ -49,7 +51,7 @@ export function ClientLoginForm({ initialEmail = "" }: ClientLoginFormProps) {
     e?.preventDefault();
     setError(null);
     startTransition(async () => {
-      const result = await requestClientCode(email);
+      const result = await requestClientCode(email, brandToken ?? null);
       if ("error" in result) {
         setError(result.error);
         return;

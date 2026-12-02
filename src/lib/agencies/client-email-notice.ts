@@ -114,3 +114,22 @@ export async function safeClientEmailState(agencyId: string): Promise<ClientEmai
     return { state: "NOT_READY", reason: "Couldn't check client email" };
   }
 }
+
+/**
+ * Read-only state for the agency portal (E2 review): one read, never a write
+ * and never a sender lookup. The date is set by the send path and the team's
+ * agency page; until then the portal shows nothing.
+ */
+export async function readClientEmailState(agencyId: string, now: Date = new Date()): Promise<ClientEmailState> {
+  try {
+    const agency = await prisma.agency.findUnique({
+      where: { id: agencyId },
+      select: { replyToEmail: true, clientEmailStartsAt: true },
+    });
+    if (!agency?.replyToEmail?.trim() || !agency.clientEmailStartsAt) return { state: "NOT_READY", reason: "Not started" };
+    const startsAt = agency.clientEmailStartsAt;
+    return now.getTime() < startsAt.getTime() ? { state: "SCHEDULED", startsAt } : { state: "ON", startsAt };
+  } catch {
+    return { state: "NOT_READY", reason: "Couldn't check client email" };
+  }
+}

@@ -83,15 +83,14 @@ export type ReadThreadResult =
   | { ok: true; messages: ThreadMessage[] }
   | { ok: false; reason: "not_configured" | "no_scope" | "error"; error?: string };
 
-const AGENCY_INBOX = "info@magnetmarketingseo.com";
-
 /**
  * Addresses that are us: never a reply's recipient, never "the client's latest
- * message". The agency inbox plus every connected agency mailbox (known once it
- * has been resolved, which every reply flow does by reading the thread first).
+ * message". Every connected agency mailbox (known once it has been resolved,
+ * which every reply flow does by reading the thread first), plus
+ * AGENCY_EMAIL_DOMAINS below. No built-in address (E2 review: no Magnet fallback).
  */
 export function ownAddresses(): string[] {
-  return [...new Set([AGENCY_INBOX, ...(mem.inboxEmails ?? [])].map((a) => a.toLowerCase()))];
+  return [...new Set([...(mem.inboxEmails ?? [])].map((a) => a.toLowerCase()))];
 }
 
 // A mailbox on a public provider doesn't make everyone on that provider "us".
@@ -220,12 +219,13 @@ export function buildReplyRaw(a: {
   references: string[];
   /** Our own Message-ID, so a send can be found in the thread if its outcome is unknown. */
   messageId?: string;
-  /** The mailbox it goes out from (the agency's Gmail login's address). */
-  fromEmail?: string;
+  /** The mailbox it goes out from (the agency's Gmail login's address). Required: there is no default sender. */
+  fromEmail: string;
   /** The display name: the project's agency's brand (E2). */
   fromName: string;
 }): string {
-  const fromEmail = a.fromEmail || AGENCY_INBOX;
+  const fromEmail = a.fromEmail.trim();
+  if (!fromEmail || /[\r\n]/.test(fromEmail)) throw new Error("A reply needs the sending mailbox's address");
   const headers = [`From: ${encodeAddress(a.fromName, fromEmail)}`, `To: ${a.to.join(", ")}`];
   if (a.cc.length) headers.push(`Cc: ${a.cc.join(", ")}`);
   headers.push(`Subject: ${encodeHeaderValue(a.subject.replace(/[\r\n]+/g, " "))}`);

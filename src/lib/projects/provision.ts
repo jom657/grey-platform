@@ -1,5 +1,6 @@
 import { ProjectKind } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { releasePortalUsersOnClientChange, snapshotProjectClients } from "@/lib/agencies/portal-access";
 import { newClientEmailError } from "@/lib/clients/new-client";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
@@ -159,7 +160,10 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
       );
       clientAccountId = ensured.id;
       // The project takes its client's agency (the composite FK requires it).
+      const before = await snapshotProjectClients([projectId]);
       await prisma.project.update({ where: { id: projectId }, data: { clientAccountId, agencyId: agency.id } });
+      // Portal users of the project's earlier (client-less) life don't carry over (E2 review).
+      await releasePortalUsersOnClientChange(before);
     }
     const added = serviceCodes.length > 0 && clientAccountId ? await addProjectServices(projectId, serviceCodes) : 0;
     const rows = await listProjectServiceRows(projectId);

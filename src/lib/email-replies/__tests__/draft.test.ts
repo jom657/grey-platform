@@ -54,6 +54,8 @@ const clientMsg: ThreadMessage = {
 beforeEach(() => {
   jest.clearAllMocks();
   process.env.GMAIL_USER_EMAIL = "info@magnetmarketingseo.com";
+  // No built-in own address any more (E2 review): the agency domain comes from the env here.
+  process.env.AGENCY_EMAIL_DOMAINS = "magnetmarketingseo.com";
   db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
   db.task.findUnique.mockResolvedValue(TASK);
   db.task.findMany.mockResolvedValue([

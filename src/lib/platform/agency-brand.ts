@@ -30,7 +30,11 @@ export async function clientPortalBrand(userId: string): Promise<AgencyBrand | n
   return first ? getAgencyBrand(first.agencyId) : null;
 }
 
-/** An agency's brand by id for a public page (the client sign-in link), or null when unknown. */
+/**
+ * An agency's brand by id, or null when unknown. For the public sign-in page,
+ * call it only with an id from a verified brand token (verifyBrandToken in
+ * ./brand-link.ts), never with a raw query value.
+ */
 export async function agencyBrandOrNull(agencyId: string | null | undefined): Promise<AgencyBrand | null> {
   if (!agencyId) return null;
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { brandName: true, logoUrl: true } });

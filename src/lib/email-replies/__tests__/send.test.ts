@@ -27,6 +27,7 @@ jest.mock("@/lib/platform/sender", () => ({
   })),
 }));
 jest.mock("@/lib/agencies/client-email-notice", () => ({ clientEmailGate: jest.fn(async () => ({ open: true })) }));
+jest.mock("@/lib/agencies/recipients", () => ({ findBlockedRecipients: jest.fn(async () => new Set()) }));
 
 import prisma from "@/lib/prisma";
 import { readThread, sendGmailReply, type ThreadMessage } from "@/lib/email-replies/gmail";

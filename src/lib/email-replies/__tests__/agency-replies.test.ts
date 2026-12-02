@@ -25,6 +25,7 @@ jest.mock("@/lib/email-replies/gmail", () => ({
   inboxAddress: jest.fn(),
 }));
 jest.mock("@/lib/platform/sender", () => ({ pickSender: jest.fn() }));
+jest.mock("@/lib/agencies/recipients", () => ({ findBlockedRecipients: jest.fn(async () => new Set()) }));
 
 import prisma from "@/lib/prisma";
 import { requestDraft } from "@/lib/email-replies/draft";
@@ -32,6 +33,7 @@ import { inboxAddress, readThread, sendGmailReply } from "@/lib/email-replies/gm
 import { sendEmailReply } from "@/lib/email-replies/send";
 import { pickSender } from "@/lib/platform/sender";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
+import { findBlockedRecipients } from "@/lib/agencies/recipients";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const send = sendGmailReply as jest.Mock;
@@ -161,4 +163,22 @@ it("requestDraft no longer refuses a white-label agency's task", async () => {
   const tx = { emailReply: { updateMany: jest.fn(), create: jest.fn(async () => ({ id: "E2_reply" })) } };
   (prisma as unknown as { $transaction: unknown }).$transaction = jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx));
   await expect(requestDraft("E2_task_bravo", {})).resolves.toEqual({ replyId: "E2_reply" });
+});
+
+it("refuses a reply when a recipient is another agency's client (checked against the project's agency)", async () => {
+  (findBlockedRecipients as jest.Mock).mockResolvedValueOnce(new Set(["owner@magnet-client.test"]));
+  db.emailReply.findUnique.mockResolvedValue(rowFor("E2_task_bravo"));
+  const r = await sendEmailReply("E2_reply", { ...edits, cc: ["owner@magnet-client.test"] }, "u1");
+  expect(r).toMatchObject({ ok: false, code: "INVALID", error: expect.stringMatching(/Another agency's client/) });
+  expect(findBlockedRecipients).toHaveBeenCalledWith(["owner@bravo-client.test", "owner@magnet-client.test"], BRAVO);
+  expect(send).not.toHaveBeenCalled();
+  expect(db.emailReply.updateMany).not.toHaveBeenCalled();
+});
+
+it("sends nothing when the recipient lookup fails", async () => {
+  (findBlockedRecipients as jest.Mock).mockRejectedValueOnce(new Error("db down"));
+  db.emailReply.findUnique.mockResolvedValue(rowFor("E2_task_bravo"));
+  const r = await sendEmailReply("E2_reply", edits, "u1");
+  expect(r).toMatchObject({ ok: false, code: "SEND_FAILED" });
+  expect(send).not.toHaveBeenCalled();
 });

@@ -13,7 +13,7 @@ jest.mock("@/lib/platform/sender", () => ({ pickSender: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { pickSender } from "@/lib/platform/sender";
-import { clientEmailGate, clientEmailNoticeText, noticeEndsAt, refreshClientEmailState } from "../client-email-notice";
+import { clientEmailGate, clientEmailNoticeText, noticeEndsAt, readClientEmailState, refreshClientEmailState } from "../client-email-notice";
 
 const db = prisma as unknown as { agency: Record<string, jest.Mock> };
 const pick = pickSender as jest.Mock;
@@ -90,5 +90,19 @@ describe("clientEmailGate: one rule, two kinds of mail", () => {
       open: false,
       reason: "Agency sender not connected",
     });
+  });
+});
+
+describe("readClientEmailState (agency portal): read-only", () => {
+  it("never writes or resolves a sender, even when the agency could start its notice", async () => {
+    expect(await readClientEmailState("E2_agency_bravo", NOW)).toMatchObject({ state: "NOT_READY" });
+    expect(db.agency.updateMany).not.toHaveBeenCalled();
+    expect(pick).not.toHaveBeenCalled();
+  });
+
+  it("shows a running notice and an ON state from the stored date", async () => {
+    row.clientEmailStartsAt = new Date("2026-12-09T12:00:00Z");
+    expect(await readClientEmailState("E2_agency_bravo", NOW)).toEqual({ state: "SCHEDULED", startsAt: row.clientEmailStartsAt });
+    expect(await readClientEmailState("E2_agency_bravo", new Date("2026-12-10T00:00:00Z"))).toMatchObject({ state: "ON" });
   });
 });

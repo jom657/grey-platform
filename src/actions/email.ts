@@ -789,7 +789,7 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
           userId: prefs.userId,
           status: "PENDING",
           type: { notIn: ["DAILY_DIGEST", "WEEKLY_DIGEST"] },
-          ...queueAgencyWhere(group.agencyId),
+          ...queueAgencyWhere(group.agencyId, group.includeUnscoped),
         },
         include: {
           task: { select: { id: true, title: true, subprojectId: true, project: { select: { id: true, name: true } } } },
@@ -976,7 +976,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
           userId: prefs.userId,
           type: { in: ["COMMENT_ADDED", "MENTION"] },
           createdAt: { gte: lastWeekStart, lt: weekStart },
-          ...queueAgencyWhere(group.agencyId),
+          ...queueAgencyWhere(group.agencyId, group.includeUnscoped),
         },
       });
 
@@ -1067,7 +1067,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
             userId: prefs.userId,
             status: "PENDING",
             type: { notIn: ["DAILY_DIGEST", "WEEKLY_DIGEST"] },
-            ...queueAgencyWhere(group.agencyId),
+            ...queueAgencyWhere(group.agencyId, group.includeUnscoped),
           },
           data: { status: "SENT", sentAt: new Date() },
         });

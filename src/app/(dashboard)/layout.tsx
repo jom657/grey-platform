@@ -61,10 +61,16 @@ export default async function DashboardLayout({
   // The client portal (CLIENT role) shows its agency's brand, sidebar included
   // (E2): the agency of the client's oldest portal project. The team keeps the
   // platform brand.
-  const agencyBrand = currentUser?.role === "CLIENT" ? await clientPortalBrand(session.user.id) : null;
+  // A CLIENT with no project yet gets the neutral platform name, never the
+  // house name (E2 review): only the team sees houseBrandName().
+  const isClientUser = currentUser?.role === "CLIENT";
+  const agencyBrand = isClientUser ? await clientPortalBrand(session.user.id) : null;
+  const platform = pickBrand(getPlatformBrand());
   const brand = agencyBrand
     ? { name: agencyBrand.name, logoLightUrl: agencyBrand.logoUrl, logoDarkUrl: agencyBrand.logoUrl, houseName: agencyBrand.name }
-    : { ...pickBrand(getPlatformBrand()), houseName: houseBrandName() };
+    : isClientUser
+      ? { ...platform, houseName: platform.name }
+      : { ...platform, houseName: houseBrandName() };
 
   // Loaded once (per-request cached) so every client component under the
   // dashboard can read the DB onboarding catalog via useCatalog().

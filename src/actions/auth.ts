@@ -99,6 +99,9 @@ export async function registerUser(
   }
 }
 
+const RESET_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const RESET_RATE_LIMIT_MAX = 3;
+
 export async function requestPasswordReset(
   _prevState: AuthState,
   formData: FormData
@@ -114,8 +117,18 @@ export async function requestPasswordReset(
     const user = await prisma.user.findUnique({ where: { email } });
 
     if (user) {
-      // Delete any existing tokens for this email
-      await prisma.passwordResetToken.deleteMany({ where: { email } });
+      // Per-address rate limit, like sign-in codes (E2 review): at most
+      // RESET_RATE_LIMIT_MAX links per address per 15 minutes. Over it, nothing
+      // is sent but the answer stays the same, so it reveals nothing.
+      const since = new Date(Date.now() - RESET_RATE_LIMIT_WINDOW_MS);
+      const recent = await prisma.passwordResetToken.count({ where: { email, createdAt: { gte: since } } });
+      if (recent >= RESET_RATE_LIMIT_MAX) {
+        console.warn("[auth] password reset rate limit reached, not sending");
+        return { success: true };
+      }
+      // Earlier links stop working (expired now, kept for the count); old rows go.
+      await prisma.passwordResetToken.deleteMany({ where: { email, createdAt: { lt: since } } });
+      await prisma.passwordResetToken.updateMany({ where: { email, expiresAt: { gt: new Date() } }, data: { expiresAt: new Date() } });
 
       const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
       const record = await prisma.passwordResetToken.create({

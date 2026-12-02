@@ -47,18 +47,34 @@ it("a CLIENT user with no project at all: an empty context, which sendEmail refu
 describe("digestGroupsForUser", () => {
   it("team and agency staff: one team digest", async () => {
     find.mockResolvedValue({ role: "MEMBER", clientOf: [] });
-    expect(await digestGroupsForUser("u1")).toEqual([{ agencyId: null, context: "team", brand: null }]);
+    expect(await digestGroupsForUser("u1")).toEqual([{ agencyId: null, context: "team", brand: null, includeUnscoped: true }]);
   });
 
   it("a CLIENT on projects of two agencies: one digest per agency, each in its own name, stable order", async () => {
+    // clientOf comes oldest first: Magnet's project is the oldest.
     find.mockResolvedValue({
       role: "CLIENT",
       clientOf: [{ agencyId: "agency_magnet" }, { agencyId: "E2_agency_bravo" }, { agencyId: "agency_magnet" }],
     });
     expect(await digestGroupsForUser("c1")).toEqual([
-      { agencyId: "E2_agency_bravo", context: { agencyId: "E2_agency_bravo" }, brand: { name: "Bravo Digital", logoUrl: "https://cdn.bravo.test/l.png" } },
-      { agencyId: "agency_magnet", context: { agencyId: "agency_magnet" }, brand: { name: "Magnet House", logoUrl: null } },
+      {
+        agencyId: "E2_agency_bravo",
+        context: { agencyId: "E2_agency_bravo" },
+        brand: { name: "Bravo Digital", logoUrl: "https://cdn.bravo.test/l.png" },
+        includeUnscoped: false,
+      },
+      { agencyId: "agency_magnet", context: { agencyId: "agency_magnet" }, brand: { name: "Magnet House", logoUrl: null }, includeUnscoped: true },
     ]);
+  });
+
+  it("queued mail about no task and no project goes to the oldest-project agency's digest, never stranded", () => {
+    expect(queueAgencyWhere("agency_magnet", true)).toEqual({
+      OR: [
+        { task: { project: { agencyId: "agency_magnet" } } },
+        { taskId: null, project: { agencyId: "agency_magnet" } },
+        { taskId: null, projectId: null },
+      ],
+    });
   });
 
   it("a CLIENT with no project gets no digest", async () => {

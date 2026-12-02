@@ -7,6 +7,9 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     user: { findUnique: jest.fn() },
     agency: { findUnique: jest.fn() },
+    // The one-mailbox guard (E2 review) reads these.
+    agencyConnection: { findMany: jest.fn() },
+    platformConnection: { findMany: jest.fn() },
   },
 }));
 jest.mock("@/lib/agencies/connections", () => ({ saveConnection: jest.fn() }));
@@ -59,7 +62,18 @@ beforeEach(() => {
   process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
   as("ADMIN");
   db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL" });
+  gmailRows = [];
+  greyEmail = null;
+  db.agencyConnection.findMany.mockImplementation(
+    async ({ where }: { where: { agencyId: { not: string }; label: { equals: string } } }) =>
+      gmailRows.filter((r) => r.agencyId !== where.agencyId.not && r.label.toLowerCase() === where.label.equals.toLowerCase()),
+  );
+  db.platformConnection.findMany.mockImplementation(async ({ where }: { where: { accountEmail: { equals: string } } }) =>
+    greyEmail && greyEmail.toLowerCase() === where.accountEmail.equals.toLowerCase() ? [{ id: "grey" }] : [],
+  );
 });
+let gmailRows: { agencyId: string; label: string }[] = [];
+let greyEmail: string | null = null;
 afterAll(() => {
   process.env = ENV;
 });
@@ -260,5 +274,35 @@ describe("callback route", () => {
     tokenResponse({}, 500);
     await cb(signAgencyGoogleState(STATE));
     expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, null, "plat-id");
+  });
+});
+
+describe("one mailbox per sender (E2 review)", () => {
+  const gmailLogin = (email: string) => {
+    const idToken = `h.${Buffer.from(JSON.stringify({ email, email_verified: true })).toString("base64url")}.s`;
+    tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
+  };
+
+  it("refuses a Gmail address that is already another agency's mailbox (any case)", async () => {
+    gmailRows = [{ agencyId: "agency_magnet", label: "info@magnet.test" }];
+    gmailLogin("INFO@Magnet.test");
+    const res = await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
+    expect(save).not.toHaveBeenCalled();
+    expect(res.headers.get("location")).toContain("google=error");
+  });
+
+  it("refuses the grey account's address as an agency mailbox", async () => {
+    greyEmail = "info@team.marketing";
+    gmailLogin("Info@Team.Marketing");
+    const res = await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
+    expect(save).not.toHaveBeenCalled();
+    expect(res.headers.get("location")).toContain("google=error");
+  });
+
+  it("lets an agency reconnect its own mailbox", async () => {
+    gmailRows = [{ agencyId: "a1", label: "hello@bravo.test" }];
+    gmailLogin("hello@bravo.test");
+    await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "hello@bravo.test" }, "hello@bravo.test", "plat-id");
   });
 });

@@ -4,7 +4,7 @@ import { agencyAuth } from "@/lib/auth";
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import { PortalSignOut } from "@/components/portal/PortalSignOut";
 import { ClientEmailNotice } from "@/components/agencies/ClientEmailNotice";
-import { safeClientEmailState } from "@/lib/agencies/client-email-notice";
+import { readClientEmailState } from "@/lib/agencies/client-email-notice";
 
 export async function generateMetadata(): Promise<Metadata> {
   const me = await agencyAuth();
@@ -16,7 +16,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const me = await agencyAuth();
   if (!me) redirect("/client-login");
-  const [brand, clientEmail] = await Promise.all([getAgencyBrand(me.agencyId), safeClientEmailState(me.agencyId)]);
+  // Read-only on page load: the notice date is set by the send path and the team's agency page.
+  const [brand, clientEmail] = await Promise.all([getAgencyBrand(me.agencyId), readClientEmailState(me.agencyId)]);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">

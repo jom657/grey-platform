@@ -7,6 +7,8 @@ import { sendEmail, TEAM_EMAIL } from "@/lib/email";
 import { emailBrandForUser, emailContextForUser } from "@/lib/email-context";
 import { ClientCodeEmail } from "@/lib/email-templates";
 import { withEmailBrand } from "@/lib/email-templates/base-layout";
+import { verifyBrandToken } from "@/lib/platform/brand-link";
+import { agencyIdForContext } from "@/lib/platform/sender";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE_RE = /^\d{6}$/;
@@ -17,8 +19,10 @@ const RATE_LIMIT_MAX = 3;
 
 /**
  * Shown on the sign-in page when a client's agency has no email sender yet
- * (pickSender NONE), so the code can't be sent. Only for an active CLIENT whose
- * send found no sender; every other case keeps the generic answer.
+ * (pickSender NONE), so the code can't be sent. Only when the page was reached
+ * through that address's own signed welcome link (`brandToken`, bound to the
+ * address and the client's agency): anyone else gets the generic answer, so
+ * this can't be used to check whether an address is a client (E2 review).
  */
 const SIGN_IN_NOT_SET_UP = "Your sign-in email isn't set up yet, contact your agency.";
 
@@ -35,7 +39,8 @@ function generateCode(): string {
 }
 
 export async function requestClientCode(
-  email: string
+  email: string,
+  brandToken?: string | null,
 ): Promise<{ success: true; expiresInSeconds: number } | { error: string }> {
   const parsed = requestSchema.safeParse({ email });
   if (!parsed.success) return { error: "Invalid email address." };
@@ -94,7 +99,12 @@ export async function requestClientCode(
         context,
       });
       if (!result.success) console.warn("[client-auth] sign-in code not sent:", result.error);
-      if (!result.success && result.noSender && isClient) return { error: SIGN_IN_NOT_SET_UP };
+      if (!result.success && result.noSender && isClient && context !== TEAM_EMAIL) {
+        // Only for the owner of this address, proven by its signed welcome link
+        // for this same agency; otherwise the generic answer below.
+        const signedFor = verifyBrandToken(brandToken, normalized);
+        if (signedFor && signedFor === (await agencyIdForContext(context))) return { error: SIGN_IN_NOT_SET_UP };
+      }
     } catch (err) {
       // Don't leak failures to the caller — generic success regardless.
       console.error("[client-auth] failed to send code email:", err);

@@ -8,6 +8,7 @@
 // client email is on (clientEmailGate: reply-to set, 7-day notice over).
 import prisma from "@/lib/prisma";
 import { clientEmailGate } from "@/lib/agencies/client-email-notice";
+import { findBlockedRecipients } from "@/lib/agencies/recipients";
 import { buildReplyRaw, inboxAddress, readThread, sendGmailReply } from "@/lib/email-replies/gmail";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { pickSender } from "@/lib/platform/sender";
@@ -99,6 +100,19 @@ export async function sendEmailReply(
   };
   const invalid = validate(clean);
   if (invalid) return { ok: false, code: "INVALID", error: invalid };
+
+  // The same recipient guard as sendEmail (E2 review): another agency's client
+  // never gets a reply in this agency's name. Refused outright (not dropped),
+  // since the team edited these addresses; a failed lookup sends nothing.
+  let blocked: Set<string>;
+  try {
+    blocked = await findBlockedRecipients([...clean.to, ...clean.cc], agencyId);
+  } catch {
+    return { ok: false, code: "SEND_FAILED", error: "Couldn't check the recipients, nothing was sent" };
+  }
+  if (blocked.size > 0) {
+    return { ok: false, code: "INVALID", error: `Another agency's client can't get this reply: ${[...blocked].join(", ")}` };
+  }
 
   // Anything in the thread after the draft was made (the client wrote again, or
   // someone already answered in Gmail). Earlier messages, ours included, are fine.

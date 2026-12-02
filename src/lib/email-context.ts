@@ -45,6 +45,11 @@ export type DigestGroup = {
   agencyId: string | null;
   context: EmailContext;
   brand: AgencyBrand | null;
+  /**
+   * Queued mail about no task and no project goes in this group (E2 review):
+   * the agency of the client's oldest portal project, so it never sits PENDING.
+   */
+  includeUnscoped: boolean;
 };
 
 /**
@@ -55,12 +60,19 @@ export type DigestGroup = {
 export async function digestGroupsForUser(userId: string): Promise<DigestGroup[]> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { role: true, clientOf: { select: { agencyId: true } } },
+    select: { role: true, clientOf: { select: { agencyId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
   });
-  if (!user || user.role !== "CLIENT") return [{ agencyId: null, context: TEAM_EMAIL, brand: null }];
+  if (!user || user.role !== "CLIENT") return [{ agencyId: null, context: TEAM_EMAIL, brand: null, includeUnscoped: true }];
   const agencyIds = [...new Set(user.clientOf.map((p) => p.agencyId))].sort();
+  // clientOf is ordered oldest first: its agency takes the unscoped queued mail.
+  const oldest = user.clientOf[0]?.agencyId ?? null;
   return Promise.all(
-    agencyIds.map(async (agencyId) => ({ agencyId, context: { agencyId }, brand: await getAgencyBrand(agencyId) })),
+    agencyIds.map(async (agencyId) => ({
+      agencyId,
+      context: { agencyId },
+      brand: await getAgencyBrand(agencyId),
+      includeUnscoped: agencyId === oldest,
+    })),
   );
 }
 
@@ -69,9 +81,18 @@ export function taskAgencyWhere(agencyId: string | null): Prisma.TaskWhereInput 
   return agencyId ? { project: { agencyId } } : {};
 }
 
-/** Queued emails about one agency's projects (no filter for the team digest). */
-export function queueAgencyWhere(agencyId: string | null): Prisma.EmailQueueWhereInput {
-  return agencyId
-    ? { OR: [{ task: { project: { agencyId } } }, { taskId: null, project: { agencyId } }] }
-    : {};
+/**
+ * Queued emails about one agency's projects (no filter for the team digest).
+ * `includeUnscoped` also takes queued mail about no task and no project (the
+ * oldest-project agency's group), so a CLIENT's such mail is never stranded.
+ */
+export function queueAgencyWhere(agencyId: string | null, includeUnscoped = false): Prisma.EmailQueueWhereInput {
+  if (!agencyId) return {};
+  return {
+    OR: [
+      { task: { project: { agencyId } } },
+      { taskId: null, project: { agencyId } },
+      ...(includeUnscoped ? [{ taskId: null, projectId: null }] : []),
+    ],
+  };
 }

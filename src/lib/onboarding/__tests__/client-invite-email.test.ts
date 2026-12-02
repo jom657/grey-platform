@@ -14,6 +14,7 @@ jest.mock("@/lib/platform/sender", () => ({ agencyIdForContext: jest.fn(async ()
 
 import { sendEmail } from "@/lib/email";
 import { groupProjectsByAgency, sendClientWelcomeEmail } from "../client-invite-email";
+import { verifyBrandToken } from "@/lib/platform/brand-link";
 
 it("groups projects by agency, keeping the caller's order", () => {
   const ps = [
@@ -24,11 +25,14 @@ it("groups projects by agency, keeping the caller's order", () => {
   expect(groupProjectsByAgency(ps).map((g) => g.map((p) => p.id))).toEqual([["a", "c"], ["b"]]);
 });
 
-it("the welcome is in the agency's name and its link names the agency", async () => {
+it("the welcome is in the agency's name and its link carries a signed brand token", async () => {
+  process.env.AUTH_SECRET = "E2_test_secret";
   await sendClientWelcomeEmail({ email: "owner@bravo-client.test", projectNames: ["Acme"], context: { projectId: "E2_project_bravo" } });
   const call = (sendEmail as jest.Mock).mock.calls[0][0];
   expect(call.subject).toBe("Welcome to Bravo Digital — your client portal");
   expect(call.context).toEqual({ projectId: "E2_project_bravo" });
-  expect(call.react.props.children).toBeDefined();
-  expect(JSON.stringify(call.react.props)).toContain("agency=E2_agency_bravo");
+  const href = JSON.stringify(call.react.props).match(/client-login\?email=[^"]+/)![0];
+  const b = new URL(`https://app.test/${href}`).searchParams.get("b");
+  expect(verifyBrandToken(b, "owner@bravo-client.test")).toBe("E2_agency_bravo");
+  expect(href).not.toContain("agency=");
 });

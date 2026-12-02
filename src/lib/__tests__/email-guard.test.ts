@@ -103,7 +103,12 @@ jest.mock("@/lib/prisma", () => {
     client: { findMany: jest.fn(async () => []) },
     user: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
     emailQueue: { findMany: jest.fn(async () => []), updateMany: jest.fn(async () => ({ count: 0 })) },
-    passwordResetToken: { deleteMany: jest.fn(async () => ({})), create: jest.fn(async () => ({ token: "E2_reset_token" })) },
+    passwordResetToken: {
+      count: jest.fn(async () => 0),
+      deleteMany: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 0 })),
+      create: jest.fn(async () => ({ token: "E2_reset_token" })),
+    },
     task: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     emailTemplate: { findUnique: jest.fn(async () => ({ id: "E2_tpl", enabled: true })) },
     clientUpdate: { findFirst: jest.fn(async () => null), create: jest.fn(async () => ({ id: "E2_cu" })) },
@@ -305,6 +310,26 @@ describe("context and agencies", () => {
     expect(sent[0].sender.fromName).toBe("Bravo Digital");
   });
 
+  it("doesn't promote a CC to the only recipient when every To is blocked", async () => {
+    // findBlockedRecipients(…, MAGNET) drops Bravo's client; the team CC must not become the To.
+    const r = await sendEmail({
+      to: "owner@bravo-client.test",
+      cc: ["staff@team.test"],
+      subject: "s",
+      react: null as never,
+      context: { projectId: "E2_project_magnet" },
+    });
+    expect(r).toMatchObject({ success: false, blocked: true });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("sends nothing when the recipient lookup fails", async () => {
+    db.clientAccount.findMany.mockRejectedValueOnce(new Error("db down"));
+    const r = await sendEmail({ to: "owner@bravo-client.test", subject: "s", react: null as never, context: { projectId: "E2_project_bravo" } });
+    expect(r).toMatchObject({ success: false, error: expect.stringMatching(/Could not check recipients/) });
+    expect(sent).toHaveLength(0);
+  });
+
   it("team mail never reaches a client", async () => {
     const r = await sendEmail({ to: "owner@magnet-client.test", subject: "s", react: null as never, context: TEAM_EMAIL });
     expect(r).toMatchObject({ success: false, blocked: true });
@@ -412,10 +437,24 @@ describe("requested mail is not held by the 7-day notice (E2 follow-up)", () => 
     expect(await html()).not.toMatch(/magnet/i);
   });
 
-  it("no sender: the code isn't sent and the sign-in page says so", async () => {
+  it("no sender: the code isn't sent; the answer stays generic without the address's signed link", async () => {
     inNotice();
     state.agencies[BRAVO].senderConnected = false;
-    await expect(requestClientCode("owner@bravo-client.test")).resolves.toEqual({
+    await expect(requestClientCode("owner@bravo-client.test")).resolves.toEqual({ success: true, expiresInSeconds: 600 });
+    // A link signed for another address or agency doesn't unlock the message either.
+    process.env.AUTH_SECRET = "E2_test_secret";
+    const { signBrandToken } = await import("@/lib/platform/brand-link");
+    await expect(requestClientCode("owner@bravo-client.test", signBrandToken(BRAVO, "someone@else.test"))).resolves.toMatchObject({ success: true });
+    await expect(requestClientCode("owner@bravo-client.test", signBrandToken(MAGNET, "owner@bravo-client.test"))).resolves.toMatchObject({ success: true });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("no sender: from the address's own signed link, the sign-in page says so", async () => {
+    process.env.AUTH_SECRET = "E2_test_secret";
+    const { signBrandToken } = await import("@/lib/platform/brand-link");
+    inNotice();
+    state.agencies[BRAVO].senderConnected = false;
+    await expect(requestClientCode("owner@bravo-client.test", signBrandToken(BRAVO, "owner@bravo-client.test"))).resolves.toEqual({
       error: "Your sign-in email isn't set up yet, contact your agency.",
     });
     expect(sent).toHaveLength(0);
@@ -443,5 +482,25 @@ describe("requested mail is not held by the 7-day notice (E2 follow-up)", () => 
     process.env.OUTBOUND_TEST_ALLOWLIST = "qa@platform.test";
     await requestClientCode("owner@bravo-client.test");
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("password reset rate limit (E2 review)", () => {
+  it("sends at most 3 links per address per 15 minutes, with the same answer either way", async () => {
+    db.passwordResetToken.count.mockResolvedValueOnce(3);
+    await expect(requestPasswordReset({}, resetForm("owner@bravo-client.test"))).resolves.toEqual({ success: true });
+    expect(db.passwordResetToken.create).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+    expect(db.passwordResetToken.count.mock.calls[0][0].where).toMatchObject({ email: "owner@bravo-client.test" });
+  });
+
+  it("under the limit, earlier links are expired (kept for the count) and a new one is sent", async () => {
+    db.passwordResetToken.count.mockResolvedValueOnce(2);
+    await expect(requestPasswordReset({}, resetForm("owner@bravo-client.test"))).resolves.toEqual({ success: true });
+    expect(db.passwordResetToken.updateMany).toHaveBeenCalledWith({
+      where: { email: "owner@bravo-client.test", expiresAt: { gt: expect.any(Date) } },
+      data: { expiresAt: expect.any(Date) },
+    });
+    expect(sent).toHaveLength(1);
   });
 });

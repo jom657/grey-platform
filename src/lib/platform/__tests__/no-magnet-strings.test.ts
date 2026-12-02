@@ -151,12 +151,23 @@ describe("rendered client email and portal for two agencies (E2)", () => {
     for (const html of await emails(MAGNET)) expect(html).toContain("Magnet Marketing");
   });
 
-  it("the client sign-in page for a white-label agency's link shows only that agency", async () => {
+  it("the client sign-in page for a white-label agency's signed link shows only that agency", async () => {
+    process.env.AUTH_SECRET = "E2_test_secret";
+    const { signBrandToken } = await import("@/lib/platform/brand-link");
     const { default: ClientLoginPage } = await import("@/app/(auth)/client-login/page");
-    const el = await ClientLoginPage({ searchParams: Promise.resolve({ email: "owner@bravo-client.test", agency: "E2_agency_bravo" }) });
-    const html = renderToStaticMarkup(el);
+    const email = "owner@bravo-client.test";
+    const page = async (b: string) => renderToStaticMarkup(await ClientLoginPage({ searchParams: Promise.resolve({ email, b }) }));
+    const html = await page(signBrandToken("E2_agency_bravo", email)!);
     expect(html).toContain("Bravo Digital");
     expect(html).not.toMatch(/magnet/i);
+    // Spoofed (a bare id) or tampered (Magnet's id on Bravo's mac): the neutral page, no brand at all.
+    const mac = signBrandToken("E2_agency_bravo", email)!.split(".").pop();
+    for (const b of ["agency_magnet", `agency_magnet.${mac}`, "E2_agency_bravo"]) {
+      const neutral = await page(b);
+      expect(neutral).not.toMatch(/magnet/i);
+      expect(neutral).not.toContain("Bravo Digital");
+      expect(neutral).not.toContain("client-login-agency-brand");
+    }
   });
 
   it("the client portal brand (sidebar logo) is the agency's", async () => {

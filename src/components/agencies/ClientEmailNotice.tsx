@@ -30,10 +30,10 @@ export function ClientEmailNotice({
         : "Client email is off";
   const detail =
     state.state === "SCHEDULED"
-      ? "Task emails, client updates, replies, portal invites and sign-in codes start then, from your sender and with your brand."
+      ? "Automatic emails (task emails, client updates, email replies, notifications and digests) start then, from your sender and with your brand. Sign-in codes, password resets and invites your team sends go out already."
       : state.state === "ON"
         ? `Since ${state.startsAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}.`
-        : `${state.reason}. Client email turns on 7 days after the agency has a sender (its own Gmail or the platform account) and a client reply-to email.`;
+        : `${state.reason}. Automatic client emails (task emails, client updates, email replies, notifications and digests) turn on 7 days after the agency has a sender (its own Gmail or the platform account) and a client reply-to email. Sign-in codes and invites only need the sender.`;
 
   return (
     <div

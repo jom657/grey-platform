@@ -4,6 +4,7 @@ import { getAgencyScope, magnetClientFilter } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { releasePortalUsersOnClientChange, snapshotProjectClients } from "@/lib/agencies/portal-access";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 
 /** Access scope for the analytics surface.
@@ -1054,11 +1055,14 @@ export async function linkProjectToMagnetClient(
           select: { id: true, agencyId: true },
         })
       : null;
+  const before = await snapshotProjectClients([projectId]);
   await prisma.project.update({
     where: { id: projectId },
     // Linking moves the project to its client's agency (composite FK); unlinking keeps its agency.
     data: account ? { clientAccountId: account.id, agencyId: account.agencyId } : { clientAccountId: null },
   });
+  // A new client (or none): the previous client's portal users lose this project.
+  await releasePortalUsersOnClientChange(before);
   revalidatePath(`/projects/${projectId}`);
   revalidatePath(`/analytics`);
 }

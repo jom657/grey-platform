@@ -2,6 +2,7 @@ import { sendEmail, getAppUrl, type EmailContext, type SendEmailResult } from "@
 import { ClientInviteEmail } from "@/lib/email-templates";
 import { brandForContext } from "@/lib/platform/agency-brand";
 import { agencyIdForContext } from "@/lib/platform/sender";
+import { signBrandToken } from "@/lib/platform/brand-link";
 
 // Join project names into a human-friendly label for the welcome email.
 // "Acme" / "Acme and Brand" / "Acme, Brand, and Foo".
@@ -45,10 +46,12 @@ export async function sendClientWelcomeEmail(opts: {
   context: Exclude<EmailContext, "team">;
 }): Promise<SendEmailResult> {
   const agencyId = await agencyIdForContext(opts.context);
-  // The link names the agency so the sign-in page carries its brand.
+  // The link carries a signed brand token (agency + this address), so the
+  // sign-in page shows this agency's brand; an unsigned value shows nothing.
+  const token = agencyId ? signBrandToken(agencyId, opts.email) : null;
   const portalUrl =
     `${getAppUrl()}/client-login?email=${encodeURIComponent(opts.email)}` +
-    (agencyId ? `&agency=${encodeURIComponent(agencyId)}` : "");
+    (token ? `&b=${encodeURIComponent(token)}` : "");
   const brand = await brandForContext(opts.context);
   return sendEmail({
     to: opts.email,

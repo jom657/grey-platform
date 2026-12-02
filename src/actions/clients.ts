@@ -8,6 +8,7 @@ import type {
   BillingStatus,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { projectIdsOfClient, releasePortalUsersOnClientChange, snapshotProjectClients } from "@/lib/agencies/portal-access";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
@@ -311,11 +312,15 @@ export async function setClientAccountProject(
 ): Promise<void> {
   await requireAdminOrManager();
 
+  // The previous client's portal users lose any project whose client changes (E2 review).
+  const before = await snapshotProjectClients([...(await projectIdsOfClient(clientAccountId)), ...(projectId ? [projectId] : [])]);
+
   if (projectId === null) {
     await prisma.project.updateMany({
       where: { clientAccountId },
       data: { clientAccountId: null, magnetClientId: null },
     });
+    await releasePortalUsersOnClientChange(before);
     revalidatePath("/analytics/clients");
     revalidatePath("/analytics");
     return;
@@ -360,6 +365,7 @@ export async function setClientAccountProject(
       },
     });
   });
+  await releasePortalUsersOnClientChange(before);
 
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");
