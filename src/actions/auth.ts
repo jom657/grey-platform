@@ -126,7 +126,8 @@ export async function requestPasswordReset(
 
       // Team members: team email in the platform's name; a CLIENT user: its
       // project's agency, in that agency's brand (subject included, E2).
-      const context = await emailContextForUser(user.id);
+      // Asked for by the user: "requested" mail, not held by the 7-day notice.
+      const context = await emailContextForUser(user.id, null, "requested");
       const brandName = (await emailBrandForUser(context))?.name ?? getPlatformBrand().name;
       await sendEmail({
         to: email,

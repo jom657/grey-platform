@@ -15,6 +15,13 @@ const MAX_ATTEMPTS = 5;
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const RATE_LIMIT_MAX = 3;
 
+/**
+ * Shown on the sign-in page when a client's agency has no email sender yet
+ * (pickSender NONE), so the code can't be sent. Only for an active CLIENT whose
+ * send found no sender; every other case keeps the generic answer.
+ */
+const SIGN_IN_NOT_SET_UP = "Your sign-in email isn't set up yet, contact your agency.";
+
 const requestSchema = z.object({ email: z.string().regex(EMAIL_RE) });
 const verifySchema = z.object({
   email: z.string().regex(EMAIL_RE),
@@ -70,8 +77,10 @@ export async function requestClientCode(
     try {
       // Agency staff get team email (the grey account, never an agency's
       // Gmail); a client's code goes as, and in the brand of, the agency of its
-      // oldest portal project (Task E1/E2), once that agency's client email is on.
-      const context = isAgencyUser ? TEAM_EMAIL : await emailContextForUser(user!.id);
+      // oldest portal project (Task E1/E2). The client asked for it, so it is
+      // "requested" mail: the 7-day notice doesn't hold it, but it still needs a
+      // sender and OUTBOUND_MODE still applies.
+      const context = isAgencyUser ? TEAM_EMAIL : await emailContextForUser(user!.id, null, "requested");
       const result = await sendEmail({
         to: normalized,
         subject: "Your sign-in code",
@@ -85,6 +94,7 @@ export async function requestClientCode(
         context,
       });
       if (!result.success) console.warn("[client-auth] sign-in code not sent:", result.error);
+      if (!result.success && result.noSender && isClient) return { error: SIGN_IN_NOT_SET_UP };
     } catch (err) {
       // Don't leak failures to the caller — generic success regardless.
       console.error("[client-auth] failed to send code email:", err);

@@ -66,8 +66,27 @@ it("emails CLIENT users as their project's agency (context from the user, Task E
   await requestClientCode("c@d.test");
   expect(create).toHaveBeenCalledTimes(1);
   expect(sendEmail).toHaveBeenCalledTimes(1);
-  expect(emailContextForUser).toHaveBeenCalledWith("c1");
+  // The client asked for the code: "requested" mail (not held by the notice).
+  expect(emailContextForUser).toHaveBeenCalledWith("c1", null, "requested");
   expect(sendEmail.mock.calls[0][0].context).toEqual({ projectId: "p1" });
   // E2: the code email carries that agency's brand.
   expect(sendEmail.mock.calls[0][0].react.props.brandName).toBe("Bravo Digital");
+});
+
+it("a client whose agency has no sender is told so on the sign-in page (E2 follow-up)", async () => {
+  findUnique.mockResolvedValue({ id: "c1", role: "CLIENT", isActive: true, agencyId: null });
+  sendEmail.mockResolvedValueOnce({ success: false, error: "Agency sender not connected", noSender: true });
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  await expect(requestClientCode("c@d.test")).resolves.toEqual({
+    error: "Your sign-in email isn't set up yet, contact your agency.",
+  });
+  warn.mockRestore();
+});
+
+it("an agency user with no platform sender still gets the generic answer", async () => {
+  findUnique.mockResolvedValue({ id: "u1", role: "AGENCY", isActive: true, agencyId: "ag1" });
+  sendEmail.mockResolvedValueOnce({ success: false, error: "Platform sender not connected", noSender: true });
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  await expect(requestClientCode("owner@acme.test")).resolves.toMatchObject({ success: true });
+  warn.mockRestore();
 });

@@ -11,16 +11,27 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { TEAM_EMAIL, type EmailContext } from "@/lib/email";
 import { getAgencyBrand, brandForContext, type AgencyBrand } from "@/lib/platform/agency-brand";
+import type { ClientEmailKind } from "@/lib/platform/sender";
 
-export async function emailContextForUser(userId: string, projectId?: string | null): Promise<EmailContext> {
+/**
+ * `kind` marks client mail the recipient asked for ("requested": sign-in code,
+ * password reset), which the 7-day notice doesn't hold (clientEmailGate).
+ * Omitted = automatic. Team mail ignores it.
+ */
+export async function emailContextForUser(
+  userId: string,
+  projectId?: string | null,
+  kind?: ClientEmailKind,
+): Promise<EmailContext> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { role: true, clientOf: { select: { id: true }, orderBy: { createdAt: "asc" }, take: 1 } },
   });
   if (!user || user.role !== "CLIENT") return TEAM_EMAIL;
-  if (projectId) return { projectId };
+  const withKind = kind ? { kind } : {};
+  if (projectId) return { projectId, ...withKind };
   const first = user.clientOf[0];
-  return first ? { projectId: first.id } : {};
+  return first ? { projectId: first.id, ...withKind } : {};
 }
 
 /** The brand on a user's email: the agency's for client mail, null (platform brand) for team mail. */

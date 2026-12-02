@@ -13,7 +13,7 @@ jest.mock("@/lib/platform/sender", () => ({ pickSender: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { pickSender } from "@/lib/platform/sender";
-import { clientEmailNoticeText, noticeEndsAt, refreshClientEmailState } from "../client-email-notice";
+import { clientEmailGate, clientEmailNoticeText, noticeEndsAt, refreshClientEmailState } from "../client-email-notice";
 
 const db = prisma as unknown as { agency: Record<string, jest.Mock> };
 const pick = pickSender as jest.Mock;
@@ -68,4 +68,27 @@ it("the notice text", () => {
   expect(clientEmailNoticeText(new Date("2026-12-09T12:00:00Z"))).toBe(
     "Your clients will start receiving updates in your name on December 9, 2026",
   );
+});
+
+describe("clientEmailGate: one rule, two kinds of mail", () => {
+  const picked = { kind: "GREY_AS_AGENCY", agencyId: "E2_agency_bravo", sender: {}, fromName: "Bravo Digital" } as never;
+
+  it("automatic mail is held during the notice", async () => {
+    row.clientEmailStartsAt = new Date("2026-12-09T12:00:00Z");
+    expect(await clientEmailGate(picked, "automatic", NOW)).toMatchObject({ open: false });
+    expect(await clientEmailGate(picked, undefined, NOW)).toMatchObject({ open: false });
+  });
+
+  it("requested mail is not, and doesn't start or move the date", async () => {
+    expect(await clientEmailGate(picked, "requested", NOW)).toEqual({ open: true });
+    expect(db.agency.updateMany).not.toHaveBeenCalled();
+    expect(db.agency.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("requested mail still needs a sender", async () => {
+    expect(await clientEmailGate({ kind: "NONE", reason: "Agency sender not connected" }, "requested", NOW)).toEqual({
+      open: false,
+      reason: "Agency sender not connected",
+    });
+  });
 });

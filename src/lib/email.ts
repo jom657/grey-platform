@@ -36,6 +36,8 @@ export interface SendEmailResult {
   error?: string;
   /** Not sent because every To address is another agency's client (or a client on team mail). */
   blocked?: boolean;
+  /** Not sent because there is no sender for it (pickSender NONE, or no platform sender for team mail). */
+  noSender?: boolean;
 }
 
 /**
@@ -48,8 +50,10 @@ export interface SendEmailResult {
  *    agency's name (pickSender: the agency's own Gmail, else the grey account
  *    with the agency's brand and Reply-To; NONE → nothing sent, no fallback),
  *    team mail from the grey account in the platform's name;
- * 5. client mail only: the agency's client email must be on (clientEmailGate:
- *    reply-to set and its 7-day notice over).
+ * 5. client mail only, clientEmailGate: "automatic" mail (the default) needs
+ *    the agency's client email on (reply-to set, 7-day notice over);
+ *    "requested" mail (context.kind: sign-in codes, resets, clicked invites)
+ *    only needs the sender from step 4.
  * There is no server-setting Gmail.
  */
 export async function sendEmail({
@@ -105,16 +109,17 @@ export async function sendEmail({
       sender = await platformSender();
       if (!sender) {
         console.warn('[email] platform sender not connected, email not sent');
-        return { success: false, error: 'Platform sender not connected' };
+        return { success: false, error: 'Platform sender not connected', noSender: true };
       }
     } else {
       const picked = await pickSender(context);
       if (picked.kind === 'NONE') {
         console.warn(`[email] no agency sender (${picked.reason}), email not sent`);
-        return { success: false, error: picked.reason };
+        return { success: false, error: picked.reason, noSender: true };
       }
-      // Client email is on only after the agency's 7-day notice (E2).
-      const gate = await clientEmailGate(picked);
+      // Automatic client email is on only after the agency's 7-day notice (E2);
+      // requested mail (codes, resets, clicked invites) isn't held by it.
+      const gate = await clientEmailGate(picked, context.kind ?? 'automatic');
       if (!gate.open) {
         console.warn(`[email] client email not on for this agency (${gate.reason}), email not sent`);
         return { success: false, error: gate.reason };

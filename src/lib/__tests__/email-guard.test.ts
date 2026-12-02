@@ -8,6 +8,10 @@
  * in-memory database with two agencies: Magnet and a white-label agency
  * (Bravo). Email replies have their own file (email-replies/agency-replies).
  * There is no "report" email in the app today (portal reports are a page).
+ *
+ * E2 follow-up: "requested" mail (sign-in codes, password resets, invites a
+ * team member clicked) isn't held by the notice; it still needs a sender and
+ * still obeys OUTBOUND_MODE. Automatic mail (task email, digests) is held.
  */
 const sent: Array<{ to: string | string[]; cc?: string[]; subject: string; react: React.ReactElement; sender: { fromName: string } }> = [];
 jest.mock("@/lib/gmail", () => ({
@@ -42,7 +46,8 @@ jest.mock("@/lib/platform/sender", () => {
 });
 jest.mock("@/lib/agents/auth", () => ({ requireProjectMembership: jest.fn() }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
-jest.mock("@/lib/auth", () => ({ auth: jest.fn() }));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn(), signIn: jest.fn() }));
+jest.mock("next-auth", () => ({ AuthError: class AuthError extends Error {} }));
 // react-email's render loads its formatter with a dynamic import jest can't run;
 // a plain static render is enough to read the brand off the HTML.
 jest.mock("@react-email/components", () => {
@@ -97,7 +102,9 @@ jest.mock("@/lib/prisma", () => {
     },
     client: { findMany: jest.fn(async () => []) },
     user: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
-    task: { findUnique: jest.fn() },
+    emailQueue: { findMany: jest.fn(async () => []), updateMany: jest.fn(async () => ({ count: 0 })) },
+    passwordResetToken: { deleteMany: jest.fn(async () => ({})), create: jest.fn(async () => ({ token: "E2_reset_token" })) },
+    task: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     emailTemplate: { findUnique: jest.fn(async () => ({ id: "E2_tpl", enabled: true })) },
     clientUpdate: { findFirst: jest.fn(async () => null), create: jest.fn(async () => ({ id: "E2_cu" })) },
     attachment: { findMany: jest.fn(async () => []) },
@@ -117,6 +124,8 @@ import { sendTaskEmail } from "@/actions/task-emails";
 import { sendClientUpdate } from "@/actions/agents/project-invocation";
 import { requestClientCode } from "@/actions/client-auth";
 import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
+import { requestPasswordReset } from "@/actions/auth";
+import { sendDailyDigests } from "@/actions/email";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const membership = requireProjectMembership as jest.Mock;
@@ -156,7 +165,7 @@ beforeEach(() => {
   });
   db.user.findUnique.mockImplementation(async ({ where }: { where: { id?: string; email?: string } }) => {
     if (where.email === "owner@bravo-client.test" || where.id === "E2_client_user")
-      return { id: "E2_client_user", role: "CLIENT", isActive: true, agencyId: null, email: "owner@bravo-client.test", clientOf: [{ id: "E2_project_bravo" }] };
+      return { id: "E2_client_user", role: "CLIENT", isActive: true, agencyId: null, email: "owner@bravo-client.test", clientOf: [{ id: "E2_project_bravo", agencyId: BRAVO }] };
     return { email: "staff@team.test" };
   });
 });
@@ -229,12 +238,11 @@ describe("a white-label agency's client receives every client email, in that age
 });
 
 describe("nothing before clientEmailStartsAt", () => {
-  it("a date in the future holds every send path", async () => {
+  it("a date in the future holds every automatic send path", async () => {
     state.agencies[BRAVO].clientEmailStartsAt = new Date(Date.now() + 2 * 24 * 3600_000);
     await expect(taskEmail("E2_task_bravo")).rejects.toThrow(/starts on/);
     await expect(clientUpdate("E2_project_bravo")).rejects.toThrow(/starts on/);
     expect((await welcome("E2_project_bravo", "owner@bravo-client.test")).success).toBe(false);
-    await requestClientCode("owner@bravo-client.test");
     expect(sent).toHaveLength(0);
   });
 
@@ -338,6 +346,102 @@ describe("OUTBOUND_MODE=off refuses each opened send path", () => {
     process.env.OUTBOUND_MODE = "test";
     process.env.OUTBOUND_TEST_ALLOWLIST = "qa@platform.test";
     await expect(welcome("E2_project_bravo", "owner@bravo-client.test")).rejects.toBeInstanceOf(OutboundBlockedError);
+    expect(sent).toHaveLength(0);
+  });
+});
+
+const resetForm = (email: string) => {
+  const f = new FormData();
+  f.set("email", email);
+  return f;
+};
+function inNotice() {
+  state.agencies[BRAVO].clientEmailStartsAt = new Date(Date.now() + 3 * 24 * 3600_000);
+}
+function digestRecipients() {
+  db.user.findMany.mockImplementation(async ({ where }: { where: { OR?: Array<Record<string, unknown>> } }) =>
+    where.OR?.some((o) => "notificationPreference" in o)
+      ? [{ id: "E2_client_user", email: "owner@bravo-client.test", name: "Owner", notificationPreference: { unsubscribeToken: "u" } }]
+      : [],
+  );
+  db.task.findMany.mockResolvedValue([{ id: "E2_task_bravo", title: "Hero image", projectId: "E2_project_bravo", subprojectId: "s", project: { name: "Bravo Client Co" } }]);
+}
+
+describe("requested mail is not held by the 7-day notice (E2 follow-up)", () => {
+  it("a client of an agency inside its notice gets a sign-in code", async () => {
+    inNotice();
+    await expect(requestClientCode("owner@bravo-client.test")).resolves.toMatchObject({ success: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: "owner@bravo-client.test", subject: "Your sign-in code" });
+    expect(sent[0].sender.fromName).toBe("Bravo Digital");
+    // The notice date is not started or moved by requested mail.
+    expect(db.agency.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("and can reset its password, in its agency's name", async () => {
+    inNotice();
+    await expect(requestPasswordReset({}, resetForm("owner@bravo-client.test"))).resolves.toEqual({ success: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].subject).toBe("Reset your Bravo Digital password");
+    expect(await html()).not.toMatch(/magnet/i);
+  });
+
+  it("and a welcome a team member sent by clicking invite", async () => {
+    inNotice();
+    const r = await sendClientWelcomeEmail({
+      email: "owner@bravo-client.test",
+      projectNames: ["Bravo Client Co"],
+      context: { projectId: "E2_project_bravo", kind: "requested" },
+    });
+    expect(r.success).toBe(true);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("the same client gets no task email and no digest during the notice", async () => {
+    inNotice();
+    await expect(taskEmail("E2_task_bravo")).rejects.toThrow(/starts on/);
+    digestRecipients();
+    await expect(sendDailyDigests()).resolves.toEqual({ sent: 0, errors: 1 });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("after the notice the digest goes out, in the agency's name", async () => {
+    digestRecipients();
+    await expect(sendDailyDigests()).resolves.toEqual({ sent: 1, errors: 0 });
+    expect(sent[0].sender.fromName).toBe("Bravo Digital");
+    expect(await html()).not.toMatch(/magnet/i);
+  });
+
+  it("no sender: the code isn't sent and the sign-in page says so", async () => {
+    inNotice();
+    state.agencies[BRAVO].senderConnected = false;
+    await expect(requestClientCode("owner@bravo-client.test")).resolves.toEqual({
+      error: "Your sign-in email isn't set up yet, contact your agency.",
+    });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("no sender: a password reset isn't sent either (and still answers generically)", async () => {
+    state.agencies[BRAVO].senderConnected = false;
+    await expect(requestPasswordReset({}, resetForm("owner@bravo-client.test"))).resolves.toEqual({ success: true });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("OUTBOUND_MODE=off still refuses the code and the reset", async () => {
+    inNotice();
+    process.env.OUTBOUND_MODE = "off";
+    const pick = (jest.requireMock("@/lib/platform/sender") as { pickSender: jest.Mock }).pickSender;
+    await expect(requestClientCode("owner@bravo-client.test")).resolves.toEqual({ success: true, expiresInSeconds: 600 });
+    await expect(requestPasswordReset({}, resetForm("owner@bravo-client.test"))).resolves.toMatchObject({ error: expect.any(String) });
+    expect(pick).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("OUTBOUND_MODE=test only sends a requested code to the allowlist", async () => {
+    inNotice();
+    process.env.OUTBOUND_MODE = "test";
+    process.env.OUTBOUND_TEST_ALLOWLIST = "qa@platform.test";
+    await requestClientCode("owner@bravo-client.test");
     expect(sent).toHaveLength(0);
   });
 });

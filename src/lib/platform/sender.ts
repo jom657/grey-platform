@@ -19,8 +19,19 @@ import { getPlatformGoogleAuth, type OAuth2Client } from "./google";
 
 export type GmailSender = { auth: OAuth2Client; fromEmail: string; fromName: string };
 
+/**
+ * Which kind of client email this is (E2 follow-up), checked in one place,
+ * `clientEmailGate`:
+ * - "automatic" (default): sent by the app on its own (task emails, updates,
+ *   replies, notifications, digests). Held until the agency's 7-day notice ends.
+ * - "requested": the recipient asked for it (sign-in code, password reset) or a
+ *   team member clicked "invite" (portal welcome). Not held by the notice, but
+ *   still needs a sender (NONE → not sent) and still obeys OUTBOUND_MODE.
+ */
+export type ClientEmailKind = "automatic" | "requested";
+
 /** What a client-facing email is about: the sender's agency is resolved from it. */
-export type SenderContext = { clientAccountId?: string; projectId?: string; agencyId?: string };
+export type SenderContext = { clientAccountId?: string; projectId?: string; agencyId?: string; kind?: ClientEmailKind };
 
 export type PickedSender =
   | { kind: "AGENCY_GMAIL" | "GREY_AS_AGENCY"; agencyId: string; sender: GmailSender; fromName: string; replyTo?: string }

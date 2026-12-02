@@ -332,7 +332,9 @@ export async function createProject(
             email: clientEmailForInvite,
             name: clientNameForInvite,
             projectNames: [project.name],
-            context: { projectId: project.id },
+            // Sent because a team member created the client's project with them:
+            // "requested" mail (not held by the notice).
+            context: { projectId: project.id, kind: "requested" },
           });
         }
       } catch (err) {
@@ -1049,7 +1051,8 @@ export async function addProjectClient(
           email: client.email,
           name: client.name,
           projectNames: [project.name],
-          context: { projectId },
+          // A team member linked them: "requested" mail (not held by the notice).
+          context: { projectId, kind: "requested" },
         });
       }
     }

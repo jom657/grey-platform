@@ -381,7 +381,8 @@ export async function inviteClient(data: {
             email: client.email,
             name: client.name,
             projectNames: group.map((p) => p.name),
-            context: { projectId: group[0].id },
+            // A team member clicked invite: "requested" mail (not held by the notice).
+            context: { projectId: group[0].id, kind: "requested" },
           });
         } catch (err) {
           // Don't fail the invite if the email bounces — the account + links are

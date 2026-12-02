@@ -137,7 +137,7 @@ describe("sendEmail team mail", () => {
     platAuth.mockResolvedValue(null);
     platConn.mockResolvedValue(null);
     const r = await sendEmail({ to: "jom@team.test", subject: "s", react: el, context: TEAM_EMAIL });
-    expect(r).toEqual({ success: false, error: "Platform sender not connected" });
+    expect(r).toEqual({ success: false, error: "Platform sender not connected", noSender: true });
     expect(resolve).not.toHaveBeenCalled();
     expect(gmailFactory).not.toHaveBeenCalled();
     expect(gmailSend).not.toHaveBeenCalled();

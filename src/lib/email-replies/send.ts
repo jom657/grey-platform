@@ -87,7 +87,7 @@ export async function sendEmailReply(
           : "Replies need the agency's own Gmail (the thread is in its mailbox)",
     };
   }
-  const gate = await clientEmailGate(picked);
+  const gate = await clientEmailGate(picked, "automatic");
   if (!gate.open) return { ok: false, code: "INVALID", error: `Client email isn't on for this agency yet: ${gate.reason}` };
   const { agencyId } = owner;
 

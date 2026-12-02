@@ -41,6 +41,7 @@ it("addProjectClient links a white-label agency's client and welcomes them in th
     email: "owner@bravo-client.test",
     name: "Owner",
     projectNames: ["Bravo Client Co"],
-    context: { projectId: "E2_project_bravo" },
+    // A team member linked them: "requested" mail, not held by the 7-day notice.
+    context: { projectId: "E2_project_bravo", kind: "requested" },
   });
 });

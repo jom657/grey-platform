@@ -8,7 +8,7 @@
 // days, nothing goes to its clients; the agency page and its portal show the
 // notice. Nobody gets client email on the day it is set.
 import prisma from "@/lib/prisma";
-import { pickSender, type PickedSender } from "@/lib/platform/sender";
+import { pickSender, type ClientEmailKind, type PickedSender } from "@/lib/platform/sender";
 
 export const CLIENT_EMAIL_NOTICE_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -48,12 +48,22 @@ async function startNotice(agencyId: string, now: Date): Promise<Date | null> {
 }
 
 /**
- * The gate every client email passes after its sender is picked. A NONE
- * sender, a missing reply-to or a date in the future keeps it shut. The first
- * time an agency could send, this starts its notice (and still sends nothing).
+ * The gate every client email passes after its sender is picked: the one place
+ * the client email rule is checked. A NONE sender always keeps it shut.
+ * - "requested" mail (sign-in codes, password resets, a welcome a team member
+ *   sent by clicking invite) only needs that sender: the notice doesn't hold it.
+ * - "automatic" mail (the default) also needs a reply-to and a date in the past.
+ *   The first time an agency could send, this starts its notice (and still
+ *   sends nothing).
+ * OUTBOUND_MODE is checked before this, for both kinds.
  */
-export async function clientEmailGate(picked: PickedSender, now: Date = new Date()): Promise<ClientEmailGate> {
+export async function clientEmailGate(
+  picked: PickedSender,
+  kind: ClientEmailKind = "automatic",
+  now: Date = new Date(),
+): Promise<ClientEmailGate> {
   if (picked.kind === "NONE") return { open: false, reason: picked.reason };
+  if (kind === "requested") return { open: true };
   const agency = await prisma.agency.findUnique({
     where: { id: picked.agencyId },
     select: { replyToEmail: true, clientEmailStartsAt: true },
