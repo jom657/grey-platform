@@ -1,6 +1,7 @@
 // The platform grey Google account: OAuth connect, token refresh and API
-// clients. Used for agency work when the agency has no login of its own
-// (GBP, Drive, Gmail send). It never falls back to Magnet's env Google login:
+// clients. Used when neither the client nor its agency has a login of its own
+// (GBP, Drive, Gmail send, GA4, Search Console, and Ads through the grey Ads
+// manager account); which login is used is decided in ./client-login.ts. It never falls back to Magnet's env Google login:
 // a missing or revoked grant throws PlatformConnectionError (or returns null).
 import { google, type drive_v3 } from "googleapis";
 import prisma from "@/lib/prisma";
@@ -10,6 +11,7 @@ import {
   PlatformConnectionError,
   getPlatformConnection,
   markPlatformConnectionBroken,
+  savePlatformConnection,
 } from "./connections";
 
 export type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
@@ -21,6 +23,8 @@ export const PLATFORM_GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/drive",
   "https://www.googleapis.com/auth/business.manage",
   "https://www.googleapis.com/auth/webmasters.readonly",
+  "https://www.googleapis.com/auth/analytics.readonly",
+  "https://www.googleapis.com/auth/adwords",
 ];
 
 const REFRESH_BUFFER_MS = 5 * 60 * 1000;
@@ -189,4 +193,17 @@ export async function getPlatformGoogleAuth(): Promise<OAuth2Client | null> {
 export async function getPlatformDriveClient(): Promise<drive_v3.Drive | null> {
   const auth = await getPlatformGoogleAuth();
   return auth ? google.drive({ version: "v3", auth }) : null;
+}
+
+/**
+ * The grey Google Ads manager account (PlatformConnection GOOGLE_ADS). Its calls
+ * run on the grey account's own grant (scope `adwords`), so only the manager
+ * customer id is stored. The grey account must be connected first.
+ */
+export async function savePlatformAdsManager(managerCustomerId: string): Promise<void> {
+  const id = managerCustomerId.replace(/\D/g, "");
+  if (id.length !== 10) throw new Error("A Google Ads customer id has 10 digits");
+  const conn = await getPlatformConnection("GOOGLE");
+  if (!conn) throw new PlatformConnectionError("GOOGLE");
+  await savePlatformConnection("GOOGLE_ADS", { managerCustomerId: id }, conn.accountEmail);
 }

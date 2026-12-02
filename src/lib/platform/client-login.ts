@@ -1,0 +1,352 @@
+// The one login resolver for Google work (parity spec §6.1). For a client and
+// service it walks:
+//   pinned choice (ClientDataSource.pinned) if set, else
+//   the client's own login (ClientConnection) → its agency's own login
+//   (AgencyConnection) → the platform grey account (PlatformConnection) →
+//   not_connected.
+// A BROKEN entry stops the walk (never a silent drop to the next login), and an
+// agency's client only ever reaches its own agency's row. There is no house
+// branch and no server-setting login: Magnet is walked like every agency.
+//
+// Agency-level work (no client: Gmail, Drive, and the GBP/LSA callers until B3)
+// runs the same walk without the client step, through resolveAgencyGoogle in
+// src/lib/agencies/google.ts. There is no second copy of the order.
+import { google } from "googleapis";
+import prisma from "@/lib/prisma";
+import { decryptKey } from "@/lib/agents/security/crypto";
+import { notifyDiscord } from "@/lib/notifications/discord";
+import { AgencyConnectionError, getConnectionSecrets, markConnectionBroken } from "@/lib/agencies/connections";
+import type { AgencyService } from "@/lib/agencies/constants";
+import { agencyHasFeature } from "@/lib/agencies/features";
+import { googleClientFor, type AgencyGoogleService } from "@/lib/agencies/google-oauth";
+import { PlatformConnectionError, platformConnectionState } from "./connections";
+import { getPlatformGoogleToken, platformGoogleClient, type OAuth2Client } from "./google";
+
+/** Per-client Google services (ClientConnection / ClientDataSource.service). */
+export const CLIENT_GOOGLE_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GA", "GOOGLE_GSC"] as const;
+export type GoogleService = (typeof CLIENT_GOOGLE_SERVICES)[number];
+/** Everything the walk resolves: client services plus agency-only Gmail and Drive. */
+export type LoginService = GoogleService | AgencyGoogleService;
+
+export type LoginKind = "CLIENT" | "AGENCY" | "GREY";
+const KINDS: readonly LoginKind[] = ["CLIENT", "AGENCY", "GREY"];
+
+export type ClientLoginErrorCode = "not_connected" | "broken" | "feature_off";
+
+export class ClientLoginError extends Error {
+  constructor(
+    public code: ClientLoginErrorCode,
+    public service: LoginService,
+    /** The step the walk stopped at (null: before the walk, e.g. feature off). */
+    public step: LoginKind | null = null,
+  ) {
+    super(`No usable ${service} login (${code})`);
+    this.name = "ClientLoginError";
+  }
+}
+
+export type ResolvedLogin = {
+  kind: LoginKind;
+  auth: OAuth2Client;
+  /** Ads only: always PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN. */
+  developerToken?: string;
+  /** Ads only: the manager account for the `login-customer-id` header (none for a client's own login). */
+  managerCustomerId?: string;
+  /** `<kind>:<connection row id>`: the Google user behind the login, for rate limiting. Never a token. */
+  credentialKey: string;
+};
+
+/** Services gated by an agency feature. GA and Search Console have no feature key (core service). */
+const SERVICE_FEATURE: Partial<Record<LoginService, string>> = {
+  GOOGLE_GBP: "tool:gbp",
+  GOOGLE_ADS: "tool:lsa",
+};
+
+export function loginFeatureFor(service: LoginService): string | null {
+  return SERVICE_FEATURE[service] ?? null;
+}
+
+/** What the grey account covers. Ads also needs the grey Ads manager row. No grey WhatsApp. */
+export const GREY_SERVICES: readonly LoginService[] = [
+  "GOOGLE_GBP",
+  "GOOGLE_GMAIL",
+  "GOOGLE_DRIVE",
+  "GOOGLE_GA",
+  "GOOGLE_GSC",
+  "GOOGLE_ADS",
+];
+
+const REFRESH_BUFFER_MS = 5 * 60 * 1000;
+
+// On globalThis, like the other OAuth token caches: instrumentation and server
+// actions can load separate copies of this module. Keys: `<agencyId>:<service>`
+// (agency logins) and `client:<clientAccountId>:<service>`.
+const g = globalThis as unknown as {
+  agencyGoogleTokens?: Map<string, { accessToken: string; expiresAt: number }>;
+};
+const tokens = (g.agencyGoogleTokens ??= new Map());
+
+export function clearLoginCache(): void {
+  tokens.clear();
+}
+
+export function dropAgencyLoginToken(agencyId: string, service: LoginService): void {
+  tokens.delete(`${agencyId}:${service}`);
+}
+
+export function dropClientLoginToken(clientAccountId: string, service: GoogleService): void {
+  tokens.delete(`client:${clientAccountId}:${service}`);
+}
+
+export type LoginTarget = {
+  service: LoginService;
+  agencyId: string;
+  /** Absent for agency-level work: the walk starts at the agency's own login. */
+  clientAccountId?: string;
+  pinned?: LoginKind | null;
+};
+
+type Picked = {
+  kind: LoginKind;
+  rowId: string;
+  accountEmail: string | null;
+  managerCustomerId?: string;
+  /** CLIENT and AGENCY: the grant to refresh. GREY refreshes through getPlatformGoogleToken. */
+  refreshToken?: string;
+};
+
+const stop = (code: ClientLoginErrorCode, t: LoginTarget, step: LoginKind) => new ClientLoginError(code, t.service, step);
+
+async function clientStep(t: LoginTarget): Promise<Picked | null> {
+  if (!t.clientAccountId) return null;
+  const row = await prisma.clientConnection.findUnique({
+    where: { clientAccountId_service: { clientAccountId: t.clientAccountId, service: t.service } },
+    select: { id: true, status: true, secretsEnc: true, accountEmail: true },
+  });
+  if (!row) return null;
+  if (row.status !== "CONNECTED") throw stop("broken", t, "CLIENT");
+  const secrets = JSON.parse(decryptKey(row.secretsEnc)) as Record<string, string>;
+  if (!secrets.refreshToken) throw stop("broken", t, "CLIENT");
+  return {
+    kind: "CLIENT",
+    rowId: row.id,
+    accountEmail: row.accountEmail ?? secrets.accountEmail ?? null,
+    refreshToken: secrets.refreshToken,
+    managerCustomerId: t.service === "GOOGLE_ADS" ? secrets.managerCustomerId || undefined : undefined,
+  };
+}
+
+async function agencyStep(t: LoginTarget): Promise<Picked | null> {
+  // Read fresh: a stale miss would mean using the grey account.
+  const row = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId: t.agencyId, service: t.service } },
+    select: { id: true, status: true },
+  });
+  if (!row) return null;
+  if (row.status !== "CONNECTED") throw stop("broken", t, "AGENCY");
+  // Throws AgencyConnectionError if it turned BROKEN in between.
+  const secrets = await getConnectionSecrets(t.agencyId, t.service as AgencyService);
+  if (t.service === "GOOGLE_ADS" && !secrets.managerCustomerId) throw stop("broken", t, "AGENCY");
+  return {
+    kind: "AGENCY",
+    rowId: row.id,
+    accountEmail: secrets.accountEmail ?? null,
+    refreshToken: secrets.refreshToken,
+    managerCustomerId: t.service === "GOOGLE_ADS" ? secrets.managerCustomerId : undefined,
+  };
+}
+
+async function greyStep(t: LoginTarget): Promise<Picked | null> {
+  if (!GREY_SERVICES.includes(t.service)) return null;
+  const grant = await platformConnectionState("GOOGLE");
+  if (!grant) return null;
+  if (grant.status !== "CONNECTED") throw stop("broken", t, "GREY");
+  let managerCustomerId: string | undefined;
+  if (t.service === "GOOGLE_ADS") {
+    const ads = await platformConnectionState("GOOGLE_ADS");
+    if (!ads) return null;
+    if (ads.status !== "CONNECTED") throw stop("broken", t, "GREY");
+    if (!ads.secrets.managerCustomerId) return null;
+    managerCustomerId = ads.secrets.managerCustomerId;
+  }
+  // The Google user is the grey grant's, whichever service.
+  return { kind: "GREY", rowId: grant.id, accountEmail: grant.accountEmail, managerCustomerId };
+}
+
+const STEPS: Record<LoginKind, (t: LoginTarget) => Promise<Picked | null>> = {
+  CLIENT: clientStep,
+  AGENCY: agencyStep,
+  GREY: greyStep,
+};
+
+/**
+ * Which login, without fetching a token. Throws ClientLoginError for a missing or
+ * BROKEN login, and AgencyConnectionError when an agency row turns BROKEN mid-read.
+ * Feature gates are the callers' (they already hold the agency).
+ */
+export async function pickLogin(t: LoginTarget): Promise<Picked> {
+  const order: LoginKind[] = t.pinned ? [t.pinned] : t.clientAccountId ? ["CLIENT", "AGENCY", "GREY"] : ["AGENCY", "GREY"];
+  for (const step of order) {
+    const picked = await STEPS[step](t);
+    if (picked) return picked;
+  }
+  throw stop("not_connected", t, order[order.length - 1]);
+}
+
+/** A fresh access token, or "revoked" on invalid_grant. Other failures throw without the grant in the message. */
+async function refreshAccessToken(
+  client: { id: string; secret: string },
+  refreshToken: string,
+): Promise<{ accessToken: string; expiresIn: number } | "revoked"> {
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: client.id,
+      client_secret: client.secret,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    if (body.includes("invalid_grant")) return "revoked";
+    throw new Error(`Google token refresh failed (${res.status})`);
+  }
+  const json = (await res.json()) as { access_token?: string; expires_in?: number };
+  if (!json.access_token || !json.expires_in) throw new Error("Google token refresh returned an invalid response");
+  return { accessToken: json.access_token, expiresIn: json.expires_in };
+}
+
+function cached(key: string): string | null {
+  const hit = tokens.get(key);
+  return hit && hit.expiresAt - REFRESH_BUFFER_MS > Date.now() ? hit.accessToken : null;
+}
+
+async function agencyToken(t: LoginTarget, p: Picked): Promise<string> {
+  const service = t.service as AgencyGoogleService;
+  const key = `${t.agencyId}:${t.service}`;
+  const hit = cached(key);
+  if (hit) return hit;
+  const client = googleClientFor(service);
+  if (!client || !p.refreshToken) throw new AgencyConnectionError(service, null);
+  const res = await refreshAccessToken(client, p.refreshToken);
+  if (res === "revoked") {
+    const changed = await markConnectionBroken(t.agencyId, service, "Google access was revoked or expired");
+    if (changed && t.service === "GOOGLE_GBP") {
+      // The loader would otherwise keep trying these ids; they go back on reconnect.
+      const { pullAgencyGbpIds } = await import("@/lib/clients/sync-magnet");
+      await pullAgencyGbpIds(t.agencyId).catch(() => {});
+    }
+    if (changed) {
+      await notifyDiscord("agency-leads", {
+        content: "An agency's Google login stopped working, so the work that needs it has stopped. Reconnect it under Settings → Agencies.",
+      });
+    }
+    throw new AgencyConnectionError(service, null);
+  }
+  tokens.set(key, { accessToken: res.accessToken, expiresAt: Date.now() + res.expiresIn * 1000 });
+  return res.accessToken;
+}
+
+async function clientToken(t: LoginTarget, p: Picked): Promise<string> {
+  const clientAccountId = t.clientAccountId as string;
+  const key = `client:${clientAccountId}:${t.service}`;
+  const hit = cached(key);
+  if (hit) return hit;
+  const client = platformGoogleClient();
+  if (!client || !p.refreshToken) throw stop("not_connected", t, "CLIENT");
+  const res = await refreshAccessToken(client, p.refreshToken);
+  if (res === "revoked") {
+    const { count } = await prisma.clientConnection.updateMany({
+      where: { clientAccountId, service: t.service, status: "CONNECTED" },
+      data: { status: "BROKEN", lastError: "Google access was revoked or expired" },
+    });
+    if (count > 0) {
+      await notifyDiscord("agency-leads", {
+        content: "A client's own Google login stopped working, so the work that needs it has stopped. Send the client a new sign-in link from its page.",
+      });
+    }
+    throw stop("broken", t, "CLIENT");
+  }
+  tokens.set(key, { accessToken: res.accessToken, expiresAt: Date.now() + res.expiresIn * 1000 });
+  return res.accessToken;
+}
+
+export type WalkedLogin = {
+  kind: LoginKind;
+  accessToken: string;
+  accountEmail: string | null;
+  managerCustomerId?: string;
+  credentialKey: string;
+};
+
+/**
+ * The walk plus an access token. Token failures keep their own errors
+ * (AgencyConnectionError, PlatformConnectionError) so agency-level callers see
+ * what they always did; resolveClientLogin turns them into ClientLoginError.
+ */
+export async function resolveLogin(t: LoginTarget): Promise<WalkedLogin> {
+  const p = await pickLogin(t);
+  const accessToken =
+    p.kind === "CLIENT" ? await clientToken(t, p) : p.kind === "AGENCY" ? await agencyToken(t, p) : await getPlatformGoogleToken();
+  return {
+    kind: p.kind,
+    accessToken,
+    accountEmail: p.accountEmail,
+    managerCustomerId: p.managerCustomerId,
+    credentialKey: `${p.kind}:${p.rowId}`,
+  };
+}
+
+/**
+ * The login for this client's work on this service. Throws ClientLoginError:
+ * `feature_off` when the client's agency lacks the feature, `broken` when the
+ * login the walk stops at is BROKEN or was just revoked, `not_connected` when
+ * there is none (or, for Ads, no platform developer token).
+ */
+export async function resolveClientLogin(clientAccountId: string, service: GoogleService): Promise<ResolvedLogin> {
+  const client = await prisma.clientAccount.findUnique({
+    where: { id: clientAccountId },
+    select: {
+      agencyId: true,
+      agency: { select: { kind: true, features: true } },
+      dataSources: { where: { service }, select: { pinned: true } },
+    },
+  });
+  if (!client) throw new ClientLoginError("not_connected", service);
+  const feature = loginFeatureFor(service);
+  if (feature && !agencyHasFeature(client.agency, feature)) throw new ClientLoginError("feature_off", service);
+
+  let developerToken: string | undefined;
+  if (service === "GOOGLE_ADS") {
+    developerToken = process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
+    if (!developerToken) throw new ClientLoginError("not_connected", service);
+  }
+
+  const rawPin = client.dataSources[0]?.pinned ?? null;
+  if (rawPin !== null && !KINDS.includes(rawPin as LoginKind)) throw new ClientLoginError("not_connected", service);
+  const pinned = rawPin as LoginKind | null;
+
+  let login: WalkedLogin;
+  try {
+    login = await resolveLogin({ service, agencyId: client.agencyId, clientAccountId, pinned });
+  } catch (err) {
+    if (err instanceof AgencyConnectionError) throw new ClientLoginError("broken", service, "AGENCY");
+    if (err instanceof PlatformConnectionError) {
+      throw new ClientLoginError(err.reason === "revoked" ? "broken" : "not_connected", service, "GREY");
+    }
+    throw err;
+  }
+
+  // Access token only: a refresh inside googleapis would skip the BROKEN marking above.
+  const auth = new google.auth.OAuth2();
+  auth.setCredentials({ access_token: login.accessToken });
+  return {
+    kind: login.kind,
+    auth,
+    ...(developerToken ? { developerToken } : {}),
+    ...(login.managerCustomerId ? { managerCustomerId: login.managerCustomerId } : {}),
+    credentialKey: login.credentialKey,
+  };
+}

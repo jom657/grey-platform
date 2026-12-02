@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { CATALOG_MODELS, TENANT_MODELS, TenantModelError, type TenantSpec } from "./model-paths";
 import { scopeArgs, tenantWhere } from "./scope";
 import { assertSafeRelations } from "./relations";
+import { assertNoSecretArgs, stripSecretFields } from "./secrets";
 
 // The only database handle agency (portal) code may use (spec §6.4; ESLint bans
 // @/lib/prisma under src/app/(portal) and src/lib/portal).
@@ -10,6 +11,7 @@ import { assertSafeRelations } from "./relations";
 //     own parent record.
 //   - catalog models: read only.
 //   - everything else, raw SQL and $extends: refused.
+//   - encrypted `...Enc` columns: stripped from results, refused in filters (./secrets.ts).
 // Nested relation writes (connect/set/... inside data) are refused, apart from
 // connecting the row's own parent, which is checked like its foreign key.
 
@@ -98,6 +100,34 @@ async function checkUpdate(model: string, spec: TenantSpec, data: Data, agencyId
   if (ref.present) await assertParentOwned(spec, ref.id, agencyId);
 }
 
+type QueryFn = (args: unknown) => Promise<unknown>;
+
+async function scopedOperation(agencyId: string, model: string, operation: string, args: unknown, query: QueryFn): Promise<unknown> {
+  if (CATALOG_MODELS.includes(model)) {
+    if (READ_OPS.has(operation)) return query(args);
+    throw new TenantModelError(`${model} is read-only from the agency portal`);
+  }
+  const spec = TENANT_MODELS[model];
+  if (!spec) throw new TenantModelError(`${model} is not reachable from the agency portal`);
+
+  const a = (args ?? {}) as Data & { data?: Data | Data[]; create?: Data; update?: Data };
+  if (CREATE_OPS.has(operation)) {
+    if (Array.isArray(a.data)) {
+      const rows = [];
+      for (const row of a.data) rows.push(await checkCreate(model, spec, row, agencyId));
+      return query({ ...a, data: rows });
+    }
+    return query({ ...a, data: await checkCreate(model, spec, (a.data ?? {}) as Data, agencyId) });
+  }
+  if (UPDATE_OPS.has(operation)) await checkUpdate(model, spec, (a.data ?? {}) as Data, agencyId);
+  if (operation === "upsert") {
+    await checkUpdate(model, spec, (a.update ?? {}) as Data, agencyId);
+    const create = await checkCreate(model, spec, (a.create ?? {}) as Data, agencyId);
+    return query(scopeArgs(model, operation, { ...a, create }, agencyId));
+  }
+  return query(scopeArgs(model, operation, a, agencyId));
+}
+
 function buildTenantClient(agencyId: string) {
   if (!agencyId) throw new TenantModelError("No agency on this request");
   return prisma.$extends({
@@ -106,29 +136,10 @@ function buildTenantClient(agencyId: string) {
       $allModels: {
         async $allOperations({ model, operation, args, query }) {
           assertSafeRelations(model, args);
-          if (CATALOG_MODELS.includes(model)) {
-            if (READ_OPS.has(operation)) return query(args);
-            throw new TenantModelError(`${model} is read-only from the agency portal`);
-          }
-          const spec = TENANT_MODELS[model];
-          if (!spec) throw new TenantModelError(`${model} is not reachable from the agency portal`);
-
-          const a = (args ?? {}) as Data & { data?: Data | Data[]; create?: Data; update?: Data };
-          if (CREATE_OPS.has(operation)) {
-            if (Array.isArray(a.data)) {
-              const rows = [];
-              for (const row of a.data) rows.push(await checkCreate(model, spec, row, agencyId));
-              return query({ ...a, data: rows } as typeof args);
-            }
-            return query({ ...a, data: await checkCreate(model, spec, (a.data ?? {}) as Data, agencyId) } as typeof args);
-          }
-          if (UPDATE_OPS.has(operation)) await checkUpdate(model, spec, (a.data ?? {}) as Data, agencyId);
-          if (operation === "upsert") {
-            await checkUpdate(model, spec, (a.update ?? {}) as Data, agencyId);
-            const create = await checkCreate(model, spec, (a.create ?? {}) as Data, agencyId);
-            return query(scopeArgs(model, operation, { ...a, create }, agencyId) as typeof args);
-          }
-          return query(scopeArgs(model, operation, a, agencyId) as typeof args);
+          // Encrypted credential columns never come back (B2: ClientConnection.secretsEnc).
+          assertNoSecretArgs(model, args);
+          const result = await scopedOperation(agencyId, model, operation, args, query as QueryFn);
+          return stripSecretFields(result) as Awaited<ReturnType<typeof query>>;
         },
       },
     },

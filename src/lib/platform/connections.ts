@@ -5,7 +5,9 @@
 import prisma from "@/lib/prisma";
 import { decryptKey, encryptKey } from "@/lib/agents/security/crypto";
 
-export type PlatformService = "GOOGLE";
+/** GOOGLE: the grey account's OAuth grant. GOOGLE_ADS: the grey Ads manager account
+ * (secrets `{ managerCustomerId }`); its calls use the GOOGLE grant (scope `adwords`). */
+export type PlatformService = "GOOGLE" | "GOOGLE_ADS";
 
 /**
  * The grey account is missing, broken or not set up. Callers stop here: the
@@ -14,7 +16,7 @@ export type PlatformService = "GOOGLE";
 export class PlatformConnectionError extends Error {
   constructor(
     public service: PlatformService,
-    reason = "not connected",
+    public reason = "not connected",
   ) {
     super(`The platform ${service} account is ${reason}`);
     this.name = "PlatformConnectionError";
@@ -23,8 +25,8 @@ export class PlatformConnectionError extends Error {
 
 export async function savePlatformConnection(
   service: PlatformService,
-  secrets: { refreshToken: string },
-  accountEmail: string,
+  secrets: { refreshToken: string } | { managerCustomerId: string },
+  accountEmail: string | null,
 ): Promise<void> {
   const secretsEnc = encryptKey(JSON.stringify(secrets));
   await prisma.platformConnection.upsert({
@@ -46,6 +48,25 @@ export async function getPlatformConnection(
   const { refreshToken } = JSON.parse(decryptKey(row.secretsEnc)) as { refreshToken?: string };
   if (!refreshToken) return null;
   return { refreshToken, accountEmail: row.accountEmail };
+}
+
+/**
+ * The row's id and status, plus its secrets when CONNECTED (for the login
+ * resolver in ./client-login.ts, which tells a missing row from a BROKEN one).
+ */
+export async function platformConnectionState(service: PlatformService): Promise<{
+  id: string;
+  status: string;
+  accountEmail: string | null;
+  secrets: Record<string, string>;
+} | null> {
+  const row = await prisma.platformConnection.findUnique({
+    where: { service },
+    select: { id: true, status: true, secretsEnc: true, accountEmail: true },
+  });
+  if (!row) return null;
+  const secrets = row.status === "CONNECTED" ? (JSON.parse(decryptKey(row.secretsEnc)) as Record<string, string>) : {};
+  return { id: row.id, status: row.status, accountEmail: row.accountEmail, secrets };
 }
 
 /** True when this changed the state, so callers alert only once. */

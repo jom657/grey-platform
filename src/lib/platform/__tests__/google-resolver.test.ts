@@ -112,12 +112,35 @@ describe("getAgencyGoogleToken resolution order", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("GOOGLE_ADS with no own row fails (there is no grey Ads account)", async () => {
+  it("GOOGLE_ADS with no own row and no grey Ads manager fails with AgencyConnectionError (B2)", async () => {
     own({});
-    platform("CONNECTED");
+    platform("CONNECTED"); // the grey grant, but no managerCustomerId on a GOOGLE_ADS row
     await expect(getAgencyGoogleToken("a1", "GOOGLE_ADS")).rejects.toBeInstanceOf(AgencyConnectionError);
-    expect(platFind).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("GOOGLE_ADS with no own row uses the grey Ads manager account when it's set up (B2)", async () => {
+    own({});
+    platFind.mockImplementation(async ({ where }: { where: { service: string } }) =>
+      where.service === "GOOGLE_ADS"
+        ? { id: "pc_ads", status: "CONNECTED", secretsEnc: enc({ managerCustomerId: "5550001111" }), accountEmail: null }
+        : { id: "pc_g", status: "CONNECTED", secretsEnc: enc({ refreshToken: "plat-rt" }), accountEmail: "info@team.marketing" },
+    );
+    tokenOk("grey-ads-token");
+    expect(await getAgencyGoogleToken("a1", "GOOGLE_ADS")).toBe("grey-ads-token");
+    expect(refreshBody(0).get("refresh_token")).toBe("plat-rt");
+    const { agencyManagerId } = await import("@/lib/agencies/google");
+    expect(await agencyManagerId("a1")).toBe("5550001111");
+  });
+
+  it("GOOGLE_ADS with an own row never uses the grey Ads manager", async () => {
+    own({ GOOGLE_ADS: "CONNECTED" });
+    platform("CONNECTED");
+    tokenOk("own-ads-token");
+    expect(await getAgencyGoogleToken("a1", "GOOGLE_ADS")).toBe("own-ads-token");
+    expect(platFind).not.toHaveBeenCalled();
+    const { agencyManagerId } = await import("@/lib/agencies/google");
+    expect(await agencyManagerId("a1")).toBe("999");
   });
 
   it("feature off fails before any token call", async () => {
