@@ -8,7 +8,7 @@
 jest.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     clientAccount: { findUnique: jest.fn() },
-    clientDataSourceId: { findMany: jest.fn(async () => []) },
+    clientDataSourceId: { findMany: jest.fn(async () => []), updateMany: jest.fn(async () => ({ count: 0 })) },
   };
   db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { __esModule: true, default: db };
@@ -30,7 +30,7 @@ jest.mock("@/lib/platform/data-source-ids", () => {
   const actual = jest.requireActual("@/lib/platform/data-source-ids");
   return {
     ...actual,
-    ownerOfExternalId: jest.fn(),
+    anyOwnerOfExternalId: jest.fn(async () => null),
     addClientDataSourceId: jest.fn(async () => "1234567890"),
     setAdsLinkStatus: jest.fn(async () => {}),
   };
@@ -41,7 +41,7 @@ import { ClientLoginError, checkClientLogins, resolveGreyAdsLogin } from "@/lib/
 import {
   DataSourceIdTakenError,
   addClientDataSourceId,
-  ownerOfExternalId,
+  anyOwnerOfExternalId,
   setAdsLinkStatus,
 } from "@/lib/platform/data-source-ids";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
@@ -49,7 +49,12 @@ import { AdsLinkError, getAdsLinkStatus, refreshPendingAdsLinks, sendAdsLinkRequ
 
 const findClient = prisma.clientAccount.findUnique as jest.Mock;
 const grey = resolveGreyAdsLogin as jest.Mock;
-const owner = ownerOfExternalId as jest.Mock;
+// assertIdFree asks for the id's owner whether its row is active or not.
+const anyOwner = anyOwnerOfExternalId as jest.Mock;
+const owner = {
+  mockResolvedValue: (o: { clientAccountId: string; agencyId?: string } | null) =>
+    anyOwner.mockResolvedValue(o ? o.clientAccountId : null),
+};
 const addId = addClientDataSourceId as jest.Mock;
 const setStatus = setAdsLinkStatus as jest.Mock;
 const logins = checkClientLogins as jest.Mock;
@@ -154,6 +159,21 @@ describe("sendAdsLinkRequest", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("an INACTIVE row on another client also refuses, before any login or Google call (no orphaned invite)", async () => {
+    anyOwner.mockResolvedValue("c_a");
+    await expect(sendAdsLinkRequest("c_b", "1234567890")).rejects.toBeInstanceOf(DataSourceIdTakenError);
+    expect(anyOwner).toHaveBeenCalledWith("GOOGLE_ADS", "1234567890");
+    expect(grey).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(addId).not.toHaveBeenCalled();
+  });
+
+  it("this client's own (inactive) row is fine: the invite goes out", async () => {
+    anyOwner.mockResolvedValue("c_b");
+    await sendAdsLinkRequest("c_b", "1234567890");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses when the agency doesn't have tool:lsa", async () => {
     findClient.mockResolvedValue({ agencyId: "agency_b", agency: { kind: "WHITE_LABEL", features: [] } });
     await expect(sendAdsLinkRequest("c_b", "1234567890")).rejects.toMatchObject({ code: "feature_off" });
@@ -243,6 +263,22 @@ describe("refreshPendingAdsLinks (LSA tick, at most once a day per pending id)",
     expect(where.OR).toEqual([{ linkStatus: null }, { linkStatus: { not: "ACTIVE" } }]);
     expect(where.AND[0].OR[1]).toEqual({ linkCheckedAt: { lt: new Date(NOW.getTime() - 24 * 60 * 60 * 1000) } });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("ids on another login (or none) are only stamped linkCheckedAt, so the next tick doesn't select them again", async () => {
+    logins.mockImplementation(
+      async (ids: string[]) =>
+        new Map(ids.map((id) => [id, id === "c_none" ? { ok: false, code: "not_connected" } : { ok: true, kind: "AGENCY" }])),
+    );
+    idRows.mockResolvedValue([due("1111111111", "c_own"), due("2222222222", "c_none")]);
+    const db = prisma as unknown as { clientDataSourceId: { updateMany: jest.Mock } };
+    expect(await refreshPendingAdsLinks(NOW)).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(db.clientDataSourceId.updateMany).toHaveBeenCalledWith({
+      where: { service: "GOOGLE_ADS", externalId: { in: ["1111111111", "2222222222"] } },
+      data: { linkCheckedAt: NOW },
+    });
+    expect(setStatus).not.toHaveBeenCalled();
   });
 
   it("checks a grey-login pending id with one manager-level query and stores the answer; skips own logins", async () => {

@@ -82,6 +82,7 @@ jest.mock("@/lib/prisma", () => {
 
 import prisma from "@/lib/prisma";
 import {
+  anyOwnerOfExternalId,
   DataSourceIdReleaseError,
   DataSourceIdTakenError,
   addClientDataSourceId,
@@ -208,6 +209,14 @@ describe("grey Ads link status (B3 review)", () => {
     await setAdsLinkStatus(tx, "c_b", "2", "ACTIVE");
     expect((await externalIdsByClient("GOOGLE_ADS"))[0].linkStatus).toEqual({ "1": null, "2": "ACTIVE" });
   });
+});
+
+it("anyOwnerOfExternalId sees an inactive row's client too (ownerOfExternalId doesn't)", async () => {
+  await syncClientDataSourceIds(tx, "c_b", { GOOGLE_ADS: "111-000-0001" });
+  await syncClientDataSourceIds(tx, "c_b", { GOOGLE_ADS: null });
+  expect(await ownerOfExternalId("GOOGLE_ADS", "1110000001")).toBeNull();
+  expect(await anyOwnerOfExternalId("GOOGLE_ADS", "111-000-0001")).toBe("c_b");
+  expect(await anyOwnerOfExternalId("GOOGLE_ADS", "999")).toBeNull();
 });
 
 describe("releaseDataSourceId (B3 review)", () => {

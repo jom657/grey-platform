@@ -79,6 +79,20 @@ export async function externalIdRow(service: DataSourceIdService, raw: string): 
 }
 
 /**
+ * The client whose row holds this id, active or not (an inactive row still
+ * belongs to its client until released). Null when no row has it.
+ */
+export async function anyOwnerOfExternalId(service: DataSourceIdService, raw: string): Promise<string | null> {
+  const externalId = normalizeExternalId(service, raw ?? "");
+  if (!externalId) return null;
+  const row = await prisma.clientDataSourceId.findUnique({
+    where: { service_externalId: { service, externalId } },
+    select: { dataSource: { select: { clientAccountId: true } } },
+  });
+  return row?.dataSource.clientAccountId ?? null;
+}
+
+/**
  * The client that lists this id (active rows only), with its agency read from
  * the database. Null when no client does: callers never guess another owner.
  */

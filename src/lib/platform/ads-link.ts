@@ -14,8 +14,8 @@ import { ClientLoginError, accessTokenOf, checkClientLogins, resolveGreyAdsLogin
 import {
   DataSourceIdTakenError,
   addClientDataSourceId,
+  anyOwnerOfExternalId,
   normalizeExternalId,
-  ownerOfExternalId,
   setAdsLinkStatus,
 } from "./data-source-ids";
 import { assertOutboundAllowed } from "./outbound";
@@ -41,10 +41,14 @@ function customerIdOf(raw: string): string {
   return id;
 }
 
-/** The id may be this client's or no one's yet; another client's is refused (one client per id). */
+/**
+ * The id may be this client's or no one's yet. Another client's row, even an
+ * inactive one, refuses it before anything goes to Google: recording it later
+ * would fail on the unique id and leave the invitation sent but orphaned.
+ */
 async function assertIdFree(clientAccountId: string, customerId: string): Promise<void> {
-  const owner = await ownerOfExternalId("GOOGLE_ADS", customerId);
-  if (owner && owner.clientAccountId !== clientAccountId) throw new DataSourceIdTakenError("GOOGLE_ADS", customerId);
+  const owner = await anyOwnerOfExternalId("GOOGLE_ADS", customerId);
+  if (owner && owner !== clientAccountId) throw new DataSourceIdTakenError("GOOGLE_ADS", customerId);
 }
 
 async function greyHeaders(): Promise<{ managerId: string; headers: Record<string, string> }> {
@@ -151,7 +155,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * For the LSA ticks: re-read the link status of Ads ids that run on the grey
  * manager and aren't ACTIVE yet, at most once a day per id (one manager-level
- * query each; never a per-lead call). Returns how many were checked. A missing
+ * query each; never a per-lead call). Ids on another login are only stamped
+ * `linkCheckedAt`, so they aren't selected again for a day. Returns how many were checked. A missing
  * grey login skips the round; failures are logged, never thrown.
  */
 export async function refreshPendingAdsLinks(now = new Date()): Promise<number> {
@@ -170,6 +175,18 @@ export async function refreshPendingAdsLinks(now = new Date()): Promise<number> 
     "GOOGLE_ADS",
   );
   let checked = 0;
+  // Ids not on the grey manager (own login, or none right now) need no link.
+  // Stamp them as checked so they aren't picked again until tomorrow.
+  const notGrey = due.filter((d) => {
+    const login = logins.get(d.dataSource.clientAccountId);
+    return !login?.ok || login.kind !== "GREY";
+  });
+  if (notGrey.length) {
+    await prisma.clientDataSourceId.updateMany({
+      where: { service: "GOOGLE_ADS", externalId: { in: notGrey.map((d) => d.externalId) } },
+      data: { linkCheckedAt: now },
+    });
+  }
   for (const d of due) {
     const login = logins.get(d.dataSource.clientAccountId);
     if (!login?.ok || login.kind !== "GREY") continue;

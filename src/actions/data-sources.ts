@@ -46,6 +46,8 @@ export type DataSourceView = {
   login: LoginState;
   pinned: LoginKind | null;
   ids: VisibleProperty[];
+  /** Removed (inactive) ids that weren't released: they still belong to this client. */
+  removed: VisibleProperty[];
 };
 
 const ERROR_LABEL: Record<ClientLoginErrorCode, string> = {
@@ -129,7 +131,12 @@ export async function getDataSources(
     select: {
       service: true,
       pinned: true,
-      ids: { where: { active: true }, select: { externalId: true, label: true }, orderBy: { createdAt: "asc" } },
+      // Active ids, plus removed ones not released yet (the card can release those).
+      ids: {
+        where: { OR: [{ active: true }, { releasedAt: null }] },
+        select: { externalId: true, label: true, active: true },
+        orderBy: { createdAt: "asc" },
+      },
     },
   });
   const byService = new Map(sources.map((s) => [s.service, s]));
@@ -142,7 +149,8 @@ export async function getDataSources(
         service,
         login: check.ok ? { ok: true, kind: check.kind } : { ok: false, code: check.code, label: ERROR_LABEL[check.code] },
         pinned,
-        ids: (src?.ids ?? []).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
+        ids: (src?.ids ?? []).filter((i) => i.active).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
+        removed: (src?.ids ?? []).filter((i) => !i.active).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
       };
     }),
   );
@@ -268,7 +276,8 @@ export async function sendAdsLinkRequestAction(
   } catch (err) {
     return loginError(err);
   } finally {
-    // The id is recorded before Google answers, so mirror even on a Google failure.
+    // The id is recorded only once Google accepted the request; mirroring the
+    // legacy column again after a failure is harmless (it reads the same ids).
     await mirrorLegacyColumn(prisma, clientAccountId, "GOOGLE_ADS").catch(() => {});
     clearAgencyGoogleCache();
     revalidate();

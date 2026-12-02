@@ -7,7 +7,7 @@
 // link the team copies and passes on (nothing is emailed).
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Check, Copy, Link2, Loader2, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Check, Copy, Link2, Loader2, Plus, RefreshCw, Search, Unlink, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -22,6 +22,7 @@ import {
   type DataSourceView,
   type PickerItem,
 } from "@/actions/data-sources";
+import { releaseDataSourceIdAction } from "@/actions/data-source-release";
 import type { GoogleService, LoginKind } from "@/lib/platform/client-login";
 import type { VisibleProperty } from "@/lib/platform/visible-properties";
 import { intakeAccessSteps } from "@/lib/intake/access-steps";
@@ -240,10 +241,20 @@ function ServiceRow({
         toast.success("Link request sent");
         setAdsId("");
       }
-      // The id is recorded on the client even when Google refuses the request.
+      // The id is recorded only once Google accepted the request.
       const next = await onChanged();
       const ads = next?.find((v) => v.service === "GOOGLE_ADS");
       if (ads) onIdsChanged?.("GOOGLE_ADS", ads.ids.map((i) => i.id));
+    });
+  }
+
+  function release(id: string) {
+    if (!window.confirm(`Release ${id}? It leaves this client so its real owner can add it. This can't be undone.`)) return;
+    start(async () => {
+      const r = await releaseDataSourceIdAction(clientAccountId, service, id);
+      if (!r.ok) toast.error(r.error);
+      else toast.success(`${id} released`);
+      await onChanged();
     });
   }
 
@@ -316,6 +327,35 @@ function ServiceRow({
               </div>
             ))}
           </div>
+
+          {/* Removed ids: still this client's until released (a mistyped or unused id) */}
+          {view.removed.length > 0 && (
+            <div className="mt-3 flex flex-col gap-1.5">
+              <p className="text-[11px] font-medium text-muted-foreground">Removed</p>
+              {view.removed.map((i) => (
+                <div
+                  key={i.id}
+                  className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-xs"
+                >
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                    {i.label !== i.id ? `${i.label} ` : ""}
+                    <span className="font-mono">{i.id}</span>
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => release(i.id)}
+                    disabled={pending}
+                    title="Free this id for its real owner (only if it never held data)"
+                  >
+                    <Unlink className="h-3 w-3" /> Release
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Picker */}
           <div className="mt-3 flex flex-wrap items-center gap-2">

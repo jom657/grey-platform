@@ -380,7 +380,14 @@ describe("getDataSources", () => {
             : { ok: false, code: "not_connected" },
     );
     db.clientDataSource.findMany.mockResolvedValue([
-      { service: "GOOGLE_GBP", pinned: "GREY", ids: [{ externalId: "555", label: "B5 Shop" }] },
+      {
+        service: "GOOGLE_GBP",
+        pinned: "GREY",
+        ids: [
+          { externalId: "555", label: "B5 Shop", active: true },
+          { externalId: "556", label: null, active: false },
+        ],
+      },
     ]);
     const r = await getDataSources("B5_client_a");
     if (!r.ok) throw new Error("expected ok");
@@ -390,6 +397,11 @@ describe("getDataSources", () => {
     expect(by.GOOGLE_GA.login).toEqual({ ok: false, code: "broken", label: "Reconnect needed" });
     expect(by.GOOGLE_GSC.login).toEqual({ ok: false, code: "not_connected", label: "Not connected" });
     expect(by.GOOGLE_GSC.ids).toEqual([]);
+    // A removed id that wasn't released is listed apart, so the card can release it.
+    expect(by.GOOGLE_GBP.removed).toEqual([{ id: "556", label: "556" }]);
+    expect(db.clientDataSource.findMany.mock.calls[0][0].select.ids.where).toEqual({
+      OR: [{ active: true }, { releasedAt: null }],
+    });
   });
 });
 
