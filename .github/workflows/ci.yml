@@ -143,5 +143,8 @@ jobs:
       - name: Analytics load engine (C3)
         run: npm run test:analytics-load
 
+      - name: Analytics retention and fetch failures (C5)
+        run: npm run test:analytics-jobs
+
       - name: Build
         run: npm run build

@@ -270,6 +270,11 @@ REDIS_URL="redis://..."
 HEARTBEAT_URL_OVERDUE="https://hc-ping.com/..."
 HEARTBEAT_URL_RETENTION="https://hc-ping.com/..."
 HEARTBEAT_URL_ANALYTICS_FETCH="https://hc-ping.com/..."
+# Analytics maintenance (Task C5): partition monitor, monthly retention, month-close VACUUM, weekly ANALYZE.
+HEARTBEAT_URL_ANALYTICS_PARTITIONS="https://hc-ping.com/..."
+HEARTBEAT_URL_ANALYTICS_RETENTION="https://hc-ping.com/..."
+HEARTBEAT_URL_ANALYTICS_VACUUM="https://hc-ping.com/..."
+HEARTBEAT_URL_ANALYTICS_ANALYZE="https://hc-ping.com/..."
 ```
 
 ### Analytics store (analytics_* schemas)
@@ -283,11 +288,22 @@ Login roles from `analytics-db/bootstrap-roles.sql` (run once per environment by
 ANALYTICS_WRITER_URL="postgresql://analytics_<env>_writer:<pw>@HOST:5432/platform_<env>"  # fetch worker (withWriter)
 ANALYTICS_READER_URL="postgresql://analytics_<env>_reader:<pw>@HOST:5432/platform_<env>"  # team reads (withReader)
 ANALYTICS_TENANT_URL="postgresql://analytics_<env>_tenant:<pw>@HOST:5432/platform_<env>"  # agency reads, RLS (withTenantRead)
+# Maintenance login (Task C5): a login of the migration role, which owns the analytics tables and
+# their partitions. DETACH PARTITION ... CONCURRENTLY, DROP, VACUUM (FREEZE, ANALYZE) and parent
+# ANALYZE need the owner, so the writer can't run them. Unset = those steps are skipped with a
+# warning and the job reports a failure (no heartbeat). Personal-field nulling, the dictionary
+# prune and ensure_partitions() run as the writer either way.
+ANALYTICS_MAINT_URL="postgresql://platform_<env>_migrate:<pw>@HOST:5432/platform_<env>"
+# Backfill throttle (Task C5): off-hours window in server UTC (may wrap midnight; default
+# 01:00-06:00) and the database size in GB (pg_database_size) at which backfills pause (default 50).
+ANALYTICS_BACKFILL_HOURS="01:00-06:00"
+ANALYTICS_BACKFILL_MAX_DB_GB="50"
 # Test-only: migration-role URL for `npm run test:analytics-roles` (with the three URLs above).
 # Unset = the suite skips; never point it at staging or prod.
 ANALYTICS_TEST_DATABASE_URL=""
-# on = run only the analytics fetch queue while OUTBOUND_MODE=off (pre-launch backfill;
-# fetches only read from the source APIs). Unset/anything else = off. Used from Task C5.
+# on = outside live, start only the analytics-fetch worker and its planner (nightly plan +
+# backfill; pre-launch backfill). Fetches only read from the source APIs; HighLevel waits for
+# live. Unset/anything else = off.
 ANALYTICS_FETCH=""
 ```
 

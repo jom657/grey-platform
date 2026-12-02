@@ -80,3 +80,13 @@ export function outboundAllowed(channel: OutboundChannel, target: string): boole
 export function shouldStartBackgroundJobs(): boolean {
   return getOutboundMode() === "live";
 }
+
+/**
+ * Pre-launch fetch mode (analytics store design §6, operations design §11):
+ * outside live, ANALYTICS_FETCH=on starts only the analytics-fetch worker and
+ * its planner. Fetching only reads from the source APIs; nothing is sent, and
+ * every guarded send still refuses.
+ */
+export function analyticsFetchOnly(): boolean {
+  return getOutboundMode() !== "live" && process.env.ANALYTICS_FETCH?.trim().toLowerCase() === "on";
+}

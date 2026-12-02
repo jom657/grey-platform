@@ -12,6 +12,8 @@ jest.mock("@/lib/crm/webhooks/worker", () => ({ startCrmWebhookWorker }));
 jest.mock("@/lib/provisioning/worker", () => ({ startProvisioningWorker }));
 jest.mock("@/lib/email-replies/worker", () => ({ startEmailReplyWorker }));
 jest.mock("@/lib/vault/worker", () => ({ startVaultWorker }));
+const startAnalyticsJobs = jest.fn(async () => {});
+jest.mock("@/lib/analytics-store/jobs", () => ({ startAnalyticsJobs }));
 
 import { register } from "@/instrumentation";
 
@@ -31,6 +33,7 @@ describe("instrumentation under safe mode", () => {
     expect(startProvisioningWorker).not.toHaveBeenCalled();
     expect(startEmailReplyWorker).not.toHaveBeenCalled();
     expect(startVaultWorker).not.toHaveBeenCalled();
+    expect(startAnalyticsJobs).not.toHaveBeenCalled();
   });
 
   it("starts the scheduler and workers in production when OUTBOUND_MODE is live", async () => {

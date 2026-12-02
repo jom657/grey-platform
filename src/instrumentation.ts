@@ -4,7 +4,25 @@ export async function register() {
     // starts — no scheduler, no workers, no WhatsApp connection. A copied
     // database must never act on real clients. Sends are also refused at the
     // send layer (src/lib/platform/outbound.ts), for the inline fallbacks.
-    const { shouldStartBackgroundJobs, getOutboundMode } = await import("@/lib/platform/outbound");
+    const { shouldStartBackgroundJobs, getOutboundMode, analyticsFetchOnly } = await import("@/lib/platform/outbound");
+    if (!shouldStartBackgroundJobs() && analyticsFetchOnly()) {
+      // Pre-launch fetch mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=on): only the
+      // analytics-fetch worker and its planner (nightly plan + backfill). They
+      // only read from Google/Meta/CallRail; no scheduler, no sender, no other worker.
+      const { redisMissingInProduction } = await import("@/lib/platform/redis-config");
+      if (redisMissingInProduction()) {
+        console.error("[instrumentation] ANALYTICS_FETCH=on but REDIS_URL is not set in production: analytics worker not started");
+        return;
+      }
+      try {
+        const { startAnalyticsJobs } = await import("@/lib/analytics-store/jobs");
+        await startAnalyticsJobs({ mode: "fetch-only" });
+      } catch (err) {
+        console.error("[instrumentation] analytics fetch mode failed to start:", err);
+      }
+      console.log(`[instrumentation] OUTBOUND_MODE=${getOutboundMode()} + ANALYTICS_FETCH=on: only the analytics fetch worker and planner started`);
+      return;
+    }
     if (!shouldStartBackgroundJobs()) {
       console.log(
         `[instrumentation] OUTBOUND_MODE=${getOutboundMode()}: scheduler, workers and WhatsApp connection not started`
@@ -41,6 +59,17 @@ export async function register() {
         startScheduler();
       } catch (err) {
         console.error("[instrumentation] startScheduler failed:", err);
+      }
+    }
+
+    // Analytics store: the analytics-fetch worker plus its schedule (nightly plan,
+    // backfill, partition monitor, retention, month-close VACUUM, weekly ANALYZE).
+    if (runScheduler && !skipWorkers) {
+      try {
+        const { startAnalyticsJobs } = await import("@/lib/analytics-store/jobs");
+        await startAnalyticsJobs({ mode: "full" });
+      } catch (err) {
+        console.error("[instrumentation] analytics jobs failed to start:", err);
       }
     }
 
