@@ -5,8 +5,7 @@
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { rejectIfClient } from "@/lib/role-guards";
-import { getGmailClient } from "@/lib/gmail";
-import { isOwnAddress, readThread } from "@/lib/email-replies/gmail";
+import { isHouseInboxConfigured, isOwnAddress, readThread } from "@/lib/email-replies/gmail";
 import { requestDraft } from "@/lib/email-replies/draft";
 import { reconcileSending, sendEmailReply, type ReplyEdits, type SendResult } from "@/lib/email-replies/send";
 
@@ -60,7 +59,7 @@ export async function getTaskEmailReplies(taskId: string): Promise<
   if (!who.ok) return { ok: false, error: who.error };
   const task = await loadTask(taskId);
   if (!task) return { ok: false, error: "Task not found" };
-  const gmailConfigured = !!getGmailClient();
+  const gmailConfigured = await isHouseInboxConfigured();
   if (!eligibleTask(task))
     return { ok: true, eligible: false, active: null, sent: [], newClientMessage: null, gmailUrl: null, readScope: false, gmailConfigured };
 

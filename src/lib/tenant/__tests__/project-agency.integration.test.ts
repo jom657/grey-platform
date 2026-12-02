@@ -266,9 +266,10 @@ run("Project.agencyId enforced by the database", () => {
       expect(await whiteLabelAgencyId(copyId)).toBe(A);
     });
 
-    it("never gets the env (house) Drive", async () => {
-      const { driveAccountFor, clientDriveOrNull } = await import("@/lib/platform/client-drive");
-      expect(await driveAccountFor({ projectId: copyId })).toBe("platform");
+    it("its Drive is its own agency's, never the house agency's", async () => {
+      const { driveAgencyFor, isHouseOwner, clientDriveOrNull } = await import("@/lib/platform/client-drive");
+      expect(await driveAgencyFor({ projectId: copyId })).toBe(A);
+      expect(await isHouseOwner({ projectId: copyId })).toBe(false);
       const prev = process.env.OUTBOUND_MODE;
       process.env.OUTBOUND_MODE = "off";
       try {

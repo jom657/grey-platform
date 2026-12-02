@@ -3,6 +3,7 @@
 // (GBP, Drive, Gmail send). It never falls back to Magnet's env Google login:
 // a missing or revoked grant throws PlatformConnectionError (or returns null).
 import { google, type drive_v3 } from "googleapis";
+import prisma from "@/lib/prisma";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { signOAuthState, verifyOAuthState } from "@/lib/oauth-state";
 import {
@@ -53,7 +54,7 @@ export function buildPlatformGoogleAuthUrl(state: string): string {
 }
 
 /** The signed-in address, from the id_token Google returned on its own token endpoint. */
-function emailFromIdToken(idToken: string | undefined): string | null {
+export function emailFromIdToken(idToken: string | undefined): string | null {
   const payload = idToken?.split(".")[1];
   if (!payload) return null;
   try {
@@ -87,18 +88,19 @@ export async function exchangePlatformGoogleCode(code: string): Promise<{ refres
 }
 
 /**
- * Which address may be connected. PLATFORM_GOOGLE_EMAIL pins it when set; the
- * house Gmail address is always refused, so Magnet's account can't end up as
- * the agencies' fallback by mistake.
+ * Which address may be connected. PLATFORM_GOOGLE_EMAIL pins it when set; an
+ * address already connected as an agency's own Gmail or Drive login is refused,
+ * so an agency's account (Magnet's included) can't become everyone's fallback.
  */
-export function platformAccountAllowed(email: string): boolean {
+export async function platformAccountAllowed(email: string): Promise<boolean> {
   const e = email.trim().toLowerCase();
   const pinned = process.env.PLATFORM_GOOGLE_EMAIL?.trim().toLowerCase();
   if (pinned && e !== pinned) return false;
-  const house = [process.env.GMAIL_USER_EMAIL]
-    .map((v) => v?.trim().toLowerCase())
-    .filter(Boolean);
-  return !house.includes(e);
+  const agencyLogins = await prisma.agencyConnection.findMany({
+    where: { service: { in: ["GOOGLE_GMAIL", "GOOGLE_DRIVE"] } },
+    select: { label: true },
+  });
+  return !agencyLogins.some((c) => (c.label ?? "").trim().toLowerCase() === e);
 }
 
 export function signPlatformGoogleState(userId: string, now = Date.now()): string {

@@ -16,7 +16,7 @@ jest.mock("@/lib/agencies/google", () => ({
   dropAgencyGoogleToken: jest.fn(),
   getAgencyGoogleToken: jest.fn(async () => "agency-token"),
 }));
-jest.mock("@/lib/gbp/oauth", () => ({ getGbpAccessToken: jest.fn(async () => "token") }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: async () => true, isGbpSetUp: () => true }));
 const sockSendMessage = jest.fn();
 jest.mock("@/lib/whatsapp/connection", () => ({ getSocket: () => ({ sendMessage: sockSendMessage }) }));
 
@@ -42,11 +42,14 @@ afterAll(() => {
   process.env = ENV;
 });
 
+// A sender is always passed now (no server-setting Gmail); the guard runs first anyway.
+const SENDER = { auth: {} as never, fromEmail: "info@team.marketing", fromName: "Grey" };
+
 describe("email", () => {
   it("sendEmailViaGmail is refused before Gmail is called", async () => {
     const { sendEmailViaGmail } = await import("@/lib/gmail");
     await expect(
-      sendEmailViaGmail({ to: "client@realbusiness.com", subject: "s", react: React.createElement("p", null, "x") }),
+      sendEmailViaGmail({ to: "client@realbusiness.com", subject: "s", react: React.createElement("p", null, "x"), sender: SENDER }),
     ).rejects.toBeInstanceOf(OutboundBlockedError);
     expect(gmailSend).not.toHaveBeenCalled();
   });
@@ -61,6 +64,7 @@ describe("email", () => {
         cc: ["client@realbusiness.com"],
         subject: "s",
         react: React.createElement("p", null, "x"),
+        sender: SENDER,
       }),
     ).rejects.toBeInstanceOf(OutboundBlockedError);
     expect(gmailSend).not.toHaveBeenCalled();

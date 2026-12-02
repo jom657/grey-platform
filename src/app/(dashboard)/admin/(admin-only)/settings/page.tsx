@@ -32,7 +32,7 @@ export default async function AdminSettingsPage() {
     orderBy: { name: "asc" },
   });
 
-  const driveConfigured = isDriveConfigured();
+  const driveConfigured = await isDriveConfigured();
   const generalDriveFolderId = await getGeneralDriveFolderId();
 
   return (

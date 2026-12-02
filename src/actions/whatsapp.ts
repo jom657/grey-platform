@@ -4,9 +4,14 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getPlatformBrand } from "@/lib/platform/brand";
 import { rejectIfClient } from "@/lib/role-guards";
-import { connect, disconnect, getStatus } from "@/lib/whatsapp/connection";
 import { getProvider, getProviderForProject } from "@/lib/whatsapp/provider";
-import { groupAllowsManualSend, WHITE_LABEL_READ_ONLY } from "@/lib/whatsapp/group-policy";
+import {
+  groupAllowsManualSend,
+  projectNumberPhone,
+  whatsappModeFor,
+  WHITE_LABEL_READ_ONLY,
+} from "@/lib/whatsapp/group-policy";
+import type { WhatsappMode } from "@/lib/agencies/constants";
 import type { ReconcileResult } from "@/lib/whatsapp/reconcile";
 import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 import { revalidatePath } from "next/cache";
@@ -23,46 +28,9 @@ async function resolveWhatsappSubprojectId(
   return subprojectId;
 }
 
-// ── Connection ────────────────────────────────────────────────────────────
-
-export async function getWhatsappStatus() {
-  const session = await auth();
-  if (!session?.user) return { error: "Unauthorized" };
-  return getStatus();
-}
-
-export async function initiateWhatsappConnect() {
-  const session = await auth();
-  if (!session?.user) return { error: "Unauthorized" };
-
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true },
-  });
-  if (user?.role !== "ADMIN") return { error: "Forbidden" };
-
-  await connect();
-  return { success: true };
-}
-
-export async function disconnectWhatsapp() {
-  const session = await auth();
-  if (!session?.user) return { error: "Unauthorized" };
-
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true },
-  });
-  if (user?.role !== "ADMIN") return { error: "Forbidden" };
-
-  await disconnect();
-  revalidatePath("/admin/whatsapp");
-  return { success: true };
-}
-
 // ── Groups ────────────────────────────────────────────────────────────────
 
-/** Groups on the number that serves this project; our own number if none is given. */
+/** Groups on the number that serves this project; the house agency's number if none is given. */
 export async function getAvailableGroups(projectId?: string): Promise<
   { error: string } | { groups: { id: string; name: string }[] }
 > {
@@ -254,15 +222,6 @@ export async function sendWhatsappMessage(
   body: string,
   options?: { mentions?: string[] }
 ): Promise<{ ok: true; messageId: string } | { ok: false; error: string }> {
-  // Provider gate
-  const provider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
-  if (provider !== "whapi") {
-    return {
-      ok: false,
-      error: "Outbound is only available when WHATSAPP_PROVIDER=whapi",
-    };
-  }
-
   // Auth
   const session = await auth();
   if (!session?.user) return { ok: false, error: "Unauthorized" };
@@ -293,11 +252,8 @@ export async function sendWhatsappMessage(
     return { ok: false, error: "No WhatsApp group linked to this project" };
   }
 
-  // Resolve sender phone (from singleton connection row)
-  const conn = await prisma.whatsappConnection.findUnique({
-    where: { id: "default" },
-  });
-  const senderPhone = conn?.phoneNumber ?? "";
+  // The phone of the project's own number (its agency's WhatsApp connection).
+  const senderPhone = await projectNumberPhone(projectId);
 
   // Send via active provider
   try {
@@ -363,59 +319,34 @@ async function requireAdmin() {
   return u?.role === "ADMIN" ? session.user : null;
 }
 
-export async function saveWhapiToken(
-  token: string
-): Promise<{ ok: boolean; error?: string }> {
-  const admin = await requireAdmin();
-  if (!admin) return { ok: false, error: "Unauthorized" };
+export type WhatsappNumberRow = {
+  agencyId: string;
+  agencyName: string;
+  phone: string | null;
+  status: string;
+  mode: WhatsappMode;
+};
 
-  const trimmed = token.trim();
-  if (trimmed.length < 20) {
-    return {
-      ok: false,
-      error: "Token looks too short — double-check the value from Whapi.Cloud.",
-    };
-  }
-
-  try {
-    const { encryptKey } = await import("@/lib/agents/security/crypto");
-    const enc = encryptKey(trimmed);
-    await prisma.whatsappConnection.upsert({
-      where: { id: "default" },
-      create: {
-        id: "default",
-        whapiTokenEnc: enc,
-        providerType: "WHAPI",
-      },
-      update: { whapiTokenEnc: enc, providerType: "WHAPI" },
-    });
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Save failed" };
-  }
-}
-
-export async function getWhapiSetupStatus() {
+/** Every agency's WhatsApp number, for the admin overview. Never returns tokens. */
+export async function listWhatsappNumbers(): Promise<{ numbers: WhatsappNumberRow[]; linkedGroupCount: number } | null> {
   const admin = await requireAdmin();
   if (!admin) return null;
-
-  const row = await prisma.whatsappConnection.findUnique({
-    where: { id: "default" },
+  const rows = await prisma.agencyConnection.findMany({
+    where: { service: "WHATSAPP" },
+    select: { agencyId: true, label: true, status: true, agency: { select: { name: true } } },
+    orderBy: { agency: { name: "asc" } },
   });
-  const lastSync = await prisma.whatsappGroup.aggregate({
-    _max: { syncedAt: true },
-    _count: { _all: true },
-  });
-  return {
-    hasToken: !!row?.whapiTokenEnc,
-    webhookSecretConfigured: !!process.env.WHAPI_WEBHOOK_SECRET,
-    webhookUrl: `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/api/whatsapp/webhook`,
-    providerEnv: (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase(),
-    phoneNumber: row?.phoneNumber ?? null,
-    status: row?.status ?? "DISCONNECTED",
-    linkedGroupCount: lastSync._count._all,
-    lastReconciledAt: lastSync._max.syncedAt?.toISOString() ?? null,
-  };
+  const numbers = await Promise.all(
+    rows.map(async (r) => ({
+      agencyId: r.agencyId,
+      agencyName: r.agency.name,
+      phone: r.label,
+      status: r.status,
+      mode: await whatsappModeFor(r.agencyId),
+    })),
+  );
+  const linkedGroupCount = await prisma.whatsappGroup.count();
+  return { numbers, linkedGroupCount };
 }
 
 // ── Reconcile missed messages ─────────────────────────────────────────────
@@ -427,10 +358,6 @@ export async function reconcileWhatsappMessages(): Promise<
   const admin = await requireAdmin();
   if (!admin) return { ok: false, error: "Unauthorized" };
 
-  if ((process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase() !== "whapi") {
-    return { ok: false, error: "Reconcile needs the Whapi provider (WHATSAPP_PROVIDER=whapi)." };
-  }
-
   try {
     const { reconcileWhatsappGroups } = await import("@/lib/whatsapp/reconcile");
     const result = await reconcileWhatsappGroups();
@@ -438,28 +365,6 @@ export async function reconcileWhatsappMessages(): Promise<
     return { ok: true, result };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Reconcile failed" };
-  }
-}
-
-export async function getWhapiPairingQrAction(): Promise<{
-  ok: boolean;
-  qrPng?: string;
-  error?: string;
-}> {
-  const admin = await requireAdmin();
-  if (!admin) return { ok: false, error: "Unauthorized" };
-
-  try {
-    const { getProvider } = await import("@/lib/whatsapp/provider");
-    const provider = await getProvider();
-    const qr = await provider.getPairingQr();
-    if (!qr) return { ok: true }; // already paired
-    return { ok: true, qrPng: qr.qrPng };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Failed to fetch QR",
-    };
   }
 }
 

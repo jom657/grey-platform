@@ -79,8 +79,8 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
 
   const dirty = features.size !== saved.size || [...features].some((f) => !saved.has(f));
   const working: string[] = agency.connections.filter((c) => c.status !== "BROKEN").map((c) => c.service);
-  // GBP on the platform grey account still runs.
-  if (agency.gbpOnPlatform) working.push("GOOGLE_GBP");
+  // Work on the platform grey account still runs.
+  working.push(...agency.onPlatform);
   const toolsOn = TOOL_FEATURES.filter((f) => features.has(f)).length;
   const automationsOn = agency.automations.filter((a) => features.has(automationFeature(a.key))).length;
 

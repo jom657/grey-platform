@@ -4,7 +4,8 @@ import {
   dropAgencyGoogleToken,
   getAgencyGoogleToken,
 } from "@/lib/agencies/google";
-import { getAccessToken, isLsaConfigured } from "./oauth";
+import { adsDeveloperToken, isLsaConfigured } from "./oauth";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import type { LeadRecord, ConversationEntry, LeadRating } from "./ads-types";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
@@ -99,33 +100,31 @@ function logAdsFailure(label: string, customerId: string, res: Response, body: s
 }
 
 export function isAdsReplyConfigured(): boolean {
-  return isLsaConfigured() && !!process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+  return isLsaConfigured();
 }
 
-function mccId(): string {
-  return (process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID ?? "").replace(/-/g, "");
+/** The agency that owns this customer id (house agency when no client lists it). */
+async function agencyOf(customerId: string): Promise<string> {
+  return (await agencyForLsaCustomer(customerId)) ?? HOUSE_AGENCY_ID;
 }
 
 /**
- * A white-label client's customer uses its agency's login and manager account,
- * which fail rather than falling back to ours.
+ * Every customer uses its agency's own login and manager account (Magnet's
+ * included), which fail rather than falling back to anyone else's.
  */
 async function loginFor(customerId: string): Promise<{ token: string; managerId: string }> {
-  const agencyId = await agencyForLsaCustomer(customerId);
-  if (agencyId) {
-    return {
-      token: await getAgencyGoogleToken(agencyId, "GOOGLE_ADS"),
-      managerId: await agencyManagerId(agencyId),
-    };
-  }
-  return { token: await getAccessToken(), managerId: mccId() };
+  const agencyId = await agencyOf(customerId);
+  return {
+    token: await getAgencyGoogleToken(agencyId, "GOOGLE_ADS"),
+    managerId: await agencyManagerId(agencyId),
+  };
 }
 
 async function adsHeaders(customerId: string): Promise<Record<string, string>> {
   const { token, managerId } = await loginFor(customerId);
   return {
     Authorization: `Bearer ${token}`,
-    "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "",
+    "developer-token": adsDeveloperToken(),
     "login-customer-id": managerId,
     "Content-Type": "application/json",
   };
@@ -146,11 +145,8 @@ async function adsFetch(customerId: string, url: string, init: RequestInit): Pro
   if (paused) throw new AdsQuotaPausedError(paused);
   let res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
   if (res.status === 401) {
-    const agencyId = await agencyForLsaCustomer(customerId);
-    if (agencyId) {
-      dropAgencyGoogleToken(agencyId, "GOOGLE_ADS");
-      res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
-    }
+    dropAgencyGoogleToken(await agencyOf(customerId), "GOOGLE_ADS");
+    res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
   }
   if (res.status === 429) await pauseOnQuotaError(customerId, url, res);
   return res;

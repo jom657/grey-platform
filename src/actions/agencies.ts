@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { cookies } from "next/headers";
-import { saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
+import { getConnectionSecrets, saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
+import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { pullAgencyGbpIds, pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
 import {
@@ -12,9 +13,12 @@ import {
   DEFAULT_AGENCY_FEATURES,
   HOUSE_AGENCY_ID,
   TOOL_FEATURES,
+  WHATSAPP_MODES,
   automationFeature,
+  isSignInLinkService,
   type AgencyService,
   type AgencySummary,
+  type WhatsappMode,
 } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
 import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
@@ -154,8 +158,10 @@ export async function updateAgency(
 /** Choose an agency's tools and automations. Unknown keys are dropped. */
 export async function setAgencyFeatures(id: string, features: string[]): Promise<Result> {
   await requireAgencyManager();
-  const refused = await refuseHouse(id);
-  if (refused) return refused;
+  const agency = await prisma.agency.findUnique({ where: { id }, select: { kind: true } });
+  if (!agency) return { ok: false, error: "Agency not found" };
+  // The house agency has every feature (agencyHasFeature); there's nothing to choose.
+  if (agency.kind === "HOUSE") return { ok: false, error: "The house agency has every feature" };
   const automations = await prisma.automation.findMany({ select: { key: true } });
   const known = new Set<string>([...TOOL_FEATURES, ...automations.map((a) => automationFeature(a.key))]);
   const saved = [...new Set(features)].filter((f) => known.has(f));
@@ -191,6 +197,15 @@ function webhookUrl(connectionId: string, service: string): string | null {
   if (service === "CALLRAIL") return `${base}/api/integrations/callrail/webhooks/${connectionId}?t=${t}`;
   if (service === "WHATSAPP") return `${base}/api/whatsapp/webhook/agency/${connectionId}?t=${t}`;
   return null;
+}
+
+/** Which grey-capable services this agency runs on the grey account (no own row, grey connected). */
+async function greyServices(agencyId: string, own: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const service of ["GOOGLE_GBP", "GOOGLE_GMAIL", "GOOGLE_DRIVE"] as const) {
+    if (!own.includes(service) && (await hasWorkingGoogle(agencyId, service))) out.push(service);
+  }
+  return out;
 }
 
 export type AgencyDetail = NonNullable<Awaited<ReturnType<typeof getAgencyDetail>>>;
@@ -246,26 +261,21 @@ export async function getAgencyDetail(id: string) {
     openLinks: openLinks.map((l) => ({ ...l, expiresAt: l.expiresAt.toISOString(), createdAt: l.createdAt.toISOString() })),
     leadProblems,
     automations,
-    // No GBP login of its own, so GBP runs on the platform grey account (if that's connected).
-    gbpOnPlatform:
-      agency.kind === "WHITE_LABEL" &&
-      !connections.some((c) => c.service === "GOOGLE_GBP") &&
-      (await hasWorkingGoogle(id, "GOOGLE_GBP")),
+    // No login of its own for these, so they run on the platform grey account (if connected).
+    onPlatform: await greyServices(id, connections.map((c) => c.service)),
+    whatsappMode: connections.some((c) => c.service === "WHATSAPP") ? await whatsappModeFor(id) : null,
   };
 }
 
-async function refuseHouse(agencyId: string): Promise<Result | null> {
-  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true } });
-  if (!agency) return { ok: false, error: "Agency not found" };
-  if (agency.kind === "HOUSE") {
-    return { ok: false, error: "The house agency uses the main settings for this" };
-  }
-  return null;
+/** Every agency connects its own logins (Magnet included, Task B0); only a missing agency is refused. */
+async function refuseMissing(agencyId: string): Promise<Result | null> {
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
+  return agency ? null : { ok: false, error: "Agency not found" };
 }
 
 export async function saveWhatsappConnection(agencyId: string, token: string): Promise<Result> {
   await requireAgencyManager();
-  const refused = await refuseHouse(agencyId);
+  const refused = await refuseMissing(agencyId);
   if (refused) return refused;
   const trimmed = token.trim();
   if (trimmed.length < 20) {
@@ -273,14 +283,61 @@ export async function saveWhatsappConnection(agencyId: string, token: string): P
   }
   const check = await checkWhapiToken(trimmed);
   if (!check.ok) return { ok: false, error: "Whapi rejected this token" };
-  await saveConnection(agencyId, "WHATSAPP", { token: trimmed }, check.phone);
+  // Replacing the token keeps the number's mode; a new number starts READ_ONLY.
+  const mode = await whatsappModeFor(agencyId);
+  await saveConnection(agencyId, "WHATSAPP", { token: trimmed, mode }, check.phone);
+  revalidatePath(`${PATH}/${agencyId}`);
+  return { ok: true };
+}
+
+/**
+ * READ_ONLY (default) or FULL (the team runs the number: sends, system
+ * messages, /task, pin). Platform admins only, since FULL lets the team speak
+ * from the agency's number.
+ */
+export async function setWhatsappMode(agencyId: string, mode: WhatsappMode): Promise<Result> {
+  if ((await currentRole()) !== "ADMIN") return { ok: false, error: "Only a platform admin can change this" };
+  if (!(WHATSAPP_MODES as readonly string[]).includes(mode)) return { ok: false, error: "Unknown mode" };
+  const row = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId, service: "WHATSAPP" } },
+    select: { label: true },
+  });
+  if (!row) return { ok: false, error: "Connect the WhatsApp number first" };
+  const secrets = await getConnectionSecrets(agencyId, "WHATSAPP").catch(() => null);
+  if (!secrets?.token) return { ok: false, error: "Reconnect the WhatsApp number first" };
+  await saveConnection(agencyId, "WHATSAPP", { ...secrets, mode }, row.label);
+  revalidatePath(`${PATH}/${agencyId}`);
+  return { ok: true };
+}
+
+/**
+ * The agency's own LSA portal session (the session name the Claude sidecar keeps
+ * for it). Portal sync (Mark Booked / Archive in Google) runs only for agencies
+ * with one, and only on their own session.
+ */
+export async function saveLsaPortalConnection(agencyId: string, session: string): Promise<Result> {
+  await requireAgencyManager();
+  const refused = await refuseMissing(agencyId);
+  if (refused) return refused;
+  const trimmed = session.trim();
+  if (!/^[A-Za-z0-9._-]{2,64}$/.test(trimmed)) {
+    return { ok: false, error: "Use the sidecar's session name (letters, numbers, dots, dashes)" };
+  }
+  // A session is one agency's Google login in the sidecar: never shared.
+  const label = `Session ${trimmed}`;
+  const taken = await prisma.agencyConnection.findFirst({
+    where: { service: "LSA_PORTAL", label: { equals: label, mode: "insensitive" }, agencyId: { not: agencyId } },
+    select: { id: true },
+  });
+  if (taken) return { ok: false, error: "Another agency already uses this session name" };
+  await saveConnection(agencyId, "LSA_PORTAL", { session: trimmed }, label);
   revalidatePath(`${PATH}/${agencyId}`);
   return { ok: true };
 }
 
 export async function saveCallrailConnection(agencyId: string, apiKey: string): Promise<Result> {
   await requireAgencyManager();
-  const refused = await refuseHouse(agencyId);
+  const refused = await refuseMissing(agencyId);
   if (refused) return refused;
   const trimmed = apiKey.trim();
   if (!trimmed) return { ok: false, error: "API key is required" };
@@ -305,7 +362,9 @@ export async function createAgencySignInLink(
   await requireAgencyManager();
   if (!session?.user?.id) return { ok: false, error: "Sign in again" };
   if (!isAgencyGoogleService(service)) return { ok: false, error: "Unknown service" };
-  const refused = await refuseHouse(agencyId);
+  // The sign-in link page only opens GBP and Ads logins.
+  if (!isSignInLinkService(service)) return { ok: false, error: "Sign-in links work for GBP and Google Ads only" };
+  const refused = await refuseMissing(agencyId);
   if (refused && !refused.ok) return refused;
   const mcid = (managerCustomerId ?? "").replace(/\D/g, "");
   if (service === "GOOGLE_ADS" && !mcid) {

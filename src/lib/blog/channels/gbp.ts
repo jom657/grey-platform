@@ -9,11 +9,11 @@ import type { ChannelConnector } from "./types";
 export const gbpConnector: ChannelConnector = {
   channel: "GBP",
   async isConnected(clientAccountId) {
-    if (!isGbpConfigured()) return false;
+    if (!(await isGbpConfigured({ clientAccountId }))) return false;
     return (await getClientGbpLocationNames(clientAccountId)).length > 0;
   },
   async publish({ clientAccountId, text, link, imageUrl }) {
-    if (!isGbpConfigured()) throw new Error("GBP is not configured in this app");
+    if (!(await isGbpConfigured({ clientAccountId }))) throw new Error("This client's agency has no working GBP login");
     const [location] = await getClientGbpLocationNames(clientAccountId);
     if (!location) {
       const agency = await getAgencyForClient(clientAccountId);

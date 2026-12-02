@@ -84,7 +84,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
   // page load that renders an orphaned avatar would hit Drive (which
   // doesn't have the file either) and spam "File not found" errors into
   // the logs on every avatar lookup.
-  if (isDriveConfigured() && !sanitized.startsWith("avatar-")) {
+  if ((await isDriveConfigured()) && !sanitized.startsWith("avatar-")) {
     const driveFile = await downloadFileFromDrive(sanitized);
     if (driveFile) {
       return new NextResponse(new Uint8Array(driveFile.buffer), {

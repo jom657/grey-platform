@@ -1,7 +1,6 @@
 jest.mock("@/lib/video-editor/run", () => ({ runForToken: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { videoProject: { findUnique: jest.fn() } } }));
 jest.mock("@/lib/app-url", () => ({ publicAppUrl: () => "https://app.example" }));
-jest.mock("@/lib/google-drive", () => ({ getDriveAccessToken: jest.fn() }));
 jest.mock("@/lib/photos/drive", () => ({ fetchPreview: jest.fn() }));
 jest.mock("@/lib/platform/client-drive", () => ({
   ...jest.requireActual("@/lib/platform/client-drive"),

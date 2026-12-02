@@ -17,8 +17,8 @@ beforeEach(() => {
   fetchMock.mockReset();
   process.env.AUTH_SECRET = "test-secret";
   process.env.AGENT_ENCRYPTION_KEY = "a".repeat(64);
-  process.env.GOOGLE_YOUTUBE_CLIENT_ID = "cid";
-  process.env.GOOGLE_YOUTUBE_CLIENT_SECRET = "csecret";
+  process.env.PLATFORM_YOUTUBE_CLIENT_ID = "cid";
+  process.env.PLATFORM_YOUTUBE_CLIENT_SECRET = "csecret";
   process.env.NEXT_PUBLIC_APP_URL = "https://app.example.com";
 });
 
@@ -42,7 +42,7 @@ describe("state", () => {
 describe("config + auth url", () => {
   it("is configured only with both env vars", () => {
     expect(isYoutubeUploadConfigured()).toBe(true);
-    delete process.env.GOOGLE_YOUTUBE_CLIENT_SECRET;
+    delete process.env.PLATFORM_YOUTUBE_CLIENT_SECRET;
     expect(isYoutubeUploadConfigured()).toBe(false);
   });
   it("builds the auth url", () => {

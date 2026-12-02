@@ -35,6 +35,14 @@ jest.mock("@/lib/whatsapp/broadcaster", () => ({
   broadcastMessage: jest.fn(async () => {}),
 }));
 
+// The number's mode and phone (group-policy has its own tests): FULL by default here.
+jest.mock("@/lib/whatsapp/group-policy", () => ({
+  ...jest.requireActual("@/lib/whatsapp/group-policy"),
+  groupAllowsManualSend: jest.fn(async () => true),
+  projectNumberPhone: jest.fn(async () => "639170000000"),
+}));
+import { groupAllowsManualSend } from "@/lib/whatsapp/group-policy";
+
 import prisma from "@/lib/prisma";
 import { getProvider } from "@/lib/whatsapp/provider";
 
@@ -51,7 +59,6 @@ beforeEach(() => {
   [userFind, projectFind, groupFind, connFind, msgCreate, providerMock].forEach((m) =>
     m.mockReset()
   );
-  process.env.WHATSAPP_PROVIDER = "whapi";
   userFind.mockResolvedValue({ id: "u1", role: "MEMBER" });
   projectFind.mockResolvedValue({
     id: "p1",
@@ -133,11 +140,12 @@ describe("sendWhatsappMessage", () => {
     if (!result.ok) expect(result.error).toMatch(/unauthorized|not a member/i);
   });
 
-  it("returns error when provider is baileys", async () => {
-    process.env.WHATSAPP_PROVIDER = "baileys";
+  it("refuses on a READ_ONLY number (no provider call)", async () => {
+    (groupAllowsManualSend as jest.Mock).mockResolvedValueOnce(false);
     const result = await sendWhatsappMessage("p1", "hi");
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/whapi/i);
+    if (!result.ok) expect(result.error).toMatch(/read only/i);
+    expect(providerMock).not.toHaveBeenCalled();
   });
 
   it("returns error when provider throws", async () => {

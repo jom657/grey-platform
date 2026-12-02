@@ -3,7 +3,7 @@
 // outcome is unknown stays SENDING until the thread shows whether it went out.
 import prisma from "@/lib/prisma";
 import { isWhiteLabelTask } from "@/lib/agencies/agency";
-import { buildReplyRaw, readThread, sendGmailReply } from "@/lib/email-replies/gmail";
+import { buildReplyRaw, houseInboxAddress, readThread, sendGmailReply } from "@/lib/email-replies/gmail";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 export type ReplyEdits = { to: string[]; cc: string[]; subject: string; body: string };
@@ -98,6 +98,8 @@ export async function sendEmailReply(
   const references = messages.map((m) => m.rfcMessageId).filter((r): r is string => !!r);
   let sentId: string;
   try {
+    // From = the connected house mailbox the reply goes out of.
+    const fromEmail = (await houseInboxAddress()) ?? undefined;
     const sent = await sendGmailReply({
       threadId: row.threadId,
       raw: buildReplyRaw({
@@ -105,6 +107,7 @@ export async function sendEmailReply(
         inReplyTo: row.inReplyToMessageId,
         references: references.length ? references : row.inReplyToMessageId ? [row.inReplyToMessageId] : [],
         messageId: replyMessageId(replyId),
+        fromEmail,
       }),
     });
     sentId = sent.id;

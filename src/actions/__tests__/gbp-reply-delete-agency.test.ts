@@ -11,7 +11,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/magnet/db", () => ({ magnetQuery: jest.fn(), isMagnetConfigured: () => false }));
 jest.mock("@/lib/magnet/clients-admin", () => ({ updateMagnetClient: jest.fn() }));
-jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: () => true }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: async () => true, isGbpSetUp: () => true }));
 jest.mock("@/lib/gbp/api", () => ({ listLocations: jest.fn(), listReviews: jest.fn(), replyToReview: jest.fn(), deleteReply: jest.fn() }));
 jest.mock("@/lib/gbp/reply-drafter", () => ({ draftReviewReply: jest.fn() }));
 jest.mock("@/lib/gbp/config", () => ({ getOrCreateGbpConfig: jest.fn(), pickGbpConfigPatch: jest.fn() }));

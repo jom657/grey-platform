@@ -1,9 +1,68 @@
-// Gmail for email-task replies: read the client's thread (needs a Gmail read
-// scope on the shared OAuth token) and send a plain-text reply inside that thread
-// as GMAIL_USER_EMAIL (info@). Pure builders are exported for tests.
-import type { gmail_v1 } from "googleapis";
-import { encodeAddress, encodeHeaderValue, getGmailClient } from "@/lib/gmail";
+// Gmail for email-task replies: read the client's thread and send a plain-text
+// reply inside it. The threads live in Magnet's own mailbox (the inbox routine
+// files Magnet's mail), so this uses the house agency's own Gmail connection
+// (AgencyConnection GOOGLE_GMAIL, with the gmail.readonly scope). The grey
+// account can't see that mailbox, so it is never used here; no own login → not
+// configured. There is no server-setting Gmail (Task B0). Pure builders are
+// exported for tests.
+import { google, type gmail_v1 } from "googleapis";
+import { encodeAddress, encodeHeaderValue } from "@/lib/gmail";
 import { houseBrandName } from "@/lib/platform/brand";
+import prisma from "@/lib/prisma";
+import { AgencyConnectionError } from "@/lib/agencies/connections";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { resolveAgencyGoogle } from "@/lib/agencies/google";
+import { googleClientFor } from "@/lib/agencies/google-oauth";
+
+// The connected house mailbox's address, remembered whenever it's resolved so the
+// pure helpers below (ownAddresses / isOwnAddress) count it as us. On globalThis,
+// like the token caches: server actions and workers can load separate copies.
+const mem = globalThis as unknown as { houseInboxEmail?: string | null };
+
+/** The house mailbox's address (its connection label, set to the signed-in address), or null. No token fetch. */
+export async function houseInboxAddress(): Promise<string | null> {
+  const own = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId: HOUSE_AGENCY_ID, service: "GOOGLE_GMAIL" } },
+    select: { status: true, label: true },
+  });
+  const email = own?.status === "CONNECTED" ? own.label?.trim().toLowerCase() || null : null;
+  if (email) mem.houseInboxEmail = email;
+  return email;
+}
+
+/**
+ * The house mailbox: Magnet's own CONNECTED Gmail login, or null. Own row only
+ * (checked first), so a missing login never resolves to the grey account.
+ */
+export async function getHouseInboxGmail(): Promise<{ gmail: gmail_v1.Gmail; email: string } | null> {
+  const own = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId: HOUSE_AGENCY_ID, service: "GOOGLE_GMAIL" } },
+    select: { status: true },
+  });
+  if (own?.status !== "CONNECTED") return null;
+  const client = googleClientFor("GOOGLE_GMAIL");
+  if (!client) return null;
+  try {
+    const login = await resolveAgencyGoogle(HOUSE_AGENCY_ID, "GOOGLE_GMAIL");
+    if (login.kind !== "AGENCY" || !login.accountEmail) return null;
+    mem.houseInboxEmail = login.accountEmail.toLowerCase();
+    const auth = new google.auth.OAuth2(client.id, client.secret);
+    auth.setCredentials({ access_token: login.accessToken });
+    return { gmail: google.gmail({ version: "v1", auth }), email: login.accountEmail };
+  } catch (err) {
+    if (err instanceof AgencyConnectionError) return null;
+    throw err;
+  }
+}
+
+/** Whether replies can be read and sent (the house agency's Gmail is connected). */
+export async function isHouseInboxConfigured(): Promise<boolean> {
+  const own = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId: HOUSE_AGENCY_ID, service: "GOOGLE_GMAIL" } },
+    select: { status: true },
+  });
+  return own?.status === "CONNECTED" && !!googleClientFor("GOOGLE_GMAIL");
+}
 
 export type ThreadMessage = {
   id: string;
@@ -23,12 +82,16 @@ export type ReadThreadResult =
 
 const AGENCY_INBOX = "info@magnetmarketingseo.com";
 
-/** Addresses that are us: never a reply's recipient, never "the client's latest message". */
+/**
+ * Addresses that are us: never a reply's recipient, never "the client's latest
+ * message". The agency inbox plus the connected house mailbox (known once it has
+ * been resolved, which every reply flow does by reading the thread first).
+ */
 export function ownAddresses(): string[] {
-  return [...new Set([process.env.GMAIL_USER_EMAIL, AGENCY_INBOX].filter(Boolean).map((a) => a!.toLowerCase()))];
+  return [...new Set([AGENCY_INBOX, mem.houseInboxEmail].filter((a): a is string => !!a).map((a) => a.toLowerCase()))];
 }
 
-/** Our domains: the agency inbox's, GMAIL_USER_EMAIL's, plus AGENCY_EMAIL_DOMAINS (comma separated). */
+/** Our domains: the agency inbox's plus AGENCY_EMAIL_DOMAINS (comma separated). */
 function ownDomains(): string[] {
   const extra = (process.env.AGENCY_EMAIL_DOMAINS ?? "").split(",").map((d) => d.trim().toLowerCase());
   return [...new Set([...ownAddresses().map((a) => a.split("@")[1]), ...extra].filter(Boolean))];
@@ -106,8 +169,9 @@ export function parseThread(thread: gmail_v1.Schema$Thread): ThreadMessage[] {
 }
 
 export async function readThread(threadId: string): Promise<ReadThreadResult> {
-  const gmail = getGmailClient();
-  if (!gmail) return { ok: false, reason: "not_configured" };
+  const inbox = await getHouseInboxGmail();
+  if (!inbox) return { ok: false, reason: "not_configured" };
+  const { gmail } = inbox;
   try {
     const res = await gmail.users.threads.get({ userId: "me", id: threadId, format: "full" });
     return { ok: true, messages: parseThread(res.data) };
@@ -146,8 +210,10 @@ export function buildReplyRaw(a: {
   references: string[];
   /** Our own Message-ID, so a send can be found in the thread if its outcome is unknown. */
   messageId?: string;
+  /** The mailbox it goes out from (the house Gmail login's address). */
+  fromEmail?: string;
 }): string {
-  const fromEmail = process.env.GMAIL_USER_EMAIL || AGENCY_INBOX;
+  const fromEmail = a.fromEmail || AGENCY_INBOX;
   const fromName = process.env.AGENCY_NAME || houseBrandName();
   const headers = [`From: ${encodeAddress(fromName, fromEmail)}`, `To: ${a.to.join(", ")}`];
   if (a.cc.length) headers.push(`Cc: ${a.cc.join(", ")}`);
@@ -163,9 +229,9 @@ export function buildReplyRaw(a: {
 }
 
 export async function sendGmailReply(a: { threadId: string; raw: string }): Promise<{ id: string }> {
-  const gmail = getGmailClient();
-  if (!gmail) throw new Error("Sending email isn't set up (Gmail credentials missing)");
-  const res = await gmail.users.messages.send({
+  const inbox = await getHouseInboxGmail();
+  if (!inbox) throw new Error("Sending email isn't set up (connect the agency's Gmail under Settings → Agencies)");
+  const res = await inbox.gmail.users.messages.send({
     userId: "me",
     requestBody: { raw: Buffer.from(a.raw).toString("base64url"), threadId: a.threadId },
   });

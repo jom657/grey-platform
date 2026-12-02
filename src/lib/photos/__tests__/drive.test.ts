@@ -1,8 +1,8 @@
 const files = { list: jest.fn(), get: jest.fn(), create: jest.fn(), update: jest.fn() };
 const permissions = { create: jest.fn().mockResolvedValue({}) };
-jest.mock("@/lib/google-drive", () => ({
-  getDriveClient: () => ({ files, permissions }),
-  getDriveAccessToken: jest.fn().mockResolvedValue("tok"),
+// The owner's agency Drive (own login or grey; resolver tested in client-drive.test).
+jest.mock("@/lib/platform/client-drive", () => ({
+  getClientDrive: jest.fn(async () => ({ account: "agency", drive: { files, permissions }, accountEmail: null, accessToken: async () => "tok" })),
 }));
 jest.mock("@/lib/photos/image", () => ({ toPreviewJpeg: jest.fn(async (b: Buffer) => b) }));
 

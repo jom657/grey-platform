@@ -22,12 +22,12 @@ export class YoutubeAuthError extends Error {
 }
 
 export function isYoutubeUploadConfigured(): boolean {
-  return !!(process.env.GOOGLE_YOUTUBE_CLIENT_ID && process.env.GOOGLE_YOUTUBE_CLIENT_SECRET);
+  return !!(process.env.PLATFORM_YOUTUBE_CLIENT_ID && process.env.PLATFORM_YOUTUBE_CLIENT_SECRET);
 }
 
 function creds() {
-  const id = process.env.GOOGLE_YOUTUBE_CLIENT_ID;
-  const secret = process.env.GOOGLE_YOUTUBE_CLIENT_SECRET;
+  const id = process.env.PLATFORM_YOUTUBE_CLIENT_ID;
+  const secret = process.env.PLATFORM_YOUTUBE_CLIENT_SECRET;
   if (!id || !secret) throw new YoutubeAuthError("NOT_CONFIGURED", "YouTube isn't set up yet");
   return { id, secret };
 }

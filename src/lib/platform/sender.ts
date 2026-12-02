@@ -1,25 +1,23 @@
-// Which Gmail account an email goes out from (spec §6.5; CLAUDE.md grey-label rule 2):
-//   house    → Magnet's env Gmail (GMAIL_*), only for mail to Magnet's own (HOUSE) clients.
+// Which Gmail account an email goes out from (parity design §6.7; CLAUDE.md
+// grey-label rule 2). There is no server-setting Gmail (Task B0).
+//   house    → mail to Magnet's own (HOUSE-agency) clients: Magnet's own Gmail
+//              (AgencyConnection GOOGLE_GMAIL), else the grey account in Magnet's
+//              name, else nothing (agencySender).
 //   platform → the grey account (info@team.marketing) for everything else: team
-//              mail, agency users, portal mail. Not connected → nothing is sent.
-// Never the env Gmail for agency mail.
+//              mail (notifications, digests, sign-in codes), agency users, portal
+//              mail. Not connected → nothing is sent.
 import { google } from "googleapis";
 import prisma from "@/lib/prisma";
-import { getPlatformBrand, houseBrandName } from "./brand";
-import { getPlatformConnection } from "./connections";
+import { AgencyConnectionError } from "@/lib/agencies/connections";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { resolveAgencyGoogle } from "@/lib/agencies/google";
+import { googleClientFor } from "@/lib/agencies/google-oauth";
+import { getPlatformBrand } from "./brand";
+import { PlatformConnectionError, getPlatformConnection } from "./connections";
 import { getPlatformGoogleAuth, type OAuth2Client } from "./google";
 
 export type GmailSender = { auth: OAuth2Client; fromEmail: string; fromName: string };
 export type SenderKind = "house" | "platform";
-
-/** Magnet's own sender (env GMAIL_*), named HOUSE_SENDER_NAME. Null when not set up. */
-export function houseSender(): GmailSender | null {
-  const { GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN, GMAIL_USER_EMAIL } = process.env;
-  if (!GMAIL_CLIENT_ID || !GMAIL_CLIENT_SECRET || !GMAIL_REFRESH_TOKEN || !GMAIL_USER_EMAIL) return null;
-  const auth = new google.auth.OAuth2(GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET);
-  auth.setCredentials({ refresh_token: GMAIL_REFRESH_TOKEN });
-  return { auth, fromEmail: GMAIL_USER_EMAIL, fromName: houseBrandName() };
-}
 
 /** The grey account, named after the platform. Null when it isn't connected. */
 export async function platformSender(): Promise<GmailSender | null> {
@@ -28,6 +26,37 @@ export async function platformSender(): Promise<GmailSender | null> {
   const conn = await getPlatformConnection("GOOGLE");
   if (!conn?.accountEmail) return null;
   return { auth, fromEmail: conn.accountEmail, fromName: getPlatformBrand().name };
+}
+
+/**
+ * Mail in an agency's name: its own Gmail connection, else the grey account with
+ * the agency's brand as the display name, else null (not sent). A BROKEN own
+ * Gmail stops here: it never drops to the grey account.
+ */
+export async function agencySender(agencyId: string): Promise<GmailSender | null> {
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { brandName: true } });
+  if (!agency) return null;
+  let login;
+  try {
+    login = await resolveAgencyGoogle(agencyId, "GOOGLE_GMAIL");
+  } catch (err) {
+    if (err instanceof AgencyConnectionError || err instanceof PlatformConnectionError) return null;
+    throw err;
+  }
+  if (login.kind === "GREY") {
+    const grey = await platformSender();
+    return grey && { ...grey, fromName: agency.brandName };
+  }
+  const client = googleClientFor("GOOGLE_GMAIL");
+  if (!client || !login.accountEmail) return null;
+  const auth = new google.auth.OAuth2(client.id, client.secret);
+  auth.setCredentials({ access_token: login.accessToken });
+  return { auth, fromEmail: login.accountEmail, fromName: agency.brandName };
+}
+
+/** The house agency's sender (mail to Magnet's own clients). Magnet is found one way: HOUSE_AGENCY_ID. */
+export async function houseAgencySender(): Promise<GmailSender | null> {
+  return agencySender(HOUSE_AGENCY_ID);
 }
 
 /**

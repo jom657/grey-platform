@@ -154,12 +154,14 @@ describe("ads-api pure helpers", () => {
     expect(parsed.text).toBeNull();
   });
 
+  // There is no server-setting Ads login (Task B0): the only server settings are
+  // the platform OAuth client (refreshes every agency's Ads login) and the
+  // platform developer token. Each agency's own login is checked per call.
   describe("isAdsReplyConfigured", () => {
     const ENV_KEYS = [
-      "GOOGLE_ADS_CLIENT_ID",
-      "GOOGLE_ADS_CLIENT_SECRET",
-      "GOOGLE_ADS_REFRESH_TOKEN",
-      "GOOGLE_LSA_MANAGER_CUSTOMER_ID",
+      "PLATFORM_GOOGLE_CLIENT_ID",
+      "PLATFORM_GOOGLE_CLIENT_SECRET",
+      "PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN",
       "GOOGLE_ADS_DEVELOPER_TOKEN",
     ] as const;
     let saved: Record<string, string | undefined>;
@@ -167,11 +169,8 @@ describe("ads-api pure helpers", () => {
     beforeEach(() => {
       saved = {};
       for (const key of ENV_KEYS) saved[key] = process.env[key];
-      // Satisfy isLsaConfigured() so the developer-token clause is actually exercised.
-      process.env.GOOGLE_ADS_CLIENT_ID = "test-client-id";
-      process.env.GOOGLE_ADS_CLIENT_SECRET = "test-client-secret";
-      process.env.GOOGLE_ADS_REFRESH_TOKEN = "test-refresh-token";
-      process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID = "1234567890";
+      process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
+      process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
     });
 
     afterEach(() => {
@@ -181,14 +180,21 @@ describe("ads-api pure helpers", () => {
       }
     });
 
-    it("is false when the developer token is absent even though OAuth is configured", () => {
-      delete process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+    it("is false without the platform developer token (Magnet's old token is ignored)", () => {
+      delete process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN;
+      process.env.GOOGLE_ADS_DEVELOPER_TOKEN = "old-magnet-token";
       expect(isAdsReplyConfigured()).toBe(false);
     });
 
-    it("is true when both OAuth and the developer token are configured", () => {
-      process.env.GOOGLE_ADS_DEVELOPER_TOKEN = "test-dev-token";
+    it("is true with the platform OAuth client and developer token", () => {
+      process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN = "test-dev-token";
       expect(isAdsReplyConfigured()).toBe(true);
+    });
+
+    it("is false without the platform OAuth client", () => {
+      process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN = "test-dev-token";
+      delete process.env.PLATFORM_GOOGLE_CLIENT_ID;
+      expect(isAdsReplyConfigured()).toBe(false);
     });
   });
 });

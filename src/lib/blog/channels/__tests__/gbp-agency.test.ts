@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: () => true }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: async () => true, isGbpSetUp: () => true }));
 jest.mock("@/lib/gbp/api", () => ({ createLocalPost: jest.fn(async () => "post-1") }));
 jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocationNames: jest.fn() }));
 jest.mock("@/lib/agencies/agency", () => ({ getAgencyForClient: jest.fn() }));

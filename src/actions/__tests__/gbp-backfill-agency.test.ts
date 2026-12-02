@@ -3,7 +3,7 @@
  */
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/agents/auth", () => ({ requireAdminOrManager: jest.fn(async () => ({ userId: "u", role: "ADMIN" })) }));
-jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: () => true }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: async () => true, isGbpSetUp: () => true }));
 jest.mock("@/lib/gbp/linkage", () => ({
   ...jest.requireActual("@/lib/gbp/linkage"),
   resolveGbpLinkage: jest.fn(),

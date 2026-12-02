@@ -1,4 +1,6 @@
 import { agencyForLsaCustomer } from "@/lib/agencies/google";
+import { AgencyConnectionError, getConnectionSecrets } from "@/lib/agencies/connections";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import prisma from "@/lib/prisma";
 import { LsaLeadStatus } from "@prisma/client";
 import { outboundAllowed } from "@/lib/platform/outbound";
@@ -28,14 +30,16 @@ const KNOWN_CODES: PortalSyncErrorCode[] = [
 ];
 
 /**
- * Ask the sidecar to push Mark Booked / Archive into the LSA provider dashboard.
- * The sidecar owns the bot Google session; MagnetOS only calls it over Bearer.
- * Never throws — always resolves to a typed result.
+ * Ask the sidecar to push Mark Booked / Archive into the LSA provider dashboard,
+ * on the owning agency's own portal session (`session`, from its LSA_PORTAL
+ * connection). The sidecar holds the browser sessions; the app only calls it
+ * over Bearer. Never throws — always resolves to a typed result.
  */
 export async function pushLeadStatusToPortal(params: {
   lsaCustomerId: string;
   googleLeadId: string;
   action: PortalAction;
+  session: string;
 }): Promise<PortalSyncResult> {
   if (!outboundAllowed("lsa", params.googleLeadId)) {
     return { ok: false, code: "NOT_CONFIGURED", error: "LSA portal sync is off (OUTBOUND_MODE)" };
@@ -57,8 +61,18 @@ export async function pushLeadStatusToPortal(params: {
     } catch {
       body = null;
     }
-    const b = (body ?? {}) as { ok?: boolean; code?: string; error?: string };
-    if (res.ok && b.ok) return { ok: true };
+    const b = (body ?? {}) as { ok?: boolean; code?: string; error?: string; session?: string };
+    // Fail closed: only a sidecar that echoes the same session pushed with that
+    // agency's own portal session. An older sidecar (one shared bot session)
+    // doesn't echo it, so its answer never counts as this agency's sync.
+    if (res.ok && b.ok) {
+      if (b.session === params.session) return { ok: true };
+      return {
+        ok: false,
+        code: "NOT_CONFIGURED",
+        error: "The sidecar doesn't confirm per-agency portal sessions yet, so this sync isn't counted",
+      };
+    }
     const code = KNOWN_CODES.includes(b.code as PortalSyncErrorCode)
       ? (b.code as PortalSyncErrorCode)
       : "UNKNOWN";
@@ -89,9 +103,18 @@ export async function syncLeadStatus(
   if (!lead || lead.lsaCustomerId !== lsaCustomerId) {
     return { ok: false, code: "LEAD_NOT_FOUND", error: "Lead not found for this account" };
   }
-  // The sidecar pushes this with our own bot Google session.
-  if (await agencyForLsaCustomer(lsaCustomerId)) {
-    return { ok: false, code: "ACCESS_DENIED", error: "Google sync isn't available for white label clients" };
+  // Every agency (Magnet included) syncs on its own portal session; without an
+  // LSA_PORTAL connection there is no sync. Never another agency's session.
+  const agencyId = (await agencyForLsaCustomer(lsaCustomerId)) ?? HOUSE_AGENCY_ID;
+  let session: string;
+  try {
+    session = (await getConnectionSecrets(agencyId, "LSA_PORTAL")).session ?? "";
+  } catch (err) {
+    if (!(err instanceof AgencyConnectionError)) throw err;
+    session = "";
+  }
+  if (!session) {
+    return { ok: false, code: "ACCESS_DENIED", error: "This agency hasn't connected its LSA portal session" };
   }
   const cfg = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
   if (!cfg?.portalSyncEnabled) {
@@ -106,7 +129,7 @@ export async function syncLeadStatus(
     data: { googleStatusSyncState: "PENDING", googleStatusSyncAction: action, googleStatusSyncError: null },
   });
 
-  const res = await pushLeadStatusToPortal({ lsaCustomerId, googleLeadId: lead.googleLeadId, action });
+  const res = await pushLeadStatusToPortal({ lsaCustomerId, googleLeadId: lead.googleLeadId, action, session });
 
   if (res.ok) {
     await prisma.lsaLead.update({

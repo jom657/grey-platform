@@ -57,7 +57,7 @@ export async function validateDriveFolder(url: string): Promise<ActionResult> {
   const session = await auth();
   if (!session?.user) return { success: false, error: "Unauthorized" };
 
-  if (!isDriveConfigured()) {
+  if (!(await isDriveConfigured())) {
     return { success: false, error: "Google Drive is not configured" };
   }
 
@@ -88,7 +88,7 @@ export async function updateProjectDriveFolder(
     return { success: false, error: "Access required" };
   }
 
-  if (!isDriveConfigured()) {
+  if (!(await isDriveConfigured())) {
     return { success: false, error: "Google Drive is not configured" };
   }
 
@@ -210,7 +210,7 @@ export async function updateGeneralDriveFolder(folderUrl: string): Promise<Actio
   if (!session?.user) return { success: false, error: "Unauthorized" };
   if (!(await isAdmin())) return { success: false, error: "Admin access required" };
 
-  if (!isDriveConfigured()) {
+  if (!(await isDriveConfigured())) {
     return { success: false, error: "Google Drive is not configured" };
   }
 

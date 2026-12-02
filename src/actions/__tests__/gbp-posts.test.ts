@@ -6,7 +6,7 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { gbpPost: { updateMany: jest.fn(), findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) } },
 }));
-jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: () => true }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: async () => true, isGbpSetUp: () => true }));
 jest.mock("@/lib/gbp/api", () => ({ createLocalPost: jest.fn(), uploadMedia: jest.fn() }));
 jest.mock("@/lib/gbp/notify", () => ({ notifyGbpPost: jest.fn() }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));

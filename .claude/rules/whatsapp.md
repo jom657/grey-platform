@@ -11,9 +11,9 @@ paths:
 
 # WhatsApp integration
 
-One shared company WhatsApp account connects via QR code scan. Messages from linked GCs surface inside the floating chat widget's WhatsApp tab.
+**Platform (Task B0):** every number is an agency's own Whapi connection (`AgencyConnection` WHATSAPP, Magnet's included), with a mode READ_ONLY (default) or FULL (set by a platform admin on the agency page; Magnet's number runs FULL). There is no house number from server settings (`WHATSAPP_PROVIDER`, `WHAPI_API_TOKEN`, `WHAPI_WEBHOOK_SECRET` removed), Baileys no longer auto-connects, and the QR pairing and house webhook routes answer 410. Rules: `.claude/rules/white-label.md` (WhatsApp). The text below is the inherited MagnetOS design. Messages from linked GCs surface inside the floating chat widget's WhatsApp tab.
 
-- **Admin pairing**: `/admin/whatsapp` — QR code displayed via SSE stream from `/api/whatsapp/qr`
+- **Admin page**: `/admin/whatsapp` lists each agency's number and mode and recovers missed messages (reconcile per group on its own agency's number)
 - **Project linking**: Project Settings → WhatsApp — admin picks which GC links to the project and which subproject receives tasks
 - **Real-time feed**: SSE at `/api/whatsapp/feed/[projectId]` pushes new messages to `WhatsappChatPanel`
 - **Task creation**: Two triggers — reply `/task` to a message, or react with 📌

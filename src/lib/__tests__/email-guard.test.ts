@@ -7,11 +7,11 @@ jest.mock("@/lib/gmail", () => ({
 jest.mock("@/lib/agencies/recipients", () => ({
   findWhiteLabelRecipients: jest.fn(),
 }));
-// Sender choice has its own tests (platform/__tests__/sender.test.ts); here it's the house sender.
+// Sender choice has its own tests (platform/__tests__/sender.test.ts); here it is the house agency sender.
 const houseSenderStub = { auth: {}, fromEmail: "house@x.test", fromName: "House" };
 jest.mock("@/lib/platform/sender", () => ({
   pickSenderKind: jest.fn(async () => "house"),
-  houseSender: jest.fn(() => houseSenderStub),
+  houseAgencySender: jest.fn(async () => houseSenderStub),
   platformSender: jest.fn(async () => null),
 }));
 

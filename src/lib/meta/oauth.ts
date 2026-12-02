@@ -24,8 +24,8 @@ export type MetaPage = {
 };
 
 function appCreds() {
-  const id = process.env.META_APP_ID;
-  const secret = process.env.META_APP_SECRET;
+  const id = process.env.PLATFORM_META_APP_ID;
+  const secret = process.env.PLATFORM_META_APP_SECRET;
   if (!id || !secret) throw Object.assign(new Error("Facebook isn't set up yet"), { code: "NOT_CONFIGURED" });
   return { id, secret };
 }

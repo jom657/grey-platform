@@ -57,6 +57,8 @@ Prod is in the pre-launch window: `OUTBOUND_MODE=off`, `ANALYTICS_FETCH=on`. Mag
 | Grey account reconnected after the scope change; `Agency.replyToEmail` set per agency | Grey connection shows the new scopes; each agency row has a reply-to | Jom | |
 | Analytics backfill complete (`ANALYTICS_FETCH=on`) | Backfill status shows every Magnet client at full history (Search Console 16 months); no failed fetch jobs; dead-man checks green | Claude | |
 | No queued sends | With `OUTBOUND_MODE=off`, refused sends are dropped and logged, never queued. Run the test that pins this and check the outbound queue is empty. Ops §11 | Claude | |
+| Magnet's WhatsApp number is FULL | After connecting Magnet's WhatsApp (Whapi) on its agency page, a platform admin sets it to FULL ("Let the team run it"). Until then Magnet's groups are read only: no sends, `/task` or pin (Task B0) | Jom | |
+| Magnet's Whapi webhook repointed | Before the platform takes MagnetOS's domain, Magnet's Whapi channel webhook points at its agency URL (`/api/whatsapp/webhook/agency/<connectionId>?t=...`, shown on the WhatsApp card). The old `/api/whatsapp/webhook` returns 410 (Task B0) | Jom | |
 | Team email sender works | Grey `PlatformConnection` is connected; a team sign-in code and a digest arrive from `info@team.marketing` on staging. Break-glass sign-in path tested. Ops §11b | Jom | |
 | No real team work in prod | Prod has no projects, tasks or client data entry made by hand. If any exists, confirm backups have been running since before it was entered | Jom | |
 | Rollback written and readable | The "Rollback" section below is current and Jom has read it | Jom | |

@@ -1,13 +1,55 @@
 // Client-safe agency constants and types (no server imports).
 
-/** The seeded Magnet Marketing row. Created by migration 20261107000000. */
+/**
+ * The seeded Magnet Marketing row. Created by migration 20261107000000. It is a
+ * regular agency (Task B0): it carries no credential meaning, and its logins are
+ * its own AgencyConnection rows. Team work with no client belongs to it.
+ */
 export const HOUSE_AGENCY_ID = "agency_magnet";
 
 /** Remembers each team member's agency switcher choice. */
 export const AGENCY_SCOPE_COOKIE = "agency-scope";
 
-export const AGENCY_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "WHATSAPP", "CALLRAIL"] as const;
+export const AGENCY_SERVICES = [
+  "GOOGLE_GBP",
+  "GOOGLE_ADS",
+  "GOOGLE_GMAIL",
+  "GOOGLE_DRIVE",
+  "WHATSAPP",
+  "CALLRAIL",
+  "LSA_PORTAL",
+] as const;
 export type AgencyService = (typeof AGENCY_SERVICES)[number];
+
+/** Google logins an agency can sign in to through a sign-in link (the link page only knows these). */
+export const SIGN_IN_LINK_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS"] as const;
+
+export function isSignInLinkService(service: string): service is (typeof SIGN_IN_LINK_SERVICES)[number] {
+  return (SIGN_IN_LINK_SERVICES as readonly string[]).includes(service);
+}
+
+/**
+ * Whether an agency of this kind may connect its own login for a service.
+ * GOOGLE_DRIVE is house-only for now: white-label agencies' client folders are
+ * created in the grey account's Drive (src/lib/agencies/drive-folders.ts), so an
+ * own Drive login would point Drive work at a Drive without those folders. Until
+ * an agency-level Drive root exists, white-label Drive work stays on the grey
+ * account (B0 review ruling).
+ */
+export function agencyMayConnect(kind: string, service: string): boolean {
+  return service !== "GOOGLE_DRIVE" || kind === "HOUSE";
+}
+
+export const WHITE_LABEL_DRIVE_REASON =
+  "This agency's client folders live in the platform Google account's Drive, so it can't connect its own Drive yet.";
+
+/**
+ * An agency's WhatsApp number: READ_ONLY (default; the agency's own number in its
+ * clients' groups, no sends, /task or pin) or FULL (the team runs the number).
+ * Set by a platform admin; stored with the connection's secrets.
+ */
+export const WHATSAPP_MODES = ["READ_ONLY", "FULL"] as const;
+export type WhatsappMode = (typeof WHATSAPP_MODES)[number];
 
 export const TOOL_FEATURES = [
   "tool:lsa",

@@ -1,15 +1,16 @@
 /**
  * @jest-environment node
  */
-jest.mock("@/lib/agencies/agency", () => ({ getAgencyForProject: jest.fn() }));
+// Every project's number is its own agency's Whapi connection, Magnet's
+// included (Task B0). There is no house number from server settings.
+jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { project: { findUnique: jest.fn() } } }));
 jest.mock("@/lib/agencies/connections", () => {
   class AgencyConnectionError extends Error {}
   return { AgencyConnectionError, getConnectionSecrets: jest.fn() };
 });
 jest.mock("../whapi", () => ({ createWhapiProvider: jest.fn() }));
-jest.mock("../baileys", () => ({ baileysProvider: { name: "baileys" } }));
 
-import { getAgencyForProject } from "@/lib/agencies/agency";
+import prisma from "@/lib/prisma";
 import { AgencyConnectionError, getConnectionSecrets } from "@/lib/agencies/connections";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { createWhapiProvider } from "../whapi";
@@ -20,28 +21,42 @@ import {
   resetProviderCacheForTests,
 } from "../index";
 
-const agencyFor = getAgencyForProject as jest.Mock;
+const projectFind = prisma.project.findUnique as jest.Mock;
 const secrets = getConnectionSecrets as jest.Mock;
 const create = createWhapiProvider as jest.Mock;
+const ENV = { ...process.env };
 
 beforeEach(() => {
   jest.clearAllMocks();
   resetProviderCacheForTests();
+  create.mockImplementation(async (token: string) => ({ token }));
+});
+afterAll(() => {
+  process.env = ENV;
+});
+
+it("a Magnet project uses Magnet's own agency WhatsApp connection", async () => {
+  projectFind.mockResolvedValue({ agencyId: HOUSE_AGENCY_ID });
+  secrets.mockResolvedValue({ token: "tok-magnet", mode: "FULL" });
+  expect(await getProviderForProject("p1")).toEqual({ token: "tok-magnet" });
+  expect(secrets).toHaveBeenCalledWith(HOUSE_AGENCY_ID, "WHATSAPP");
+});
+
+it("project-less team work (getProvider) uses the house agency's connection, never env settings", async () => {
+  process.env.WHAPI_API_TOKEN = "env-token-must-not-be-used";
   process.env.WHATSAPP_PROVIDER = "whapi";
-  create.mockImplementation(async (token?: string) => ({ token: token ?? "house" }));
+  secrets.mockResolvedValue({ token: "tok-magnet" });
+  expect(await getProvider()).toEqual({ token: "tok-magnet" });
+  expect(create).toHaveBeenCalledWith("tok-magnet");
+  expect(create).not.toHaveBeenCalledWith("env-token-must-not-be-used");
 });
 
-it("the house agency uses the existing provider", async () => {
-  agencyFor.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE" });
-  expect(await getProviderForProject("p1")).toBe(await getProvider());
-  expect(secrets).not.toHaveBeenCalled();
-});
-
-it("a white-label agency uses its own token", async () => {
-  agencyFor.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL" });
-  secrets.mockResolvedValue({ token: "tok-a1" });
+it("another agency's project uses its own token, never Magnet's (cross-agency)", async () => {
+  projectFind.mockResolvedValue({ agencyId: "a1" });
+  secrets.mockImplementation(async (agencyId: string) => ({ token: `tok-${agencyId}` }));
   await getProviderForProject("p1");
   expect(create).toHaveBeenCalledWith("tok-a1");
+  expect(secrets).not.toHaveBeenCalledWith(HOUSE_AGENCY_ID, "WHATSAPP");
 });
 
 it("two agencies get separate providers", async () => {
@@ -65,9 +80,10 @@ it("a replaced token isn't served from cache", async () => {
   expect(create).toHaveBeenCalledWith("new");
 });
 
-it("a white-label agency with no connection throws and never uses the house provider", async () => {
-  agencyFor.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL" });
-  secrets.mockRejectedValue(new AgencyConnectionError("WHATSAPP", "Kogan"));
+it("no connection (Magnet or another agency) throws and no number is used", async () => {
+  projectFind.mockResolvedValue({ agencyId: HOUSE_AGENCY_ID });
+  secrets.mockRejectedValue(new AgencyConnectionError("WHATSAPP", null));
   await expect(getProviderForProject("p1")).rejects.toBeInstanceOf(AgencyConnectionError);
+  await expect(getProvider()).rejects.toBeInstanceOf(AgencyConnectionError);
   expect(create).not.toHaveBeenCalled();
 });

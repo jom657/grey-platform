@@ -1,5 +1,5 @@
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { agencyForGbpLocation, dropAgencyGoogleToken, getAgencyGoogleToken } from "@/lib/agencies/google";
-import { getGbpAccessToken } from "./oauth";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { parseLocation, parseReview } from "./parse";
 import type { GbpLocation, GbpReview } from "./types";
@@ -12,14 +12,15 @@ const REVIEW_PAGE_CAP = 5;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 /**
- * The login for this call. A location on a white-label client always uses its
- * agency's login, which fails rather than falling back to ours. The location
- * comes from the URL, so new endpoints are covered without another code path.
+ * The agency whose login this call uses: the caller's, else the agency of the
+ * client that lists the location (from the URL, so new endpoints are covered
+ * without another code path), else the house agency. Every agency, Magnet
+ * included, resolves own login → grey → fail; there is no server-setting login.
  */
-async function agencyFor(url: string, on: { agencyId?: string | null; location?: string }): Promise<string | null> {
+async function agencyFor(url: string, on: { agencyId?: string | null; location?: string }): Promise<string> {
   if (on.agencyId) return on.agencyId;
   const location = on.location ?? url.match(/locations\/[^/:?]+/)?.[0];
-  return location ? agencyForGbpLocation(location) : null;
+  return (location ? await agencyForGbpLocation(location) : null) ?? HOUSE_AGENCY_ID;
 }
 
 async function authed(
@@ -28,7 +29,7 @@ async function authed(
   on: { agencyId?: string | null; location?: string; retried?: boolean } = {}
 ): Promise<Response> {
   const agencyId = await agencyFor(url, on);
-  const token = agencyId ? await getAgencyGoogleToken(agencyId, "GOOGLE_GBP") : await getGbpAccessToken();
+  const token = await getAgencyGoogleToken(agencyId, "GOOGLE_GBP");
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -39,7 +40,7 @@ async function authed(
     });
     // A cached agency token can die early. Refreshing notices a revoked grant,
     // which marks the connection broken and stops here.
-    if (res.status === 401 && agencyId && !on.retried) {
+    if (res.status === 401 && !on.retried) {
       dropAgencyGoogleToken(agencyId, "GOOGLE_GBP");
       return authed(url, init, { ...on, agencyId, retried: true });
     }
@@ -61,7 +62,7 @@ const locationsCache = new Map<string, { at: number; data: GbpLocation[] }>();
 /** All locations under the agency account(s). Cached for a few minutes; pass
  *  `force` to bypass the cache after linking changes. */
 export async function listLocations(force = false, agencyId: string | null = null): Promise<GbpLocation[]> {
-  const cacheKey = agencyId ?? "house";
+  const cacheKey = agencyId ?? HOUSE_AGENCY_ID;
   const cached = locationsCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.at < LOCATIONS_TTL_MS) {
     return cached.data;

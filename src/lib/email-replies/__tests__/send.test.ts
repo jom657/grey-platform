@@ -14,6 +14,7 @@ jest.mock("@/lib/email-replies/gmail", () => ({
   ...jest.requireActual("@/lib/email-replies/gmail"),
   readThread: jest.fn(),
   sendGmailReply: jest.fn(),
+  houseInboxAddress: jest.fn(async () => "info@magnet.test"),
 }));
 
 import prisma from "@/lib/prisma";
@@ -63,6 +64,8 @@ it("sends with threadId and In-Reply-To / References, marks SENT, moves New → 
   expect(out).toEqual({ ok: true });
   expect(send).toHaveBeenCalledTimes(1);
   const { threadId, raw } = send.mock.calls[0][0];
+  // From is the connected house mailbox.
+  expect(raw).toMatch(/^From: .*<info@magnet\.test>/m);
   expect(threadId).toBe("th1");
   expect(raw).toContain("In-Reply-To: <m1@acme>");
   expect(raw).toContain("References: <a@acme> <m1@acme>");

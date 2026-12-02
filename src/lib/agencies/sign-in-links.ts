@@ -89,7 +89,7 @@ function toOpen(
   },
   now: number,
 ): OpenSignInLink | null {
-  if (!isOpen(link, now) || link.agency.kind !== "WHITE_LABEL") return null;
+  if (!isOpen(link, now)) return null;
   if (link.service !== "GOOGLE_GBP" && link.service !== "GOOGLE_ADS") return null;
   return {
     id: link.id,
@@ -111,8 +111,8 @@ export async function hasWorkingConnection(agencyId: string, service: AgencyGoog
 
 /**
  * Whether this agency's Google work for a service has a working login: its own
- * CONNECTED one, or (GBP only, and only with no own row at all) the platform grey
- * account. For display; hasWorkingConnection stays own-only so an agency on the
+ * CONNECTED one, or (GBP, Gmail and Drive, and only with no own row at all) the
+ * platform grey account. For display; hasWorkingConnection stays own-only so an agency on the
  * grey account can still connect its own login through a link.
  */
 export async function hasWorkingGoogle(agencyId: string, service: AgencyGoogleService): Promise<boolean> {
@@ -121,7 +121,7 @@ export async function hasWorkingGoogle(agencyId: string, service: AgencyGoogleSe
     select: { status: true },
   });
   if (own) return own.status === "CONNECTED";
-  if (service !== "GOOGLE_GBP") return false;
+  if (service === "GOOGLE_ADS") return false;
   return !!(await getPlatformConnection("GOOGLE"));
 }
 

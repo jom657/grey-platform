@@ -5,7 +5,7 @@ import type { drive_v3 } from "googleapis";
 import { ensureChildFolder } from "@/lib/google-drive";
 import { ensureClientDriveFolder } from "@/lib/agencies/drive-folders";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
-import { DriveAccountError, driveAccountFor, getClientDrive, type DriveOwner } from "@/lib/platform/client-drive";
+import { DriveAccountError, getClientDrive, isHouseOwner, type DriveOwner } from "@/lib/platform/client-drive";
 
 export type SourceKind = "VIDEO" | "IMAGE" | "AUDIO";
 export type SourceFile = { driveFileId: string; name: string; mimeType: string; sizeBytes: number; kind: SourceKind; folder: string };
@@ -58,12 +58,13 @@ async function listChildren(d: drive_v3.Drive, folderId: string): Promise<DriveF
   return out;
 }
 
-// House projects read with Magnet's Google account; agency clients' with the
-// platform grey account, which is what their folders must be shared with.
-const shareError = (account: "house" | "platform") =>
-  account === "house"
-    ? `Share this folder with ${process.env.GMAIL_USER_EMAIL ?? "the agency Google account"}`
-    : `Share this folder with ${process.env.PLATFORM_GOOGLE_EMAIL || "the platform Google account"}`;
+// A client's folders are read with its agency's Drive login (own, else the
+// platform grey account), which is what they must be shared with.
+const shareError = (cd: { account: "agency" | "platform"; accountEmail: string | null }) =>
+  `Share this folder with ${
+    cd.accountEmail ??
+    (cd.account === "agency" ? "the agency's Google account" : process.env.PLATFORM_GOOGLE_EMAIL || "the platform Google account")
+  }`;
 
 /** `owner` = the project's client (null = house work). */
 export async function resolveDriveLinks(urls: string[], owner: DriveOwner): Promise<ResolveResult> {
@@ -86,7 +87,7 @@ export async function resolveDriveLinks(urls: string[], owner: DriveOwner): Prom
     try {
       meta = (await d.files.get({ fileId: id, fields: "id, name, mimeType, size", supportsAllDrives: true })).data as DriveFile;
     } catch {
-      return { ...result, files: [], error: shareError(cd.account) };
+      return { ...result, files: [], error: shareError(cd) };
     }
     if (meta.mimeType === FOLDER) {
       result.firstFolderId ??= id;
@@ -144,7 +145,7 @@ export const AGENCY_RESULTS_FOLDER_NAME = "Video Editor";
  * "Video Editor" inside its own folder in the grey account's Drive.
  */
 export async function ensureOutputFolder(title: string, owner: DriveOwner): Promise<string> {
-  if ((await driveAccountFor(owner)) === "house") {
+  if (await isHouseOwner(owner)) {
     assertOutboundAllowed("drive", resultsFolderId());
     return createFolder((await getClientDrive(owner, resultsFolderId())).drive, resultsFolderId(), title);
   }

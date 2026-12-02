@@ -1,39 +1,29 @@
-import { google, drive_v3 } from "googleapis";
+import type { drive_v3 } from "googleapis";
 import { Readable } from "stream";
 import { assertOutboundAllowed, outboundAllowed } from "@/lib/platform/outbound";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { googleClientFor } from "@/lib/agencies/google-oauth";
+import { hasWorkingGoogle } from "@/lib/agencies/sign-in-links";
+import { agencyDrive, DriveAccountError } from "@/lib/platform/client-drive";
 
-/** OAuth2 client for Google APIs (reuses the Gmail OAuth credentials). null = not configured. */
-export function getGoogleOAuthClient() {
-  if (!process.env.GMAIL_CLIENT_ID || !process.env.GMAIL_CLIENT_SECRET || !process.env.GMAIL_REFRESH_TOKEN) return null;
-  const oauth2Client = new google.auth.OAuth2(process.env.GMAIL_CLIENT_ID, process.env.GMAIL_CLIENT_SECRET);
-  oauth2Client.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN });
-  return oauth2Client;
+// House (owner-less) Drive work: task attachments, provisioning template copies,
+// project folders. It runs on the house agency's Drive login (its own GOOGLE_DRIVE
+// connection, else the grey account), like any agency (Task B0). Writes keep their
+// own OUTBOUND_MODE checks below.
+
+/** The house agency's Drive client, or null when it has no working Drive login. */
+export async function getDriveClient(): Promise<drive_v3.Drive | null> {
+  try {
+    return (await agencyDrive(HOUSE_AGENCY_ID)).drive;
+  } catch (err) {
+    if (err instanceof DriveAccountError) return null;
+    throw err;
+  }
 }
 
-// Initialize OAuth2 client for Google Drive (reuses Gmail OAuth credentials)
-export function getDriveClient(): drive_v3.Drive | null {
-  const auth = getGoogleOAuthClient();
-  return auth ? google.drive({ version: "v3", auth }) : null;
-}
-
-/** Short-lived OAuth access token for raw Drive fetches (thumbnailLink etc). */
-export async function getDriveAccessToken(): Promise<string | null> {
-  if (!isDriveConfigured()) return null;
-  const o = new google.auth.OAuth2(process.env.GMAIL_CLIENT_ID, process.env.GMAIL_CLIENT_SECRET);
-  o.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN });
-  const { token } = await o.getAccessToken();
-  return token ?? null;
-}
-
-/**
- * Check if Google Drive is configured (uses same credentials as Gmail)
- */
-export function isDriveConfigured(): boolean {
-  return !!(
-    process.env.GMAIL_CLIENT_ID &&
-    process.env.GMAIL_CLIENT_SECRET &&
-    process.env.GMAIL_REFRESH_TOKEN
-  );
+/** Whether house Drive work has a login (own CONNECTED Drive, or grey with no own row). */
+export async function isDriveConfigured(): Promise<boolean> {
+  return !!googleClientFor("GOOGLE_DRIVE") && (await hasWorkingGoogle(HOUSE_AGENCY_ID, "GOOGLE_DRIVE"));
 }
 
 /**
@@ -72,7 +62,7 @@ export function extractFolderIdFromUrl(url: string): string | null {
 export async function validateFolderId(
   folderId: string
 ): Promise<{ valid: boolean; name?: string; error?: string }> {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
 
   if (!drive) {
     return { valid: false, error: "Google Drive is not configured" };
@@ -129,7 +119,7 @@ export async function uploadFileToDrive(
   driveClient?: drive_v3.Drive
 ): Promise<UploadResult> {
   if (!outboundAllowed("drive", folderId)) return { success: false, error: "Drive writes are off (OUTBOUND_MODE)" };
-  const drive = driveClient ?? getDriveClient();
+  const drive = driveClient ?? (await getDriveClient());
 
   if (!drive) {
     return { success: false, error: "Google Drive is not configured" };
@@ -181,7 +171,7 @@ export async function ensureChildFolder(
   driveClient?: drive_v3.Drive
 ): Promise<string | null> {
   if (!outboundAllowed("drive", parentFolderId)) return null;
-  const drive = driveClient ?? getDriveClient();
+  const drive = driveClient ?? (await getDriveClient());
   if (!drive) return null;
 
   try {
@@ -220,7 +210,7 @@ export async function deleteFileFromDrive(
   fileId: string
 ): Promise<{ success: boolean; error?: string }> {
   if (!outboundAllowed("drive", fileId)) return { success: false, error: "Drive writes are off (OUTBOUND_MODE)" };
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
 
   if (!drive) {
     return { success: false, error: "Google Drive is not configured" };
@@ -255,7 +245,7 @@ export async function downloadFileFromDrive(
   /** Another account's Drive (the platform grey account); defaults to the house Drive. */
   driveClient?: drive_v3.Drive
 ): Promise<{ buffer: Buffer; mimeType: string; name: string } | null> {
-  const drive = driveClient ?? getDriveClient();
+  const drive = driveClient ?? (await getDriveClient());
   if (!drive) return null;
 
   try {
@@ -308,7 +298,7 @@ export async function listFilesInFolder(
   folderId: string,
   searchQuery?: string
 ): Promise<DriveFileInfo[] | null> {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   if (!drive) return null;
 
   try {
@@ -412,7 +402,7 @@ export async function copyDriveFolderTree(
   sourceFolderId: string,
   destParentId: string
 ): Promise<{ folderId: string; filesCopied: number } | null> {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   if (!drive) return null;
   return copyFolderTreeWith(drive, sourceFolderId, destParentId);
 }
@@ -429,7 +419,7 @@ export async function copyDriveFolderTreeIfAbsent(
   sourceFolderId: string,
   destParentId: string
 ): Promise<{ folderId: string; filesCopied: number; alreadyExisted: boolean } | null> {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   if (!drive) return null;
 
   const srcMeta = await drive.files.get({

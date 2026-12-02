@@ -16,8 +16,8 @@ const body = (n: number) => new URLSearchParams(fetchMock.mock.calls[n][1].body 
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env.META_APP_ID = "1";
-  process.env.META_APP_SECRET = "sec";
+  process.env.PLATFORM_META_APP_ID = "1";
+  process.env.PLATFORM_META_APP_SECRET = "sec";
   (getMetaConnection as jest.Mock).mockResolvedValue(conn);
 });
 
