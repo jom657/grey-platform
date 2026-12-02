@@ -139,5 +139,9 @@ jobs:
         env:
           PG_DUMP_BIN: pg_dump_server
 
+      # Must run, not skip: the suite fails when CI=true and anything is missing.
+      - name: Analytics load engine (C3)
+        run: npm run test:analytics-load
+
       - name: Build
         run: npm run build

@@ -24,6 +24,7 @@
     "test:retention": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/retention/__tests__/run.integration.test.ts",
     "test:analytics-roles": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/analytics-store/__tests__/roles.integration.test.ts",
     "test:analytics-schema": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/analytics-store/__tests__/schema.integration.test.ts",
+    "test:analytics-load": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/analytics-store/__tests__/load.integration.test.ts",
     "analytics:migrate": "tsx analytics-db/migrate.ts"
   },
   "dependencies": {
