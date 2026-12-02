@@ -1,9 +1,10 @@
 /**
  * @jest-environment node
  */
-// B3: the project page's LSA tab shows when the project's client has LSA ids in
-// ClientDataSourceId (the inbox's lookup), Magnet's clients included. The magnet
-// DB is never read; white-label projects keep the tab hidden.
+// B3: the project page (a team page) shows its LSA tab when the project's client
+// has LSA ids in ClientDataSourceId (the inbox's lookup) and its agency has
+// tool:lsa, for every agency: white-label and Magnet alike. The magnet DB is
+// never read.
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { agency: { findUnique: jest.fn() } },
@@ -23,7 +24,7 @@ const ids = clientExternalIds as jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  agency.mockResolvedValue({ kind: "HOUSE" });
+  agency.mockResolvedValue({ kind: "HOUSE", features: [] });
   ids.mockResolvedValue(["1110000001"]);
 });
 
@@ -44,10 +45,22 @@ it("hidden for a project with no client", async () => {
   expect(ids).not.toHaveBeenCalled();
 });
 
-it("hidden for a white-label project (white-label rules)", async () => {
-  agency.mockResolvedValue({ kind: "WHITE_LABEL" });
+it("shows for a white-label client with an LSA id and tool:lsa", async () => {
+  agency.mockResolvedValue({ kind: "WHITE_LABEL", features: ["tool:lsa"] });
+  expect(await projectShowsLsaTab({ clientAccountId: "c_b", agencyId: "agency_b" })).toBe(true);
+  expect(ids).toHaveBeenCalledWith("c_b", "GOOGLE_ADS");
+});
+
+it("hidden for a white-label client whose agency doesn't have tool:lsa", async () => {
+  agency.mockResolvedValue({ kind: "WHITE_LABEL", features: ["tool:gbp"] });
   expect(await projectShowsLsaTab({ clientAccountId: "c_b", agencyId: "agency_b" })).toBe(false);
   expect(ids).not.toHaveBeenCalled();
+});
+
+it("a white-label client with tool:lsa but no active LSA id: hidden", async () => {
+  agency.mockResolvedValue({ kind: "WHITE_LABEL", features: ["tool:lsa"] });
+  ids.mockResolvedValue([]);
+  expect(await projectShowsLsaTab({ clientAccountId: "c_b", agencyId: "agency_b" })).toBe(false);
 });
 
 it("a failed lookup hides the tab and never breaks the page", async () => {
