@@ -83,6 +83,11 @@ jobs:
       - name: Task completion triggers
         run: npm run test:completion
 
+      - name: Dashboard pulse aggregates
+        run: npm run test:pulse
+        env:
+          TZ: UTC
+
       - name: Overdue job and notification check
         run: npm run test:notifications
 

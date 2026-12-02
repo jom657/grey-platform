@@ -2,17 +2,8 @@
 // Runs against a real platform_* database only when TENANT_TEST_DATABASE_URL is set
 // (npm run test:pulse). Fixtures are uniquely prefixed and removed afterwards; nothing
 // here inserts at scale (the query count is shown constant across fixture sizes).
-// The old page bucketed in server-local time; production runs UTC. Run as: TZ=UTC npm run test:pulse
 import pg, { Pool } from "pg";
 import { randomBytes } from "crypto";
-import {
-  startOfWeek,
-  startOfMonth,
-  startOfDay,
-  subDays,
-  subMonths,
-  subWeeks,
-} from "date-fns";
 import { assertPlatformDatabase } from "@/lib/platform/db-guard";
 import type { CompanyPulseData, ProjectAttentionRow } from "@/components/dashboard/company-pulse";
 
@@ -29,6 +20,24 @@ jest.mock("@/lib/prisma", () => {
   const c = createCountingPrisma(process.env.TENANT_TEST_DATABASE_URL);
   return { __esModule: true, default: c.prisma, prisma: c.prisma, __counter: c };
 });
+
+// The old page used date-fns in server-local time (production runs UTC). The reference
+// uses the same semantics in UTC so the suite passes in any timezone.
+const DAY = 86_400_000;
+const startOfDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- mirrors the date-fns signature
+const startOfWeek = (d: Date, _o: { weekStartsOn: 1 }) => new Date(startOfDay(d).getTime() - ((d.getUTCDay() + 6) % 7) * DAY);
+const startOfMonth = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+const subDays = (d: Date, n: number) => new Date(d.getTime() - n * DAY);
+const subWeeks = (d: Date, n: number) => subDays(d, 7 * n);
+const subMonths = (d: Date, n: number) => {
+  const r = new Date(d.getTime());
+  const day = r.getUTCDate();
+  r.setUTCDate(1);
+  r.setUTCMonth(r.getUTCMonth() - n);
+  r.setUTCDate(Math.min(day, new Date(Date.UTC(r.getUTCFullYear(), r.getUTCMonth() + 1, 0)).getUTCDate()));
+  return r;
+};
 
 /** The page's computation before A5 (queries and bucketing copied verbatim), the reference. */
 async function oldPulse(
@@ -148,9 +157,6 @@ async function oldPulse(
 }
 
 run("getPulse", () => {
-  beforeAll(() => {
-    if (new Date().getTimezoneOffset() !== 0) throw new Error("run this suite with TZ=UTC (the reference bucketing is local-time)");
-  });
   const tag = `A5_${randomBytes(3).toString("hex")}`;
   const id = (s: string) => `${tag}_${s}`;
   let pool: Pool;
@@ -251,8 +257,13 @@ run("getPulse", () => {
     if (counter) await counter.close();
   });
 
+  // The old order was unspecified for equal counts (unordered findMany), so compare
+  // the lists sorted by (count desc, id); the pipeline sorted by status.
+  const byCountThenId = (a: ProjectAttentionRow, b: ProjectAttentionRow) => b.count - a.count || a.id.localeCompare(b.id);
   const sortPipeline = (d: CompanyPulseData) => ({
     ...d,
+    topOverdue: [...d.topOverdue].sort(byCountThenId),
+    topUrgent: [...d.topUrgent].sort(byCountThenId),
     pipeline: [...d.pipeline].sort((a, b) => a.status.localeCompare(b.status)),
   });
 
@@ -287,7 +298,7 @@ run("getPulse", () => {
     const total = d.throughput.monthly.reduce((s, b) => s + b.count, 0);
     expect(total).toBeGreaterThan(0);
     expect(d.throughput.weekly.some((b) => b.count === 0)).toBe(true);
-    // c7 completed 400 days ago is outside the window.
+    // Daily window is 30 days: c1-c4 and c8 count; c5 (40d), c6 (100d) and c7 (400d) do not.
     expect(d.throughput.daily.reduce((s, b) => s + b.count, 0)).toBe(5); // c1-c4 + c8 (c5 is 40d old, outside the 30-day window)
   });
 
