@@ -12,6 +12,8 @@ import { getAgencyScope } from "@/lib/agencies/scope";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { BrandProvider } from "@/components/shared/brand-context";
 import { getPlatformBrand, houseBrandName } from "@/lib/platform/brand";
+import { ModulesProvider } from "@/components/shared/modules-context";
+import { enabledModuleKeys } from "@/lib/platform/modules";
 import { clientPortalBrand } from "@/lib/platform/agency-brand";
 
 function pickBrand(b: { name: string; logoLightUrl: string | null; logoDarkUrl: string | null }) {
@@ -78,6 +80,7 @@ export default async function DashboardLayout({
 
   return (
     <BrandProvider brand={brand}>
+      <ModulesProvider enabled={enabledModuleKeys()}>
       {/* Scoped scroll lockdown — only applies while a dashboard route is
           mounted, so landing/auth pages keep their natural body scroll. */}
       <style>{`html, body { height: 100%; overflow: hidden; }`}</style>
@@ -122,6 +125,7 @@ export default async function DashboardLayout({
           <TaskSelectionBar />
         )}
       </div>
+      </ModulesProvider>
     </BrandProvider>
   );
 }

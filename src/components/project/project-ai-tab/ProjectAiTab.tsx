@@ -1,5 +1,6 @@
 'use client'
 
+import { useIsHidden } from '@/components/shared/modules-context'
 import { useState } from 'react'
 import Link from 'next/link'
 import { Sparkles, ChevronDown, Settings2 } from 'lucide-react'
@@ -26,6 +27,7 @@ export function ProjectAiTab({
   currentUserRole,
 }: Props) {
   const [showAdmin, setShowAdmin] = useState(false)
+  const agentsHidden = useIsHidden()('/agents')
 
   if (!data) {
     return (
@@ -33,7 +35,7 @@ export function ProjectAiTab({
         <div className="rounded-2xl border border-border/60 bg-card/40 p-8 text-center">
           <p className="text-sm text-muted-foreground">
             No AI client is linked to this project.{' '}
-            {currentUserRole === 'ADMIN' && (
+            {currentUserRole === 'ADMIN' && !agentsHidden && (
               <Link href="/agents" className="text-primary hover:underline">
                 Link one in the AI Agents tab →
               </Link>

@@ -1,0 +1,116 @@
+import type { ComponentType } from "react";
+import {
+  Bot, Building, Building2, Settings, MessageSquareMore, Key, BookOpen, Zap, Workflow, ListTodo,
+  KeyRound, MapPin, Images, Clapperboard, Newspaper, Wrench, HelpCircle, Globe, BarChart3, Plug,
+  CreditCard, ClipboardList, Megaphone, Star, Users,
+} from "lucide-react";
+import { visibleAgentItems, visibleToolItems } from "@/lib/agencies/constants";
+
+export interface NavItemDef {
+  title: string;
+  href: string;
+  icon: ComponentType<{ className?: string }>;
+  /** Optional `data-tour` hook so the client guided tour can highlight + let
+   *  the user click this nav item to continue the tour inside that page. */
+  dataTour?: string;
+}
+
+/**
+ * The sidebar's menus, minus anything in a module that is hidden for now
+ * (src/lib/platform/modules.ts). Pure so it can be tested without rendering.
+ */
+export function buildSidebarNav({
+  userRole,
+  hasClientProjects,
+  enabledFeatures,
+  isHidden,
+}: {
+  userRole?: string;
+  hasClientProjects: boolean;
+  enabledFeatures: string[] | null;
+  isHidden: (href: string) => boolean;
+}) {
+  const isAdminOrManager = userRole === "ADMIN" || userRole === "MANAGER";
+  const isAdmin = userRole === "ADMIN";
+  const isClient = userRole === "CLIENT";
+  const isWhiteLabelView = enabledFeatures !== null;
+  const shown = <T extends { href: string }>(items: T[]): T[] => items.filter((i) => !isHidden(i.href));
+
+  // Account section — CLIENT-only billing/plan surface, its own group.
+  const accountItems: NavItemDef[] = shown(
+    isClient ? [{ title: "My Plan", href: "/plan", icon: CreditCard, dataTour: "nav-plan" }] : [],
+  );
+
+  // Admin/manager get the full portfolio dashboard + clients admin.
+  // CLIENT users get the same `/analytics` chrome — the page resolves
+  // their allowed magnet client(s) server-side and locks the filter
+  // chip, so they only ever see their own data.
+  const analyticsItems: NavItemDef[] = shown<NavItemDef>(isAdminOrManager
+    ? [
+        { title: "Analytics", href: "/analytics", icon: BarChart3 },
+        { title: "Clients", href: "/analytics/clients", icon: Building2 },
+        ...(isAdmin && !isWhiteLabelView
+          ? [{ title: "Billing", href: "/analytics/billing", icon: CreditCard }]
+          : []),
+      ]
+    : isClient && hasClientProjects
+      ? [
+          {
+            title: "Analytics",
+            href: "/analytics",
+            icon: BarChart3,
+            dataTour: "nav-analytics",
+          },
+        ]
+      : []);
+
+  const agentChildren: NavItemDef[] = shown(visibleAgentItems<NavItemDef>([
+    { title: "Clients", href: "/agents", icon: Bot },
+    { title: "Global Agents", href: "/agents/global", icon: Globe },
+    { title: "Automations", href: "/automations", icon: Workflow },
+    { title: "Skills", href: "/agents/skills", icon: Zap },
+    { title: "Tasks", href: "/agents/tasks", icon: ListTodo },
+    // AI Settings holds provider API keys — admin-only.
+    ...(isAdmin
+      ? [{ title: "AI Settings", href: "/agents/settings", icon: Settings }]
+      : []),
+    { title: "Documentation", href: "/agents/help", icon: HelpCircle },
+  ], enabledFeatures));
+
+  // Tools — LSA/GBP are admin/manager only; Content, Photos and the Vault are
+  // for the whole team (Blog settings + reveal tiers are enforced server-side).
+  const isTeam = isAdminOrManager || userRole === "MEMBER";
+  const toolsItems: NavItemDef[] = shown(visibleToolItems<NavItemDef>([
+    ...(isAdminOrManager
+      ? [
+          { title: "LSA Automation", href: "/tools/lsa", icon: Megaphone },
+          { title: "GBP Automation", href: "/tools/gbp", icon: Star },
+        ]
+      : []),
+    ...(isTeam
+      ? [
+          { title: "Content", href: "/tools/content", icon: Newspaper },
+          { title: "SEO Fixes", href: "/tools/seo-fixes", icon: Wrench },
+          { title: "Photos", href: "/tools/photos", icon: Images },
+          { title: "Video editor", href: "/tools/video", icon: Clapperboard },
+          { title: "Vault", href: "/tools/vault", icon: KeyRound },
+          // House clients only (SEO Utils runs on Magnet's account).
+          ...(isWhiteLabelView ? [] : [{ title: "SEO Utils", href: "/tools/seo-utils", icon: MapPin }]),
+        ]
+      : []),
+  ], enabledFeatures));
+
+  const settingsItems: NavItemDef[] = shown<NavItemDef>([
+    { title: "Users", href: "/admin/users", icon: Users },
+    { title: "Departments", href: "/admin/departments", icon: Building2 },
+    { title: "Agencies", href: "/admin/agencies", icon: Building },
+    { title: "Onboarding", href: "/admin/onboarding", icon: ClipboardList },
+    { title: "System", href: "/admin/settings", icon: Settings },
+    { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquareMore },
+    { title: "GHL Integration", href: "/admin/integrations/crm", icon: Plug },
+    { title: "API Keys", href: "/admin/api-keys", icon: Key },
+    { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
+  ].filter((item) => isAdmin || item.href === "/admin/agencies"));
+
+  return { accountItems, analyticsItems, agentChildren, toolsItems, settingsItems };
+}

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, MousePointerClick, Sparkles } from "lucide-react";
 import { useClientTour } from "@/stores/use-client-tour";
+import { useIsHidden } from "@/components/shared/modules-context";
 import { buildClientTourSteps } from "@/lib/tour/client-tour-steps";
 import { markClientTourSeen } from "@/actions/client-tour";
 
@@ -66,8 +67,10 @@ export function ClientTour() {
 
   // Stable per primary project — recomputing this every render is what made the
   // driver effect's deps churn and the spotlight "blink".
+  const isHidden = useIsHidden();
   const steps = useMemo(
-    () => buildClientTourSteps(primaryProjectId),
+    () => buildClientTourSteps(primaryProjectId, isHidden),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- isHidden is rebuilt every render; its input is the stable context value
     [primaryProjectId],
   );
   const step = steps[stepIndex];

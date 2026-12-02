@@ -1,6 +1,5 @@
 "use client";
 
-import { visibleAgentItems, visibleToolItems } from "@/lib/agencies/constants";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -14,31 +13,7 @@ import {
   PanelLeftClose,
   PanelLeft,
   ChevronRight,
-  Users,
-  Building,
-  Building2,
-  Settings,
-  MessageSquareMore,
-  Key,
-  BookOpen,
-  Zap,
-  Workflow,
-  ListTodo,
-  KeyRound,
-  MapPin,
-  Images,
-  Clapperboard,
-  Newspaper,
-  Wrench,
-  HelpCircle,
   Shield,
-  Globe,
-  BarChart3,
-  Plug,
-  CreditCard,
-  ClipboardList,
-  Megaphone,
-  Star,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -49,20 +24,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { useIsHidden } from "./modules-context";
+import { buildSidebarNav, type NavItemDef } from "./sidebar-nav";
 import { BrandLogo } from "./brand-logo";
 import { SidebarFooter } from "./sidebar-footer";
 import { AgencySwitcher, type SwitcherAgency } from "./AgencySwitcher";
 
 const STORAGE_KEY = "sidebar-collapsed";
-
-interface NavItemDef {
-  title: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  /** Optional `data-tour` hook so the client guided tour can highlight + let
-   *  the user click this nav item to continue the tour inside that page. */
-  dataTour?: string;
-}
 
 interface SidebarProps {
   userRole?: string;
@@ -189,6 +157,11 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   const isWhiteLabelView = enabledFeatures !== null;
   // Admins get all of Settings; the rest of the team only manages agencies.
   const showSettings = !isClient && !isWhiteLabelView;
+  // Modules hidden for now (src/lib/platform/modules.ts): their entries drop out,
+  // and a group with nothing left drops out with them.
+  const isHidden = useIsHidden();
+  // With the AI Agents pages hidden only Automations remains: a flat entry, no dropdown.
+  const flatAi = isWhiteLabelView || isHidden("/agents");
   const isAgentsActive = pathname.startsWith("/agents");
   const isSettingsActive = pathname.startsWith("/admin");
 
@@ -252,81 +225,12 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
           : []),
       ];
 
-  // Account section — CLIENT-only billing/plan surface, its own group.
-  const accountItems: NavItemDef[] = isClient
-    ? [{ title: "My Plan", href: "/plan", icon: CreditCard, dataTour: "nav-plan" }]
-    : [];
-
-  // Admin/manager get the full portfolio dashboard + clients admin.
-  // CLIENT users get the same `/analytics` chrome — the page resolves
-  // their allowed magnet client(s) server-side and locks the filter
-  // chip, so they only ever see their own data.
-  const analyticsItems: NavItemDef[] = isAdminOrManager
-    ? [
-        { title: "Analytics", href: "/analytics", icon: BarChart3 },
-        { title: "Clients", href: "/analytics/clients", icon: Building2 },
-        ...(isAdmin && !isWhiteLabelView
-          ? [{ title: "Billing", href: "/analytics/billing", icon: CreditCard }]
-          : []),
-      ]
-    : isClient && clientProjects.length > 0
-      ? [
-          {
-            title: "Analytics",
-            href: "/analytics",
-            icon: BarChart3,
-            dataTour: "nav-analytics",
-          },
-        ]
-      : [];
-
-  const agentChildren: NavItemDef[] = visibleAgentItems<NavItemDef>([
-    { title: "Clients", href: "/agents", icon: Bot },
-    { title: "Global Agents", href: "/agents/global", icon: Globe },
-    { title: "Automations", href: "/automations", icon: Workflow },
-    { title: "Skills", href: "/agents/skills", icon: Zap },
-    { title: "Tasks", href: "/agents/tasks", icon: ListTodo },
-    // AI Settings holds provider API keys — admin-only.
-    ...(isAdmin
-      ? [{ title: "AI Settings", href: "/agents/settings", icon: Settings }]
-      : []),
-    { title: "Documentation", href: "/agents/help", icon: HelpCircle },
-  ], enabledFeatures);
-
-  // Tools — LSA/GBP are admin/manager only; Content, Photos and the Vault are
-  // for the whole team (Blog settings + reveal tiers are enforced server-side).
-  const isTeam = isAdminOrManager || userRole === "MEMBER";
-  const toolsItems: NavItemDef[] = visibleToolItems<NavItemDef>([
-    ...(isAdminOrManager
-      ? [
-          { title: "LSA Automation", href: "/tools/lsa", icon: Megaphone },
-          { title: "GBP Automation", href: "/tools/gbp", icon: Star },
-        ]
-      : []),
-    ...(isTeam
-      ? [
-          { title: "Content", href: "/tools/content", icon: Newspaper },
-          { title: "SEO Fixes", href: "/tools/seo-fixes", icon: Wrench },
-          { title: "Photos", href: "/tools/photos", icon: Images },
-          { title: "Video editor", href: "/tools/video", icon: Clapperboard },
-          { title: "Vault", href: "/tools/vault", icon: KeyRound },
-          // House clients only (SEO Utils runs on Magnet's account).
-          ...(isWhiteLabelView ? [] : [{ title: "SEO Utils", href: "/tools/seo-utils", icon: MapPin }]),
-        ]
-      : []),
-  ], enabledFeatures);
-
-  const settingsItems: NavItemDef[] = [
-    { title: "Users", href: "/admin/users", icon: Users },
-    { title: "Departments", href: "/admin/departments", icon: Building2 },
-    { title: "Agencies", href: "/admin/agencies", icon: Building },
-    { title: "Onboarding", href: "/admin/onboarding", icon: ClipboardList },
-    { title: "System", href: "/admin/settings", icon: Settings },
-    { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquareMore },
-    { title: "GHL Integration", href: "/admin/integrations/crm", icon: Plug },
-    { title: "API Keys", href: "/admin/api-keys", icon: Key },
-    { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
-  ].filter((item) => isAdmin || item.href === "/admin/agencies");
+  const { accountItems, analyticsItems, agentChildren, toolsItems, settingsItems } = buildSidebarNav({
+    userRole,
+    hasClientProjects: clientProjects.length > 0,
+    enabledFeatures,
+    isHidden,
+  });
 
   if (!mounted) {
     return (
@@ -468,7 +372,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
         )}
 
         {/* AI Features, white-label view: just Automations, no dropdown */}
-        {canAccessAi && isWhiteLabelView && agentChildren.length > 0 && (
+        {canAccessAi && flatAi && agentChildren.length > 0 && (
           <>
             <SectionLabel>AI Features</SectionLabel>
             <div className="space-y-[1px]">
@@ -487,7 +391,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
         )}
 
         {/* AI Features — entire internal team (excludes CLIENT) */}
-        {canAccessAi && !isWhiteLabelView && (
+        {canAccessAi && !flatAi && (
           <>
             <SectionLabel>AI Features</SectionLabel>
             <div className="space-y-[1px]">
@@ -653,7 +557,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
           />
         ))}
 
-        {canAccessAi && isWhiteLabelView && agentChildren.length > 0 && (
+        {canAccessAi && flatAi && agentChildren.length > 0 && (
           <>
             <div className="my-2 mx-0.5 h-px bg-sidebar-border/60" />
             {agentChildren.map((item) => (
@@ -669,7 +573,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
           </>
         )}
 
-        {canAccessAi && !isWhiteLabelView && (
+        {canAccessAi && !flatAi && (
           <>
             <div className="my-2 mx-0.5 h-px bg-sidebar-border/60" />
             <Tooltip>

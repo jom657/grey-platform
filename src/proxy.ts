@@ -1,12 +1,19 @@
 import { NextResponse } from "next/server";
 import { baseAuth } from "@/lib/auth";
 import { agencyRouteDecision } from "@/lib/platform/agency-routes";
+import { hiddenModuleDecision } from "@/lib/platform/modules";
 
 // Hard fence for agency staff (spec §6.4): an AGENCY session reaches only the
 // portal, the intake form, sign-in and static assets. Other pages redirect to
 // /portal and other API routes answer 403. Every other session passes through
 // untouched (pages and actions do their own checks, as before).
 export default baseAuth((req) => {
+  // Hidden modules answer 404 for everyone, ADMIN included (src/lib/platform/modules.ts).
+  const pathname = req.nextUrl.pathname;
+  if (hiddenModuleDecision(pathname) === "notfound") {
+    if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.rewrite(new URL("/_not-found", req.nextUrl), { status: 404 });
+  }
   if (req.auth?.user?.role !== "AGENCY") return;
   const decision = agencyRouteDecision(req.nextUrl.pathname);
   if (decision === "redirect") return NextResponse.redirect(new URL("/portal", req.nextUrl));
