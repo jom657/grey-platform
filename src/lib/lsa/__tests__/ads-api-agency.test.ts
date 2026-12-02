@@ -5,7 +5,19 @@
 // (ClientDataSourceId → resolveClientLogin: own → agency's own Ads manager → grey
 // Ads manager), Magnet's included, with the platform developer token (B3). The
 // end-to-end walk is in platform/__tests__/client-login-callers.test.ts.
-jest.mock("@/lib/platform/data-source-ids", () => ({ ownerOfExternalId: jest.fn(async () => null) }));
+// The id's row: its owner plus the grey Ads link status (ACTIVE unless a test says otherwise).
+const linkStatus = { value: "ACTIVE" as string | null };
+jest.mock("@/lib/platform/data-source-ids", () => {
+  type Owner = { clientAccountId: string; agencyId: string } | null;
+  const ownerOfExternalId = jest.fn<Promise<Owner>, [string, string]>(async () => null);
+  return {
+    ownerOfExternalId,
+    externalIdRow: jest.fn(async (service: string, id: string) => {
+      const o = await ownerOfExternalId(service, id);
+      return o ? { ...o, externalId: id, linkStatus: linkStatus.value } : null;
+    }),
+  };
+});
 jest.mock("@/lib/platform/client-login", () => {
   class ClientLoginError extends Error {
     constructor(public code: string) {
@@ -52,6 +64,7 @@ beforeEach(() => {
   });
   global.fetch = fetchMock as unknown as typeof fetch;
   owner.mockResolvedValue({ clientAccountId: "c_b", agencyId: "agency_b" });
+  linkStatus.value = "ACTIVE";
   resolve.mockResolvedValue(login("agency-token", "999"));
   // The removed env names must not be read even when still set somewhere.
   process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID = "111-222-3333";
@@ -76,6 +89,23 @@ it("a grey-only agency's client carries the grey manager id", async () => {
   resolve.mockResolvedValue({ ...login("grey-token", "5550001111"), kind: "GREY" });
   await searchLeads("111");
   expect(headers()).toMatchObject({ Authorization: "Bearer grey-token", "login-customer-id": "5550001111" });
+});
+
+it.each([null, "PENDING", "REFUSED"])(
+  "a grey-manager id whose link isn't ACTIVE (%s) makes no Ads call (quota)",
+  async (status) => {
+    linkStatus.value = status;
+    resolve.mockResolvedValue({ ...login("grey-token", "5550001111"), kind: "GREY" });
+    await expect(searchLeads("111")).rejects.toMatchObject({ code: "not_connected" });
+    await expect(downloadRecording("https://ads.google.com/rec", "111")).rejects.toMatchObject({ code: "not_connected" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  },
+);
+
+it("an own-login id doesn't need a grey link", async () => {
+  linkStatus.value = null;
+  await searchLeads("111");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
 it("a Magnet customer uses its Magnet client's login, like any agency's", async () => {

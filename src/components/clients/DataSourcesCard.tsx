@@ -20,6 +20,7 @@ import {
   setDataSourceIds,
   setPinned,
   type DataSourceView,
+  type PickerItem,
 } from "@/actions/data-sources";
 import type { GoogleService, LoginKind } from "@/lib/platform/client-login";
 import type { VisibleProperty } from "@/lib/platform/visible-properties";
@@ -149,7 +150,7 @@ function ServiceRow({
 }) {
   const { service } = view;
   const [pending, start] = useTransition();
-  const [visible, setVisible] = useState<VisibleProperty[] | null>(null);
+  const [visible, setVisible] = useState<PickerItem[] | null>(null);
   const [visibleError, setVisibleError] = useState<string | null>(null);
   const [manual, setManual] = useState("");
   const [signInUrl, setSignInUrl] = useState<string | null>(null);
@@ -353,12 +354,18 @@ function ServiceRow({
                     key={v.id}
                     type="button"
                     onClick={() => add(v)}
-                    disabled={pending}
-                    className="flex w-full items-center justify-between gap-2 border-b border-border/40 px-3 py-1.5 text-left text-xs last:border-b-0 hover:bg-muted/60"
+                    disabled={pending || v.takenByOtherClient}
+                    title={v.takenByOtherClient ? "Another client already has this id" : undefined}
+                    className="flex w-full items-center justify-between gap-2 border-b border-border/40 px-3 py-1.5 text-left text-xs last:border-b-0 hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
                   >
                     <span className="truncate text-foreground">{v.label}</span>
                     <span className="flex items-center gap-1 font-mono text-muted-foreground">
-                      {v.id} <Plus className="h-3 w-3" />
+                      {v.id}
+                      {v.takenByOtherClient ? (
+                        <span className="font-sans text-[10.5px]">· another client</span>
+                      ) : (
+                        <Plus className="h-3 w-3" />
+                      )}
                     </span>
                   </button>
                 ))

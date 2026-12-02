@@ -11,7 +11,8 @@
 import { createHash, randomBytes } from "crypto";
 import prisma from "@/lib/prisma";
 import { encryptKey } from "@/lib/agents/security/crypto";
-import { getPlatformConnection } from "@/lib/platform/connections";
+import { AgencyConnectionError } from "./connections";
+import { ClientLoginError, pickLogin } from "@/lib/platform/client-login";
 import { platformGoogleClient } from "@/lib/platform/google";
 import { isClientGoogleService, type ClientGoogleService } from "./constants";
 import { googleReconnectNeeded, type AgencyGoogleService } from "./google-oauth";
@@ -267,19 +268,20 @@ export async function saveClientGrant(
 }
 
 /**
- * Whether this agency's Google work for a service has a working login: its own
- * working one, or (GBP, Gmail and Drive, and only with no own row at all) the
- * platform grey account. For display; hasWorkingConnection stays own-only so an agency on the
- * grey account can still connect its own login through a link.
+ * Whether this agency's Google work for a service has a working login: the
+ * resolver's own walk without a client (pickLogin: own login → grey, a BROKEN or
+ * reconnect-needed own login stops it, grey Ads needs the grey Ads manager). For
+ * display; hasWorkingConnection stays own-only so an agency on the grey account
+ * can still connect its own login through a link.
  */
 export async function hasWorkingGoogle(agencyId: string, service: AgencyGoogleService): Promise<boolean> {
-  const own = await prisma.agencyConnection.findUnique({
-    where: { agencyId_service: { agencyId, service } },
-    select: { status: true, oauthClientId: true },
-  });
-  if (own) return working(service, own);
-  if (service === "GOOGLE_ADS") return false;
-  return !!(await getPlatformConnection("GOOGLE"));
+  try {
+    await pickLogin({ agencyId, service });
+    return true;
+  } catch (err) {
+    if (err instanceof ClientLoginError || err instanceof AgencyConnectionError) return false;
+    throw err;
+  }
 }
 
 /** Uses the link up. False when someone else got there first. */

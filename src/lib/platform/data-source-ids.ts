@@ -51,19 +51,40 @@ export function parseExternalIds(service: DataSourceIdService, raw: string | nul
 
 export type ExternalIdOwner = { clientAccountId: string; agencyId: string };
 
+/** An active id's owner plus its grey Ads link status (null = never checked). */
+export type ExternalIdRow = ExternalIdOwner & { externalId: string; linkStatus: string | null };
+
+/**
+ * The active row for this id: its client, the client's agency (read from the
+ * database) and the grey Ads link status. Null when no client lists it.
+ */
+export async function externalIdRow(service: DataSourceIdService, raw: string): Promise<ExternalIdRow | null> {
+  const externalId = normalizeExternalId(service, raw ?? "");
+  if (!externalId) return null;
+  const row = await prisma.clientDataSourceId.findUnique({
+    where: { service_externalId: { service, externalId } },
+    select: {
+      active: true,
+      linkStatus: true,
+      dataSource: { select: { clientAccountId: true, clientAccount: { select: { agencyId: true } } } },
+    },
+  });
+  if (!row?.active) return null;
+  return {
+    clientAccountId: row.dataSource.clientAccountId,
+    agencyId: row.dataSource.clientAccount.agencyId,
+    externalId,
+    linkStatus: row.linkStatus ?? null,
+  };
+}
+
 /**
  * The client that lists this id (active rows only), with its agency read from
  * the database. Null when no client does: callers never guess another owner.
  */
 export async function ownerOfExternalId(service: DataSourceIdService, raw: string): Promise<ExternalIdOwner | null> {
-  const externalId = normalizeExternalId(service, raw ?? "");
-  if (!externalId) return null;
-  const row = await prisma.clientDataSourceId.findUnique({
-    where: { service_externalId: { service, externalId } },
-    select: { active: true, dataSource: { select: { clientAccountId: true, clientAccount: { select: { agencyId: true } } } } },
-  });
-  if (!row?.active) return null;
-  return { clientAccountId: row.dataSource.clientAccountId, agencyId: row.dataSource.clientAccount.agencyId };
+  const row = await externalIdRow(service, raw);
+  return row ? { clientAccountId: row.clientAccountId, agencyId: row.agencyId } : null;
 }
 
 /** One client's active ids for a service. */
@@ -76,7 +97,13 @@ export async function clientExternalIds(clientAccountId: string, service: DataSo
   return rows.map((r) => r.externalId);
 }
 
-export type ClientIds = { clientAccountId: string; agencyId: string; ids: string[] };
+export type ClientIds = {
+  clientAccountId: string;
+  agencyId: string;
+  ids: string[];
+  /** Grey Ads link status per id (null = never checked). */
+  linkStatus?: Record<string, string | null>;
+};
 
 /** Active ids for a service grouped by client, for the clients matching `client`. */
 export async function externalIdsByClient(
@@ -85,14 +112,19 @@ export async function externalIdsByClient(
 ): Promise<ClientIds[]> {
   const rows = await prisma.clientDataSourceId.findMany({
     where: { service, active: true, dataSource: { clientAccount: client } },
-    select: { externalId: true, dataSource: { select: { clientAccountId: true, clientAccount: { select: { agencyId: true } } } } },
+    select: {
+      externalId: true,
+      linkStatus: true,
+      dataSource: { select: { clientAccountId: true, clientAccount: { select: { agencyId: true } } } },
+    },
     orderBy: { createdAt: "asc" },
   });
   const byClient = new Map<string, ClientIds>();
   for (const r of rows) {
     const id = r.dataSource.clientAccountId;
-    const entry = byClient.get(id) ?? { clientAccountId: id, agencyId: r.dataSource.clientAccount.agencyId, ids: [] };
+    const entry = byClient.get(id) ?? { clientAccountId: id, agencyId: r.dataSource.clientAccount.agencyId, ids: [], linkStatus: {} };
     entry.ids.push(r.externalId);
+    entry.linkStatus![r.externalId] = r.linkStatus ?? null;
     byClient.set(id, entry);
   }
   return [...byClient.values()];
@@ -193,4 +225,96 @@ export async function addClientDataSourceId(
   const ids = [...new Set([...current.map((r) => r.externalId), externalId])];
   await syncClientDataSourceIds(db, clientAccountId, { [service]: ids.join(",") });
   return externalId;
+}
+
+/**
+ * Store the grey Ads manager's link status for one of this client's Ads ids.
+ * Only the owning client's row is touched.
+ */
+export async function setAdsLinkStatus(
+  db: Db,
+  clientAccountId: string,
+  rawCustomerId: string,
+  status: string,
+  at: Date = new Date(),
+): Promise<void> {
+  const externalId = normalizeExternalId("GOOGLE_ADS", rawCustomerId);
+  await db.clientDataSourceId.updateMany({
+    where: { service: "GOOGLE_ADS", externalId, dataSource: { clientAccountId } },
+    data: { linkStatus: status, linkCheckedAt: at },
+  });
+}
+
+export class DataSourceIdReleaseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DataSourceIdReleaseError";
+  }
+}
+
+/** Suffix a released id carries, so (service, externalId) is free for its real owner. */
+export const RELEASED_MARK = "~released~";
+
+/**
+ * Release one of this client's ids that is inactive and has never held data
+ * (a mistyped or unused id). The C2 trigger forbids deleting the row or moving
+ * it to another client, so the row stays with its client and keeps its
+ * analyticsKey; its externalId is renamed `<id>~released~<row id>` and
+ * `releasedAt` is set, which frees the real id for whoever owns it.
+ * `hasData(analyticsKey, externalId)` says whether anything was ever loaded for
+ * it; when it can't be answered, nothing is released.
+ */
+export async function releaseDataSourceId(
+  clientAccountId: string,
+  service: DataSourceIdService,
+  raw: string,
+  hasData: (analyticsKey: number, externalId: string) => Promise<boolean>,
+): Promise<void> {
+  const externalId = normalizeExternalId(service, raw ?? "");
+  const row = await prisma.clientDataSourceId.findUnique({
+    where: { service_externalId: { service, externalId } },
+    select: { id: true, active: true, analyticsKey: true, dataSource: { select: { clientAccountId: true } } },
+  });
+  if (!row || row.dataSource.clientAccountId !== clientAccountId) {
+    throw new DataSourceIdReleaseError(`${ID_NOUN[service]} ${externalId} isn't one of this client's ids`);
+  }
+  if (row.active) throw new DataSourceIdReleaseError("Remove the id from the client first; only an inactive id can be released");
+  if (await hasData(row.analyticsKey, externalId)) {
+    throw new DataSourceIdReleaseError("This id has data, so it stays with this client");
+  }
+  await prisma.clientDataSourceId.update({
+    where: { id: row.id },
+    data: { externalId: `${externalId}${RELEASED_MARK}${row.id}`, releasedAt: new Date(), linkStatus: null },
+  });
+}
+
+/**
+ * Whether anything was ever loaded for this id: analytics (a loaded day, a run
+ * that loaded rows, or a successful watermark for its analyticsKey) or the app's
+ * own rows (LSA leads, GBP reviews). Throws when the analytics store can't be
+ * read, so an unanswerable check never releases an id.
+ */
+export async function externalIdHasData(
+  service: DataSourceIdService,
+  analyticsKey: number,
+  externalId: string,
+): Promise<boolean> {
+  if (service === "GOOGLE_ADS" && (await prisma.lsaLead.count({ where: { lsaCustomerId: externalId } })) > 0) return true;
+  if (
+    service === "GOOGLE_GBP" &&
+    (await prisma.gbpReviewRecord.count({ where: { locationName: { endsWith: `/locations/${externalId}` } } })) > 0
+  ) {
+    return true;
+  }
+  const { withReader } = await import("@/lib/analytics-store/db");
+  return withReader(async (q) => {
+    const res = await q.query<{ has: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM analytics_meta.source_day_status WHERE source_id = $1)
+           OR EXISTS (SELECT 1 FROM analytics_meta.fetch_run WHERE source_id = $1 AND COALESCE(rows_loaded, 0) > 0)
+           OR EXISTS (SELECT 1 FROM analytics_meta.source_watermark WHERE source_id = $1 AND last_success_at IS NOT NULL)
+         AS has`,
+      [analyticsKey],
+    );
+    return res.rows[0]?.has === true;
+  });
 }

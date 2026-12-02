@@ -4,7 +4,17 @@
 // B3: ClientDataSourceId is the one id lookup for GBP and LSA (it replaces
 // agencyForGbpLocation / agencyForLsaCustomer), and the writers of the legacy
 // ClientAccount id columns mirror into it through syncClientDataSourceIds.
-type IdRow = { id: string; dataSourceId: string; service: string; externalId: string; active: boolean };
+type IdRow = {
+  id: string;
+  dataSourceId: string;
+  service: string;
+  externalId: string;
+  active: boolean;
+  analyticsKey?: number;
+  linkStatus?: string | null;
+  linkCheckedAt?: Date | null;
+  releasedAt?: Date | null;
+};
 const store: {
   sources: { id: string; clientAccountId: string; service: string }[];
   ids: IdRow[];
@@ -21,7 +31,7 @@ type Where = {
   active?: boolean;
   dataSourceId?: string;
   id?: { in: string[] };
-  externalId?: { in: string[] };
+  externalId?: string | { in: string[] };
   dataSource?: { clientAccountId?: string | { not: string } };
 };
 function match(r: IdRow, w: Where) {
@@ -29,7 +39,8 @@ function match(r: IdRow, w: Where) {
   if (w.active !== undefined && r.active !== w.active) return false;
   if (w.dataSourceId && r.dataSourceId !== w.dataSourceId) return false;
   if (w.id && !w.id.in.includes(r.id)) return false;
-  if (w.externalId && !w.externalId.in.includes(r.externalId)) return false;
+  if (typeof w.externalId === "string" && r.externalId !== w.externalId) return false;
+  if (w.externalId && typeof w.externalId === "object" && !w.externalId.in.includes(r.externalId)) return false;
   const cid = w.dataSource?.clientAccountId;
   if (typeof cid === "string" && clientOf(r) !== cid) return false;
   if (cid && typeof cid === "object" && clientOf(r) === cid.not) return false;
@@ -56,12 +67,12 @@ jest.mock("@/lib/prisma", () => {
       findMany: jest.fn(async ({ where }: { where: Where }) => store.ids.filter((r) => match(r, where)).map(shape)),
       create: jest.fn(async ({ data }: { data: Omit<IdRow, "id" | "active"> }) => {
         if (store.ids.some((x) => x.service === data.service && x.externalId === data.externalId)) throw new Error("P2002");
-        store.ids.push({ id: `id${store.ids.length}`, active: true, ...data });
+        store.ids.push({ id: `id${store.ids.length}`, active: true, analyticsKey: 100 + store.ids.length, linkStatus: null, ...data });
       }),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: { active: boolean } }) => {
+      update: jest.fn(async ({ where, data }: { where: { id: string }; data: Partial<IdRow> }) => {
         Object.assign(store.ids.find((x) => x.id === where.id)!, data);
       }),
-      updateMany: jest.fn(async ({ where, data }: { where: Where; data: { active: boolean } }) => {
+      updateMany: jest.fn(async ({ where, data }: { where: Where; data: Partial<IdRow> }) => {
         store.ids.filter((r) => match(r, where)).forEach((r) => Object.assign(r, data));
       }),
     },
@@ -71,8 +82,12 @@ jest.mock("@/lib/prisma", () => {
 
 import prisma from "@/lib/prisma";
 import {
+  DataSourceIdReleaseError,
   DataSourceIdTakenError,
   addClientDataSourceId,
+  externalIdRow,
+  releaseDataSourceId,
+  setAdsLinkStatus,
   clientExternalIds,
   externalIdsByClient,
   idFieldsOf,
@@ -162,8 +177,8 @@ describe("syncClientDataSourceIds + lookups", () => {
     await syncClientDataSourceIds(tx, "c_b", { GOOGLE_GBP: "1,2" });
     await syncClientDataSourceIds(tx, "c_b2", { GOOGLE_GBP: "3" });
     expect(await externalIdsByClient("GOOGLE_GBP")).toEqual([
-      { clientAccountId: "c_b", agencyId: "agency_b", ids: ["1", "2"] },
-      { clientAccountId: "c_b2", agencyId: "agency_b", ids: ["3"] },
+      { clientAccountId: "c_b", agencyId: "agency_b", ids: ["1", "2"], linkStatus: { "1": null, "2": null } },
+      { clientAccountId: "c_b2", agencyId: "agency_b", ids: ["3"], linkStatus: { "3": null } },
     ]);
   });
 });
@@ -172,4 +187,85 @@ it("idFieldsOf maps only the legacy id fields present in a patch", () => {
   expect(idFieldsOf({})).toBeNull();
   expect(idFieldsOf({ gbpLocationIds: "9" })).toEqual({ GOOGLE_GBP: "9" });
   expect(idFieldsOf({ lsaCustomerId: null })).toEqual({ GOOGLE_ADS: null });
+});
+
+describe("grey Ads link status (B3 review)", () => {
+  it("setAdsLinkStatus stores the status on the owning client's id only", async () => {
+    await syncClientDataSourceIds(tx, "c_b", { GOOGLE_ADS: "222-000-0002" });
+    await setAdsLinkStatus(tx, "c_magnet", "2220000002", "ACTIVE");
+    expect((await externalIdRow("GOOGLE_ADS", "2220000002"))?.linkStatus).toBeNull();
+    await setAdsLinkStatus(tx, "c_b", "222-000-0002", "PENDING");
+    expect(await externalIdRow("GOOGLE_ADS", "2220000002")).toEqual({
+      clientAccountId: "c_b",
+      agencyId: "agency_b",
+      externalId: "2220000002",
+      linkStatus: "PENDING",
+    });
+  });
+
+  it("externalIdsByClient carries each id's link status", async () => {
+    await syncClientDataSourceIds(tx, "c_b", { GOOGLE_ADS: "1,2" });
+    await setAdsLinkStatus(tx, "c_b", "2", "ACTIVE");
+    expect((await externalIdsByClient("GOOGLE_ADS"))[0].linkStatus).toEqual({ "1": null, "2": "ACTIVE" });
+  });
+});
+
+describe("releaseDataSourceId (B3 review)", () => {
+  const noData = jest.fn(async () => false);
+
+  beforeEach(async () => {
+    noData.mockClear();
+    // A mistyped id that was removed from the client (inactive).
+    await syncClientDataSourceIds(tx, "c_b", { GOOGLE_ADS: "1110000001" });
+    await syncClientDataSourceIds(tx, "c_b", { GOOGLE_ADS: null });
+  });
+
+  it("frees the id for its real owner: the row stays with its client, renamed, with releasedAt", async () => {
+    await expect(syncClientDataSourceIds(tx, "c_magnet", { GOOGLE_ADS: "1110000001" })).rejects.toBeInstanceOf(
+      DataSourceIdTakenError,
+    );
+    await releaseDataSourceId("c_b", "GOOGLE_ADS", "111-000-0001", noData);
+    expect(noData).toHaveBeenCalledWith(100, "1110000001");
+    const released = store.ids.find((r) => r.analyticsKey === 100)!;
+    expect(released.externalId).toBe(`1110000001~released~${released.id}`);
+    expect(released.releasedAt).toBeInstanceOf(Date);
+    expect(released.active).toBe(false);
+    expect(clientOf(released)).toBe("c_b");
+    // The real owner can now add it.
+    await syncClientDataSourceIds(tx, "c_magnet", { GOOGLE_ADS: "1110000001" });
+    expect(await ownerOfExternalId("GOOGLE_ADS", "1110000001")).toEqual({ clientAccountId: "c_magnet", agencyId: "agency_magnet" });
+  });
+
+  it("refuses an active id", async () => {
+    await syncClientDataSourceIds(tx, "c_b", { GOOGLE_ADS: "1110000001" });
+    await expect(releaseDataSourceId("c_b", "GOOGLE_ADS", "1110000001", noData)).rejects.toBeInstanceOf(DataSourceIdReleaseError);
+  });
+
+  it("refuses an id with data", async () => {
+    await expect(releaseDataSourceId("c_b", "GOOGLE_ADS", "1110000001", async () => true)).rejects.toThrow("has data");
+    expect(store.ids[0].externalId).toBe("1110000001");
+  });
+
+  it("refuses another client's id (agency A can't release agency B's id)", async () => {
+    await expect(releaseDataSourceId("c_magnet", "GOOGLE_ADS", "1110000001", noData)).rejects.toBeInstanceOf(
+      DataSourceIdReleaseError,
+    );
+    expect(noData).not.toHaveBeenCalled();
+  });
+
+  it("an unanswerable data check releases nothing", async () => {
+    await expect(
+      releaseDataSourceId("c_b", "GOOGLE_ADS", "1110000001", async () => {
+        throw new Error("ANALYTICS_READER_URL is not set");
+      }),
+    ).rejects.toThrow("ANALYTICS_READER_URL");
+    expect(store.ids[0].externalId).toBe("1110000001");
+  });
+
+  it("the same client can add the id again later as a fresh row", async () => {
+    await releaseDataSourceId("c_b", "GOOGLE_ADS", "1110000001", noData);
+    await syncClientDataSourceIds(tx, "c_b", { GOOGLE_ADS: "1110000001" });
+    expect(await clientExternalIds("c_b", "GOOGLE_ADS")).toEqual(["1110000001"]);
+    expect(store.ids).toHaveLength(2);
+  });
 });

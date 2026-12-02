@@ -1,10 +1,11 @@
 /**
  * @jest-environment node
  */
-// B3: the client edit form, the MCP update tool (both applyClientAccountPatch) and
-// createClientAccount still write the legacy gbpLocationIds / lsaCustomerId
-// columns; they mirror them into ClientDataSourceId in the same transaction, so a
-// new id is never lost before the data sources card (B5) exists.
+// B5 fix: the Data sources card is the only editor of an existing client's GBP /
+// LSA ids. The client edit form, MCP update_client_details and REST (all
+// applyClientAccountPatch) can't write them: the patch schema strips them, so a
+// stale form can't deactivate ids set on the card. createClientAccount may still
+// seed a new client's ids (mirrored into ClientDataSourceId in one transaction).
 jest.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     clientAccount: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
@@ -43,26 +44,24 @@ beforeEach(() => {
 });
 
 describe("applyClientAccountPatch", () => {
-  it("mirrors the GBP and LSA id fields into ClientDataSourceId in the same transaction", async () => {
-    await applyClientAccountPatch("c1", { gbpLocationIds: "accounts/1/locations/9, 8", lsaCustomerId: "222-000-0002" });
-    expect(db.$transaction).toHaveBeenCalledTimes(1);
-    expect(sync).toHaveBeenCalledWith(prisma, "c1", { GOOGLE_GBP: "accounts/1/locations/9, 8", GOOGLE_ADS: "222-000-0002" });
-  });
-
-  it("a cleared field clears that service's ids", async () => {
-    await applyClientAccountPatch("c1", { lsaCustomerId: "" });
-    expect(sync).toHaveBeenCalledWith(prisma, "c1", { GOOGLE_ADS: null });
-  });
-
-  it("a patch without id fields doesn't touch the ids", async () => {
-    await applyClientAccountPatch("c1", { phone: "555" });
+  it("a patch carrying gbpLocationIds / lsaCustomerId never changes ClientDataSourceId rows or the columns", async () => {
+    await applyClientAccountPatch("c1", {
+      phone: "555",
+      gbpLocationIds: "accounts/1/locations/9, 8",
+      lsaCustomerId: "222-000-0002",
+    });
     expect(sync).not.toHaveBeenCalled();
     expect(db.$transaction).not.toHaveBeenCalled();
+    const data = db.clientAccount.update.mock.calls[0][0].data;
+    expect(data).toEqual({ phone: "555" });
+    expect(data).not.toHaveProperty("gbpLocationIds");
+    expect(data).not.toHaveProperty("lsaCustomerId");
   });
 
-  it("an id on another agency's client refuses the whole edit", async () => {
-    sync.mockRejectedValueOnce(new DataSourceIdTakenError("GOOGLE_ADS", "1110000001"));
-    await expect(applyClientAccountPatch("c1", { lsaCustomerId: "1110000001" })).rejects.toBeInstanceOf(DataSourceIdTakenError);
+  it("clearing the fields (a stale form) doesn't clear the ids either", async () => {
+    await applyClientAccountPatch("c1", { gbpLocationIds: "", lsaCustomerId: null, notes: "x" });
+    expect(sync).not.toHaveBeenCalled();
+    expect(db.clientAccount.update.mock.calls[0][0].data).toEqual({ notes: "x" });
   });
 });
 

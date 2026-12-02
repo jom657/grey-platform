@@ -12,19 +12,20 @@ jest.mock("@/lib/magnet/db", () => ({
   isMagnetConfigured: () => true,
   magnetQuery: jest.fn(async () => [{ lsa_customer_id: "111", inactive: false }]),
 }));
-jest.mock("@/lib/platform/data-source-ids", () => ({ externalIdsByClient: jest.fn(async () => []) }));
-jest.mock("@/lib/platform/client-login", () => ({ checkClientLogin: jest.fn() }));
+jest.mock("@/lib/platform/data-source-ids", () => ({ externalIdsByClient: jest.fn(async () => []), externalIdRow: jest.fn() }));
+jest.mock("@/lib/platform/client-login", () => ({ checkClientLogins: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { magnetQuery } from "@/lib/magnet/db";
-import { checkClientLogin } from "@/lib/platform/client-login";
-import { externalIdsByClient } from "@/lib/platform/data-source-ids";
+import { checkClientLogins } from "@/lib/platform/client-login";
+import { externalIdRow, externalIdsByClient } from "@/lib/platform/data-source-ids";
 import { lsaClientRowFor, lsaClientRows, readyLsaCustomerIds } from "../clients";
 import { listActiveLsaCustomerIds, listLinkedLsaCustomerIds } from "../sync";
 
 const findMany = prisma.clientAccount.findMany as jest.Mock;
 const byClient = externalIdsByClient as jest.Mock;
-const check = checkClientLogin as jest.Mock;
+const check = checkClientLogins as jest.Mock;
+const idRow = externalIdRow as jest.Mock;
 
 type Client = {
   id: string;
@@ -34,12 +35,21 @@ type Client = {
   features?: string[];
   ids: string[];
   login?: boolean;
+  loginKind?: "CLIENT" | "AGENCY" | "GREY";
+  links?: Record<string, string | null>;
 };
 
 function clients(list: Client[]) {
-  byClient.mockResolvedValue(list.map((c) => ({ clientAccountId: c.id, agencyId: c.agencyId ?? "a1", ids: c.ids })));
-  findMany.mockResolvedValue(
-    list.map((c) => ({
+  byClient.mockResolvedValue(
+    list.map((c) => ({ clientAccountId: c.id, agencyId: c.agencyId ?? "a1", ids: c.ids, linkStatus: c.links ?? {} })),
+  );
+  idRow.mockImplementation(async (_service: string, raw: string) => {
+    const id = raw.replace(/\D/g, "");
+    const c = list.find((x) => x.ids.includes(id));
+    return c ? { clientAccountId: c.id, agencyId: c.agencyId ?? "a1", externalId: id, linkStatus: c.links?.[id] ?? null } : null;
+  });
+  findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
+    list.filter((c) => where.id.in.includes(c.id)).map((c) => ({
       id: c.id,
       businessName: `Biz ${c.id}`,
       status: c.status ?? "ACTIVE",
@@ -47,9 +57,15 @@ function clients(list: Client[]) {
       project: { id: `p_${c.id}`, name: `Project ${c.id}` },
     })),
   );
-  check.mockImplementation(async (id: string) =>
-    list.find((c) => c.id === id)?.login === false ? { ok: false, code: "not_connected" } : { ok: true, kind: "AGENCY" },
-  );
+  // One batched call: a Map of results for the candidate clients.
+  check.mockImplementation(async (ids: string[]) => {
+    const m = new Map();
+    for (const id of ids) {
+      const c = list.find((x) => x.id === id);
+      m.set(id, c?.login === false ? { ok: false, code: "not_connected" } : { ok: true, kind: c?.loginKind ?? "AGENCY" });
+    }
+    return m;
+  });
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -67,10 +83,12 @@ describe("lsaClientRows", () => {
         lsaCustomerId: "333",
         active: true,
         hasFeature: true,
+        loginKind: "AGENCY",
+        linkStatus: null,
         ready: true,
       },
     ]);
-    expect(check).toHaveBeenCalledWith("c1", "GOOGLE_ADS");
+    expect(check).toHaveBeenCalledWith(["c1"], "GOOGLE_ADS");
   });
 
   it("reads every agency's LSA ids from ClientDataSourceId (no white-label filter, no magnet DB)", async () => {
@@ -114,10 +132,41 @@ describe("lsaClientRows", () => {
     spy.mockRestore();
   });
 
-  it("lsaClientRowFor compares digits", async () => {
-    clients([{ id: "c1", ids: ["4393510294"] }]);
+  it("lsaClientRowFor compares digits and looks up that one id, not every client", async () => {
+    clients([
+      { id: "c1", ids: ["4393510294"] },
+      { id: "c2", ids: ["5"] },
+    ]);
     expect((await lsaClientRowFor("439-351-0294"))?.clientAccountId).toBe("c1");
+    expect(idRow).toHaveBeenCalledWith("GOOGLE_ADS", "439-351-0294");
+    expect(byClient).not.toHaveBeenCalled();
+    expect(findMany.mock.calls[0][0].where).toEqual({ id: { in: ["c1"] } });
+    expect(check).toHaveBeenCalledWith(["c1"], "GOOGLE_ADS");
     expect(await lsaClientRowFor("1")).toBeUndefined();
+  });
+
+  it("checks every client's login in one batched call (no per-client walk)", async () => {
+    clients([
+      { id: "c1", ids: ["1"] },
+      { id: "c2", ids: ["2"] },
+      { id: "c3", ids: ["3"], status: "ARCHIVED" },
+      { id: "c4", ids: ["4"], features: [] },
+    ]);
+    await lsaClientRows();
+    expect(check).toHaveBeenCalledTimes(1);
+    // Only clients that could run are checked.
+    expect(check).toHaveBeenCalledWith(["c1", "c2"], "GOOGLE_ADS");
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("a grey-manager id is ready only once its link is ACTIVE; an own login needs no link", async () => {
+    clients([
+      { id: "g", ids: ["10", "11", "12"], loginKind: "GREY", links: { "10": "PENDING", "11": "ACTIVE", "12": null } },
+      { id: "o", ids: ["20"], loginKind: "AGENCY", links: { "20": "PENDING" } },
+    ]);
+    const ready = Object.fromEntries((await lsaClientRows()).map((r) => [r.lsaCustomerId, r.ready]));
+    expect(ready).toEqual({ "10": false, "11": true, "12": false, "20": true });
+    expect([...(await readyLsaCustomerIds())].sort()).toEqual(["11", "20"]);
   });
 });
 

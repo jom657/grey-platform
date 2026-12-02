@@ -29,10 +29,20 @@ jest.mock("@/lib/agencies/connections", () => ({
   getConnectionSecrets: jest.fn(),
 }));
 jest.mock("@/lib/whatsapp/group-policy", () => ({ whatsappModeFor: jest.fn(async () => "READ_ONLY") }));
-jest.mock("@/lib/platform/connections", () => ({
-  ...jest.requireActual("@/lib/platform/connections"),
-  getPlatformConnection: jest.fn(async () => null),
-}));
+jest.mock("@/lib/platform/connections", () => {
+  const getPlatformConnection = jest.fn(async () => null);
+  return {
+    ...jest.requireActual("@/lib/platform/connections"),
+    getPlatformConnection,
+    // hasWorkingGoogle runs the resolver's walk (B3 review), which reads the grey
+    // grant's state; it follows getPlatformConnection here.
+    platformConnectionState: jest.fn(async (service: string) =>
+      service === "GOOGLE" && (await getPlatformConnection())
+        ? { id: "pc_google", status: "CONNECTED", accountEmail: "info@team.marketing", secrets: {} }
+        : null,
+    ),
+  };
+});
 jest.mock("@/lib/callrail/client", () => ({ listAccounts: jest.fn() }));
 jest.mock("@/lib/whatsapp/provider/whapi", () => ({ checkWhapiToken: jest.fn() }));
 

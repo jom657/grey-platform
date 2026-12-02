@@ -41,7 +41,7 @@ import {
   verifyClientGoogleState,
 } from "../google-oauth";
 import { createClientSignInLink, hashSignInToken } from "../sign-in-links";
-import { createClientSignInLink as createClientSignInLinkAction } from "@/actions/agencies";
+import { sendClientSignInLink as createClientSignInLinkAction } from "@/actions/data-sources";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const save = saveConnection as jest.Mock;

@@ -5,10 +5,14 @@
 // account to the grey manager with a CustomerClientLink invitation. Sending is an
 // outbound write (OUTBOUND_MODE guard); reading the status is not. Google's HTTP
 // layer is mocked: no real Ads call.
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: { clientAccount: { findUnique: jest.fn() } },
-}));
+jest.mock("@/lib/prisma", () => {
+  const db: Record<string, unknown> = {
+    clientAccount: { findUnique: jest.fn() },
+    clientDataSourceId: { findMany: jest.fn(async () => []) },
+  };
+  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  return { __esModule: true, default: db };
+});
 jest.mock("@/lib/platform/client-login", () => {
   class ClientLoginError extends Error {
     constructor(public code: string) {
@@ -19,23 +23,37 @@ jest.mock("@/lib/platform/client-login", () => {
     ClientLoginError,
     accessTokenOf: (l: { token: string }) => l.token,
     resolveGreyAdsLogin: jest.fn(),
+    checkClientLogins: jest.fn(),
   };
 });
 jest.mock("@/lib/platform/data-source-ids", () => {
   const actual = jest.requireActual("@/lib/platform/data-source-ids");
-  return { ...actual, ownerOfExternalId: jest.fn(), addClientDataSourceId: jest.fn(async () => "1234567890") };
+  return {
+    ...actual,
+    ownerOfExternalId: jest.fn(),
+    addClientDataSourceId: jest.fn(async () => "1234567890"),
+    setAdsLinkStatus: jest.fn(async () => {}),
+  };
 });
 
 import prisma from "@/lib/prisma";
-import { ClientLoginError, resolveGreyAdsLogin } from "@/lib/platform/client-login";
-import { DataSourceIdTakenError, addClientDataSourceId, ownerOfExternalId } from "@/lib/platform/data-source-ids";
+import { ClientLoginError, checkClientLogins, resolveGreyAdsLogin } from "@/lib/platform/client-login";
+import {
+  DataSourceIdTakenError,
+  addClientDataSourceId,
+  ownerOfExternalId,
+  setAdsLinkStatus,
+} from "@/lib/platform/data-source-ids";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
-import { AdsLinkError, getAdsLinkStatus, sendAdsLinkRequest } from "../ads-link";
+import { AdsLinkError, getAdsLinkStatus, refreshPendingAdsLinks, sendAdsLinkRequest } from "../ads-link";
 
 const findClient = prisma.clientAccount.findUnique as jest.Mock;
 const grey = resolveGreyAdsLogin as jest.Mock;
 const owner = ownerOfExternalId as jest.Mock;
 const addId = addClientDataSourceId as jest.Mock;
+const setStatus = setAdsLinkStatus as jest.Mock;
+const logins = checkClientLogins as jest.Mock;
+const idRows = (prisma as unknown as { clientDataSourceId: { findMany: jest.Mock } }).clientDataSourceId.findMany;
 const fetchMock = jest.fn();
 const ENV = { ...process.env };
 
@@ -82,8 +100,28 @@ describe("sendAdsLinkRequest", () => {
     expect(JSON.parse(init.body)).toEqual({
       operation: { create: { clientCustomer: "customers/1234567890", status: "PENDING" } },
     });
-    // The id is recorded on this client (ClientDataSourceId).
+    // The id is recorded on this client (ClientDataSourceId) only after Google
+    // accepted the request, with its link status PENDING.
     expect(addId).toHaveBeenCalledWith(expect.anything(), "c_b", "GOOGLE_ADS", "1234567890");
+    expect(setStatus).toHaveBeenCalledWith(expect.anything(), "c_b", "1234567890", "PENDING");
+    expect(addId.mock.invocationCallOrder[0]).toBeGreaterThan(fetchMock.mock.invocationCallOrder[0]);
+  });
+
+  it.each([
+    [400, '{"error":{"message":"CUSTOMER_NOT_FOUND"}}'],
+    [403, '{"error":{"message":"denied"}}'],
+    [500, "boom"],
+  ])("a failed mutate (%s) records nothing: a mistyped id never lands on the client", async (status, body) => {
+    fetchMock.mockResolvedValue({ ok: false, status, headers: new Headers(), text: async () => body });
+    await expect(sendAdsLinkRequest("c_b", "1234567890")).rejects.toBeInstanceOf(AdsLinkError);
+    expect(addId).not.toHaveBeenCalled();
+    expect(setStatus).not.toHaveBeenCalled();
+  });
+
+  it("a network failure on mutate records nothing", async () => {
+    fetchMock.mockRejectedValue(new Error("ECONNRESET"));
+    await expect(sendAdsLinkRequest("c_b", "1234567890")).rejects.toThrow("ECONNRESET");
+    expect(addId).not.toHaveBeenCalled();
   });
 
   it("works for Magnet's clients like any agency's", async () => {
@@ -146,6 +184,9 @@ describe("sendAdsLinkRequest", () => {
       })
       .mockResolvedValueOnce(ok({ results: [{ customerClientLink: { clientCustomer: "customers/1234567890", status: "PENDING" } }] }));
     expect(await sendAdsLinkRequest("c_b", "1234567890")).toEqual({ status: "PENDING", resourceName: null });
+    // Google already has it: recorded, with the status Google reports.
+    expect(addId).toHaveBeenCalledWith(expect.anything(), "c_b", "GOOGLE_ADS", "1234567890");
+    expect(setStatus).toHaveBeenCalledWith(expect.anything(), "c_b", "1234567890", "PENDING");
   });
 
   it("another Google error throws Google's reason", async () => {
@@ -161,6 +202,8 @@ describe("getAdsLinkStatus", () => {
     process.env.OUTBOUND_MODE = "off";
     fetchMock.mockResolvedValue(ok({ results: [{ customerClientLink: { clientCustomer: "customers/1234567890", status: "ACTIVE" } }] }));
     expect(await getAdsLinkStatus("c_b", "123-456-7890")).toBe("ACTIVE");
+    // Stored on the client's id, so readiness sees it.
+    expect(setStatus).toHaveBeenCalledWith(expect.anything(), "c_b", "1234567890", "ACTIVE");
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/customers\/5550001111\/googleAds:search$/);
     expect(JSON.parse(init.body).query).toContain("customer_client_link.client_customer = 'customers/1234567890'");
@@ -182,5 +225,43 @@ describe("getAdsLinkStatus", () => {
     owner.mockResolvedValue({ clientAccountId: "c_a", agencyId: "agency_a" });
     await expect(getAdsLinkStatus("c_b", "1234567890")).rejects.toBeInstanceOf(DataSourceIdTakenError);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("refreshPendingAdsLinks (LSA tick, at most once a day per pending id)", () => {
+  const NOW = new Date("2026-12-02T12:00:00Z");
+  const due = (externalId: string, clientAccountId: string) => ({ externalId, dataSource: { clientAccountId } });
+
+  beforeEach(() => {
+    logins.mockImplementation(async (ids: string[]) => new Map(ids.map((id) => [id, { ok: true, kind: id === "c_own" ? "AGENCY" : "GREY" }])));
+  });
+
+  it("asks only for active, non-ACTIVE ids not checked in the last 24 hours", async () => {
+    await refreshPendingAdsLinks(NOW);
+    const where = idRows.mock.calls[0][0].where;
+    expect(where).toMatchObject({ service: "GOOGLE_ADS", active: true });
+    expect(where.OR).toEqual([{ linkStatus: null }, { linkStatus: { not: "ACTIVE" } }]);
+    expect(where.AND[0].OR[1]).toEqual({ linkCheckedAt: { lt: new Date(NOW.getTime() - 24 * 60 * 60 * 1000) } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("checks a grey-login pending id with one manager-level query and stores the answer; skips own logins", async () => {
+    idRows.mockResolvedValue([due("1234567890", "c_b"), due("2222222222", "c_own")]);
+    fetchMock.mockResolvedValue(ok({ results: [{ customerClientLink: { status: "ACTIVE" } }] }));
+    expect(await refreshPendingAdsLinks(NOW)).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/customers\/5550001111\/googleAds:search$/);
+    expect(setStatus).toHaveBeenCalledWith(expect.anything(), "c_b", "1234567890", "ACTIVE", NOW);
+  });
+
+  it("never throws: a Google failure is logged and the round goes on", async () => {
+    idRows.mockResolvedValue([due("1234567890", "c_b"), due("3333333333", "c_b")]);
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 500, headers: new Headers(), text: async () => "boom" })
+      .mockResolvedValueOnce(ok({ results: [] }));
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    expect(await refreshPendingAdsLinks(NOW)).toBe(1);
+    expect(setStatus).toHaveBeenCalledWith(expect.anything(), "c_b", "3333333333", "NONE", NOW);
+    spy.mockRestore();
   });
 });

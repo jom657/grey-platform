@@ -15,7 +15,7 @@ const state: {
   agencies: Record<string, { kind: string; features: string[] }>;
   agencyConns: Record<string, Record<string, Row>>;
   platform: Record<string, Row & { accountEmail?: string }>;
-  ids: Record<string, { clientAccountId: string; active: boolean }>;
+  ids: Record<string, { clientAccountId: string; active: boolean; linkStatus?: string | null }>;
 } = { clients: {}, agencies: {}, agencyConns: {}, platform: {}, ids: {} };
 
 type IdWhere = {
@@ -40,6 +40,7 @@ function idRows(where: IdWhere) {
     })
     .map(([key, r]) => ({
       externalId: key.split(":")[1],
+      linkStatus: r.linkStatus ?? null,
       dataSource: { clientAccountId: r.clientAccountId, clientAccount: { agencyId: state.clients[r.clientAccountId].agencyId } },
     }));
 }
@@ -52,23 +53,28 @@ jest.mock("@/lib/prisma", () => ({
         const c = state.clients[where.id];
         return c ? { agencyId: c.agencyId, agency: state.agencies[c.agencyId], dataSources: [] } : null;
       }),
+      // Serves both lsaClientRows and the batched login check (checkClientLogins).
       findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-        where.id.in.map((id) => ({
-          id,
-          magnetClientId: null,
-          businessName: id,
-          status: state.clients[id].status,
-          agency: state.agencies[state.clients[id].agencyId],
-        })),
+        where.id.in
+          .filter((id) => state.clients[id])
+          .map((id) => ({
+            id,
+            agencyId: state.clients[id].agencyId,
+            businessName: id,
+            status: state.clients[id].status,
+            agency: state.agencies[state.clients[id].agencyId],
+            dataSources: [],
+            project: null,
+          })),
       ),
     },
-    clientConnection: { findUnique: jest.fn(async () => null), updateMany: jest.fn() },
+    clientConnection: { findUnique: jest.fn(async () => null), findMany: jest.fn(async () => []), updateMany: jest.fn() },
     clientDataSourceId: {
       findUnique: jest.fn(async ({ where }: { where: { service_externalId: { service: string; externalId: string } } }) => {
         const { service, externalId } = where.service_externalId;
         const r = state.ids[`${service}:${externalId}`];
         return r
-          ? { active: r.active, dataSource: { clientAccountId: r.clientAccountId, clientAccount: { agencyId: state.clients[r.clientAccountId].agencyId } } }
+          ? { active: r.active, linkStatus: r.linkStatus ?? null, dataSource: { clientAccountId: r.clientAccountId, clientAccount: { agencyId: state.clients[r.clientAccountId].agencyId } } }
           : null;
       }),
       findMany: jest.fn(async ({ where }: { where: IdWhere }) => idRows(where)),
@@ -153,8 +159,8 @@ const apiHeaders = (i = 0) => apiCalls()[i][1].headers as Record<string, string>
 const refreshTokensUsed = () =>
   fetchMock.mock.calls.filter((c) => c[0] === TOKEN_URL).map((c) => (c[1].body as URLSearchParams).get("refresh_token"));
 
-function id(service: string, externalId: string, clientAccountId: string, active = true) {
-  state.ids[`${service}:${externalId}`] = { clientAccountId, active };
+function id(service: string, externalId: string, clientAccountId: string, active = true, linkStatus: string | null = null) {
+  state.ids[`${service}:${externalId}`] = { clientAccountId, active, linkStatus };
 }
 
 beforeEach(() => {
@@ -189,7 +195,7 @@ beforeEach(() => {
   };
   state.ids = {};
   id("GOOGLE_ADS", "1110000001", C_MAGNET);
-  id("GOOGLE_ADS", "2220000002", C_B);
+  id("GOOGLE_ADS", "2220000002", C_B, true, "ACTIVE"); // grey manager link accepted
   id("GOOGLE_ADS", "3330000003", C_C);
   id("GOOGLE_GBP", "71", C_MAGNET);
   id("GOOGLE_GBP", "72", C_B);
@@ -270,6 +276,66 @@ describe("LSA readiness = active + tool:lsa + the resolver finds a login", () =>
     state.agencies[B].features = [];
     const row = (await lsaClientRows()).find((r) => r.lsaCustomerId === "2220000002");
     expect(row).toMatchObject({ hasFeature: false, ready: false });
+  });
+});
+
+describe("grey Ads link must be accepted before the account runs (B3 review)", () => {
+  it.each([null, "PENDING", "REFUSED"])("link %s: not ready, and no Ads call is made for it", async (status) => {
+    id("GOOGLE_ADS", "2220000002", C_B, true, status);
+    const row = (await lsaClientRows()).find((r) => r.lsaCustomerId === "2220000002");
+    expect(row).toMatchObject({ loginKind: "GREY", linkStatus: status, ready: false });
+    expect([...(await listActiveLsaCustomerIds())]).not.toContain("2220000002");
+    await expect(searchLeads("2220000002")).rejects.toMatchObject({ code: "not_connected" });
+    await expect(fetchAccountReport("2220000002", "2026-11-01", "2026-11-30", { bypassCache: true })).rejects.toMatchObject({
+      code: "not_connected",
+    });
+    expect(apiCalls()).toHaveLength(0);
+  });
+
+  it("ready once the link is ACTIVE, and calls then run on the grey manager", async () => {
+    id("GOOGLE_ADS", "2220000002", C_B, true, "PENDING");
+    expect((await lsaClientRows()).find((r) => r.lsaCustomerId === "2220000002")?.ready).toBe(false);
+    id("GOOGLE_ADS", "2220000002", C_B, true, "ACTIVE");
+    expect((await lsaClientRows()).find((r) => r.lsaCustomerId === "2220000002")?.ready).toBe(true);
+    await searchLeads("2220000002");
+    expect(apiHeaders()).toMatchObject({ "login-customer-id": "5550001111" });
+  });
+
+  it("an own-login account needs no grey link", async () => {
+    id("GOOGLE_ADS", "1110000001", C_MAGNET, true, null);
+    expect((await lsaClientRows()).find((r) => r.lsaCustomerId === "1110000001")?.ready).toBe(true);
+  });
+});
+
+describe("batched readiness (B3 review)", () => {
+  const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+
+  it("a fixed number of queries however many clients share an agency", async () => {
+    for (let i = 0; i < 5; i++) {
+      state.clients[`extra_b_${i}`] = { agencyId: B, status: "ACTIVE" };
+      id("GOOGLE_ADS", `90000000${i}0`, `extra_b_${i}`, true, "ACTIVE");
+    }
+    db.agencyConnection.findUnique.mockClear();
+    db.platformConnection.findUnique.mockClear();
+    db.clientAccount.findMany.mockClear();
+    db.clientAccount.findUnique.mockClear();
+    const rows = await lsaClientRows();
+    expect(rows.filter((r) => r.agencyId === B && r.ready)).toHaveLength(6);
+    // One walk per agency (Magnet, B, C), not per client.
+    const agencyLookups = db.agencyConnection.findUnique.mock.calls.filter(
+      ([a]) => (a as { where: { agencyId_service: { agencyId: string } } }).where.agencyId_service.agencyId === B,
+    );
+    expect(agencyLookups).toHaveLength(1);
+    expect(db.clientAccount.findMany).toHaveBeenCalledTimes(2); // rows + batched check
+    expect(db.clientAccount.findUnique).not.toHaveBeenCalled(); // no per-client walk
+  });
+
+  it("checkClientLogins gives the same answers as checkClientLogin", async () => {
+    const { checkClientLogin, checkClientLogins } = await import("../client-login");
+    const batch = await checkClientLogins([C_MAGNET, C_B, C_C, "missing"], "GOOGLE_ADS");
+    for (const cid of [C_MAGNET, C_B, C_C, "missing"]) {
+      expect(batch.get(cid)).toEqual(await checkClientLogin(cid, "GOOGLE_ADS"));
+    }
   });
 });
 

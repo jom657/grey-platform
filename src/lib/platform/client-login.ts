@@ -392,10 +392,74 @@ export async function checkClientLogin(clientAccountId: string, service: GoogleS
     const picked = await pickLogin(target);
     return { ok: true, kind: picked.kind };
   } catch (err) {
-    if (err instanceof ClientLoginError) return { ok: false, code: err.code };
-    if (err instanceof AgencyConnectionError) return { ok: false, code: "broken" };
-    throw err;
+    return asCheck(err);
   }
+}
+
+function asCheck(err: unknown): LoginCheck {
+  if (err instanceof ClientLoginError) return { ok: false, code: err.code };
+  if (err instanceof AgencyConnectionError) return { ok: false, code: "broken" };
+  throw err;
+}
+
+/**
+ * checkClientLogin for many clients with a fixed number of queries: one for the
+ * clients (agency, features, pin), one for their own logins. A client with no
+ * own login and no pin walks exactly its agency's steps (agency → grey), so that
+ * walk runs once per agency and is shared; the rare client with its own login
+ * or a pin runs checkClientLogin itself. Same answers as checkClientLogin.
+ */
+export async function checkClientLogins(clientAccountIds: string[], service: GoogleService): Promise<Map<string, LoginCheck>> {
+  const out = new Map<string, LoginCheck>();
+  const ids = [...new Set(clientAccountIds)];
+  if (ids.length === 0) return out;
+  const [clients, own] = await Promise.all([
+    prisma.clientAccount.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        agencyId: true,
+        agency: { select: { kind: true, features: true } },
+        dataSources: { where: { service }, select: { pinned: true } },
+      },
+    }),
+    prisma.clientConnection.findMany({
+      where: { clientAccountId: { in: ids }, service },
+      select: { clientAccountId: true },
+    }),
+  ]);
+  const byId = new Map(clients.map((c) => [c.id, c]));
+  const ownLogin = new Set(own.map((r) => r.clientAccountId));
+  const perAgency = new Map<string, Promise<LoginCheck>>();
+  const agencyWalk = async (agencyId: string, agency: { kind: string; features: string[] }): Promise<LoginCheck> => {
+    try {
+      const feature = loginFeatureFor(service);
+      if (feature && !agencyHasFeature(agency, feature)) throw new ClientLoginError("feature_off", service);
+      if (service === "GOOGLE_ADS") adsDeveloperTokenOrThrow(service);
+      const picked = await pickLogin({ service, agencyId });
+      return { ok: true, kind: picked.kind };
+    } catch (err) {
+      return asCheck(err);
+    }
+  };
+  for (const id of ids) {
+    const c = byId.get(id);
+    if (!c) {
+      out.set(id, { ok: false, code: "not_connected" });
+      continue;
+    }
+    if (ownLogin.has(id) || (c.dataSources[0]?.pinned ?? null) !== null) {
+      out.set(id, await checkClientLogin(id, service));
+      continue;
+    }
+    let walk = perAgency.get(c.agencyId);
+    if (!walk) {
+      walk = agencyWalk(c.agencyId, c.agency);
+      perAgency.set(c.agencyId, walk);
+    }
+    out.set(id, await walk);
+  }
+  return out;
 }
 
 /**

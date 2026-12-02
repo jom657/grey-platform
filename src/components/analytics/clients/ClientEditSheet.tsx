@@ -59,7 +59,8 @@ import {
 } from "@/actions/clients";
 
 type Mode = "edit" | "create";
-type FormShape = ClientAccountPatch;
+// Create mode also takes the first GBP / LSA ids; edit mode never sends them.
+type FormShape = ClientAccountPatch & { lsaCustomerId?: string | null; gbpLocationIds?: string | null };
 
 const FORM_ID = "client-edit-form";
 
@@ -126,6 +127,17 @@ function TextField({
   );
 }
 
+function ReadOnlyIds({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div>
+      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">{label}</p>
+      <p className="mt-1.5 flex min-h-9 items-center rounded-md border border-border/60 bg-muted/40 px-3 font-mono text-[12px] text-foreground/80 break-all">
+        {value || <span className="font-sans text-muted-foreground">None</span>}
+      </p>
+    </div>
+  );
+}
+
 export function ClientEditSheet({
   open,
   onOpenChange,
@@ -163,8 +175,6 @@ export function ClientEditSheet({
           googleAdsId: c.googleAdsId,
           fbAccountId: c.fbAccountId,
           ghlLocationId: c.ghlLocationId,
-          lsaCustomerId: c.lsaCustomerId,
-          gbpLocationIds: c.gbpLocationIds,
           services: c.services,
           clientDrive: c.clientDrive,
           clientSheet: c.clientSheet,
@@ -195,6 +205,14 @@ export function ClientEditSheet({
   }, [client?.id, mode]);
 
   const status = watch("status");
+  // GBP / LSA ids as stored, shown read-only in edit mode (the Data sources card edits them).
+  const [linkedIds, setLinkedIds] = useState<{ GOOGLE_ADS: string | null; GOOGLE_GBP: string | null }>({
+    GOOGLE_ADS: client?.lsaCustomerId ?? null,
+    GOOGLE_GBP: client?.gbpLocationIds ?? null,
+  });
+  useEffect(() => {
+    setLinkedIds({ GOOGLE_ADS: client?.lsaCustomerId ?? null, GOOGLE_GBP: client?.gbpLocationIds ?? null });
+  }, [client?.id, client?.lsaCustomerId, client?.gbpLocationIds]);
   // With several agencies, a new client needs a deliberate choice.
   const initialAgencyId =
     client?.agencyId ?? defaultAgencyId ?? (agencies.length === 1 ? agencies[0].id : "");
@@ -373,6 +391,8 @@ export function ClientEditSheet({
               <TextField name="googleAdsId" label="Google Ads ID" register={register} errors={errors} />
               <TextField name="fbAccountId" label="Facebook Account ID" register={register} errors={errors} />
               <TextField name="ghlLocationId" label="GHL Location ID" register={register} errors={errors} />
+              {mode === "create" ? (
+                <>
               <div className="col-span-2">
                 <TextField name="lsaCustomerId" label="LSA Customer ID" full register={register} errors={errors} />
                 <p className="mt-1 text-[11px] text-muted-foreground">
@@ -391,6 +411,16 @@ export function ClientEditSheet({
                   <code className="font-mono">12345678901234567890,accounts/…/locations/…</code>).
                 </p>
               </div>
+                </>
+              ) : (
+                <div className="col-span-2 grid grid-cols-2 gap-3">
+                  <ReadOnlyIds label="LSA Customer ID" value={linkedIds.GOOGLE_ADS} />
+                  <ReadOnlyIds label="GBP Location ID" value={linkedIds.GOOGLE_GBP} />
+                  <p className="col-span-2 text-[11px] text-muted-foreground">
+                    Manage these in Data sources below: it checks that no other client already uses an id.
+                  </p>
+                </div>
+              )}
             </div>
           </Section>
 
@@ -399,9 +429,10 @@ export function ClientEditSheet({
               <DataSourcesCard
                 clientAccountId={client.id}
                 onIdsChanged={(service, ids) => {
-                  // Keep the id fields above in step, so Save doesn't undo a change made here.
-                  if (service === "GOOGLE_GBP") setValue("gbpLocationIds", ids.join(",") || null);
-                  if (service === "GOOGLE_ADS") setValue("lsaCustomerId", ids.join(",") || null);
+                  // Display only: Save never sends these ids (the card is their only editor).
+                  if (service === "GOOGLE_GBP" || service === "GOOGLE_ADS") {
+                    setLinkedIds((v) => ({ ...v, [service]: ids.join(",") || null }));
+                  }
                 }}
               />
             </Section>

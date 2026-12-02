@@ -3645,6 +3645,14 @@ model ClientDataSourceId {
   currency      String?
   searchType    String?
   active        Boolean          @default(true)
+  // GOOGLE_ADS on the grey Ads manager: its CustomerClientLink status
+  // (PENDING | ACTIVE | REFUSED | CANCELED | INACTIVE | NONE; null = never
+  // checked). An id whose login is GREY runs only when ACTIVE (B3 review).
+  linkStatus    String?
+  linkCheckedAt DateTime?
+  // Released by the team (a mistyped or unused id): externalId was renamed with
+  // a "~released~<id>" suffix so the real owner can add the id.
+  releasedAt    DateTime?
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 

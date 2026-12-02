@@ -56,8 +56,8 @@ run("ClientDataSourceId lookups (real database)", () => {
     await sql(`DELETE FROM "ClientAccount" WHERE id = ANY($1)`, [[clientA, clientB]]);
     await sql(`DELETE FROM "Agency" WHERE id = ANY($1)`, [[agencyA, agencyB]]);
     const left = await sql(
-      `SELECT count(*)::int AS n FROM "ClientDataSourceId" WHERE "externalId" = ANY($1)`,
-      [[adsA, gbpA, gbpB]],
+      `SELECT count(*)::int AS n FROM "ClientDataSourceId" WHERE "externalId" = ANY($1) OR "externalId" LIKE $2`,
+      [[adsA, gbpA, gbpB], `${gbpA}~released~%`],
     );
     expect(left.rows[0].n).toBe(0);
     await pool?.end();
@@ -100,6 +100,31 @@ run("ClientDataSourceId lookups (real database)", () => {
     await expect(
       prisma.$transaction((tx: unknown) => ids.syncClientDataSourceIds(tx, clientB, { GOOGLE_GBP: gbpA })),
     ).rejects.toBeInstanceOf(ids.DataSourceIdTakenError);
+  });
+
+  it("release (B3 review): the C2 trigger allows renaming an inactive id; its real owner can then add it", async () => {
+    // gbpA was deactivated above and is still A's.
+    await ids.releaseDataSourceId(clientA, "GOOGLE_GBP", gbpA, async () => false);
+    const released = await sql(
+      `SELECT "externalId", "releasedAt", active, ds."clientAccountId" FROM "ClientDataSourceId" i
+         JOIN "ClientDataSource" ds ON ds.id = i."dataSourceId"
+        WHERE i."externalId" LIKE $1`,
+      [`${gbpA}~released~%`],
+    );
+    expect(released.rows).toHaveLength(1);
+    expect(released.rows[0]).toMatchObject({ active: false, clientAccountId: clientA });
+    expect(released.rows[0].releasedAt).not.toBeNull();
+    await prisma.$transaction((tx: unknown) => ids.syncClientDataSourceIds(tx, clientB, { GOOGLE_GBP: gbpA }));
+    expect(await ids.ownerOfExternalId("GOOGLE_GBP", gbpA)).toEqual({ clientAccountId: clientB, agencyId: agencyB });
+    // The renamed row still can't be moved or deleted (C2).
+    await expect(sql(`DELETE FROM "ClientDataSourceId" WHERE "externalId" LIKE $1`, [`${gbpA}~released~%`])).rejects.toThrow();
+  });
+
+  it("link status is stored on the owning client's id only", async () => {
+    await ids.setAdsLinkStatus(prisma, clientB, adsA, "ACTIVE");
+    expect((await ids.externalIdRow("GOOGLE_ADS", adsA)).linkStatus).toBeNull();
+    await ids.setAdsLinkStatus(prisma, clientA, adsA, "PENDING");
+    expect((await ids.externalIdRow("GOOGLE_ADS", adsA)).linkStatus).toBe("PENDING");
   });
 
   it("agency B's own id resolves to agency B", async () => {

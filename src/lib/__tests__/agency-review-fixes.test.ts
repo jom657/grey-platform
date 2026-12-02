@@ -17,7 +17,7 @@ jest.mock("@/lib/prisma", () => ({
     clientAccount: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
     // B3: ids live in ClientDataSourceId; logins come from the per-client resolver.
     clientDataSourceId: { findUnique: jest.fn(async () => null), findMany: jest.fn(async () => []) },
-    clientConnection: { findUnique: jest.fn(async () => null) },
+    clientConnection: { findUnique: jest.fn(async () => null), findMany: jest.fn(async () => []) },
     platformConnection: { findUnique: jest.fn(async () => null) },
     gbpAutomationConfig: { findMany: jest.fn(async () => []) },
     gbpReviewRecord: { findMany: jest.fn(async () => []), updateMany: jest.fn() },
@@ -120,7 +120,9 @@ function whiteLabelClients(rows: Client[]) {
         magnetClientId: c.magnetClientId ?? null,
         businessName: c.businessName ?? "x",
         status: c.status ?? "ACTIVE",
+        agencyId: c.agencyId,
         agency: { kind: "WHITE_LABEL", features: features(c) },
+        dataSources: [],
       })),
   );
   db.clientAccount.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {

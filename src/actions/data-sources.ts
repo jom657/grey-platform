@@ -38,6 +38,9 @@ export type LoginState =
   | { ok: true; kind: LoginKind }
   | { ok: false; code: ClientLoginErrorCode; label: string };
 
+/** A picker entry; `takenByOtherClient` ids can't be chosen (the other client isn't named). */
+export type PickerItem = VisibleProperty & { takenByOtherClient: boolean };
+
 export type DataSourceView = {
   service: GoogleService;
   login: LoginState;
@@ -150,15 +153,25 @@ export async function getDataSources(
 export async function listVisibleProperties(
   clientAccountId: string,
   service: GoogleService,
-): Promise<{ ok: true; kind: LoginKind; items: VisibleProperty[] } | { ok: false; code?: ClientLoginErrorCode; error: string }> {
+): Promise<{ ok: true; kind: LoginKind; items: PickerItem[] } | { ok: false; code?: ClientLoginErrorCode; error: string }> {
   await requireAdminOrManager();
   checkService(service);
+  let listed: Awaited<ReturnType<typeof listVisibleFor>>;
   try {
-    const r = await listVisibleFor(clientAccountId, service);
-    return { ok: true, kind: r.kind, items: r.items };
+    listed = await listVisibleFor(clientAccountId, service);
   } catch (err) {
     return loginError(err);
   }
+  // Ids another client already has (active or not) can't be picked: an id belongs to one client.
+  const ids = listed.items.map((i) => i.id);
+  const taken = ids.length
+    ? await prisma.clientDataSourceId.findMany({
+        where: { service, externalId: { in: ids }, dataSource: { clientAccountId: { not: clientAccountId } } },
+        select: { externalId: true },
+      })
+    : [];
+  const takenIds = new Set(taken.map((t) => t.externalId));
+  return { ok: true, kind: listed.kind, items: listed.items.map((i) => ({ ...i, takenByOtherClient: takenIds.has(i.id) })) };
 }
 
 /** Make the client's ids for this service exactly these (others are deactivated, never deleted). */
@@ -237,6 +250,18 @@ export async function sendAdsLinkRequestAction(
   customerId: string,
 ): Promise<{ ok: true; status: AdsLinkStatus } | { ok: false; error: string }> {
   await requireAdminOrManager();
+  // Only for a client whose Ads login is the platform account or none: one with
+  // its own or its agency's Ads login doesn't link to the grey manager.
+  const check = await checkClientLogin(clientAccountId, "GOOGLE_ADS");
+  const greyOrNone = check.ok ? check.kind === "GREY" : check.code === "not_connected";
+  if (!greyOrNone) {
+    return {
+      ok: false,
+      error: check.ok
+        ? "This client's Ads runs on its own or its agency's login; no link request is needed"
+        : ERROR_LABEL[check.code],
+    };
+  }
   try {
     const r = await sendAdsLinkRequest(clientAccountId, customerId);
     return { ok: true, status: r.status };

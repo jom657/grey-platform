@@ -13,6 +13,7 @@ import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
 import { ClientLoginError } from "@/lib/platform/client-login";
+import { refreshPendingAdsLinks } from "@/lib/platform/ads-link";
 import { lsaDigits, readyLsaCustomerIds } from "./clients";
 import { notifyLeadEvent } from "./notify";
 import { analyzeLeadsForCustomer, autoSubmitRatingsForCustomer } from "./auto-rate-run";
@@ -29,6 +30,11 @@ const BATCH = 50;
 export async function tickLsaSync(): Promise<{ synced: number; failed: number }> {
   // Quota spent: rejected calls still count, so calling now only extends it.
   if (!isAdsReplyConfigured() || adsQuotaPausedUntil()) return { synced: 0, failed: 0 };
+  // Grey-manager ids run only once their link is ACTIVE; re-read pending ones
+  // at most once a day each (one manager-level query, never per lead).
+  await refreshPendingAdsLinks().catch((err) =>
+    console.error("[lsa-sync] link status refresh failed:", err instanceof Error ? err.message : err),
+  );
   const activeIds = await listActiveLsaCustomerIds();
   const enabled = new Set(
     (

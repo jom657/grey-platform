@@ -3,9 +3,12 @@
 // client's resolved login (resolveClientLogin: its own → its agency's own Ads
 // manager → the grey Ads manager → fail), with the platform developer token and
 // the manager id that login carries. A BROKEN login fails; it never drops to
-// grey. An id on no client has no login: nothing guesses an owner for it.
+// grey. An id on no client has no login: nothing guesses an owner for it. On the
+// grey Ads manager the id must be linked (CustomerClientLink ACTIVE): until the
+// client accepts, every call would fail and still spend the shared
+// developer-token quota, so none is made.
 import { ClientLoginError, accessTokenOf, forgetClientLogin, resolveClientLogin } from "@/lib/platform/client-login";
-import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
+import { externalIdRow, ownerOfExternalId } from "@/lib/platform/data-source-ids";
 
 export type LsaLogin = {
   clientAccountId: string;
@@ -16,11 +19,14 @@ export type LsaLogin = {
 };
 
 export async function lsaLoginFor(customerId: string): Promise<LsaLogin> {
-  const owner = await ownerOfExternalId("GOOGLE_ADS", customerId);
-  if (!owner) throw new ClientLoginError("not_connected", "GOOGLE_ADS");
-  const login = await resolveClientLogin(owner.clientAccountId, "GOOGLE_ADS");
+  const row = await externalIdRow("GOOGLE_ADS", customerId);
+  if (!row) throw new ClientLoginError("not_connected", "GOOGLE_ADS");
+  const login = await resolveClientLogin(row.clientAccountId, "GOOGLE_ADS");
+  if (login.kind === "GREY" && row.linkStatus !== "ACTIVE") {
+    throw new ClientLoginError("not_connected", "GOOGLE_ADS", "GREY");
+  }
   return {
-    clientAccountId: owner.clientAccountId,
+    clientAccountId: row.clientAccountId,
     token: accessTokenOf(login),
     developerToken: login.developerToken ?? "",
     ...(login.managerCustomerId ? { managerId: login.managerCustomerId } : {}),

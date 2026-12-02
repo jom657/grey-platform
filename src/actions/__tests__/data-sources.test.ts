@@ -153,7 +153,7 @@ describe("listVisibleProperties", () => {
     expect(resolve).toHaveBeenCalledWith("B5_client_a", "GOOGLE_GA");
     expect(fetchMock.mock.calls[0][0]).toContain("analyticsadmin.googleapis.com");
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer B5_grey_token");
-    expect(r).toEqual({ ok: true, kind: "GREY", items: [{ id: "987", label: "Acct · Site" }] });
+    expect(r).toEqual({ ok: true, kind: "GREY", items: [{ id: "987", label: "Acct · Site", takenByOtherClient: false }] });
   });
 
   it("lists Search Console sites on the agency's own login", async () => {
@@ -169,7 +169,7 @@ describe("listVisibleProperties", () => {
     });
     const r = await listVisibleProperties("B5_client_a", "GOOGLE_GSC");
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer B5_agency_token");
-    expect(r).toEqual({ ok: true, kind: "AGENCY", items: [{ id: "sc-domain:b5.example", label: "sc-domain:b5.example" }] });
+    expect(r).toEqual({ ok: true, kind: "AGENCY", items: [{ id: "sc-domain:b5.example", label: "sc-domain:b5.example", takenByOtherClient: false }] });
   });
 
   it("lists Ads accounts under the resolved manager", async () => {
@@ -183,7 +183,7 @@ describe("listVisibleProperties", () => {
     expect(url).toContain("/customers/5550001111/googleAds:search");
     expect(init.headers["login-customer-id"]).toBe("5550001111");
     expect(init.headers.Authorization).toBe("Bearer B5_grey_token");
-    expect(r).toEqual({ ok: true, kind: "GREY", items: [{ id: "1112223333", label: "B5 Plumbing" }] });
+    expect(r).toEqual({ ok: true, kind: "GREY", items: [{ id: "1112223333", label: "B5 Plumbing", takenByOtherClient: false }] });
   });
 
   it("lists GBP locations for the client (bare location ids)", async () => {
@@ -193,7 +193,31 @@ describe("listVisibleProperties", () => {
     ]);
     const r = await listVisibleProperties("B5_client_a", "GOOGLE_GBP");
     expect(listClientLocations).toHaveBeenCalledWith("B5_client_a");
-    expect(r).toEqual({ ok: true, kind: "CLIENT", items: [{ id: "555", label: "B5 Shop · 1 Main St" }] });
+    expect(r).toEqual({ ok: true, kind: "CLIENT", items: [{ id: "555", label: "B5 Shop · 1 Main St", takenByOtherClient: false }] });
+  });
+
+  it("marks ids another client already has, without naming it", async () => {
+    resolve.mockResolvedValue(loginWith("B5_grey_token", "GREY"));
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        accountSummaries: [{ propertySummaries: [{ property: "properties/1", displayName: "Mine" }, { property: "properties/2", displayName: "Theirs" }] }],
+      }),
+    });
+    db.clientDataSourceId.findMany.mockResolvedValueOnce([{ externalId: "2" }]);
+    const r = await listVisibleProperties("B5_client_a", "GOOGLE_GA");
+    expect(db.clientDataSourceId.findMany).toHaveBeenCalledWith({
+      where: { service: "GOOGLE_GA", externalId: { in: ["1", "2"] }, dataSource: { clientAccountId: { not: "B5_client_a" } } },
+      select: { externalId: true },
+    });
+    expect(r).toEqual({
+      ok: true,
+      kind: "GREY",
+      items: [
+        { id: "1", label: "Mine", takenByOtherClient: false },
+        { id: "2", label: "Theirs", takenByOtherClient: true },
+      ],
+    });
   });
 
   it("reports the resolver's error instead of calling Google", async () => {
@@ -299,7 +323,29 @@ describe("sendClientSignInLink", () => {
 });
 
 describe("grey Ads link", () => {
-  beforeEach(() => signInAs("ADMIN"));
+  beforeEach(() => {
+    signInAs("ADMIN");
+    (checkClientLogin as jest.Mock).mockResolvedValue({ ok: true, kind: "GREY" });
+  });
+
+  it.each([
+    [{ ok: true, kind: "AGENCY" }],
+    [{ ok: true, kind: "CLIENT" }],
+    [{ ok: false, code: "broken" }],
+    [{ ok: false, code: "feature_off" }],
+  ])("refuses server-side when the client's Ads login is %j", async (check) => {
+    (checkClientLogin as jest.Mock).mockResolvedValue(check);
+    const r = await sendAdsLinkRequestAction("B5_client_a", "1112223333");
+    expect(r.ok).toBe(false);
+    expect(sendAdsLinkRequest).not.toHaveBeenCalled();
+    expect(checkClientLogin).toHaveBeenCalledWith("B5_client_a", "GOOGLE_ADS");
+  });
+
+  it("sends when nothing is connected yet", async () => {
+    (checkClientLogin as jest.Mock).mockResolvedValue({ ok: false, code: "not_connected" });
+    (sendAdsLinkRequest as jest.Mock).mockResolvedValue({ status: "PENDING", resourceName: "x" });
+    expect(await sendAdsLinkRequestAction("B5_client_a", "1112223333")).toEqual({ ok: true, status: "PENDING" });
+  });
 
   it("returns the status and mirrors the id into the legacy column", async () => {
     (sendAdsLinkRequest as jest.Mock).mockResolvedValue({ status: "PENDING", resourceName: "x" });

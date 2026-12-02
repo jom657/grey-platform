@@ -28,11 +28,9 @@ import {
   isAgencyGoogleService,
   type AgencyGoogleService,
 } from "@/lib/agencies/google-oauth";
-import type { ClientGoogleService } from "@/lib/agencies/constants";
 import {
   cancelClientSignInLink as cancelClientLink,
   cancelSignInLink,
-  createClientSignInLink as createClientLink,
   createSignInLink,
   hasWorkingConnection,
   hasWorkingGoogle,
@@ -419,22 +417,8 @@ export async function createAgencySignInLink(
   return { ok: true, url: signInLinkUrl(token), expiresAt: expiresAt.toISOString() };
 }
 
-/**
- * A per-client sign-in link (B4): the client signs in to Google once and the grant
- * is stored as its own ClientConnection. Team roles only; the link's agency is
- * always the client's own. Shown once; only its hash is kept.
- */
-export async function createClientSignInLink(
-  clientAccountId: string,
-  service: ClientGoogleService,
-): Promise<{ ok: true; url: string; expiresAt: string } | { ok: false; error: string }> {
-  await requireTeam();
-  const session = await auth();
-  if (!session?.user?.id) return { ok: false, error: "Sign in again" };
-  const r = await createClientLink({ clientAccountId, service, createdById: session.user.id });
-  if (!r.ok) return r;
-  return { ok: true, url: signInLinkUrl(r.token), expiresAt: r.expiresAt.toISOString() };
-}
+// The team action that creates a per-client sign-in link is sendClientSignInLink
+// in src/actions/data-sources.ts (one action; it returns the link and emails nobody).
 
 export async function cancelClientSignInLink(clientAccountId: string, linkId: string): Promise<Result> {
   await requireTeam();

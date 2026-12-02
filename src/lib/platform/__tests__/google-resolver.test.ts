@@ -321,10 +321,31 @@ describe("hasWorkingGoogle", () => {
     expect(await hasWorkingGoogle("a1", "GOOGLE_GBP")).toBe(false);
   });
 
-  it("is false for Ads with only the platform account", async () => {
+  it("is false for Ads with only the platform account (no grey Ads manager)", async () => {
     own({});
     platform("CONNECTED");
+    platFind.mockImplementation(async ({ where }: { where: { service: string } }) =>
+      where.service === "GOOGLE" ? { id: "pc", status: "CONNECTED", secretsEnc: enc({ refreshToken: "plat-rt" }), accountEmail: null } : null,
+    );
     expect(await hasWorkingGoogle("a1", "GOOGLE_ADS")).toBe(false);
+  });
+
+  // B3 review: it is the resolver's own walk now, so grey Ads counts once the grey
+  // Ads manager is set (the old copy always said false for Ads).
+  it("is true for Ads on the grey account with the grey Ads manager set", async () => {
+    own({});
+    platFind.mockImplementation(async ({ where }: { where: { service: string } }) =>
+      where.service === "GOOGLE"
+        ? { id: "pc", status: "CONNECTED", secretsEnc: enc({ refreshToken: "plat-rt" }), accountEmail: null }
+        : { id: "pa", status: "CONNECTED", secretsEnc: enc({ managerCustomerId: "5550001111" }), accountEmail: null },
+    );
+    expect(await hasWorkingGoogle("a1", "GOOGLE_ADS")).toBe(true);
+  });
+
+  it("is false when the own login needs a reconnect (made on another OAuth client), never grey", async () => {
+    ownFind.mockResolvedValue({ status: "CONNECTED", oauthClientId: "old-magnet-client", secretsEnc: enc({ refreshToken: "x" }), agency: { name: "A" } });
+    platform("CONNECTED");
+    expect(await hasWorkingGoogle("a1", "GOOGLE_GBP")).toBe(false);
   });
 });
 
