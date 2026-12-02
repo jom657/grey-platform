@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { AuthError } from "next-auth";
 import { Role } from "@prisma/client";
 import { sendEmail, getAppUrl } from "@/lib/email";
+import { emailContextForUser } from "@/lib/email-context";
 import { PasswordResetEmail } from "@/lib/email-templates/password-reset";
 import { getPlatformBrand } from "@/lib/platform/brand";
 import * as React from "react";
@@ -127,6 +128,8 @@ export async function requestPasswordReset(
         to: email,
         subject: `Reset your ${getPlatformBrand().name} password`,
         react: React.createElement(PasswordResetEmail, { resetUrl, expiresInMinutes: 60 }),
+        // Team members: team email; a CLIENT user: its project's agency.
+        context: await emailContextForUser(user.id),
       });
     }
 

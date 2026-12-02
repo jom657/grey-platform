@@ -2986,6 +2986,11 @@ model Agency {
   brandName         String
   logoUrl           String?
   reportEmail       String?
+  // Reply-To on client email sent from the grey account in this agency's name
+  // (parity §6.7). Unset → no grey client email for this agency.
+  replyToEmail      String?
+  // When this agency's clients start getting email in its name (E2 notice).
+  clientEmailStartsAt DateTime?
   features          String[]           @default([])
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt

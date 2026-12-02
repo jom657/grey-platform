@@ -16,7 +16,6 @@ import { houseBrandName } from '@/lib/platform/brand'
 const AGENCY_NAME = process.env.AGENCY_NAME ?? houseBrandName()
 const AGENCY_LOGO_URL = process.env.AGENCY_LOGO_URL ?? null
 const AGENCY_PRIMARY_COLOR = process.env.AGENCY_PRIMARY_COLOR ?? '#0EA5E9'
-const AGENCY_REPLY_TO = process.env.AGENCY_REPLY_TO ?? undefined
 const IDEMPOTENCY_WINDOW_MS = 30_000
 const MAX_GMAIL_ATTACH_BYTES = 25 * 1024 * 1024
 
@@ -167,8 +166,8 @@ export async function sendTaskEmail(input: SendTaskEmailInput): Promise<SendTask
       react: reactEl,
       text: finalText,
       attachments: fileAttachments.length ? fileAttachments : undefined,
-      replyTo: AGENCY_REPLY_TO,
-      fromName: AGENCY_NAME,
+      // Sent as the project's agency (its Gmail, or the grey account in its name).
+      context: { projectId },
     })
     if (!sent.success) throw new Error(sent.error ?? 'Unknown send error')
 

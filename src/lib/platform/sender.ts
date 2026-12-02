@@ -1,15 +1,16 @@
 // Which Gmail account an email goes out from (parity design §6.7; CLAUDE.md
 // grey-label rule 2). There is no server-setting Gmail (Task B0).
-//   house    → mail to Magnet's own (HOUSE-agency) clients: Magnet's own Gmail
-//              (AgencyConnection GOOGLE_GMAIL), else the grey account in Magnet's
-//              name, else nothing (agencySender).
-//   platform → the grey account (info@team.marketing) for everything else: team
-//              mail (notifications, digests, sign-in codes), agency users, portal
-//              mail. Not connected → nothing is sent.
+//   pickSender(ctx) → client email, in the agency's name (Task E1). The agency
+//              comes from the context (client account → project → agency id),
+//              never from the recipient address. Its own Gmail (AgencyConnection
+//              GOOGLE_GMAIL) → AGENCY_GMAIL; else the grey account with the
+//              agency's brand and Reply-To = Agency.replyToEmail → GREY_AS_AGENCY;
+//              else NONE. Magnet goes the same way as every agency.
+//   platformSender() → team email and agency staff (notifications, digests,
+//              sign-in codes): the grey account in the platform's name only.
 import { google } from "googleapis";
 import prisma from "@/lib/prisma";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { resolveAgencyGoogle } from "@/lib/agencies/google";
 import { googleClientFor } from "@/lib/agencies/google-oauth";
 import { getPlatformBrand } from "./brand";
@@ -17,7 +18,13 @@ import { PlatformConnectionError, getPlatformConnection } from "./connections";
 import { getPlatformGoogleAuth, type OAuth2Client } from "./google";
 
 export type GmailSender = { auth: OAuth2Client; fromEmail: string; fromName: string };
-export type SenderKind = "house" | "platform";
+
+/** What a client-facing email is about: the sender's agency is resolved from it. */
+export type SenderContext = { clientAccountId?: string; projectId?: string; agencyId?: string };
+
+export type PickedSender =
+  | { kind: "AGENCY_GMAIL" | "GREY_AS_AGENCY"; sender: GmailSender; fromName: string; replyTo?: string }
+  | { kind: "NONE"; reason: string };
 
 /** The grey account, named after the platform. Null when it isn't connected. */
 export async function platformSender(): Promise<GmailSender | null> {
@@ -28,104 +35,63 @@ export async function platformSender(): Promise<GmailSender | null> {
   return { auth, fromEmail: conn.accountEmail, fromName: getPlatformBrand().name };
 }
 
+/** True when the context names something to resolve an agency from. */
+export function hasSenderContext(ctx: SenderContext | null | undefined): ctx is SenderContext {
+  return !!ctx && !!(ctx.clientAccountId || ctx.projectId || ctx.agencyId);
+}
+
 /**
- * Mail in an agency's name: its own Gmail connection, else the grey account with
- * the agency's brand as the display name, else null (not sent). A BROKEN own
- * Gmail stops here: it never drops to the grey account.
+ * The agency a client email is sent for. The most specific id wins, and a
+ * client or project that can't be found is null: it never falls through to a
+ * less specific id, so a stale id can't borrow another agency's sender.
  */
-export async function agencySender(agencyId: string): Promise<GmailSender | null> {
-  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { brandName: true } });
-  if (!agency) return null;
+async function agencyIdFor(ctx: SenderContext): Promise<string | null> {
+  if (ctx.clientAccountId) {
+    const c = await prisma.clientAccount.findUnique({ where: { id: ctx.clientAccountId }, select: { agencyId: true } });
+    return c?.agencyId ?? null;
+  }
+  if (ctx.projectId) {
+    const p = await prisma.project.findUnique({ where: { id: ctx.projectId }, select: { agencyId: true } });
+    return p?.agencyId ?? null;
+  }
+  return ctx.agencyId ?? null;
+}
+
+/**
+ * Client email in the agency's name. A BROKEN own Gmail is NONE: it never drops
+ * to the grey account (the resolver rule). Safe mode is checked at the send.
+ */
+export async function pickSender(ctx: SenderContext): Promise<PickedSender> {
+  if (!hasSenderContext(ctx)) return { kind: "NONE", reason: "No client, project or agency given" };
+  const agencyId = await agencyIdFor(ctx);
+  if (!agencyId) return { kind: "NONE", reason: "Client or project not found" };
+  const agency = await prisma.agency.findUnique({
+    where: { id: agencyId },
+    select: { name: true, brandName: true, replyToEmail: true },
+  });
+  if (!agency) return { kind: "NONE", reason: "Agency not found" };
+  const fromName = agency.brandName?.trim() || agency.name;
+  const replyTo = agency.replyToEmail?.trim() || undefined;
+
   let login;
   try {
     login = await resolveAgencyGoogle(agencyId, "GOOGLE_GMAIL");
   } catch (err) {
-    if (err instanceof AgencyConnectionError || err instanceof PlatformConnectionError) return null;
+    if (err instanceof AgencyConnectionError) return { kind: "NONE", reason: "Agency Gmail is broken: reconnect it" };
+    if (err instanceof PlatformConnectionError) return { kind: "NONE", reason: "Agency sender not connected" };
     throw err;
   }
+
   if (login.kind === "GREY") {
+    if (!replyTo) return { kind: "NONE", reason: "Agency has no reply-to address for client email" };
     const grey = await platformSender();
-    return grey && { ...grey, fromName: agency.brandName };
+    if (!grey) return { kind: "NONE", reason: "Agency sender not connected" };
+    return { kind: "GREY_AS_AGENCY", sender: { ...grey, fromName }, fromName, replyTo };
   }
+
   const client = googleClientFor("GOOGLE_GMAIL");
-  if (!client || !login.accountEmail) return null;
+  if (!client || !login.accountEmail) return { kind: "NONE", reason: "Agency sender not connected" };
   const auth = new google.auth.OAuth2(client.id, client.secret);
   auth.setCredentials({ access_token: login.accessToken });
-  return { auth, fromEmail: login.accountEmail, fromName: agency.brandName };
-}
-
-/** The house agency's sender (mail to Magnet's own clients). Magnet is found one way: HOUSE_AGENCY_ID. */
-export async function houseAgencySender(): Promise<GmailSender | null> {
-  return agencySender(HOUSE_AGENCY_ID);
-}
-
-/**
- * A Magnet (HOUSE) project: its own agency (Project.agencyId, equal to its
- * client's) is the HOUSE agency. A client-less project keeps its agency.
- */
-const HOUSE_PROJECT = { agency: { kind: "HOUSE" as const } };
-
-const norm = (e: string | null | undefined) => (e ?? "").trim().toLowerCase();
-const anyEmail = (emails: string[]) => emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } }));
-
-/**
- * "house" iff a recipient is one of Magnet's own clients (a HOUSE-agency client
- * account's contact/cc/project address, an AI Agents client on a HOUSE client,
- * or a CLIENT user on a HOUSE-agency project) and no recipient is agency staff.
- * Everything else is "platform". Agency staff win the tie: agency-facing mail
- * never carries Magnet's sender.
- */
-export async function pickSenderKind(recipients: string[]): Promise<SenderKind> {
-  const emails = [...new Set(recipients.map(norm).filter(Boolean))];
-  if (emails.length === 0) return "platform";
-
-  const agencyStaff = await prisma.user.findMany({
-    where: { role: "AGENCY", OR: anyEmail(emails) },
-    select: { email: true },
-  });
-  if (agencyStaff.length > 0) return "platform";
-
-  const portalUsers = await prisma.user.findMany({
-    where: {
-      role: "CLIENT",
-      OR: anyEmail(emails),
-      clientOf: { some: HOUSE_PROJECT },
-    },
-    select: { email: true },
-  });
-  if (portalUsers.length > 0) return "house";
-
-  const house = new Set<string>();
-  const add = (e: string | null | undefined) => {
-    if (e) house.add(norm(e));
-  };
-  const accounts = await prisma.clientAccount.findMany({
-    where: { agency: { kind: "HOUSE" } },
-    select: { contactEmail: true, ccEmails: true, project: { select: { clientEmail: true } } },
-  });
-  for (const a of accounts) {
-    add(a.contactEmail);
-    a.ccEmails.forEach(add);
-    add(a.project?.clientEmail);
-  }
-  const unlinked = await prisma.project.findMany({
-    where: { clientAccountId: null, agency: { kind: "HOUSE" }, clientEmail: { not: null } },
-    select: { clientEmail: true },
-  });
-  for (const p of unlinked) add(p.clientEmail);
-  // Send Client Update and task emails address the AI Agents client record.
-  const agentClients = await prisma.client.findMany({
-    where: {
-      OR: [
-        { clientAccount: { agency: { kind: "HOUSE" } } },
-        { projectLink: { project: HOUSE_PROJECT } },
-      ],
-    },
-    select: { contactEmail: true, ccEmails: true },
-  });
-  for (const c of agentClients) {
-    add(c.contactEmail);
-    c.ccEmails.forEach(add);
-  }
-  return emails.some((e) => house.has(e)) ? "house" : "platform";
+  return { kind: "AGENCY_GMAIL", sender: { auth, fromEmail: login.accountEmail, fromName }, fromName, replyTo };
 }

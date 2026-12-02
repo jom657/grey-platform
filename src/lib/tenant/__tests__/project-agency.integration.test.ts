@@ -231,9 +231,6 @@ run("Project.agencyId enforced by the database", () => {
     const { findWhiteLabelRecipients } = await import("@/lib/agencies/recipients");
     const hits = await findWhiteLabelRecipients([wlEmail, houseEmail]);
     expect([...hits]).toEqual([wlEmail]);
-    const { pickSenderKind } = await import("@/lib/platform/sender");
-    expect(await pickSenderKind([wlEmail])).toBe("platform");
-    expect(await pickSenderKind([houseEmail])).toBe("house");
   }, 30_000);
 
   describe("a copied white-label project (no client, keeps its agency)", () => {

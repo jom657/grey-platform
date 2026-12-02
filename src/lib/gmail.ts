@@ -126,6 +126,7 @@ export interface GmailSendOptions {
   react: ReactElement;
   text?: string;
   attachments?: GmailAttachment[];
+  /** Reply-To header: the agency's replyToEmail on GREY_AS_AGENCY client mail (src/lib/platform/sender.ts). */
   replyTo?: string;
   fromName?: string;
   /** The account to send as (src/lib/platform/sender.ts). Required: there is no server-setting Gmail. */
@@ -151,6 +152,8 @@ export async function sendEmailViaGmail({
 }: GmailSendOptions): Promise<GmailSendResult> {
   for (const r of [...(Array.isArray(to) ? to : [to]), ...(cc ?? [])]) assertOutboundAllowed("email", r);
   if (!sender) return { success: false, error: "No sender, email not sent" };
+  // Reply-To comes from an agency setting: a line break would add headers.
+  if (replyTo && /[\r\n]/.test(replyTo)) return { success: false, error: "Invalid reply-to address, email not sent" };
   const gmail = google.gmail({ version: "v1", auth: sender.auth });
 
   try {

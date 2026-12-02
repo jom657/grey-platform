@@ -335,6 +335,7 @@ export async function createProject(
             email: clientEmailForInvite,
             name: clientNameForInvite,
             projectNames: [project.name],
+            context: { projectId: project.id },
           });
         }
       } catch (err) {
@@ -1061,6 +1062,7 @@ export async function addProjectClient(
             portalUrl,
             agencyName,
           }),
+          context: { projectId },
         });
       }
     }

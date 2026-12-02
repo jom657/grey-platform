@@ -4,7 +4,7 @@ import { Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { sendEmail, getAppUrl } from "@/lib/email";
+import { sendEmail, getAppUrl, TEAM_EMAIL } from "@/lib/email";
 import { UserInvitationEmail } from "@/lib/email-templates";
 import { getPlatformBrand } from "@/lib/platform/brand";
 import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
@@ -124,6 +124,8 @@ export async function sendInvitation(data: {
         acceptUrl,
         expiresInDays: INVITATION_EXPIRY_DAYS,
       }),
+      // Team invitations only (CLIENT users get no invitation).
+      context: TEAM_EMAIL,
     });
 
     return { success: true };
@@ -384,6 +386,7 @@ export async function inviteClient(data: {
           email: client.email,
           name: client.name,
           projectNames: projects.map((p) => p.name),
+          context: { projectId: projects[0].id },
         });
       } catch (err) {
         // Don't fail the invite if the email bounces — the account + links are
@@ -457,6 +460,8 @@ export async function resendInvitation(invitationId: string): Promise<{ success:
         acceptUrl,
         expiresInDays: INVITATION_EXPIRY_DAYS,
       }),
+      // Team invitations only (CLIENT users get no invitation).
+      context: TEAM_EMAIL,
     });
 
     return { success: true };

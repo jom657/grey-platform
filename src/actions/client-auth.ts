@@ -3,7 +3,8 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { sendEmail } from "@/lib/email";
+import { sendEmail, TEAM_EMAIL } from "@/lib/email";
+import { emailContextForUser } from "@/lib/email-context";
 import { ClientCodeEmail } from "@/lib/email-templates";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -73,9 +74,9 @@ export async function requestClientCode(
           code,
           expiresInMinutes: Math.floor(CODE_TTL_MS / 60_000),
         }),
-        // Agency mail goes out only as the platform grey account (CLAUDE.md
-        // grey-label rule 2): not connected means not sent, never Magnet's Gmail.
-        ...(isAgencyUser ? { platformOnly: true } : {}),
+        // Agency staff get team email (the grey account, never an agency's
+        // Gmail); a client's code goes as its project's agency (Task E1).
+        context: isAgencyUser ? TEAM_EMAIL : await emailContextForUser(user!.id),
       });
       if (!result.success) console.warn("[client-auth] sign-in code not sent:", result.error);
     } catch (err) {

@@ -67,6 +67,8 @@ async function requireTeam(): Promise<void> {
 }
 
 const clean = (v: string | null | undefined): string | null => v?.trim() || null;
+/** One plain address: no display name, spaces, commas or line breaks. */
+const REPLY_TO_RE = /^[^\s@,<>"]+@[^\s@,<>"]+\.[^\s@,<>"]+$/;
 
 /** The switcher's choice. Display only; see getAgencyScope. Null = all agencies. */
 export async function setAgencyScope(agencyId: string | null): Promise<void> {
@@ -134,10 +136,22 @@ export async function createAgency(input: {
 
 export async function updateAgency(
   id: string,
-  patch: { name?: string; brandName?: string; logoUrl?: string | null; reportEmail?: string | null },
+  patch: {
+    name?: string;
+    brandName?: string;
+    logoUrl?: string | null;
+    reportEmail?: string | null;
+    replyToEmail?: string | null;
+  },
 ): Promise<Result> {
   await requireAgencyManager();
-  const data: { name?: string; brandName?: string; logoUrl?: string | null; reportEmail?: string | null } = {};
+  const data: {
+    name?: string;
+    brandName?: string;
+    logoUrl?: string | null;
+    reportEmail?: string | null;
+    replyToEmail?: string | null;
+  } = {};
   if (patch.name !== undefined) {
     const name = clean(patch.name);
     if (!name) return { ok: false, error: "Agency name is required" };
@@ -150,6 +164,12 @@ export async function updateAgency(
   }
   if (patch.logoUrl !== undefined) data.logoUrl = clean(patch.logoUrl);
   if (patch.reportEmail !== undefined) data.reportEmail = clean(patch.reportEmail);
+  if (patch.replyToEmail !== undefined) {
+    // Written into the Reply-To header of client email (Task E1): one plain address.
+    const replyTo = clean(patch.replyToEmail)?.toLowerCase() ?? null;
+    if (replyTo && !REPLY_TO_RE.test(replyTo)) return { ok: false, error: "Enter a valid reply-to email address" };
+    data.replyToEmail = replyTo;
+  }
   try {
     await prisma.agency.update({ where: { id }, data });
   } catch (e) {
@@ -229,6 +249,7 @@ export async function getAgencyDetail(id: string) {
       brandName: true,
       logoUrl: true,
       reportEmail: true,
+      replyToEmail: true,
       features: true,
       _count: { select: { clients: true } },
     },

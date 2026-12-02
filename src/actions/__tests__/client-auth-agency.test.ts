@@ -9,7 +9,9 @@ jest.mock("@/lib/prisma", () => ({
   default: { user: { findUnique }, emailVerificationCode: { count, create, findFirst: jest.fn(), update: jest.fn() } },
 }));
 const sendEmail = jest.fn().mockResolvedValue({ success: true });
-jest.mock("@/lib/email", () => ({ sendEmail }));
+jest.mock("@/lib/email", () => ({ sendEmail, TEAM_EMAIL: "team" }));
+const emailContextForUser = jest.fn(async () => ({ projectId: "p1" }));
+jest.mock("@/lib/email-context", () => ({ emailContextForUser }));
 
 import { requestClientCode } from "../client-auth";
 
@@ -27,7 +29,8 @@ it("sends an active agency user's code through the platform sender only", async 
   await expect(requestClientCode("owner@acme.test")).resolves.toMatchObject({ success: true });
   expect(create).toHaveBeenCalledTimes(1);
   expect(sendEmail).toHaveBeenCalledTimes(1);
-  expect(sendEmail.mock.calls[0][0]).toMatchObject({ to: "owner@acme.test", platformOnly: true });
+  expect(sendEmail.mock.calls[0][0]).toMatchObject({ to: "owner@acme.test", context: "team" });
+  expect(emailContextForUser).not.toHaveBeenCalled();
 });
 
 it("still answers generic success when the platform sender isn't connected", async () => {
@@ -57,10 +60,11 @@ it("does nothing for an agency user without an agency", async () => {
   expect(create).not.toHaveBeenCalled();
 });
 
-it("still emails CLIENT users as before (sender picked by recipient)", async () => {
+it("emails CLIENT users as their project's agency (context from the user, Task E1)", async () => {
   findUnique.mockResolvedValue({ id: "c1", role: "CLIENT", isActive: true, agencyId: null });
   await requestClientCode("c@d.test");
   expect(create).toHaveBeenCalledTimes(1);
   expect(sendEmail).toHaveBeenCalledTimes(1);
-  expect(sendEmail.mock.calls[0][0].platformOnly).toBeUndefined();
+  expect(emailContextForUser).toHaveBeenCalledWith("c1");
+  expect(sendEmail.mock.calls[0][0].context).toEqual({ projectId: "p1" });
 });

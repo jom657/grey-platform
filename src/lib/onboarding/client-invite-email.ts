@@ -1,4 +1,4 @@
-import { sendEmail, getAppUrl } from "@/lib/email";
+import { sendEmail, getAppUrl, type EmailContext } from "@/lib/email";
 import { ClientInviteEmail } from "@/lib/email-templates";
 import { houseBrandName } from "@/lib/platform/brand";
 
@@ -24,6 +24,8 @@ export async function sendClientWelcomeEmail(opts: {
   email: string;
   name?: string | null;
   projectNames: string[];
+  /** The project (or client) the invite is for: the email goes as its agency (Task E1). */
+  context: Exclude<EmailContext, "team">;
 }): Promise<void> {
   const portalUrl = `${getAppUrl()}/client-login?email=${encodeURIComponent(opts.email)}`;
   const agencyName = process.env.AGENCY_NAME ?? houseBrandName();
@@ -36,5 +38,6 @@ export async function sendClientWelcomeEmail(opts: {
       portalUrl,
       agencyName,
     }),
+    context: opts.context,
   });
 }

@@ -582,18 +582,22 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
   const [name, setName] = useState(agency.name);
   const [brandName, setBrandName] = useState(agency.brandName);
   const [reportEmail, setReportEmail] = useState(agency.reportEmail ?? "");
+  const [replyToEmail, setReplyToEmail] = useState(agency.replyToEmail ?? "");
   const [pending, start] = useTransition();
   const isHouse = agency.kind === "HOUSE";
   const params = useSearchParams();
   const googleResult = GOOGLE_RESULT[params.get("google") ?? ""] ?? META_RESULT[params.get("meta") ?? ""];
   const clientCount = agency._count.clients;
   const dirty =
-    name !== agency.name || brandName !== agency.brandName || reportEmail !== (agency.reportEmail ?? "");
+    name !== agency.name ||
+    brandName !== agency.brandName ||
+    reportEmail !== (agency.reportEmail ?? "") ||
+    replyToEmail !== (agency.replyToEmail ?? "");
 
   function save(e: React.FormEvent) {
     e.preventDefault();
     start(async () => {
-      const r = await updateAgency(agency.id, { name, brandName, reportEmail });
+      const r = await updateAgency(agency.id, { name, brandName, reportEmail, replyToEmail });
       if (r.ok) {
         toast.success("Details saved");
         router.refresh();
@@ -742,6 +746,19 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
                   onChange={(e) => setReportEmail(e.target.value)}
                 />
                 <p className="text-xs text-muted-foreground">Where the agency owner gets reports.</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="agency-reply-to">Client reply-to email</Label>
+                <Input
+                  id="agency-reply-to"
+                  type="email"
+                  value={replyToEmail}
+                  onChange={(e) => setReplyToEmail(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Where client replies go when email is sent in this agency&apos;s name from the platform account.
+                  Without it, that email isn&apos;t sent.
+                </p>
               </div>
               <div className="flex justify-end pt-1">
                 <Button type="submit" size="sm" disabled={pending || !dirty}>

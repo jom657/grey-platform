@@ -3,6 +3,7 @@
 import prisma from "@/lib/prisma";
 import { getPlatformBrand } from "@/lib/platform/brand";
 import { sendEmail, getUnsubscribeUrl, getTaskUrl, getProjectUrl, getAppUrl } from "@/lib/email";
+import { emailContextForUser } from "@/lib/email-context";
 import { EmailType, EmailStatus, EmailFrequency } from "@prisma/client";
 import {
   TaskAssignedEmail,
@@ -626,6 +627,8 @@ async function sendEmailNow(
       to: userEmail,
       subject,
       react: emailComponent,
+      // Team members get team email; a CLIENT user's goes as the project's agency.
+      context: await emailContextForUser(userId, data.projectId),
     });
 
     return result;
@@ -861,6 +864,7 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
         to: prefs.user.email,
         subject: `Your daily task digest - ${format(now, "MMM d, yyyy")}`,
         react: emailComponent,
+        context: await emailContextForUser(prefs.userId),
       });
 
       if (result.success) {
@@ -1006,6 +1010,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
         to: prefs.user.email,
         subject: `Your weekly task digest - Week of ${format(weekStart, "MMM d")}`,
         react: emailComponent,
+        context: await emailContextForUser(prefs.userId),
       });
 
       if (result.success) {

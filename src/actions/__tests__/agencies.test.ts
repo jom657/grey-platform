@@ -138,6 +138,26 @@ describe("agency records", () => {
     expect(db.agency.update.mock.calls[0][0].data).not.toHaveProperty("kind");
   });
 
+  it("saves the client reply-to address (Task E1), trimmed and lower-cased; blank clears it", async () => {
+    expect(await updateAgency("a1", { replyToEmail: "  Team@Bravo.test " })).toEqual({ ok: true });
+    expect(db.agency.update.mock.calls[0][0].data).toEqual({ replyToEmail: "team@bravo.test" });
+    expect(await updateAgency("a1", { replyToEmail: "  " })).toEqual({ ok: true });
+    expect(db.agency.update.mock.calls[1][0].data).toEqual({ replyToEmail: null });
+  });
+
+  it("refuses a reply-to that isn't one plain address (it goes in a header)", async () => {
+    for (const bad of ["nope", "a@b.test\r\nBcc: x@evil.test", "A <a@b.test>", "a@b.test, c@d.test"]) {
+      expect(await updateAgency("a1", { replyToEmail: bad })).toMatchObject({ ok: false });
+    }
+    expect(db.agency.update).not.toHaveBeenCalled();
+  });
+
+  it("only the team sets the reply-to address", async () => {
+    as("CLIENT");
+    await expect(updateAgency("a1", { replyToEmail: "x@y.test" })).rejects.toThrow("Forbidden");
+    expect(db.agency.update).not.toHaveBeenCalled();
+  });
+
   it("refuses to delete the house agency", async () => {
     expect(await deleteAgency(HOUSE_AGENCY_ID)).toMatchObject({ ok: false });
     expect(db.agency.delete).not.toHaveBeenCalled();

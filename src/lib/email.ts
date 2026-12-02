@@ -1,9 +1,23 @@
 import { findWhiteLabelRecipients } from './agencies/recipients';
 import { sendEmailViaGmail, type GmailAttachment } from './gmail';
 import { assertOutboundAllowed } from './platform/outbound';
-import { houseAgencySender, pickSenderKind, platformSender } from './platform/sender';
+import { hasSenderContext, pickSender, platformSender, type SenderContext } from './platform/sender';
 
 export type SendEmailAttachment = GmailAttachment;
+
+/**
+ * Team email marker: mail to the platform team or to agency staff (notifications,
+ * digests, team and agency sign-in codes). Goes out only from the grey account in
+ * the platform's name, never an agency's Gmail.
+ */
+export const TEAM_EMAIL = 'team' as const;
+
+/**
+ * Who an email is for. Client-facing mail names the client account, project or
+ * agency it is about, and the sender is that agency (pickSender); team mail says
+ * TEAM_EMAIL. Required, so a client send can't go out without an agency.
+ */
+export type EmailContext = SenderContext | typeof TEAM_EMAIL;
 
 export interface SendEmailOptions {
   to: string | string[];
@@ -12,11 +26,7 @@ export interface SendEmailOptions {
   react: React.ReactElement;
   text?: string;
   attachments?: SendEmailAttachment[];
-  replyTo?: string;
-  /** Display name for mail to Magnet's own clients. The platform sender always uses the platform brand. */
-  fromName?: string;
-  /** Agency-facing mail (e.g. agency sign-in codes): only ever the platform grey sender. */
-  platformOnly?: boolean;
+  context: EmailContext;
 }
 
 export interface SendEmailResult {
@@ -32,10 +42,11 @@ export interface SendEmailResult {
  * white-label client: their addresses are dropped here, and if the lookup fails
  * nothing is sent, because a stray email would expose us to them.
  *
- * Then the sender (src/lib/platform/sender.ts): Magnet's own clients get mail in
- * Magnet's name (its own Gmail connection, else the grey account named Magnet);
- * everything else (team mail included) goes out as the platform grey account. No
- * sender → nothing is sent. There is no server-setting Gmail.
+ * Then the sender (src/lib/platform/sender.ts), from `context`, never from the
+ * recipients: client mail goes in its agency's name (pickSender: the agency's own
+ * Gmail, else the grey account with the agency's brand and Reply-To), team mail
+ * from the grey account in the platform's name. No sender → nothing is sent.
+ * There is no server-setting Gmail.
  */
 export async function sendEmail({
   to,
@@ -44,10 +55,14 @@ export async function sendEmail({
   react,
   text,
   attachments,
-  replyTo,
-  fromName,
-  platformOnly,
+  context,
 }: SendEmailOptions): Promise<SendEmailResult> {
+  const team = context === TEAM_EMAIL;
+  if (!team && !hasSenderContext(context)) {
+    console.error('[email] client email without a context (client, project or agency), not sending');
+    return { success: false, error: 'No email context, email not sent' };
+  }
+
   const toList = Array.isArray(to) ? to : [to];
   let blockedEmails: Set<string>;
   try {
@@ -72,37 +87,31 @@ export async function sendEmail({
   const finalTo = Array.isArray(to) ? to : [to];
   for (const r of [...finalTo, ...(cc ?? [])]) assertOutboundAllowed('email', r);
 
-  let kind: 'house' | 'platform';
-  try {
-    kind = platformOnly ? 'platform' : await pickSenderKind([...finalTo, ...(cc ?? [])]);
-  } catch (err) {
-    console.error('[email] sender check failed, not sending:', err instanceof Error ? err.message : err);
-    return { success: false, error: 'Could not choose a sender, email not sent' };
-  }
   let sender;
+  let replyTo: string | undefined;
   try {
-    sender = kind === 'house' ? await houseAgencySender() : await platformSender();
+    if (team) {
+      sender = await platformSender();
+      if (!sender) {
+        console.warn('[email] platform sender not connected, email not sent');
+        return { success: false, error: 'Platform sender not connected' };
+      }
+    } else {
+      const picked = await pickSender(context);
+      if (picked.kind === 'NONE') {
+        console.warn(`[email] no agency sender (${picked.reason}), email not sent`);
+        return { success: false, error: picked.reason };
+      }
+      sender = picked.sender;
+      replyTo = picked.replyTo;
+    }
   } catch (err) {
     console.error('[email] sender failed, not sending:', err instanceof Error ? err.message : err);
     return { success: false, error: 'Could not reach the sender, email not sent' };
   }
-  if (!sender) {
-    console.warn(`[email] ${kind} sender not connected, email not sent`);
-    return { success: false, error: kind === 'house' ? 'Agency sender not connected' : 'Platform sender not connected' };
-  }
 
-  const result = await sendEmailViaGmail({
-    to,
-    cc,
-    subject,
-    react,
-    text,
-    attachments,
-    replyTo,
-    // The platform sender never takes a caller's name: it may be Magnet's.
-    fromName: kind === 'house' ? fromName : undefined,
-    sender,
-  });
+  // The display name is the sender's: the agency's brand or the platform's.
+  const result = await sendEmailViaGmail({ to, cc, subject, react, text, attachments, replyTo, sender });
   return {
     success: result.success,
     id: result.messageId,

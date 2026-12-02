@@ -101,6 +101,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
           email: result.clientEmail,
           name: clientName,
           projectNames: project ? [project.name] : [],
+          context: { projectId },
         });
         emailSent = true;
       } catch (err) {
