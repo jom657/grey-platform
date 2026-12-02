@@ -38,6 +38,7 @@ jobs:
       ANALYTICS_WRITER_URL: postgresql://analytics_ci_writer:ci-writer-password-only@localhost:5432/platform_ci
       ANALYTICS_READER_URL: postgresql://analytics_ci_reader:ci-reader-password-only@localhost:5432/platform_ci
       ANALYTICS_TENANT_URL: postgresql://analytics_ci_tenant:ci-tenant-password-only@localhost:5432/platform_ci
+      ANALYTICS_BACKUP_URL: postgresql://analytics_ci_backup:ci-backup-password-only@localhost:5432/platform_ci
       OUTBOUND_MODE: "off"
       AUTH_SECRET: ci-only-secret
       NEXT_TELEMETRY_DISABLED: "1"
@@ -123,6 +124,20 @@ jobs:
       # Must run, not skip: the suite fails when CI=true and the bootstrap is missing.
       - name: Analytics roles and grants (C1)
         run: npm run test:analytics-roles
+
+      # pg_dump must match the server's major version, so use the one inside the
+      # Postgres service container (the runner's client may be older).
+      - name: pg_dump from the Postgres image
+        run: |
+          printf '#!/bin/sh\nexec docker exec -i %s pg_dump "$@"\n' "${{ job.services.postgres.id }}" | sudo tee /usr/local/bin/pg_dump_server >/dev/null
+          sudo chmod +x /usr/local/bin/pg_dump_server
+          pg_dump_server --version
+
+      # Must run, not skip: the suite fails when CI=true and anything is missing.
+      - name: Analytics schema, RLS and partitions (C2)
+        run: npm run test:analytics-schema
+        env:
+          PG_DUMP_BIN: pg_dump_server
 
       - name: Build
         run: npm run build

@@ -10,7 +10,8 @@ manages only `public` and doesn't see these schemas.
 |---|---|
 | `bootstrap-roles.sql` | Roles. Run **once per environment by a superuser** (psql). |
 | `migrations/NNNN_name.sql` | Forward-only SQL, applied in order by `migrate.ts`. Never edit an applied file (checksums are verified); add a new one. No `BEGIN`/`COMMIT` inside a file: the runner wraps each file in a transaction. |
-| `migrate.ts` | The runner. Refuses non-`platform_*` databases and PostgreSQL < 15. Ledger: `analytics_meta.migrations`. |
+| `migrate.ts` | The runner. Refuses non-`platform_*` databases and PostgreSQL < 15. Ledger: `analytics_meta.migrations`. Recreates the identity views after the migrations. |
+| `views/*.sql` | `analytics_meta.client` and `analytics_meta.source`, `security_barrier` views over the app tables (writer and reader only). Not migrations: dropped before every `prisma migrate deploy` and recreated after, so analytics migrations must not depend on them. |
 
 ## Roles
 
@@ -101,5 +102,22 @@ setting first. CI runs the same script as its container's superuser with env `ci
 ## Deploys
 
 `prisma/deploy-migrate.ts` (Railway `preDeployCommand`) takes the advisory lock,
-runs `prisma migrate deploy`, then `runAnalyticsMigrations` on the same
-connection. `npx tsx analytics-db/migrate.ts` takes the same lock.
+drops the identity views, runs `prisma migrate deploy` (Postgres refuses to alter a
+column a view uses), then `runAnalyticsMigrations` on the same connection, which
+recreates the views. If Prisma fails, the views are restored before the deploy
+fails. `npx tsx analytics-db/migrate.ts` takes the same lock.
+
+## Partitions and security (C2)
+
+- `analytics_meta.ensure_partitions(p_from date default null)` creates the current
+  month plus 3 ahead (UTC) for every partitioned table in `analytics_fact`, plus
+  earlier months back to `p_from` (at most 24 months) for a backfill. It is
+  `SECURITY DEFINER`, so leaves are always owned by the migration role whichever
+  role calls it; the writer may execute it (the daily job). Leaves get SELECT for
+  `analytics_backup` only. There is no DEFAULT partition.
+- A new client table in dim/fact/agg must call
+  `SELECT analytics_meta.secure_table('schema.table');` in its migration
+  (grants, forced RLS, the three policies). `npm run test:analytics-schema` fails otherwise.
+- Tenant policies read `client_key = ANY ((SELECT analytics_meta.tenant_client_keys())::int[])`:
+  the scalar subquery runs once per query; the cast makes `ANY` take the array
+  form (without it, `ANY ((SELECT ...))` parses as a subquery and fails).

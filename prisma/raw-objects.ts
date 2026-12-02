@@ -21,4 +21,11 @@ export const RAW_OBJECTS: readonly RawObject[] = [
   { name: "column_sync_task_completed_at", kind: "function", table: "Column" },
   // A4: one OVERDUE notice per (user, task, dueDate).
   { name: "Notification_overdue_once_idx", kind: "index", table: "Notification" },
+  // C2: connected properties are immutable identities (analytics store design §3).
+  { name: "trg_client_data_source_id_guard", kind: "trigger", table: "ClientDataSourceId" },
+  { name: "trg_client_data_source_id_no_truncate", kind: "trigger", table: "ClientDataSourceId" },
+  { name: "client_data_source_id_guard", kind: "function", table: "ClientDataSourceId" },
+  { name: "trg_client_data_source_guard", kind: "trigger", table: "ClientDataSource" },
+  { name: "trg_client_data_source_no_truncate", kind: "trigger", table: "ClientDataSource" },
+  { name: "client_data_source_guard", kind: "function", table: "ClientDataSource" },
 ];

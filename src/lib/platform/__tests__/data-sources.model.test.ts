@@ -67,9 +67,8 @@ run("per-client data sources", () => {
 
   afterAll(async () => {
     const clients = [clientA, clientA2, clientB];
-    await sql(`DELETE FROM "ClientDataSourceId" WHERE "dataSourceId" IN (SELECT id FROM "ClientDataSource" WHERE "clientAccountId" = ANY($1))`, [clients]);
-    await sql(`DELETE FROM "ClientDataSource" WHERE "clientAccountId" = ANY($1)`, [clients]);
-    await sql(`DELETE FROM "ClientConnection" WHERE "clientAccountId" = ANY($1)`, [clients]);
+    // ClientDataSourceId rows can't be deleted directly (C2 trigger); deleting the
+    // client cascades to its connections, data sources and ids.
     await sql(`DELETE FROM "ClientAccount" WHERE id = ANY($1)`, [clients]);
     await sql(`DELETE FROM "Agency" WHERE id = ANY($1)`, [[agencyA, agencyB]]);
     await pool?.end();

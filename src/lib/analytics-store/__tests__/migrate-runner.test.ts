@@ -3,6 +3,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import {
   checksum,
+  dropIdentityViews,
+  listIdentityViewFiles,
   listMigrationFiles,
   runAnalyticsMigrations,
   type MigrationClient,
@@ -138,5 +140,59 @@ describe("analytics migration runner: applying", () => {
   it("ships 0001_schemas.sql in the default directory", () => {
     const files = listMigrationFiles();
     expect(files[0]).toMatchObject({ version: "0001", name: "schemas" });
+  });
+
+  it("ships the C2 migrations in order", () => {
+    expect(listMigrationFiles().map((f) => f.id)).toEqual([
+      "0001_schemas",
+      "0002_meta",
+      "0003_dim",
+      "0004_fact",
+      "0005_agg",
+      "0006_rls",
+      "0007_partitions",
+      "0008_api_views",
+    ]);
+  });
+});
+
+describe("analytics identity views (analytics_meta.client / source)", () => {
+  const A = "CREATE SCHEMA IF NOT EXISTS a_test;\n";
+
+  it("ships client.sql and source.sql: security_barrier, explicit columns, writer and reader only", () => {
+    const files = listIdentityViewFiles();
+    expect(files.map((f) => f.view)).toEqual(["analytics_meta.client", "analytics_meta.source"]);
+    for (const f of files) {
+      expect(f.sql).toMatch(new RegExp(`CREATE VIEW ${f.view.replace(".", "\\.")} WITH \\(security_barrier = true\\)`));
+      expect(f.sql).not.toMatch(/SELECT\s+\*|\.\*/);
+      const grants = [...f.sql.matchAll(/^GRANT .*$/gm)].map((m) => m[0]);
+      expect(grants).toEqual([`GRANT SELECT ON ${f.view} TO analytics_writer, analytics_reader;`]);
+      expect(f.sql).toMatch(new RegExp(`REVOKE ALL ON ${f.view.replace(".", "\\.")} FROM PUBLIC`));
+      expect(f.sql).not.toMatch(/analytics_tenant|analytics_backup/);
+    }
+  });
+
+  it("the runner drops and recreates them in one transaction after the migrations", async () => {
+    const dir = migrationsDir({ "0001_a.sql": A });
+    const { client, calls } = fakeClient({ applied: [{ version: "0001", name: "a", checksum: checksum(A) }] });
+    await runAnalyticsMigrations(client, { dir, ...quiet });
+    const drop = calls.indexOf("DROP VIEW IF EXISTS analytics_meta.client, analytics_meta.source");
+    expect(drop).toBeGreaterThan(0);
+    expect(calls[drop - 1]).toBe("BEGIN");
+    expect(calls[drop + 1]).toMatch(/^-- analytics_meta\.client/);
+    expect(calls[drop + 2]).toMatch(/^-- analytics_meta\.source/);
+    expect(calls[drop + 3]).toBe("COMMIT");
+  });
+
+  it("the runner leaves them alone until 0001 is applied", async () => {
+    const { client, calls } = fakeClient({});
+    await runAnalyticsMigrations(client, { dir: migrationsDir({}), ...quiet });
+    expect(calls.some((s) => /VIEW/.test(s))).toBe(false);
+  });
+
+  it("dropIdentityViews issues one DROP VIEW IF EXISTS", async () => {
+    const { client, calls } = fakeClient({});
+    await dropIdentityViews(client);
+    expect(calls).toEqual(["DROP VIEW IF EXISTS analytics_meta.client, analytics_meta.source"]);
   });
 });

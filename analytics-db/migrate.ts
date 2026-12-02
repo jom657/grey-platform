@@ -18,7 +18,45 @@ export type MigrationClient = {
 export type MigrationFile = { version: string; name: string; id: string; sql: string; checksum: string };
 
 const DEFAULT_DIR = path.join(__dirname, "migrations");
+export const IDENTITY_VIEWS_DIR = path.join(__dirname, "views");
 const FILE_RE = /^(\d{4})_([a-z0-9_]+)\.sql$/;
+const VIEW_FILE_RE = /^([a-z][a-z0-9_]*)\.sql$/;
+
+// Identity views over app tables (analytics_meta.client, analytics_meta.source;
+// design §3). Postgres refuses to alter a column a view depends on, so
+// prisma/deploy-migrate.ts drops them before `prisma migrate deploy` and the
+// runner recreates them from analytics-db/views/*.sql after the analytics
+// migrations. Each file creates the view named after it in analytics_meta.
+// Analytics migrations must not depend on these views.
+export function listIdentityViewFiles(dir: string = IDENTITY_VIEWS_DIR): { view: string; sql: string }[] {
+  return readdirSync(dir)
+    .sort()
+    .flatMap((entry) => {
+      const m = VIEW_FILE_RE.exec(entry);
+      return m ? [{ view: `analytics_meta.${m[1]}`, sql: readFileSync(path.join(dir, entry), "utf8") }] : [];
+    });
+}
+
+/** Drops the identity views if they exist (autocommit; the schema may not exist yet). */
+export async function dropIdentityViews(client: MigrationClient, dir: string = IDENTITY_VIEWS_DIR): Promise<void> {
+  const views = listIdentityViewFiles(dir).map((f) => f.view);
+  if (views.length) await client.query(`DROP VIEW IF EXISTS ${views.join(", ")}`);
+}
+
+/** Drops and recreates the identity views in one transaction, so readers never see them missing. */
+export async function recreateIdentityViews(client: MigrationClient, dir: string = IDENTITY_VIEWS_DIR): Promise<void> {
+  const files = listIdentityViewFiles(dir);
+  if (!files.length) return;
+  await client.query("BEGIN");
+  try {
+    await client.query(`DROP VIEW IF EXISTS ${files.map((f) => f.view).join(", ")}`);
+    for (const f of files) await client.query(f.sql);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw new Error(`analytics identity views failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
 const MIN_SERVER_VERSION = 150000; // security_invoker views (design §7)
 
 /** sha256 of the file with line endings normalised and any BOM removed, so a Windows checkout matches. */
@@ -43,7 +81,7 @@ export function listMigrationFiles(dir: string = DEFAULT_DIR): MigrationFile[] {
 
 export async function runAnalyticsMigrations(
   client: MigrationClient,
-  opts: { dir?: string; log?: (msg: string) => void } = {},
+  opts: { dir?: string; viewsDir?: string; log?: (msg: string) => void } = {},
 ): Promise<{ applied: string[]; skipped: string[] }> {
   const log = opts.log ?? ((msg: string) => console.log(`[analytics-migrate] ${msg}`));
 
@@ -104,6 +142,12 @@ export async function runAnalyticsMigrations(
       throw new Error(`analytics migration ${file.id} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     result.applied.push(file.id);
+  }
+  // Identity views need 0001 (schema, roles). Recreated on every run, so they
+  // come back after deploy-migrate drops them and pick up any view file change.
+  if (done.has("0001") || result.applied.some((id) => id.startsWith("0001_"))) {
+    await recreateIdentityViews(client, opts.viewsDir);
+    log("identity views recreated");
   }
   log(`${result.applied.length} applied, ${result.skipped.length} already applied`);
   return result;
