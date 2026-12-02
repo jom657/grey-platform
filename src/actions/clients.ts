@@ -312,21 +312,24 @@ export async function setClientAccountProject(
 ): Promise<void> {
   await requireAdminOrManager();
 
-  // The previous client's portal users lose any project whose client changes (E2 review).
-  const before = await snapshotProjectClients([...(await projectIdsOfClient(clientAccountId)), ...(projectId ? [projectId] : [])]);
-
+  // The previous client's portal users lose any project whose client changes
+  // (E2 review): snapshot, client write and release in one transaction.
   if (projectId === null) {
-    await prisma.project.updateMany({
-      where: { clientAccountId },
-      data: { clientAccountId: null, magnetClientId: null },
+    await prisma.$transaction(async (tx) => {
+      const before = await snapshotProjectClients(await projectIdsOfClient(clientAccountId, tx), tx);
+      await tx.project.updateMany({
+        where: { clientAccountId },
+        data: { clientAccountId: null, magnetClientId: null },
+      });
+      await releasePortalUsersOnClientChange(before, tx);
     });
-    await releasePortalUsersOnClientChange(before);
     revalidatePath("/analytics/clients");
     revalidatePath("/analytics");
     return;
   }
 
   await prisma.$transaction(async (tx) => {
+    const before = await snapshotProjectClients([...(await projectIdsOfClient(clientAccountId, tx)), projectId], tx);
     const account = await tx.clientAccount.findUnique({
       where: { id: clientAccountId },
       select: { magnetClientId: true, agencyId: true },
@@ -364,8 +367,8 @@ export async function setClientAccountProject(
         magnetClientId: account.magnetClientId,
       },
     });
+    await releasePortalUsersOnClientChange(before, tx);
   });
-  await releasePortalUsersOnClientChange(before);
 
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");

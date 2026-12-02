@@ -8,7 +8,7 @@ import prisma from "@/lib/prisma";
 import { appUrl } from "@/lib/app-url";
 import { saveConnection } from "@/lib/agencies/connections";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
-import { agencyMailboxAllowed } from "@/lib/agencies/mailbox";
+import { saveAgencyMailbox } from "@/lib/agencies/mailbox";
 import {
   agencyMayConnect,
   exchangeAgencyGoogleCode,
@@ -58,12 +58,16 @@ async function store(
   if (state.service === "GOOGLE_GMAIL" || state.service === "GOOGLE_DRIVE") {
     // The sender needs the address it sends as; no address, nothing saved.
     if (!email) return false;
-    // One mailbox per sender (E2 review): never another agency's Gmail or the grey account's.
-    if (state.service === "GOOGLE_GMAIL" && !(await agencyMailboxAllowed(state.agencyId, email))) {
-      console.warn("[agency-google] Gmail address already used by another agency or the platform account, not saved");
-      return false;
+    if (state.service === "GOOGLE_GMAIL") {
+      // One mailbox per sender (E2 review): never another agency's Gmail or the
+      // grey account's. Lock, check and save run in one transaction.
+      if (!(await saveAgencyMailbox(state.agencyId, { refreshToken, accountEmail: email }, oauthClientId))) {
+        console.warn("[agency-google] Gmail address already used by another agency or the platform account, not saved");
+        return false;
+      }
+    } else {
+      await saveConnection(state.agencyId, state.service, { refreshToken, accountEmail: email }, email, oauthClientId);
     }
-    await saveConnection(state.agencyId, state.service, { refreshToken, accountEmail: email }, email, oauthClientId);
   } else if (state.service === "GOOGLE_ADS") {
     const managerCustomerId = state.managerCustomerId ?? "";
     if (!managerCustomerId) return false;

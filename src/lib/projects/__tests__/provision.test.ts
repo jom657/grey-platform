@@ -13,6 +13,8 @@ jest.mock("@/lib/prisma", () => ({
       create: jest.fn(async () => ({ id: "p1" })),
       update: jest.fn(),
     },
+    // The client link and the portal release run in one transaction (E2 review).
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(jest.requireMock("@/lib/prisma").default)),
   },
 }));
 jest.mock("@/lib/vault/queue", () => ({ enqueueVaultCollection: jest.fn() }));

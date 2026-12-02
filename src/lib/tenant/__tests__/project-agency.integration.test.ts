@@ -249,6 +249,57 @@ run("Project.agencyId enforced by the database", () => {
     expect(await prisma.user.findUnique({ where: { id: u.id }, select: { isActive: true } })).toEqual({ isActive: false });
   }, 30_000);
 
+  it("two agencies racing to connect the same Gmail address: exactly one is saved (E2 review)", async () => {
+    // The rows are throwaway test logins: a test-only key when none is set.
+    const hadKey = !!(process.env.AGENT_ENCRYPTION_KEY || process.env.AGENT_ENCRYPTION_KEYS);
+    if (!hadKey) process.env.AGENT_ENCRYPTION_KEY = "ab".repeat(32);
+    const { saveAgencyMailbox } = await import("@/lib/agencies/mailbox");
+    const email = `${tag.toLowerCase()}-mailbox@example.test`;
+    const results = await Promise.all([
+      saveAgencyMailbox(A, { refreshToken: "rt-a", accountEmail: email }, "plat-id"),
+      saveAgencyMailbox(B, { refreshToken: "rt-b", accountEmail: email.toUpperCase() }, "plat-id"),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const rows = (
+      await pool.query(`SELECT "agencyId" FROM "AgencyConnection" WHERE service = 'GOOGLE_GMAIL' AND lower(label) = lower($1)`, [email])
+    ).rows;
+    expect(rows).toHaveLength(1);
+    await pool.query(`DELETE FROM "AgencyConnection" WHERE "agencyId" IN ($1, $2) AND service = 'GOOGLE_GMAIL'`, [A, B]);
+    if (!hadKey) delete process.env.AGENT_ENCRYPTION_KEY;
+  }, 30_000);
+
+  it("the client write and the portal release roll back together; the release is idempotent (E2 review)", async () => {
+    const { releasePortalUsersOnClientChange, snapshotProjectClients } = await import("@/lib/agencies/portal-access");
+    const c1 = await newClient("rbA", A);
+    const c2 = await newClient("rbA2", A);
+    const p = await newProject("rbP", c1, A);
+    const email = `${tag.toLowerCase()}-rollback@example.test`;
+    const u = await prisma.user.create({ data: { email, role: "CLIENT", isActive: true, clientOf: { connect: { id: p } } } });
+
+    // A failure after both writes: neither the new client nor the release survives.
+    await expect(
+      prisma.$transaction(async (tx: typeof prisma) => {
+        const before = await snapshotProjectClients([p], tx);
+        await tx.project.update({ where: { id: p }, data: { clientAccountId: c2 } });
+        expect(await releasePortalUsersOnClientChange(before, tx)).toBe(1);
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    const rolledBack = await prisma.project.findUnique({ where: { id: p }, select: { clientAccountId: true, clientUsers: { select: { id: true } } } });
+    expect(rolledBack).toEqual({ clientAccountId: c1, clientUsers: [{ id: u.id }] });
+    expect(await prisma.user.findUnique({ where: { id: u.id }, select: { isActive: true } })).toEqual({ isActive: true });
+
+    // Committed: done once, and a second run changes nothing.
+    const before = await snapshotProjectClients([p]);
+    await prisma.$transaction(async (tx: typeof prisma) => {
+      await tx.project.update({ where: { id: p }, data: { clientAccountId: c2 } });
+      await releasePortalUsersOnClientChange(before, tx);
+    });
+    expect(await releasePortalUsersOnClientChange(before)).toBe(0);
+    const after = await prisma.project.findUnique({ where: { id: p }, select: { clientAccountId: true, clientUsers: { select: { id: true } } } });
+    expect(after).toEqual({ clientAccountId: c2, clientUsers: [] });
+  }, 30_000);
+
   describe("a copied white-label project (no client, keeps its agency)", () => {
     let copyId: string;
     let copyTaskId: string;

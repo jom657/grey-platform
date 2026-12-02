@@ -160,10 +160,15 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
       );
       clientAccountId = ensured.id;
       // The project takes its client's agency (the composite FK requires it).
-      const before = await snapshotProjectClients([projectId]);
-      await prisma.project.update({ where: { id: projectId }, data: { clientAccountId, agencyId: agency.id } });
-      // Portal users of the project's earlier (client-less) life don't carry over (E2 review).
-      await releasePortalUsersOnClientChange(before);
+      // Portal users of the project's earlier (client-less) life don't carry
+      // over (E2 review); one transaction with the client write.
+      const linkedClientId = clientAccountId;
+      const agencyId = agency.id;
+      await prisma.$transaction(async (tx) => {
+        const before = await snapshotProjectClients([projectId], tx);
+        await tx.project.update({ where: { id: projectId }, data: { clientAccountId: linkedClientId, agencyId } });
+        await releasePortalUsersOnClientChange(before, tx);
+      });
     }
     const added = serviceCodes.length > 0 && clientAccountId ? await addProjectServices(projectId, serviceCodes) : 0;
     const rows = await listProjectServiceRows(projectId);

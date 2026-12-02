@@ -5,7 +5,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { appUrl } from "@/lib/app-url";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
-import { savePlatformConnection } from "@/lib/platform/connections";
+import { PlatformMailboxTakenError, savePlatformConnection } from "@/lib/platform/connections";
 import {
   clearPlatformGoogleCache,
   exchangePlatformGoogleCode,
@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
     if (!(await platformAccountAllowed(email))) return back("wrong_account");
     await savePlatformConnection("GOOGLE", { refreshToken }, email);
   } catch (err) {
+    if (err instanceof PlatformMailboxTakenError) return back("wrong_account");
     console.error("[platform-google] connect failed:", err instanceof Error ? err.message : "error");
     return back("error");
   }

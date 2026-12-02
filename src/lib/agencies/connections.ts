@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "crypto";
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { decryptKey, encryptKey } from "@/lib/agents/security/crypto";
 import type { AgencyService } from "./constants";
@@ -24,9 +25,11 @@ export async function saveConnection(
   label: string | null,
   /** Google logins: the OAuth client the grant was made on (B4 reconnect flag). Others leave it as is. */
   oauthClientId?: string,
+  /** A transaction to write in (the Gmail mailbox guard, src/lib/agencies/mailbox.ts). */
+  db: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<void> {
   const secretsEnc = encryptKey(JSON.stringify(secrets));
-  await prisma.agencyConnection.upsert({
+  await db.agencyConnection.upsert({
     where: { agencyId_service: { agencyId, service } },
     create: { agencyId, service, secretsEnc, label, oauthClientId },
     update: { secretsEnc, label, status: "CONNECTED", lastError: null, ...(oauthClientId ? { oauthClientId } : {}) },

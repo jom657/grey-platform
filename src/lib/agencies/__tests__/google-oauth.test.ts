@@ -5,6 +5,13 @@ jest.mock("@/lib/auth", () => ({ auth: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
+    // The mailbox guard (E2 review): one transaction under an advisory lock.
+    $queryRaw: jest.fn(async () => [{}]),
+    $transaction: jest.fn(async (arg: unknown) =>
+      typeof arg === "function"
+        ? (arg as (tx: unknown) => unknown)(jest.requireMock("@/lib/prisma").default)
+        : Promise.all(arg as unknown[]),
+    ),
     user: { findUnique: jest.fn() },
     agency: { findUnique: jest.fn() },
     // The one-mailbox guard (E2 review) reads these.
@@ -236,7 +243,7 @@ describe("callback route", () => {
     const idToken = `h.${Buffer.from(JSON.stringify({ email: "Info@Magnet.test", email_verified: true })).toString("base64url")}.s`;
     tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
     await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
-    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "info@magnet.test" }, "info@magnet.test", "plat-id");
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "info@magnet.test" }, "info@magnet.test", "plat-id", expect.anything());
   });
 
   it("never saves a white-label agency's own Drive login, even with a valid state", async () => {
@@ -303,6 +310,6 @@ describe("one mailbox per sender (E2 review)", () => {
     gmailRows = [{ agencyId: "a1", label: "hello@bravo.test" }];
     gmailLogin("hello@bravo.test");
     await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
-    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "hello@bravo.test" }, "hello@bravo.test", "plat-id");
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "hello@bravo.test" }, "hello@bravo.test", "plat-id", expect.anything());
   });
 });

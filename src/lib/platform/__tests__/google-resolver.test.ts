@@ -4,15 +4,18 @@
 // Whose Google login an agency's work uses (every agency, Magnet included, Task
 // B0): the agency's own connection → the platform grey account (GBP, Gmail,
 // Drive) → fail. There is no server-setting login to fall back to.
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("@/lib/prisma", () => {
+  const db: Record<string, unknown> = {
     agency: { findUnique: jest.fn() },
     agencyConnection: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     platformConnection: { findUnique: jest.fn(), updateMany: jest.fn(), upsert: jest.fn(), deleteMany: jest.fn() },
     clientAccount: { findMany: jest.fn(async () => []) },
-  },
-}));
+    // The mailbox guard (E2 review) runs in a transaction under an advisory lock.
+    $queryRaw: jest.fn(async () => [{}]),
+  };
+  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  return { __esModule: true, default: db };
+});
 jest.mock("@/lib/agents/security/crypto", () => ({
   encryptKey: (s: string) => `enc:${s}`,
   decryptKey: (s: string) => s.replace(/^enc:/, ""),
@@ -29,6 +32,7 @@ import {
   PlatformConnectionError,
   getPlatformConnection,
   savePlatformConnection,
+  PlatformMailboxTakenError,
 } from "@/lib/platform/connections";
 import { clearPlatformGoogleCache, getPlatformGoogleToken } from "@/lib/platform/google";
 
@@ -359,5 +363,30 @@ describe("platformAccountAllowed", () => {
     process.env.PLATFORM_GOOGLE_EMAIL = "info@team.marketing";
     expect(await platformAccountAllowed("someone@else.test")).toBe(false);
     expect(await platformAccountAllowed("INFO@team.marketing")).toBe(true);
+  });
+});
+
+describe("grey account mailbox (E2 review)", () => {
+  const agencyGmail = prisma.agencyConnection.findMany as jest.Mock;
+
+  it("refuses a grey address that is already an agency's Gmail (any case), saving nothing", async () => {
+    agencyGmail.mockResolvedValueOnce([{ id: "conn_b" }]);
+    await expect(savePlatformConnection("GOOGLE", { refreshToken: "rt" }, "Ops@B.test")).rejects.toBeInstanceOf(PlatformMailboxTakenError);
+    expect(platUpsert).not.toHaveBeenCalled();
+    expect(agencyGmail.mock.calls[0][0].where).toMatchObject({ service: "GOOGLE_GMAIL", label: { equals: "ops@b.test", mode: "insensitive" } });
+  });
+
+  it("checks under the shared mailbox lock, inside the save's transaction", async () => {
+    agencyGmail.mockResolvedValueOnce([]);
+    await savePlatformConnection("GOOGLE", { refreshToken: "rt" }, "info@team.marketing");
+    expect((prisma as unknown as { $queryRaw: jest.Mock }).$queryRaw).toHaveBeenCalled();
+    expect((prisma as unknown as { $transaction: jest.Mock }).$transaction).toHaveBeenCalledTimes(1);
+    expect(platUpsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("the Ads manager row (no address) needs no mailbox check", async () => {
+    await savePlatformConnection("GOOGLE_ADS", { managerCustomerId: "123" }, null);
+    expect(agencyGmail).not.toHaveBeenCalled();
+    expect(platUpsert).toHaveBeenCalledTimes(1);
   });
 });

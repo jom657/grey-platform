@@ -45,3 +45,21 @@ it("unlinking (client → none) counts as a change too", async () => {
   db.project.findMany.mockResolvedValue([{ id: "E2_p1", clientAccountId: null, clientUsers: [{ id: "E2_u1" }] }]);
   expect(await releasePortalUsersOnClientChange(new Map([["E2_p1", "E2_c1"]]))).toBe(1);
 });
+
+it("is idempotent: a second run finds nothing left to drop", async () => {
+  db.project.findMany.mockResolvedValue([{ id: "E2_p1", clientAccountId: "E2_c2", clientUsers: [] }]);
+  expect(await releasePortalUsersOnClientChange(new Map([["E2_p1", "E2_c1"]]))).toBe(0);
+  expect(db.project.update).not.toHaveBeenCalled();
+  expect(db.user.updateMany).not.toHaveBeenCalled();
+});
+
+it("writes through the transaction it is given", async () => {
+  const tx = {
+    project: { findMany: jest.fn(async () => [{ id: "E2_p1", clientAccountId: null, clientUsers: [{ id: "E2_u1" }] }]), update: jest.fn() },
+    emailQueue: { updateMany: jest.fn() },
+    user: { updateMany: jest.fn() },
+  };
+  expect(await releasePortalUsersOnClientChange(new Map([["E2_p1", "E2_c1"]]), tx as never)).toBe(1);
+  expect(tx.project.update).toHaveBeenCalled();
+  expect(db.project.update).not.toHaveBeenCalled();
+});

@@ -11,7 +11,13 @@ jest.mock("@/lib/auth", () => ({ auth: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(async (ops: unknown[]) => Promise.all(ops)),
+    // The mailbox guard (E2 review): one transaction under an advisory lock.
+    $queryRaw: jest.fn(async () => [{}]),
+    $transaction: jest.fn(async (arg: unknown) =>
+      typeof arg === "function"
+        ? (arg as (tx: unknown) => unknown)(jest.requireMock("@/lib/prisma").default)
+        : Promise.all(arg as unknown[]),
+    ),
     user: { findUnique: jest.fn() },
     agency: { findUnique: jest.fn() },
     agencyConnection: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
@@ -169,6 +175,7 @@ describe("connect URLs use the platform client", () => {
       { refreshToken: "rt", accountEmail: "ops@b.test" },
       "ops@b.test",
       "plat-id",
+      expect.anything(),
     );
   });
 });

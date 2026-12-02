@@ -4,6 +4,7 @@
 // except to the token helpers in ./google.ts.
 import prisma from "@/lib/prisma";
 import { decryptKey, encryptKey } from "@/lib/agents/security/crypto";
+import { lockMailboxes, mailboxOfOtherAgency } from "@/lib/agencies/mailbox";
 
 /** GOOGLE: the grey account's OAuth grant. GOOGLE_ADS: the grey Ads manager account
  * (secrets `{ managerCustomerId }`); its calls use the GOOGLE grant (scope `adwords`). */
@@ -23,16 +24,37 @@ export class PlatformConnectionError extends Error {
   }
 }
 
+/** The grey account's address is already an agency's Gmail mailbox (E2 review): not saved. */
+export class PlatformMailboxTakenError extends Error {
+  constructor() {
+    super("This address is already an agency's Gmail: connect the platform account with its own address");
+    this.name = "PlatformMailboxTakenError";
+  }
+}
+
+/**
+ * Saves the grey account. For GOOGLE with an address, the mailbox rule is
+ * checked here, at the write (E2 review): under the shared mailbox lock, in one
+ * transaction, an address that is any agency's GOOGLE_GMAIL (case-insensitive)
+ * is refused with PlatformMailboxTakenError, so a racing agency connect can't
+ * slip in between the check and the save.
+ */
 export async function savePlatformConnection(
   service: PlatformService,
   secrets: { refreshToken: string } | { managerCustomerId: string },
   accountEmail: string | null,
 ): Promise<void> {
   const secretsEnc = encryptKey(JSON.stringify(secrets));
-  await prisma.platformConnection.upsert({
-    where: { service },
-    create: { service, secretsEnc, accountEmail },
-    update: { secretsEnc, accountEmail, status: "CONNECTED", lastError: null },
+  await prisma.$transaction(async (tx) => {
+    if (service === "GOOGLE" && accountEmail) {
+      await lockMailboxes(tx);
+      if (await mailboxOfOtherAgency(accountEmail, null, tx)) throw new PlatformMailboxTakenError();
+    }
+    await tx.platformConnection.upsert({
+      where: { service },
+      create: { service, secretsEnc, accountEmail },
+      update: { secretsEnc, accountEmail, status: "CONNECTED", lastError: null },
+    });
   });
 }
 
