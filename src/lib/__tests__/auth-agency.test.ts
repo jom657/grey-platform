@@ -35,7 +35,7 @@ describe("auth()", () => {
   it("an existing auth()-guarded action treats an agency user as signed out, without reading data", async () => {
     mockBaseAuth.mockResolvedValue(session("AGENCY"));
     const { getMyTasks } = await import("@/actions/tasks");
-    await expect(getMyTasks()).resolves.toEqual([]);
+    await expect(getMyTasks()).resolves.toEqual({ items: [], nextCursor: null, total: 0 });
     expect(userFindUnique).not.toHaveBeenCalled();
   });
 });

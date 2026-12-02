@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { scopeIsWhiteLabel } from "@/lib/agencies/features";
 import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
+import { listProjectsPage } from "@/lib/projects/list-page";
 import { CompanyOnlyPage } from "@/components/shared/CompanyOnlyPage";
 import { CreateProjectModal } from "@/components/project/create-project-modal";
 import { ProjectsTable } from "@/components/project/projects-table";
@@ -31,51 +32,9 @@ export default async function ProjectsPage() {
   // Only the list: a single project stays open, since Analytics and Automations
   // link to it and it holds the client's WhatsApp and analytics links.
   if (await scopeIsWhiteLabel(agencyScope)) return <CompanyOnlyPage />;
-  const projects = await prisma.project.findMany({
-    where: isClient
-      ? { clientUsers: { some: { id: session.user.id } } }
-      : projectScopeWhere(agencyScope),
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      status: true,
-      endedAt: true,
-      createdAt: true,
-      updatedAt: true,
-      magnetClientId: true,
-      kind: true,
-      owner: { select: { name: true } },
-      departments: { select: { name: true } },
-      // Services + the linked analytics business name come straight from the
-      // local ClientAccount now — no external magnet DB call on the list.
-      clientAccount: {
-        select: {
-          businessName: true,
-          clientServices: {
-            select: { code: true, packageKey: true, billingStatus: true },
-          },
-        },
-      },
-      members: { select: { id: true, name: true, image: true } },
-      clientUsers: { select: { id: true, name: true, image: true } },
-      columns: {
-        select: {
-          name: true,
-          isDone: true,
-          _count: { select: { tasks: true } },
-        },
-      },
-      _count: { select: { tasks: true, members: true, clientUsers: true } },
-    },
-    orderBy: { createdAt: "asc" },
+  const first = await listProjectsPage({
+    where: isClient ? { clientUsers: { some: { id: session.user.id } } } : projectScopeWhere(agencyScope),
   });
-
-  const projectsForTable = projects.map(({ clientAccount, ...p }) => ({
-    ...p,
-    services: clientAccount?.clientServices ?? [],
-    magnetBusinessName: clientAccount?.businessName ?? null,
-  }));
 
   return (
     <div className="p-6">
@@ -84,7 +43,12 @@ export default async function ProjectsPage() {
         {canManage && <CreateProjectModal defaultAgencyId={agencyScope} />}
       </div>
 
-      <ProjectsTable projects={projectsForTable} canManage={canManage} />
+      <ProjectsTable
+        projects={first.items}
+        initialNextCursor={first.nextCursor}
+        initialTotal={first.total}
+        canManage={canManage}
+      />
     </div>
   );
 }

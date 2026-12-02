@@ -18,7 +18,10 @@ import {
   verticalListSortingStrategy,
   horizontalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { moveMyTaskToColumn } from "@/actions/tasks";
+import { getMyTasks, moveMyTaskToColumn } from "@/actions/tasks";
+import { appendToColumns, groupMyTasks } from "@/lib/tasks/my-tasks-group";
+import { Button } from "@/components/ui/button";
+import { Loader2 } from "lucide-react";
 import { MyTaskCard } from "./my-task-card";
 import { MyTasksFilterBar, type MyTasksSortOption } from "./my-tasks-filter-bar";
 import { useBoardStore } from "@/stores/board-store";
@@ -41,12 +44,12 @@ export interface MyTaskWithProject {
   createdAt: Date;
   updatedAt: Date;
   project: { id: string; name: string; status: string };
-  column: { id: string; name: string; color: string };
+  column: { id: string; name: string; color: string; position: number; isDone: boolean };
   subproject: { id: string; name: string } | null;
   assignees: { id: string; name: string | null; email: string; image: string | null }[];
   creator: { id: string; name: string | null; email: string; image: string | null };
   subtasks: { id: string; title: string; completed: boolean; position: number; taskId: string; assigneeId: string | null }[];
-  comments: { id: string; content: string; taskId: string; authorId: string; createdAt: Date; updatedAt: Date; author: { id: string; name: string | null; email: string; image: string | null } }[];
+  _count: { comments: number };
 }
 
 export interface MyTasksColumn {
@@ -58,6 +61,8 @@ export interface MyTasksColumn {
 
 interface MyTasksBoardProps {
   initialColumns: MyTasksColumn[];
+  initialNextCursor?: string | null;
+  initialTotal?: number;
   initialFilters?: {
     priorities?: Priority[];
     dueDateFilter?: "all" | "overdue" | "today" | "this_week" | "no_date";
@@ -173,10 +178,14 @@ function mergeWithDefaults(serverColumns: MyTasksColumn[]): MyTasksColumn[] {
 
 // ---- Main board ----
 
-export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardProps) {
+export function MyTasksBoard({ initialColumns, initialNextCursor = null, initialTotal = 0, initialFilters }: MyTasksBoardProps) {
   const [columns, setColumns] = useState<MyTasksColumn[]>(() =>
     mergeWithDefaults(initialColumns)
   );
+  const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
+  const [total, setTotal] = useState(initialTotal);
+  const [includeCompleted, setIncludeCompleted] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [activeTask, setActiveTask] = useState<MyTaskWithProject | null>(null);
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null);
 
@@ -190,7 +199,42 @@ export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardPro
 
   useEffect(() => {
     setColumns(mergeWithDefaults(initialColumns));
-  }, [initialColumns]);
+    setNextCursor(initialNextCursor);
+    setTotal(initialTotal);
+    setIncludeCompleted(false);
+  }, [initialColumns, initialNextCursor, initialTotal]);
+
+  async function loadMore() {
+    if (!nextCursor || loading) return;
+    setLoading(true);
+    try {
+      const r = await getMyTasks({ cursor: nextCursor, includeCompleted });
+      setColumns((prev) => mergeWithDefaults(appendToColumns(prev, r.items as MyTaskWithProject[]) as MyTasksColumn[]));
+      setNextCursor(r.nextCursor);
+      setTotal(r.total);
+    } catch {
+      toast.error("Couldn't load more tasks");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function toggleCompleted() {
+    if (loading) return;
+    setLoading(true);
+    try {
+      const next = !includeCompleted;
+      const r = await getMyTasks({ includeCompleted: next });
+      setColumns(mergeWithDefaults(groupMyTasks(r.items as MyTaskWithProject[]) as MyTasksColumn[]));
+      setNextCursor(r.nextCursor);
+      setTotal(r.total);
+      setIncludeCompleted(next);
+    } catch {
+      toast.error("Couldn't load tasks");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   // Keep board store columns empty (My Tasks doesn't use project board store)
   const setBoardColumns = useBoardStore((s) => s.setColumns);
@@ -376,6 +420,16 @@ export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardPro
         setSortBy={setSortBy}
       />
 
+      <div className="flex items-center justify-between gap-2 px-3 pt-2 text-xs text-muted-foreground md:px-6">
+        <span className="tabular-nums">
+          {total} {includeCompleted ? "task" : "open task"}
+          {total !== 1 ? "s" : ""}
+        </span>
+        <Button variant="outline" size="sm" onClick={toggleCompleted} disabled={loading}>
+          {includeCompleted ? "Hide completed" : "Show completed"}
+        </Button>
+      </div>
+
       {/* Board */}
       <DndContext
         id="my-tasks-board"
@@ -397,6 +451,15 @@ export function MyTasksBoard({ initialColumns, initialFilters }: MyTasksBoardPro
           {activeTask && <MyTaskCard task={activeTask} />}
         </DragOverlay>
       </DndContext>
+
+      {nextCursor && (
+        <div className="flex justify-center border-t border-border bg-card p-3">
+          <Button variant="outline" size="sm" onClick={loadMore} disabled={loading}>
+            {loading && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+            Load more
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

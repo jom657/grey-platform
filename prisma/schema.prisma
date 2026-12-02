@@ -4,6 +4,7 @@
 generator client {
   provider = "prisma-client-js"
   //output   = "../src/generated/prisma/client"
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
@@ -171,6 +172,7 @@ model Project {
   @@index([ghlLocationId])
   @@index([ownerId])
   @@index([agencyId, status])
+  @@index([name, id])
 }
 
 // Canonical business-level client record — the single source of truth for

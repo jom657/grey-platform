@@ -14,14 +14,15 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: jest.fn(async () => ({ role: "ADMIN" })) },
-    project: { findMany: jest.fn(async () => []) },
+    project: { findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
+    task: { groupBy: jest.fn(async () => []) },
   },
 }));
 jest.mock("@/lib/agencies/scope", () => ({
   getAgencyScope: jest.fn(async () => "a1"),
   projectScopeWhere: jest.fn(() => ({})),
 }));
-jest.mock("@/actions/tasks", () => ({ getMyTasks: jest.fn(async () => []) }));
+jest.mock("@/actions/tasks", () => ({ getMyTasks: jest.fn(async () => ({ items: [], nextCursor: null, total: 0 })) }));
 jest.mock("@/components/board/my-tasks-board", () => ({ MyTasksBoard: () => null }));
 jest.mock("@/components/task/task-modal", () => ({ TaskModal: () => null }));
 jest.mock("@/components/project/create-project-modal", () => ({ CreateProjectModal: () => null }));

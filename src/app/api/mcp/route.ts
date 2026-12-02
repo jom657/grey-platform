@@ -540,7 +540,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
 
       const tasks = await prisma.task.findMany({
         where: { columnId: { in: doneColumns.map((c) => c.id) } },
-        orderBy: [{ updatedAt: "desc" }],
+        orderBy: [{ completedAt: { sort: "desc", nulls: "last" } }],
         include: TASK_INCLUDE,
       });
 

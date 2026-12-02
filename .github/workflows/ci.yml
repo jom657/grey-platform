@@ -88,6 +88,9 @@ jobs:
         env:
           TZ: UTC
 
+      - name: Bounded lists (My Tasks, Projects)
+        run: npm run test:lists
+
       - name: Overdue job and notification check
         run: npm run test:notifications
 

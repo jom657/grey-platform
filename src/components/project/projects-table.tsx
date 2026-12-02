@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition, useMemo } from "react";
+import { useState, useEffect, useRef, useTransition, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -95,6 +95,7 @@ import {
   assignDepartmentsToProject,
 } from "@/actions/departments";
 import { toast } from "sonner";
+import { loadProjectsPage } from "@/actions/projects-list";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -124,6 +125,8 @@ export type ProjectRow = {
 
 interface ProjectsTableProps {
   projects: ProjectRow[];
+  initialNextCursor?: string | null;
+  initialTotal?: number;
   canManage: boolean;
 }
 
@@ -1063,8 +1066,19 @@ function TimelineCell({ project }: { project: ProjectRow }) {
 // Main table
 // ---------------------------------------------------------------------------
 
-export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
+export function ProjectsTable({
+  projects: initialProjects,
+  initialNextCursor = null,
+  initialTotal = initialProjects.length,
+  canManage,
+}: ProjectsTableProps) {
   const router = useRouter();
+  // The list is paginated on the server (50 per page, name search server-side).
+  const [projects, setProjects] = useState<ProjectRow[]>(initialProjects);
+  const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
+  const [total, setTotal] = useState(initialTotal);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const serverQuery = useRef("");
   const [deleteTarget, setDeleteTarget] = useState<ProjectRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [copyingId, setCopyingId] = useState<string | null>(null);
@@ -1075,6 +1089,53 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
 
   // Filter state
   const [search, setSearch] = useState("");
+
+  // router.refresh() delivers a fresh first page; re-apply the active search over it.
+  useEffect(() => {
+    if (serverQuery.current) {
+      loadProjectsPage({ q: serverQuery.current }).then((r) => {
+        setProjects(r.items as ProjectRow[]);
+        setNextCursor(r.nextCursor);
+        setTotal(r.total);
+      });
+    } else {
+      setProjects(initialProjects);
+      setNextCursor(initialNextCursor);
+      setTotal(initialTotal);
+    }
+  }, [initialProjects, initialNextCursor, initialTotal]);
+
+  // Name search runs on the server (trigram index), debounced.
+  useEffect(() => {
+    const q = search.trim();
+    if (q === serverQuery.current) return;
+    const t = setTimeout(async () => {
+      const r = await loadProjectsPage({ q });
+      serverQuery.current = q;
+      setProjects(r.items as ProjectRow[]);
+      setNextCursor(r.nextCursor);
+      setTotal(r.total);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const r = await loadProjectsPage({ cursor: nextCursor, q: serverQuery.current });
+      setProjects((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...(r.items as ProjectRow[]).filter((p) => !seen.has(p.id))];
+      });
+      setNextCursor(r.nextCursor);
+      setTotal(r.total);
+    } catch {
+      toast.error("Couldn't load more projects");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [kindFilter, setKindFilter] = useState<string[]>([]);
   const [deptFilter, setDeptFilter] = useState<string[]>([]);
@@ -1286,13 +1347,13 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
         {/* Count */}
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">
           {filteredProjects.length}
-          {hasActiveFilters && ` / ${projects.length}`} project
-          {projects.length !== 1 ? "s" : ""}
+          {(hasActiveFilters || nextCursor) && ` / ${total}`} project
+          {total !== 1 ? "s" : ""}
         </span>
       </div>
 
       {/* ── Empty state (no projects at all) ────────────────────── */}
-      {projects.length === 0 ? (
+      {projects.length === 0 && !hasActiveFilters ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-muted/20 p-16 text-center">
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-muted">
             <FolderKanban className="h-8 w-8 text-muted-foreground" />
@@ -1542,6 +1603,14 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
               )}
             </TableBody>
           </Table>
+          {nextCursor && (
+            <div className="flex justify-center border-t border-border bg-card p-3">
+              <Button variant="outline" size="sm" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+                Load more
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
