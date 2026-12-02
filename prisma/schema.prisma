@@ -967,6 +967,7 @@ model EmailQueue {
   @@index([status, createdAt])
   @@index([projectId])
   @@index([taskId])
+  @@index([createdAt])
 }
 
 model Invitation {
@@ -995,6 +996,7 @@ model PasswordResetToken {
 
   @@index([email])
   @@index([token])
+  @@index([expiresAt])
 }
 
 // App API Key Model (internal MagnetOS access keys — renamed from ApiKey)
@@ -1315,6 +1317,7 @@ model ActivityLog {
   @@index([subprojectId, createdAt])
   @@index([taskId])
   @@index([userId])
+  @@index([createdAt])
 }
 
 // Project Chat
@@ -1685,6 +1688,7 @@ model AgentConversation {
   @@index([agentId])
   @@index([projectId])
   @@index([startedById])
+  @@index([updatedAt])
 }
 
 enum MessageRole {
@@ -1886,6 +1890,7 @@ model SkillRun {
   @@index([clientAccountId])
   @@index([conversationId])
   @@index([skillId])
+  @@index([queuedAt])
 }
 
 model ContentOutput {
@@ -2796,6 +2801,7 @@ model BlogContentRun {
 
   @@index([status, startedAt])
   @@index([clientAccountId])
+  @@index([startedAt])
 }
 
 // House rules for an automation (e.g. "blog-social"): the team lead's own rules,
@@ -3543,6 +3549,7 @@ model MapGridRun {
   keywords    MapGridKeyword[]
 
   @@index([reportId, ranAt])
+  @@index([ranAt])
 }
 
 model MapGridKeyword {

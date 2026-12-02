@@ -18,6 +18,7 @@ import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 import { runOverdueJob } from "@/lib/notifications/overdue-job";
 import { heartbeat } from "@/lib/platform/heartbeat";
+import { runNightlyRetention } from "@/lib/retention/nightly";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
 import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
 
@@ -96,6 +97,10 @@ export function startScheduler() {
       recordBeat("overdue", false, err instanceof Error ? err.message : String(err));
     }
   });
+
+  // Retention — nightly 02:20 Manila (18:20 UTC). Batched deletes/resets per
+  // src/lib/retention/rules.ts; always unscoped here. Pings the "retention" heartbeat on success.
+  cron.schedule("20 18 * * *", () => runNightlyRetention());
 
   // GBP Reputation Manager — poll (not push): notificationSetting is owned by
   // AdviceLocal, so we never touch it. Monitor every 15 min for enabled clients:

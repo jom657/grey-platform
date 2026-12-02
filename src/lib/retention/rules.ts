@@ -1,0 +1,96 @@
+// Retention rules (scalability design §3.5). Code-defined, run nightly by run.ts.
+//
+// Every model in prisma/schema.prisma is either governed by a rule below, goes with
+// its parent through an FK cascade (CASCADES_WITH), or has a KEPT_FOR_GOOD reason.
+// A test (rules.test.ts) fails when a new model has none of these, so adding a table
+// forces the retention decision.
+//
+// SQL in this file is static (never built from input). `extraWhere` may use `$1`, the
+// cutoff timestamp, and refers to columns of the rule's own table unqualified.
+
+export type RetentionRule = {
+  /** Unique key; the result of runRetention is keyed by it. */
+  name: string;
+  /** Prisma model (= table) name. */
+  table: string;
+  action: "delete" | "null";
+  /** `null` action: column -> SQL value it is reset to (NULL, or an empty JSON value for NOT NULL columns). */
+  columns?: Record<string, string>;
+  olderThan: { column: string; days: number };
+  extraWhere?: string;
+  batch: 5000;
+};
+
+const BATCH = 5000 as const;
+
+/** OVERDUE notices stay while their task is open (Task.completedAt IS NULL, A3). */
+const KEEP_OPEN_OVERDUE = `NOT ("type" = 'OVERDUE' AND "taskId" IS NOT NULL AND EXISTS (SELECT 1 FROM "Task" t WHERE t."id" = "taskId" AND t."completedAt" IS NULL))`;
+
+export const RETENTION_RULES: RetentionRule[] = [
+  { name: "GhlWebhookEvent.payload", table: "GhlWebhookEvent", action: "null", columns: { payload: "'{}'::jsonb" }, olderThan: { column: "processedAt", days: 30 }, batch: BATCH },
+  { name: "GhlWebhookEvent", table: "GhlWebhookEvent", action: "delete", olderThan: { column: "processedAt", days: 90 }, batch: BATCH },
+  { name: "EmailQueue", table: "EmailQueue", action: "delete", olderThan: { column: "createdAt", days: 90 }, extraWhere: `"status" IN ('SENT', 'FAILED')`, batch: BATCH },
+  { name: "EmailVerificationCode", table: "EmailVerificationCode", action: "delete", olderThan: { column: "expiresAt", days: 1 }, batch: BATCH },
+  { name: "PasswordResetToken", table: "PasswordResetToken", action: "delete", olderThan: { column: "expiresAt", days: 1 }, batch: BATCH },
+  { name: "Notification.read", table: "Notification", action: "delete", olderThan: { column: "createdAt", days: 90 }, extraWhere: `"isRead" = true AND ${KEEP_OPEN_OVERDUE}`, batch: BATCH },
+  { name: "Notification.unread", table: "Notification", action: "delete", olderThan: { column: "createdAt", days: 365 }, extraWhere: `"isRead" = false AND ${KEEP_OPEN_OVERDUE}`, batch: BATCH },
+  { name: "MuseAuditLog.responseBody", table: "MuseAuditLog", action: "null", columns: { responseBody: "NULL" }, olderThan: { column: "createdAt", days: 30 }, batch: BATCH },
+  { name: "MuseAuditLog", table: "MuseAuditLog", action: "delete", olderThan: { column: "createdAt", days: 180 }, batch: BATCH },
+  // Messages go with the conversation (AgentMessage.conversationId ON DELETE CASCADE).
+  // Idle = no update to the conversation and no message in 2 years.
+  {
+    name: "AgentConversation.idle",
+    table: "AgentConversation",
+    action: "delete",
+    olderThan: { column: "updatedAt", days: 730 },
+    extraWhere: `"origin" = 'AGENTS_TAB' AND NOT EXISTS (SELECT 1 FROM "AgentMessage" m WHERE m."conversationId" = "AgentConversation"."id" AND m."createdAt" >= $1)`,
+    batch: BATCH,
+  },
+  { name: "WhatsappMessage", table: "WhatsappMessage", action: "delete", olderThan: { column: "timestamp", days: 730 }, batch: BATCH },
+  { name: "ActivityLog", table: "ActivityLog", action: "delete", olderThan: { column: "createdAt", days: 730 }, batch: BATCH },
+  { name: "VaultAudit", table: "VaultAudit", action: "delete", olderThan: { column: "createdAt", days: 730 }, batch: BATCH },
+  // Run history: large JSON / log fields reset after 180 days; the rows stay (counts, status, timings).
+  // Only finished runs, so a long-running job never loses its input.
+  { name: "SkillRun", table: "SkillRun", action: "null", columns: { input: "'{}'::jsonb", output: "NULL", error: "NULL" }, olderThan: { column: "queuedAt", days: 180 }, extraWhere: `"status" NOT IN ('QUEUED', 'RUNNING')`, batch: BATCH },
+  { name: "BlogContentRun", table: "BlogContentRun", action: "null", columns: { message: "NULL" }, olderThan: { column: "startedAt", days: 180 }, extraWhere: `"status" <> 'RUNNING'`, batch: BATCH },
+  { name: "VideoRun", table: "VideoRun", action: "null", columns: { error: "NULL", summary: "NULL" }, olderThan: { column: "createdAt", days: 180 }, extraWhere: `"status" <> 'RUNNING'`, batch: BATCH },
+  { name: "SeoScan", table: "SeoScan", action: "null", columns: { candidates: "NULL", message: "NULL" }, olderThan: { column: "startedAt", days: 180 }, extraWhere: `"status" <> 'RUNNING'`, batch: BATCH },
+  { name: "MapGridRun", table: "MapGridRun", action: "null", columns: { points: "'[]'::jsonb", competitors: "'[]'::jsonb" }, olderThan: { column: "ranAt", days: 180 }, batch: BATCH },
+];
+
+/** Models whose rows are deleted by an FK cascade from a model that has a rule. */
+export const CASCADES_WITH: Record<string, string> = {
+  AgentMessage: "AgentConversation",
+};
+
+const CONFIG = "configuration or lookup data: one row per user, agency, client or setting, it does not grow with activity";
+const OWNED = "business record owned by the client or project: kept for the life of its parent and removed by the parent's cascade";
+const VERSIONED = "small per-client or per-record history that grows with edits, not with traffic: kept for audit";
+
+/** Models with no retention rule, each with the reason. */
+export const KEPT_FOR_GOOD: Record<string, string> = {
+  // Configuration, lookups and tenants
+  Department: CONFIG, User: CONFIG, Project: CONFIG, ClientAccount: CONFIG, Subproject: CONFIG, Column: CONFIG,
+  ClientService: CONFIG, ServicePackageConfig: CONFIG, ServiceGroup: CONFIG, Offering: CONFIG, FormSection: CONFIG,
+  Question: CONFIG, OfferingSection: CONFIG, UserNotificationPreference: CONFIG, PushSubscription: CONFIG,
+  Invitation: CONFIG, AgentAccessKey: CONFIG, ProjectTemplate: CONFIG, TemplateColumn: CONFIG, TemplateTask: CONFIG,
+  TemplateSubtask: CONFIG, TemplateSubtaskLink: CONFIG, SystemSettings: CONFIG, Automation: CONFIG, AutomationClient: CONFIG,
+  WhatsappConnection: CONFIG, WhatsappGroup: CONFIG, ApiKey: CONFIG, Client: CONFIG, Agent: CONFIG, GlobalAgentProject: CONFIG,
+  ClientProjectLink: CONFIG, Skill: CONFIG, ScheduledSkill: CONFIG, AgentSkill: CONFIG, EmailTemplate: CONFIG, GhlLocation: CONFIG,
+  ApprovalBoard: CONFIG, LsaAutomationConfig: CONFIG, GbpLocationLink: CONFIG, GbpAutomationConfig: CONFIG,
+  PhotoAutomationConfig: CONFIG, VaultCollection: CONFIG, BlogAutomationConfig: CONFIG, YoutubeConnection: CONFIG, Agency: CONFIG,
+  AgencyIntakeLink: CONFIG, AgencySignInLink: CONFIG, AgencyConnection: CONFIG, PlatformConnection: CONFIG, MetaConnection: CONFIG,
+  SocialConnection: CONFIG, MuseKey: CONFIG, VideoPreset: CONFIG, SeoFixConfig: CONFIG, SeoUtilsLink: CONFIG,
+  ProjectOnboarding: CONFIG, OnboardingStepState: CONFIG,
+  // Client and project records
+  Task: OWNED, TaskLink: OWNED, Subtask: OWNED, SubtaskLink: OWNED, Comment: OWNED, EmailReply: OWNED, Attachment: OWNED,
+  Reminder: OWNED, ForumMention: OWNED, ProjectOverview: OWNED, OverviewCredential: OWNED, OverviewChecklistItem: OWNED,
+  OverviewLink: OWNED, OverviewFile: OWNED, ProjectMessage: OWNED, ProjectMessageAttachment: OWNED, ProjectMessageReadCursor: OWNED,
+  KnowledgeDocument: OWNED, KnowledgeChunk: OWNED, AgentMemory: OWNED, ContentOutput: OWNED, ClientUpdate: OWNED, ClientUpdateTask: OWNED,
+  ApprovalItem: OWNED, AnalyticsSnapshot: OWNED, ClientReportBrief: OWNED, MonthlyHighlight: OWNED, IndustryUpdate: OWNED,
+  LsaLead: OWNED, LsaMessage: OWNED, GbpReviewRecord: OWNED, GbpPost: OWNED, PhotoCandidate: OWNED, VaultEntry: OWNED,
+  BlogTopic: OWNED, BlogKeywordResearch: OWNED, BlogPost: OWNED, BlogVideo: OWNED, BlogVideoShare: OWNED, SocialPost: OWNED,
+  IntakeSubmission: OWNED, CallrailLead: OWNED, VideoProject: OWNED, VideoSource: OWNED, VideoMessage: OWNED, VideoVersion: OWNED,
+  SeoFix: OWNED, SeoUtilsLinkChange: OWNED, MapGridKeyword: OWNED, SeoUtilsSync: OWNED,
+  AutomationRuleVersion: VERSIONED,
+};

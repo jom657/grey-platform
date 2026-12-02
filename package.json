@@ -19,7 +19,8 @@
     "test:lists": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/actions/__tests__/my-tasks-budget.test.ts",
     "test:pulse": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/dashboard/__tests__/pulse.test.ts",
     "test:notifications": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/notifications/__tests__/overdue-job.integration.test.ts src/app/api/notifications/__tests__/check-budget.test.ts",
-    "test:fk-indexes": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/__tests__/fk-index-coverage.test.ts"
+    "test:fk-indexes": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/__tests__/fk-index-coverage.test.ts",
+    "test:retention": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/retention/__tests__/run.integration.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.82.0",

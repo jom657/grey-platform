@@ -97,5 +97,8 @@ jobs:
       - name: Foreign key index coverage
         run: npm run test:fk-indexes
 
+      - name: Retention rules
+        run: npm run test:retention
+
       - name: Build
         run: npm run build
