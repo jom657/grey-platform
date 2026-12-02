@@ -18,6 +18,10 @@ NEXT_PUBLIC_APP_URL="http://localhost:3000"
 # the live magnet analytics DB (magnetExecute) are allowed only in live.
 OUTBOUND_MODE=off
 OUTBOUND_TEST_ALLOWLIST=""        # comma-separated emails / ids allowed in test
+# Modules hidden for now (menu links and a 404 from src/proxy.ts) are switched back on by key:
+# billing, agents, photos, video, vault, seo-utils, departments, crm, api-keys, api-docs.
+# Unset/empty = all hidden. Registry: src/lib/platform/modules.ts.
+PLATFORM_ENABLED_MODULES=""
 PLATFORM_NAME=""                  # neutral platform name shown to agencies
 PLATFORM_URL=""
 PLATFORM_LOGO_LIGHT_URL=""
