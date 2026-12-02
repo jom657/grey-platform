@@ -21,5 +21,7 @@ SELECT i."analyticsKey"  AS source_id,
   JOIN public."ClientDataSource" d ON d.id = i."dataSourceId"
   JOIN public."ClientAccount" c ON c.id = d."clientAccountId";
 
-REVOKE ALL ON analytics_meta.source FROM PUBLIC;
+-- 0001's default privileges give analytics_backup SELECT on new relations in
+-- analytics_meta, views included; take it back (pg_dump doesn't read views).
+REVOKE ALL ON analytics_meta.source FROM PUBLIC, analytics_backup, analytics_tenant;
 GRANT SELECT ON analytics_meta.source TO analytics_writer, analytics_reader;

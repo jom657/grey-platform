@@ -167,8 +167,10 @@ describe("analytics identity views (analytics_meta.client / source)", () => {
       expect(f.sql).not.toMatch(/SELECT\s+\*|\.\*/);
       const grants = [...f.sql.matchAll(/^GRANT .*$/gm)].map((m) => m[0]);
       expect(grants).toEqual([`GRANT SELECT ON ${f.view} TO analytics_writer, analytics_reader;`]);
-      expect(f.sql).toMatch(new RegExp(`REVOKE ALL ON ${f.view.replace(".", "\\.")} FROM PUBLIC`));
-      expect(f.sql).not.toMatch(/analytics_tenant|analytics_backup/);
+      // 0001's default privileges would otherwise hand analytics_backup SELECT on the view.
+      expect(f.sql).toMatch(
+        new RegExp(`REVOKE ALL ON ${f.view.replace(".", "\\.")} FROM PUBLIC, analytics_backup, analytics_tenant;`),
+      );
     }
   });
 

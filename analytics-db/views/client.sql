@@ -17,5 +17,7 @@ SELECT c."analyticsKey"  AS client_key,
   FROM public."ClientAccount" c
   JOIN public."Agency" a ON a.id = c."agencyId";
 
-REVOKE ALL ON analytics_meta.client FROM PUBLIC;
+-- 0001's default privileges give analytics_backup SELECT on new relations in
+-- analytics_meta, views included; take it back (pg_dump doesn't read views).
+REVOKE ALL ON analytics_meta.client FROM PUBLIC, analytics_backup, analytics_tenant;
 GRANT SELECT ON analytics_meta.client TO analytics_writer, analytics_reader;
