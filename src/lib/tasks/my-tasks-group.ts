@@ -11,9 +11,15 @@ export interface GroupedColumn<T> {
   tasks: T[];
 }
 
-/** A task's display column: done columns all show as "Done" (decided by isDone, never by name). */
+/**
+ * Virtual id of the board's Done group. It cannot equal a real column name: column names
+ * are free text but never contain a NUL character.
+ */
+export const DONE_GROUP_ID = "\u0000done";
+
+/** A task's display column key: done columns share one group (decided by isDone, never by name). */
 export function displayColumnName(t: GroupableTask): string {
-  return t.column.isDone ? "Done" : t.column.name;
+  return t.column.isDone ? DONE_GROUP_ID : t.column.name;
 }
 
 export function appendToColumns<T extends GroupableTask>(
@@ -28,7 +34,7 @@ export function appendToColumns<T extends GroupableTask>(
     const key = displayColumnName(t);
     let col = map.get(key);
     if (!col) {
-      col = { id: key, name: key, color: t.column.color, tasks: [] };
+      col = { id: key, name: key === DONE_GROUP_ID ? "Done" : key, color: t.column.color, tasks: [] };
       map.set(key, col);
       positions.set(key, t.column.position);
     }

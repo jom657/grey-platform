@@ -127,6 +127,11 @@ interface ProjectsTableProps {
   projects: ProjectRow[];
   initialNextCursor?: string | null;
   initialTotal?: number;
+  /** Department / member choices for the filters, from the server (all of them, not just loaded rows). */
+  filterOptions?: {
+    departments: string[];
+    members: { id: string; name: string | null; image: string | null }[];
+  } | null;
   canManage: boolean;
 }
 
@@ -1070,6 +1075,7 @@ export function ProjectsTable({
   projects: initialProjects,
   initialNextCursor = null,
   initialTotal = initialProjects.length,
+  filterOptions = null,
   canManage,
 }: ProjectsTableProps) {
   const router = useRouter();
@@ -1078,7 +1084,6 @@ export function ProjectsTable({
   const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
   const [total, setTotal] = useState(initialTotal);
   const [loadingMore, setLoadingMore] = useState(false);
-  const serverQuery = useRef("");
   const [deleteTarget, setDeleteTarget] = useState<ProjectRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [copyingId, setCopyingId] = useState<string | null>(null);
@@ -1089,11 +1094,26 @@ export function ProjectsTable({
 
   // Filter state
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [kindFilter, setKindFilter] = useState<string[]>([]);
+  const [deptFilter, setDeptFilter] = useState<string[]>([]);
+  const [memberFilter, setMemberFilter] = useState<string[]>([]);
 
-  // router.refresh() delivers a fresh first page; re-apply the active search over it.
+  // Search and filters are server-side where-clauses: any change re-queries from page 1.
+  const filtersRef = useRef({ q: "", status: [] as string[], kind: [] as string[], departments: [] as string[], members: [] as string[] });
+  const isFiltered = () => {
+    const f = filtersRef.current;
+    return !!(f.q || f.status.length || f.kind.length || f.departments.length || f.members.length);
+  };
+  const queryArgs = (cursor?: string | null) => {
+    const f = filtersRef.current;
+    return { cursor, q: f.q, filters: { status: f.status, kind: f.kind, departments: f.departments, members: f.members } };
+  };
+
+  // router.refresh() delivers a fresh unfiltered first page; re-apply the active filters over it.
   useEffect(() => {
-    if (serverQuery.current) {
-      loadProjectsPage({ q: serverQuery.current }).then((r) => {
+    if (isFiltered()) {
+      loadProjectsPage(queryArgs()).then((r) => {
         setProjects(r.items as ProjectRow[]);
         setNextCursor(r.nextCursor);
         setTotal(r.total);
@@ -1103,27 +1123,30 @@ export function ProjectsTable({
       setNextCursor(initialNextCursor);
       setTotal(initialTotal);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the filter ref on purpose
   }, [initialProjects, initialNextCursor, initialTotal]);
 
-  // Name search runs on the server (trigram index), debounced.
   useEffect(() => {
-    const q = search.trim();
-    if (q === serverQuery.current) return;
+    const next = { q: search.trim(), status: statusFilter, kind: kindFilter, departments: deptFilter, members: memberFilter };
+    if (JSON.stringify(next) === JSON.stringify(filtersRef.current)) return;
     const t = setTimeout(async () => {
-      const r = await loadProjectsPage({ q });
-      serverQuery.current = q;
+      const r = await loadProjectsPage({
+        q: next.q,
+        filters: { status: next.status, kind: next.kind, departments: next.departments, members: next.members },
+      });
+      filtersRef.current = next;
       setProjects(r.items as ProjectRow[]);
       setNextCursor(r.nextCursor);
       setTotal(r.total);
-    }, 300);
+    }, 250);
     return () => clearTimeout(t);
-  }, [search]);
+  }, [search, statusFilter, kindFilter, deptFilter, memberFilter]);
 
   async function loadMore() {
     if (!nextCursor || loadingMore) return;
     setLoadingMore(true);
     try {
-      const r = await loadProjectsPage({ cursor: nextCursor, q: serverQuery.current });
+      const r = await loadProjectsPage(queryArgs(nextCursor));
       setProjects((prev) => {
         const seen = new Set(prev.map((p) => p.id));
         return [...prev, ...(r.items as ProjectRow[]).filter((p) => !seen.has(p.id))];
@@ -1136,16 +1159,16 @@ export function ProjectsTable({
       setLoadingMore(false);
     }
   }
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
-  const [kindFilter, setKindFilter] = useState<string[]>([]);
-  const [deptFilter, setDeptFilter] = useState<string[]>([]);
-  const [memberFilter, setMemberFilter] = useState<string[]>([]);
 
   // Sort state
   const [sortBy, setSortBy] = useState<SortColumn | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>("asc");
 
   const handleSort = (column: SortColumn) => {
+    if (nextCursor) {
+      toast.info("Load all projects to sort by this column. The list is ordered by name.");
+      return;
+    }
     if (sortBy === column) {
       if (sortDir === "asc") {
         setSortDir("desc");
@@ -1160,14 +1183,26 @@ export function ProjectsTable({
     }
   };
 
-  // Derive filter options from all projects
+  // More pages exist: a client-side sort would only reorder what is loaded, so drop it.
+  useEffect(() => {
+    if (nextCursor && sortBy) {
+      setSortBy(null);
+      setSortDir("asc");
+    }
+  }, [nextCursor, sortBy]);
+
+  // Filter options: server-provided for the team; derived from the (small) loaded list for clients.
   const allDeptOptions = useMemo(() => {
+    if (filterOptions) return filterOptions.departments.map((n) => ({ value: n, label: n }));
     const names = new Set<string>();
     projects.forEach((p) => p.departments.forEach((d) => names.add(d.name)));
     return Array.from(names).sort().map((n) => ({ value: n, label: n }));
-  }, [projects]);
+  }, [projects, filterOptions]);
 
   const allMemberOptions = useMemo(() => {
+    if (filterOptions) {
+      return filterOptions.members.map((m) => ({ value: m.id, label: m.name ?? m.id, image: m.image }));
+    }
     const seen = new Map<string, { id: string; name: string | null; image: string | null }>();
     projects.forEach((p) =>
       p.members.forEach((m) => {
@@ -1177,7 +1212,7 @@ export function ProjectsTable({
     return Array.from(seen.values())
       .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
       .map((m) => ({ value: m.id, label: m.name ?? m.id, image: m.image }));
-  }, [projects]);
+  }, [projects, filterOptions]);
 
   // Apply filters + sorting
   const filteredProjects = useMemo(() => {
@@ -1189,29 +1224,11 @@ export function ProjectsTable({
         if (!nameMatch && !descMatch) return false;
       }
 
-      if (statusFilter.length > 0) {
-        const { status: effectiveStatus } = getEffectiveStatus(project);
-        if (!statusFilter.includes(effectiveStatus)) return false;
-      }
-      if (kindFilter.length > 0 && !kindFilter.includes(project.kind)) {
-        return false;
-      }
-
-      if (deptFilter.length > 0) {
-        const projectDeptNames = project.departments.map((d) => d.name);
-        if (!deptFilter.some((df) => projectDeptNames.includes(df))) return false;
-      }
-
-      if (memberFilter.length > 0) {
-        const projectMemberIds = project.members.map((m) => m.id);
-        if (!memberFilter.some((mf) => projectMemberIds.includes(mf))) return false;
-      }
-
       return true;
     });
 
     return sortProjects(filtered, sortBy, sortDir);
-  }, [projects, search, statusFilter, kindFilter, deptFilter, memberFilter, sortBy, sortDir]);
+  }, [projects, search, sortBy, sortDir]);
 
   const hasActiveFilters =
     search.trim() !== "" ||
@@ -1347,7 +1364,7 @@ export function ProjectsTable({
         {/* Count */}
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">
           {filteredProjects.length}
-          {(hasActiveFilters || nextCursor) && ` / ${total}`} project
+          {nextCursor && ` / ${total}`} project
           {total !== 1 ? "s" : ""}
         </span>
       </div>

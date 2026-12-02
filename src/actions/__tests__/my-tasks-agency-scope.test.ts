@@ -32,7 +32,7 @@ it("does not filter by agency on All agencies", async () => {
   scope.mockResolvedValue(null);
   await getMyTasks();
   expect(JSON.stringify(boundValues())).not.toContain("agencyId");
-  expect(raw).toHaveBeenCalledTimes(1);
+  expect(raw).toHaveBeenCalledTimes(2); // the page and the total
 });
 
 it("filters by that agency on a white-label agency", async () => {
@@ -47,5 +47,5 @@ it("keeps internal projects on Magnet", async () => {
   scope.mockResolvedValue(HOUSE_AGENCY_ID);
   await getMyTasks();
   expect(JSON.stringify(boundValues())).toContain(HOUSE_AGENCY_ID);
-  expect(sqlText()).toContain("WITH visible");
+  expect(sqlText()).toContain("FROM visible v");
 });

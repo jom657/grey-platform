@@ -4,7 +4,6 @@
 generator client {
   provider = "prisma-client-js"
   //output   = "../src/generated/prisma/client"
-  previewFeatures = ["relationJoins"]
 }
 
 datasource db {

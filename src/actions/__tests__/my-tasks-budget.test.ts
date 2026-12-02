@@ -93,6 +93,7 @@ run("bounded lists", () => {
   afterAll(async () => {
     if (pool) {
       await pool.query(`DELETE FROM "Project" WHERE id LIKE $1`, [`${tag}%`]);
+      await pool.query(`DELETE FROM "Department" WHERE id LIKE $1`, [`${tag}%`]);
       await pool.query(`DELETE FROM "Agency" WHERE id LIKE $1`, [`${tag}%`]);
       await pool.query(`DELETE FROM "User" WHERE id LIKE $1`, [`${tag}%`]);
       await pool.end();
@@ -204,6 +205,7 @@ run("bounded lists", () => {
       expect(big.nextCursor).not.toBeNull();
       expect(bigCount).toBe(smallCount);
       expect(bigCount).toBeLessThanOrEqual(4);
+      expect(bigCount).toBe(3);
       expect(big.total).toBeGreaterThan(70);
     });
   });
@@ -253,6 +255,38 @@ run("bounded lists", () => {
     it("searches by name (case-insensitive, substring) and a malformed cursor gives the first page", async () => {
       expect(names(await list({ q: "roofing" })).sort()).toEqual(["pb", "pd"]);
       expect(names(await list({ q: "ROOFING", cursor: "@@" }))).toHaveLength(2);
+    });
+
+    it("filters server-side: matches beyond page 1 are still returned, and total counts matching rows", async () => {
+      // Seven earlier-named projects fill page 1 (size 2); the matches sort after them.
+      await project("main", "pz_review", "IN_REVIEW", `${tag} Zeta`);
+      await project("main", "pz_onb", "ONBOARDING", `${tag} Zulu`);
+      await pool.query(`INSERT INTO "Department" (id, name, "updatedAt") VALUES ($1, $1, now())`, [id("dept")]);
+      await pool.query(`INSERT INTO "_ProjectDepartments" ("A", "B") VALUES ($1, $2)`, [id("dept"), id("pz_review")]);
+      await pool.query(`INSERT INTO "_ProjectMembers" ("A", "B") VALUES ($1, $2)`, [id("pz_onb"), u2]);
+
+      const byStatus = await list({ filters: { status: ["IN_REVIEW"] }, pageSize: 2 });
+      expect(names(byStatus)).toEqual(["pz_review"]);
+      expect(byStatus.total).toBe(1);
+      expect(byStatus.nextCursor).toBeNull();
+
+      const byMember = await list({ filters: { members: [u2] }, pageSize: 2 });
+      expect(names(byMember)).toEqual(["pz_onb"]);
+      expect(byMember.items[0].members.map((m: { id: string }) => m.id)).toEqual([u2]);
+
+      expect(names(await list({ filters: { status: ["ONBOARDING"] }, pageSize: 2 }))).toEqual(["pz_onb"]);
+      expect(names(await list({ filters: { kind: ["INTERNAL"] }, pageSize: 2 }))).toEqual([]);
+      const both = await list({ filters: { status: ["IN_REVIEW", "ONBOARDING"] }, pageSize: 1 });
+      expect(both.total).toBe(2);
+      expect(both.nextCursor).not.toBeNull();
+      const dept = await list({ filters: { departments: [id("dept")] } });
+      expect(names(dept)).toEqual(["pz_review"]);
+      // Unknown values are ignored, not an error.
+      expect((await list({ filters: { status: ["NOPE"] } })).total).toBeGreaterThanOrEqual(7);
+
+      counter.reset();
+      await list({ filters: { status: ["IN_REVIEW"], members: [u2], kind: ["CLIENT"], departments: [id("dept")] } });
+      expect(counter.count()).toBeLessThanOrEqual(5);
     });
 
     it("runs in <= 5 queries, constant as the list grows (trigram search included)", async () => {

@@ -13,7 +13,8 @@ jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "u1" }
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: jest.fn(async () => ({ role: "ADMIN" })) },
+    user: { findUnique: jest.fn(async () => ({ role: "ADMIN" })), findMany: jest.fn(async () => []) },
+    department: { findMany: jest.fn(async () => []) },
     project: { findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
     task: { groupBy: jest.fn(async () => []) },
   },

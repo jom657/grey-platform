@@ -36,6 +36,19 @@ export default async function ProjectsPage() {
     where: isClient ? { clientUsers: { some: { id: session.user.id } } } : projectScopeWhere(agencyScope),
   });
 
+  // Filter choices cover every department and team member, not just the loaded page.
+  // Clients never get the team list; their (small) table derives choices from its rows.
+  const filterOptions = isClient
+    ? null
+    : {
+        departments: (await prisma.department.findMany({ select: { name: true }, orderBy: { name: "asc" } })).map((d) => d.name),
+        members: await prisma.user.findMany({
+          where: { role: { in: ["ADMIN", "MANAGER", "MEMBER"] }, isActive: true },
+          select: { id: true, name: true, image: true },
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+        }),
+      };
+
   return (
     <div className="p-6">
       <div className="mb-6 flex items-center justify-between">
@@ -47,6 +60,7 @@ export default async function ProjectsPage() {
         projects={first.items}
         initialNextCursor={first.nextCursor}
         initialTotal={first.total}
+        filterOptions={filterOptions}
         canManage={canManage}
       />
     </div>

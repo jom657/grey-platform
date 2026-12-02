@@ -19,7 +19,7 @@ import {
   horizontalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { getMyTasks, moveMyTaskToColumn } from "@/actions/tasks";
-import { appendToColumns, groupMyTasks } from "@/lib/tasks/my-tasks-group";
+import { appendToColumns, DONE_GROUP_ID, groupMyTasks } from "@/lib/tasks/my-tasks-group";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { MyTaskCard } from "./my-task-card";
@@ -160,16 +160,16 @@ function sortMyTasks(tasks: MyTaskWithProject[], sort: MyTasksSortOption): MyTas
 const DEFAULT_COLUMNS: MyTasksColumn[] = [
   { id: "To Do", name: "To Do", color: "#6B7280", tasks: [] },
   { id: "In Progress", name: "In Progress", color: "#3B82F6", tasks: [] },
-  { id: "Done", name: "Done", color: "#22C55E", tasks: [] },
+  { id: DONE_GROUP_ID, name: "Done", color: "#22C55E", tasks: [] },
 ];
 
 function mergeWithDefaults(serverColumns: MyTasksColumn[]): MyTasksColumn[] {
   const result: MyTasksColumn[] = DEFAULT_COLUMNS.map((def) => {
-    const found = serverColumns.find((c) => c.name === def.name);
+    const found = serverColumns.find((c) => c.id === def.id);
     return found ?? def;
   });
   for (const col of serverColumns) {
-    if (!DEFAULT_COLUMNS.some((d) => d.name === col.name)) {
+    if (!DEFAULT_COLUMNS.some((d) => d.id === col.id)) {
       result.push(col);
     }
   }
@@ -392,7 +392,7 @@ export function MyTasksBoard({ initialColumns, initialNextCursor = null, initial
     const newPosition = targetCol.tasks.findIndex((t) => t.id === activeId);
     const position = newPosition === -1 ? targetCol.tasks.length : newPosition;
 
-    const result = await moveMyTaskToColumn(activeId, targetCol.name, position);
+    const result = await moveMyTaskToColumn(activeId, targetCol.name, position, targetCol.id === DONE_GROUP_ID);
     if (result.error) {
       toast.error(result.error);
       setColumns(mergeWithDefaults(initialColumns));

@@ -547,7 +547,8 @@ export async function getMyTasks(opts: { cursor?: string | null; includeComplete
 export async function moveMyTaskToColumn(
   taskId: string,
   targetColumnName: string,
-  newPosition: number
+  newPosition: number,
+  toDoneGroup = false
 ): Promise<TaskState> {
   const guard = await rejectIfClient();
   if (!guard.ok) return { error: guard.error };
@@ -564,17 +565,16 @@ export async function moveMyTaskToColumn(
     if (!task) return { error: "Task not found" };
 
     // Find the matching column in the task's own project
-    // The board's "Done" column stands for the project's done column (isDone), whatever it is named.
-    const targetColumn =
-      (await prisma.column.findFirst({
-        where: { projectId: task.projectId, name: targetColumnName },
-      })) ??
-      (targetColumnName === "Done"
-        ? await prisma.column.findFirst({
-            where: { projectId: task.projectId, isDone: true },
-            orderBy: { position: "asc" },
-          })
-        : null);
+    // The board's Done group stands for the project's done column (isDone), whatever it is
+    // named; never match a column that merely happens to be called "Done".
+    const targetColumn = toDoneGroup
+      ? await prisma.column.findFirst({
+          where: { projectId: task.projectId, isDone: true },
+          orderBy: { position: "asc" },
+        })
+      : await prisma.column.findFirst({
+          where: { projectId: task.projectId, name: targetColumnName },
+        });
 
     if (!targetColumn) {
       return {
