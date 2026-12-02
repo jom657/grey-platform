@@ -97,6 +97,9 @@ jobs:
       - name: Foreign key index coverage
         run: npm run test:fk-indexes
 
+      - name: Client data sources (B1)
+        run: npm run test:data-sources
+
       - name: Retention rules
         run: npm run test:retention
 

@@ -295,6 +295,13 @@ model ClientAccount {
   metaConnection        MetaConnection?
   socialConnections     SocialConnection[]
 
+  // Stable integer identity for the analytics store (never changes, never reused).
+  analyticsKey Int @unique @default(autoincrement())
+
+  // Per-client logins and the ids each service reads (parity design 6.1).
+  clientConnections ClientConnection[]
+  dataSources       ClientDataSource[]
+
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
   @@unique([id, agencyId])
   @@index([magnetClientId])
@@ -2991,6 +2998,8 @@ model Agency {
   intakeOfferings   String[]           @default([])
   intakeLink        AgencyIntakeLink?
   intakeSubmissions IntakeSubmission[]
+  // Stable integer identity for the analytics store (never changes, never reused).
+  analyticsKey      Int                @unique @default(autoincrement())
 }
 
 // One public intake link per agency (/start/<token>). Only the token's sha256
@@ -3573,4 +3582,59 @@ model SeoUtilsSync {
   lastSuccessAt DateTime?
   lastError     String?
   lastErrorAt   DateTime?
+}
+
+// A client's own OAuth grant (per-client sign-in link). secretsEnc is ciphertext from
+// src/lib/agents/security/crypto.ts (k<n>: prefix); it is never returned by a read path.
+model ClientConnection {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  service         String // GOOGLE_GBP | GOOGLE_ADS | GOOGLE_GA | GOOGLE_GSC
+  secretsEnc      String        @db.Text
+  status          String        @default("CONNECTED") // CONNECTED | BROKEN
+  lastError       String?
+  accountEmail    String?
+  oauthClientId   String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([clientAccountId, service])
+}
+
+// One row per (client, service): which login to use (pinned) and the ids it reads.
+model ClientDataSource {
+  id              String             @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount      @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  service         String // GOOGLE_GBP | GOOGLE_ADS | GOOGLE_GA | GOOGLE_GSC
+  pinned          String? // CLIENT | AGENCY | GREY | null (automatic order)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  ids             ClientDataSourceId[]
+
+  @@unique([clientAccountId, service])
+  // Target of ClientDataSourceId's composite foreign key (keeps service equal to its parent's).
+  @@unique([id, service])
+}
+
+// One external id (GBP location, Ads/LSA customer, GA4 property, GSC site). An external
+// id belongs to one client. Rows are never moved or hard-deleted (analytics store).
+model ClientDataSourceId {
+  id            String           @id @default(cuid())
+  dataSourceId  String
+  service       String // copied from the parent; the composite foreign key keeps it equal
+  dataSource    ClientDataSource @relation(fields: [dataSourceId, service], references: [id, service], onDelete: Cascade)
+  externalId    String
+  label         String?
+  analyticsKey  Int              @unique @default(autoincrement())
+  timeZone      String?
+  currency      String?
+  searchType    String?
+  active        Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@unique([service, externalId])
+  @@index([dataSourceId, service])
 }

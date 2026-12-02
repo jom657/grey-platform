@@ -63,6 +63,8 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   SeoFixConfig: ["clientAccount", "clientAccountId", "ClientAccount"],
   SeoScan: ["clientAccount", "clientAccountId", "ClientAccount"],
   SeoFix: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientConnection: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientDataSource: ["clientAccount", "clientAccountId", "ClientAccount"],
 
   Subproject: ["project", "projectId", "Project"],
   Column: ["project", "projectId", "Project"],
@@ -95,6 +97,7 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   BlogVideo: ["blogPost", "blogPostId", "BlogPost"],
   SocialPost: ["blogPost", "blogPostId", "BlogPost"],
   BlogVideoShare: ["blogVideo", "blogVideoId", "BlogVideo"],
+  ClientDataSourceId: ["dataSource", "dataSourceId", "ClientDataSource"],
   VideoSource: ["project", "projectId", "VideoProject"],
   VideoRun: ["project", "projectId", "VideoProject"],
   VideoMessage: ["project", "projectId", "VideoProject"],
