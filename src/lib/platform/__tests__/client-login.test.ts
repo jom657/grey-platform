@@ -156,7 +156,7 @@ beforeEach(() => {
   state.clients = { [C_MAGNET]: { agencyId: MAGNET }, [C_B]: { agencyId: AGENCY_B }, [C_OFF]: { agencyId: AGENCY_OFF } };
   state.agencies = {
     [MAGNET]: { kind: "HOUSE", features: [] },
-    [AGENCY_B]: { kind: "WHITE_LABEL", features: ["tool:gbp", "tool:lsa"] },
+    [AGENCY_B]: { kind: "WHITE_LABEL", features: ["tool:gbp", "tool:lsa", "tool:analytics"] },
     [AGENCY_OFF]: { kind: "WHITE_LABEL", features: [] },
   };
   state.clientConns = {};
@@ -269,6 +269,9 @@ describe("feature gate", () => {
   it.each([
     ["GOOGLE_GBP" as const],
     ["GOOGLE_ADS" as const],
+    // C4: GA and Search Console need tool:analytics.
+    ["GOOGLE_GA" as const],
+    ["GOOGLE_GSC" as const],
   ])("%s: the agency lacks the feature → feature_off before any login is read", async (service) => {
     agencyConn(AGENCY_OFF, service, agencyRow(service, "off-rt"));
     greyConnected();
@@ -282,6 +285,16 @@ describe("feature gate", () => {
     greyConnected();
     expect((await resolveClientLogin(C_MAGNET, "GOOGLE_GBP")).kind).toBe("GREY");
     expect((await resolveClientLogin(C_MAGNET, "GOOGLE_ADS")).kind).toBe("GREY");
+    expect((await resolveClientLogin(C_MAGNET, "GOOGLE_GA")).kind).toBe("GREY");
+    expect((await resolveClientLogin(C_MAGNET, "GOOGLE_GSC")).kind).toBe("GREY");
+  });
+
+  it("GA and GSC need tool:analytics only: an agency with just tool:analytics gets them, not GBP", async () => {
+    state.agencies[AGENCY_OFF] = { kind: "WHITE_LABEL", features: ["tool:analytics"] };
+    greyConnected();
+    expect((await resolveClientLogin(C_OFF, "GOOGLE_GA")).kind).toBe("GREY");
+    expect((await resolveClientLogin(C_OFF, "GOOGLE_GSC")).kind).toBe("GREY");
+    expect(await codeOf(resolveClientLogin(C_OFF, "GOOGLE_GBP"))).toBe("feature_off");
   });
 
   it("an unknown client → not_connected", async () => {

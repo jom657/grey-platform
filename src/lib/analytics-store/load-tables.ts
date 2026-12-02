@@ -299,10 +299,11 @@ export const FACT_TABLES = {
       },
     },
   },
-  // Facebook / CallRail / HighLevel sources have no ClientDataSourceId service
-  // string yet, so their kinds are not checked.
+  // Facebook / CallRail / HighLevel: ClientDataSourceId.service FACEBOOK_ADS /
+  // CALLRAIL / GHL (C4), the same names as their metric kinds.
   fb_campaign_day: {
     table: "fb_campaign_day",
+    kinds: ["FACEBOOK_ADS"],
     dims: [{ kind: "campaign", dict: "analytics_dim.fb_campaign", idColumn: "campaign_id", extraColumn: "objective" }],
     keys: [],
     columns: [
@@ -369,6 +370,7 @@ export const FACT_TABLES = {
   },
   callrail_call: {
     table: "callrail_call",
+    kinds: ["CALLRAIL"],
     dims: [],
     keys: [c("call_id", "text")],
     columns: [
@@ -398,6 +400,7 @@ export const FACT_TABLES = {
   },
   ghl_call: {
     table: "ghl_call",
+    kinds: ["GHL"],
     dims: [],
     keys: [c("call_id", "text")],
     columns: [
@@ -418,6 +421,7 @@ export const FACT_TABLES = {
   },
   ghl_form: {
     table: "ghl_form",
+    kinds: ["GHL"],
     dims: [],
     keys: [c("submission_id", "text")],
     columns: [

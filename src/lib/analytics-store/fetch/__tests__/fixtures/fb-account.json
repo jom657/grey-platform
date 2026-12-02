@@ -1,0 +1,20 @@
+{
+  "data": [
+    {
+      "spend": "123.456789",
+      "clicks": "87",
+      "impressions": "15432",
+      "reach": "9001",
+      "actions": [
+        { "action_type": "link_click", "value": "80" },
+        { "action_type": "lead", "value": "6" },
+        { "action_type": "contact", "value": "2" },
+        { "action_type": "page_engagement", "value": "120" }
+      ],
+      "action_values": [{ "action_type": "lead", "value": "300.5" }],
+      "date_start": "2026-11-30",
+      "date_stop": "2026-11-30"
+    }
+  ],
+  "paging": { "cursors": { "before": "MAZDZD", "after": "MAZDZD" } }
+}

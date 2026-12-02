@@ -1,0 +1,6 @@
+{
+  "results": [
+    { "campaign": { "resourceName": "customers/1234567890/campaigns/111", "id": "111" }, "metrics": { "costMicros": "45000000" } }
+  ],
+  "requestId": "fixture-request-5"
+}

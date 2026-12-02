@@ -127,7 +127,8 @@ describe("agency records", () => {
       brandName: "Kogan",
       reportEmail: null,
       kind: "WHITE_LABEL",
-      features: ["tool:lsa", "tool:gbp"],
+      // tool:analytics is on by default for new agencies (parity spec §6.4, C4).
+      features: ["tool:lsa", "tool:gbp", "tool:analytics"],
     });
   });
 
