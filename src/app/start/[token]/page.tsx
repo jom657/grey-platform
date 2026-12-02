@@ -3,6 +3,7 @@ import { findAgencyByIntakeToken } from "@/lib/intake/links";
 import { buildIntakeForm } from "@/lib/intake/form";
 import { brandForAgency } from "@/lib/platform/brand";
 import { IntakeForm } from "@/components/intake/IntakeForm";
+import { intakeAccessSteps } from "@/lib/intake/access-steps";
 
 // Public intake form (no login). Shows the agency's brand, or a neutral one;
 // never the house agency's. An unknown or rotated link says so neutrally.
@@ -41,7 +42,13 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
         <span className="text-sm font-semibold tracking-tight text-foreground">{brand.name}</span>
       </header>
       <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
-        <IntakeForm token={token} brandName={brand.name} offerings={form.offerings} initialGroups={form.groups} />
+        <IntakeForm
+          token={token}
+          brandName={brand.name}
+          offerings={form.offerings}
+          initialGroups={form.groups}
+          accessSteps={intakeAccessSteps()}
+        />
       </main>
     </div>
   );

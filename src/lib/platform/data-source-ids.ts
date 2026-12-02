@@ -7,10 +7,12 @@
 // (B5) exists.
 //
 // Normalized like the B1 backfill: GBP = the bare location id, Ads = digits only.
+// GA = the property's digits (from `properties/123` or `123`), Search Console =
+// the site as Google lists it (`https://example.com/` or `sc-domain:example.com`).
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 
-export type DataSourceIdService = "GOOGLE_GBP" | "GOOGLE_ADS";
+export type DataSourceIdService = "GOOGLE_GBP" | "GOOGLE_ADS" | "GOOGLE_GA" | "GOOGLE_GSC";
 
 // The client or a transaction (PrismaClient is assignable to TransactionClient).
 type Db = Prisma.TransactionClient;
@@ -22,8 +24,18 @@ function gbpLocationId(raw: string): string {
 }
 
 export function normalizeExternalId(service: DataSourceIdService, raw: string): string {
-  return service === "GOOGLE_GBP" ? gbpLocationId(raw) : raw.replace(/\D/g, "");
+  if (service === "GOOGLE_GBP") return gbpLocationId(raw);
+  if (service === "GOOGLE_GSC") return raw.trim();
+  return raw.replace(/\D/g, "");
 }
+
+/** What the id is, for messages. */
+export const ID_NOUN: Record<DataSourceIdService, string> = {
+  GOOGLE_GBP: "GBP location",
+  GOOGLE_ADS: "LSA customer id",
+  GOOGLE_GA: "Analytics property",
+  GOOGLE_GSC: "Search Console site",
+};
 
 /** A comma-separated id field as unique, normalized, non-empty ids. */
 export function parseExternalIds(service: DataSourceIdService, raw: string | null | undefined): string[] {
@@ -92,7 +104,7 @@ export class DataSourceIdTakenError extends Error {
     public service: DataSourceIdService,
     public externalId: string,
   ) {
-    super(`${service === "GOOGLE_GBP" ? "GBP location" : "LSA customer id"} ${externalId} already belongs to another client`);
+    super(`${ID_NOUN[service]} ${externalId} already belongs to another client`);
     this.name = "DataSourceIdTakenError";
   }
 }

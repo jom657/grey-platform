@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2, KeyRound, Loader2 } from "lucide-react";
+import type { AccessStep } from "@/lib/intake/access-steps";
 import type { StepDef } from "@/lib/onboarding/catalog";
 import { StepFields } from "@/components/onboarding/StepFields";
 import { Button } from "@/components/ui/button";
@@ -16,11 +17,14 @@ export function IntakeForm({
   brandName,
   offerings,
   initialGroups,
+  accessSteps = [],
 }: {
   token: string;
   brandName: string;
   offerings: Offering[];
   initialGroups: Group[];
+  /** How to give the platform's access address access (empty: PLATFORM_ACCESS_EMAIL unset, hidden). */
+  accessSteps?: AccessStep[];
 }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [groups, setGroups] = useState(initialGroups);
@@ -115,6 +119,32 @@ export function IntakeForm({
             </div>
           </div>
         ))
+      )}
+
+      {accessSteps.length > 0 && (
+        <div className="rounded-2xl border border-border/60 bg-card p-5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-inset ring-primary/25">
+              <KeyRound className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="font-semibold text-foreground">Give us access to your Google accounts</p>
+              <p className="text-sm text-muted-foreground">Read access lets us track and manage results. No passwords needed.</p>
+            </div>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {accessSteps.map((a) => (
+              <div key={a.key} className="rounded-xl border border-border/60 bg-muted/40 p-4">
+                <p className="text-sm font-semibold text-foreground">{a.title}</p>
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-sm text-muted-foreground">
+                  {a.steps.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Honeypot: hidden from people, filled by bots. */}

@@ -1,6 +1,7 @@
 "use client";
 
 import { ClientCallrailSection } from "./ClientCallrailSection";
+import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
 import { useEffect, useState } from "react";
 import {
   useForm,
@@ -13,6 +14,7 @@ import { toast } from "sonner";
 import {
   Building2,
   Contact as ContactIcon,
+  Database,
   KeyRound,
   Link2,
   Loader2,
@@ -391,6 +393,19 @@ export function ClientEditSheet({
               </div>
             </div>
           </Section>
+
+          {mode === "edit" && client && (
+            <Section icon={Database} title="Data sources">
+              <DataSourcesCard
+                clientAccountId={client.id}
+                onIdsChanged={(service, ids) => {
+                  // Keep the id fields above in step, so Save doesn't undo a change made here.
+                  if (service === "GOOGLE_GBP") setValue("gbpLocationIds", ids.join(",") || null);
+                  if (service === "GOOGLE_ADS") setValue("lsaCustomerId", ids.join(",") || null);
+                }}
+              />
+            </Section>
+          )}
 
           {mode !== "create" && client?.agency.kind === "WHITE_LABEL" && (
             <Section icon={KeyRound} title="CallRail">

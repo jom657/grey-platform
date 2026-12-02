@@ -1,9 +1,9 @@
 "use server";
 
-// The grey Google Ads manager (parity spec §6.1 "Grey Ads"). Team only; the data
-// sources card (B5) calls this. No page here.
+// The grey Google Ads manager (parity spec §6.1 "Grey Ads"). ADMIN only, like the
+// rest of the platform account card (Settings → Agencies) that calls it.
 import { revalidatePath } from "next/cache";
-import { requireAdminOrManager } from "@/lib/agents/auth";
+import { requireAdmin } from "@/lib/agents/auth";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { PlatformConnectionError } from "@/lib/platform/connections";
 import { savePlatformAdsManager } from "@/lib/platform/google";
@@ -12,7 +12,11 @@ type Result = { ok: true } | { ok: false; error: string };
 
 /** Save the grey Ads manager's customer id (10 digits; the grey Google account must be connected). */
 export async function savePlatformAdsManagerAction(managerCustomerId: string): Promise<Result> {
-  await requireAdminOrManager();
+  try {
+    await requireAdmin();
+  } catch {
+    return { ok: false, error: "Only admins can change the platform account" };
+  }
   try {
     await savePlatformAdsManager(String(managerCustomerId ?? ""));
   } catch (err) {

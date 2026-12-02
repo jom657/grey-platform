@@ -1,12 +1,15 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AlertTriangle, CheckCircle2, Globe, Loader2, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { disconnectPlatformAccount, type PlatformAccountView } from "@/actions/platform-connections";
+import { savePlatformAdsManagerAction } from "@/actions/platform-ads";
 import { SectionHeader } from "./SectionHeader";
 
 const RESULT: Record<string, { ok: boolean; text: string }> = {
@@ -98,7 +101,54 @@ export function PlatformAccountCard({ account, result }: { account: PlatformAcco
             )}
           </div>
         </div>
+
+        {connected && <AdsManagerForm current={account.adsManagerId} />}
       </div>
     </Card>
+  );
+}
+
+/** The grey Google Ads manager (spec §6.1 "Grey Ads"): clients accept link requests from it. */
+function AdsManagerForm({ current }: { current: string | null }) {
+  const router = useRouter();
+  const [value, setValue] = useState(current ?? "");
+  const [pending, start] = useTransition();
+
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    start(async () => {
+      const r = await savePlatformAdsManagerAction(value);
+      if (!r.ok) toast.error(r.error);
+      else {
+        toast.success("Ads manager saved");
+        router.refresh();
+      }
+    });
+  }
+
+  return (
+    <form onSubmit={save} className="flex flex-col gap-2 border-t border-border/60 pt-4">
+      <Label htmlFor="platform-ads-manager" className="text-[13px] font-medium">
+        Google Ads manager account
+      </Label>
+      <p className="text-xs text-muted-foreground">
+        The platform&apos;s manager customer id. Clients without their own Ads login accept a link request from it.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          id="platform-ads-manager"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="123-456-7890"
+          inputMode="numeric"
+          className="h-9 w-48 font-mono"
+        />
+        <Button type="submit" size="sm" disabled={pending || !value.trim()}>
+          {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+          Save
+        </Button>
+        {current && <span className="text-xs text-muted-foreground">Saved: {current}</span>}
+      </div>
+    </form>
   );
 }
