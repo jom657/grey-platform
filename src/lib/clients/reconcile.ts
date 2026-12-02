@@ -2,7 +2,6 @@ import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
-import { dropPortalAccessForProject } from "@/lib/agencies/portal-access";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { listAllClients, type MagnetClientRow } from "@/lib/magnet/clients-admin";
 import {
@@ -156,7 +155,6 @@ export async function reconcileClientAccounts(
             // The project takes its client's agency (composite FK).
             data: { clientAccountId: acct.id, agencyId: acct.agencyId, magnetClientId: magnetRow.id },
           });
-          await dropPortalAccessForProject(project.id);
         }
         takenAccountIds.add(acct.id);
         report.linkedToExistingAccount.push({

@@ -3,8 +3,14 @@
 // name). A CLIENT user is a client: the mail goes as the agency of the project
 // it is about, else of the user's first portal project. A CLIENT user with no
 // project gets an empty context, which sendEmail refuses.
+//
+// Task E2: digests for a CLIENT user are split per agency (digestGroupsForUser):
+// one digest per agency the user is a client of, each in that agency's name and
+// listing only that agency's projects, so one digest never mixes two agencies.
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { TEAM_EMAIL, type EmailContext } from "@/lib/email";
+import { getAgencyBrand, brandForContext, type AgencyBrand } from "@/lib/platform/agency-brand";
 
 export async function emailContextForUser(userId: string, projectId?: string | null): Promise<EmailContext> {
   const user = await prisma.user.findUnique({
@@ -15,4 +21,46 @@ export async function emailContextForUser(userId: string, projectId?: string | n
   if (projectId) return { projectId };
   const first = user.clientOf[0];
   return first ? { projectId: first.id } : {};
+}
+
+/** The brand on a user's email: the agency's for client mail, null (platform brand) for team mail. */
+export async function emailBrandForUser(context: EmailContext): Promise<AgencyBrand | null> {
+  if (context === TEAM_EMAIL) return null;
+  return brandForContext(context);
+}
+
+export type DigestGroup = {
+  /** null = team digest (everything, platform's name). */
+  agencyId: string | null;
+  context: EmailContext;
+  brand: AgencyBrand | null;
+};
+
+/**
+ * One group per digest to send. Team and agency staff: one team digest. CLIENT
+ * user: one per agency of their portal projects, ordered by agency id (stable).
+ * A CLIENT user with no project gets none.
+ */
+export async function digestGroupsForUser(userId: string): Promise<DigestGroup[]> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: true, clientOf: { select: { agencyId: true } } },
+  });
+  if (!user || user.role !== "CLIENT") return [{ agencyId: null, context: TEAM_EMAIL, brand: null }];
+  const agencyIds = [...new Set(user.clientOf.map((p) => p.agencyId))].sort();
+  return Promise.all(
+    agencyIds.map(async (agencyId) => ({ agencyId, context: { agencyId }, brand: await getAgencyBrand(agencyId) })),
+  );
+}
+
+/** Tasks of one agency's projects (no filter for the team digest). */
+export function taskAgencyWhere(agencyId: string | null): Prisma.TaskWhereInput {
+  return agencyId ? { project: { agencyId } } : {};
+}
+
+/** Queued emails about one agency's projects (no filter for the team digest). */
+export function queueAgencyWhere(agencyId: string | null): Prisma.EmailQueueWhereInput {
+  return agencyId
+    ? { OR: [{ task: { project: { agencyId } } }, { taskId: null, project: { agencyId } }] }
+    : {};
 }

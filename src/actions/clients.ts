@@ -17,7 +17,6 @@ import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { queueClientDriveFolder } from "@/lib/agencies/drive-folders";
 import { setMagnetGbpLogin } from "@/lib/magnet/clients-admin";
-import { dropPortalAccessForProject, dropPortalAccessIfWhiteLabel } from "@/lib/agencies/portal-access";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { applyClientAccountPatch } from "@/lib/clients/update";
 import { archiveClientAccount } from "@/lib/clients/archive";
@@ -239,7 +238,6 @@ export async function setClientAgency(id: string, agencyId: string): Promise<Cli
   const { role } = await requireAdminOrManager();
   if (role !== "ADMIN" && role !== "MANAGER") throw new Error("Forbidden");
   const updated = await prisma.clientAccount.update({ where: { id }, data: { agencyId } });
-  await dropPortalAccessIfWhiteLabel(id, agencyId);
   queueClientDriveFolder(id);
   clearAgencyGoogleCache();
   // Back to Magnet: the loader reads this client with our login again.
@@ -362,7 +360,6 @@ export async function setClientAccountProject(
       },
     });
   });
-  await dropPortalAccessForProject(projectId);
 
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");

@@ -4,6 +4,7 @@ import {
   Head,
   Hr,
   Html,
+  Img,
   Link,
   Preview,
   Section,
@@ -15,8 +16,10 @@ import { getPlatformBrand } from '@/lib/platform/brand';
 interface BaseLayoutProps {
   previewText?: string;
   unsubscribeUrl?: string;
-  /** Name in the header and footer. Defaults to the platform brand (team mail); client mail passes houseBrandName(). */
+  /** Name in the header and footer. Defaults to the platform brand (team mail); client mail passes its agency's brand (E2). */
   brandName?: string;
+  /** The agency's logo, shown in the header instead of the name when set. */
+  logoUrl?: string | null;
   children: React.ReactNode;
 }
 
@@ -24,6 +27,7 @@ export function BaseLayout({
   previewText,
   unsubscribeUrl,
   brandName,
+  logoUrl,
   children,
 }: BaseLayoutProps) {
   const name = brandName ?? getPlatformBrand().name;
@@ -35,7 +39,11 @@ export function BaseLayout({
         <Container style={container}>
           {/* Header */}
           <Section style={header}>
-            <Text style={logo}>{name}</Text>
+            {logoUrl ? (
+              <Img src={logoUrl} alt={name} width={140} style={{ display: 'block' }} />
+            ) : (
+              <Text style={logo}>{name}</Text>
+            )}
           </Section>
 
           {/* Content */}
@@ -113,5 +121,18 @@ const link = {
   color: '#6366f1',
   textDecoration: 'underline',
 };
+
+/**
+ * Puts an agency's brand on a template whose root is BaseLayout (every template
+ * in this folder): header name or logo, and the footer. Null → unchanged (team
+ * mail keeps the platform brand). Used for client mail (E2).
+ */
+export function withEmailBrand(
+  el: React.ReactElement,
+  brand: { name: string; logoUrl: string | null } | null | undefined,
+): React.ReactElement {
+  if (!brand || el.type !== BaseLayout) return el;
+  return React.cloneElement(el as React.ReactElement<BaseLayoutProps>, { brandName: brand.name, logoUrl: brand.logoUrl });
+}
 
 export default BaseLayout;

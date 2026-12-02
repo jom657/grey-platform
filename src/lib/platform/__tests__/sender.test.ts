@@ -15,7 +15,7 @@ jest.mock("@/lib/prisma", () => ({
     agency: { findUnique: jest.fn(), findFirst: jest.fn() },
   },
 }));
-jest.mock("@/lib/agencies/recipients", () => ({ findWhiteLabelRecipients: jest.fn(async () => new Set()) }));
+jest.mock("@/lib/agencies/recipients", () => ({ findBlockedRecipients: jest.fn(async () => new Set()) }));
 jest.mock("@/lib/platform/google", () => ({ getPlatformGoogleAuth: jest.fn() }));
 jest.mock("@/lib/platform/connections", () => {
   class PlatformConnectionError extends Error {}
@@ -42,7 +42,7 @@ jest.mock("googleapis", () => {
 jest.mock("@react-email/components", () => ({ render: jest.fn(async () => "<p>hi</p>") }));
 
 import prisma from "@/lib/prisma";
-import { findWhiteLabelRecipients } from "@/lib/agencies/recipients";
+import { findBlockedRecipients } from "@/lib/agencies/recipients";
 import { getPlatformGoogleAuth } from "@/lib/platform/google";
 import { PlatformConnectionError, getPlatformConnection } from "@/lib/platform/connections";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
@@ -56,7 +56,7 @@ const accountFind = prisma.clientAccount.findMany as jest.Mock;
 const agentClientFind = prisma.client.findMany as jest.Mock;
 const agencyFind = prisma.agency.findUnique as jest.Mock;
 const agencyFirst = prisma.agency.findFirst as jest.Mock;
-const wl = findWhiteLabelRecipients as jest.Mock;
+const wl = findBlockedRecipients as jest.Mock;
 const platAuth = getPlatformGoogleAuth as jest.Mock;
 const platConn = getPlatformConnection as jest.Mock;
 const resolve = resolveAgencyGoogle as jest.Mock;

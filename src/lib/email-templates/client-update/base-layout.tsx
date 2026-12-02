@@ -10,11 +10,9 @@ import {
   Text,
 } from '@react-email/components'
 import * as React from 'react'
-import { houseBrandName } from '@/lib/platform/brand'
-
 interface Props {
   previewText?: string
-  /** "Powered by" name in the footer. Defaults to houseBrandName() (client mail). */
+  /** Optional second line in the footer; omitted when it is the agency's own name. */
   brandName?: string
   agencyName: string
   agencyLogoUrl?: string | null
@@ -49,7 +47,8 @@ export function ClientUpdateBaseLayout({
             <Text style={footerText}>
               {agencyName} · Reply to this email if you have questions.
             </Text>
-            <Text style={footerSmall}>Powered by {brandName ?? houseBrandName()}</Text>
+            {/* Client mail carries only its agency's brand (E2): no "powered by". */}
+            {brandName && brandName !== agencyName ? <Text style={footerSmall}>{brandName}</Text> : null}
           </Section>
         </Container>
       </Body>

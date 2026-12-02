@@ -5,7 +5,7 @@ const userFindMany = jest.fn(async () => []);
 const prismaMock = {
   user: { findMany: userFindMany },
   clientAccount: {
-    findMany: jest.fn(async () => [{ contactEmail: "owner@agencyclient.test", ccEmails: [], project: null }]),
+    findMany: jest.fn(async () => [{ agencyId: "a1", contactEmail: "owner@agencyclient.test", ccEmails: [] }]),
   },
   client: { findMany: jest.fn(async () => []) },
   project: { findMany: jest.fn(async () => []) },
@@ -23,8 +23,8 @@ it("mentionable users are team roles only", async () => {
   expect(userFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ role: TEAM }) }));
 });
 
-it("only team users are exempt from the white-label recipient block", async () => {
-  const { findWhiteLabelRecipients } = await import("@/lib/agencies/recipients");
-  await findWhiteLabelRecipients(["owner@agencyclient.test"]);
+it("only team users are exempt from the recipient block", async () => {
+  const { findBlockedRecipients } = await import("@/lib/agencies/recipients");
+  await findBlockedRecipients(["owner@agencyclient.test"], null);
   expect(userFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ role: TEAM }) }));
 });

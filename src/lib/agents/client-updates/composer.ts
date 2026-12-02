@@ -5,15 +5,12 @@ import { executePatterns } from './pattern-executor'
 import { runFinalAssembly } from './final-assembly'
 import { getOrCreateGenericPatternSkill } from './generic-skill'
 import type { ComposeInput, DraftPayload, TaskBreakdownEntry, TaskCategory } from './types'
-import { getAgencyForProject } from '@/lib/agencies/agency'
-import { brandForAgency, houseBrandName } from '@/lib/platform/brand'
+import { brandForContext } from '@/lib/platform/agency-brand'
 
-// The agency the update is signed by: the house name (AGENCY_NAME override kept)
-// for HOUSE clients, else the project's agency brand.
+// The agency the update is signed by: the project's agency brand, the same for
+// every agency (E2: the email goes out in that agency's name).
 async function agencyNameForProject(projectId: string): Promise<string> {
-  const agency = await getAgencyForProject(projectId)
-  if (agency.kind === 'HOUSE') return process.env.AGENCY_NAME ?? houseBrandName()
-  return brandForAgency({ brandName: agency.brandName, logoUrl: null }).name
+  return (await brandForContext({ projectId })).name
 }
 
 export async function composeClientUpdate(input: ComposeInput): Promise<DraftPayload> {

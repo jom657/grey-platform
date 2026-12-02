@@ -4,8 +4,9 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { sendEmail, TEAM_EMAIL } from "@/lib/email";
-import { emailContextForUser } from "@/lib/email-context";
+import { emailBrandForUser, emailContextForUser } from "@/lib/email-context";
 import { ClientCodeEmail } from "@/lib/email-templates";
+import { withEmailBrand } from "@/lib/email-templates/base-layout";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE_RE = /^\d{6}$/;
@@ -67,16 +68,21 @@ export async function requestClientCode(
       console.info(`[client-auth] dev only: sign-in code for ${normalized}: ${code}`);
     }
     try {
+      // Agency staff get team email (the grey account, never an agency's
+      // Gmail); a client's code goes as, and in the brand of, the agency of its
+      // oldest portal project (Task E1/E2), once that agency's client email is on.
+      const context = isAgencyUser ? TEAM_EMAIL : await emailContextForUser(user!.id);
       const result = await sendEmail({
         to: normalized,
         subject: "Your sign-in code",
-        react: ClientCodeEmail({
-          code,
-          expiresInMinutes: Math.floor(CODE_TTL_MS / 60_000),
-        }),
-        // Agency staff get team email (the grey account, never an agency's
-        // Gmail); a client's code goes as its project's agency (Task E1).
-        context: isAgencyUser ? TEAM_EMAIL : await emailContextForUser(user!.id),
+        react: withEmailBrand(
+          ClientCodeEmail({
+            code,
+            expiresInMinutes: Math.floor(CODE_TTL_MS / 60_000),
+          }),
+          await emailBrandForUser(context),
+        ),
+        context,
       });
       if (!result.success) console.warn("[client-auth] sign-in code not sent:", result.error);
     } catch (err) {

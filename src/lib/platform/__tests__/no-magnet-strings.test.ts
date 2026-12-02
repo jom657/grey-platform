@@ -58,4 +58,127 @@ describe("no Magnet branding in rendered or sent strings", () => {
       .flatMap(hitsIn);
     expect(hits).toEqual([]);
   });
+
+  it("the scan covers the client email templates and the client portal pages (E2)", () => {
+    const scanned = walk(SRC).map((f) => path.relative(SRC, f).replace(/\\/g, "/"));
+    for (const f of [
+      "lib/email-templates/client-invite.tsx",
+      "lib/email-templates/client-code.tsx",
+      "lib/email-templates/client-update/base-layout.tsx",
+      "lib/email-templates/task-email/task-email.tsx",
+      "lib/email-templates/base-layout.tsx",
+      "app/(auth)/client-login/page.tsx",
+      "app/(dashboard)/layout.tsx",
+      "app/(portal)/portal/layout.tsx",
+      "components/agencies/ClientEmailNotice.tsx",
+    ]) {
+      expect(scanned).toContain(f);
+      expect(f in ALLOWLIST).toBe(false);
+    }
+  });
+});
+
+// Rendered, not just scanned (E2): a white-label agency's client email and
+// client portal, with Magnet as the second agency. Magnet's own brand may show
+// only for Magnet's clients.
+jest.mock("next-auth/react", () => ({ signIn: jest.fn() }));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => null) }));
+jest.mock("@/actions/client-auth", () => ({ requestClientCode: jest.fn() }));
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    agency: {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        ({
+          E2_agency_bravo: { brandName: "Bravo Digital", logoUrl: null },
+          agency_magnet: { brandName: "Magnet Marketing", logoUrl: null },
+        })[where.id] ?? null,
+      ),
+    },
+  },
+}));
+
+describe("rendered client email and portal for two agencies (E2)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const React = require("react") as typeof import("react");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { renderToStaticMarkup } = require("react-dom/server") as typeof import("react-dom/server");
+  const BRAVO = { name: "Bravo Digital", logoUrl: "https://cdn.bravo.test/logo.png" };
+  const MAGNET = { name: "Magnet Marketing", logoUrl: null };
+
+  async function emails(brand: { name: string; logoUrl: string | null }): Promise<string[]> {
+    const t = await import("@/lib/email-templates");
+    const { withEmailBrand } = await import("@/lib/email-templates/base-layout");
+    const { TaskEmailTemplate } = await import("@/lib/email-templates/task-email/task-email");
+    const { ClientUpdateEmail } = await import("@/lib/email-templates/client-update/client-update");
+    const { PasswordResetEmail } = await import("@/lib/email-templates/password-reset");
+    const u = "https://app.test/x";
+    const els = [
+      t.ClientInviteEmail({ projectName: "Acme", portalUrl: u, agencyName: brand.name, brandName: brand.name, logoUrl: brand.logoUrl }),
+      withEmailBrand(t.ClientCodeEmail({ code: "123456", expiresInMinutes: 10 }), brand),
+      withEmailBrand(t.TaskAssignedEmail({ recipientName: "Sam", taskTitle: "Hero", projectName: "Acme", assignerName: "Ann", taskUrl: u, unsubscribeUrl: u }), brand),
+      withEmailBrand(t.CommentAddedEmail({ recipientName: "Sam", commenterName: "Ann", taskTitle: "Hero", projectName: "Acme", commentPreview: "Looks good", taskUrl: u, unsubscribeUrl: u } as never), brand),
+      withEmailBrand(t.DailyDigestEmail({ recipientName: "Sam", date: "Today", tasks: [], unsubscribeUrl: u }), brand),
+      withEmailBrand(t.WeeklyDigestEmail({ recipientName: "Sam", weekRange: "This week", stats: { tasksCompleted: 1, tasksAssigned: 1, commentsReceived: 0, overdueCount: 0 }, upcomingTasks: [], overdueTasks: [], unsubscribeUrl: u }), brand),
+      React.createElement(PasswordResetEmail, { resetUrl: u, expiresInMinutes: 60, brandName: brand.name }),
+      React.createElement(TaskEmailTemplate, { agencyName: brand.name, agencyLogoUrl: brand.logoUrl, agencyPrimaryColor: "#0EA5E9", clientName: "Acme", subject: "Done", bodyHtml: "<p>Done</p>", inlineAttachments: [] }),
+      React.createElement(ClientUpdateEmail, {
+        agencyName: brand.name,
+        agencyLogoUrl: brand.logoUrl,
+        agencyPrimaryColor: "#0EA5E9",
+        clientName: "Acme",
+        subject: "Week",
+        bodyHtml: "<p>Week</p>",
+        completedEntries: [],
+        ongoingEntries: [],
+        issueEntries: [],
+        links: [],
+        inlineAttachments: [],
+        reporterName: brand.name,
+      }),
+    ];
+    return els.map((el) => renderToStaticMarkup(el));
+  }
+
+  it("a white-label agency's client email never says Magnet", async () => {
+    for (const html of await emails(BRAVO)) {
+      expect(html).toContain("Bravo Digital");
+      expect(html).not.toMatch(/magnet/i);
+    }
+  });
+
+  it("Magnet's own clients see Magnet's brand (Magnet is their agency)", async () => {
+    for (const html of await emails(MAGNET)) expect(html).toContain("Magnet Marketing");
+  });
+
+  it("the client sign-in page for a white-label agency's link shows only that agency", async () => {
+    const { default: ClientLoginPage } = await import("@/app/(auth)/client-login/page");
+    const el = await ClientLoginPage({ searchParams: Promise.resolve({ email: "owner@bravo-client.test", agency: "E2_agency_bravo" }) });
+    const html = renderToStaticMarkup(el);
+    expect(html).toContain("Bravo Digital");
+    expect(html).not.toMatch(/magnet/i);
+  });
+
+  it("the client portal brand (sidebar logo) is the agency's", async () => {
+    const { BrandProvider } = await import("@/components/shared/brand-context");
+    const { BrandLogo } = await import("@/components/shared/brand-logo");
+    const html = renderToStaticMarkup(
+      React.createElement(
+        BrandProvider as unknown as React.FC<{ brand: unknown }>,
+        { brand: { name: BRAVO.name, logoLightUrl: BRAVO.logoUrl, logoDarkUrl: BRAVO.logoUrl, houseName: BRAVO.name } },
+        React.createElement(BrandLogo, { variant: "full", tagline: "CLIENT PORTAL" }),
+      ),
+    );
+    expect(html).toContain("Bravo Digital");
+    expect(html).not.toMatch(/magnet/i);
+  });
+
+  it("the agency's 7-day notice names no one else", async () => {
+    const { ClientEmailNotice } = await import("@/components/agencies/ClientEmailNotice");
+    const html = renderToStaticMarkup(
+      React.createElement(ClientEmailNotice, { state: { state: "SCHEDULED", startsAt: new Date("2026-12-09T12:00:00Z") } }),
+    );
+    expect(html).toContain("Your clients will start receiving updates in your name on December 9, 2026");
+    expect(html).not.toMatch(/magnet/i);
+  });
 });

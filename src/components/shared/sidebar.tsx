@@ -737,7 +737,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
               onClick={() => setMobileOpen(false)}
               className="flex items-center min-w-0"
             >
-              <BrandLogo variant="full" size="sm" markPx={44} tagline="PLATFORM" />
+              <BrandLogo variant="full" size="sm" markPx={44} tagline={isClient ? "CLIENT PORTAL" : "PLATFORM"} />
             </Link>
           </div>
           <div
@@ -802,7 +802,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
                 href="/dashboard"
                 className="flex items-center min-w-0 flex-1 transition-opacity hover:opacity-85"
               >
-                <BrandLogo variant="full" size="sm" markPx={44} tagline="PLATFORM" />
+                <BrandLogo variant="full" size="sm" markPx={44} tagline={isClient ? "CLIENT PORTAL" : "PLATFORM"} />
               </Link>
               <Tooltip>
                 <TooltipTrigger asChild>

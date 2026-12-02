@@ -12,6 +12,7 @@ import { getAgencyScope } from "@/lib/agencies/scope";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { BrandProvider } from "@/components/shared/brand-context";
 import { getPlatformBrand, houseBrandName } from "@/lib/platform/brand";
+import { clientPortalBrand } from "@/lib/platform/agency-brand";
 
 function pickBrand(b: { name: string; logoLightUrl: string | null; logoDarkUrl: string | null }) {
   return { name: b.name, logoLightUrl: b.logoLightUrl, logoDarkUrl: b.logoDarkUrl };
@@ -57,12 +58,20 @@ export default async function DashboardLayout({
     : [[], null];
   const enabledFeatures = await scopedFeatures(agencyScope);
 
+  // The client portal (CLIENT role) shows its agency's brand, sidebar included
+  // (E2): the agency of the client's oldest portal project. The team keeps the
+  // platform brand.
+  const agencyBrand = currentUser?.role === "CLIENT" ? await clientPortalBrand(session.user.id) : null;
+  const brand = agencyBrand
+    ? { name: agencyBrand.name, logoLightUrl: agencyBrand.logoUrl, logoDarkUrl: agencyBrand.logoUrl, houseName: agencyBrand.name }
+    : { ...pickBrand(getPlatformBrand()), houseName: houseBrandName() };
+
   // Loaded once (per-request cached) so every client component under the
   // dashboard can read the DB onboarding catalog via useCatalog().
   const catalog = await loadCatalog();
 
   return (
-    <>
+    <BrandProvider brand={brand}>
       {/* Scoped scroll lockdown — only applies while a dashboard route is
           mounted, so landing/auth pages keep their natural body scroll. */}
       <style>{`html, body { height: 100%; overflow: hidden; }`}</style>
@@ -94,10 +103,9 @@ export default async function DashboardLayout({
               the lifted-glass palette. Light mode is unaffected. See
               docs/ui-patterns.md "App canvas theme" for the full reference. */}
           <main className="app-canvas flex-1 overflow-auto">
-            {/* House name only here (team + house-client pages), never in the root layout. */}
-            <BrandProvider brand={{ ...pickBrand(getPlatformBrand()), houseName: houseBrandName() }}>
-              <CatalogProvider catalog={catalog}>{children}</CatalogProvider>
-            </BrandProvider>
+            {/* Team: the platform brand (house name only here, never in the root
+                layout). Client portal: its agency's brand. */}
+            <CatalogProvider catalog={catalog}>{children}</CatalogProvider>
           </main>
         </div>
         {/* Bulk task action bar — appears bottom-center when 1+ tasks
@@ -108,6 +116,6 @@ export default async function DashboardLayout({
           <TaskSelectionBar />
         )}
       </div>
-    </>
+    </BrandProvider>
   );
 }

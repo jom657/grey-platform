@@ -1,5 +1,10 @@
 /**
  * @jest-environment node
+ *
+ * Task E2: Send Client Update, task emails and addProjectClient no longer refuse
+ * a white-label project; each sends in the project's agency's name (sendEmail
+ * then applies the sender, the 7-day notice and safe mode; see
+ * src/lib/__tests__/email-guard.test.ts for those, run end to end).
  */
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "u1" } })) }));
@@ -7,49 +12,35 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: jest.fn(async () => ({ role: "ADMIN", id: "c", isActive: true })) },
-    project: { update: jest.fn(), findUnique: jest.fn() },
-    task: { findUnique: jest.fn() },
+    project: { update: jest.fn(), findUnique: jest.fn(), count: jest.fn(async () => 1) },
   },
 }));
 jest.mock("@/lib/agents/auth", () => ({
-  requireProjectMembership: jest.fn(async () => ({
-    userId: "u1",
-    client: { id: "cl", name: "Acme", contactEmail: "client@x.com", ccEmails: [] },
-  })),
+  requireProjectMembership: jest.fn(),
   requireAdminOrManager: jest.fn(),
 }));
-jest.mock("@/lib/email", () => ({ sendEmail: jest.fn(), getAppUrl: () => "https://x" }));
-jest.mock("@/lib/whatsapp/group-policy", () => ({ whiteLabelAgencyId: jest.fn(async () => "a1") }));
+jest.mock("@/lib/onboarding/client-invite-email", () => ({ sendClientWelcomeEmail: jest.fn(async () => ({ success: true })) }));
 
 import prisma from "@/lib/prisma";
-import { sendClientUpdate } from "@/actions/agents/project-invocation";
 import { addProjectClient } from "@/actions/projects";
-import { sendTaskEmail } from "@/actions/task-emails";
-import { sendEmail } from "@/lib/email";
+import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 
 beforeEach(() => jest.clearAllMocks());
 
-it("sendClientUpdate refuses a white-label project before sending", async () => {
-  await expect(
-    sendClientUpdate({ projectId: "p1", subject: "s", bodyMarkdown: "b", taskBreakdown: [] } as never),
-  ).rejects.toThrow("White label client");
-  expect(sendEmail).not.toHaveBeenCalled();
-});
-
-it("sendTaskEmail refuses a white-label project before sending", async () => {
-  db.task.findUnique.mockResolvedValue({ column: { project: { id: "p1" } }, attachments: [] });
-  await expect(sendTaskEmail({ taskId: "t1", subject: "s", bodyMarkdown: "b" } as never)).rejects.toThrow(
-    "White label client",
-  );
-  expect(sendEmail).not.toHaveBeenCalled();
-});
-
-it("addProjectClient refuses a white-label project and links nobody", async () => {
+it("addProjectClient links a white-label agency's client and welcomes them in that project's agency's name", async () => {
   db.user.findUnique
     .mockResolvedValueOnce({ role: "ADMIN" })
-    .mockResolvedValueOnce({ id: "c", role: "CLIENT", isActive: true });
-  expect(await addProjectClient("p1", "c")).toEqual({ error: "White label clients don't get portal access" });
-  expect(db.project.update).not.toHaveBeenCalled();
+    .mockResolvedValueOnce({ id: "c", role: "CLIENT", isActive: true })
+    .mockResolvedValueOnce({ email: "owner@bravo-client.test", name: "Owner" });
+  db.project.findUnique.mockResolvedValue({ name: "Bravo Client Co" });
+  expect(await addProjectClient("E2_project_bravo", "c")).toEqual({ success: true });
+  expect(db.project.update).toHaveBeenCalledWith({ where: { id: "E2_project_bravo" }, data: { clientUsers: { connect: { id: "c" } } } });
+  expect(sendClientWelcomeEmail).toHaveBeenCalledWith({
+    email: "owner@bravo-client.test",
+    name: "Owner",
+    projectNames: ["Bravo Client Co"],
+    context: { projectId: "E2_project_bravo" },
+  });
 });

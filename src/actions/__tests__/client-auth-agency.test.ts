@@ -11,7 +11,8 @@ jest.mock("@/lib/prisma", () => ({
 const sendEmail = jest.fn().mockResolvedValue({ success: true });
 jest.mock("@/lib/email", () => ({ sendEmail, TEAM_EMAIL: "team" }));
 const emailContextForUser = jest.fn(async () => ({ projectId: "p1" }));
-jest.mock("@/lib/email-context", () => ({ emailContextForUser }));
+const emailBrandForUser = jest.fn(async (ctx: unknown) => (ctx === "team" ? null : { name: "Bravo Digital", logoUrl: null }));
+jest.mock("@/lib/email-context", () => ({ emailContextForUser, emailBrandForUser }));
 
 import { requestClientCode } from "../client-auth";
 
@@ -67,4 +68,6 @@ it("emails CLIENT users as their project's agency (context from the user, Task E
   expect(sendEmail).toHaveBeenCalledTimes(1);
   expect(emailContextForUser).toHaveBeenCalledWith("c1");
   expect(sendEmail.mock.calls[0][0].context).toEqual({ projectId: "p1" });
+  // E2: the code email carries that agency's brand.
+  expect(sendEmail.mock.calls[0][0].react.props.brandName).toBe("Bravo Digital");
 });

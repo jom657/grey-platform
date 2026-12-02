@@ -11,10 +11,10 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     clientAccount: { findUnique: jest.fn() },
     project: { findUnique: jest.fn() },
-    agency: { findUnique: jest.fn() },
+    agency: { findUnique: jest.fn(), updateMany: jest.fn(async () => ({ count: 1 })) },
   },
 }));
-jest.mock("@/lib/agencies/recipients", () => ({ findWhiteLabelRecipients: jest.fn(async () => new Set()) }));
+jest.mock("@/lib/agencies/recipients", () => ({ findBlockedRecipients: jest.fn(async () => new Set()) }));
 jest.mock("@/lib/platform/google", () => ({ getPlatformGoogleAuth: jest.fn() }));
 jest.mock("@/lib/platform/connections", () => {
   class PlatformConnectionError extends Error {}
@@ -41,7 +41,7 @@ jest.mock("googleapis", () => {
 jest.mock("@react-email/components", () => ({ render: jest.fn(async () => "<p>hi</p>") }));
 
 import prisma from "@/lib/prisma";
-import { findWhiteLabelRecipients } from "@/lib/agencies/recipients";
+import { findBlockedRecipients } from "@/lib/agencies/recipients";
 import { getPlatformGoogleAuth } from "@/lib/platform/google";
 import { PlatformConnectionError, getPlatformConnection } from "@/lib/platform/connections";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
@@ -54,7 +54,7 @@ import { AgencyConnectionError } from "@/lib/agencies/connections";
 const clientFind = prisma.clientAccount.findUnique as jest.Mock;
 const projectFind = prisma.project.findUnique as jest.Mock;
 const agencyFind = prisma.agency.findUnique as jest.Mock;
-const wl = findWhiteLabelRecipients as jest.Mock;
+const wl = findBlockedRecipients as jest.Mock;
 const platAuth = getPlatformGoogleAuth as jest.Mock;
 const platConn = getPlatformConnection as jest.Mock;
 const resolve = resolveAgencyGoogle as jest.Mock;
@@ -62,7 +62,8 @@ const el = null as unknown as React.ReactElement;
 const ENV = { ...process.env };
 const greyAuth = { kind: "grey-oauth" };
 
-type AgencyRow = { name: string; brandName: string; replyToEmail: string | null };
+type AgencyRow = { name: string; brandName: string; replyToEmail: string | null; clientEmailStartsAt: Date | null };
+const NOTICE_OVER = new Date("2026-01-01T00:00:00Z");
 let AGENCIES: Record<string, AgencyRow>;
 const CLIENTS: Record<string, string> = { E1_client_magnet: "agency_magnet", E1_client_b: "agency_b" };
 const PROJECTS: Record<string, string> = { E1_project_magnet: "agency_magnet", E1_project_b: "agency_b" };
@@ -75,8 +76,8 @@ beforeEach(() => {
   process.env.OUTBOUND_MODE = "live";
   process.env.PLATFORM_NAME = "Grey Portal";
   AGENCIES = {
-    agency_magnet: { name: "Magnet Marketing", brandName: "Magnet Marketing", replyToEmail: "hello@magnet.test" },
-    agency_b: { name: "Bravo Agency LLC", brandName: "Bravo Digital", replyToEmail: "team@bravo.test" },
+    agency_magnet: { name: "Magnet Marketing", brandName: "Magnet Marketing", replyToEmail: "hello@magnet.test", clientEmailStartsAt: NOTICE_OVER },
+    agency_b: { name: "Bravo Agency LLC", brandName: "Bravo Digital", replyToEmail: "team@bravo.test", clientEmailStartsAt: NOTICE_OVER },
   };
   ownGmail = {};
   wl.mockResolvedValue(new Set());
@@ -241,10 +242,11 @@ describe("sendEmail with a context", () => {
     expect(gmailSend).not.toHaveBeenCalled();
   });
 
-  it("agency end clients still get nothing: the white-label drop runs before the sender (E2 lifts it)", async () => {
-    wl.mockResolvedValue(new Set(["owner@bclient.test"]));
-    const r = await sendEmail({ to: "owner@bclient.test", subject: "s", react: el, context: { clientAccountId: "E1_client_b" } });
+  it("another agency's client is dropped before the sender is picked (E2 recipient guard)", async () => {
+    wl.mockResolvedValue(new Set(["owner@mclient.test"]));
+    const r = await sendEmail({ to: "owner@mclient.test", subject: "s", react: el, context: { clientAccountId: "E1_client_b" } });
     expect(r).toMatchObject({ success: false, blocked: true });
+    expect(wl).toHaveBeenCalledWith(["owner@mclient.test"], "agency_b");
     expect(resolve).not.toHaveBeenCalled();
     expect(gmailSend).not.toHaveBeenCalled();
   });

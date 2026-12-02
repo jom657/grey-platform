@@ -1,6 +1,5 @@
 "use server";
 
-import { whiteLabelAgencyId } from "@/lib/whatsapp/group-policy";
 import { newClientAgencyError, newClientEmailError } from "@/lib/clients/new-client";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
@@ -9,9 +8,6 @@ import { ProjectKind } from "@prisma/client";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { logActivity, ActivityTypes } from "@/lib/activity";
-import { sendEmail, getAppUrl } from "@/lib/email";
-import { ClientInviteEmail } from "@/lib/email-templates";
-import { houseBrandName } from "@/lib/platform/brand";
 import {ClientAgencyConflictError,
   ensureClientAccount,
   addClientServices,
@@ -155,7 +151,9 @@ export async function createProject(
     if (!newClientAgency) return { error: "Selected agency not found" };
     const emailError = newClientEmailError(newClientEmail, newClientAgency.kind);
     if (emailError) return { error: emailError };
-    if (newClientAgency.kind !== "WHITE_LABEL") {
+    // Every agency's client gets portal access when it has an email (E2); the
+    // welcome goes out in its agency's name once that agency's client email is on.
+    if (newClientEmail?.trim()) {
       clientEmailForInvite = newClientEmail;
       clientNameForInvite = newClientName;
     }
@@ -214,11 +212,10 @@ export async function createProject(
       return { error: "That client already has a project linked" };
     }
     projectAgencyId = client.agencyId;
-    // Provision portal access for an existing client too, when it has an email.
-    // White-label clients never get a portal user or a welcome email from us.
-    const isWhiteLabel = client.agency.kind === "WHITE_LABEL";
-    clientEmailForInvite = isWhiteLabel ? null : client.contactEmail;
-    clientNameForInvite = isWhiteLabel ? null : client.contactName;
+    // Provision portal access for an existing client too, when it has an email,
+    // for every agency (E2: in the agency's name).
+    clientEmailForInvite = client.contactEmail;
+    clientNameForInvite = client.contactName;
   }
 
   // Case-insensitive duplicate guard. Prisma's `mode: "insensitive"` is the
@@ -1022,10 +1019,6 @@ export async function addProjectClient(
   if (target.role !== "CLIENT") {
     return { error: "Only CLIENT users can be linked here" };
   }
-  if (await whiteLabelAgencyId(projectId)) {
-    return { error: "White label clients don't get portal access" };
-  }
-
   await prisma.project.update({
     where: { id: projectId },
     data: { clientUsers: { connect: { id: userId } } },
@@ -1051,17 +1044,11 @@ export async function addProjectClient(
         }),
       ]);
       if (client?.email && project?.name) {
-        const portalUrl = `${getAppUrl()}/client-login?email=${encodeURIComponent(client.email)}`;
-        const agencyName = process.env.AGENCY_NAME ?? houseBrandName();
-        await sendEmail({
-          to: client.email,
-          subject: `Welcome to ${agencyName} — your client portal`,
-          react: ClientInviteEmail({
-            recipientName: client.name ?? undefined,
-            projectName: project.name,
-            portalUrl,
-            agencyName,
-          }),
+        // In the project's agency's name, once its client email is on (E2).
+        await sendClientWelcomeEmail({
+          email: client.email,
+          name: client.name,
+          projectNames: [project.name],
           context: { projectId },
         });
       }

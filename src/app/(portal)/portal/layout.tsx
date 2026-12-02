@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { agencyAuth } from "@/lib/auth";
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import { PortalSignOut } from "@/components/portal/PortalSignOut";
+import { ClientEmailNotice } from "@/components/agencies/ClientEmailNotice";
+import { safeClientEmailState } from "@/lib/agencies/client-email-notice";
 
 export async function generateMetadata(): Promise<Metadata> {
   const me = await agencyAuth();
@@ -14,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const me = await agencyAuth();
   if (!me) redirect("/client-login");
-  const brand = await getAgencyBrand(me.agencyId);
+  const [brand, clientEmail] = await Promise.all([getAgencyBrand(me.agencyId), safeClientEmailState(me.agencyId)]);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
@@ -32,7 +34,15 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
         <PortalSignOut />
       </header>
-      <main className="app-canvas flex-1 overflow-auto">{children}</main>
+      <main className="app-canvas flex-1 overflow-auto">
+        {/* The 7-day notice before this agency's clients get email in its name (E2). */}
+        {clientEmail.state === "SCHEDULED" && (
+          <div className="mx-auto w-full max-w-5xl px-4 pt-6 sm:px-6">
+            <ClientEmailNotice state={clientEmail} />
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }

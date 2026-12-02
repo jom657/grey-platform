@@ -16,6 +16,7 @@ jest.mock("@/lib/email-replies/gmail", () => ({
 jest.mock("@/lib/agents/skills/sidecar", () => ({ runSidecarPrompt: jest.fn() }));
 jest.mock("@/lib/clients/brain-context", () => ({ buildClientContext: jest.fn(async () => "Plumber in Tampa") }));
 jest.mock("@/lib/email-replies/queue", () => ({ enqueueDraft: jest.fn() }));
+jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand: jest.fn(async () => ({ name: "Acme Agency", logoUrl: null })) }));
 
 import prisma from "@/lib/prisma";
 import { readThread, type ThreadMessage } from "@/lib/email-replies/gmail";
@@ -35,7 +36,7 @@ const TASK = {
   sourceFromEmail: "bob@acme.com",
   sourceKind: "email",
   projectId: "p1",
-  project: { clientAccountId: "ca1", clientAccount: { businessName: "Acme Plumbing" }, agency: { kind: "HOUSE" } },
+  project: { clientAccountId: "ca1", clientAccount: { businessName: "Acme Plumbing" }, agencyId: "agency_magnet" },
   comments: [{ content: "📧 Follow-up email from bob@acme.com\n\nAlso the footer phone.", createdAt: new Date("2026-10-02") }],
 };
 const clientMsg: ThreadMessage = {

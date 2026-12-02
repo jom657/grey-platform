@@ -6,7 +6,7 @@ import { renderMarkdownToHtml } from '@/lib/markdown'
 import { ClientUpdateEmail } from '@/lib/email-templates/client-update/client-update'
 import { requireProjectMembership } from '@/lib/agents/auth'
 import prisma from '@/lib/prisma'
-import { houseBrandName } from '@/lib/platform/brand'
+import { brandForContext, CLIENT_MAIL_ACCENT } from '@/lib/platform/agency-brand'
 
 const InputSchema = z.object({
   projectId: z.string(),
@@ -63,11 +63,13 @@ export async function POST(req: NextRequest) {
   const ongoing = parsed.data.taskBreakdown.filter((t) => t.category === 'ongoing')
   const issues = parsed.data.taskBreakdown.filter((t) => t.category === 'issue')
 
+  // Previewed in the project's agency's brand, as it is sent (E2).
+  const brand = await brandForContext({ projectId: parsed.data.projectId })
   const html = await render(
     React.createElement(ClientUpdateEmail, {
-      agencyName: process.env.AGENCY_NAME ?? houseBrandName(),
-      agencyLogoUrl: process.env.AGENCY_LOGO_URL ?? null,
-      agencyPrimaryColor: process.env.AGENCY_PRIMARY_COLOR ?? '#0EA5E9',
+      agencyName: brand.name,
+      agencyLogoUrl: brand.logoUrl,
+      agencyPrimaryColor: CLIENT_MAIL_ACCENT,
       clientName: ctx.client.name,
       subject: parsed.data.subject,
       bodyHtml,
@@ -90,7 +92,7 @@ export async function POST(req: NextRequest) {
         size: a.size,
         url: a.url ?? '',
       })),
-      reporterName: `Your ${houseBrandName()} Team`,
+      reporterName: `Your ${brand.name} Team`,
     })
   )
 

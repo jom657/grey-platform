@@ -23,7 +23,7 @@ export type GmailSender = { auth: OAuth2Client; fromEmail: string; fromName: str
 export type SenderContext = { clientAccountId?: string; projectId?: string; agencyId?: string };
 
 export type PickedSender =
-  | { kind: "AGENCY_GMAIL" | "GREY_AS_AGENCY"; sender: GmailSender; fromName: string; replyTo?: string }
+  | { kind: "AGENCY_GMAIL" | "GREY_AS_AGENCY"; agencyId: string; sender: GmailSender; fromName: string; replyTo?: string }
   | { kind: "NONE"; reason: string };
 
 /** The grey account, named after the platform. Null when it isn't connected. */
@@ -45,7 +45,8 @@ export function hasSenderContext(ctx: SenderContext | null | undefined): ctx is 
  * client or project that can't be found is null: it never falls through to a
  * less specific id, so a stale id can't borrow another agency's sender.
  */
-async function agencyIdFor(ctx: SenderContext): Promise<string | null> {
+export async function agencyIdForContext(ctx: SenderContext): Promise<string | null> {
+  if (!hasSenderContext(ctx)) return null;
   if (ctx.clientAccountId) {
     const c = await prisma.clientAccount.findUnique({ where: { id: ctx.clientAccountId }, select: { agencyId: true } });
     return c?.agencyId ?? null;
@@ -63,7 +64,7 @@ async function agencyIdFor(ctx: SenderContext): Promise<string | null> {
  */
 export async function pickSender(ctx: SenderContext): Promise<PickedSender> {
   if (!hasSenderContext(ctx)) return { kind: "NONE", reason: "No client, project or agency given" };
-  const agencyId = await agencyIdFor(ctx);
+  const agencyId = await agencyIdForContext(ctx);
   if (!agencyId) return { kind: "NONE", reason: "Client or project not found" };
   const agency = await prisma.agency.findUnique({
     where: { id: agencyId },
@@ -86,12 +87,12 @@ export async function pickSender(ctx: SenderContext): Promise<PickedSender> {
     if (!replyTo) return { kind: "NONE", reason: "Agency has no reply-to address for client email" };
     const grey = await platformSender();
     if (!grey) return { kind: "NONE", reason: "Agency sender not connected" };
-    return { kind: "GREY_AS_AGENCY", sender: { ...grey, fromName }, fromName, replyTo };
+    return { kind: "GREY_AS_AGENCY", agencyId, sender: { ...grey, fromName }, fromName, replyTo };
   }
 
   const client = googleClientFor("GOOGLE_GMAIL");
   if (!client || !login.accountEmail) return { kind: "NONE", reason: "Agency sender not connected" };
   const auth = new google.auth.OAuth2(client.id, client.secret);
   auth.setCredentials({ access_token: login.accessToken });
-  return { kind: "AGENCY_GMAIL", sender: { auth, fromEmail: login.accountEmail, fromName }, fromName, replyTo };
+  return { kind: "AGENCY_GMAIL", agencyId, sender: { auth, fromEmail: login.accountEmail, fromName }, fromName, replyTo };
 }

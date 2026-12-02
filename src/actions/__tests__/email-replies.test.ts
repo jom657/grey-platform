@@ -20,7 +20,7 @@ jest.mock("@/lib/email-replies/gmail", () => ({
   ...jest.requireActual("@/lib/email-replies/gmail"),
   readThread: jest.fn(async () => ({ ok: false, reason: "no_scope" })),
   // Replies use the house agency's own Gmail connection (Task B0).
-  isHouseInboxConfigured: jest.fn(async () => true),
+  isInboxConfigured: jest.fn(async () => true),
 }));
 jest.mock("@/lib/gmail", () => ({ encodeAddress: jest.fn(), encodeHeaderValue: jest.fn() }));
 
@@ -43,7 +43,7 @@ const edits = { to: ["bob@acme.com"], cc: [], subject: "Re: x", body: "Hi" };
 beforeEach(() => {
   jest.clearAllMocks();
   guard.mockResolvedValue({ ok: true, role: "MEMBER", userId: "u1" });
-  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", sourceThreadId: "th1", sourceKind: "email", sourceUrl: "https://mail.google.com/x" });
+  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", sourceThreadId: "th1", sourceKind: "email", sourceUrl: "https://mail.google.com/x", project: { agencyId: "agency_magnet" } });
   db.emailReply.findMany.mockResolvedValue([]);
   db.emailReply.findUnique.mockResolvedValue({ id: "r1", taskId: "t1", status: "READY", task: { projectId: "p1" } });
   db.emailReply.updateMany.mockResolvedValue({ count: 1 });
@@ -68,7 +68,7 @@ it("refuses CLIENT users on every action", async () => {
 });
 
 it("getTaskEmailReplies marks meeting-notes tasks ineligible", async () => {
-  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", sourceThreadId: "th1", sourceKind: "meeting-notes", sourceUrl: null });
+  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", sourceThreadId: "th1", sourceKind: "meeting-notes", sourceUrl: null, project: { agencyId: "agency_magnet" } });
   const r = await getTaskEmailReplies("t1");
   expect(r).toMatchObject({ ok: true, eligible: false });
 });
@@ -91,7 +91,7 @@ it("getTaskEmailReplies returns the active draft, sent log and read-scope flag",
 });
 
 it("older tasks without a recorded kind are not eligible (could be meeting notes)", async () => {
-  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", sourceThreadId: "th1", sourceKind: null, sourceUrl: null });
+  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", sourceThreadId: "th1", sourceKind: null, sourceUrl: null, project: { agencyId: "agency_magnet" } });
   expect(await getTaskEmailReplies("t1")).toMatchObject({ ok: true, eligible: false });
   expect(await requestEmailReplyDraft("t1")).toMatchObject({ ok: false });
   expect(requestDraft).not.toHaveBeenCalled();
@@ -126,7 +126,7 @@ it("requestEmailReplyDraft passes the note and user", async () => {
 });
 
 it("requestEmailReplyDraft refuses meeting-notes tasks", async () => {
-  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", sourceThreadId: "th1", sourceKind: "meeting-notes", sourceUrl: null });
+  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", sourceThreadId: "th1", sourceKind: "meeting-notes", sourceUrl: null, project: { agencyId: "agency_magnet" } });
   expect(await requestEmailReplyDraft("t1")).toMatchObject({ ok: false });
   expect(requestDraft).not.toHaveBeenCalled();
 });

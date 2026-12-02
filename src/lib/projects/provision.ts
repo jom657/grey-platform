@@ -2,7 +2,6 @@ import { ProjectKind } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { newClientEmailError } from "@/lib/clients/new-client";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
-import { dropPortalAccessForProject } from "@/lib/agencies/portal-access";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import {
   ClientAgencyConflictError,
@@ -162,8 +161,6 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
       // The project takes its client's agency (the composite FK requires it).
       await prisma.project.update({ where: { id: projectId }, data: { clientAccountId, agencyId: agency.id } });
     }
-    // An old project adopted for a white-label client may still have portal users.
-    if (agency?.kind === "WHITE_LABEL") await dropPortalAccessForProject(projectId);
     const added = serviceCodes.length > 0 && clientAccountId ? await addProjectServices(projectId, serviceCodes) : 0;
     const rows = await listProjectServiceRows(projectId);
     return {

@@ -1,6 +1,5 @@
 'use server'
 
-import { whiteLabelAgencyId } from '@/lib/whatsapp/group-policy'
 import * as React from 'react'
 import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
@@ -12,12 +11,10 @@ import { sendEmail, type SendEmailAttachment } from '@/lib/email'
 import { ClientUpdateEmail } from '@/lib/email-templates/client-update/client-update'
 import type { DraftPayload, AttachmentRef } from '@/lib/agents/client-updates/types'
 import type { Prisma } from '@prisma/client'
-import { houseBrandName } from '@/lib/platform/brand'
+import { brandForContext, CLIENT_MAIL_ACCENT } from '@/lib/platform/agency-brand'
 
-// Client updates only go to HOUSE clients (white-label is refused below).
-const AGENCY_NAME = process.env.AGENCY_NAME ?? houseBrandName()
-const AGENCY_LOGO_URL = process.env.AGENCY_LOGO_URL ?? null
-const AGENCY_PRIMARY_COLOR = process.env.AGENCY_PRIMARY_COLOR ?? '#0EA5E9'
+// Client updates go to every agency's clients in the project's agency's name
+// (E2): its brand and logo here, its sender and the 7-day notice in sendEmail.
 const IDEMPOTENCY_WINDOW_MS = 30_000
 const MAX_GMAIL_ATTACH_BYTES = 25 * 1024 * 1024
 
@@ -68,9 +65,6 @@ export async function sendClientUpdate(
   const ctx = await requireProjectMembership(input.projectId)
   const { client, userId } = ctx
 
-  if (await whiteLabelAgencyId(input.projectId)) {
-    throw new Error("White label client: updates can't be sent from here")
-  }
   if (!client.contactEmail) {
     throw new Error('Client has no contact email — set it in client settings.')
   }
@@ -132,11 +126,12 @@ export async function sendClientUpdate(
   // Reporter on the email closing — defaults to the AGENCY name (the email
   // is from the agency, not from the individual sending it). Triggering
   // user is tracked in audit log via triggeredById, not in the email body.
-  const reporterName = AGENCY_NAME
+  const brand = await brandForContext({ projectId: input.projectId })
+  const reporterName = brand.name
   const reactEl = React.createElement(ClientUpdateEmail, {
-    agencyName: AGENCY_NAME,
-    agencyLogoUrl: AGENCY_LOGO_URL,
-    agencyPrimaryColor: AGENCY_PRIMARY_COLOR,
+    agencyName: brand.name,
+    agencyLogoUrl: brand.logoUrl,
+    agencyPrimaryColor: CLIENT_MAIL_ACCENT,
     clientName: client.name,
     subject: input.subject,
     bodyHtml,
@@ -349,7 +344,7 @@ export async function getProjectAiTabData(projectId: string) {
       contactEmail: client.contactEmail,
       ccEmails: client.ccEmails,
     },
-    canSendUpdate: !!client.contactEmail && !(await whiteLabelAgencyId(projectId)),
+    canSendUpdate: !!client.contactEmail,
     lastUpdate: lastUpdate
       ? { sentAt: lastUpdate.sentAt, taskCount: lastUpdate.taskLinks.length }
       : null,

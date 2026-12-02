@@ -87,7 +87,7 @@ run("Project.agencyId enforced by the database", () => {
       await pool.query(`DELETE FROM "Project" WHERE id LIKE $1 OR name LIKE $1`, [`${tag}%`]);
       await pool.query(`DELETE FROM "ClientAccount" WHERE id LIKE $1`, [`${tag}%`]);
       await pool.query(`DELETE FROM "Agency" WHERE id LIKE $1`, [`${tag}%`]);
-      // Only if a portal-access refusal regressed and created a CLIENT user.
+      // The CLIENT user the portal-access test creates (E2).
       await pool.query(`DELETE FROM "User" WHERE email = $1 AND role = 'CLIENT'`, [`${tag.toLowerCase()}@example.test`]);
       await pool.end();
     }
@@ -221,16 +221,18 @@ run("Project.agencyId enforced by the database", () => {
     await expect(tenantDb(B).project.findUnique({ where: { id: internal } })).resolves.toBeNull();
   }, 30_000);
 
-  it("blocks a client-less white-label project's address, not a house project's", async () => {
+  it("a client-less project's address is its own agency's: blocked for the other agency's mail (E2)", async () => {
     const wl = await newProject("unlinkedB", null, B);
     const house = await newProject("unlinkedHouse", null, "agency_magnet");
     const wlEmail = `${tag.toLowerCase()}-b@example.test`;
     const houseEmail = `${tag.toLowerCase()}-house@example.test`;
     await pool.query(`UPDATE "Project" SET "clientEmail" = $1 WHERE id = $2`, [wlEmail, wl]);
     await pool.query(`UPDATE "Project" SET "clientEmail" = $1 WHERE id = $2`, [houseEmail, house]);
-    const { findWhiteLabelRecipients } = await import("@/lib/agencies/recipients");
-    const hits = await findWhiteLabelRecipients([wlEmail, houseEmail]);
-    expect([...hits]).toEqual([wlEmail]);
+    const { findBlockedRecipients } = await import("@/lib/agencies/recipients");
+    // Magnet's mail: B's project address is dropped, Magnet's own isn't.
+    expect([...(await findBlockedRecipients([wlEmail, houseEmail], "agency_magnet"))]).toEqual([wlEmail]);
+    // B's mail: the other way round.
+    expect([...(await findBlockedRecipients([wlEmail, houseEmail], B))]).toEqual([houseEmail]);
   }, 30_000);
 
   describe("a copied white-label project (no client, keeps its agency)", () => {
@@ -276,15 +278,15 @@ run("Project.agencyId enforced by the database", () => {
       }
     });
 
-    it("gets no portal access (inviteClient, assignClientToProject)", async () => {
+    it("gets portal access like any agency's client (E2); OUTBOUND_MODE=off sends no welcome", async () => {
+      const email = `${tag.toLowerCase()}@example.test`;
       const { inviteClient } = await import("@/actions/invitations");
-      await expect(inviteClient({ email: `${tag.toLowerCase()}@example.test`, projectIds: [copyId] })).resolves.toEqual({
-        success: false,
-        error: "White label clients don't get portal access",
-      });
+      await expect(inviteClient({ email, projectIds: [copyId] })).resolves.toEqual({ success: true });
+      const user = await prisma.user.findUnique({ where: { email }, select: { role: true, clientOf: { select: { id: true } } } });
+      expect(user).toMatchObject({ role: "CLIENT", clientOf: [{ id: copyId }] });
       const { assignClientToProject } = await import("@/lib/onboarding/assign-client");
-      await expect(assignClientToProject({ projectId: copyId, clientEmail: `${tag.toLowerCase()}@example.test` })).rejects.toMatchObject({ statusCode: 409 });
-    });
+      await expect(assignClientToProject({ projectId: copyId, clientEmail: email })).resolves.toMatchObject({ clientUserId: expect.any(String) });
+    }, 30_000);
 
     it("MCP project reads report its agency", async () => {
       const { searchProjectsForAgent, getProjectForAgent } = await import("@/lib/projects/agent-read");

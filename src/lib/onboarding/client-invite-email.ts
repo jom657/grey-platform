@@ -1,6 +1,7 @@
-import { sendEmail, getAppUrl, type EmailContext } from "@/lib/email";
+import { sendEmail, getAppUrl, type EmailContext, type SendEmailResult } from "@/lib/email";
 import { ClientInviteEmail } from "@/lib/email-templates";
-import { houseBrandName } from "@/lib/platform/brand";
+import { brandForContext } from "@/lib/platform/agency-brand";
+import { agencyIdForContext } from "@/lib/platform/sender";
 
 // Join project names into a human-friendly label for the welcome email.
 // "Acme" / "Acme and Brand" / "Acme, Brand, and Foo".
@@ -12,31 +13,53 @@ export function joinProjectNames(names: string[]): string {
 }
 
 /**
- * Send the branded "Welcome to {agency} — your client portal" email to a CLIENT.
- * The portal link drops them on the passwordless magic-link sign-in
- * (`/client-login`) with their email pre-filled. Shared by the admin
- * `inviteClient` action and the bearer-auth `PUT /api/ext/projects/[id]/client`
- * route (notify:true) so the two paths can't drift.
+ * Projects grouped by their agency (E2): a client on projects of two agencies
+ * gets one welcome per agency, each in that agency's name. Groups keep the
+ * input order (callers sort by name), so the choice is deterministic.
+ */
+export function groupProjectsByAgency<P extends { agencyId: string }>(projects: P[]): P[][] {
+  const groups = new Map<string, P[]>();
+  for (const p of projects) {
+    const g = groups.get(p.agencyId);
+    if (g) g.push(p);
+    else groups.set(p.agencyId, [p]);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Send the branded "Welcome to {agency} — your client portal" email to a CLIENT,
+ * in the name of the agency the context resolves to (E2: brand, sender and
+ * Reply-To all come from that agency). The portal link drops them on the
+ * passwordless sign-in (`/client-login`) with their email pre-filled. Shared by
+ * `inviteClient`, `createProject`, `addProjectClient` and the bearer-auth
+ * `PUT /api/ext/projects/[id]/client` route so the paths can't drift.
  *
- * Sending is a silent no-op when Gmail OAuth env vars are unset (see sendEmail).
+ * Nothing goes out until the agency's client email is on (sendEmail's gate).
  */
 export async function sendClientWelcomeEmail(opts: {
   email: string;
   name?: string | null;
   projectNames: string[];
-  /** The project (or client) the invite is for: the email goes as its agency (Task E1). */
+  /** The project (or client) the invite is for: the email goes as its agency. */
   context: Exclude<EmailContext, "team">;
-}): Promise<void> {
-  const portalUrl = `${getAppUrl()}/client-login?email=${encodeURIComponent(opts.email)}`;
-  const agencyName = process.env.AGENCY_NAME ?? houseBrandName();
-  await sendEmail({
+}): Promise<SendEmailResult> {
+  const agencyId = await agencyIdForContext(opts.context);
+  // The link names the agency so the sign-in page carries its brand.
+  const portalUrl =
+    `${getAppUrl()}/client-login?email=${encodeURIComponent(opts.email)}` +
+    (agencyId ? `&agency=${encodeURIComponent(agencyId)}` : "");
+  const brand = await brandForContext(opts.context);
+  return sendEmail({
     to: opts.email,
-    subject: `Welcome to ${agencyName} — your client portal`,
+    subject: `Welcome to ${brand.name} — your client portal`,
     react: ClientInviteEmail({
       recipientName: opts.name ?? undefined,
       projectName: joinProjectNames(opts.projectNames),
       portalUrl,
-      agencyName,
+      agencyName: brand.name,
+      brandName: brand.name,
+      logoUrl: brand.logoUrl,
     }),
     context: opts.context,
   });

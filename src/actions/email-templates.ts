@@ -5,7 +5,8 @@ import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 import { substituteVariables, parseFirstNameFromEmail } from '@/lib/email-templates/substitute'
-import { houseBrandName } from '@/lib/platform/brand'
+import { getPlatformBrand } from '@/lib/platform/brand'
+import { brandForContext } from '@/lib/platform/agency-brand'
 
 export interface EmailTemplateInput {
   name: string
@@ -101,9 +102,8 @@ export async function toggleEmailTemplate(id: string, enabled: boolean) {
   revalidatePath('/templates')
 }
 
-// Task emails only go to HOUSE clients (white-label is refused at send).
-const AGENCY_NAME = process.env.AGENCY_NAME ?? houseBrandName()
-
+// {{agency_name}} is the task's project's agency brand (E2). The synthetic
+// preview has no project, so it shows the neutral platform name.
 function buildSyntheticVars(): Record<string, string> {
   return {
     task_title: 'Sample task',
@@ -111,7 +111,7 @@ function buildSyntheticVars(): Record<string, string> {
     task_url: 'https://example.com/projects/sample/tasks/sample',
     client_name: 'Acme Co',
     client_first_name: 'Sam',
-    agency_name: AGENCY_NAME,
+    agency_name: getPlatformBrand().name,
   }
 }
 
@@ -171,7 +171,7 @@ export async function resolveTaskEmailTemplate(
     task_url: `${process.env.NEXT_PUBLIC_APP_URL ?? ''}/projects/${projectId}?taskId=${task.id}`,
     client_name: client?.name ?? '',
     client_first_name: parseFirstNameFromEmail(client?.contactEmail ?? null),
-    agency_name: AGENCY_NAME,
+    agency_name: (await brandForContext({ projectId })).name,
   }
 
   return {

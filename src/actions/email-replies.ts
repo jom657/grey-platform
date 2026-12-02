@@ -5,7 +5,7 @@
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { rejectIfClient } from "@/lib/role-guards";
-import { isHouseInboxConfigured, isOwnAddress, readThread } from "@/lib/email-replies/gmail";
+import { isInboxConfigured, isOwnAddress, readThread } from "@/lib/email-replies/gmail";
 import { requestDraft } from "@/lib/email-replies/draft";
 import { reconcileSending, sendEmailReply, type ReplyEdits, type SendResult } from "@/lib/email-replies/send";
 
@@ -38,7 +38,7 @@ const eligibleTask = (t: { sourceThreadId: string | null; sourceKind: string | n
 async function loadTask(taskId: string) {
   return prisma.task.findUnique({
     where: { id: taskId },
-    select: { id: true, projectId: true, sourceThreadId: true, sourceKind: true, sourceUrl: true },
+    select: { id: true, projectId: true, sourceThreadId: true, sourceKind: true, sourceUrl: true, project: { select: { agencyId: true } } },
   });
 }
 
@@ -59,7 +59,8 @@ export async function getTaskEmailReplies(taskId: string): Promise<
   if (!who.ok) return { ok: false, error: who.error };
   const task = await loadTask(taskId);
   if (!task) return { ok: false, error: "Task not found" };
-  const gmailConfigured = await isHouseInboxConfigured();
+  // The project's agency's own mailbox (E2), never another agency's.
+  const gmailConfigured = await isInboxConfigured(task.project.agencyId);
   if (!eligibleTask(task))
     return { ok: true, eligible: false, active: null, sent: [], newClientMessage: null, gmailUrl: null, readScope: false, gmailConfigured };
 
@@ -84,7 +85,7 @@ export async function getTaskEmailReplies(taskId: string): Promise<
         sentById: true,
       },
     }),
-    readThread(task.sourceThreadId!),
+    readThread(task.sourceThreadId!, task.project.agencyId),
   ]);
   const senderIds = [...new Set(rows.map((r) => r.sentById).filter((x): x is string => !!x))];
   const names = new Map(

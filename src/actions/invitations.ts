@@ -7,7 +7,7 @@ import prisma from "@/lib/prisma";
 import { sendEmail, getAppUrl, TEAM_EMAIL } from "@/lib/email";
 import { UserInvitationEmail } from "@/lib/email-templates";
 import { getPlatformBrand } from "@/lib/platform/brand";
-import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
+import { groupProjectsByAgency, sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 
 const INVITATION_EXPIRY_DAYS = 7;
 
@@ -314,19 +314,11 @@ export async function inviteClient(data: {
   // the email label from real names.
   const projects = await prisma.project.findMany({
     where: { id: { in: data.projectIds } },
-    select: {
-      id: true,
-      name: true,
-      agency: { select: { kind: true } },
-    },
+    select: { id: true, name: true, agencyId: true },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
   });
   if (projects.length === 0) {
     return { success: false, error: "No matching projects found" };
-  }
-  // The project's own agency: a white-label project without a client (a copy,
-  // or unlinked) is still the agency's.
-  if (projects.some((p) => p.agency.kind === "WHITE_LABEL")) {
-    return { success: false, error: "White label clients don't get portal access" };
   }
 
   try {
@@ -375,23 +367,27 @@ export async function inviteClient(data: {
       )
     );
 
-    // Single consolidated welcome email.
+    // One welcome email per agency (E2): each lists that agency's projects and
+    // goes in that agency's name, so projects of two agencies never share a
+    // sender or a brand.
     const client = await prisma.user.findUnique({
       where: { id: userId },
       select: { email: true, name: true },
     });
     if (client?.email) {
-      try {
-        await sendClientWelcomeEmail({
-          email: client.email,
-          name: client.name,
-          projectNames: projects.map((p) => p.name),
-          context: { projectId: projects[0].id },
-        });
-      } catch (err) {
-        // Don't fail the invite if the email bounces — the account + links are
-        // already committed and the admin can re-send.
-        console.error("[inviteClient] welcome email failed:", err);
+      for (const group of groupProjectsByAgency(projects)) {
+        try {
+          await sendClientWelcomeEmail({
+            email: client.email,
+            name: client.name,
+            projectNames: group.map((p) => p.name),
+            context: { projectId: group[0].id },
+          });
+        } catch (err) {
+          // Don't fail the invite if the email bounces — the account + links are
+          // already committed and the admin can re-send.
+          console.error("[inviteClient] welcome email failed:", err);
+        }
       }
     }
 

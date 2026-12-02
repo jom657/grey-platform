@@ -1,15 +1,16 @@
 import { Button, Section, Text } from '@react-email/components';
 import * as React from 'react';
 import { BaseLayout } from './base-layout';
-import { houseBrandName } from '@/lib/platform/brand';
 
 export interface ClientInviteEmailProps {
   recipientName?: string;
   projectName: string;
   portalUrl: string;
   agencyName: string;
-  /** Portal name shown to the client. Defaults to houseBrandName(). */
+  /** Portal name shown to the client: the agency's brand (E2). Defaults to agencyName. */
   brandName?: string;
+  /** The agency's logo, when it has one. */
+  logoUrl?: string | null;
 }
 
 const features: { title: string; body: string }[] = [
@@ -41,10 +42,15 @@ export function ClientInviteEmail({
   portalUrl,
   agencyName,
   brandName,
+  logoUrl,
 }: ClientInviteEmailProps) {
-  const portalName = brandName ?? houseBrandName();
+  const portalName = brandName ?? agencyName;
   return (
-    <BaseLayout previewText={`Welcome to ${agencyName}, your client portal is ready`} brandName={portalName}>
+    <BaseLayout
+      previewText={`Welcome to ${agencyName}, your client portal is ready`}
+      brandName={portalName}
+      logoUrl={logoUrl}
+    >
       <Text style={greeting}>Welcome aboard, {recipientName || 'there'} 👋</Text>
       <Text style={paragraph}>
         We&apos;re delighted to have you working with <strong>{agencyName}</strong>. To

@@ -14,8 +14,19 @@ jest.mock("@/lib/email-replies/gmail", () => ({
   ...jest.requireActual("@/lib/email-replies/gmail"),
   readThread: jest.fn(),
   sendGmailReply: jest.fn(),
-  houseInboxAddress: jest.fn(async () => "info@magnet.test"),
+  inboxAddress: jest.fn(async () => "info@magnet.test"),
 }));
+// Sender and gate have their own tests (email-replies/__tests__/agency-replies.test.ts):
+// here the project's agency has its own Gmail and its client email is on.
+jest.mock("@/lib/platform/sender", () => ({
+  pickSender: jest.fn(async () => ({
+    kind: "AGENCY_GMAIL",
+    agencyId: "agency_magnet",
+    sender: { fromEmail: "info@magnet.test", fromName: "Magnet House" },
+    fromName: "Magnet House",
+  })),
+}));
+jest.mock("@/lib/agencies/client-email-notice", () => ({ clientEmailGate: jest.fn(async () => ({ open: true })) }));
 
 import prisma from "@/lib/prisma";
 import { readThread, sendGmailReply, type ThreadMessage } from "@/lib/email-replies/gmail";
@@ -52,7 +63,7 @@ beforeEach(() => {
   db.emailReply.findUnique.mockResolvedValue(ROW);
   db.emailReply.updateMany.mockResolvedValue({ count: 1 });
   db.emailReply.update.mockResolvedValue({});
-  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", subprojectId: "s1", column: { name: "New" }, project: { agency: { kind: "HOUSE" } } });
+  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", subprojectId: "s1", column: { name: "New" }, project: { agencyId: "agency_magnet" } });
   db.column.findFirst.mockResolvedValue({ id: "col-review" });
   db.activityLog.create.mockResolvedValue({});
   thread.mockResolvedValue({ ok: true, messages: [m("a", "<a@acme>", "2026-09-30T10:00:00Z"), m("m1", "<m1@acme>", "2026-10-01T10:00:00Z")] });
@@ -143,7 +154,7 @@ it("never reverts to READY when the email went out but saving SENT fails", async
 
 it("puts our own Message-ID on the email", async () => {
   await sendEmailReply("r1", edits, "u1");
-  expect(send.mock.calls[0][0].raw).toContain(`Message-ID: ${replyMessageId("r1")}`);
+  expect(send.mock.calls[0][0].raw).toContain(`Message-ID: ${replyMessageId("r1", "info@magnet.test")}`);
 });
 
 it("does not flag our own earlier reply that was sent before this draft", async () => {
@@ -174,7 +185,7 @@ describe("reconcileSending", () => {
 
   it("marks SENT when our Message-ID is in the thread", async () => {
     db.emailReply.findUnique.mockResolvedValue(stale);
-    thread.mockResolvedValue({ ok: true, messages: [{ ...m("g9", replyMessageId("r1"), "2026-10-02T00:00:00Z"), fromEmail: "info@magnetmarketingseo.com" }] });
+    thread.mockResolvedValue({ ok: true, messages: [{ ...m("g9", replyMessageId("r1", "info@magnet.test"), "2026-10-02T00:00:00Z"), fromEmail: "info@magnetmarketingseo.com" }] });
     await reconcileSending("r1");
     expect(db.emailReply.updateMany).toHaveBeenCalledWith({
       where: { id: "r1", status: "SENDING" },
@@ -200,7 +211,7 @@ describe("reconcileSending", () => {
 });
 
 it("leaves a task outside New where it is", async () => {
-  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", subprojectId: "s1", column: { name: "In Progress" }, project: { agency: { kind: "HOUSE" } } });
+  db.task.findUnique.mockResolvedValue({ id: "t1", projectId: "p1", subprojectId: "s1", column: { name: "In Progress" }, project: { agencyId: "agency_magnet" } });
   await sendEmailReply("r1", edits, "u1");
   expect(db.task.update).not.toHaveBeenCalled();
 });

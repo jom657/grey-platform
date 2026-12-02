@@ -25,7 +25,7 @@ const VARIABLE_REFERENCE: Array<{ token: string; meaning: string }> = [
   { token: '{{task_url}}', meaning: 'Deep link back to the task in the app' },
   { token: '{{client_name}}', meaning: 'Client business name' },
   { token: '{{client_first_name}}', meaning: 'Best-effort first name' },
-  { token: '{{agency_name}}', meaning: 'Your agency name (env: AGENCY_NAME)' },
+  { token: '{{agency_name}}', meaning: "The project's agency brand name" },
 ]
 
 export function EmailTemplatesList({ templates }: { templates: EmailTemplateRow[] }) {

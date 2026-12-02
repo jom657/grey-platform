@@ -142,6 +142,7 @@ describe("buildReplyRaw", () => {
       body: "Done.",
       inReplyTo: "<abc@x>",
       references: ["<a@x>", "<abc@x>"],
+      fromName: "Magnet Marketing SEO",
     });
     expect(raw).toMatch(/^From: Magnet Marketing SEO <info@magnetmarketingseo\.com>\r\n/);
     expect(raw).toContain("To: bob@client.com\r\n");
@@ -152,14 +153,14 @@ describe("buildReplyRaw", () => {
   });
 
   it("sets our own Message-ID so a send can be found in the thread later", () => {
-    const raw = buildReplyRaw({ to: ["a@b.com"], cc: [], subject: "Re: x", body: "y", inReplyTo: null, references: [], messageId: "<reply-r1@magnetmarketingseo.com>" });
+    const raw = buildReplyRaw({ to: ["a@b.com"], cc: [], subject: "Re: x", body: "y", inReplyTo: null, references: [], messageId: "<reply-r1@magnetmarketingseo.com>", fromName: "Bravo Digital" });
     expect(raw).toContain("Message-ID: <reply-r1@magnetmarketingseo.com>\r\n");
   });
 
   it("encodes non-ASCII subject and body", () => {
     const subject = "Re: Café “quote” 🚀";
     const body = "Olá, ação é ✓\nLine 2";
-    const raw = buildReplyRaw({ to: ["a@b.com"], cc: [], subject, body, inReplyTo: null, references: [] });
+    const raw = buildReplyRaw({ to: ["a@b.com"], cc: [], subject, body, inReplyTo: null, references: [], fromName: "Bravo Digital" });
     const subjLine = raw.split("\r\n").find((l) => l.startsWith("Subject: "))!;
     expect(subjLine).toMatch(/^Subject: =\?UTF-8\?B\?/);
     const decodedSubj = Buffer.from(subjLine.replace(/^Subject: =\?UTF-8\?B\?|\?=$/g, ""), "base64").toString("utf8");
