@@ -1,13 +1,33 @@
 // Client-safe agency constants and types (no server imports).
 
-/** The seeded Magnet Marketing row. Created by migration 20261107000000. */
+/**
+ * The seeded Magnet Marketing row. Created by migration 20261107000000. It is a
+ * regular agency (Task B0): it carries no credential meaning, and its logins are
+ * its own AgencyConnection rows. Team work with no client belongs to it.
+ */
 export const HOUSE_AGENCY_ID = "agency_magnet";
 
 /** Remembers each team member's agency switcher choice. */
 export const AGENCY_SCOPE_COOKIE = "agency-scope";
 
-export const AGENCY_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "WHATSAPP", "CALLRAIL"] as const;
+export const AGENCY_SERVICES = [
+  "GOOGLE_GBP",
+  "GOOGLE_ADS",
+  "GOOGLE_GMAIL",
+  "GOOGLE_DRIVE",
+  "WHATSAPP",
+  "CALLRAIL",
+  "LSA_PORTAL",
+] as const;
 export type AgencyService = (typeof AGENCY_SERVICES)[number];
+
+/**
+ * An agency's WhatsApp number: READ_ONLY (default; the agency's own number in its
+ * clients' groups, no sends, /task or pin) or FULL (the team runs the number).
+ * Set by a platform admin; stored with the connection's secrets.
+ */
+export const WHATSAPP_MODES = ["READ_ONLY", "FULL"] as const;
+export type WhatsappMode = (typeof WHATSAPP_MODES)[number];
 
 export const TOOL_FEATURES = [
   "tool:lsa",

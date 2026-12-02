@@ -1,4 +1,7 @@
-jest.mock("@/lib/google-drive", () => ({ getDriveAccessToken: jest.fn(async () => "t"), getDriveClient: jest.fn(() => ({})) }));
+jest.mock("@/lib/platform/client-drive", () => ({
+  ...jest.requireActual("@/lib/platform/client-drive"),
+  getClientDrive: jest.fn(async () => ({ account: "agency", drive: {}, accountEmail: null, accessToken: async () => "t" })),
+}));
 
 import { streamDriveFile } from "@/lib/video-editor/drive-stream";
 

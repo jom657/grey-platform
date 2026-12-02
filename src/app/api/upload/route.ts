@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
     // ---- ATTACHMENT UPLOADS ----
     if (uploadType !== "comment_image") {
       // Require a project Drive folder — no local fallback
-      if (!projectDriveFolderId || !isDriveConfigured()) {
+      if (!projectDriveFolderId || !(await isDriveConfigured())) {
         return NextResponse.json(
           { error: "no_project_drive", projectId: task.project.id },
           { status: 422 }
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
 
     // ---- COMMENT IMAGE UPLOADS ----
     // 1. Try project Drive
-    if (projectDriveFolderId && isDriveConfigured()) {
+    if (projectDriveFolderId && (await isDriveConfigured())) {
       const driveResult = await uploadFileToDrive(projectDriveFolderId, {
         buffer,
         originalName: file.name,
@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 2. Try General Drive
-    if (isDriveConfigured()) {
+    if ((await isDriveConfigured())) {
       const settings = await prisma.systemSettings.findUnique({
         where: { id: "singleton" },
         select: { generalDriveFolderId: true },

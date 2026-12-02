@@ -35,11 +35,10 @@ jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured: jest.fn(() => false), 
 jest.mock("@/lib/lsa/reply-drafter", () => ({ draftLeadReply: jest.fn(async () => "hello") }));
 jest.mock("@/lib/lsa/notify", () => ({ notifyLeadEvent: jest.fn() }));
 jest.mock("@/lib/gbp/oauth", () => ({
-  getGbpAccessToken: jest.fn(async () => "house-token"),
-  isGbpConfigured: () => true,
+  isGbpConfigured: async () => true,
 }));
 jest.mock("@/lib/lsa/oauth", () => ({
-  getAccessToken: jest.fn(async () => "house-token"),
+  adsDeveloperToken: () => "dev",
   isLsaConfigured: () => true,
   missingLsaAdsEnvVars: () => [],
 }));
@@ -85,11 +84,8 @@ beforeEach(() => {
   fetchMock.mockReset();
   clearAgencyGoogleCache();
   global.fetch = fetchMock as unknown as typeof fetch;
-  process.env.GOOGLE_GBP_CLIENT_ID = "i";
-  process.env.GOOGLE_GBP_CLIENT_SECRET = "s";
-  process.env.GOOGLE_ADS_CLIENT_ID = "i";
-  process.env.GOOGLE_ADS_CLIENT_SECRET = "s";
-  process.env.GOOGLE_ADS_DEVELOPER_TOKEN = "dev";
+  process.env.PLATFORM_GOOGLE_CLIENT_ID = "i";
+  process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "s";
   db.agency.findUnique.mockResolvedValue({ kind: "WHITE_LABEL", features: ["tool:gbp", "tool:lsa"] });
   db.clientAccount.findMany.mockResolvedValue([]);
 });
@@ -114,8 +110,8 @@ describe("the id lookup", () => {
     expect(await locationUsableByClient("c1", "accounts/1/locations/9")).toBe(true);
   });
 
-  it("locationUsableByClient always allows a house client", async () => {
-    db.clientAccount.findUnique.mockResolvedValue({ agencyId: "h", agency: { kind: "HOUSE" } });
+  it("locationUsableByClient allows a house client's location that is on no other agency's client", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({ agencyId: "agency_magnet" });
     expect(await locationUsableByClient("c1", "accounts/1/locations/9")).toBe(true);
   });
 });

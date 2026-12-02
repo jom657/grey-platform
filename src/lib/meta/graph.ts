@@ -9,7 +9,7 @@ const DEFAULT_VERSION = "v24.0";
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 export function isMetaConfigured(): boolean {
-  return !!(process.env.META_APP_ID && process.env.META_APP_SECRET);
+  return !!(process.env.PLATFORM_META_APP_ID && process.env.PLATFORM_META_APP_SECRET);
 }
 
 export function graphVersion(): string {
@@ -17,7 +17,7 @@ export function graphVersion(): string {
 }
 
 export function appSecretProof(token: string): string {
-  return createHmac("sha256", process.env.META_APP_SECRET ?? "").update(token).digest("hex");
+  return createHmac("sha256", process.env.PLATFORM_META_APP_SECRET ?? "").update(token).digest("hex");
 }
 
 export async function graphFetch<T>(

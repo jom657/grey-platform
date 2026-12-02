@@ -19,8 +19,10 @@ jest.mock("@/lib/email-replies/send", () => ({
 jest.mock("@/lib/email-replies/gmail", () => ({
   ...jest.requireActual("@/lib/email-replies/gmail"),
   readThread: jest.fn(async () => ({ ok: false, reason: "no_scope" })),
+  // Replies use the house agency's own Gmail connection (Task B0).
+  isHouseInboxConfigured: jest.fn(async () => true),
 }));
-jest.mock("@/lib/gmail", () => ({ getGmailClient: jest.fn(() => ({})), encodeAddress: jest.fn(), encodeHeaderValue: jest.fn() }));
+jest.mock("@/lib/gmail", () => ({ encodeAddress: jest.fn(), encodeHeaderValue: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { rejectIfClient } from "@/lib/role-guards";

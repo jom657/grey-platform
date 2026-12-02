@@ -2,8 +2,9 @@
  * @jest-environment node
  */
 // Every feature that touches a client's Drive files goes through the resolver
-// with that client as owner, and uses the Drive it returns: the env Drive for
-// house clients, the grey account's for agency clients, nothing otherwise.
+// with that client as owner, and uses the Drive it returns (the owning agency's
+// own Drive login, else the grey account's, nothing otherwise; Task B0). The
+// house Drive helper (getDriveClient) is never used for a client's files.
 const greyFiles = {
   list: jest.fn(async () => ({ data: { files: [] } })),
   create: jest.fn(async () => ({ data: { id: "new-folder" } })),
@@ -22,20 +23,19 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/google-drive", () => ({
   ...jest.requireActual("@/lib/google-drive"),
   getDriveClient: jest.fn(),
-  getDriveAccessToken: jest.fn(),
 }));
 jest.mock("@/lib/platform/client-drive", () => ({
   ...jest.requireActual("@/lib/platform/client-drive"),
   getClientDrive: jest.fn(),
   clientDriveOrNull: jest.fn(),
-  driveAccountFor: jest.fn(),
+  isHouseOwner: jest.fn(),
 }));
 jest.mock("@/lib/agencies/drive-folders", () => ({ ensureClientDriveFolder: jest.fn() }));
 jest.mock("@/lib/whatsapp/broadcaster", () => ({ broadcastMessage: jest.fn() }));
 
 import prisma from "@/lib/prisma";
-import { getDriveAccessToken, getDriveClient } from "@/lib/google-drive";
-import { clientDriveOrNull, driveAccountFor, getClientDrive } from "@/lib/platform/client-drive";
+import { getDriveClient } from "@/lib/google-drive";
+import { clientDriveOrNull, getClientDrive, isHouseOwner } from "@/lib/platform/client-drive";
 import { ensureClientDriveFolder } from "@/lib/agencies/drive-folders";
 import { ensureChildFolder as photosEnsureFolder } from "@/lib/photos/drive";
 import { ensureFolder as blogEnsureFolder } from "@/lib/blog/video/drive";
@@ -51,7 +51,7 @@ beforeEach(() => {
   process.env.OUTBOUND_MODE = "live";
   (getClientDrive as jest.Mock).mockResolvedValue({ account: "platform", drive: GREY, accessToken: async () => "grey" });
   (clientDriveOrNull as jest.Mock).mockResolvedValue({ account: "platform", drive: GREY, accessToken: async () => "grey" });
-  (driveAccountFor as jest.Mock).mockResolvedValue("platform");
+  (isHouseOwner as jest.Mock).mockResolvedValue(false);
 });
 afterAll(() => {
   process.env = ENV;
@@ -59,7 +59,6 @@ afterAll(() => {
 
 const envUntouched = () => {
   expect(getDriveClient).not.toHaveBeenCalled();
-  expect(getDriveAccessToken).not.toHaveBeenCalled();
 };
 
 it("photos: an agency client's folder is made with the grey Drive", async () => {

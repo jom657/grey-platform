@@ -25,11 +25,9 @@ export async function GET(req: NextRequest) {
 
   const agencyId = params.get("agencyId") ?? "";
   const agency = agencyId
-    ? await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true } })
+    ? await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } })
     : null;
-  if (!agency || agency.kind !== "WHITE_LABEL") {
-    return new NextResponse("Only white label agencies connect their own Google login", { status: 400 });
-  }
+  if (!agency) return new NextResponse("Agency not found", { status: 400 });
 
   const managerCustomerId = (params.get("managerCustomerId") ?? "").replace(/\D/g, "");
   if (service === "GOOGLE_ADS" && !managerCustomerId) {

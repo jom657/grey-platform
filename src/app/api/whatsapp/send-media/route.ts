@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getPlatformBrand } from "@/lib/platform/brand";
 import { getProviderForProject } from "@/lib/whatsapp/provider";
-import { groupAllowsManualSend, WHITE_LABEL_READ_ONLY } from "@/lib/whatsapp/group-policy";
+import { groupAllowsManualSend, projectNumberPhone, WHITE_LABEL_READ_ONLY } from "@/lib/whatsapp/group-policy";
 import { broadcastMessage } from "@/lib/whatsapp/broadcaster";
 
 const IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -14,14 +14,6 @@ const MAX_DOC_BYTES = 10 * 1024 * 1024; // 10 MB
 export const runtime = "nodejs";
 
 export async function POST(req: Request): Promise<Response> {
-  const provider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
-  if (provider !== "whapi") {
-    return NextResponse.json(
-      { ok: false, error: "Outbound media is only available when WHATSAPP_PROVIDER=whapi" },
-      { status: 400 }
-    );
-  }
-
   const session = await auth();
   if (!session?.user) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
@@ -106,8 +98,7 @@ export async function POST(req: Request): Promise<Response> {
     m.replace(/^@\+?/, "")
   );
 
-  const conn = await prisma.whatsappConnection.findUnique({ where: { id: "default" } });
-  const senderPhone = conn?.phoneNumber ?? "";
+  const senderPhone = await projectNumberPhone(projectId);
 
   try {
     const prov = await getProviderForProject(projectId);

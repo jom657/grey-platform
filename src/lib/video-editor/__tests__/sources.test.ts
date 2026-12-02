@@ -9,8 +9,16 @@ const list = jest.fn(async ({ q }: { q: string }) => {
   return { data: { files: Object.values(files).filter((f) => f.parent === parent) } };
 });
 const createFolder = jest.fn();
-jest.mock("@/lib/google-drive", () => ({
-  getDriveClient: () => ({ files: { get, list, create: createFolder } }),
+// House work (owner null) runs on the house agency's own Drive login (Task B0).
+jest.mock("@/lib/platform/client-drive", () => ({
+  ...jest.requireActual("@/lib/platform/client-drive"),
+  isHouseOwner: jest.fn(async () => true),
+  getClientDrive: jest.fn(async () => ({
+    account: "agency",
+    accountEmail: "agency@x.com",
+    drive: { files: { get, list, create: createFolder } },
+    accessToken: async () => "t",
+  })),
 }));
 const ensureChildFolder = jest.fn();
 jest.mock("@/lib/photos/drive", () => ({ ensureChildFolder: (...a: unknown[]) => ensureChildFolder(...a) }));
@@ -25,7 +33,7 @@ const add = (id: string, name: string, mimeType: string, parent: string, size = 
 beforeEach(() => {
   for (const k of Object.keys(files)) delete files[k];
   jest.clearAllMocks();
-  process.env.GMAIL_USER_EMAIL = "agency@x.com";
+  process.env.OUTBOUND_MODE = "live";
   delete process.env.VIDEO_EDITOR_DRIVE_ROOT;
   files.root = { id: "root", name: "Job photos", mimeType: FOLDER };
 });

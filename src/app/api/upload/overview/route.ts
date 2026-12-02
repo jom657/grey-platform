@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
     };
 
     // 1. Try project Drive
-    if (projectDriveFolderId && isDriveConfigured()) {
+    if (projectDriveFolderId && (await isDriveConfigured())) {
       const driveResult = await uploadFileToDrive(projectDriveFolderId, {
         buffer,
         originalName: file.name,
@@ -129,7 +129,7 @@ export async function POST(request: NextRequest) {
         console.warn("Project Drive upload failed for overview, trying General Drive:", driveResult.error);
         fileData = await saveToLocal(file, buffer);
       }
-    } else if (isDriveConfigured()) {
+    } else if ((await isDriveConfigured())) {
       // 2. Try General Drive
       const settings = await prisma.systemSettings.findUnique({
         where: { id: "singleton" },

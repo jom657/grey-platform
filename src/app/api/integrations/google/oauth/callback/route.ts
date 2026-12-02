@@ -6,7 +6,11 @@ import prisma from "@/lib/prisma";
 import { appUrl } from "@/lib/app-url";
 import { saveConnection } from "@/lib/agencies/connections";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
-import { exchangeAgencyGoogleCode, verifyAgencyGoogleState } from "@/lib/agencies/google-oauth";
+import {
+  exchangeAgencyGoogleCode,
+  verifyAgencyGoogleState,
+  type AgencyGoogleService,
+} from "@/lib/agencies/google-oauth";
 import { pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
 import {
   LINK_USER_PREFIX,
@@ -35,11 +39,16 @@ async function gbpLabel(accessToken: string | null): Promise<string | null> {
 
 /** Saves the token, then refreshes what depends on it. */
 async function store(
-  state: { agencyId: string; service: "GOOGLE_GBP" | "GOOGLE_ADS"; managerCustomerId?: string },
+  state: { agencyId: string; service: AgencyGoogleService; managerCustomerId?: string },
   refreshToken: string,
   accessToken: string | null,
+  email: string | null,
 ): Promise<boolean> {
-  if (state.service === "GOOGLE_ADS") {
+  if (state.service === "GOOGLE_GMAIL" || state.service === "GOOGLE_DRIVE") {
+    // The sender needs the address it sends as; no address, nothing saved.
+    if (!email) return false;
+    await saveConnection(state.agencyId, state.service, { refreshToken, accountEmail: email }, email);
+  } else if (state.service === "GOOGLE_ADS") {
     const managerCustomerId = state.managerCustomerId ?? "";
     if (!managerCustomerId) return false;
     await saveConnection(state.agencyId, "GOOGLE_ADS", { refreshToken, managerCustomerId }, `Manager account ${managerCustomerId}`);
@@ -55,7 +64,7 @@ async function store(
 async function fromLink(
   req: NextRequest,
   linkId: string,
-  state: { agencyId: string; service: "GOOGLE_GBP" | "GOOGLE_ADS"; managerCustomerId?: string },
+  state: { agencyId: string; service: AgencyGoogleService; managerCustomerId?: string },
   code: string | null,
 ) {
   const done = (r: string) => NextResponse.redirect(appUrl(`/connect/google/done?r=${r}`));
@@ -64,11 +73,11 @@ async function fromLink(
   if (await hasWorkingConnection(link.agencyId, link.service)) return done("already");
   if (!code) return done("error");
   try {
-    const { refreshToken, accessToken } = await exchangeAgencyGoogleCode(state.service, code);
+    const { refreshToken, accessToken, email } = await exchangeAgencyGoogleCode(state.service, code);
     // Claimed before saving, so two tabs racing on one link save at most once.
     if (!(await claimSignInLink(link.id))) return done("expired");
     const mcid = link.managerCustomerId ?? undefined;
-    if (!(await store({ ...state, managerCustomerId: mcid }, refreshToken, accessToken))) return done("error");
+    if (!(await store({ ...state, managerCustomerId: mcid }, refreshToken, accessToken, email))) return done("error");
   } catch (err) {
     console.error("[agency-google] link connect failed:", err instanceof Error ? err.message : "error");
     return done("error");
@@ -97,15 +106,16 @@ export async function GET(req: NextRequest) {
 
   const back = (result: string) => NextResponse.redirect(appUrl(`/admin/agencies/${state.agencyId}?google=${result}`));
 
-  const agency = await prisma.agency.findUnique({ where: { id: state.agencyId }, select: { kind: true } });
-  if (agency?.kind !== "WHITE_LABEL") return back("error");
+  // Every agency connects its own logins, Magnet included.
+  const agency = await prisma.agency.findUnique({ where: { id: state.agencyId }, select: { id: true } });
+  if (!agency) return back("error");
 
   const code = params.get("code");
   if (!code) return back("error");
 
   try {
-    const { refreshToken, accessToken } = await exchangeAgencyGoogleCode(state.service, code);
-    if (!(await store(state, refreshToken, accessToken))) return back("error");
+    const { refreshToken, accessToken, email } = await exchangeAgencyGoogleCode(state.service, code);
+    if (!(await store(state, refreshToken, accessToken, email))) return back("error");
   } catch (err) {
     console.error("[agency-google] connect failed:", err instanceof Error ? err.message : "error");
     return back("error");

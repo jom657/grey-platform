@@ -41,7 +41,7 @@ beforeEach(() => {
     N8N_SHEETS_WEBHOOK_BASE: "https://n8n.test",
     CLAUDE_SIDECAR_URL: "https://sidecar.test",
     CLAUDE_SIDECAR_TOKEN: "tok",
-    META_APP_SECRET: "s",
+    PLATFORM_META_APP_SECRET: "s",
   };
   jest.clearAllMocks();
   fetchMock.mockReset();
@@ -98,7 +98,7 @@ describe("hard refusals", () => {
     await refused(ads.provideLeadFeedback("123", "customers/123/localServicesLeads/9", "SATISFIED" as never));
     const portal = await import("@/lib/lsa/portal-sync");
     // Portal sync never throws (its callers rely on a result to mark the row FAILED).
-    const r = await portal.pushLeadStatusToPortal({ lsaCustomerId: "123", googleLeadId: "9", action: "BOOKED" as never });
+    const r = await portal.pushLeadStatusToPortal({ lsaCustomerId: "123", googleLeadId: "9", action: "BOOKED" as never, session: "s" });
     expect(r.ok).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });

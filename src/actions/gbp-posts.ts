@@ -31,7 +31,7 @@ export async function listGbpPosts(clientAccountId: string, status?: GbpPostStat
  */
 export async function approveGbpPost(postId: string): Promise<ActionResult> {
   const { userId } = await requireAdminOrManager();
-  if (!isGbpConfigured()) return { ok: false, error: "GBP is not configured" };
+  if (!(await isGbpConfigured())) return { ok: false, error: "GBP is not configured" };
 
   const post = await prisma.gbpPost.findUnique({ where: { id: postId } });
   if (!post) return { ok: false, error: "Post not found" };
@@ -145,7 +145,7 @@ export async function pushPhotosToGallery(
   publicUrls: string[]
 ): Promise<{ ok: true; uploaded: number } | { ok: false; error: string }> {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return { ok: false, error: "GBP is not configured" };
+  if (!(await isGbpConfigured())) return { ok: false, error: "GBP is not configured" };
   const locations = await getClientGbpLocationNames(clientAccountId);
   if (locations.length === 0) return { ok: false, error: "No GBP location linked to this client" };
   const locationName = locations[0];

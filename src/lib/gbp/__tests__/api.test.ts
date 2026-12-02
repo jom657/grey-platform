@@ -1,13 +1,8 @@
 import { listReviews, replyToReview, createLocalPost, uploadMedia } from "@/lib/gbp/api";
 
-jest.mock("@/lib/gbp/oauth", () => ({
-  getGbpAccessToken: jest.fn().mockResolvedValue("AT"),
-  isGbpConfigured: () => true,
-}));
-
 jest.mock("@/lib/agencies/google", () => ({
   agencyForGbpLocation: async () => null,
-  getAgencyGoogleToken: jest.fn(),
+  getAgencyGoogleToken: jest.fn(async () => "AT"),
   dropAgencyGoogleToken: jest.fn(),
 }));
 

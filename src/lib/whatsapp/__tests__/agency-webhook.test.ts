@@ -12,6 +12,7 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("../broadcaster", () => ({ broadcastMessage: jest.fn() }));
+jest.mock("@/lib/agents/security/crypto", () => ({ decryptKey: (s: string) => s }));
 jest.mock("../message-handler", () => ({ createTaskFromMessage: jest.fn() }));
 jest.mock("@/lib/agencies/connections", () => ({
   markConnectionBroken: jest.fn(),
@@ -29,9 +30,12 @@ const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const GROUP = { id: "g1", projectId: "p1", waGroupId: "1@g.us", defaultSubprojectId: null };
 const MESSAGE = { id: "w1", type: "text", chat_id: "1@g.us", timestamp: 1, text: { body: "hello" } };
 
+// Every number is an agency's (Magnet's included, Task B0); FULL numbers by agency.
+let fullAgencies = new Set<string>();
+
 function agency(kind: "HOUSE" | "WHITE_LABEL", id = "a1") {
   // The project's own agency (Project.agencyId).
-  db.project.findUnique.mockResolvedValue({ agency: { id, kind, name: "K", brandName: "K" } });
+  db.project.findUnique.mockResolvedValue({ agencyId: id, agency: { id, kind, name: "K", brandName: "K" } });
 }
 
 function call(token: string, body: unknown = {}) {
@@ -55,7 +59,14 @@ beforeEach(() => {
     taskId: null,
     timestamp: new Date(),
   }));
-  db.agencyConnection.findUnique.mockResolvedValue({ agencyId: "a1", service: "WHATSAPP" });
+  fullAgencies = new Set(["agency_magnet"]);
+  db.agencyConnection.findUnique.mockImplementation(
+    async (args: { where: { id?: string; agencyId_service?: { agencyId: string } } }) => {
+      if (args.where.id) return { agencyId: "a1", service: "WHATSAPP" };
+      const id = args.where.agencyId_service!.agencyId;
+      return { secretsEnc: JSON.stringify({ token: "t", ...(fullAgencies.has(id) ? { mode: "FULL" } : {}) }) };
+    },
+  );
 });
 
 describe("route", () => {
@@ -66,7 +77,7 @@ describe("route", () => {
   });
 
   it("rejects a connection for another service", async () => {
-    db.agencyConnection.findUnique.mockResolvedValue({ agencyId: "a1", service: "CALLRAIL" });
+    db.agencyConnection.findUnique.mockResolvedValueOnce({ agencyId: "a1", service: "CALLRAIL" });
     expect((await call("good-c1")).status).toBe(404);
   });
 
@@ -96,9 +107,10 @@ describe("statuses", () => {
     expect(markConnectionHealthy).not.toHaveBeenCalled();
   });
 
-  it("house status events still update the default row", async () => {
+  it("a status event with no agency (the retired house webhook) changes nothing", async () => {
     await handleWhapiEvent({ statuses: [{ status: "connected" }] });
-    expect(db.whatsappConnection.upsert).toHaveBeenCalled();
+    expect(db.whatsappConnection.upsert).not.toHaveBeenCalled();
+    expect(markConnectionHealthy).not.toHaveBeenCalled();
   });
 });
 
@@ -109,12 +121,25 @@ describe("messages", () => {
     expect(db.whatsappMessage.upsert).not.toHaveBeenCalled();
   });
 
-  it("our own webhook can't store messages for a white-label group", async () => {
+  it("an event with no agency can't store messages for any group, Magnet's included", async () => {
     agency("WHITE_LABEL");
     expect(await handleIncomingMessage(MESSAGE)).toBe("skipped");
+    agency("HOUSE", "agency_magnet");
+    expect(await handleIncomingMessage(MESSAGE)).toBe("skipped");
+    expect(db.whatsappMessage.upsert).not.toHaveBeenCalled();
   });
 
-  it("/task in a white-label group creates no task but the message is stored", async () => {
+  it("Magnet's own agency webhook stores Magnet's group messages", async () => {
+    agency("HOUSE", "agency_magnet");
+    expect(await handleIncomingMessage(MESSAGE, { agencyId: "agency_magnet" })).toBe("stored");
+  });
+
+  it("Magnet's number can't store another agency's group messages (cross-agency)", async () => {
+    agency("WHITE_LABEL", "a1");
+    expect(await handleIncomingMessage(MESSAGE, { agencyId: "agency_magnet" })).toBe("skipped");
+  });
+
+  it("/task in a READ_ONLY group creates no task but the message is stored", async () => {
     agency("WHITE_LABEL");
     const outcome = await handleIncomingMessage(
       { ...MESSAGE, text: { body: "/task" }, context: { quoted_content: { body: "do it" } } },
@@ -124,7 +149,7 @@ describe("messages", () => {
     expect(createTaskFromMessage).not.toHaveBeenCalled();
   });
 
-  it("a pin reaction in a white-label group creates no task", async () => {
+  it("a pin reaction in a READ_ONLY group creates no task", async () => {
     agency("WHITE_LABEL");
     db.whatsappMessage.findUnique.mockResolvedValue({ id: "row", isTaskCreated: false, content: "c", timestamp: new Date() });
     await handleIncomingMessage(
@@ -134,13 +159,22 @@ describe("messages", () => {
     expect(createTaskFromMessage).not.toHaveBeenCalled();
   });
 
-  it("/task in a house group still creates a task", async () => {
+  it("/task in a group on Magnet's FULL number creates a task", async () => {
     agency("HOUSE", "agency_magnet");
-    await handleIncomingMessage({
-      ...MESSAGE,
-      text: { body: "/task" },
-      context: { quoted_content: { body: "do it" } },
-    });
+    await handleIncomingMessage(
+      { ...MESSAGE, text: { body: "/task" }, context: { quoted_content: { body: "do it" } } },
+      { agencyId: "agency_magnet" },
+    );
     expect(createTaskFromMessage).toHaveBeenCalled();
+  });
+
+  it("/task on Magnet's number left READ_ONLY creates no task (mode, not agency, decides)", async () => {
+    fullAgencies.clear();
+    agency("HOUSE", "agency_magnet");
+    await handleIncomingMessage(
+      { ...MESSAGE, text: { body: "/task" }, context: { quoted_content: { body: "do it" } } },
+      { agencyId: "agency_magnet" },
+    );
+    expect(createTaskFromMessage).not.toHaveBeenCalled();
   });
 });

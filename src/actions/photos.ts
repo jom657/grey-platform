@@ -306,7 +306,7 @@ export async function listPhotoClients(): Promise<{ automationId: string | null;
           select: { clientAccountId: true, queuedAt: true, status: true, output: true, error: true },
         })
       : [],
-    isGbpConfigured() ? resolveGbpLinkage().catch(() => null) : null,
+    (await isGbpConfigured()) ? resolveGbpLinkage().catch(() => null) : null,
     isMagnetConfigured()
       ? magnetQuery<{ id: number }>("SELECT id FROM clients WHERE client_status IS DISTINCT FROM false").then(
           (r) => new Set(r.map((x) => x.id))
@@ -342,7 +342,7 @@ export async function listPhotoClients(): Promise<{ automationId: string | null;
 export async function getPhotoClientChecklist(clientAccountId: string): Promise<PhotoChecklist> {
   await requireAdminOrManager();
   const c = await prisma.clientAccount.findUniqueOrThrow({ where: { id: clientAccountId }, select: CHECKLIST_CLIENT_SELECT });
-  const gbpLinked = isGbpConfigured()
+  const gbpLinked = (await isGbpConfigured())
     ? await getClientGbpLocationNames(clientAccountId)
         .then((n) => n.length > 0)
         .catch(() => null)

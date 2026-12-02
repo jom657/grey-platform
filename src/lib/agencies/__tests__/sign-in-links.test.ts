@@ -60,8 +60,8 @@ beforeEach(() => {
   global.fetch = fetchMock as unknown as typeof fetch;
   process.env.AUTH_SECRET = "secret";
   process.env.NEXT_PUBLIC_APP_URL = "https://app.test";
-  process.env.GOOGLE_GBP_CLIENT_ID = "gbp-id";
-  process.env.GOOGLE_GBP_CLIENT_SECRET = "gbp-secret";
+  process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
+  process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
   // Nobody is signed in to MagnetOS: the agency only has the link.
   (auth as jest.Mock).mockResolvedValue(null);
   db.agencySignInLink.findUnique.mockResolvedValue(linkRow());
@@ -107,9 +107,9 @@ describe("link start route", () => {
     expect((await go("tok")).headers.get("location")).toContain("r=expired");
   });
 
-  it("refuses a link for the house agency", async () => {
+  it("opens a link for the house agency like any agency's (Magnet is a regular agency)", async () => {
     db.agencySignInLink.findUnique.mockResolvedValue(linkRow({ agency: { name: "Magnet", kind: "HOUSE" } }));
-    expect((await go("tok")).headers.get("location")).toContain("r=expired");
+    expect(new URL((await go("tok")).headers.get("location")!).host).toBe("accounts.google.com");
   });
 
   it("won't replace a working login", async () => {
@@ -137,8 +137,6 @@ describe("callback from a link", () => {
   });
 
   it("uses the manager id stored on the link for Google Ads", async () => {
-    process.env.GOOGLE_ADS_CLIENT_ID = "ads-id";
-    process.env.GOOGLE_ADS_CLIENT_SECRET = "ads-secret";
     db.agencySignInLink.findUnique.mockResolvedValue(linkRow({ service: "GOOGLE_ADS", managerCustomerId: "999" }));
     google({ refresh_token: "rt", access_token: "at" });
     await cb(linkState({ service: "GOOGLE_ADS", managerCustomerId: "123" }));

@@ -2,7 +2,7 @@ import prisma from "@/lib/prisma";
 import { getAgencyForProject } from "@/lib/agencies/agency";
 import { houseBrandName } from "@/lib/platform/brand";
 import { checkAndRecordRateLimit } from "./agent-send-rate-limit";
-import { groupAllowsManualSend, WHITE_LABEL_READ_ONLY } from "./group-policy";
+import { groupAllowsManualSend, projectNumberPhone, WHITE_LABEL_READ_ONLY } from "./group-policy";
 
 const MAX_BODY = 4000;
 const CLAUDE_CODE_SUFFIX = " (via Claude Code)";
@@ -56,16 +56,6 @@ export async function sendViaAgentKey(
   input: AgentSendInput
 ): Promise<AgentSendResult> {
   const { apiKey, clientId, projectId, body, mentions } = input;
-
-  // ── Provider gate ────────────────────────────────────────────────────
-  const provider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
-  if (provider !== "whapi") {
-    return {
-      ok: false,
-      error: "Outbound is only available when WHATSAPP_PROVIDER=whapi",
-      code: "WRONG_PROVIDER",
-    };
-  }
 
   // ── Body validation ──────────────────────────────────────────────────
   const text = body.trim();
@@ -169,10 +159,7 @@ export async function sendViaAgentKey(
 
   // ── Attribution + send ───────────────────────────────────────────────
   const senderName = attributionName(apiKey.createdBy);
-  const conn = await prisma.whatsappConnection.findUnique({
-    where: { id: "default" },
-  });
-  const senderPhone = conn?.phoneNumber ?? "";
+  const senderPhone = await projectNumberPhone(resolvedProjectId);
 
   // Auto-extract @-mentions from the body when not explicitly provided.
   const extracted = (text.match(/@\+?\d{7,15}/g) ?? []).map((m) =>
@@ -265,30 +252,22 @@ export async function deliverToGroup(params: {
 /**
  * System/engine send: post a message to a project's WhatsApp group with no API
  * key — attributed to the agency, no per-key rate limit (callers keep volume
- * naturally low, e.g. one digest per client per run). Provider-gated to whapi,
- * so it's a silent no-op in local/baileys dev.
+ * naturally low, e.g. one digest per client per run). Only on a FULL number
+ * (group policy); every send still goes through the OUTBOUND_MODE guard.
  */
 export async function sendSystemMessageToProject(params: {
   projectId: string;
   body: string;
   senderName?: string;
 }): Promise<AgentSendResult> {
-  const provider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
-  if (provider !== "whapi") {
-    return {
-      ok: false,
-      error: "Outbound is only available when WHATSAPP_PROVIDER=whapi",
-      code: "WRONG_PROVIDER",
-    };
-  }
   const text = params.body.trim();
   if (text.length === 0) {
     return { ok: false, error: "Message body is empty", code: "BAD_BODY" };
   }
   const body = text.length > MAX_BODY ? text.slice(0, MAX_BODY) : text;
 
-  // Digests, review alerts and reports all come through here. White-label
-  // clients only get lead messages (sendAgencyLeadMessage) for now.
+  // Digests, review alerts and reports all come through here. A READ_ONLY
+  // number (the default for every agency) only carries lead messages.
   if (!(await groupAllowsManualSend(params.projectId))) {
     return { ok: false, error: WHITE_LABEL_READ_ONLY, code: "WHITE_LABEL_BLOCKED" };
   }
@@ -304,9 +283,6 @@ export async function sendSystemMessageToProject(params: {
     };
   }
 
-  const conn = await prisma.whatsappConnection.findUnique({
-    where: { id: "default" },
-  });
   const senderName =
     params.senderName ?? process.env.AGENCY_NAME ?? houseBrandName();
 
@@ -314,7 +290,7 @@ export async function sendSystemMessageToProject(params: {
     group,
     body,
     senderName,
-    senderPhone: conn?.phoneNumber ?? "",
+    senderPhone: await projectNumberPhone(params.projectId),
   });
 }
 
@@ -386,9 +362,8 @@ export async function listClientsWithWhatsapp(): Promise<WaTarget[]> {
       },
     },
   });
-  const provider = ((process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase() as
-    | "whapi"
-    | "baileys");
+  // Every number is an agency's Whapi connection (Task B0).
+  const provider = "whapi" as const;
   const rows: WaTarget[] = [];
   for (const c of clients) {
     const project = c.projectLink?.project;

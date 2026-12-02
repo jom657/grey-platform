@@ -74,7 +74,7 @@ it("sending a client invoice creates no Stripe customer in off mode", async () =
 
 it("LSA portal status push resolves to a failure result (never throws) when blocked", async () => {
   const { pushLeadStatusToPortal } = await import("@/lib/lsa/portal-sync");
-  const r = await pushLeadStatusToPortal({ lsaCustomerId: "1", googleLeadId: "9", action: "BOOKED" as never });
+  const r = await pushLeadStatusToPortal({ lsaCustomerId: "1", googleLeadId: "9", action: "BOOKED" as never, session: "s" });
   expect(r.ok).toBe(false);
   expect(fetchMock).not.toHaveBeenCalled();
 });

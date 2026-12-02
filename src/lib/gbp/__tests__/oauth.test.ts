@@ -1,40 +1,42 @@
-import { isGbpConfigured, getGbpAccessToken } from "@/lib/gbp/oauth";
+/**
+ * @jest-environment node
+ */
+// GBP has no server-setting login (Task B0): "configured" means the agency
+// (Magnet by default) has a working GBP login, its own or the grey account.
+jest.mock("@/lib/agencies/sign-in-links", () => ({ hasWorkingGoogle: jest.fn() }));
 
+import { hasWorkingGoogle } from "@/lib/agencies/sign-in-links";
+import { isGbpConfigured } from "@/lib/gbp/oauth";
+
+const working = hasWorkingGoogle as jest.Mock;
 const OLD = process.env;
+
 beforeEach(() => {
-  jest.resetAllMocks();
-  process.env = {
-    ...OLD,
-    GOOGLE_GBP_CLIENT_ID: "id",
-    GOOGLE_GBP_CLIENT_SECRET: "sec",
-    GOOGLE_GBP_REFRESH_TOKEN: "ref",
-  };
-  (globalThis as { gbpToken?: unknown }).gbpToken = undefined;
-  global.fetch = jest.fn();
+  jest.clearAllMocks();
+  process.env = { ...OLD, PLATFORM_GOOGLE_CLIENT_ID: "plat-id", PLATFORM_GOOGLE_CLIENT_SECRET: "plat-secret" };
 });
 afterAll(() => {
   process.env = OLD;
 });
 
-it("isGbpConfigured true only with all three env vars", () => {
-  expect(isGbpConfigured()).toBe(true);
-  delete process.env.GOOGLE_GBP_REFRESH_TOKEN;
-  expect(isGbpConfigured()).toBe(false);
+it("asks the house agency by default, and the given agency otherwise", async () => {
+  working.mockResolvedValue(true);
+  expect(await isGbpConfigured()).toBe(true);
+  expect(working).toHaveBeenLastCalledWith("agency_magnet", "GOOGLE_GBP");
+  expect(await isGbpConfigured("agency_b")).toBe(true);
+  expect(working).toHaveBeenLastCalledWith("agency_b", "GOOGLE_GBP");
 });
 
-it("mints an access token from the refresh token", async () => {
-  (global.fetch as jest.Mock).mockResolvedValue({
-    ok: true,
-    json: async () => ({ access_token: "AT", expires_in: 3600 }),
-  });
-  const t = await getGbpAccessToken();
-  expect(t).toBe("AT");
-  const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
-  expect(url).toBe("https://oauth2.googleapis.com/token");
-  expect(init.method).toBe("POST");
+it("is false when the agency has no working login", async () => {
+  working.mockResolvedValue(false);
+  expect(await isGbpConfigured()).toBe(false);
 });
 
-it("throws GbpOauthError on refresh failure", async () => {
-  (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 400, text: async () => "bad" });
-  await expect(getGbpAccessToken()).rejects.toThrow(/OAuth refresh failed/);
+it("ignores the removed GOOGLE_GBP_* env login, and is false without the platform client", async () => {
+  process.env.GOOGLE_GBP_CLIENT_ID = "id";
+  process.env.GOOGLE_GBP_CLIENT_SECRET = "sec";
+  process.env.GOOGLE_GBP_REFRESH_TOKEN = "ref";
+  delete process.env.PLATFORM_GOOGLE_CLIENT_ID;
+  working.mockResolvedValue(true);
+  expect(await isGbpConfigured()).toBe(false);
 });

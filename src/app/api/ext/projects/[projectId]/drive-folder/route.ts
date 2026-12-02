@@ -21,7 +21,7 @@ export async function PUT(request: Request, context: RouteContext) {
   const { projectId } = await context.params;
 
   // Check Drive is configured on the server
-  if (!isDriveConfigured()) {
+  if (!(await isDriveConfigured())) {
     return NextResponse.json(
       { success: false, error: "Google Drive is not configured on this server" },
       { status: 400 }

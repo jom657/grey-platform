@@ -25,7 +25,9 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/agencies/connections", () => ({
   ...jest.requireActual("@/lib/agencies/connections"),
   saveConnection: jest.fn(),
+  getConnectionSecrets: jest.fn(),
 }));
+jest.mock("@/lib/whatsapp/group-policy", () => ({ whatsappModeFor: jest.fn(async () => "READ_ONLY") }));
 jest.mock("@/lib/platform/connections", () => ({
   ...jest.requireActual("@/lib/platform/connections"),
   getPlatformConnection: jest.fn(async () => null),
@@ -35,7 +37,8 @@ jest.mock("@/lib/whatsapp/provider/whapi", () => ({ checkWhapiToken: jest.fn() }
 
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { saveConnection } from "@/lib/agencies/connections";
+import { getConnectionSecrets, saveConnection } from "@/lib/agencies/connections";
+import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
 import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
@@ -46,8 +49,10 @@ import {
   getAgencyDetail,
   listAgencies,
   saveCallrailConnection,
+  saveLsaPortalConnection,
   saveWhatsappConnection,
   setAgencyFeatures,
+  setWhatsappMode,
   updateAgency,
 } from "@/actions/agencies";
 
@@ -182,7 +187,7 @@ describe("connections", () => {
     expect(db.agencyConnection.findMany.mock.calls[0][0].select.secretsEnc).toBeUndefined();
   });
 
-  describe("GBP on the platform grey account", () => {
+  describe("work on the platform grey account (onPlatform)", () => {
     const platConn = jest.requireMock("@/lib/platform/connections").getPlatformConnection as jest.Mock;
     beforeEach(() => {
       db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", name: "K", brandName: "K", features: ["tool:gbp"] });
@@ -192,27 +197,27 @@ describe("connections", () => {
     it("is true with no own GBP row and the platform account connected", async () => {
       db.agencyConnection.findMany.mockResolvedValue([]);
       platConn.mockResolvedValue({ refreshToken: "rt", accountEmail: "info@team.marketing" });
-      expect((await getAgencyDetail("a1"))?.gbpOnPlatform).toBe(true);
+      expect((await getAgencyDetail("a1"))?.onPlatform).toEqual(["GOOGLE_GBP", "GOOGLE_GMAIL", "GOOGLE_DRIVE"]);
     });
 
     it("is false when the platform account isn't connected", async () => {
       db.agencyConnection.findMany.mockResolvedValue([]);
       platConn.mockResolvedValue(null);
-      expect((await getAgencyDetail("a1"))?.gbpOnPlatform).toBe(false);
+      expect((await getAgencyDetail("a1"))?.onPlatform).toEqual([]);
     });
 
     it("is false when the agency has its own GBP login, even a broken one", async () => {
       db.agencyConnection.findMany.mockResolvedValue([{ id: "g", service: "GOOGLE_GBP", status: "BROKEN" }]);
       db.agencyConnection.findUnique.mockResolvedValue({ status: "BROKEN" });
       platConn.mockResolvedValue({ refreshToken: "rt", accountEmail: "info@team.marketing" });
-      expect((await getAgencyDetail("a1"))?.gbpOnPlatform).toBe(false);
+      expect((await getAgencyDetail("a1"))?.onPlatform).not.toContain("GOOGLE_GBP");
     });
 
-    it("is false for the house agency", async () => {
+    it("applies to the house agency like any agency (Magnet is a regular agency)", async () => {
       db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE", name: "M", brandName: "M", features: [] });
       db.agencyConnection.findMany.mockResolvedValue([]);
       platConn.mockResolvedValue({ refreshToken: "rt", accountEmail: "info@team.marketing" });
-      expect((await getAgencyDetail(HOUSE_AGENCY_ID))?.gbpOnPlatform).toBe(false);
+      expect((await getAgencyDetail(HOUSE_AGENCY_ID))?.onPlatform).toContain("GOOGLE_GMAIL");
     });
   });
 
@@ -264,15 +269,68 @@ describe("connections", () => {
     expect(save).toHaveBeenCalledWith(
       "a1",
       "WHATSAPP",
-      { token: "good-token-value-long-enough" },
+      { token: "good-token-value-long-enough", mode: "READ_ONLY" },
       "15551234567",
     );
   });
 
-  it("doesn't save connections on the house agency", async () => {
+  it("replacing a token keeps the number's mode", async () => {
+    (whatsappModeFor as jest.Mock).mockResolvedValueOnce("FULL");
+    (checkWhapiToken as jest.Mock).mockResolvedValue({ ok: true, phone: "1" });
+    await saveWhatsappConnection("a1", "good-token-value-long-enough");
+    expect(save.mock.calls[0][2]).toEqual({ token: "good-token-value-long-enough", mode: "FULL" });
+  });
+
+  it("saves the house agency's (Magnet's) own connections like any agency's", async () => {
     db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE" });
-    expect(await saveCallrailConnection(HOUSE_AGENCY_ID, "k")).toMatchObject({ ok: false });
+    (listAccounts as jest.Mock).mockResolvedValue([{ id: "A", name: "Magnet CallRail" }]);
+    expect(await saveCallrailConnection(HOUSE_AGENCY_ID, "k")).toEqual({ ok: true });
+    (checkWhapiToken as jest.Mock).mockResolvedValue({ ok: true, phone: "15550000000" });
+    expect(await saveWhatsappConnection(HOUSE_AGENCY_ID, "magnet-token-long-enough")).toEqual({ ok: true });
+    expect(save).toHaveBeenCalledWith(HOUSE_AGENCY_ID, "WHATSAPP", expect.objectContaining({ token: "magnet-token-long-enough" }), "15550000000");
+  });
+
+  it("refuses a connection for an agency that doesn't exist", async () => {
+    db.agency.findUnique.mockResolvedValue(null);
+    expect(await saveCallrailConnection("nope", "k")).toMatchObject({ ok: false });
     expect(save).not.toHaveBeenCalled();
+  });
+
+  describe("WhatsApp mode", () => {
+    beforeEach(() => {
+      db.agencyConnection.findUnique.mockResolvedValue({ label: "15550000000" });
+      (getConnectionSecrets as jest.Mock).mockResolvedValue({ token: "tok", mode: "READ_ONLY" });
+    });
+
+    it("an admin can make Magnet's number FULL; the token is kept", async () => {
+      expect(await setWhatsappMode(HOUSE_AGENCY_ID, "FULL")).toEqual({ ok: true });
+      expect(save).toHaveBeenCalledWith(HOUSE_AGENCY_ID, "WHATSAPP", { token: "tok", mode: "FULL" }, "15550000000");
+    });
+
+    it("only a platform admin can change it", async () => {
+      as("MANAGER");
+      expect(await setWhatsappMode("a1", "FULL")).toMatchObject({ ok: false });
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("refuses an unknown mode and a missing number", async () => {
+      expect(await setWhatsappMode("a1", "LOUD" as never)).toMatchObject({ ok: false });
+      db.agencyConnection.findUnique.mockResolvedValue(null);
+      expect(await setWhatsappMode("a1", "FULL")).toMatchObject({ ok: false });
+      expect(save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("LSA portal session", () => {
+    it("saves Magnet's session name", async () => {
+      expect(await saveLsaPortalConnection(HOUSE_AGENCY_ID, " magnet-bot ")).toEqual({ ok: true });
+      expect(save).toHaveBeenCalledWith(HOUSE_AGENCY_ID, "LSA_PORTAL", { session: "magnet-bot" }, "Session magnet-bot");
+    });
+
+    it("refuses a name with odd characters", async () => {
+      expect(await saveLsaPortalConnection("a1", "bad name; rm")).toMatchObject({ ok: false });
+      expect(save).not.toHaveBeenCalled();
+    });
   });
 
   it("disconnect deletes only that service", async () => {

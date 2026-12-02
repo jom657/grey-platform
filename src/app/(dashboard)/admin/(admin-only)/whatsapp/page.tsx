@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { listWhatsappNumbers } from "@/actions/whatsapp";
 import { WhatsappSettings } from "@/components/admin/whatsapp-settings";
 
 export default async function AdminWhatsappPage() {
@@ -13,9 +14,7 @@ export default async function AdminWhatsappPage() {
   });
   if (currentUser?.role !== "ADMIN") redirect("/dashboard");
 
-  const conn = await prisma.whatsappConnection
-    .findUnique({ where: { id: "default" } })
-    .catch(() => null);
+  const overview = (await listWhatsappNumbers()) ?? { numbers: [], linkedGroupCount: 0 };
 
   return (
     <div className="p-6">
@@ -23,13 +22,10 @@ export default async function AdminWhatsappPage() {
         <div>
           <h1 className="text-2xl font-bold">WhatsApp Integration</h1>
           <p className="text-muted-foreground mt-1">
-            Connect a WhatsApp account to enable group chat feeds in projects.
+            Group chat feeds in projects come from each agency&apos;s own WhatsApp number.
           </p>
         </div>
-        <WhatsappSettings
-          initialStatus={conn?.status ?? "DISCONNECTED"}
-          initialPhone={conn?.phoneNumber ?? null}
-        />
+        <WhatsappSettings numbers={overview.numbers} linkedGroupCount={overview.linkedGroupCount} />
       </div>
     </div>
   );

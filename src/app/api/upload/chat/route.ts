@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
     const projectDriveFolderId = project?.googleDriveFolderId;
 
     // 1. Try project Drive folder
-    if (projectDriveFolderId && isDriveConfigured()) {
+    if (projectDriveFolderId && (await isDriveConfigured())) {
       const result = await uploadFileToDrive(projectDriveFolderId, {
         buffer,
         originalName: file.name,
@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 2. Try general Drive folder
-    if (isDriveConfigured()) {
+    if ((await isDriveConfigured())) {
       const settings = await prisma.systemSettings.findUnique({
         where: { id: "singleton" },
         select: { generalDriveFolderId: true },

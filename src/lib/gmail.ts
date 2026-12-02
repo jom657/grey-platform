@@ -2,30 +2,7 @@ import { google } from "googleapis";
 import { render } from "@react-email/components";
 import type { ReactElement } from "react";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
-import { houseBrandName } from "@/lib/platform/brand";
 import type { GmailSender } from "@/lib/platform/sender";
-
-// Initialize OAuth2 client
-export function getGmailClient() {
-  if (
-    !process.env.GMAIL_CLIENT_ID ||
-    !process.env.GMAIL_CLIENT_SECRET ||
-    !process.env.GMAIL_REFRESH_TOKEN
-  ) {
-    return null;
-  }
-
-  const oauth2Client = new google.auth.OAuth2(
-    process.env.GMAIL_CLIENT_ID,
-    process.env.GMAIL_CLIENT_SECRET
-  );
-
-  oauth2Client.setCredentials({
-    refresh_token: process.env.GMAIL_REFRESH_TOKEN,
-  });
-
-  return google.gmail({ version: "v1", auth: oauth2Client });
-}
 
 export interface GmailAttachment {
   filename: string;
@@ -151,11 +128,8 @@ export interface GmailSendOptions {
   attachments?: GmailAttachment[];
   replyTo?: string;
   fromName?: string;
-  /**
-   * The account to send as (src/lib/platform/sender.ts). sendEmail always
-   * passes one; without it this falls back to the env (house) Gmail.
-   */
-  sender?: GmailSender;
+  /** The account to send as (src/lib/platform/sender.ts). Required: there is no server-setting Gmail. */
+  sender: GmailSender;
 }
 
 export interface GmailSendResult {
@@ -176,21 +150,17 @@ export async function sendEmailViaGmail({
   sender,
 }: GmailSendOptions): Promise<GmailSendResult> {
   for (const r of [...(Array.isArray(to) ? to : [to]), ...(cc ?? [])]) assertOutboundAllowed("email", r);
-  const gmail = sender ? google.gmail({ version: "v1", auth: sender.auth }) : getGmailClient();
-
-  if (!gmail) {
-    console.warn("Gmail API not configured. Email not sent.");
-    return { success: false, error: "Gmail service not configured" };
-  }
+  if (!sender) return { success: false, error: "No sender, email not sent" };
+  const gmail = google.gmail({ version: "v1", auth: sender.auth });
 
   try {
     const html = await render(react);
     const recipients = Array.isArray(to) ? to : [to];
-    const fromEmail = sender?.fromEmail ?? (process.env.GMAIL_USER_EMAIL || "noreply@example.com");
+    const fromEmail = sender.fromEmail;
     const rawMessage = buildRawEmail({
       to: recipients,
       cc,
-      fromName: fromName ?? sender?.fromName ?? houseBrandName(),
+      fromName: fromName ?? sender.fromName,
       fromEmail,
       replyTo,
       subject,

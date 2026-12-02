@@ -1,6 +1,4 @@
-import prisma from "@/lib/prisma";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
-import { decryptKey } from "@/lib/agents/security/crypto";
 import type { WhatsappProvider, WhatsappConnectionStatus } from "./types";
 
 const WHAPI_BASE_URL = process.env.WHAPI_BASE_URL ?? "https://gate.whapi.cloud";
@@ -34,19 +32,6 @@ interface InternalClient {
   disconnect(): Promise<void>;
 }
 
-async function loadToken(): Promise<string> {
-  const fromEnv = process.env.WHAPI_API_TOKEN;
-  if (fromEnv) return fromEnv;
-
-  const row = await prisma.whatsappConnection.findUnique({ where: { id: "default" } });
-  if (!row?.whapiTokenEnc) {
-    throw new Error(
-      "Whapi API token is not configured. Set it via /admin/whatsapp or the WHAPI_API_TOKEN env var."
-    );
-  }
-  return decryptKey(row.whapiTokenEnc);
-}
-
 async function whapiFetch<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
   const url = `${WHAPI_BASE_URL}${path}`;
   const headers: Record<string, string> = {
@@ -62,8 +47,9 @@ async function whapiFetch<T>(token: string, path: string, init: RequestInit = {}
   return res.json() as Promise<T>;
 }
 
-async function buildClient(tokenOverride?: string): Promise<InternalClient> {
-  const token = tokenOverride ?? (await loadToken());
+/** A Whapi client for one number. The token always comes from an agency's WHATSAPP connection. */
+async function buildClient(token: string): Promise<InternalClient> {
+  if (!token) throw new Error("Whapi token missing: connect the agency's WhatsApp number under Settings → Agencies");
 
   return {
     async sendTextToGroup({ groupJid, body, mentions }) {
@@ -217,9 +203,8 @@ async function buildClient(tokenOverride?: string): Promise<InternalClient> {
 export async function listWhapiChatMessages<T>(
   chatId: string,
   opts: { timeFrom: number; offset: number; count: number },
-  tokenOverride?: string
+  token: string
 ): Promise<T[]> {
-  const token = tokenOverride ?? (await loadToken());
   const qs = new URLSearchParams({
     time_from: String(opts.timeFrom),
     offset: String(opts.offset),
@@ -250,7 +235,7 @@ export async function checkWhapiToken(
 }
 
 /** With no token, the house number. With one, that agency's number. */
-export async function createWhapiProvider(token?: string): Promise<WhatsappProvider> {
+export async function createWhapiProvider(token: string): Promise<WhatsappProvider> {
   const client = await buildClient(token);
   return client;
 }

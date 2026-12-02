@@ -14,12 +14,12 @@ import prisma from "@/lib/prisma";
 
 jest.mock("@/lib/agencies/google", () => ({
   agencyForLsaCustomer: jest.fn().mockResolvedValue(null),
-  agencyManagerId: jest.fn(),
+  agencyManagerId: jest.fn().mockResolvedValue("999"),
   dropAgencyGoogleToken: jest.fn(),
-  getAgencyGoogleToken: jest.fn(),
+  getAgencyGoogleToken: jest.fn().mockResolvedValue("tok"),
 }));
 jest.mock("@/lib/lsa/oauth", () => ({
-  getAccessToken: jest.fn().mockResolvedValue("tok"),
+  adsDeveloperToken: () => "dev",
   isLsaConfigured: () => true,
 }));
 jest.mock("@/lib/prisma", () => ({

@@ -9,11 +9,14 @@ import {
   Check,
   CircleAlert,
   Copy,
+  FolderOpen,
   Link2,
+  Mail,
   MapPin,
   Megaphone,
   MessageCircle,
   PhoneCall,
+  ScanSearch,
   Trash2,
   UserRound,
 } from "lucide-react";
@@ -28,7 +31,9 @@ import {
   deleteAgency,
   disconnectAgencyService,
   saveCallrailConnection,
+  saveLsaPortalConnection,
   saveWhatsappConnection,
+  setWhatsappMode,
   updateAgency,
   type AgencyDetail,
 } from "@/actions/agencies";
@@ -40,7 +45,7 @@ import { SectionHeader } from "./SectionHeader";
 
 type Connection = AgencyDetail["connections"][number];
 type OpenLink = AgencyDetail["openLinks"][number];
-/** "platform": no login of its own, running on the platform grey account (GBP only). */
+/** "platform": no login of its own, running on the platform grey account (GBP, Gmail, Drive). */
 type ConnectionState = "connected" | "broken" | "off" | "platform";
 
 type ServiceRow = {
@@ -85,7 +90,30 @@ const SERVICES: ServiceRow[] = [
     usedFor: "LSA leads and auto-replies.",
     icon: Megaphone,
   },
+  {
+    service: "GOOGLE_GMAIL",
+    title: "Gmail",
+    usedFor: "Email to this agency's clients goes out from this address, in the agency's name.",
+    icon: Mail,
+  },
+  {
+    service: "GOOGLE_DRIVE",
+    title: "Google Drive",
+    usedFor: "Client files, photos, recordings and videos.",
+    icon: FolderOpen,
+  },
+  {
+    service: "LSA_PORTAL",
+    title: "LSA portal session",
+    usedFor: "Pushes Booked and Archived into Google's LSA dashboard.",
+    icon: ScanSearch,
+    secretLabel: "Sidecar session name",
+    save: saveLsaPortalConnection,
+  },
 ];
+
+/** Services an agency can send a sign-in link for. */
+const LINK_SERVICES: readonly AgencyService[] = ["GOOGLE_GBP", "GOOGLE_ADS"];
 
 const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
   connected: { ok: true, text: "Google login connected." },
@@ -169,12 +197,13 @@ const ICON_BY_STATE: Record<ConnectionState, string> = {
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false }: {
+function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false, whatsappMode = null }: {
   agencyId: string;
   row: ServiceRow;
   connection: Connection | undefined;
   openLink: OpenLink | undefined;
   onPlatform?: boolean;
+  whatsappMode?: "READ_ONLY" | "FULL" | null;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -199,6 +228,19 @@ function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false }
       }
       setSecret("");
       setEditing(false);
+      router.refresh();
+    });
+  }
+
+  function changeMode(mode: "READ_ONLY" | "FULL") {
+    setError(null);
+    start(async () => {
+      const r = await setWhatsappMode(agencyId, mode);
+      if (!r.ok) {
+        toast.error(r.error);
+        return;
+      }
+      toast.success(mode === "FULL" ? "The team now runs this number" : "This number is read only now");
       router.refresh();
     });
   }
@@ -257,6 +299,23 @@ function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false }
           <p className="text-[13.5px] font-semibold leading-tight">{row.title}</p>
           <p className="mt-1 text-xs leading-snug text-muted-foreground">{row.usedFor}</p>
           {connection?.label && <p className="mt-1 text-xs font-medium">{connection.label}</p>}
+          {row.service === "WHATSAPP" && connection && whatsappMode && (
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                {whatsappMode === "FULL"
+                  ? "Full: the team sends, pins and makes tasks in its groups."
+                  : "Read only: only automatic lead messages go out."}
+              </span>
+              <button
+                type="button"
+                disabled={pending}
+                className="font-medium text-foreground underline-offset-4 hover:underline disabled:opacity-60"
+                onClick={() => changeMode(whatsappMode === "FULL" ? "READ_ONLY" : "FULL")}
+              >
+                {whatsappMode === "FULL" ? "Make read only" : "Let the team run it"}
+              </button>
+            </p>
+          )}
           {state === "platform" && (
             <p className="mt-1 text-xs text-muted-foreground">
               Running on the platform Google account until the agency connects its own login.
@@ -323,11 +382,12 @@ function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false }
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Sign in here with the agency&apos;s own login, never the house agency&apos;s. If the agency won&apos;t
-            share it, send them a sign-in link instead.
+            Sign in here with this agency&apos;s own login, never another agency&apos;s.
+            {LINK_SERVICES.includes(row.service) && " If the agency won't share it, send them a sign-in link instead."}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm">Sign in with Google</Button>
+            {LINK_SERVICES.includes(row.service) && (
             <Button
               type="button"
               size="sm"
@@ -338,6 +398,7 @@ function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false }
               <Link2 className="h-3.5 w-3.5" />
               {pending ? "Making link..." : "Get sign-in link"}
             </Button>
+            )}
           </div>
           {error && <p className="text-xs text-destructive">{error}</p>}
           {newLink && (
@@ -425,7 +486,11 @@ function SetupMeter({ connections }: { connections: Connection[] }) {
       >
         {label}
       </p>
-      <div aria-hidden className="mt-2 grid grid-cols-4 gap-1">
+      <div
+        aria-hidden
+        className="mt-2 grid gap-1"
+        style={{ gridTemplateColumns: `repeat(${states.length}, minmax(0, 1fr))` }}
+      >
         {states.map((state, i) => (
           <span
             key={SERVICES[i].service}
@@ -512,7 +577,7 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
               </p>
             </div>
           </div>
-          {!isHouse && <SetupMeter connections={agency.connections} />}
+          <SetupMeter connections={agency.connections} />
         </div>
       </div>
 
@@ -563,25 +628,19 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
             <SectionHeader
               icon={Link2}
               title="Connected accounts"
-              subtitle={isHouse ? undefined : "This agency's clients only ever run on these, never on ours."}
+              subtitle="This agency's clients only ever run on these, never on another agency's."
             />
-            {isHouse ? (
-              <p className="px-5 py-4 text-sm text-muted-foreground">
-                This agency uses the main settings: WhatsApp and GHL under Settings, and Google logins from
-                the server configuration.
-              </p>
-            ) : (
-              SERVICES.map((row) => (
-                <ServiceCard
-                  key={row.service}
-                  agencyId={agency.id}
-                  row={row}
-                  connection={agency.connections.find((c) => c.service === row.service)}
-                  openLink={agency.openLinks.find((l) => l.service === row.service)}
-                  onPlatform={row.service === "GOOGLE_GBP" && agency.gbpOnPlatform}
-                />
-              ))
-            )}
+            {SERVICES.map((row) => (
+              <ServiceCard
+                key={row.service}
+                agencyId={agency.id}
+                row={row}
+                connection={agency.connections.find((c) => c.service === row.service)}
+                openLink={agency.openLinks.find((l) => l.service === row.service)}
+                onPlatform={agency.onPlatform.includes(row.service)}
+                whatsappMode={row.service === "WHATSAPP" ? agency.whatsappMode : null}
+              />
+            ))}
           </Card>
 
           {!isHouse && <AgencyFeatures agency={agency} />}

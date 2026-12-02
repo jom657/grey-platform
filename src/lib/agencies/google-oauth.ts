@@ -1,34 +1,34 @@
-// Connecting an agency's Google login. It uses our existing OAuth clients: an
-// approved Google Cloud project serves any account that signs in, so agencies
-// don't need API access of their own.
+// Connecting an agency's Google login (every agency, Magnet included). It uses the
+// platform's OAuth client (PLATFORM_GOOGLE_CLIENT_*): an approved Google Cloud
+// project serves any account that signs in, so agencies don't need API access of
+// their own. There is no server-setting Google login (Task B0).
 import { signOAuthState, verifyOAuthState } from "@/lib/oauth-state";
+import { emailFromIdToken, platformGoogleClient } from "@/lib/platform/google";
 
-export type AgencyGoogleService = "GOOGLE_GBP" | "GOOGLE_ADS";
+export const AGENCY_GOOGLE_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GMAIL", "GOOGLE_DRIVE"] as const;
+export type AgencyGoogleService = (typeof AGENCY_GOOGLE_SERVICES)[number];
 
 export function isAgencyGoogleService(v: string | null): v is AgencyGoogleService {
-  return v === "GOOGLE_GBP" || v === "GOOGLE_ADS";
+  return (AGENCY_GOOGLE_SERVICES as readonly string[]).includes(v ?? "");
 }
 
+/** Gmail and Drive also ask for the address, so the sender knows who it sends as. */
 const SCOPES: Record<AgencyGoogleService, string> = {
   GOOGLE_GBP: "https://www.googleapis.com/auth/business.manage",
   GOOGLE_ADS: "https://www.googleapis.com/auth/adwords",
+  GOOGLE_GMAIL:
+    "openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly",
+  GOOGLE_DRIVE: "openid email https://www.googleapis.com/auth/drive",
 };
 const PURPOSE = "agency-google";
 
 /**
- * The OAuth client for an agency sign-in. GOOGLE_AGENCY_<GBP|ADS>_CLIENT_* wins when
- * both are set: a "Web application" client in the same Google Cloud project, since
- * our own client may be a Desktop one, which can't take a redirect URI. Tokens are
- * refreshed with this same client, so changing it means agencies sign in again.
+ * The OAuth client for an agency sign-in and its token refreshes: the platform's
+ * own client. Null when it isn't set up (sign-in refused).
  */
 export function googleClientFor(service: AgencyGoogleService): { id: string; secret: string } | null {
-  const key = service === "GOOGLE_GBP" ? "GBP" : "ADS";
-  const agencyId = process.env[`GOOGLE_AGENCY_${key}_CLIENT_ID`];
-  const agencySecret = process.env[`GOOGLE_AGENCY_${key}_CLIENT_SECRET`];
-  if (agencyId && agencySecret) return { id: agencyId, secret: agencySecret };
-  const id = process.env[`GOOGLE_${key}_CLIENT_ID`];
-  const secret = process.env[`GOOGLE_${key}_CLIENT_SECRET`];
-  return id && secret ? { id, secret } : null;
+  void service; // one client for every service; kept so callers name what they sign in to
+  return platformGoogleClient();
 }
 
 function redirectUri(): string {
@@ -54,7 +54,7 @@ export function buildAgencyGoogleAuthUrl(service: AgencyGoogleService, state: st
 export async function exchangeAgencyGoogleCode(
   service: AgencyGoogleService,
   code: string,
-): Promise<{ refreshToken: string; accessToken: string | null }> {
+): Promise<{ refreshToken: string; accessToken: string | null; email: string | null }> {
   const client = googleClientFor(service);
   if (!client) throw new Error(`Google sign-in isn't set up for ${service}`);
   const res = await fetch("https://oauth2.googleapis.com/token", {
@@ -69,9 +69,9 @@ export async function exchangeAgencyGoogleCode(
     }),
   });
   if (!res.ok) throw new Error(`Google token exchange failed (${res.status})`);
-  const json = (await res.json()) as { refresh_token?: string; access_token?: string };
+  const json = (await res.json()) as { refresh_token?: string; access_token?: string; id_token?: string };
   if (!json.refresh_token) throw new Error("Google didn't return a refresh token");
-  return { refreshToken: json.refresh_token, accessToken: json.access_token ?? null };
+  return { refreshToken: json.refresh_token, accessToken: json.access_token ?? null, email: emailFromIdToken(json.id_token) };
 }
 
 export type AgencyGoogleState = {

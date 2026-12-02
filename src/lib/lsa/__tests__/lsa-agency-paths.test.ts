@@ -10,6 +10,7 @@ jest.mock("@/lib/prisma", () => ({
     lsaAutomationConfig: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
     lsaLead: { findMany: jest.fn(async () => []), findUnique: jest.fn(), update: jest.fn() },
     clientAccount: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
+    agencyConnection: { findUnique: jest.fn(async () => null) },
   },
 }));
 jest.mock("@/lib/magnet/db", () => ({
@@ -124,7 +125,7 @@ describe("recordings folder", () => {
 });
 
 describe("portal sync", () => {
-  it("refuses a white-label client, because it runs on our own bot login", async () => {
+  it("refuses an agency with no LSA portal session of its own (never another agency's session)", async () => {
     (agencyForLsaCustomer as jest.Mock).mockResolvedValue("a1");
     db.lsaLead.findUnique.mockResolvedValue({ id: "l1", lsaCustomerId: "333" });
     db.lsaAutomationConfig.findUnique.mockResolvedValue({ portalSyncEnabled: true });

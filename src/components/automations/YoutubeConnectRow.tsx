@@ -83,7 +83,7 @@ export function YoutubeConnectRow({ clientAccountId }: { clientAccountId: string
             <p className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
               {v.configured
                 ? "Connect the client's channel to upload each post's Short from its Video card."
-                : "YouTube isn't set up yet (GOOGLE_YOUTUBE_CLIENT_ID / GOOGLE_YOUTUBE_CLIENT_SECRET)."}
+                : "YouTube isn't set up yet (PLATFORM_YOUTUBE_CLIENT_ID / PLATFORM_YOUTUBE_CLIENT_SECRET)."}
             </p>
             {connectButton('Connect YouTube')}
           </>

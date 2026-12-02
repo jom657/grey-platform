@@ -33,13 +33,13 @@ export async function getGbpConfigured(): Promise<boolean> {
 
 export async function listGbpLocations(): Promise<GbpLocation[]> {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return [];
+  if (!(await isGbpConfigured())) return [];
   return listLocations();
 }
 
 export async function listGbpReviews(locationName: string): Promise<GbpReview[]> {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return [];
+  if (!(await isGbpConfigured())) return [];
   return listReviews(locationName);
 }
 
@@ -169,7 +169,7 @@ const EMPTY_SUMMARY: GbpOverviewSummary = {
  *  once into exactly one bucket, so active + cancelled + unlinked === total. */
 export async function getGbpOverviewSummary(): Promise<GbpOverviewSummary> {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return EMPTY_SUMMARY;
+  if (!(await isGbpConfigured())) return EMPTY_SUMMARY;
 
   const { locations, ownerByLocation, locationsByClient } = await resolveGbpLinkage();
   const total = locations.length;
@@ -267,7 +267,7 @@ export async function updateGbpConfig(clientAccountId: string, patch: Partial<Gb
 /** Locations from GBP not assigned to any client via the GBP id field. */
 export async function listUnlinkedGbpLocations(): Promise<GbpLocation[]> {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return [];
+  if (!(await isGbpConfigured())) return [];
   const { locations, ownerByLocation } = await resolveGbpLinkage();
   return locations.filter((l) => !ownerByLocation.has(l.name));
 }
@@ -276,7 +276,7 @@ export async function listUnlinkedGbpLocations(): Promise<GbpLocation[]> {
  *  read-only Locations tab in the client detail view. */
 export async function listClientGbpLocations(clientAccountId: string): Promise<GbpLocation[]> {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return [];
+  if (!(await isGbpConfigured())) return [];
   return getClientGbpLocations(clientAccountId);
 }
 
@@ -304,7 +304,7 @@ export type GbpBackfillSuggestion = {
  *  clients still holding a GBP location surface too. */
 export async function suggestGbpBackfill(): Promise<GbpBackfillSuggestion[]> {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return [];
+  if (!(await isGbpConfigured())) return [];
   const { locations, ownerByLocation, agencyByLocation } = await resolveGbpLinkage();
   const unassigned = locations.filter((l) => !ownerByLocation.has(l.name));
   if (unassigned.length === 0) return [];
@@ -412,7 +412,7 @@ export async function applyGbpBackfill(
 /** Sync a client's reviews from Google into the DB, then return them. */
 export async function syncGbpClientAction(clientAccountId: string) {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return { synced: 0, created: 0 };
+  if (!(await isGbpConfigured())) return { synced: 0, created: 0 };
   const { syncGbpReviewsForClient } = await import("@/lib/gbp/sync");
   const res = await syncGbpReviewsForClient(clientAccountId);
   revalidatePath(GBP_PATH);
@@ -422,7 +422,7 @@ export async function syncGbpClientAction(clientAccountId: string) {
 /** Sync reviews for every client that has at least one linked location. */
 export async function syncAllGbpClients(): Promise<{ clients: number; synced: number; created: number }> {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return { clients: 0, synced: 0, created: 0 };
+  if (!(await isGbpConfigured())) return { clients: 0, synced: 0, created: 0 };
   const { syncGbpReviewsForClient } = await import("@/lib/gbp/sync");
   // Warm the location cache once (and fail fast): every per-client sync resolves
   // its locations off listLocations(), so if the account fetch is broken we bail
@@ -488,7 +488,7 @@ export async function draftGbpReplyForRecord(
   reviewId: string
 ): Promise<{ text: string } | { error: string }> {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return { error: "GBP is not configured" };
+  if (!(await isGbpConfigured())) return { error: "GBP is not configured" };
   const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
   if (!rec) return { error: "Review not found" };
   const [cfg, account, examples] = await Promise.all([
@@ -523,7 +523,7 @@ export async function postGbpReplyForRecord(
   text: string
 ): Promise<{ ok: true } | { error: string }> {
   const { userId } = await requireAdminOrManager();
-  if (!isGbpConfigured()) return { error: "GBP is not configured" };
+  if (!(await isGbpConfigured())) return { error: "GBP is not configured" };
   const body = text.trim();
   if (!body) return { error: "Reply text is required" };
   const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
@@ -556,7 +556,7 @@ export async function deleteGbpReplyForRecord(
   reviewId: string
 ): Promise<{ ok: true } | { error: string }> {
   await requireAdminOrManager();
-  if (!isGbpConfigured()) return { error: "GBP is not configured" };
+  if (!(await isGbpConfigured())) return { error: "GBP is not configured" };
   const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
   if (!rec) return { error: "Review not found" };
   if (!(await locationUsableByClient(rec.clientAccountId, rec.locationName))) {

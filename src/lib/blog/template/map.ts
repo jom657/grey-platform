@@ -12,7 +12,7 @@ export type LocalMap = { embedUrl: string | null; mapsUri: string };
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export async function localMapFor(clientAccountId: string, area: string | null): Promise<LocalMap | null> {
-  if (!isGbpConfigured()) return null;
+  if (!(await isGbpConfigured())) return null;
   try {
     const withLink = (await getClientGbpLocations(clientAccountId)).filter((l) => l.mapsUri);
     const loc = (area && withLink.find((l) => l.address && mentionsArea(l.address, area))) || withLink[0];

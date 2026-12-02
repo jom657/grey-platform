@@ -41,8 +41,21 @@ it("reports a white-label group with no connection and never reads it with our t
   expect(listWhapiChatMessages).not.toHaveBeenCalled();
 });
 
-it("reads a house group with our own token", async () => {
-  (getAgencyForProject as jest.Mock).mockResolvedValue({ id: "h", kind: "HOUSE" });
+it("reads a Magnet group with Magnet's own agency token, and passes Magnet as the source", async () => {
+  const { handleIncomingMessage } = jest.requireMock("../whapi-webhook-handler") as { handleIncomingMessage: jest.Mock };
+  (getAgencyForProject as jest.Mock).mockResolvedValue({ id: "agency_magnet", kind: "HOUSE" });
+  (getConnectionSecrets as jest.Mock).mockResolvedValue({ token: "tok-magnet" });
+  (listWhapiChatMessages as jest.Mock).mockResolvedValueOnce([{ id: "m1", chat_id: "1@g.us" }]);
   await reconcileWhatsappGroups();
-  expect((listWhapiChatMessages as jest.Mock).mock.calls[0][2]).toBeUndefined();
+  expect(getConnectionSecrets).toHaveBeenCalledWith("agency_magnet", "WHATSAPP");
+  expect((listWhapiChatMessages as jest.Mock).mock.calls[0][2]).toBe("tok-magnet");
+  expect(handleIncomingMessage.mock.calls[0][1]).toEqual({ agencyId: "agency_magnet" });
+});
+
+it("reports a Magnet group with no WhatsApp connection (no server-setting token)", async () => {
+  (getAgencyForProject as jest.Mock).mockResolvedValue({ id: "agency_magnet", kind: "HOUSE" });
+  (getConnectionSecrets as jest.Mock).mockRejectedValue(new Error("no connection"));
+  const r = await reconcileWhatsappGroups();
+  expect(r.groups[0].error).toBe("no connection");
+  expect(listWhapiChatMessages).not.toHaveBeenCalled();
 });

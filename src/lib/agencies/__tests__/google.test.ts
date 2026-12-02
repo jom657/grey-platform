@@ -5,7 +5,7 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     clientAccount: { findMany: jest.fn() },
-    agency: { findUnique: jest.fn(async () => ({ features: ["tool:gbp", "tool:lsa"] })) },
+    agency: { findUnique: jest.fn(async () => ({ kind: "WHITE_LABEL", features: ["tool:gbp", "tool:lsa"] })) },
     // These cases are about the agency's own login (grey-account fallback: platform/google-resolver.test).
     agencyConnection: { findUnique: jest.fn(async () => ({ status: "CONNECTED" })) },
   },
@@ -65,10 +65,8 @@ beforeEach(() => {
   fetchMock.mockReset();
   clearAgencyGoogleCache();
   global.fetch = fetchMock as unknown as typeof fetch;
-  process.env.GOOGLE_GBP_CLIENT_ID = "gbp-id";
-  process.env.GOOGLE_GBP_CLIENT_SECRET = "gbp-secret";
-  process.env.GOOGLE_ADS_CLIENT_ID = "ads-id";
-  process.env.GOOGLE_ADS_CLIENT_SECRET = "ads-secret";
+  process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
+  process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
   secrets.mockResolvedValue({ refreshToken: "rt", managerCustomerId: "999" });
 });
 afterAll(() => {
@@ -93,9 +91,22 @@ describe("agencyForGbpLocation", () => {
     expect(await agencyForGbpLocation("accounts/1/locations/9")).toBeNull();
   });
 
-  it("is null for an id not on a white-label client", async () => {
+  it("is null for an id on no client (callers then use the house agency)", async () => {
     mockClients([]);
     expect(await agencyForGbpLocation("accounts/1/locations/9")).toBeNull();
+  });
+
+  it("maps a Magnet (house) client's location to Magnet, like any agency's", async () => {
+    mockClients([{ agencyId: "agency_magnet", gbpLocationIds: "locations/5", lsaCustomerId: null }]);
+    expect(await agencyForGbpLocation("accounts/1/locations/5")).toBe("agency_magnet");
+  });
+
+  it("an id listed on both a house and another agency's client maps to the other agency", async () => {
+    mockClients([
+      { agencyId: "a1", gbpLocationIds: "locations/5", lsaCustomerId: null },
+      { agencyId: "agency_magnet", gbpLocationIds: "locations/5", lsaCustomerId: null },
+    ]);
+    expect(await agencyForGbpLocation("locations/5")).toBe("a1");
   });
 });
 
@@ -109,18 +120,22 @@ describe("agencyForLsaCustomer", () => {
   });
 });
 
-it("only loads white-label clients", async () => {
+it("loads every agency's clients that carry an id (Magnet's included)", async () => {
   mockClients([]);
   await agencyForLsaCustomer("1");
-  expect(findMany.mock.calls[0][0].where).toEqual({ agency: { kind: "WHITE_LABEL" } });
+  const where = JSON.stringify(findMany.mock.calls[0][0].where);
+  expect(where).not.toContain("WHITE_LABEL");
+  expect(where).toContain("lsaCustomerId");
 });
 
 describe("getAgencyGoogleToken", () => {
-  it("refreshes with the service's own OAuth client", async () => {
+  it("refreshes with the platform OAuth client (no server-setting client)", async () => {
+    process.env.GOOGLE_ADS_CLIENT_ID = "ads-id";
+    process.env.GOOGLE_ADS_CLIENT_SECRET = "ads-secret";
     tokenOk();
     await getAgencyGoogleToken("a1", "GOOGLE_ADS");
     const body = fetchMock.mock.calls[0][1].body as URLSearchParams;
-    expect(body.get("client_id")).toBe("ads-id");
+    expect(body.get("client_id")).toBe("plat-id");
     expect(body.get("refresh_token")).toBe("rt");
   });
 

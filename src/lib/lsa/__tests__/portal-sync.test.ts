@@ -1,7 +1,21 @@
 import { syncLeadStatus, pushLeadStatusToPortal } from "@/lib/lsa/portal-sync";
 import prisma from "@/lib/prisma";
 
-jest.mock("@/lib/agencies/google", () => ({ agencyForLsaCustomer: async () => null }));
+// Portal sync runs per agency on that agency's own LSA_PORTAL session (Task B0):
+// Magnet connects its session like any agency; no session, no sync.
+const customerAgency: Record<string, string> = { "111": "agency_magnet", "222": "agency_b", "333": "agency_c" };
+const sessions: Record<string, string> = { agency_magnet: "magnet-bot", agency_b: "bravo-bot" };
+jest.mock("@/lib/agencies/google", () => ({ agencyForLsaCustomer: async (id: string) => customerAgency[id] ?? null }));
+jest.mock("@/lib/agencies/connections", () => {
+  class AgencyConnectionError extends Error {}
+  return {
+    AgencyConnectionError,
+    getConnectionSecrets: async (agencyId: string, service: string) => {
+      if (service !== "LSA_PORTAL" || !sessions[agencyId]) throw new AgencyConnectionError("no session");
+      return { session: sessions[agencyId] };
+    },
+  };
+});
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -25,7 +39,7 @@ afterAll(() => {
   process.env = OLD_ENV;
 });
 
-const params = { lsaCustomerId: "111", googleLeadId: "L1", action: "BOOKED" as const };
+const params = { lsaCustomerId: "111", googleLeadId: "L1", action: "BOOKED" as const, session: "magnet-bot" };
 
 describe("pushLeadStatusToPortal", () => {
   it("returns NOT_CONFIGURED when sidecar env is missing", async () => {
@@ -123,6 +137,35 @@ describe("syncLeadStatus", () => {
     expect(last.data.googleStatusSyncState).toBe("SYNCED");
     expect(last.data.status).toBe("BOOKED");
     expect(last.data.googleStatusSyncedAt).toBeInstanceOf(Date);
+  });
+
+  it("Magnet's lead is pushed on Magnet's own portal session", async () => {
+    p.lsaLead.findUnique.mockResolvedValue({ id: "l1", lsaCustomerId: "111", googleLeadId: "L1", googleStatusSyncState: "NONE" });
+    expect(await syncLeadStatus("111", "l1", "BOOKED")).toEqual({ ok: true });
+    const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(body).toEqual({ lsaCustomerId: "111", googleLeadId: "L1", action: "BOOKED", session: "magnet-bot" });
+  });
+
+  it("another agency's lead uses that agency's own session, never Magnet's", async () => {
+    p.lsaLead.findUnique.mockResolvedValue({ id: "l2", lsaCustomerId: "222", googleLeadId: "L2", googleStatusSyncState: "NONE" });
+    expect(await syncLeadStatus("222", "l2", "ARCHIVE")).toEqual({ ok: true });
+    expect(JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body).session).toBe("bravo-bot");
+  });
+
+  it("an agency without an LSA_PORTAL connection gets no sync (and nothing is written)", async () => {
+    p.lsaLead.findUnique.mockResolvedValue({ id: "l3", lsaCustomerId: "333", googleLeadId: "L3", googleStatusSyncState: "NONE" });
+    const r = await syncLeadStatus("333", "l3", "BOOKED");
+    expect(r).toMatchObject({ ok: false, code: "ACCESS_DENIED" });
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(p.lsaLead.update).not.toHaveBeenCalled();
+  });
+
+  it("OUTBOUND_MODE=off refuses before the sidecar is called", async () => {
+    process.env.OUTBOUND_MODE = "off";
+    p.lsaLead.findUnique.mockResolvedValue({ id: "l1", lsaCustomerId: "111", googleLeadId: "L1", googleStatusSyncState: "NONE" });
+    const r = await syncLeadStatus("111", "l1", "BOOKED");
+    expect(r).toMatchObject({ ok: false, code: "NOT_CONFIGURED" });
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   it("on portal failure sets FAILED + error", async () => {

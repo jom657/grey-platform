@@ -333,11 +333,8 @@ export function LsaSection({ data }: { data: LsaSectionData }) {
               LSA API not configured
             </p>
             <p>
-              Set <code className="font-mono text-[11px]">GOOGLE_ADS_CLIENT_ID</code>,{" "}
-              <code className="font-mono text-[11px]">GOOGLE_ADS_CLIENT_SECRET</code>,{" "}
-              <code className="font-mono text-[11px]">GOOGLE_ADS_REFRESH_TOKEN</code>, and{" "}
-              <code className="font-mono text-[11px]">GOOGLE_LSA_MANAGER_CUSTOMER_ID</code>{" "}
-              to enable live LSA metrics.
+              Connect the agency&apos;s Google Ads manager account under Settings → Agencies to
+              enable live LSA metrics.
             </p>
           </div>
         </Subsection>

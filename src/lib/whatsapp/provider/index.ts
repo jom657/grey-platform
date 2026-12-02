@@ -1,33 +1,18 @@
+// Which WhatsApp number serves a project: always its agency's own Whapi number
+// (AgencyConnection WHATSAPP), Magnet included (Task B0). There is no house
+// number from server settings. Whether the team may send there is the number's
+// mode (src/lib/whatsapp/group-policy.ts), not which agency it belongs to.
 import type { WhatsappProvider } from "./types";
-import { baileysProvider } from "./baileys";
-import { getAgencyForProject } from "@/lib/agencies/agency";
 import { getConnectionSecrets } from "@/lib/agencies/connections";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import prisma from "@/lib/prisma";
 
-let cachedWhapi: WhatsappProvider | null = null;
 // Keyed by token, so replacing an agency's token can't serve the old one.
 const agencyProviders = new Map<string, WhatsappProvider>();
 
-/** The house number: our own WhatsApp account. */
-export async function getProvider(): Promise<WhatsappProvider> {
-  const which = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
-
-  if (which === "whapi") {
-    if (!cachedWhapi) {
-      // Lazy import so the Whapi client + crypto helpers only load when
-      // actually selected — avoids importing the encryption module
-      // during Baileys-only deploys.
-      const mod = await import("./whapi");
-      cachedWhapi = await mod.createWhapiProvider();
-    }
-    return cachedWhapi;
-  }
-
-  return baileysProvider;
-}
-
 /**
- * A white-label agency's own number. Throws AgencyConnectionError when it's
- * missing or broken: sending from our number instead would expose us.
+ * An agency's own number. Throws AgencyConnectionError when it's missing or
+ * broken: sending from another number instead would expose the wrong sender.
  */
 export async function getProviderForAgency(agencyId: string): Promise<WhatsappProvider> {
   const { token } = await getConnectionSecrets(agencyId, "WHATSAPP");
@@ -40,14 +25,19 @@ export async function getProviderForAgency(agencyId: string): Promise<WhatsappPr
   return provider;
 }
 
-/** The number that serves this project: the agency's, or ours for house clients. */
+/** Team work with no project (group pickers, reconcile): the house agency's number. */
+export async function getProvider(): Promise<WhatsappProvider> {
+  return getProviderForAgency(HOUSE_AGENCY_ID);
+}
+
+/** The number that serves this project: its own agency's. */
 export async function getProviderForProject(projectId: string): Promise<WhatsappProvider> {
-  const agency = await getAgencyForProject(projectId);
-  return agency.kind === "WHITE_LABEL" ? getProviderForAgency(agency.id) : getProvider();
+  const project = await prisma.project.findUnique({ where: { id: projectId }, select: { agencyId: true } });
+  if (!project) throw new Error("Project not found");
+  return getProviderForAgency(project.agencyId);
 }
 
 export function resetProviderCacheForTests() {
-  cachedWhapi = null;
   agencyProviders.clear();
 }
 

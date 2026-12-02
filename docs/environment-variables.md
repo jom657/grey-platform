@@ -49,10 +49,11 @@ MIGRATE_DATABASE_URL=""           # optional: platform_<env>_migrate login used 
 AGENT_ENCRYPTION_KEYS="k1:<64-hex>,k2:<64-hex>"
 AGENT_ENCRYPTION_KEY="<64-hex>"   # legacy single key; ignored when AGENT_ENCRYPTION_KEYS is set
 
-# Email — sent via Gmail API (OAuth2). Reuses the Gmail/Drive OAuth
-# credentials below (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET /
-# GMAIL_REFRESH_TOKEN / GMAIL_USER_EMAIL). When those are unset, email
-# sending is a silent no-op. No Resend / EMAIL_FROM env vars are used.
+# Email — sent via Gmail API (OAuth2), never from a server-setting login (Task B0).
+# Team mail (notifications, digests, sign-in codes) goes from the grey account
+# (PlatformConnection, info@team.marketing); mail to an agency's clients goes from
+# the agency's own GOOGLE_GMAIL connection, else the grey account in the agency's
+# name, else it isn't sent. Magnet is an agency like any other.
 
 # Cron security - optional (used by /api/email/digest route auth)
 CRON_SECRET="your-cron-secret"
@@ -89,32 +90,14 @@ MAGNET_DATABASE_URL="postgresql://reader:***@host:5432/magnet"
 # existing user's role works with no extra config).
 MAGNET_DATABASE_URL_WRITE="postgresql://writer:***@host:5432/magnet"
 
-# Analytics — Google Local Services API (LSA) live KPIs.
-# When any of these are missing, the LSA KPI panel renders a
-# "Not configured" notice; the magnet-DB-driven LSA sub-cards still work.
-GOOGLE_ADS_CLIENT_ID="..."
-GOOGLE_ADS_CLIENT_SECRET="..."
-GOOGLE_ADS_REFRESH_TOKEN="..."       # must include adwords scope
-GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
-
-# White-label agency Google sign-in (Settings → Agencies → Connect Google).
-# Optional "Web application" OAuth clients, used instead of GOOGLE_GBP_* /
-# GOOGLE_ADS_* for agency sign-ins when both id and secret are set. Needed when
-# our own client is a Desktop one (the GBP client is), since only web clients
-# accept a redirect URI. Create each in the SAME Google Cloud project as our
-# client (API access is approved per project) and add
-# ${NEXT_PUBLIC_APP_URL}/api/integrations/google/oauth/callback as its redirect
-# URI. Agency tokens are refreshed with this client: changing it later means
-# every agency signs in again.
-GOOGLE_AGENCY_GBP_CLIENT_ID=""
-GOOGLE_AGENCY_GBP_CLIENT_SECRET=""
-GOOGLE_AGENCY_ADS_CLIENT_ID=""
-GOOGLE_AGENCY_ADS_CLIENT_SECRET=""
-# Required for LSA Auto-Reply (the Google Ads API v22 write path —
-# appendLeadConversation / provideLeadFeedback — used by src/lib/lsa/ads-api.ts).
-# NOT required for the read-only Local Services API report above, which only
-# needs OAuth2. Confirmed working against the live account.
-GOOGLE_ADS_DEVELOPER_TOKEN="..."
+# Agency Google sign-in (Settings → Agencies → Connect Google, every agency incl.
+# Magnet): GBP, Ads manager, Gmail and Drive logins all use the platform OAuth
+# client PLATFORM_GOOGLE_CLIENT_* above. Add
+# ${NEXT_PUBLIC_APP_URL}/api/integrations/google/oauth/callback as its redirect URI.
+# LSA / Google Ads calls: every agency's manager account (its GOOGLE_ADS
+# connection) with the platform developer token. Unset → LSA ingestion and
+# auto-reply report "not configured".
+PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN="..."
 
 # Analytics — Bing Webmaster Tools (Bing Search Console section).
 # When unset, the Bing section renders a "not configured" notice and skips
@@ -146,24 +129,14 @@ GHL_WEBHOOK_SECRET="..."
 # Prisma migrations — separate shadow DB on the same VPS
 SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/platform_shadow"
 
-# Gmail OAuth (also used for Google Drive)
-GMAIL_CLIENT_ID="..."
-GMAIL_CLIENT_SECRET="..."
-GMAIL_REFRESH_TOKEN="..."
-GMAIL_USER_EMAIL="..."
-
 # AI Image Generation — optional. Keys are usually managed in-app at
 # /agents/settings (encrypted in the ApiKey table); these env vars are only
 # fallbacks for the very first boot before any key is configured.
 GOOGLE_GEMINI_API_KEY="..."          # for Gemini 2.5 Flash Image (Nano Banana)
 # OPENAI_API_KEY is reused for gpt-image-1 / DALL·E 3 — same key as the LLM.
 
-# Drive root where AI-generated images live. Per-project subfolders are
-# auto-created inside this folder on first generation. INTENTIONALLY
-# separate from the attachment root so visual-asset libraries don't mix
-# with task files. Falls back to Drive root when unset. Admin can also
-# override at /agents/settings (Image Generation section).
-GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID="..."
+# Drive root where AI-generated images live: set it at /agents/settings (Image
+# Generation section); unset → the Drive root of the house agency's Drive login.
 
 # Inbox → Email Tasks (Cowork routine + Discord)
 # The bearer token Cowork uses to call /api/inbox/*. Generate with
@@ -195,20 +168,21 @@ GOOGLE_MAPS_EMBED_API_KEY="AIza..."
 # uploads). Falls back to GOOGLE_API_KEY. Unset → the writer gets no videos.
 YOUTUBE_API_KEY="AIza..."
 
-# Blog YouTube upload: a separate Google OAuth web client (YouTube Data API v3
-# enabled). Redirect URI: ${NEXT_PUBLIC_APP_URL}/api/integrations/youtube/oauth/callback.
-# Unset → Connect YouTube is disabled. A project created after 2020-07-28 needs
+# Blog YouTube upload: the platform's neutral Google OAuth web client under
+# team.marketing (YouTube Data API v3 enabled). Redirect URI:
+# ${NEXT_PUBLIC_APP_URL}/api/integrations/youtube/oauth/callback.
+# Unset → Connect YouTube is refused. A project created after 2020-07-28 needs
 # YouTube's API audit, else uploads are forced private.
-GOOGLE_YOUTUBE_CLIENT_ID="..."
-GOOGLE_YOUTUBE_CLIENT_SECRET="..."
+PLATFORM_YOUTUBE_CLIENT_ID="..."
+PLATFORM_YOUTUBE_CLIENT_SECRET="..."
 
-# Blog Facebook & Instagram (Reels + posts): a Meta app (Business type) with
-# Facebook Login for Business + Instagram. Redirect URI:
-# ${NEXT_PUBLIC_APP_URL}/api/integrations/meta/oauth/callback. Unset → Connect
-# Facebook is disabled. Team members who connect clients must be app testers
-# (standard access) unless the app passed App Review.
-META_APP_ID="..."
-META_APP_SECRET="..."          # also signs appsecret_proof on every Graph call
+# Blog Facebook & Instagram (Reels + posts): the platform's neutral Meta app
+# under team.marketing (Business type) with Facebook Login for Business +
+# Instagram. Redirect URI: ${NEXT_PUBLIC_APP_URL}/api/integrations/meta/oauth/callback.
+# Unset → Connect Facebook is refused. Team members who connect clients must be
+# app testers (standard access) unless the app passed App Review.
+PLATFORM_META_APP_ID="..."
+PLATFORM_META_APP_SECRET="..." # also signs appsecret_proof on every Graph call
 META_GRAPH_VERSION="v24.0"     # optional
 
 # Blog channels via OAuth (Blog settings → Other accounts). Each app's redirect URL:
@@ -296,4 +270,37 @@ HEARTBEAT_URL_ANALYTICS_FETCH="https://hc-ping.com/..."
 
 **Deployment:** App runs on **Railway** (Docker). `vercel.json` crons do **not** run — email digests are scheduled via `node-cron` inside `instrumentation.ts`.
 
-**Note:** Google Drive integration reuses the Gmail OAuth credentials (`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`). The refresh token must include the `https://www.googleapis.com/auth/drive.file` scope in addition to Gmail scopes.
+**Note:** Google Drive work runs on the owning agency's `GOOGLE_DRIVE` connection, else the grey account's Drive (Magnet included; team work with no client belongs to the house agency).
+
+### Removed server-setting logins (Task B0)
+
+Magnet Marketing is a regular agency: it connects its Gmail, Drive, GBP, Ads manager, WhatsApp (Whapi) and LSA portal session on its agency page. The names below must not be read by app code; `src/lib/__tests__/no-server-logins.test.ts` fails if any appears in `src/` (it parses every line marked `# removed`). Delete them from every environment.
+
+```env
+GMAIL_CLIENT_ID                          # removed: Magnet's GOOGLE_GMAIL / GOOGLE_DRIVE agency connections; team mail from the grey account
+GMAIL_CLIENT_SECRET                      # removed
+GMAIL_REFRESH_TOKEN                      # removed
+GMAIL_USER_EMAIL                         # removed
+GOOGLE_GBP_CLIENT_ID                     # removed: Magnet's GOOGLE_GBP agency connection (else grey)
+GOOGLE_GBP_CLIENT_SECRET                 # removed
+GOOGLE_GBP_REFRESH_TOKEN                 # removed
+GOOGLE_ADS_CLIENT_ID                     # removed: Magnet's GOOGLE_ADS agency connection
+GOOGLE_ADS_CLIENT_SECRET                 # removed
+GOOGLE_ADS_REFRESH_TOKEN                 # removed
+GOOGLE_ADS_DEVELOPER_TOKEN               # removed: PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN
+GOOGLE_LSA_MANAGER_CUSTOMER_ID           # removed: the manager id on Magnet's GOOGLE_ADS connection
+GOOGLE_AGENCY_GBP_CLIENT_ID              # removed: PLATFORM_GOOGLE_CLIENT_* signs in every agency
+GOOGLE_AGENCY_GBP_CLIENT_SECRET          # removed
+GOOGLE_AGENCY_ADS_CLIENT_ID              # removed
+GOOGLE_AGENCY_ADS_CLIENT_SECRET          # removed
+GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID  # removed: /agents/settings (SystemSettings) only
+META_APP_ID                              # removed: PLATFORM_META_APP_ID
+META_APP_SECRET                          # removed: PLATFORM_META_APP_SECRET
+GOOGLE_YOUTUBE_CLIENT_ID                 # removed: PLATFORM_YOUTUBE_CLIENT_ID
+GOOGLE_YOUTUBE_CLIENT_SECRET             # removed: PLATFORM_YOUTUBE_CLIENT_SECRET
+WHATSAPP_PROVIDER                        # removed: every number is an agency's Whapi connection (Magnet's in FULL mode)
+WHAPI_API_TOKEN                          # removed: Magnet's WHATSAPP agency connection
+WHAPI_WEBHOOK_SECRET                     # removed: agency webhook URL /api/whatsapp/webhook/agency/<id>?t=
+```
+
+Kept on purpose (not a Magnet login): `GHL_CLIENT_*` / `GHL_WEBHOOK_SECRET` (the HighLevel Marketplace app agencies install), `DISCORD_WEBHOOK_*` (the platform team's own alert channels), `WHAPI_BASE_URL` (API host), `HOUSE_SENDER_NAME` / `AGENCY_NAME` (display names). CallRail never had a server-setting key.

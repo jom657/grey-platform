@@ -19,7 +19,7 @@ export async function publishPhotoCandidate(
   id: string,
   opts: { userId?: string; auto?: boolean }
 ): Promise<{ ok: true; status: "PUBLISHED" | "PARTIAL" | "FAILED" } | { ok: false; error: string }> {
-  if (!isGbpConfigured()) return { ok: false, error: "GBP is not configured" };
+  if (!(await isGbpConfigured())) return { ok: false, error: "GBP is not configured" };
   const c = await prisma.photoCandidate.findUnique({ where: { id } });
   if (!c) return { ok: false, error: "Photo not found" };
   if (!c.optimizedFileId) return { ok: false, error: "Photo has no optimized file" };

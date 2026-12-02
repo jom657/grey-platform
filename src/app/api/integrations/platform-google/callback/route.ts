@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const { refreshToken, email } = await exchangePlatformGoogleCode(code);
-    if (!platformAccountAllowed(email)) return back("wrong_account");
+    if (!(await platformAccountAllowed(email))) return back("wrong_account");
     await savePlatformConnection("GOOGLE", { refreshToken }, email);
   } catch (err) {
     console.error("[platform-google] connect failed:", err instanceof Error ? err.message : "error");

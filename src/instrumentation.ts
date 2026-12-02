@@ -44,18 +44,8 @@ export async function register() {
       }
     }
 
-    // WhatsApp auto-connect — fire-and-forget so a pending connection can't block
-    // the rest of boot (it used to be awaited here, ahead of the scheduler).
-    const waProvider = (process.env.WHATSAPP_PROVIDER ?? "baileys").toLowerCase();
-    if (waProvider === "baileys") {
-      void import("@/lib/whatsapp/connection")
-        .then(({ autoConnect }) => autoConnect())
-        .catch((err) => console.error("[WhatsApp] autoConnect failed:", err));
-    } else {
-      console.log(
-        `[instrumentation] WHATSAPP_PROVIDER=${waProvider} — skipping Baileys auto-connect`
-      );
-    }
+    // No WhatsApp auto-connect: there is no house number in server settings
+    // (Task B0). Every number is an agency's Whapi connection, reached by webhook.
 
     // CRM webhook worker — always on (independent of AGENTS_MODULE_ENABLED
     // because the integration is admin-facing, not agent-facing).

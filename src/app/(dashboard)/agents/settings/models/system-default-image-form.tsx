@@ -144,11 +144,7 @@ export function SystemDefaultImageForm({
           <p className="text-[11px] text-muted-foreground">
             Per-project subfolders are auto-created inside this folder. Intentionally
             separate from the attachment root so AI-generated images don&apos;t mix with
-            task files. Paste the folder ID from the Drive URL — falls back to{' '}
-            <code className="text-foreground/80">
-              GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID
-            </code>{' '}
-            env var, then Drive root.
+            task files. Paste the folder ID from the Drive URL. Blank uses the Drive root.
           </p>
         </div>
 
