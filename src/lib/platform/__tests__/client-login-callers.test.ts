@@ -111,7 +111,8 @@ import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
 import { resetAdsQuotaPause, searchLeads } from "@/lib/lsa/ads-api";
 import { fetchAccountReport } from "@/lib/lsa/api";
-import { readyWhiteLabelLsaIds, whiteLabelLsaRows } from "@/lib/lsa/clients";
+import { readyLsaCustomerIds, lsaClientRows } from "@/lib/lsa/clients";
+import { listActiveLsaCustomerIds, listLinkedLsaCustomerIds } from "@/lib/lsa/sync";
 import { syncLeadStatus } from "@/lib/lsa/portal-sync";
 import { ClientLoginError, clearLoginCache } from "../client-login";
 import { clearPlatformGoogleCache } from "../google";
@@ -244,31 +245,51 @@ describe("LSA (Ads) on the resolver", () => {
 });
 
 describe("LSA readiness = active + tool:lsa + the resolver finds a login", () => {
-  it("grey-only client is ready; BROKEN own login is not; Magnet isn't a white-label row", async () => {
-    const rows = await whiteLabelLsaRows();
+  it("Magnet's own-login client and the grey-only client are ready; a BROKEN own login is not", async () => {
+    const rows = await lsaClientRows();
     const ready = Object.fromEntries(rows.map((r) => [r.lsaCustomerId, r.ready]));
-    expect(ready).toEqual({ "2220000002": true, "3330000003": false });
+    expect(ready).toEqual({ "1110000001": true, "2220000002": true, "3330000003": false });
     // Readiness never fetches a token.
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("no grey Ads manager → the grey-only client isn't ready", async () => {
+  it("no grey Ads manager → the grey-only client isn't ready (Magnet's own login still is)", async () => {
     delete state.platform.GOOGLE_ADS;
-    expect([...(await readyWhiteLabelLsaIds())]).toEqual([]);
+    expect([...(await readyLsaCustomerIds())]).toEqual(["1110000001"]);
   });
 
-  it("no developer token → not ready", async () => {
+  it("no developer token → nothing is ready", async () => {
     delete process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN;
-    expect([...(await readyWhiteLabelLsaIds())]).toEqual([]);
+    expect([...(await readyLsaCustomerIds())]).toEqual([]);
   });
 
   it("an archived client or tool:lsa off is not ready", async () => {
     state.clients[C_B].status = "ARCHIVED";
-    expect([...(await readyWhiteLabelLsaIds())]).toEqual([]);
+    expect([...(await readyLsaCustomerIds())]).toEqual(["1110000001"]);
     state.clients[C_B].status = "ACTIVE";
     state.agencies[B].features = [];
-    const row = (await whiteLabelLsaRows()).find((r) => r.lsaCustomerId === "2220000002");
+    const row = (await lsaClientRows()).find((r) => r.lsaCustomerId === "2220000002");
     expect(row).toMatchObject({ hasFeature: false, ready: false });
+  });
+});
+
+describe("Magnet is listed like any agency (B3 follow-up)", () => {
+  it("a Magnet client and an agency-B client, both with Ads ids and own logins, are listed and run on their own agency's login", async () => {
+    state.agencyConns[B] = { GOOGLE_ADS: ok("b-ads-rt", { managerCustomerId: "4440004444" }) };
+    expect([...(await listActiveLsaCustomerIds())].sort()).toEqual(["1110000001", "2220000002"]);
+    expect([...(await listLinkedLsaCustomerIds())].sort()).toEqual(["1110000001", "2220000002", "3330000003"]);
+    const rows = await lsaClientRows();
+    expect(rows.filter((r) => r.ready).map((r) => [r.lsaCustomerId, r.agencyId])).toEqual([
+      ["1110000001", MAGNET],
+      ["2220000002", B],
+    ]);
+
+    await searchLeads("1110000001");
+    await searchLeads("2220000002");
+    expect(apiHeaders(0)).toMatchObject({ Authorization: "Bearer tok:magnet-ads-rt", "login-customer-id": "6530692280" });
+    expect(apiHeaders(1)).toMatchObject({ Authorization: "Bearer tok:b-ads-rt", "login-customer-id": "4440004444" });
+    // Neither borrowed the other's login, and neither fell to grey.
+    expect(refreshTokensUsed()).toEqual(["magnet-ads-rt", "b-ads-rt"]);
   });
 });
 

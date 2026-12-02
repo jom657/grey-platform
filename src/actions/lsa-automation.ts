@@ -1,14 +1,13 @@
 "use server";
 
-import { lsaDigits, whiteLabelLsaRows } from "@/lib/lsa/clients";
-import { getAgencyScope, scopedMagnetClientIds } from "@/lib/agencies/scope";
+import { lsaClientRowFor, lsaClientRows } from "@/lib/lsa/clients";
+import { getAgencyScope } from "@/lib/agencies/scope";
+import { clientExternalIds } from "@/lib/platform/data-source-ids";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
-import { buildProjectLookup, resolveMagnetClient } from "@/lib/magnet/mapping";
 import { appendLeadConversation, leadResourceName } from "@/lib/lsa/ads-api";
 import { submitRatingOnce, type SubmitRatingResult } from "@/lib/lsa/submit-rating";
 import {
@@ -41,60 +40,32 @@ const TOOLS_PATH = "/tools/lsa";
 export type LsaAccountView = {
   lsaCustomerId: string;
   businessName: string;
-  magnetClientId: number;
+  clientAccountId: string;
   projectId: string | null;
   projectName: string | null;
   enabled: boolean;
   hasConfig: boolean;
   unreadCount: number;
-  /** Magnet client is inactive (client_status = false). Shown read-only in the
+  /** The client isn't ACTIVE. Shown read-only in the
    *  Inactive tab — sync, replies and every per-client action skip these. */
   inactive: boolean;
 };
 
-function splitIds(raw: string | null): string[] {
-  return (raw ?? "").split(",").map((s) => s.trim()).filter((s) => s.length > 0);
-}
-
 export async function listLsaAccounts(): Promise<LsaAccountView[]> {
   await requireAdminOrManager();
-  if (!isMagnetConfigured()) return [];
-
-  // Active clients first, so a customer id shared by an active and an inactive
-  // client row is listed as active (dedup below keeps the first).
-  let clients = await magnetQuery<{
-    id: number;
-    business_name: string;
-    lsa_customer_id: string | null;
-    inactive: boolean;
-  }>(
-    "SELECT id, business_name, lsa_customer_id, (client_status = false) AS inactive FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> '' ORDER BY (client_status = false) ASC, id ASC"
-  );
-
+  // Every agency's LSA accounts (Magnet included) come from ClientDataSourceId.
+  // Rows that aren't ready still show so the team can see them, but nothing runs.
   const agencyScope = await getAgencyScope();
-  const inScope = await scopedMagnetClientIds(agencyScope);
-  if (inScope) clients = clients.filter((c) => inScope.has(c.id));
-  // White-label ids are withheld from analytics, so they come from the hub. Rows
-  // that aren't ready still show so the team can see them, but nothing runs.
-  const whiteLabelRows = (await whiteLabelLsaRows()).filter(
-    (r) => r.hasFeature && (!agencyScope || r.agencyId === agencyScope),
-  );
-  clients = [
-    ...clients,
-    ...whiteLabelRows.map((r) => ({
-      id: r.magnetClientId ?? 0,
-      business_name: r.businessName,
-      lsa_customer_id: r.lsaCustomerId,
-      inactive: !r.active,
-    })),
-  ];
+  const clients = (await lsaClientRows())
+    .filter((r) => r.hasFeature && (!agencyScope || r.agencyId === agencyScope))
+    // Active clients first, so an id shared across rows is listed as active.
+    .sort((x, y) => Number(y.active) - Number(x.active));
   const configs = await prisma.lsaAutomationConfig.findMany();
   const configByCust = new Map(configs.map((c) => [c.lsaCustomerId, c]));
-  const projectLookup = await buildProjectLookup(clients.map((c) => c.id));
 
   // Unread = conversations with a consumer message newer than the last time
   // the client's inbox was opened (lastInboundAt > lastReadAt).
-  const allCustIds = [...new Set(clients.flatMap((c) => splitIds(c.lsa_customer_id)))];
+  const allCustIds = [...new Set(clients.map((c) => c.lsaCustomerId))];
   const leadRows = allCustIds.length
     ? await prisma.lsaLead.findMany({
         where: { lsaCustomerId: { in: allCustIds } },
@@ -109,29 +80,24 @@ export async function listLsaAccounts(): Promise<LsaAccountView[]> {
   }
 
   // One row per UNIQUE LSA customer id: automation config is keyed per LSA
-  // account (LsaAutomationConfig.lsaCustomerId is unique), and the magnet
-  // `clients` table can reference the same customer id from more than one
-  // client row. First client wins for the display name/project link.
+  // account (LsaAutomationConfig.lsaCustomerId is unique).
   const rows: LsaAccountView[] = [];
   const seen = new Set<string>();
   for (const c of clients) {
-    const proj = projectLookup.get(c.id);
-    for (const custId of splitIds(c.lsa_customer_id)) {
-      if (seen.has(custId)) continue;
-      seen.add(custId);
-      const cfg = configByCust.get(custId);
-      rows.push({
-        lsaCustomerId: custId,
-        businessName: c.business_name,
-        magnetClientId: c.id,
-        projectId: proj?.projectId ?? null,
-        projectName: proj?.projectName ?? null,
-        enabled: cfg?.enabled ?? false,
-        hasConfig: !!cfg,
-        unreadCount: unreadByCust.get(custId) ?? 0,
-        inactive: c.inactive === true,
-      });
-    }
+    if (seen.has(c.lsaCustomerId)) continue;
+    seen.add(c.lsaCustomerId);
+    const cfg = configByCust.get(c.lsaCustomerId);
+    rows.push({
+      lsaCustomerId: c.lsaCustomerId,
+      businessName: c.businessName,
+      clientAccountId: c.clientAccountId,
+      projectId: c.projectId,
+      projectName: c.projectName,
+      enabled: cfg?.enabled ?? false,
+      hasConfig: !!cfg,
+      unreadCount: unreadByCust.get(c.lsaCustomerId) ?? 0,
+      inactive: !c.active,
+    });
   }
   return rows;
 }
@@ -152,28 +118,9 @@ export async function getLsaAccountMeta(
     businessName: `LSA #${lsaCustomerId}`,
     projectId: null,
   };
-  const whiteLabel = (await whiteLabelLsaRows()).find((r) => lsaDigits(r.lsaCustomerId) === lsaDigits(lsaCustomerId));
-  if (whiteLabel) {
-    const lookup = whiteLabel.magnetClientId != null ? await buildProjectLookup([whiteLabel.magnetClientId]) : null;
-    return {
-      lsaCustomerId,
-      businessName: whiteLabel.businessName,
-      projectId: (whiteLabel.magnetClientId != null ? lookup?.get(whiteLabel.magnetClientId)?.projectId : null) ?? null,
-    };
-  }
-  if (!isMagnetConfigured()) return fallback;
-  const rows = await magnetQuery<{ id: number; business_name: string }>(
-    "SELECT id, business_name FROM clients WHERE $1 = ANY(string_to_array(replace(lsa_customer_id, ' ', ''), ',')) LIMIT 1",
-    [lsaCustomerId]
-  );
-  const c = rows[0];
-  if (!c) return fallback;
-  const lookup = await buildProjectLookup([c.id]);
-  return {
-    lsaCustomerId,
-    businessName: c.business_name || fallback.businessName,
-    projectId: lookup.get(c.id)?.projectId ?? null,
-  };
+  const row = await lsaClientRowFor(lsaCustomerId);
+  if (!row) return fallback;
+  return { lsaCustomerId, businessName: row.businessName || fallback.businessName, projectId: row.projectId };
 }
 
 export async function getLsaConfig(lsaCustomerId: string): Promise<LsaAutomationConfig | null> {
@@ -221,7 +168,7 @@ export type LsaConfigInput = z.infer<typeof configSchema>;
 const LSA_TOOL_OFF = "LSA isn't turned on for this client's agency.";
 
 async function lsaToolIsOff(lsaCustomerId: string): Promise<boolean> {
-  const row = (await whiteLabelLsaRows()).find((r) => lsaDigits(r.lsaCustomerId) === lsaDigits(lsaCustomerId));
+  const row = await lsaClientRowFor(lsaCustomerId);
   return !!row && !row.hasFeature;
 }
 
@@ -301,7 +248,7 @@ export async function toggleLsaAutomation(
 // client). Membership check mirrors requireProjectLocationId in
 // src/actions/crm.ts — deliberately NOT requireProjectMembership from
 // @/lib/agents/auth, which requires an AI-Agents ClientProjectLink that has
-// nothing to do with LSA linkage (Project.magnetClientId) and would wrongly
+// nothing to do with LSA linkage (the client's LSA ids) and would wrongly
 // block LSA-only projects with no AI client configured.
 async function requireProjectLsaCustomerIds(projectId: string): Promise<string[]> {
   const session = await auth();
@@ -312,7 +259,7 @@ async function requireProjectLsaCustomerIds(projectId: string): Promise<string[]
     select: {
       id: true,
       name: true,
-      magnetClientId: true,
+      clientAccountId: true,
       ownerId: true,
       members: { select: { id: true } },
       clientUsers: { select: { id: true } },
@@ -334,14 +281,10 @@ async function requireProjectLsaCustomerIds(projectId: string): Promise<string[]
     throw new Error("Forbidden");
   }
 
-  if (project.magnetClientId == null) {
-    throw new Error("This project has no linked LSA account.");
-  }
-  const resolved = await resolveMagnetClient(project);
-  if (!resolved.linked || !resolved.magnetClient.lsa_customer_id) {
-    throw new Error("This project has no linked LSA account.");
-  }
-  return resolved.magnetClient.lsa_customer_id.split(",").map((s) => s.trim()).filter(Boolean);
+  // The project's client's LSA ids (ClientDataSourceId), for every agency.
+  const ids = project.clientAccountId ? await clientExternalIds(project.clientAccountId, "GOOGLE_ADS") : [];
+  if (ids.length === 0) throw new Error("This project has no linked LSA account.");
+  return ids;
 }
 
 export type LsaLeadListItem = {
@@ -488,8 +431,8 @@ export async function submitLsaLeadFeedback(
 
 /* ---- Admin (Tools page) client-scoped, read-only lead viewer ---- */
 
-// Re-derives eligibility server-side: admin/manager AND the LSA account is
-// linked to a magnet client. Inactive clients are allowed here: the LSA
+// Re-derives eligibility server-side: admin/manager AND the LSA account is on a
+// client whose agency has tool:lsa. Inactive clients are allowed here: the LSA
 // Automation page can still manage (and turn on) their auto-reply.
 async function requireActiveLsaClient(lsaCustomerId: string): Promise<void> {
   await requireAdminOrManager();

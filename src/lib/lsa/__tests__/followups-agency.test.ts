@@ -18,15 +18,15 @@ jest.mock("../sync", () => ({
   needsFirstReply: jest.fn(),
   listActiveLsaCustomerIds: jest.fn(),
 }));
-jest.mock("@/lib/agencies/recipients", () => ({
-  whiteLabelLsaCustomerIds: jest.fn(async () => new Set(["222", "333"])),
-}));
+// Every agency's ids, Magnet's included (B3 follow-up): 333 = agency B, ready;
+// 111 = Magnet, ready; 222 = an agency whose login isn't usable, not ready.
 jest.mock("../clients", () => ({
   lsaDigits: (id: string) => id.replace(/\D/g, ""),
-  readyWhiteLabelLsaIds: jest.fn(async () => new Set(["333"])),
+  readyLsaCustomerIds: jest.fn(async () => new Set(["333", "111"])),
 }));
 
 import prisma from "@/lib/prisma";
+import { readyLsaCustomerIds } from "../clients";
 import { tickLsaFollowups } from "../scheduler";
 
 const config = prisma.lsaAutomationConfig.findUnique as jest.Mock;
@@ -36,13 +36,13 @@ beforeEach(() => {
   config.mockResolvedValue(null);
 });
 
-it("sends no follow-up for a white-label lead that isn't ready", async () => {
+it("sends no follow-up for a lead that isn't ready", async () => {
   (prisma.lsaLead.findMany as jest.Mock).mockResolvedValue([{ id: "l1", lsaCustomerId: "222" }]);
   await tickLsaFollowups();
   expect(config).not.toHaveBeenCalled();
 });
 
-it("leaves parked white-label leads out of the batch so house leads still get through", async () => {
+it("leaves parked leads out of the batch so ready ones still get through", async () => {
   const findMany = prisma.lsaLead.findMany as jest.Mock;
   findMany
     .mockResolvedValueOnce([{ lsaCustomerId: "222" }, { lsaCustomerId: "333" }, { lsaCustomerId: "111" }])
@@ -53,14 +53,21 @@ it("leaves parked white-label leads out of the batch so house leads still get th
   expect(batch.orderBy).toEqual({ nextFollowupAt: "asc" });
 });
 
-it("handles a follow-up for a ready white-label lead", async () => {
+it("handles a follow-up for a ready agency-B lead", async () => {
   (prisma.lsaLead.findMany as jest.Mock).mockResolvedValue([{ id: "l1", lsaCustomerId: "333" }]);
   await tickLsaFollowups().catch(() => {});
   expect(config).toHaveBeenCalled();
 });
 
-it("handles a house lead as before", async () => {
+it("handles a ready Magnet lead like any agency's", async () => {
   (prisma.lsaLead.findMany as jest.Mock).mockResolvedValue([{ id: "l1", lsaCustomerId: "111" }]);
   await tickLsaFollowups().catch(() => {});
   expect(config).toHaveBeenCalled();
+});
+
+it("parks a Magnet lead whose login isn't usable, like any agency's", async () => {
+  (readyLsaCustomerIds as jest.Mock).mockResolvedValueOnce(new Set(["333"]));
+  (prisma.lsaLead.findMany as jest.Mock).mockResolvedValue([{ id: "l1", lsaCustomerId: "111" }]);
+  await tickLsaFollowups();
+  expect(config).not.toHaveBeenCalled();
 });

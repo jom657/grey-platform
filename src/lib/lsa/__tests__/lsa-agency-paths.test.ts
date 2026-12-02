@@ -17,14 +17,7 @@ jest.mock("@/lib/magnet/db", () => ({
   isMagnetConfigured: () => true,
   magnetQuery: jest.fn(async () => [{ id: 1, business_name: "House", lsa_customer_id: "111", inactive: false }]),
 }));
-jest.mock("@/lib/magnet/mapping", () => ({
-  buildProjectLookup: jest.fn(async () => new Map([[5, { projectId: "p5", projectName: "Kogan project" }]])),
-  resolveMagnetClient: jest.fn(),
-}));
-jest.mock("@/lib/agencies/scope", () => ({
-  getAgencyScope: jest.fn(async () => null),
-  scopedMagnetClientIds: jest.fn(async () => null),
-}));
+jest.mock("@/lib/agencies/scope", () => ({ getAgencyScope: jest.fn(async () => null) }));
 // B3: an LSA id's owner comes from ClientDataSourceId (no agencyForLsaCustomer).
 jest.mock("@/lib/platform/data-source-ids", () => ({ ownerOfExternalId: jest.fn(async () => null) }));
 jest.mock("@/lib/agencies/connections", () => {
@@ -37,18 +30,25 @@ jest.mock("@/lib/google-drive", () => ({
   uploadFileToDrive: jest.fn(async () => ({ success: true, fileId: "f1" })),
 }));
 jest.mock("@/lib/platform/client-drive", () => ({ clientDriveOrNull: jest.fn() }));
-jest.mock("../clients", () => ({
-  lsaDigits: (id: string) => id.replace(/\D/g, ""),
-  whiteLabelLsaRows: jest.fn(),
-  readyWhiteLabelLsaIds: jest.fn(async () => new Set()),
-}));
+jest.mock("../clients", () => {
+  const lsaClientRows = jest.fn();
+  return {
+    lsaDigits: (id: string) => id.replace(/\D/g, ""),
+    lsaClientRows,
+    lsaClientRowFor: jest.fn(async (id: string) =>
+      ((await lsaClientRows()) as { lsaCustomerId: string }[]).find((r) => r.lsaCustomerId.replace(/\D/g, "") === id.replace(/\D/g, "")),
+    ),
+    readyLsaCustomerIds: jest.fn(async () => new Set()),
+  };
+});
 
 import { listLsaAccounts } from "@/actions/lsa-automation";
 import { AgencyConnectionError, getConnectionSecrets } from "@/lib/agencies/connections";
 import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
-import { getAgencyScope, scopedMagnetClientIds } from "@/lib/agencies/scope";
+import { getAgencyScope } from "@/lib/agencies/scope";
+import { magnetQuery } from "@/lib/magnet/db";
 import prisma from "@/lib/prisma";
-import { whiteLabelLsaRows } from "../clients";
+import { lsaClientRows } from "../clients";
 import { syncLeadStatus } from "../portal-sync";
 import { resolveLsaRecordingsFolder, uploadCallRecording } from "../recordings-drive";
 import { ensureChildFolder, uploadFileToDrive } from "@/lib/google-drive";
@@ -58,8 +58,9 @@ const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const ROW = {
   agencyId: "a1",
   clientAccountId: "c1",
-  magnetClientId: 5,
   businessName: "Kogan client",
+  projectId: "p5",
+  projectName: "Kogan project",
   lsaCustomerId: "333",
   active: true,
   hasFeature: true,
@@ -68,30 +69,32 @@ const ROW = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  (whiteLabelLsaRows as jest.Mock).mockResolvedValue([ROW]);
+  (lsaClientRows as jest.Mock).mockResolvedValue([ROW]);
   (getAgencyScope as jest.Mock).mockResolvedValue(null);
-  (scopedMagnetClientIds as jest.Mock).mockResolvedValue(null);
   (clientDriveOrNull as jest.Mock).mockResolvedValue({ account: "platform", drive: GREY });
 });
 const GREY = { grey: true };
 
 describe("Tools → LSA", () => {
-  it("lists white-label accounts with their project", async () => {
+  it("lists every agency's accounts with their project, Magnet's included, without the magnet DB", async () => {
+    const MAGNET_ROW = { ...ROW, agencyId: "agency_magnet", clientAccountId: "c_magnet", businessName: "House", projectId: "pm", lsaCustomerId: "111" };
+    (lsaClientRows as jest.Mock).mockResolvedValue([MAGNET_ROW, ROW]);
     const rows = await listLsaAccounts();
-    const row = rows.find((r) => r.lsaCustomerId === "333");
-    expect(row).toMatchObject({ businessName: "Kogan client", projectId: "p5" });
-    expect(rows.some((r) => r.lsaCustomerId === "111")).toBe(true);
+    expect(rows.find((r) => r.lsaCustomerId === "333")).toMatchObject({ businessName: "Kogan client", projectId: "p5", clientAccountId: "c1" });
+    expect(rows.find((r) => r.lsaCustomerId === "111")).toMatchObject({ businessName: "House", projectId: "pm", inactive: false });
+    expect(magnetQuery).not.toHaveBeenCalled();
   });
 
   it("leaves out an agency that doesn't have the tool", async () => {
-    (whiteLabelLsaRows as jest.Mock).mockResolvedValue([{ ...ROW, hasFeature: false }]);
+    (lsaClientRows as jest.Mock).mockResolvedValue([{ ...ROW, hasFeature: false }]);
     expect((await listLsaAccounts()).some((r) => r.lsaCustomerId === "333")).toBe(false);
   });
 
   it("respects the switcher", async () => {
     (getAgencyScope as jest.Mock).mockResolvedValue("a2");
-    (scopedMagnetClientIds as jest.Mock).mockResolvedValue(new Set());
     expect(await listLsaAccounts()).toEqual([]);
+    (getAgencyScope as jest.Mock).mockResolvedValue("a1");
+    expect((await listLsaAccounts()).map((r) => r.lsaCustomerId)).toEqual(["333"]);
   });
 });
 

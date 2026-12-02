@@ -1,5 +1,4 @@
 import prisma from "@/lib/prisma";
-import { externalIdsByClient } from "@/lib/platform/data-source-ids";
 
 /**
  * Which of these addresses belong to a white-label client. Those people must
@@ -82,10 +81,4 @@ export async function findWhiteLabelRecipients(emails: string[]): Promise<Set<st
   });
   for (const u of team) hits.delete(u.email.trim().toLowerCase());
   return hits;
-}
-
-/** LSA ids of white-label clients (ClientDataSourceId, digits only), which must not run on our Google login. */
-export async function whiteLabelLsaCustomerIds(): Promise<Set<string>> {
-  const clients = await externalIdsByClient("GOOGLE_ADS", { agency: { kind: "WHITE_LABEL" } });
-  return new Set(clients.flatMap((c) => c.ids));
 }

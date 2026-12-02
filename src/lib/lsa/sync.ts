@@ -15,9 +15,7 @@ import {
   getAccountTimeZone,
 } from "./ads-api";
 import { zonedNaiveToUtc, LSA_DISPLAY_TZ } from "./tz";
-import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
-import { whiteLabelLsaCustomerIds } from "@/lib/agencies/recipients";
-import { lsaDigits, readyWhiteLabelLsaIds, whiteLabelLsaRows } from "./clients";
+import { lsaClientRows, readyLsaCustomerIds } from "./clients";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { notifyLeadEvent } from "./notify";
 
@@ -111,62 +109,20 @@ export function needsFirstReply(
 }
 
 /**
- * LSA customer ids the automation runs for: every id on an active magnet client
- * (client_status != false), plus ids on an INACTIVE client whose auto-reply was
- * explicitly turned on from the LSA Automation page. Inactive clients without
- * auto-reply on stay out (no sync, no replies).
+ * LSA customer ids the automation runs for: every agency's (Magnet included)
+ * ready LSA ids from ClientDataSourceId: an active client, `tool:lsa` on its
+ * agency, and a login the per-client resolver finds. The magnet DB isn't read.
  */
 export async function listActiveLsaCustomerIds(): Promise<Set<string>> {
-  if (!isMagnetConfigured()) return new Set();
-  const rows = await magnetQuery<{ lsa_customer_id: string | null; inactive: boolean }>(
-    "SELECT lsa_customer_id, (client_status = false) AS inactive FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> ''"
-  );
-  const ids = new Set<string>();
-  const inactiveIds = new Set<string>();
-  for (const r of rows) {
-    for (const id of (r.lsa_customer_id ?? "").split(",").map((s) => s.trim())) {
-      if (!id) continue;
-      if (r.inactive === true) inactiveIds.add(id);
-      else ids.add(id);
-    }
-  }
-  const pending = [...inactiveIds].filter((id) => !ids.has(id));
-  if (pending.length) {
-    const enabled = await prisma.lsaAutomationConfig.findMany({
-      where: { enabled: true, lsaCustomerId: { in: pending } },
-      select: { lsaCustomerId: true },
-    });
-    for (const c of enabled) ids.add(c.lsaCustomerId);
-  }
-  // White-label ids aren't in analytics. Only ones that can run on their agency's
-  // Google login belong here.
-  const whiteLabel = await whiteLabelLsaCustomerIds();
-  for (const id of [...ids]) {
-    if (whiteLabel.has(lsaDigits(id))) ids.delete(id);
-  }
-  for (const id of await readyWhiteLabelLsaIds()) ids.add(id);
-  return ids;
+  return readyLsaCustomerIds();
 }
 
-/** Every LSA customer id linked to a magnet client, active or not. Used to
- *  gate the LSA Automation page's per-client actions, which may manage
- *  inactive clients too. */
+/** Every LSA customer id on a client whose agency has `tool:lsa`, active or not.
+ *  Used to gate the LSA Automation page's per-client actions, which may manage
+ *  inactive clients too. An agency without the tool isn't linked, so its pages
+ *  and actions refuse. */
 export async function listLinkedLsaCustomerIds(): Promise<Set<string>> {
-  if (!isMagnetConfigured()) return new Set();
-  const rows = await magnetQuery<{ lsa_customer_id: string | null }>(
-    "SELECT lsa_customer_id FROM clients WHERE lsa_customer_id IS NOT NULL AND lsa_customer_id <> ''"
-  );
-  const ids = new Set<string>();
-  for (const r of rows) {
-    for (const id of (r.lsa_customer_id ?? "").split(",").map((s) => s.trim())) {
-      if (id) ids.add(id);
-    }
-  }
-  // An agency without the tool isn't linked, so its pages and actions refuse.
-  for (const r of await whiteLabelLsaRows()) {
-    if (r.hasFeature) ids.add(r.lsaCustomerId);
-  }
-  return ids;
+  return new Set((await lsaClientRows()).filter((r) => r.hasFeature).map((r) => r.lsaCustomerId));
 }
 
 export type SyncedLead = {

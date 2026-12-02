@@ -1,6 +1,5 @@
-import { lsaDigits, whiteLabelLsaRows } from "./clients";
+import { lsaClientRowFor } from "./clients";
 import prisma from "@/lib/prisma";
-import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { ensureChildFolder, uploadFileToDrive } from "@/lib/google-drive";
 import { outboundAllowed } from "@/lib/platform/outbound";
 import { clientDriveOrNull, type DriveOwner } from "@/lib/platform/client-drive";
@@ -10,38 +9,20 @@ const RECORDINGS_FOLDER_NAME = "LSA Recording";
 type LsaTarget = { owner: DriveOwner; parentFolderId: string };
 
 /**
- * lsaCustomerId → whose client it is and the project's Drive folder. White-label
- * ids are withheld from analytics, so those come from the hub; the rest map
- * through the magnet DB. Comma-aware: `clients.lsa_customer_id` can hold "111,222".
+ * lsaCustomerId → whose client it is (ClientDataSourceId, every agency's) and its
+ * project's Drive folder.
  */
 async function lsaTarget(lsaCustomerId: string): Promise<LsaTarget | null> {
   const id = lsaCustomerId.trim();
   if (!id) return null;
-
-  const whiteLabel = (await whiteLabelLsaRows()).find((r) => lsaDigits(r.lsaCustomerId) === lsaDigits(id));
-  if (whiteLabel) {
-    const client = await prisma.clientAccount.findUnique({
-      where: { id: whiteLabel.clientAccountId },
-      select: { project: { select: { googleDriveFolderId: true } } },
-    });
-    const folder = client?.project?.googleDriveFolderId;
-    return folder ? { owner: { clientAccountId: whiteLabel.clientAccountId }, parentFolderId: folder } : null;
-  }
-  if (!isMagnetConfigured()) return null;
-
-  const rows = await magnetQuery<{ id: number }>(
-    "SELECT id FROM clients WHERE $1 = ANY(string_to_array(replace(lsa_customer_id, ' ', ''), ',')) ORDER BY (client_status = false) ASC, id ASC LIMIT 1",
-    [id]
-  );
-  const magnetClientId = rows[0]?.id;
-  if (magnetClientId == null) return null;
-
-  const project = await prisma.project.findFirst({
-    where: { magnetClientId },
-    select: { id: true, googleDriveFolderId: true },
+  const row = await lsaClientRowFor(id);
+  if (!row) return null;
+  const client = await prisma.clientAccount.findUnique({
+    where: { id: row.clientAccountId },
+    select: { project: { select: { googleDriveFolderId: true } } },
   });
-  if (!project?.googleDriveFolderId) return null;
-  return { owner: { projectId: project.id }, parentFolderId: project.googleDriveFolderId };
+  const folder = client?.project?.googleDriveFolderId;
+  return folder ? { owner: { clientAccountId: row.clientAccountId }, parentFolderId: folder } : null;
 }
 
 /** Whose Drive holds this LSA client's recordings (house env Drive or the grey account). */

@@ -11,10 +11,9 @@ import { draftLeadReply, selectTemplate } from "./reply-drafter";
 import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
-import { whiteLabelLsaCustomerIds } from "@/lib/agencies/recipients";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
 import { ClientLoginError } from "@/lib/platform/client-login";
-import { lsaDigits, readyWhiteLabelLsaIds } from "./clients";
+import { lsaDigits, readyLsaCustomerIds } from "./clients";
 import { notifyLeadEvent } from "./notify";
 import { analyzeLeadsForCustomer, autoSubmitRatingsForCustomer } from "./auto-rate-run";
 import { processCallLeadsForCustomer, archivePendingCallsForCustomer } from "./call-intel";
@@ -150,8 +149,7 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
     sequenceComplete: false,
     nextFollowupAt: { lte: now, not: null },
   };
-  const [whiteLabel, readyIds] = await Promise.all([whiteLabelLsaCustomerIds(), readyWhiteLabelLsaIds()]);
-  const ready = new Set([...readyIds].map(lsaDigits));
+  const ready = new Set([...(await readyLsaCustomerIds())].map(lsaDigits));
   // Leads whose agency login isn't usable stay due until it is. Leave them out
   // of the batch, or 50 of them would starve every other client's follow-ups.
   const dueAccounts = await prisma.lsaLead.findMany({
@@ -161,7 +159,7 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
   });
   const parked = dueAccounts
     .map((a) => a.lsaCustomerId)
-    .filter((id) => whiteLabel.has(lsaDigits(id)) && !ready.has(lsaDigits(id)));
+    .filter((id) => !ready.has(lsaDigits(id)));
   const due = await prisma.lsaLead.findMany({
     where: { ...dueWhere, ...(parked.length ? { lsaCustomerId: { notIn: parked } } : {}) },
     orderBy: { nextFollowupAt: "asc" },
@@ -173,7 +171,7 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
   for (const lead of due) {
     // Not on our Google login, and its agency's isn't usable right now.
     const leadId = lsaDigits(lead.lsaCustomerId);
-    if (whiteLabel.has(leadId) && !ready.has(leadId)) continue;
+    if (!ready.has(leadId)) continue;
     try {
       const cfg = await prisma.lsaAutomationConfig.findUnique({
         where: { lsaCustomerId: lead.lsaCustomerId },
