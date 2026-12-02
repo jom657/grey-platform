@@ -8,7 +8,8 @@ interface NotificationState {
   isLoading: boolean;
   lastChecked: Date | null;
 
-  setNotifications: (notifications: NotificationWithTask[]) => void;
+  // `unreadCount` is the server's total when the list is only the newest page of it.
+  setNotifications: (notifications: NotificationWithTask[], unreadCount?: number) => void;
   addNotification: (notification: NotificationWithTask) => void;
   markAsRead: (notificationId: string) => void;
   markAllAsRead: () => void;
@@ -26,10 +27,10 @@ export const useNotificationStore = create<NotificationState>((set) => ({
   isLoading: false,
   lastChecked: null,
 
-  setNotifications: (notifications) =>
+  setNotifications: (notifications, unreadCount) =>
     set({
       notifications,
-      unreadCount: notifications.filter((n) => !n.isRead && !n.isDismissed).length,
+      unreadCount: unreadCount ?? notifications.filter((n) => !n.isRead && !n.isDismissed).length,
     }),
 
   addNotification: (notification) =>
@@ -46,12 +47,13 @@ export const useNotificationStore = create<NotificationState>((set) => ({
 
   markAsRead: (notificationId) =>
     set((state) => {
+      const was = state.notifications.find((n) => n.id === notificationId);
       const newNotifications = state.notifications.map((n) =>
         n.id === notificationId ? { ...n, isRead: true } : n
       );
       return {
         notifications: newNotifications,
-        unreadCount: newNotifications.filter((n) => !n.isRead && !n.isDismissed).length,
+        unreadCount: Math.max(0, state.unreadCount - (was && !was.isRead && !was.isDismissed ? 1 : 0)),
       };
     }),
 
@@ -63,17 +65,19 @@ export const useNotificationStore = create<NotificationState>((set) => ({
 
   dismissNotification: (notificationId) =>
     set((state) => {
+      const was = state.notifications.find((n) => n.id === notificationId);
       const newNotifications = state.notifications.map((n) =>
         n.id === notificationId ? { ...n, isDismissed: true } : n
       );
       return {
         notifications: newNotifications,
-        unreadCount: newNotifications.filter((n) => !n.isRead && !n.isDismissed).length,
+        unreadCount: Math.max(0, state.unreadCount - (was && !was.isRead && !was.isDismissed ? 1 : 0)),
       };
     }),
 
   snoozeNotification: (notificationId, until) =>
     set((state) => {
+      const was = state.notifications.find((n) => n.id === notificationId);
       const newNotifications = state.notifications.map((n) =>
         n.id === notificationId
           ? { ...n, snoozedUntil: until, isDismissed: true }
@@ -81,7 +85,7 @@ export const useNotificationStore = create<NotificationState>((set) => ({
       );
       return {
         notifications: newNotifications,
-        unreadCount: newNotifications.filter((n) => !n.isRead && !n.isDismissed).length,
+        unreadCount: Math.max(0, state.unreadCount - (was && !was.isRead && !was.isDismissed ? 1 : 0)),
       };
     }),
 

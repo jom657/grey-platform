@@ -12,7 +12,7 @@ const config: Config = {
   },
   // Suites that need a migrated, seeded database are run only by explicit
   // scripts (test:tenant, test:fk-indexes), never by plain `npm test`.
-  testPathIgnorePatterns: ['/node_modules/', '/\.claude/', '[.]integration[.]test[.]ts$', 'fk-index-coverage[.]test[.]ts$'],
+  testPathIgnorePatterns: ['/node_modules/', '/\.claude/', '[.]integration[.]test[.]ts$', 'fk-index-coverage[.]test[.]ts$', 'check-budget[.]test[.]ts$'],
   testMatch: ['**/src/**/__tests__/**/*.test.ts'],
   setupFiles: ['<rootDir>/jest.setup.ts'],
   transform: {

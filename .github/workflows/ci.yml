@@ -83,6 +83,9 @@ jobs:
       - name: Task completion triggers
         run: npm run test:completion
 
+      - name: Overdue job and notification check
+        run: npm run test:notifications
+
       - name: Foreign key index coverage
         run: npm run test:fk-indexes
 

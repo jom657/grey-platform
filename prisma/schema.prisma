@@ -824,11 +824,15 @@ model Notification {
   userId       String
   user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   snoozedUntil DateTime?
+  // OVERDUE rows: the task's due date this notice is about. One notice per (user, task, dueDate);
+  // the partial unique index Notification_overdue_once_idx is raw SQL (prisma/raw-objects.ts).
+  dueDate      DateTime?
   createdAt    DateTime         @default(now())
 
   @@index([userId, isRead])
   @@index([taskId])
   @@index([createdAt])
+  @@index([userId, createdAt(sort: Desc)])
 }
 
 model Reminder {

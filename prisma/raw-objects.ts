@@ -19,4 +19,6 @@ export const RAW_OBJECTS: readonly RawObject[] = [
   { name: "task_set_completed_at", kind: "function", table: "Task" },
   { name: "trg_column_is_done", kind: "trigger", table: "Column" },
   { name: "column_sync_task_completed_at", kind: "function", table: "Column" },
+  // A4: one OVERDUE notice per (user, task, dueDate).
+  { name: "Notification_overdue_once_idx", kind: "index", table: "Notification" },
 ];

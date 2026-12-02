@@ -16,6 +16,8 @@ import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
 import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
+import { runOverdueJob } from "@/lib/notifications/overdue-job";
+import { heartbeat } from "@/lib/platform/heartbeat";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
 import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
 
@@ -78,6 +80,20 @@ export function startScheduler() {
     } catch (err) {
       console.error("[scheduler] lsa sync crashed:", err);
       recordBeat("lsa-sync", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // Overdue notices + due-soon reminders — one set-based job every 15 min (the notification
+  // check route only reads). Idempotent: a notice is unique per (user, task, dueDate) and a
+  // reminder is claimed by the UPDATE that fires it. Single-instance caveat as above.
+  cron.schedule("7-59/15 * * * *", async () => {
+    try {
+      const { created, reminders } = await runOverdueJob(new Date());
+      recordBeat("overdue", true, `created=${created}, reminders=${reminders}`);
+      await heartbeat("overdue");
+    } catch (err) {
+      console.error("[scheduler] overdue job crashed:", err);
+      recordBeat("overdue", false, err instanceof Error ? err.message : String(err));
     }
   });
 

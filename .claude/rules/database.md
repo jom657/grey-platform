@@ -11,7 +11,7 @@ paths:
 - **Task** - id, title, description, position, priority, dueDate, columnId, assigneeId
 - **Subtask** - id, title, completed, position, taskId
 - **Comment** - id, content, taskId, authorId
-- **Notification** - id, type, title, message, isRead, taskId, userId
+- **Notification** - id, type, title, message, isRead, taskId, userId, dueDate (OVERDUE rows: one per user, task and due date; created by the scheduled overdue job, never by the check route)
 - **Reminder** - id, taskId, userId, type, triggerAt, status
 - **UserNotificationPreference** - enableInApp, enableBrowserPush, enableEmail, emailFrequency, unsubscribeToken
 - **EmailQueue** - id, userId, type, subject, taskId, projectId, status, metadata
