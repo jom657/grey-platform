@@ -294,6 +294,25 @@ HEARTBEAT_URL_RETENTION="https://hc-ping.com/..."
 HEARTBEAT_URL_ANALYTICS_FETCH="https://hc-ping.com/..."
 ```
 
+### Analytics store (analytics_* schemas)
+
+Login roles from `analytics-db/bootstrap-roles.sql` (run once per environment by a superuser;
+`analytics-db/README.md`). Each URL must name this environment's `platform_*` database
+(`src/lib/analytics-store/db.ts` refuses anything else) and uses the same TLS policy as
+`DATABASE_URL` (`PGSSLROOTCERT`). Pools are lazy: unset URLs only fail when used.
+
+```bash
+ANALYTICS_WRITER_URL="postgresql://analytics_<env>_writer:<pw>@HOST:5432/platform_<env>"  # fetch worker (withWriter)
+ANALYTICS_READER_URL="postgresql://analytics_<env>_reader:<pw>@HOST:5432/platform_<env>"  # team reads (withReader)
+ANALYTICS_TENANT_URL="postgresql://analytics_<env>_tenant:<pw>@HOST:5432/platform_<env>"  # agency reads, RLS (withTenantRead)
+# Test-only: migration-role URL for `npm run test:analytics-roles` (with the three URLs above).
+# Unset = the suite skips; never point it at staging or prod.
+ANALYTICS_TEST_DATABASE_URL=""
+# on = run only the analytics fetch queue while OUTBOUND_MODE=off (pre-launch backfill;
+# fetches only read from the source APIs). Unset/anything else = off. Used from Task C5.
+ANALYTICS_FETCH=""
+```
+
 **Deployment:** App runs on **Railway** (Docker). `vercel.json` crons do **not** run — email digests are scheduled via `node-cron` inside `instrumentation.ts`.
 
 **Note:** Google Drive integration reuses the Gmail OAuth credentials (`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`). The refresh token must include the `https://www.googleapis.com/auth/drive.file` scope in addition to Gmail scopes.

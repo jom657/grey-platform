@@ -21,7 +21,9 @@
     "test:notifications": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/notifications/__tests__/overdue-job.integration.test.ts src/app/api/notifications/__tests__/check-budget.test.ts",
     "test:fk-indexes": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/__tests__/fk-index-coverage.test.ts",
     "test:data-sources": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/platform/__tests__/data-sources.model.test.ts",
-    "test:retention": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/retention/__tests__/run.integration.test.ts"
+    "test:retention": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/retention/__tests__/run.integration.test.ts",
+    "test:analytics-roles": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/analytics-store/__tests__/roles.integration.test.ts",
+    "analytics:migrate": "tsx analytics-db/migrate.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.82.0",

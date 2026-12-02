@@ -8,14 +8,8 @@ import path from "node:path";
 import { Client } from "pg";
 import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
 import { buildPoolConfig } from "../src/lib/platform/db-pool";
-
-// Arbitrary constant shared by every deploy of this platform.
-const LOCK_KEY = 7_204_017_001;
-
-/** Filled by a later task (analytics store). No-op until then. */
-export async function runAnalyticsMigrations(): Promise<void> {
-  // intentionally empty
-}
+import { runAnalyticsMigrations } from "../analytics-db/migrate";
+import { DEPLOY_LOCK_KEY as LOCK_KEY } from "./deploy-lock";
 
 async function main() {
   // Migrations run as platform_<env>_migrate when MIGRATE_DATABASE_URL is set
@@ -43,8 +37,10 @@ async function main() {
       throw new Error(`prisma migrate deploy failed (exit ${res.status ?? res.signal})`);
     }
 
+    // Same connection, still holding the lock. Needs the analytics roles
+    // (analytics-db/bootstrap-roles.sql, run once per environment by a superuser).
     console.log("[deploy-migrate] analytics migrations");
-    await runAnalyticsMigrations();
+    await runAnalyticsMigrations(client);
     console.log("[deploy-migrate] done");
   } finally {
     if (locked) await client.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]).catch(() => {});

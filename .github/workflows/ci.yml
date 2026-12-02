@@ -33,6 +33,11 @@ jobs:
       SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci_shadow
       TENANT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci
       ANALYTICS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci
+      # Login roles created by analytics-db/bootstrap-roles.sql for env "ci"
+      # (CI-only test passwords; the container is thrown away).
+      ANALYTICS_WRITER_URL: postgresql://analytics_ci_writer:ci-writer-password-only@localhost:5432/platform_ci
+      ANALYTICS_READER_URL: postgresql://analytics_ci_reader:ci-reader-password-only@localhost:5432/platform_ci
+      ANALYTICS_TENANT_URL: postgresql://analytics_ci_tenant:ci-tenant-password-only@localhost:5432/platform_ci
       OUTBOUND_MODE: "off"
       AUTH_SECRET: ci-only-secret
       NEXT_TELEMETRY_DISABLED: "1"
@@ -68,6 +73,18 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      # On VPS 1 a superuser (Jom) runs this once per environment; here the
+      # container's superuser does it so the analytics migrations can grant.
+      - name: Bootstrap analytics roles (superuser)
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -d platform_ci \
+            -v env=ci \
+            -v writer_pw=ci-writer-password-only \
+            -v reader_pw=ci-reader-password-only \
+            -v tenant_pw=ci-tenant-password-only \
+            -v backup_pw=ci-backup-password-only \
+            -f analytics-db/bootstrap-roles.sql
+
       - name: Apply migrations (deploy-migrate, as Railway runs it)
         run: npx tsx prisma/deploy-migrate.ts
 
@@ -102,6 +119,10 @@ jobs:
 
       - name: Retention rules
         run: npm run test:retention
+
+      # Must run, not skip: the suite fails when CI=true and the bootstrap is missing.
+      - name: Analytics roles and grants (C1)
+        run: npm run test:analytics-roles
 
       - name: Build
         run: npm run build
