@@ -138,8 +138,12 @@ function buildTenantClient(agencyId: string) {
           assertSafeRelations(model, args);
           // Encrypted credential columns never come back (B2: ClientConnection.secretsEnc).
           assertNoSecretArgs(model, args);
-          const result = await scopedOperation(agencyId, model, operation, args, query as QueryFn);
-          return stripSecretFields(result) as Awaited<ReturnType<typeof query>>;
+          const result: unknown = await scopedOperation(agencyId, model, operation, args, query as QueryFn);
+          // `never`, not Awaited<ReturnType<typeof query>>: that type sends tsc past its
+          // instantiation depth (TS2589). Callers' types come from the Prisma client, not
+          // from this return, so TenantDb is unchanged; the value is the query's result
+          // minus its `...Enc` fields.
+          return stripSecretFields<unknown>(result) as never;
         },
       },
     },
