@@ -21,6 +21,28 @@ export const AGENCY_SERVICES = [
 ] as const;
 export type AgencyService = (typeof AGENCY_SERVICES)[number];
 
+/** Google logins an agency can sign in to through a sign-in link (the link page only knows these). */
+export const SIGN_IN_LINK_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS"] as const;
+
+export function isSignInLinkService(service: string): service is (typeof SIGN_IN_LINK_SERVICES)[number] {
+  return (SIGN_IN_LINK_SERVICES as readonly string[]).includes(service);
+}
+
+/**
+ * Whether an agency of this kind may connect its own login for a service.
+ * GOOGLE_DRIVE is house-only for now: white-label agencies' client folders are
+ * created in the grey account's Drive (src/lib/agencies/drive-folders.ts), so an
+ * own Drive login would point Drive work at a Drive without those folders. Until
+ * an agency-level Drive root exists, white-label Drive work stays on the grey
+ * account (B0 review ruling).
+ */
+export function agencyMayConnect(kind: string, service: string): boolean {
+  return service !== "GOOGLE_DRIVE" || kind === "HOUSE";
+}
+
+export const WHITE_LABEL_DRIVE_REASON =
+  "This agency's client folders live in the platform Google account's Drive, so it can't connect its own Drive yet.";
+
 /**
  * An agency's WhatsApp number: READ_ONLY (default; the agency's own number in its
  * clients' groups, no sends, /task or pin) or FULL (the team runs the number).

@@ -19,7 +19,15 @@ jest.mock("googleapis", () => {
 import prisma from "@/lib/prisma";
 import { resolveAgencyGoogle } from "@/lib/agencies/google";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
-import { getHouseInboxGmail, isHouseInboxConfigured, readThread, sendGmailReply } from "@/lib/email-replies/gmail";
+import {
+  getHouseInboxGmail,
+  houseInboxAddress,
+  isHouseInboxConfigured,
+  isOwnAddress,
+  ownAddresses,
+  readThread,
+  sendGmailReply,
+} from "@/lib/email-replies/gmail";
 
 const ownFind = prisma.agencyConnection.findUnique as jest.Mock;
 const resolve = resolveAgencyGoogle as jest.Mock;
@@ -65,6 +73,22 @@ it("a grey resolution is refused (the thread lives in Magnet's mailbox)", async 
   ownFind.mockResolvedValue({ status: "CONNECTED" });
   resolve.mockResolvedValue({ kind: "GREY", accessToken: "g", accountEmail: "info@team.marketing" });
   expect(await getHouseInboxGmail()).toBeNull();
+});
+
+it("the connected mailbox counts as us once resolved (never a reply recipient)", async () => {
+  ownFind.mockResolvedValue({ status: "CONNECTED" });
+  resolve.mockResolvedValue({ kind: "AGENCY", accessToken: "tok", accountEmail: "Hello@MagnetMailbox.test" });
+  await getHouseInboxGmail();
+  expect(ownAddresses()).toContain("hello@magnetmailbox.test");
+  expect(isOwnAddress("hello@magnetmailbox.test")).toBe(true);
+});
+
+it("houseInboxAddress reads the connection's address without a token, only when CONNECTED", async () => {
+  ownFind.mockResolvedValue({ status: "CONNECTED", label: "Info@Magnet.test" });
+  expect(await houseInboxAddress()).toBe("info@magnet.test");
+  ownFind.mockResolvedValue({ status: "BROKEN", label: "info@magnet.test" });
+  expect(await houseInboxAddress()).toBeNull();
+  expect(resolve).not.toHaveBeenCalled();
 });
 
 it("sends a reply through Magnet's own mailbox", async () => {

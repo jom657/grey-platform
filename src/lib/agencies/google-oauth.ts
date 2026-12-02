@@ -12,6 +12,8 @@ export function isAgencyGoogleService(v: string | null): v is AgencyGoogleServic
   return (AGENCY_GOOGLE_SERVICES as readonly string[]).includes(v ?? "");
 }
 
+export { agencyMayConnect } from "./constants";
+
 /** Gmail and Drive also ask for the address, so the sender knows who it sends as. */
 const SCOPES: Record<AgencyGoogleService, string> = {
   GOOGLE_GBP: "https://www.googleapis.com/auth/business.manage",

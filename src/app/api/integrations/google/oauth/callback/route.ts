@@ -7,6 +7,7 @@ import { appUrl } from "@/lib/app-url";
 import { saveConnection } from "@/lib/agencies/connections";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import {
+  agencyMayConnect,
   exchangeAgencyGoogleCode,
   verifyAgencyGoogleState,
   type AgencyGoogleService,
@@ -107,8 +108,8 @@ export async function GET(req: NextRequest) {
   const back = (result: string) => NextResponse.redirect(appUrl(`/admin/agencies/${state.agencyId}?google=${result}`));
 
   // Every agency connects its own logins, Magnet included.
-  const agency = await prisma.agency.findUnique({ where: { id: state.agencyId }, select: { id: true } });
-  if (!agency) return back("error");
+  const agency = await prisma.agency.findUnique({ where: { id: state.agencyId }, select: { id: true, kind: true } });
+  if (!agency || !agencyMayConnect(agency.kind, state.service)) return back("error");
 
   const code = params.get("code");
   if (!code) return back("error");

@@ -2,7 +2,7 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { photoCandidate: { findUnique: jest.fn(), updateMany: jest.fn(), update: jest.fn().mockResolvedValue({}) } },
 }));
-jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: () => true }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: async () => true, isGbpSetUp: () => true }));
 jest.mock("@/lib/gbp/api", () => ({ uploadMedia: jest.fn() }));
 jest.mock("@/lib/gbp/media", () => ({ driveDirectUrl: (id: string) => `https://drive/${id}` }));
 jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocationNames: jest.fn().mockResolvedValue(["loc"]) }));

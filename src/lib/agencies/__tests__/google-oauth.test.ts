@@ -58,7 +58,7 @@ beforeEach(() => {
   process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
   process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
   as("ADMIN");
-  db.agency.findUnique.mockResolvedValue({ id: "a1" });
+  db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL" });
 });
 afterAll(() => {
   process.env = ENV;
@@ -138,8 +138,24 @@ describe("connect route", () => {
   });
 
   it("the house agency (Magnet) connects its own login like any agency", async () => {
-    db.agency.findUnique.mockResolvedValue({ id: "agency_magnet" });
+    db.agency.findUnique.mockResolvedValue({ id: "agency_magnet", kind: "HOUSE" });
     const res = await go("agencyId=agency_magnet&service=GOOGLE_GMAIL");
+    expect(new URL(res.headers.get("location")!).host).toBe("accounts.google.com");
+  });
+
+  it("a white-label agency can't connect its own Drive (its client folders live in the grey Drive)", async () => {
+    const res = await go("agencyId=a1&service=GOOGLE_DRIVE");
+    expect(res.status).toBe(400);
+  });
+
+  it("the house agency (Magnet) can connect its own Drive", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "agency_magnet", kind: "HOUSE" });
+    const res = await go("agencyId=agency_magnet&service=GOOGLE_DRIVE");
+    expect(new URL(res.headers.get("location")!).host).toBe("accounts.google.com");
+  });
+
+  it("a white-label agency can still connect its own Gmail", async () => {
+    const res = await go("agencyId=a1&service=GOOGLE_GMAIL");
     expect(new URL(res.headers.get("location")!).host).toBe("accounts.google.com");
   });
 
@@ -193,7 +209,7 @@ describe("callback route", () => {
   });
 
   it("saves the house agency's (Magnet's) own login like any agency's", async () => {
-    db.agency.findUnique.mockResolvedValue({ id: "agency_magnet" });
+    db.agency.findUnique.mockResolvedValue({ id: "agency_magnet", kind: "HOUSE" });
     tokenResponse({ refresh_token: "rt", access_token: "at" });
     tokenResponse({ accounts: [{ accountName: "Magnet GBP" }] });
     as("ADMIN");
@@ -206,6 +222,22 @@ describe("callback route", () => {
     tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
     await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
     expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "info@magnet.test" }, "info@magnet.test");
+  });
+
+  it("never saves a white-label agency's own Drive login, even with a valid state", async () => {
+    const idToken = `h.${Buffer.from(JSON.stringify({ email: "drive@agency.test" })).toString("base64url")}.s`;
+    tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
+    const res = await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_DRIVE" }));
+    expect(save).not.toHaveBeenCalled();
+    expect(res.headers.get("location")).toContain("google=error");
+  });
+
+  it("saves the house agency's own Drive login", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "agency_magnet", kind: "HOUSE" });
+    const idToken = `h.${Buffer.from(JSON.stringify({ email: "drive@magnet.test" })).toString("base64url")}.s`;
+    tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
+    await cb(signAgencyGoogleState({ ...STATE, agencyId: "agency_magnet", service: "GOOGLE_DRIVE" }));
+    expect(save).toHaveBeenCalledWith("agency_magnet", "GOOGLE_DRIVE", { refreshToken: "rt", accountEmail: "drive@magnet.test" }, "drive@magnet.test");
   });
 
   it("saves no Gmail login when Google gives no address", async () => {

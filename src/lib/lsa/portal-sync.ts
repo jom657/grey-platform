@@ -61,8 +61,18 @@ export async function pushLeadStatusToPortal(params: {
     } catch {
       body = null;
     }
-    const b = (body ?? {}) as { ok?: boolean; code?: string; error?: string };
-    if (res.ok && b.ok) return { ok: true };
+    const b = (body ?? {}) as { ok?: boolean; code?: string; error?: string; session?: string };
+    // Fail closed: only a sidecar that echoes the same session pushed with that
+    // agency's own portal session. An older sidecar (one shared bot session)
+    // doesn't echo it, so its answer never counts as this agency's sync.
+    if (res.ok && b.ok) {
+      if (b.session === params.session) return { ok: true };
+      return {
+        ok: false,
+        code: "NOT_CONFIGURED",
+        error: "The sidecar doesn't confirm per-agency portal sessions yet, so this sync isn't counted",
+      };
+    }
     const code = KNOWN_CODES.includes(b.code as PortalSyncErrorCode)
       ? (b.code as PortalSyncErrorCode)
       : "UNKNOWN";

@@ -16,7 +16,7 @@ jest.mock("@/lib/agencies/google", () => ({
   dropAgencyGoogleToken: jest.fn(),
   getAgencyGoogleToken: jest.fn(async () => "agency-token"),
 }));
-jest.mock("@/lib/gbp/oauth", () => ({ getGbpAccessToken: jest.fn(async () => "token") }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: async () => true, isGbpSetUp: () => true }));
 const sockSendMessage = jest.fn();
 jest.mock("@/lib/whatsapp/connection", () => ({ getSocket: () => ({ sendMessage: sockSendMessage }) }));
 

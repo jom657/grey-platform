@@ -14,6 +14,22 @@ import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { resolveAgencyGoogle } from "@/lib/agencies/google";
 import { googleClientFor } from "@/lib/agencies/google-oauth";
 
+// The connected house mailbox's address, remembered whenever it's resolved so the
+// pure helpers below (ownAddresses / isOwnAddress) count it as us. On globalThis,
+// like the token caches: server actions and workers can load separate copies.
+const mem = globalThis as unknown as { houseInboxEmail?: string | null };
+
+/** The house mailbox's address (its connection label, set to the signed-in address), or null. No token fetch. */
+export async function houseInboxAddress(): Promise<string | null> {
+  const own = await prisma.agencyConnection.findUnique({
+    where: { agencyId_service: { agencyId: HOUSE_AGENCY_ID, service: "GOOGLE_GMAIL" } },
+    select: { status: true, label: true },
+  });
+  const email = own?.status === "CONNECTED" ? own.label?.trim().toLowerCase() || null : null;
+  if (email) mem.houseInboxEmail = email;
+  return email;
+}
+
 /**
  * The house mailbox: Magnet's own CONNECTED Gmail login, or null. Own row only
  * (checked first), so a missing login never resolves to the grey account.
@@ -29,6 +45,7 @@ export async function getHouseInboxGmail(): Promise<{ gmail: gmail_v1.Gmail; ema
   try {
     const login = await resolveAgencyGoogle(HOUSE_AGENCY_ID, "GOOGLE_GMAIL");
     if (login.kind !== "AGENCY" || !login.accountEmail) return null;
+    mem.houseInboxEmail = login.accountEmail.toLowerCase();
     const auth = new google.auth.OAuth2(client.id, client.secret);
     auth.setCredentials({ access_token: login.accessToken });
     return { gmail: google.gmail({ version: "v1", auth }), email: login.accountEmail };
@@ -65,9 +82,13 @@ export type ReadThreadResult =
 
 const AGENCY_INBOX = "info@magnetmarketingseo.com";
 
-/** Addresses that are us: never a reply's recipient, never "the client's latest message". */
+/**
+ * Addresses that are us: never a reply's recipient, never "the client's latest
+ * message". The agency inbox plus the connected house mailbox (known once it has
+ * been resolved, which every reply flow does by reading the thread first).
+ */
 export function ownAddresses(): string[] {
-  return [AGENCY_INBOX];
+  return [...new Set([AGENCY_INBOX, mem.houseInboxEmail].filter((a): a is string => !!a).map((a) => a.toLowerCase()))];
 }
 
 /** Our domains: the agency inbox's plus AGENCY_EMAIL_DOMAINS (comma separated). */

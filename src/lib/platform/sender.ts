@@ -9,6 +9,7 @@
 import { google } from "googleapis";
 import prisma from "@/lib/prisma";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { resolveAgencyGoogle } from "@/lib/agencies/google";
 import { googleClientFor } from "@/lib/agencies/google-oauth";
 import { getPlatformBrand } from "./brand";
@@ -53,10 +54,9 @@ export async function agencySender(agencyId: string): Promise<GmailSender | null
   return { auth, fromEmail: login.accountEmail, fromName: agency.brandName };
 }
 
-/** The HOUSE agency's sender (mail to Magnet's own clients). */
+/** The house agency's sender (mail to Magnet's own clients). Magnet is found one way: HOUSE_AGENCY_ID. */
 export async function houseAgencySender(): Promise<GmailSender | null> {
-  const house = await prisma.agency.findFirst({ where: { kind: "HOUSE" }, select: { id: true } });
-  return house ? agencySender(house.id) : null;
+  return agencySender(HOUSE_AGENCY_ID);
 }
 
 /**

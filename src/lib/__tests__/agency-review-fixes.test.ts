@@ -36,6 +36,7 @@ jest.mock("@/lib/lsa/reply-drafter", () => ({ draftLeadReply: jest.fn(async () =
 jest.mock("@/lib/lsa/notify", () => ({ notifyLeadEvent: jest.fn() }));
 jest.mock("@/lib/gbp/oauth", () => ({
   isGbpConfigured: async () => true,
+  isGbpSetUp: () => true,
 }));
 jest.mock("@/lib/lsa/oauth", () => ({
   adsDeveloperToken: () => "dev",

@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import {
+  agencyMayConnect,
   buildAgencyGoogleAuthUrl,
   googleClientFor,
   isAgencyGoogleService,
@@ -25,9 +26,12 @@ export async function GET(req: NextRequest) {
 
   const agencyId = params.get("agencyId") ?? "";
   const agency = agencyId
-    ? await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } })
+    ? await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true, kind: true } })
     : null;
   if (!agency) return new NextResponse("Agency not found", { status: 400 });
+  if (!agencyMayConnect(agency.kind, service)) {
+    return new NextResponse("White label agencies can't connect their own Drive yet", { status: 400 });
+  }
 
   const managerCustomerId = (params.get("managerCustomerId") ?? "").replace(/\D/g, "");
   if (service === "GOOGLE_ADS" && !managerCustomerId) {

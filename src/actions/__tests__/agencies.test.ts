@@ -16,6 +16,7 @@ jest.mock("@/lib/prisma", () => ({
     },
     agencyConnection: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(async () => null),
       findMany: jest.fn(),
       upsert: jest.fn(),
       deleteMany: jest.fn(),
@@ -321,10 +322,26 @@ describe("connections", () => {
     });
   });
 
+  describe("sign-in links", () => {
+    it("are refused for Gmail and Drive (the link page only opens GBP and Ads)", async () => {
+      const { createAgencySignInLink } = await import("@/actions/agencies");
+      expect(await createAgencySignInLink("a1", "GOOGLE_GMAIL")).toMatchObject({ ok: false });
+      expect(await createAgencySignInLink("a1", "GOOGLE_DRIVE")).toMatchObject({ ok: false });
+    });
+  });
+
   describe("LSA portal session", () => {
     it("saves Magnet's session name", async () => {
       expect(await saveLsaPortalConnection(HOUSE_AGENCY_ID, " magnet-bot ")).toEqual({ ok: true });
       expect(save).toHaveBeenCalledWith(HOUSE_AGENCY_ID, "LSA_PORTAL", { session: "magnet-bot" }, "Session magnet-bot");
+    });
+
+    it("refuses a session name another agency already uses", async () => {
+      db.agencyConnection.findFirst.mockResolvedValueOnce({ id: "other" });
+      expect(await saveLsaPortalConnection("a1", "magnet-bot")).toMatchObject({ ok: false, error: expect.stringMatching(/another agency/i) });
+      expect(save).not.toHaveBeenCalled();
+      const where = db.agencyConnection.findFirst.mock.calls[0][0].where;
+      expect(where).toMatchObject({ service: "LSA_PORTAL", agencyId: { not: "a1" } });
     });
 
     it("refuses a name with odd characters", async () => {

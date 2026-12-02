@@ -1,9 +1,10 @@
 /**
  * @jest-environment node
  */
-// Every agency's Drive work, Magnet's included, runs on the owning agency's own
-// GOOGLE_DRIVE login, else the platform grey account, else it's refused (Task
-// B0). Owner-less work belongs to the house agency. There is no env Drive.
+// Drive work (Task B0 + review ruling): the house agency (Magnet) runs on its own
+// GOOGLE_DRIVE login, else the grey account; a white-label agency always runs on
+// the grey Drive, where its client folders are created (it can't connect its own
+// Drive yet). Owner-less work belongs to the house agency. There is no env Drive.
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -13,6 +14,11 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("@/lib/agencies/google", () => ({ resolveAgencyGoogle: jest.fn() }));
+jest.mock("@/lib/platform/google", () => ({ getPlatformGoogleToken: jest.fn() }));
+jest.mock("@/lib/platform/connections", () => {
+  class PlatformConnectionError extends Error {}
+  return { PlatformConnectionError, getPlatformConnection: jest.fn() };
+});
 jest.mock("@/lib/agencies/google-oauth", () => ({
   googleClientFor: jest.fn(() => ({ id: "plat-id", secret: "plat-secret" })),
 }));
@@ -29,7 +35,8 @@ jest.mock("googleapis", () => {
 import prisma from "@/lib/prisma";
 import { resolveAgencyGoogle } from "@/lib/agencies/google";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
-import { PlatformConnectionError } from "@/lib/platform/connections";
+import { PlatformConnectionError, getPlatformConnection } from "@/lib/platform/connections";
+import { getPlatformGoogleToken } from "@/lib/platform/google";
 import {
   clientDriveOrNull,
   DriveAccountError,
@@ -42,6 +49,8 @@ const clientFind = prisma.clientAccount.findUnique as jest.Mock;
 const projectFind = prisma.project.findUnique as jest.Mock;
 const agencyFind = prisma.agency.findUnique as jest.Mock;
 const resolve = resolveAgencyGoogle as jest.Mock;
+const greyToken = getPlatformGoogleToken as jest.Mock;
+const greyConn = getPlatformConnection as jest.Mock;
 const ENV = { ...process.env };
 
 /** Drive logins by agency: "own", "grey", "broken" or "none". */
@@ -59,6 +68,8 @@ beforeEach(() => {
     if (l === "broken") throw new AgencyConnectionError("GOOGLE_DRIVE", null);
     throw new PlatformConnectionError("GOOGLE");
   });
+  greyToken.mockResolvedValue("grey-token");
+  greyConn.mockResolvedValue({ accountEmail: "info@team.marketing" });
   agencyFind.mockImplementation(async ({ where }: { where: { id: string } }) => ({
     kind: where.id === "agency_magnet" ? "HOUSE" : "WHITE_LABEL",
   }));
@@ -110,24 +121,25 @@ describe("Magnet (house agency)", () => {
   });
 });
 
-describe("another agency", () => {
-  it("uses its own Drive login when it has one", async () => {
+describe("a white-label agency", () => {
+  it("always uses the grey Drive (where its client folders are), even with an own Drive row", async () => {
     logins.agency_b = "own";
     clientFind.mockResolvedValue({ agencyId: "agency_b" });
     const cd = await getClientDrive({ clientAccountId: "c2" }, "f");
-    expect(cd.account).toBe("agency");
-    expect(cd.accountEmail).toBe("drive@agency_b.test");
-  });
-
-  it("else the grey account; never Magnet's login (cross-agency)", async () => {
-    clientFind.mockResolvedValue({ agencyId: "agency_b" });
-    const cd = await getClientDrive({ clientAccountId: "c2" }, "f");
     expect(cd.account).toBe("platform");
-    expect(resolve.mock.calls.every((c) => c[0] === "agency_b")).toBe(true);
+    expect(cd.accountEmail).toBe("info@team.marketing");
+    expect(await cd.accessToken()).toBe("grey-token");
+    expect(resolve).not.toHaveBeenCalled();
   });
 
-  it("no own Drive and no grey account: refused", async () => {
-    logins.agency_b = "none";
+  it("never touches Magnet's login (cross-agency)", async () => {
+    clientFind.mockResolvedValue({ agencyId: "agency_b" });
+    await getClientDrive({ clientAccountId: "c2" }, "f");
+    expect(resolve).not.toHaveBeenCalledWith("agency_magnet", "GOOGLE_DRIVE");
+  });
+
+  it("no grey account: refused", async () => {
+    greyToken.mockRejectedValue(new PlatformConnectionError("GOOGLE"));
     clientFind.mockResolvedValue({ agencyId: "agency_b" });
     await expect(getClientDrive({ clientAccountId: "c2" }, "f")).rejects.toBeInstanceOf(DriveAccountError);
   });
@@ -140,6 +152,7 @@ describe("safe mode", () => {
     await expect(getClientDrive({ clientAccountId: "c2" }, "f")).rejects.toBeInstanceOf(DriveAccountError);
     await expect(getClientDrive(null, "f")).rejects.toBeInstanceOf(DriveAccountError);
     expect(resolve).not.toHaveBeenCalled();
+    expect(greyToken).not.toHaveBeenCalled();
   });
 
   it("test mode allows only allowlisted targets", async () => {
@@ -148,6 +161,6 @@ describe("safe mode", () => {
     clientFind.mockResolvedValue({ agencyId: "agency_b" });
     expect((await getClientDrive({ clientAccountId: "c2" }, "ok-folder")).account).toBe("platform");
     await expect(getClientDrive({ clientAccountId: "c2" }, "other")).rejects.toBeInstanceOf(DriveAccountError);
-    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(greyToken).toHaveBeenCalledTimes(1);
   });
 });

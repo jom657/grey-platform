@@ -222,10 +222,11 @@ describe("senders", () => {
     expect(await agencySender("agency_b")).toBeNull();
   });
 
-  it("houseAgencySender is the HOUSE agency's agencySender", async () => {
+  it("houseAgencySender is agencySender(HOUSE_AGENCY_ID)", async () => {
     ownGmail.agency_magnet = "info@magnet.test";
     expect(await houseAgencySender()).toMatchObject({ fromEmail: "info@magnet.test" });
-    expect(JSON.stringify(agencyFirst.mock.calls[0][0].where)).toContain('"HOUSE"');
+    expect(resolve).toHaveBeenCalledWith("agency_magnet", "GOOGLE_GMAIL");
+    expect(agencyFirst).not.toHaveBeenCalled();
   });
 });
 

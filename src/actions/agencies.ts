@@ -15,6 +15,7 @@ import {
   TOOL_FEATURES,
   WHATSAPP_MODES,
   automationFeature,
+  isSignInLinkService,
   type AgencyService,
   type AgencySummary,
   type WhatsappMode,
@@ -322,7 +323,14 @@ export async function saveLsaPortalConnection(agencyId: string, session: string)
   if (!/^[A-Za-z0-9._-]{2,64}$/.test(trimmed)) {
     return { ok: false, error: "Use the sidecar's session name (letters, numbers, dots, dashes)" };
   }
-  await saveConnection(agencyId, "LSA_PORTAL", { session: trimmed }, `Session ${trimmed}`);
+  // A session is one agency's Google login in the sidecar: never shared.
+  const label = `Session ${trimmed}`;
+  const taken = await prisma.agencyConnection.findFirst({
+    where: { service: "LSA_PORTAL", label: { equals: label, mode: "insensitive" }, agencyId: { not: agencyId } },
+    select: { id: true },
+  });
+  if (taken) return { ok: false, error: "Another agency already uses this session name" };
+  await saveConnection(agencyId, "LSA_PORTAL", { session: trimmed }, label);
   revalidatePath(`${PATH}/${agencyId}`);
   return { ok: true };
 }
@@ -354,6 +362,8 @@ export async function createAgencySignInLink(
   await requireAgencyManager();
   if (!session?.user?.id) return { ok: false, error: "Sign in again" };
   if (!isAgencyGoogleService(service)) return { ok: false, error: "Unknown service" };
+  // The sign-in link page only opens GBP and Ads logins.
+  if (!isSignInLinkService(service)) return { ok: false, error: "Sign-in links work for GBP and Google Ads only" };
   const refused = await refuseMissing(agencyId);
   if (refused && !refused.ok) return refused;
   const mcid = (managerCustomerId ?? "").replace(/\D/g, "");

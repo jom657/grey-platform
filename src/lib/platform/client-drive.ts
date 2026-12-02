@@ -1,15 +1,18 @@
-// Which Google Drive a client's files go through. The same for every agency,
-// Magnet included (Task B0): the owning agency's own Drive login (AgencyConnection
-// GOOGLE_DRIVE) → the platform grey account's Drive → refused. A BROKEN own login
-// is refused; it never drops to grey. Work with no client belongs to the house
-// agency. There is no server-setting Drive.
+// Which Google Drive a client's files go through (Task B0): the owning agency's own
+// Drive login (AgencyConnection GOOGLE_DRIVE) → the platform grey account's Drive →
+// refused. A BROKEN own login is refused; it never drops to grey. Work with no
+// client belongs to the house agency. There is no server-setting Drive. Only the
+// house agency can connect its own Drive for now (agencyMayConnect): white-label
+// client folders are created in the grey Drive, so white-label Drive work stays
+// there.
 import { google, type drive_v3 } from "googleapis";
 import prisma from "@/lib/prisma";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
-import { resolveAgencyGoogle } from "@/lib/agencies/google";
+import { HOUSE_AGENCY_ID, agencyMayConnect } from "@/lib/agencies/constants";
+import { resolveAgencyGoogle, type AgencyGoogleLogin } from "@/lib/agencies/google";
 import { googleClientFor } from "@/lib/agencies/google-oauth";
-import { PlatformConnectionError } from "@/lib/platform/connections";
+import { PlatformConnectionError, getPlatformConnection } from "@/lib/platform/connections";
+import { getPlatformGoogleToken } from "@/lib/platform/google";
 import { outboundAllowed } from "@/lib/platform/outbound";
 
 /** Whose files: a client, a project (via its own agency), or null for house/internal work. */
@@ -61,11 +64,32 @@ export async function isHouseOwner(owner: DriveOwner): Promise<boolean> {
   return a?.kind === "HOUSE";
 }
 
-/** An agency's Drive (own → grey), without the OUTBOUND_MODE check. Callers check it. */
+/** The grey account as a Drive login (white-label agencies' client folders live there). */
+async function greyDriveLogin(): Promise<AgencyGoogleLogin> {
+  const accessToken = await getPlatformGoogleToken();
+  const conn = await getPlatformConnection("GOOGLE");
+  return { kind: "GREY", accessToken, accountEmail: conn?.accountEmail ?? null };
+}
+
+/**
+ * The Drive login for an agency: the house agency resolves own → grey; a
+ * white-label agency always uses the grey Drive, where its client folders are
+ * created, even if an own Drive row exists (it can't connect one: agencyMayConnect).
+ */
+async function driveLoginFor(agencyId: string): Promise<AgencyGoogleLogin> {
+  const agency =
+    agencyId === HOUSE_AGENCY_ID
+      ? { kind: "HOUSE" }
+      : await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true } });
+  if (!agency) throw new DriveAccountError("Agency not found", null);
+  return agencyMayConnect(agency.kind, "GOOGLE_DRIVE") ? resolveAgencyGoogle(agencyId, "GOOGLE_DRIVE") : greyDriveLogin();
+}
+
+/** An agency's Drive (house: own → grey; white label: grey), without the OUTBOUND_MODE check. Callers check it. */
 export async function agencyDrive(agencyId: string): Promise<ClientDrive> {
   let login;
   try {
-    login = await resolveAgencyGoogle(agencyId, "GOOGLE_DRIVE");
+    login = await driveLoginFor(agencyId);
   } catch (err) {
     if (err instanceof AgencyConnectionError) {
       throw new DriveAccountError("This agency's Drive login is broken or missing, so Drive work is off", "agency");
@@ -84,7 +108,7 @@ export async function agencyDrive(agencyId: string): Promise<ClientDrive> {
     account,
     drive: google.drive({ version: "v3", auth }),
     accountEmail: login.accountEmail,
-    accessToken: async () => (await resolveAgencyGoogle(agencyId, "GOOGLE_DRIVE")).accessToken,
+    accessToken: async () => (await driveLoginFor(agencyId)).accessToken,
   };
 }
 

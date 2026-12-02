@@ -14,6 +14,7 @@ jest.mock("@/lib/email-replies/gmail", () => ({
   ...jest.requireActual("@/lib/email-replies/gmail"),
   readThread: jest.fn(),
   sendGmailReply: jest.fn(),
+  houseInboxAddress: jest.fn(async () => "info@magnet.test"),
 }));
 
 import prisma from "@/lib/prisma";

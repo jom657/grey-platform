@@ -37,7 +37,12 @@ import {
   updateAgency,
   type AgencyDetail,
 } from "@/actions/agencies";
-import type { AgencyService } from "@/lib/agencies/constants";
+import {
+  WHITE_LABEL_DRIVE_REASON,
+  agencyMayConnect,
+  isSignInLinkService,
+  type AgencyService,
+} from "@/lib/agencies/constants";
 import { cn } from "@/lib/utils";
 import { AgencyFeatures } from "./AgencyFeatures";
 import { AgencyKindPill } from "./AgencyKindPill";
@@ -52,6 +57,8 @@ type ServiceRow = {
   service: AgencyService;
   title: string;
   usedFor: string;
+  /** Shown instead of usedFor on a white-label agency's page. */
+  whiteLabelUsedFor?: string;
   icon: ComponentType<{ className?: string }>;
   /** Only the services that connect with a pasted key; the rest sign in with Google. */
   secretLabel?: string;
@@ -94,6 +101,7 @@ const SERVICES: ServiceRow[] = [
     service: "GOOGLE_GMAIL",
     title: "Gmail",
     usedFor: "Email to this agency's clients goes out from this address, in the agency's name.",
+    whiteLabelUsedFor: "Used for email to this agency's clients, in its name, once client email is turned on.",
     icon: Mail,
   },
   {
@@ -112,8 +120,6 @@ const SERVICES: ServiceRow[] = [
   },
 ];
 
-/** Services an agency can send a sign-in link for. */
-const LINK_SERVICES: readonly AgencyService[] = ["GOOGLE_GBP", "GOOGLE_ADS"];
 
 const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
   connected: { ok: true, text: "Google login connected." },
@@ -197,13 +203,25 @@ const ICON_BY_STATE: Record<ConnectionState, string> = {
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false, whatsappMode = null }: {
+function ServiceCard({
+  agencyId,
+  row,
+  connection,
+  openLink,
+  onPlatform = false,
+  whatsappMode = null,
+  isHouse = false,
+  blockedReason = null,
+}: {
   agencyId: string;
   row: ServiceRow;
   connection: Connection | undefined;
   openLink: OpenLink | undefined;
   onPlatform?: boolean;
   whatsappMode?: "READ_ONLY" | "FULL" | null;
+  isHouse?: boolean;
+  /** Set when this agency can't connect this login at all (the card is shown disabled with the reason). */
+  blockedReason?: string | null;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -297,7 +315,10 @@ function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false, 
         </span>
         <div className="min-w-[220px] flex-1 basis-0">
           <p className="text-[13.5px] font-semibold leading-tight">{row.title}</p>
-          <p className="mt-1 text-xs leading-snug text-muted-foreground">{row.usedFor}</p>
+          <p className="mt-1 text-xs leading-snug text-muted-foreground">
+            {!isHouse && row.whiteLabelUsedFor ? row.whiteLabelUsedFor : row.usedFor}
+          </p>
+          {blockedReason && <p className="mt-1 text-xs text-muted-foreground">{blockedReason}</p>}
           {connection?.label && <p className="mt-1 text-xs font-medium">{connection.label}</p>}
           {row.service === "WHATSAPP" && connection && whatsappMode && (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -316,7 +337,7 @@ function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false, 
               </button>
             </p>
           )}
-          {state === "platform" && (
+          {state === "platform" && !blockedReason && (
             <p className="mt-1 text-xs text-muted-foreground">
               Running on the platform Google account until the agency connects its own login.
             </p>
@@ -337,6 +358,7 @@ function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false, 
             size="sm"
             variant={state === "broken" && !editing ? "default" : "outline"}
             aria-expanded={editing}
+            disabled={!!blockedReason}
             onClick={() => {
               setEditing((v) => !v);
               setError(null);
@@ -359,7 +381,7 @@ function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false, 
         </div>
       </div>
 
-      {editing && usesGoogle && (
+      {editing && usesGoogle && !blockedReason && (
         <form
           action="/api/integrations/google/connect"
           method="get"
@@ -383,11 +405,11 @@ function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false, 
           )}
           <p className="text-xs text-muted-foreground">
             Sign in here with this agency&apos;s own login, never another agency&apos;s.
-            {LINK_SERVICES.includes(row.service) && " If the agency won't share it, send them a sign-in link instead."}
+            {isSignInLinkService(row.service) && " If the agency won't share it, send them a sign-in link instead."}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm">Sign in with Google</Button>
-            {LINK_SERVICES.includes(row.service) && (
+            {isSignInLinkService(row.service) && (
             <Button
               type="button"
               size="sm"
@@ -466,8 +488,10 @@ function ServiceCard({ agencyId, row, connection, openLink, onPlatform = false, 
 }
 
 /** One segment per account, so setup progress reads at a glance. */
-function SetupMeter({ connections }: { connections: Connection[] }) {
-  const states = SERVICES.map((row) => stateOf(connections.find((c) => c.service === row.service)));
+function SetupMeter({ connections, kind }: { connections: Connection[]; kind: string }) {
+  // Only the logins this agency can connect count towards setup.
+  const rows = SERVICES.filter((row) => agencyMayConnect(kind, row.service));
+  const states = rows.map((row) => stateOf(connections.find((c) => c.service === row.service)));
   const connected = states.filter((s) => s === "connected").length;
   const broken = states.filter((s) => s === "broken").length;
   const label = broken
@@ -493,7 +517,7 @@ function SetupMeter({ connections }: { connections: Connection[] }) {
       >
         {states.map((state, i) => (
           <span
-            key={SERVICES[i].service}
+            key={rows[i].service}
             className={cn(
               "h-1.5 rounded-full transition-colors",
               state === "connected" && "bg-emerald-500",
@@ -577,7 +601,7 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
               </p>
             </div>
           </div>
-          <SetupMeter connections={agency.connections} />
+          <SetupMeter connections={agency.connections} kind={agency.kind} />
         </div>
       </div>
 
@@ -639,6 +663,8 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
                 openLink={agency.openLinks.find((l) => l.service === row.service)}
                 onPlatform={agency.onPlatform.includes(row.service)}
                 whatsappMode={row.service === "WHATSAPP" ? agency.whatsappMode : null}
+                isHouse={isHouse}
+                blockedReason={agencyMayConnect(agency.kind, row.service) ? null : WHITE_LABEL_DRIVE_REASON}
               />
             ))}
           </Card>

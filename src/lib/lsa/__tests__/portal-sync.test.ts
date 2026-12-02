@@ -50,13 +50,23 @@ describe("pushLeadStatusToPortal", () => {
   });
 
   it("POSTs to the sidecar with bearer auth and returns ok on 200", async () => {
-    (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ({ ok: true, session: "magnet-bot" }) });
     const r = await pushLeadStatusToPortal(params);
     expect(r).toEqual({ ok: true });
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
     expect(url).toBe("https://sidecar.test/lsa/lead-status");
     expect(init.headers.Authorization).toBe("Bearer tok");
     expect(JSON.parse(init.body)).toEqual(params);
+  });
+
+  it("fails closed when the sidecar doesn't echo the session (an older, shared-session sidecar)", async () => {
+    (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    expect(await pushLeadStatusToPortal(params)).toMatchObject({ ok: false, code: "NOT_CONFIGURED" });
+  });
+
+  it("fails closed when the sidecar echoes a different session", async () => {
+    (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ({ ok: true, session: "someone-else" }) });
+    expect(await pushLeadStatusToPortal(params)).toMatchObject({ ok: false, code: "NOT_CONFIGURED" });
   });
 
   it("maps a typed error body to the same code", async () => {
@@ -91,7 +101,11 @@ describe("pushLeadStatusToPortal", () => {
 describe("syncLeadStatus", () => {
   beforeEach(() => {
     process.env = { ...OLD_ENV, CLAUDE_SIDECAR_URL: "https://sidecar.test", CLAUDE_SIDECAR_TOKEN: "tok" };
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    // A current sidecar echoes the session it pushed with.
+    global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => ({
+      ok: true,
+      json: async () => ({ ok: true, session: JSON.parse(String(init?.body)).session }),
+    })) as unknown as typeof fetch;
     p.lsaLead.update.mockResolvedValue({});
     p.lsaAutomationConfig.findUnique.mockResolvedValue({ portalSyncEnabled: true });
   });
@@ -166,6 +180,17 @@ describe("syncLeadStatus", () => {
     const r = await syncLeadStatus("111", "l1", "BOOKED");
     expect(r).toMatchObject({ ok: false, code: "NOT_CONFIGURED" });
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("an older sidecar (no session echo) leaves the lead FAILED, never SYNCED", async () => {
+    (global.fetch as jest.Mock).mockImplementation(async () => ({ ok: true, json: async () => ({ ok: true }) }));
+    p.lsaLead.findUnique.mockResolvedValue({ id: "l1", lsaCustomerId: "111", googleLeadId: "L1", googleStatusSyncState: "NONE" });
+    const r = await syncLeadStatus("111", "l1", "BOOKED");
+    expect(r).toMatchObject({ ok: false, code: "NOT_CONFIGURED" });
+    const last = p.lsaLead.update.mock.calls.at(-1)![0];
+    expect(last.data.googleStatusSyncState).toBe("FAILED");
+    expect(last.data.status).toBeUndefined();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("on portal failure sets FAILED + error", async () => {
