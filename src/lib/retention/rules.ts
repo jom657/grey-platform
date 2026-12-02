@@ -24,7 +24,7 @@ export type RetentionRule = {
 const BATCH = 5000 as const;
 
 /** OVERDUE notices stay while their task is open (Task.completedAt IS NULL, A3). */
-const KEEP_OPEN_OVERDUE = `NOT ("type" = 'OVERDUE' AND "taskId" IS NOT NULL AND EXISTS (SELECT 1 FROM "Task" t WHERE t."id" = "taskId" AND t."completedAt" IS NULL))`;
+const KEEP_OPEN_OVERDUE = `NOT ("Notification"."type" = 'OVERDUE' AND "Notification"."taskId" IS NOT NULL AND EXISTS (SELECT 1 FROM "Task" t WHERE t."id" = "Notification"."taskId" AND t."completedAt" IS NULL))`;
 
 export const RETENTION_RULES: RetentionRule[] = [
   { name: "GhlWebhookEvent.payload", table: "GhlWebhookEvent", action: "null", columns: { payload: "'{}'::jsonb" }, olderThan: { column: "processedAt", days: 30 }, batch: BATCH },

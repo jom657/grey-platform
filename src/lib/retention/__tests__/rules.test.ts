@@ -6,7 +6,7 @@ jest.mock("@/lib/platform/heartbeat", () => ({ heartbeat: jest.fn(async () => un
 jest.mock("@/lib/scheduler-heartbeat", () => ({ recordBeat: jest.fn(), markSchedulerStarted: jest.fn() }));
 
 import { RETENTION_RULES, KEPT_FOR_GOOD, CASCADES_WITH } from "../rules";
-import { buildBatchSql } from "../run";
+import { buildBatchSql, runRetention } from "../run";
 import { runNightlyRetention } from "../nightly";
 import { heartbeat } from "@/lib/platform/heartbeat";
 
@@ -59,6 +59,18 @@ describe("batch SQL", () => {
       expect(sql).not.toContain("starts_with");
       expect(buildBatchSql(r, true)).toContain(`starts_with("id", $3)`);
     }
+  });
+});
+
+describe("scope guard", () => {
+  it("refuses an empty idPrefix, which would match every row", async () => {
+    await expect(runRetention(new Date(), { idPrefix: "" })).rejects.toThrow(/idPrefix must not be empty/);
+  });
+
+  it("qualifies the overdue guard columns with the Notification table", () => {
+    const sql = buildBatchSql(RETENTION_RULES.find((r) => r.name === "Notification.read")!, false);
+    expect(sql).toContain('"Notification"."taskId"');
+    expect(sql).toContain('"Notification"."type"');
   });
 });
 

@@ -51,6 +51,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Returns rows deleted or reset per rule name. Throws after all rules ran if any failed. */
 export async function runRetention(now: Date, opts: RetentionOptions = {}): Promise<Record<string, number>> {
+  // An empty prefix would match every row (starts_with(id, '')): refuse rather than run "scoped" on everything.
+  if (opts.idPrefix === "") throw new Error("retention: idPrefix must not be empty");
   const scoped = opts.idPrefix !== undefined;
   const pauseMs = opts.pauseMs ?? 100;
   const result: Record<string, number> = {};
