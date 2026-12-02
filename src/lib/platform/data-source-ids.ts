@@ -12,7 +12,18 @@
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 
-export type DataSourceIdService = "GOOGLE_GBP" | "GOOGLE_ADS" | "GOOGLE_GA" | "GOOGLE_GSC";
+// Non-Google analytics sources (C4): FACEBOOK_ADS = the ad account's digits (from
+// `act_123` or `123`), CALLRAIL = the CallRail company id, GHL = the HighLevel
+// location id (both trimmed, as the APIs return them). The names equal the
+// analytics_meta.metric kinds, so the loader checks them like the Google ones.
+export type DataSourceIdService =
+  | "GOOGLE_GBP"
+  | "GOOGLE_ADS"
+  | "GOOGLE_GA"
+  | "GOOGLE_GSC"
+  | "FACEBOOK_ADS"
+  | "CALLRAIL"
+  | "GHL";
 
 // The client or a transaction (PrismaClient is assignable to TransactionClient).
 type Db = Prisma.TransactionClient;
@@ -25,7 +36,7 @@ function gbpLocationId(raw: string): string {
 
 export function normalizeExternalId(service: DataSourceIdService, raw: string): string {
   if (service === "GOOGLE_GBP") return gbpLocationId(raw);
-  if (service === "GOOGLE_GSC") return raw.trim();
+  if (service === "GOOGLE_GSC" || service === "CALLRAIL" || service === "GHL") return raw.trim();
   return raw.replace(/\D/g, "");
 }
 
@@ -35,6 +46,9 @@ export const ID_NOUN: Record<DataSourceIdService, string> = {
   GOOGLE_ADS: "LSA customer id",
   GOOGLE_GA: "Analytics property",
   GOOGLE_GSC: "Search Console site",
+  FACEBOOK_ADS: "Facebook ad account",
+  CALLRAIL: "CallRail company",
+  GHL: "HighLevel location",
 };
 
 /** A comma-separated id field as unique, normalized, non-empty ids. */

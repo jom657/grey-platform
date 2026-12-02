@@ -1,0 +1,31 @@
+{
+  "results": [
+    {
+      "localServicesLead": {
+        "resourceName": "customers/1234567890/localServicesLeads/5001",
+        "id": "5001",
+        "leadType": "MESSAGE",
+        "leadStatus": "NEW",
+        "categoryId": "xcat:service_area_business_plumber",
+        "serviceId": "drain_cleaning",
+        "creationDateTime": "2026-11-30 09:15:02",
+        "leadCharged": true,
+        "contactDetails": { "consumerName": "Test Consumer", "phoneNumber": "+15550100001", "email": "consumer@example.test" }
+      }
+    },
+    {
+      "localServicesLead": {
+        "resourceName": "customers/1234567890/localServicesLeads/5002",
+        "id": "5002",
+        "leadType": "PHONE_CALL",
+        "leadStatus": "ACTIVE",
+        "categoryId": "xcat:service_area_business_plumber",
+        "serviceId": "water_heater_repair",
+        "creationDateTime": "2026-11-30 23:40:00",
+        "leadCharged": false,
+        "contactDetails": { "phoneNumber": "+15550100002" }
+      }
+    }
+  ],
+  "requestId": "fixture-request-3"
+}

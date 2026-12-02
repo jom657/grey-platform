@@ -56,10 +56,18 @@ export type ResolvedLogin = {
   credentialKey: string;
 };
 
-/** Services gated by an agency feature. GA and Search Console have no feature key (core service). */
+/**
+ * Services gated by an agency feature. GA and Search Console serve only
+ * analytics, so they need `tool:analytics` (parity spec §6.4). GBP and Ads also
+ * feed analytics; the fetchers check `tool:analytics` for those on top of this
+ * (src/lib/analytics-store/fetch/login.ts), so GBP posts and LSA replies keep
+ * their own keys.
+ */
 const SERVICE_FEATURE: Partial<Record<LoginService, string>> = {
   GOOGLE_GBP: "tool:gbp",
   GOOGLE_ADS: "tool:lsa",
+  GOOGLE_GA: "tool:analytics",
+  GOOGLE_GSC: "tool:analytics",
 };
 
 export function loginFeatureFor(service: LoginService): string | null {

@@ -1,0 +1,16 @@
+{
+  "dimensionHeaders": [{ "name": "country" }],
+  "metricHeaders": [
+    { "name": "sessions", "type": "TYPE_INTEGER" },
+    { "name": "keyEvents", "type": "TYPE_FLOAT" },
+    { "name": "totalUsers", "type": "TYPE_INTEGER" }
+  ],
+  "rowCount": 0,
+  "metadata": { "currencyCode": "USD", "timeZone": "America/Chicago" },
+  "propertyQuota": {
+    "tokensPerDay": { "consumed": 5, "remaining": 199272 },
+    "tokensPerHour": { "consumed": 5, "remaining": 39872 },
+    "tokensPerProjectPerHour": { "consumed": 5, "remaining": 11872 }
+  },
+  "kind": "analyticsData#runReport"
+}

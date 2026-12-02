@@ -176,7 +176,8 @@ export function parseRetryAfterSeconds(body: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-async function pauseOnQuotaError(customerId: string, url: string, res: Response): Promise<never> {
+/** Also used by the analytics Ads/LSA fetchers, which share the developer token. */
+export async function pauseOnQuotaError(customerId: string, url: string, res: Response): Promise<never> {
   const body = await res.text();
   const label = url.split("/").pop()?.split(":").pop() ?? "call";
   logAdsFailure(label, customerId, res, body);

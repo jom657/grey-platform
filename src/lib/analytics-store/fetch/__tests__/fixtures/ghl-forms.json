@@ -1,0 +1,25 @@
+{
+  "submissions": [
+    {
+      "id": "sub_fixture_1",
+      "contactId": "contact_fixture_1",
+      "createdAt": "2026-11-30T15:20:00.000Z",
+      "formId": "form_fixture_quote",
+      "name": "Test Person",
+      "email": "person@example.test",
+      "phone": "+15550100021",
+      "source": "Website quote form",
+      "others": { "service": "Drain cleaning", "message": "Kitchen sink" }
+    },
+    {
+      "id": "sub_fixture_2",
+      "contactId": "contact_fixture_2",
+      "createdAt": "2026-12-01T04:30:00.000Z",
+      "formId": "form_fixture_quote",
+      "firstName": "Late",
+      "lastName": "Evening",
+      "email": "late@example.test"
+    }
+  ],
+  "meta": { "total": 2, "currentPage": 1, "nextPage": null, "prevPage": null }
+}

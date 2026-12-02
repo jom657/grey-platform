@@ -1,0 +1,10 @@
+{
+  "rows": [
+    { "keys": ["plumber near me", "https://example-plumbing.test/"], "clicks": 40, "impressions": 900, "ctr": 0.0444, "position": 3.2 },
+    { "keys": ["emergency plumber", "https://example-plumbing.test/emergency/"], "clicks": 40, "impressions": 1200, "ctr": 0.0333, "position": 4.5 },
+    { "keys": ["water heater repair", "https://example-plumbing.test/water-heaters/"], "clicks": 12, "impressions": 300, "ctr": 0.04, "position": 6.1 },
+    { "keys": ["b drain cleaning", "https://example-plumbing.test/drains/"], "clicks": 0, "impressions": 50, "ctr": 0, "position": 18.0 },
+    { "keys": ["a drain cleaning", "https://example-plumbing.test/drains/"], "clicks": 0, "impressions": 50, "ctr": 0, "position": 21.4 }
+  ],
+  "responseAggregationType": "byPage"
+}

@@ -1,0 +1,19 @@
+{
+  "results": [
+    {
+      "customer": { "resourceName": "customers/1234567890" },
+      "metrics": {
+        "costMicros": "98765432101",
+        "clicks": "251",
+        "impressions": "9876",
+        "interactions": "263",
+        "conversions": 14.333333,
+        "conversionsValue": 1520.5,
+        "phoneCalls": "9"
+      },
+      "segments": { "date": "2026-11-30" }
+    }
+  ],
+  "fieldMask": "segments.date,metrics.costMicros,metrics.clicks,metrics.impressions,metrics.interactions,metrics.conversions,metrics.conversionsValue,metrics.phoneCalls",
+  "requestId": "fixture-request-1"
+}

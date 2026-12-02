@@ -1,0 +1,30 @@
+{
+  "data": [
+    {
+      "campaign_id": "120200000000000002",
+      "campaign_name": "Leads - Winter",
+      "objective": "OUTCOME_LEADS",
+      "spend": "100.01",
+      "clicks": "70",
+      "impressions": "12000",
+      "reach": "7000",
+      "actions": [{ "action_type": "lead", "value": "6" }, { "action_type": "link_click", "value": "65" }],
+      "action_values": [{ "action_type": "lead", "value": "300.5" }],
+      "date_start": "2026-11-30",
+      "date_stop": "2026-11-30"
+    },
+    {
+      "campaign_id": "120200000000000001",
+      "campaign_name": "Traffic",
+      "objective": "OUTCOME_TRAFFIC",
+      "spend": "23.446789",
+      "clicks": "17",
+      "impressions": "3432",
+      "reach": "2500",
+      "actions": [{ "action_type": "contact", "value": "2" }],
+      "date_start": "2026-11-30",
+      "date_stop": "2026-11-30"
+    }
+  ],
+  "paging": { "cursors": { "before": "MAZDZD", "after": "MQZDZD" } }
+}

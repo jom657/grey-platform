@@ -1,0 +1,16 @@
+{
+  "results": [
+    {
+      "campaign": { "resourceName": "customers/1234567890/campaigns/222", "id": "222", "name": "Search - Plumbing", "advertisingChannelType": "SEARCH" },
+      "metrics": { "costMicros": "90000000000", "clicks": "240", "impressions": "9000", "interactions": "250", "conversions": 13.5, "conversionsValue": 1500.25, "phoneCalls": "8" },
+      "segments": { "date": "2026-11-30" }
+    },
+    {
+      "campaign": { "resourceName": "customers/1234567890/campaigns/111", "id": "111", "name": "LSA", "advertisingChannelType": "LOCAL_SERVICES" },
+      "metrics": { "costMicros": "8765432101", "clicks": "11", "impressions": "876", "interactions": "13", "conversions": 0.833333, "conversionsValue": 20.25, "phoneCalls": "1" },
+      "segments": { "date": "2026-11-30" }
+    }
+  ],
+  "fieldMask": "campaign.id,campaign.name,campaign.advertisingChannelType,segments.date,metrics.costMicros,metrics.clicks,metrics.impressions,metrics.interactions,metrics.conversions,metrics.conversionsValue,metrics.phoneCalls",
+  "requestId": "fixture-request-2"
+}
