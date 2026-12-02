@@ -11,10 +11,14 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 
+jest.mock("@/lib/platform/data-source-ids", () => ({ externalIdsByClient: jest.fn() }));
+
 import prisma from "@/lib/prisma";
+import { externalIdsByClient } from "@/lib/platform/data-source-ids";
 import { findWhiteLabelRecipients, whiteLabelLsaCustomerIds } from "../recipients";
 
 const findMany = prisma.clientAccount.findMany as jest.Mock;
+const byClient = externalIdsByClient as jest.Mock;
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -69,8 +73,13 @@ describe("findWhiteLabelRecipients", () => {
 });
 
 describe("whiteLabelLsaCustomerIds", () => {
-  it("splits comma-separated ids", async () => {
-    findMany.mockResolvedValue([{ lsaCustomerId: "111, 222" }, { lsaCustomerId: null }]);
-    expect([...(await whiteLabelLsaCustomerIds())].sort()).toEqual(["111", "222"]);
+  it("lists white-label clients' LSA ids from ClientDataSourceId (B3)", async () => {
+    byClient.mockResolvedValue([
+      { clientAccountId: "c1", agencyId: "a1", ids: ["111", "222"] },
+      { clientAccountId: "c2", agencyId: "a2", ids: ["333"] },
+    ]);
+    expect([...(await whiteLabelLsaCustomerIds())].sort()).toEqual(["111", "222", "333"]);
+    expect(byClient).toHaveBeenCalledWith("GOOGLE_ADS", { agency: { kind: "WHITE_LABEL" } });
+    expect(findMany).not.toHaveBeenCalled();
   });
 });

@@ -1,11 +1,5 @@
-import {
-  agencyForLsaCustomer,
-  agencyManagerId,
-  dropAgencyGoogleToken,
-  getAgencyGoogleToken,
-} from "@/lib/agencies/google";
-import { adsDeveloperToken, isLsaConfigured } from "./oauth";
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { isLsaConfigured } from "./oauth";
+import { lsaLoginFor, forgetLsaLogin } from "./login";
 import type { LeadRecord, ConversationEntry, LeadRating } from "./ads-types";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
@@ -103,29 +97,13 @@ export function isAdsReplyConfigured(): boolean {
   return isLsaConfigured();
 }
 
-/** The agency that owns this customer id (house agency when no client lists it). */
-async function agencyOf(customerId: string): Promise<string> {
-  return (await agencyForLsaCustomer(customerId)) ?? HOUSE_AGENCY_ID;
-}
-
-/**
- * Every customer uses its agency's own login and manager account (Magnet's
- * included), which fail rather than falling back to anyone else's.
- */
-async function loginFor(customerId: string): Promise<{ token: string; managerId: string }> {
-  const agencyId = await agencyOf(customerId);
-  return {
-    token: await getAgencyGoogleToken(agencyId, "GOOGLE_ADS"),
-    managerId: await agencyManagerId(agencyId),
-  };
-}
-
 async function adsHeaders(customerId: string): Promise<Record<string, string>> {
-  const { token, managerId } = await loginFor(customerId);
+  const { token, developerToken, managerId } = await lsaLoginFor(customerId);
   return {
     Authorization: `Bearer ${token}`,
-    "developer-token": adsDeveloperToken(),
-    "login-customer-id": managerId,
+    "developer-token": developerToken,
+    // A client's own login may carry no manager: it then calls its account directly.
+    ...(managerId ? { "login-customer-id": managerId } : {}),
     "Content-Type": "application/json",
   };
 }
@@ -137,15 +115,15 @@ async function adsHeaders(customerId: string): Promise<Record<string, string>> {
  * any call. (Stored ids keep their original form; only the URL is normalized.)
  */
 /**
- * A Google Ads call for this customer. A cached agency token can die early, so a
- * 401 refreshes once; that notices a revoked grant and marks the connection broken.
+ * A Google Ads call for this customer. A cached token can die early, so a 401
+ * refreshes once; that notices a revoked grant and marks the connection broken.
  */
 async function adsFetch(customerId: string, url: string, init: RequestInit): Promise<Response> {
   const paused = adsQuotaPausedUntil(customerId);
   if (paused) throw new AdsQuotaPausedError(paused);
   let res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
   if (res.status === 401) {
-    dropAgencyGoogleToken(await agencyOf(customerId), "GOOGLE_ADS");
+    await forgetLsaLogin(customerId);
     res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
   }
   if (res.status === 429) await pauseOnQuotaError(customerId, url, res);
@@ -413,7 +391,7 @@ export async function appendLeadConversation(
  * authenticated with the account's OAuth bearer token. Verified live 2026-09-13.
  */
 export async function downloadRecording(url: string, customerId: string): Promise<Buffer> {
-  const { token } = await loginFor(customerId);
+  const { token } = await lsaLoginFor(customerId);
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) {
     throw new Error(`downloadRecording ${res.status}`);

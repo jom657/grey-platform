@@ -11,16 +11,15 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     clientAccount: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     agencyConnection: { findUnique: jest.fn() },
+    clientConnection: { findUnique: jest.fn(async () => null) },
     platformConnection: { findUnique: jest.fn(async () => null) },
     gbpReviewRecord: { findUnique: jest.fn(), update: jest.fn() },
   },
 }));
 jest.mock("@/lib/gbp/api", () => ({ createLocalPost: jest.fn(async () => "posts/1"), replyToReview: jest.fn(async () => undefined) }));
 jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocationNames: jest.fn(async () => ["accounts/1/locations/9"]) }));
-jest.mock("@/lib/agencies/google", () => ({
-  agencyForGbpLocation: jest.fn(async () => null),
-  locationUsableByClient: jest.fn(async () => true),
-}));
+jest.mock("@/lib/agencies/google", () => ({ locationUsableByClient: jest.fn(async () => true) }));
+jest.mock("@/lib/agents/security/crypto", () => ({ decryptKey: (s: string) => s }));
 jest.mock("@/lib/agencies/agency", () => ({ getAgencyForClient: jest.fn() }));
 
 import prisma from "@/lib/prisma";
@@ -39,12 +38,17 @@ beforeEach(() => {
   process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
   process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
   db.clientAccount.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
-    CLIENT_AGENCY[where.id] ? { agencyId: CLIENT_AGENCY[where.id] } : null,
+    // B3: a client's check runs the per-client resolver's walk (agency feature + pin + logins).
+    CLIENT_AGENCY[where.id]
+      ? { agencyId: CLIENT_AGENCY[where.id], agency: { kind: "WHITE_LABEL", features: ["tool:gbp"] }, dataSources: [] }
+      : null,
   );
   db.agencyConnection.findUnique.mockImplementation(
     async ({ where }: { where: { agencyId_service: { agencyId: string; service: string } } }) => {
       const status = GBP_LOGIN[where.agencyId_service.agencyId];
-      return where.agencyId_service.service === "GOOGLE_GBP" && status ? { status } : null;
+      return where.agencyId_service.service === "GOOGLE_GBP" && status
+        ? { id: `ac_${where.agencyId_service.agencyId}`, status, secretsEnc: JSON.stringify({ refreshToken: "rt" }), agency: { name: "x" } }
+        : null;
     },
   );
 });

@@ -23,7 +23,9 @@ export const gbpConnector: ChannelConnector = {
           : "No GBP location linked to this client (Tools → GBP)",
       );
     }
+    // The location came from this client's own ids, so the post runs on its login.
     const name = await createLocalPost(location, {
+      clientAccountId,
       summary: text,
       cta: link ? { actionType: "LEARN_MORE", url: link } : null,
       mediaSourceUrl: imageUrl ?? null,

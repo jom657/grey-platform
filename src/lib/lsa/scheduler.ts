@@ -13,6 +13,7 @@ import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
 import { whiteLabelLsaCustomerIds } from "@/lib/agencies/recipients";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
+import { ClientLoginError } from "@/lib/platform/client-login";
 import { lsaDigits, readyWhiteLabelLsaIds } from "./clients";
 import { notifyLeadEvent } from "./notify";
 import { analyzeLeadsForCustomer, autoSubmitRatingsForCustomer } from "./auto-rate-run";
@@ -94,9 +95,9 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
         try {
           await appendLeadConversation(cfg.lsaCustomerId, resource, reply);
         } catch (err) {
-          // Quota-paused: nothing went out, so release the claim and the lead
-          // gets its first reply once calls resume.
-          if (err instanceof AdsQuotaPausedError) {
+          // Quota-paused or no usable login: nothing went out, so release the
+          // claim and the lead gets its first reply once calls can go again.
+          if (err instanceof AdsQuotaPausedError || err instanceof ClientLoginError) {
             await prisma.lsaLead.updateMany({
               where: { id: s.lead.id, firstAutoReplyAt: now },
               data: { firstAutoReplyAt: null },
@@ -244,10 +245,10 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
       try {
         await prisma.lsaLead.update({
           where: { id: lead.id },
-          // A lost agency login or a quota pause means nothing went out, so put
-          // the lead back to send later. Any other failure ends the sequence.
+          // A lost login or a quota pause means nothing went out, so put the
+          // lead back to send later. Any other failure ends the sequence.
           data:
-            err instanceof AgencyConnectionError || err instanceof AdsQuotaPausedError
+            err instanceof AgencyConnectionError || err instanceof ClientLoginError || err instanceof AdsQuotaPausedError
               ? { followupIndex: lead.followupIndex, nextFollowupAt: lead.nextFollowupAt, sequenceComplete: false }
               : { nextFollowupAt: null },
         });

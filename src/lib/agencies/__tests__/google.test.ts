@@ -27,7 +27,6 @@ jest.mock("@/lib/agencies/connections", () => {
   };
 });
 
-import prisma from "@/lib/prisma";
 import {
   AgencyConnectionError,
   getConnectionSecrets,
@@ -35,21 +34,14 @@ import {
 } from "@/lib/agencies/connections";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import {
-  agencyForGbpLocation,
-  agencyForLsaCustomer,
   agencyManagerId,
   clearAgencyGoogleCache,
   getAgencyGoogleToken,
 } from "../google";
 
-const findMany = prisma.clientAccount.findMany as jest.Mock;
 const secrets = getConnectionSecrets as jest.Mock;
 const fetchMock = jest.fn();
 const ENV = { ...process.env };
-
-function mockClients(rows: { agencyId: string; gbpLocationIds: string | null; lsaCustomerId: string | null }[]) {
-  findMany.mockResolvedValue(rows);
-}
 
 function tokenOk(token = "tok") {
   fetchMock.mockResolvedValueOnce({
@@ -73,60 +65,7 @@ afterAll(() => {
   process.env = ENV;
 });
 
-describe("agencyForGbpLocation", () => {
-  it("maps a location or post name on a white-label client to its agency", async () => {
-    mockClients([{ agencyId: "a1", gbpLocationIds: "locations/9", lsaCustomerId: null }]);
-    expect(await agencyForGbpLocation("accounts/1/locations/9")).toBe("a1");
-    expect(await agencyForGbpLocation("accounts/1/locations/9/localPosts/5")).toBe("a1");
-  });
-
-  it("matches a bare id, a full name, and several in one field", async () => {
-    mockClients([{ agencyId: "a1", gbpLocationIds: "7, accounts/2/locations/8", lsaCustomerId: null }]);
-    expect(await agencyForGbpLocation("accounts/1/locations/7")).toBe("a1");
-    expect(await agencyForGbpLocation("accounts/2/locations/8")).toBe("a1");
-  });
-
-  it("doesn't match on part of an id", async () => {
-    mockClients([{ agencyId: "a1", gbpLocationIds: "91", lsaCustomerId: null }]);
-    expect(await agencyForGbpLocation("accounts/1/locations/9")).toBeNull();
-  });
-
-  it("is null for an id on no client (callers then use the house agency)", async () => {
-    mockClients([]);
-    expect(await agencyForGbpLocation("accounts/1/locations/9")).toBeNull();
-  });
-
-  it("maps a Magnet (house) client's location to Magnet, like any agency's", async () => {
-    mockClients([{ agencyId: "agency_magnet", gbpLocationIds: "locations/5", lsaCustomerId: null }]);
-    expect(await agencyForGbpLocation("accounts/1/locations/5")).toBe("agency_magnet");
-  });
-
-  it("an id listed on both a house and another agency's client maps to the other agency", async () => {
-    mockClients([
-      { agencyId: "a1", gbpLocationIds: "locations/5", lsaCustomerId: null },
-      { agencyId: "agency_magnet", gbpLocationIds: "locations/5", lsaCustomerId: null },
-    ]);
-    expect(await agencyForGbpLocation("locations/5")).toBe("a1");
-  });
-});
-
-describe("agencyForLsaCustomer", () => {
-  it("maps LSA ids with dashes, spaces and several in one field", async () => {
-    mockClients([{ agencyId: "a1", lsaCustomerId: "111, 439-351-0294", gbpLocationIds: null }]);
-    expect(await agencyForLsaCustomer("4393510294")).toBe("a1");
-    expect(await agencyForLsaCustomer("439-351-0294")).toBe("a1");
-    expect(await agencyForLsaCustomer("111")).toBe("a1");
-    expect(await agencyForLsaCustomer("222")).toBeNull();
-  });
-});
-
-it("loads every agency's clients that carry an id (Magnet's included)", async () => {
-  mockClients([]);
-  await agencyForLsaCustomer("1");
-  const where = JSON.stringify(findMany.mock.calls[0][0].where);
-  expect(where).not.toContain("WHITE_LABEL");
-  expect(where).toContain("lsaCustomerId");
-});
+// The id → client lookup moved to ClientDataSourceId (B3): platform/__tests__/data-source-ids.test.ts.
 
 describe("getAgencyGoogleToken", () => {
   it("refreshes with the platform OAuth client (no server-setting client)", async () => {

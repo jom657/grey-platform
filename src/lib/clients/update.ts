@@ -2,6 +2,7 @@ import type { ClientAccount, Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
+import { idFieldsOf, syncClientDataSourceIds } from "@/lib/platform/data-source-ids";
 import { clientAccountPatchSchema } from "./schema";
 import { syncClientAccountToMagnet } from "./sync-magnet";
 import { syncClientAccountToProjectOverview } from "./upsert";
@@ -28,7 +29,16 @@ export async function applyClientAccountPatch(
   const before = parsed.status
     ? await prisma.clientAccount.findUnique({ where: { id }, select: { status: true } })
     : null;
-  const updated = await prisma.clientAccount.update({ where: { id }, data });
+  // The GBP / LSA id fields are mirrored into ClientDataSourceId in the same
+  // transaction (an id on another client refuses the whole edit).
+  const idFields = idFieldsOf(parsed);
+  const updated = idFields
+    ? await prisma.$transaction(async (tx) => {
+        const row = await tx.clientAccount.update({ where: { id }, data });
+        await syncClientDataSourceIds(tx, id, idFields);
+        return row;
+      })
+    : await prisma.clientAccount.update({ where: { id }, data });
   clearAgencyGoogleCache();
   if (opts.syncMagnet !== false) await syncClientAccountToMagnet(updated);
   await syncClientAccountToProjectOverview(id).catch(() => {});

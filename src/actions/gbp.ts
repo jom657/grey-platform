@@ -17,11 +17,13 @@ import { draftReviewReply } from "@/lib/gbp/reply-drafter";
 import { pickVoiceExamples } from "@/lib/gbp/voice-examples";
 import { getOrCreateGbpConfig, pickGbpConfigPatch, type GbpConfigInput } from "@/lib/gbp/config";
 import { suggestLocationMatches } from "@/lib/gbp/mapping";
+import { resolveGbpLinkage, getClientGbpLocations } from "@/lib/gbp/linkage";
 import {
-  resolveGbpLinkage,
-  getClientGbpLocations,
-  parseGbpIds,
-} from "@/lib/gbp/linkage";
+  DataSourceIdTakenError,
+  clientExternalIds,
+  externalIdsByClient,
+  syncClientDataSourceIds,
+} from "@/lib/platform/data-source-ids";
 import type { GbpLocation, GbpReview } from "@/lib/gbp/types";
 
 const GBP_PATH = "/tools/gbp";
@@ -59,6 +61,13 @@ export type GbpClientRow = {
   hasConfig: boolean;
 };
 
+/** How many active GBP ids (ClientDataSourceId) each of these clients has. */
+async function gbpIdCounts(clientAccountIds: string[]): Promise<Map<string, number>> {
+  if (clientAccountIds.length === 0) return new Map();
+  const rows = await externalIdsByClient("GOOGLE_GBP", { id: { in: clientAccountIds } });
+  return new Map(rows.map((r) => [r.clientAccountId, r.ids.length]));
+}
+
 /** One row per active client for the GBP Automation overview table. Excludes
  *  clients disabled in the magnet warehouse (client_status = false), mirroring
  *  the LSA active-client rule — a cancelled client must drop out of the list. */
@@ -70,7 +79,6 @@ export async function listGbpClientRows(): Promise<GbpClientRow[]> {
       id: true,
       businessName: true,
       magnetClientId: true,
-      gbpLocationIds: true,
       project: { select: { name: true } },
       gbpConfig: { select: { enabled: true, monitorEnabled: true, replyMode: true } },
     },
@@ -91,11 +99,12 @@ export async function listGbpClientRows(): Promise<GbpClientRow[]> {
     visible = clients.filter((c) => c.magnetClientId != null && activeIds.has(c.magnetClientId));
   }
 
+  const counts = await gbpIdCounts(visible.map((c) => c.id));
   return visible.map((c) => ({
     clientAccountId: c.id,
     businessName: c.businessName,
     projectName: c.project?.name ?? null,
-    locationCount: parseGbpIds(c.gbpLocationIds).length,
+    locationCount: counts.get(c.id) ?? 0,
     enabled: c.gbpConfig?.enabled ?? false,
     monitorEnabled: c.gbpConfig?.monitorEnabled ?? false,
     replyMode: c.gbpConfig?.replyMode ?? "MANUAL",
@@ -119,14 +128,14 @@ export async function listGbpCancelledRows(): Promise<GbpClientRow[]> {
     select: {
       id: true,
       businessName: true,
-      gbpLocationIds: true,
       project: { select: { name: true } },
       gbpConfig: { select: { enabled: true, monitorEnabled: true, replyMode: true } },
     },
     orderBy: { businessName: "asc" },
   });
+  const counts = await gbpIdCounts(clients.map((c) => c.id));
   return clients
-    .map((c) => ({ c, count: parseGbpIds(c.gbpLocationIds).length }))
+    .map((c) => ({ c, count: counts.get(c.id) ?? 0 }))
     .filter(({ count }) => count > 0) // fetchable GBP only
     .map(({ c, count }) => ({
       clientAccountId: c.id,
@@ -261,8 +270,8 @@ export async function updateGbpConfig(clientAccountId: string, patch: Partial<Gb
 }
 
 // ---------------------------------------------------------------------------
-// Client <-> location mapping — driven by ClientAccount.gbpLocationIds (edited
-// on the Clients page). See src/lib/gbp/linkage.ts for the resolver.
+// Client <-> location mapping — driven by the client's GBP ids in
+// ClientDataSourceId (edited on the Clients page, which mirrors them there). See src/lib/gbp/linkage.ts for the resolver.
 // ---------------------------------------------------------------------------
 
 /** Locations from GBP not assigned to any client via the GBP id field. */
@@ -282,7 +291,7 @@ export async function listClientGbpLocations(clientAccountId: string): Promise<G
 }
 
 // ---------------------------------------------------------------------------
-// Auto-match backfill — seed ClientAccount.gbpLocationIds by fuzzy-matching
+// Auto-match backfill — seed the client's GBP ids by fuzzy-matching
 // unassigned GBP locations to clients by business name. Review-then-apply.
 // ---------------------------------------------------------------------------
 
@@ -346,7 +355,7 @@ export async function suggestGbpBackfill(): Promise<GbpBackfillSuggestion[]> {
   });
 }
 
-/** Append the chosen location ids to each client's gbpLocationIds (deduped). */
+/** Append the chosen location ids to each client's GBP ids (deduped): ClientDataSourceId plus the legacy column. */
 export async function applyGbpBackfill(
   assignments: { clientAccountId: string; locationId: string }[]
 ): Promise<{ applied: number; clients: number }> {
@@ -362,9 +371,9 @@ export async function applyGbpBackfill(
   for (const [clientAccountId, ids] of byClient) {
     const client = await prisma.clientAccount.findUnique({
       where: { id: clientAccountId },
-      select: { gbpLocationIds: true, magnetClientId: true, agencyId: true },
+      select: { magnetClientId: true, agencyId: true },
     });
-    const existing = parseGbpIds(client?.gbpLocationIds);
+    const existing = await clientExternalIds(clientAccountId, "GOOGLE_GBP");
     const added = ids.filter(
       (id) =>
         !existing.includes(id) &&
@@ -378,10 +387,22 @@ export async function applyGbpBackfill(
     );
     if (added.length === 0) continue;
     const merged = [...existing, ...added];
-    await prisma.clientAccount.update({
-      where: { id: clientAccountId },
-      data: { gbpLocationIds: merged.join(",") },
-    });
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.clientAccount.update({
+          where: { id: clientAccountId },
+          data: { gbpLocationIds: merged.join(",") },
+        });
+        await syncClientDataSourceIds(tx, clientAccountId, { GOOGLE_GBP: merged.join(",") });
+      });
+    } catch (err) {
+      // A location already on another client stays there; this client is skipped.
+      if (err instanceof DataSourceIdTakenError) {
+        console.warn(`[gbp] backfill skipped ${clientAccountId}: ${err.message}`);
+        continue;
+      }
+      throw err;
+    }
     // Narrow push to magnet (only gbp_location_ids, never creates a row).
     // Must not fail the hub write.
     clearAgencyGoogleCache();
@@ -434,15 +455,11 @@ export async function syncAllGbpClients(): Promise<{ clients: number; synced: nu
     console.error("[gbp] sync-all: listLocations failed, aborting:", e instanceof Error ? e.message : e);
     return { clients: 0, synced: 0, created: 0 };
   }
-  // Every client that has ≥1 GBP location assigned via the id field.
-  const clients = await prisma.clientAccount.findMany({
-    where: { gbpLocationIds: { not: null } },
-    select: { id: true, gbpLocationIds: true },
-  });
-  const withLocations = clients.filter((c) => parseGbpIds(c.gbpLocationIds).length > 0);
+  // Every client that has ≥1 GBP id (ClientDataSourceId).
+  const withLocations = await externalIdsByClient("GOOGLE_GBP");
   let synced = 0;
   let created = 0;
-  for (const { id } of withLocations) {
+  for (const { clientAccountId: id } of withLocations) {
     try {
       const r = await syncGbpReviewsForClient(id);
       synced += r.synced;

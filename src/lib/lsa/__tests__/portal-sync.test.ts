@@ -5,7 +5,11 @@ import prisma from "@/lib/prisma";
 // Magnet connects its session like any agency; no session, no sync.
 const customerAgency: Record<string, string> = { "111": "agency_magnet", "222": "agency_b", "333": "agency_c" };
 const sessions: Record<string, string> = { agency_magnet: "magnet-bot", agency_b: "bravo-bot" };
-jest.mock("@/lib/agencies/google", () => ({ agencyForLsaCustomer: async (id: string) => customerAgency[id] ?? null }));
+// The id's owner comes from ClientDataSourceId (B3).
+jest.mock("@/lib/platform/data-source-ids", () => ({
+  ownerOfExternalId: async (_service: string, id: string) =>
+    customerAgency[id] ? { clientAccountId: `client_${id}`, agencyId: customerAgency[id] } : null,
+}));
 jest.mock("@/lib/agencies/connections", () => {
   class AgencyConnectionError extends Error {}
   return {

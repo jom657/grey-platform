@@ -1,7 +1,8 @@
 import { listReviews, replyToReview, createLocalPost, uploadMedia } from "@/lib/gbp/api";
 
+// A location on no client (ClientDataSourceId) is team work on the house agency's login.
+jest.mock("@/lib/platform/data-source-ids", () => ({ ownerOfExternalId: async () => null }));
 jest.mock("@/lib/agencies/google", () => ({
-  agencyForGbpLocation: async () => null,
   getAgencyGoogleToken: jest.fn(async () => "AT"),
   dropAgencyGoogleToken: jest.fn(),
 }));

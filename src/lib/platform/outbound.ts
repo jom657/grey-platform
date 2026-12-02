@@ -13,6 +13,7 @@ export type OutboundChannel =
   | "whatsapp"
   | "gbp"
   | "lsa"
+  | "ads"
   | "social"
   | "wordpress"
   | "crm"

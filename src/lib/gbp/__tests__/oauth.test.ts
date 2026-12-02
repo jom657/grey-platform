@@ -2,24 +2,28 @@
  * @jest-environment node
  */
 // GBP has no server-setting login (Task B0). isGbpConfigured asks about one
-// agency's login (given directly, via a client, or via a location); there is no
-// default agency. isGbpSetUp is the team-wide "sign-in is set up here" check.
+// scope; there is no default agency. A client (or the client listing a location
+// in ClientDataSourceId) runs the per-client resolver's walk (B3); an agency asks
+// its own login or grey. isGbpSetUp is the team-wide "sign-in is set up here" check.
 jest.mock("@/lib/agencies/sign-in-links", () => ({ hasWorkingGoogle: jest.fn() }));
-jest.mock("@/lib/agencies/google", () => ({ agencyForGbpLocation: jest.fn() }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { clientAccount: { findUnique: jest.fn() } } }));
+jest.mock("@/lib/platform/data-source-ids", () => ({ ownerOfExternalId: jest.fn() }));
+jest.mock("@/lib/platform/client-login", () => ({ checkClientLogin: jest.fn() }));
 
-import prisma from "@/lib/prisma";
-import { agencyForGbpLocation } from "@/lib/agencies/google";
 import { hasWorkingGoogle } from "@/lib/agencies/sign-in-links";
+import { checkClientLogin } from "@/lib/platform/client-login";
+import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 import { isGbpConfigured, isGbpSetUp } from "@/lib/gbp/oauth";
 
 const working = hasWorkingGoogle as jest.Mock;
+const check = checkClientLogin as jest.Mock;
+const owner = ownerOfExternalId as jest.Mock;
 const OLD = process.env;
 
 beforeEach(() => {
   jest.clearAllMocks();
   process.env = { ...OLD, PLATFORM_GOOGLE_CLIENT_ID: "plat-id", PLATFORM_GOOGLE_CLIENT_SECRET: "plat-secret" };
   working.mockResolvedValue(true);
+  check.mockResolvedValue({ ok: true, kind: "AGENCY" });
 });
 afterAll(() => {
   process.env = OLD;
@@ -30,22 +34,22 @@ it("asks the given agency", async () => {
   expect(working).toHaveBeenLastCalledWith("agency_b", "GOOGLE_GBP");
 });
 
-it("a client's check asks its own agency", async () => {
-  (prisma.clientAccount.findUnique as jest.Mock).mockResolvedValue({ agencyId: "agency_b" });
-  await isGbpConfigured({ clientAccountId: "c1" });
-  expect(working).toHaveBeenLastCalledWith("agency_b", "GOOGLE_GBP");
-});
-
-it("an unknown client is not configured", async () => {
-  (prisma.clientAccount.findUnique as jest.Mock).mockResolvedValue(null);
-  expect(await isGbpConfigured({ clientAccountId: "nope" })).toBe(false);
+it("a client's check runs the per-client resolver's walk", async () => {
+  expect(await isGbpConfigured({ clientAccountId: "c1" })).toBe(true);
+  expect(check).toHaveBeenLastCalledWith("c1", "GOOGLE_GBP");
   expect(working).not.toHaveBeenCalled();
 });
 
-it("a location asks the agency of the client listing it, else the house agency", async () => {
-  (agencyForGbpLocation as jest.Mock).mockResolvedValueOnce("agency_b").mockResolvedValueOnce(null);
+it.each(["not_connected", "broken", "feature_off"])("a client whose walk fails (%s) is not configured", async (code) => {
+  check.mockResolvedValue({ ok: false, code });
+  expect(await isGbpConfigured({ clientAccountId: "c1" })).toBe(false);
+});
+
+it("a location asks the client listing it (ClientDataSourceId), else the house agency", async () => {
+  owner.mockResolvedValueOnce({ clientAccountId: "c_b", agencyId: "agency_b" }).mockResolvedValueOnce(null);
   await isGbpConfigured({ locationName: "accounts/1/locations/9" });
-  expect(working).toHaveBeenLastCalledWith("agency_b", "GOOGLE_GBP");
+  expect(owner).toHaveBeenCalledWith("GOOGLE_GBP", "accounts/1/locations/9");
+  expect(check).toHaveBeenLastCalledWith("c_b", "GOOGLE_GBP");
   await isGbpConfigured({ locationName: "accounts/1/locations/10" });
   expect(working).toHaveBeenLastCalledWith("agency_magnet", "GOOGLE_GBP");
 });

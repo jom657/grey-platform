@@ -15,6 +15,10 @@ jest.mock("@/lib/prisma", () => ({
     automation: { findUnique: jest.fn() },
     automationClient: { upsert: jest.fn(), findMany: jest.fn(async () => []) },
     clientAccount: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
+    // B3: ids live in ClientDataSourceId; logins come from the per-client resolver.
+    clientDataSourceId: { findUnique: jest.fn(async () => null), findMany: jest.fn(async () => []) },
+    clientConnection: { findUnique: jest.fn(async () => null) },
+    platformConnection: { findUnique: jest.fn(async () => null) },
     gbpAutomationConfig: { findMany: jest.fn(async () => []) },
     gbpReviewRecord: { findMany: jest.fn(async () => []), updateMany: jest.fn() },
     lsaAutomationConfig: { findUnique: jest.fn(), update: jest.fn(), upsert: jest.fn(), findMany: jest.fn(async () => []) },
@@ -46,12 +50,12 @@ jest.mock("@/lib/lsa/oauth", () => ({
 
 import { AgencyConnectionError } from "@/lib/agencies/connections";
 import {
-  agencyForGbpLocation,
-  agencyForLsaCustomer,
   clearAgencyGoogleCache,
   getAgencyGoogleToken,
   locationUsableByClient,
 } from "@/lib/agencies/google";
+import { ClientLoginError } from "@/lib/platform/client-login";
+import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 import { setPhotoEnrollment } from "@/actions/photos";
 import { toggleLsaAutomation } from "@/actions/lsa-automation";
 import { replyToReview } from "@/lib/gbp/api";
@@ -67,8 +71,69 @@ const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const fetchMock = jest.fn();
 const ENV = { ...process.env };
 
-function whiteLabelClients(rows: Record<string, unknown>[]) {
-  db.clientAccount.findMany.mockResolvedValue(rows);
+type Client = {
+  id?: string;
+  agencyId: string;
+  magnetClientId?: number;
+  businessName?: string;
+  status?: string;
+  lsaCustomerId: string | null;
+  gbpLocationIds: string | null;
+  agency?: { features: string[]; connections: unknown[] };
+};
+
+/** White-label clients with their ids in ClientDataSourceId (normalized like the backfill). */
+function whiteLabelClients(rows: Client[]) {
+  const list = rows.map((r) => ({ ...r, id: r.id ?? "c1" }));
+  const ids: { service: string; externalId: string; clientAccountId: string; agencyId: string }[] = [];
+  for (const c of list) {
+    for (const raw of (c.lsaCustomerId ?? "").split(",").filter(Boolean))
+      ids.push({ service: "GOOGLE_ADS", externalId: raw.replace(/\D/g, ""), clientAccountId: c.id, agencyId: c.agencyId });
+    for (const raw of (c.gbpLocationIds ?? "").split(",").filter(Boolean))
+      ids.push({ service: "GOOGLE_GBP", externalId: raw.trim(), clientAccountId: c.id, agencyId: c.agencyId });
+  }
+  const shape = (r: (typeof ids)[number]) => ({
+    active: true,
+    externalId: r.externalId,
+    dataSource: { clientAccountId: r.clientAccountId, clientAccount: { agencyId: r.agencyId } },
+  });
+  db.clientDataSourceId.findUnique.mockImplementation(
+    async ({ where }: { where: { service_externalId: { service: string; externalId: string } } }) => {
+      const k = where.service_externalId;
+      const r = ids.find((i) => i.service === k.service && i.externalId === k.externalId);
+      return r ? shape(r) : null;
+    },
+  );
+  db.clientDataSourceId.findMany.mockImplementation(
+    async ({ where }: { where: { service: string; dataSource?: { clientAccountId?: string } } }) =>
+      ids
+        .filter((i) => i.service === where.service)
+        .filter((i) => !where.dataSource?.clientAccountId || where.dataSource.clientAccountId === i.clientAccountId)
+        .map(shape),
+  );
+  const features = (c: Client) => c.agency?.features ?? ["tool:gbp", "tool:lsa"];
+  db.clientAccount.findMany.mockImplementation(async ({ where }: { where?: { id?: { in: string[] } } }) =>
+    list
+      .filter((c) => !where?.id || where.id.in.includes(c.id))
+      .map((c) => ({
+        id: c.id,
+        magnetClientId: c.magnetClientId ?? null,
+        businessName: c.businessName ?? "x",
+        status: c.status ?? "ACTIVE",
+        agency: { kind: "WHITE_LABEL", features: features(c) },
+      })),
+  );
+  db.clientAccount.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {
+    const c = list.find((x) => x.id === where.id);
+    return c ? { agencyId: c.agencyId, agency: { kind: "WHITE_LABEL", features: features(c) }, dataSources: [] } : null;
+  });
+  // An agency listed with no connections has no own login.
+  db.agencyConnection.findUnique.mockImplementation(
+    async ({ where }: { where: { agencyId_service: { agencyId: string } } }) => {
+      const c = list.find((x) => x.agencyId === where.agencyId_service.agencyId);
+      return c?.agency && c.agency.connections.length === 0 ? null : { id: "conn", status: "CONNECTED" };
+    },
+  );
 }
 
 function respond(status: number, body: unknown = {}) {
@@ -87,6 +152,7 @@ beforeEach(() => {
   global.fetch = fetchMock as unknown as typeof fetch;
   process.env.PLATFORM_GOOGLE_CLIENT_ID = "i";
   process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "s";
+  process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN = "dev";
   db.agency.findUnique.mockResolvedValue({ kind: "WHITE_LABEL", features: ["tool:gbp", "tool:lsa"] });
   db.clientAccount.findMany.mockResolvedValue([]);
 });
@@ -94,26 +160,28 @@ afterAll(() => {
   process.env = ENV;
 });
 
-describe("the id lookup", () => {
-  it("sees an id added a moment ago, instead of using our login from a stale cache", async () => {
+describe("the id lookup (ClientDataSourceId)", () => {
+  it("sees an id added a moment ago, instead of using a login from a stale cache", async () => {
     whiteLabelClients([]);
-    expect(await agencyForLsaCustomer("111")).toBeNull();
+    expect(await ownerOfExternalId("GOOGLE_ADS", "111")).toBeNull();
     whiteLabelClients([{ agencyId: "a1", lsaCustomerId: "111", gbpLocationIds: "9" }]);
-    expect(await agencyForLsaCustomer("111")).toBe("a1");
-    expect(await agencyForGbpLocation("accounts/1/locations/9")).toBe("a1");
+    expect(await ownerOfExternalId("GOOGLE_ADS", "111")).toEqual({ clientAccountId: "c1", agencyId: "a1" });
+    expect(await ownerOfExternalId("GOOGLE_GBP", "accounts/1/locations/9")).toEqual({ clientAccountId: "c1", agencyId: "a1" });
   });
 
-  it("locationUsableByClient refuses a stored row whose id left the white-label client", async () => {
-    db.clientAccount.findUnique.mockResolvedValue({ agencyId: "a1", agency: { kind: "WHITE_LABEL" } });
+  it("locationUsableByClient refuses a stored row whose id left the client", async () => {
     whiteLabelClients([]);
     expect(await locationUsableByClient("c1", "accounts/1/locations/9")).toBe(false);
     whiteLabelClients([{ agencyId: "a1", lsaCustomerId: null, gbpLocationIds: "9" }]);
     expect(await locationUsableByClient("c1", "accounts/1/locations/9")).toBe(true);
   });
 
-  it("locationUsableByClient allows a house client's location that is on no other agency's client", async () => {
-    db.clientAccount.findUnique.mockResolvedValue({ agencyId: "agency_magnet" });
-    expect(await locationUsableByClient("c1", "accounts/1/locations/9")).toBe(true);
+  it("locationUsableByClient: a Magnet client's location must be one of its own ids too (no house fallback)", async () => {
+    whiteLabelClients([]);
+    expect(await locationUsableByClient("c_magnet", "accounts/1/locations/9")).toBe(false);
+    whiteLabelClients([{ id: "c_magnet", agencyId: "agency_magnet", lsaCustomerId: null, gbpLocationIds: "9" }]);
+    expect(await locationUsableByClient("c_magnet", "accounts/1/locations/9")).toBe(true);
+    expect(await locationUsableByClient("c_other", "accounts/1/locations/9")).toBe(false);
   });
 });
 
@@ -165,7 +233,9 @@ describe("a dead cached token", () => {
     respond(200, { access_token: "old", expires_in: 3600 }); // first token
     respond(401); // Google rejects it
     fetchMock.mockResolvedValueOnce({ ok: false, status: 400, text: async () => '{"error":"invalid_grant"}' });
-    await expect(replyToReview("accounts/1/locations/9", "r", "x")).rejects.toBeInstanceOf(AgencyConnectionError);
+    const err = await replyToReview("accounts/1/locations/9", "r", "x").catch((e) => e);
+    expect(err).toBeInstanceOf(ClientLoginError);
+    expect(err.code).toBe("broken");
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 

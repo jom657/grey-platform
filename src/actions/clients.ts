@@ -11,6 +11,7 @@ import prisma from "@/lib/prisma";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
+import { idFieldsOf, syncClientDataSourceIds } from "@/lib/platform/data-source-ids";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
@@ -201,7 +202,15 @@ export async function createClientAccount(
 ): Promise<ClientAccountWithProject> {
   await requireAdminOrManager();
   const parsed = clientAccountCreateSchema.parse(input);
-  const created = await prisma.clientAccount.create({ data: parsed });
+  // GBP / LSA ids also go into ClientDataSourceId, in the same transaction.
+  const idFields = idFieldsOf(parsed);
+  const created = idFields
+    ? await prisma.$transaction(async (tx) => {
+        const row = await tx.clientAccount.create({ data: parsed });
+        await syncClientDataSourceIds(tx, row.id, idFields);
+        return row;
+      })
+    : await prisma.clientAccount.create({ data: parsed });
   // New clients get their Vaultwarden collection right away (best-effort, async).
   void enqueueVaultCollection(created.id);
   queueClientDriveFolder(created.id);

@@ -1,11 +1,4 @@
-import {
-  agencyForLsaCustomer,
-  agencyManagerId,
-  dropAgencyGoogleToken,
-  getAgencyGoogleToken,
-} from "@/lib/agencies/google";
-import { adsDeveloperToken } from "./oauth";
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { forgetLsaLogin, lsaLoginFor } from "./login";
 import {
   AccountReport,
   AccountReportSearchResponse,
@@ -86,23 +79,16 @@ function buildDetailedLeadReportsUrl(
   );
 }
 
-/** The agency that owns this customer id (house agency when no client lists it). */
-async function agencyOf(customerId: string): Promise<string> {
-  return (await agencyForLsaCustomer(customerId)) ?? HOUSE_AGENCY_ID;
-}
-
-/** The manager account a report runs under: the owning agency's (Magnet's included). */
+/** The manager account a report runs under: the one the customer's resolved login carries. */
 async function managerFor(customerId: string): Promise<string | undefined> {
-  return agencyManagerId(await agencyOf(customerId));
+  return (await lsaLoginFor(customerId)).managerId;
 }
 
 async function authedJson<T>(url: string, customerId: string, retried = false): Promise<T> {
-  const agencyId = await agencyOf(customerId);
-  const token = await getAgencyGoogleToken(agencyId, "GOOGLE_ADS");
-  const developerToken = adsDeveloperToken();
+  const { token, developerToken } = await lsaLoginFor(customerId);
 
-  // Local Services API only requires OAuth2; developer-token is optional
-  // and only sent when explicitly configured.
+  // Local Services API only requires OAuth2; the platform developer token is
+  // sent along when set.
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
   };
@@ -110,9 +96,9 @@ async function authedJson<T>(url: string, customerId: string, retried = false): 
 
   const res = await fetch(url, { headers });
 
-  // A cached agency token can die early; refreshing notices a revoked grant.
+  // A cached token can die early; refreshing notices a revoked grant.
   if (res.status === 401 && !retried) {
-    dropAgencyGoogleToken(agencyId, "GOOGLE_ADS");
+    await forgetLsaLogin(customerId);
     return authedJson<T>(url, customerId, true);
   }
 
@@ -145,7 +131,7 @@ export async function fetchAccountReport(
   const managerCustomerId = await managerFor(customerId);
   if (!managerCustomerId) {
     throw new LsaApiError(
-      "This agency's Google Ads manager account isn't connected.",
+      "This client's Google Ads login has no manager account.",
       customerId
     );
   }
@@ -181,7 +167,7 @@ export async function fetchSmsLeadCount(
   endDate: string,
   opts?: { bypassCache?: boolean }
 ): Promise<number> {
-  const managerCustomerId = await managerFor(customerId);
+  const managerCustomerId = await managerFor(customerId).catch(() => undefined);
   if (!managerCustomerId) return 0;
 
   const cache = getSmsCache();

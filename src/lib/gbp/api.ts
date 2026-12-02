@@ -1,5 +1,7 @@
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
-import { agencyForGbpLocation, dropAgencyGoogleToken, getAgencyGoogleToken } from "@/lib/agencies/google";
+import { dropAgencyGoogleToken, getAgencyGoogleToken } from "@/lib/agencies/google";
+import { accessTokenOf, forgetClientLogin, resolveClientLogin } from "@/lib/platform/client-login";
+import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { parseLocation, parseReview } from "./parse";
 import type { GbpLocation, GbpReview } from "./types";
@@ -11,25 +13,38 @@ const V4 = "https://mybusiness.googleapis.com/v4";
 const REVIEW_PAGE_CAP = 5;
 const REQUEST_TIMEOUT_MS = 30_000;
 
+/** Whose login a call uses: a client's (resolveClientLogin) or, for team-wide listings, an agency's. */
+type Who = { clientAccountId: string } | { agencyId: string };
+type On = { clientAccountId?: string | null; agencyId?: string | null; location?: string; retried?: boolean };
+
 /**
- * The agency whose login this call uses: the caller's, else the agency of the
- * client that lists the location (from the URL, so new endpoints are covered
- * without another code path), else the house agency. Every agency, Magnet
- * included, resolves own login → grey → fail; there is no server-setting login.
+ * The client whose GBP id (ClientDataSourceId) the location is, from the caller
+ * or the URL, so new endpoints are covered without another code path. That
+ * client's login is resolved per client (its own → its agency's → grey). An
+ * agency listing passes its agency; a location on no client is team work and
+ * runs on the house agency (never a server-setting login).
  */
-async function agencyFor(url: string, on: { agencyId?: string | null; location?: string }): Promise<string> {
-  if (on.agencyId) return on.agencyId;
+async function whoFor(url: string, on: On): Promise<Who> {
+  if (on.clientAccountId) return { clientAccountId: on.clientAccountId };
+  if (on.agencyId) return { agencyId: on.agencyId };
   const location = on.location ?? url.match(/locations\/[^/:?]+/)?.[0];
-  return (location ? await agencyForGbpLocation(location) : null) ?? HOUSE_AGENCY_ID;
+  const owner = location ? await ownerOfExternalId("GOOGLE_GBP", location) : null;
+  return owner ? { clientAccountId: owner.clientAccountId } : { agencyId: HOUSE_AGENCY_ID };
 }
 
-async function authed(
-  url: string,
-  init: RequestInit = {},
-  on: { agencyId?: string | null; location?: string; retried?: boolean } = {}
-): Promise<Response> {
-  const agencyId = await agencyFor(url, on);
-  const token = await getAgencyGoogleToken(agencyId, "GOOGLE_GBP");
+async function tokenFor(who: Who): Promise<string> {
+  if ("clientAccountId" in who) return accessTokenOf(await resolveClientLogin(who.clientAccountId, "GOOGLE_GBP"));
+  return getAgencyGoogleToken(who.agencyId, "GOOGLE_GBP");
+}
+
+async function forget(who: Who): Promise<void> {
+  if ("clientAccountId" in who) await forgetClientLogin(who.clientAccountId, "GOOGLE_GBP");
+  else dropAgencyGoogleToken(who.agencyId, "GOOGLE_GBP");
+}
+
+async function authed(url: string, init: RequestInit = {}, on: On = {}): Promise<Response> {
+  const who = await whoFor(url, on);
+  const token = await tokenFor(who);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -38,11 +53,11 @@ async function authed(
       signal: ctrl.signal,
       headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` },
     });
-    // A cached agency token can die early. Refreshing notices a revoked grant,
-    // which marks the connection broken and stops here.
+    // A cached token can die early. Refreshing notices a revoked grant, which
+    // marks the connection broken and stops here.
     if (res.status === 401 && !on.retried) {
-      dropAgencyGoogleToken(agencyId, "GOOGLE_GBP");
-      return authed(url, init, { ...on, agencyId, retried: true });
+      await forget(who);
+      return authed(url, init, { ...who, retried: true });
     }
     if (!res.ok) {
       throw new Error(`GBP ${init.method ?? "GET"} ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -62,19 +77,32 @@ const locationsCache = new Map<string, { at: number; data: GbpLocation[] }>();
 /** All locations under the agency account(s). Cached for a few minutes; pass
  *  `force` to bypass the cache after linking changes. */
 export async function listLocations(force = false, agencyId: string | null = null): Promise<GbpLocation[]> {
-  const cacheKey = agencyId ?? HOUSE_AGENCY_ID;
+  return listLocationsAs({ agencyId: agencyId ?? HOUSE_AGENCY_ID }, agencyId ?? HOUSE_AGENCY_ID, force);
+}
+
+/**
+ * Every location this client's resolved login can see (its own, its agency's or
+ * the grey account's). Cached per Google user (credentialKey), so clients on one
+ * login share one listing. Throws ClientLoginError when it has no usable login.
+ */
+export async function listClientLocations(clientAccountId: string, force = false): Promise<GbpLocation[]> {
+  const login = await resolveClientLogin(clientAccountId, "GOOGLE_GBP");
+  return listLocationsAs({ clientAccountId }, `login:${login.credentialKey}`, force);
+}
+
+async function listLocationsAs(who: Who, cacheKey: string, force: boolean): Promise<GbpLocation[]> {
   const cached = locationsCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.at < LOCATIONS_TTL_MS) {
     return cached.data;
   }
-  const acc = (await (await authed(`${ACCT}/accounts`, {}, { agencyId })).json()) as { accounts?: { name: string }[] };
+  const acc = (await (await authed(`${ACCT}/accounts`, {}, who)).json()) as { accounts?: { name: string }[] };
   const out: GbpLocation[] = [];
   for (const a of acc.accounts ?? []) {
     const mask = "readMask=name,title,storefrontAddress,metadata";
     let pageToken: string | undefined;
     do {
       const pt = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";
-      const loc = (await (await authed(`${INFO}/${a.name}/locations?${mask}&pageSize=100${pt}`, {}, { agencyId })).json()) as {
+      const loc = (await (await authed(`${INFO}/${a.name}/locations?${mask}&pageSize=100${pt}`, {}, who)).json()) as {
         locations?: { name?: string }[];
         nextPageToken?: string;
       };
@@ -168,17 +196,23 @@ export async function deleteReply(locationName: string, reviewId: string): Promi
 /** Create a STANDARD "What's new" local post. Returns the created resource name. */
 export async function createLocalPost(
   locationName: string,
-  opts: { summary: string; cta?: { actionType: string; url: string } | null; mediaSourceUrl?: string | null }
+  opts: {
+    summary: string;
+    cta?: { actionType: string; url: string } | null;
+    mediaSourceUrl?: string | null;
+    /** The client whose location it is (already checked by the caller); else found from the location. */
+    clientAccountId?: string | null;
+  }
 ): Promise<string> {
   assertOutboundAllowed("gbp", locationName);
   const body: Record<string, unknown> = { languageCode: "en", summary: opts.summary, topicType: "STANDARD" };
   if (opts.cta) body.callToAction = { actionType: opts.cta.actionType, url: opts.cta.url };
   if (opts.mediaSourceUrl) body.media = [{ mediaFormat: "PHOTO", sourceUrl: opts.mediaSourceUrl }];
-  const res = await authed(`${V4}/${locationName}/localPosts`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  const res = await authed(
+    `${V4}/${locationName}/localPosts`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    { clientAccountId: opts.clientAccountId ?? null },
+  );
   return ((await res.json()) as { name?: string }).name ?? "";
 }
 

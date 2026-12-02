@@ -25,11 +25,12 @@ jest.mock("@/lib/agencies/scope", () => ({
   getAgencyScope: jest.fn(async () => null),
   scopedMagnetClientIds: jest.fn(async () => null),
 }));
-jest.mock("@/lib/agencies/google", () => ({
-  agencyForLsaCustomer: jest.fn(async () => null),
-  agencyManagerId: jest.fn(),
-  getAgencyGoogleToken: jest.fn(),
-}));
+// B3: an LSA id's owner comes from ClientDataSourceId (no agencyForLsaCustomer).
+jest.mock("@/lib/platform/data-source-ids", () => ({ ownerOfExternalId: jest.fn(async () => null) }));
+jest.mock("@/lib/agencies/connections", () => {
+  class AgencyConnectionError extends Error {}
+  return { AgencyConnectionError, getConnectionSecrets: jest.fn() };
+});
 jest.mock("@/lib/google-drive", () => ({
   isDriveConfigured: () => true,
   ensureChildFolder: jest.fn(async () => "rec-folder"),
@@ -43,7 +44,8 @@ jest.mock("../clients", () => ({
 }));
 
 import { listLsaAccounts } from "@/actions/lsa-automation";
-import { agencyForLsaCustomer } from "@/lib/agencies/google";
+import { AgencyConnectionError, getConnectionSecrets } from "@/lib/agencies/connections";
+import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 import { getAgencyScope, scopedMagnetClientIds } from "@/lib/agencies/scope";
 import prisma from "@/lib/prisma";
 import { whiteLabelLsaRows } from "../clients";
@@ -125,11 +127,42 @@ describe("recordings folder", () => {
 });
 
 describe("portal sync", () => {
-  it("refuses an agency with no LSA portal session of its own (never another agency's session)", async () => {
-    (agencyForLsaCustomer as jest.Mock).mockResolvedValue("a1");
+  const secrets = getConnectionSecrets as jest.Mock;
+  const owner = ownerOfExternalId as jest.Mock;
+  beforeEach(() => {
     db.lsaLead.findUnique.mockResolvedValue({ id: "l1", lsaCustomerId: "333" });
     db.lsaAutomationConfig.findUnique.mockResolvedValue({ portalSyncEnabled: true });
+  });
+
+  it("refuses an agency with no LSA portal session of its own (never another agency's session)", async () => {
+    owner.mockResolvedValue({ clientAccountId: "c1", agencyId: "a1" });
+    secrets.mockRejectedValue(new AgencyConnectionError("LSA_PORTAL", null));
+    expect(await syncLeadStatus("333", "l1", "BOOKED")).toMatchObject({ ok: false, code: "ACCESS_DENIED" });
+    expect(secrets).toHaveBeenCalledWith("a1", "LSA_PORTAL");
+    expect(secrets).not.toHaveBeenCalledWith("agency_magnet", "LSA_PORTAL");
+    expect(db.lsaLead.update).not.toHaveBeenCalled();
+  });
+
+  it("stays off for a grey-only agency: the grey Ads manager brings no portal session", async () => {
+    owner.mockResolvedValue({ clientAccountId: "c_grey", agencyId: "agency_grey" });
+    secrets.mockRejectedValue(new AgencyConnectionError("LSA_PORTAL", null));
     expect(await syncLeadStatus("333", "l1", "BOOKED")).toMatchObject({ ok: false, code: "ACCESS_DENIED" });
     expect(db.lsaLead.update).not.toHaveBeenCalled();
+  });
+
+  it("an id on no client has no agency, so no session is read (no house fallback)", async () => {
+    owner.mockResolvedValue(null);
+    expect(await syncLeadStatus("333", "l1", "BOOKED")).toMatchObject({ ok: false, code: "ACCESS_DENIED" });
+    expect(secrets).not.toHaveBeenCalled();
+  });
+
+  it("agency A's customer id uses agency A's session even when agency B is asking", async () => {
+    owner.mockResolvedValue({ clientAccountId: "c_a", agencyId: "agency_a" });
+    secrets.mockImplementation(async (agencyId: string) => {
+      if (agencyId !== "agency_a") throw new AgencyConnectionError("LSA_PORTAL", null);
+      return { session: "" };
+    });
+    await syncLeadStatus("333", "l1", "BOOKED");
+    expect(secrets.mock.calls.map((c) => c[0])).toEqual(["agency_a"]);
   });
 });

@@ -1,12 +1,13 @@
 // Whether GBP work has a login. There is no server-setting GBP login (Task B0):
-// every call resolves its agency's own GOOGLE_GBP connection, else the platform
-// grey account (src/lib/agencies/google.ts). Magnet is an agency like any other,
-// so one agency's login health never decides another agency's work.
-import prisma from "@/lib/prisma";
+// client work resolves per client (src/lib/platform/client-login.ts), team-wide
+// work its agency's own GOOGLE_GBP connection, else the platform grey account.
+// Magnet is an agency like any other, so one agency's login health never
+// decides another agency's work.
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
-import { agencyForGbpLocation } from "@/lib/agencies/google";
 import { googleClientFor } from "@/lib/agencies/google-oauth";
 import { hasWorkingGoogle } from "@/lib/agencies/sign-in-links";
+import { checkClientLogin } from "@/lib/platform/client-login";
+import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 
 export class GbpOauthError extends Error {
   constructor(message: string) {
@@ -15,25 +16,28 @@ export class GbpOauthError extends Error {
   }
 }
 
-/** Whose GBP login: an agency, a client (its agency), or a location (the agency of the client listing it). */
+/** Whose GBP login: an agency, a client, or a location (the client listing it in ClientDataSourceId). */
 export type GbpScope = { agencyId: string } | { clientAccountId: string } | { locationName: string };
 
-async function agencyOf(scope: GbpScope): Promise<string | null> {
-  if ("agencyId" in scope) return scope.agencyId;
-  if ("clientAccountId" in scope) {
-    const c = await prisma.clientAccount.findUnique({ where: { id: scope.clientAccountId }, select: { agencyId: true } });
-    return c?.agencyId ?? null;
-  }
-  return (await agencyForGbpLocation(scope.locationName)) ?? HOUSE_AGENCY_ID;
-}
-
 /**
- * True when this scope's agency has a working GBP login (own CONNECTED, or grey
- * with no own row). Callers must say whose work it is: there is no default.
+ * True when this scope has a working GBP login. A client (or a location's
+ * client) runs the per-client resolver's walk (its own → its agency's → grey,
+ * BROKEN stops, `tool:gbp` checked); an agency checks its own login or grey; a
+ * location on no client is team work on the house agency. Callers must say
+ * whose work it is: there is no default.
  */
 export async function isGbpConfigured(scope: GbpScope): Promise<boolean> {
   if (!isGbpSetUp()) return false;
-  const agencyId = await agencyOf(scope);
+  let clientAccountId: string | null = null;
+  let agencyId: string | null = null;
+  if ("clientAccountId" in scope) clientAccountId = scope.clientAccountId;
+  else if ("agencyId" in scope) agencyId = scope.agencyId;
+  else {
+    const owner = await ownerOfExternalId("GOOGLE_GBP", scope.locationName);
+    if (owner) clientAccountId = owner.clientAccountId;
+    else agencyId = HOUSE_AGENCY_ID;
+  }
+  if (clientAccountId) return (await checkClientLogin(clientAccountId, "GOOGLE_GBP")).ok;
   return !!agencyId && (await hasWorkingGoogle(agencyId, "GOOGLE_GBP"));
 }
 

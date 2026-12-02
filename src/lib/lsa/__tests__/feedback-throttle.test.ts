@@ -12,11 +12,10 @@ import { autoSubmitRatingsForCustomer, AUTO_SUBMIT_PER_RUN } from "@/lib/lsa/aut
 import { submitRatingOnce } from "@/lib/lsa/submit-rating";
 import prisma from "@/lib/prisma";
 
-jest.mock("@/lib/agencies/google", () => ({
-  agencyForLsaCustomer: jest.fn().mockResolvedValue(null),
-  agencyManagerId: jest.fn().mockResolvedValue("999"),
-  dropAgencyGoogleToken: jest.fn(),
-  getAgencyGoogleToken: jest.fn().mockResolvedValue("tok"),
+// The customer's resolved login (B3: ClientDataSourceId owner → resolveClientLogin).
+jest.mock("@/lib/lsa/login", () => ({
+  lsaLoginFor: jest.fn().mockResolvedValue({ clientAccountId: "c1", token: "tok", developerToken: "dev", managerId: "999" }),
+  forgetLsaLogin: jest.fn(),
 }));
 jest.mock("@/lib/lsa/oauth", () => ({
   adsDeveloperToken: () => "dev",

@@ -1,6 +1,5 @@
-import { agencyForLsaCustomer } from "@/lib/agencies/google";
+import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 import { AgencyConnectionError, getConnectionSecrets } from "@/lib/agencies/connections";
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import prisma from "@/lib/prisma";
 import { LsaLeadStatus } from "@prisma/client";
 import { outboundAllowed } from "@/lib/platform/outbound";
@@ -104,11 +103,14 @@ export async function syncLeadStatus(
     return { ok: false, code: "LEAD_NOT_FOUND", error: "Lead not found for this account" };
   }
   // Every agency (Magnet included) syncs on its own portal session; without an
-  // LSA_PORTAL connection there is no sync. Never another agency's session.
-  const agencyId = (await agencyForLsaCustomer(lsaCustomerId)) ?? HOUSE_AGENCY_ID;
-  let session: string;
+  // LSA_PORTAL connection there is no sync (an agency on the grey Ads manager has
+  // none, so it gets no portal sync). Never another agency's session. The agency
+  // is the one whose client lists the id (ClientDataSourceId); an id on no
+  // client has no agency, so no sync.
+  const owner = await ownerOfExternalId("GOOGLE_ADS", lsaCustomerId);
+  let session = "";
   try {
-    session = (await getConnectionSecrets(agencyId, "LSA_PORTAL")).session ?? "";
+    if (owner) session = (await getConnectionSecrets(owner.agencyId, "LSA_PORTAL")).session ?? "";
   } catch (err) {
     if (!(err instanceof AgencyConnectionError)) throw err;
     session = "";

@@ -8,8 +8,8 @@
 // agency's client only ever reaches its own agency's row. There is no house
 // branch and no server-setting login: Magnet is walked like every agency.
 //
-// Agency-level work (no client: Gmail, Drive, and the GBP/LSA callers until B3)
-// runs the same walk without the client step, through resolveAgencyGoogle in
+// Agency-level work (no client: Gmail, Drive, team-wide GBP listings) runs the
+// same walk without the client step, through resolveAgencyGoogle in
 // src/lib/agencies/google.ts. There is no second copy of the order.
 import { google } from "googleapis";
 import prisma from "@/lib/prisma";
@@ -20,7 +20,7 @@ import type { AgencyService } from "@/lib/agencies/constants";
 import { agencyHasFeature } from "@/lib/agencies/features";
 import { googleClientFor, type AgencyGoogleService } from "@/lib/agencies/google-oauth";
 import { PlatformConnectionError, platformConnectionState } from "./connections";
-import { getPlatformGoogleToken, platformGoogleClient, type OAuth2Client } from "./google";
+import { dropPlatformGoogleToken, getPlatformGoogleToken, platformGoogleClient, type OAuth2Client } from "./google";
 
 /** Per-client Google services (ClientConnection / ClientDataSource.service). */
 export const CLIENT_GOOGLE_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GA", "GOOGLE_GSC"] as const;
@@ -299,13 +299,10 @@ export async function resolveLogin(t: LoginTarget): Promise<WalkedLogin> {
   };
 }
 
-/**
- * The login for this client's work on this service. Throws ClientLoginError:
- * `feature_off` when the client's agency lacks the feature, `broken` when the
- * login the walk stops at is BROKEN or was just revoked, `not_connected` when
- * there is none (or, for Ads, no platform developer token).
- */
-export async function resolveClientLogin(clientAccountId: string, service: GoogleService): Promise<ResolvedLogin> {
+type ClientTarget = { target: LoginTarget; developerToken?: string };
+
+/** The resolver's preamble: the client's agency, the feature gate, the Ads developer token and the pin. */
+async function clientTarget(clientAccountId: string, service: GoogleService): Promise<ClientTarget> {
   const client = await prisma.clientAccount.findUnique({
     where: { id: clientAccountId },
     select: {
@@ -320,17 +317,40 @@ export async function resolveClientLogin(clientAccountId: string, service: Googl
 
   let developerToken: string | undefined;
   if (service === "GOOGLE_ADS") {
-    developerToken = process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-    if (!developerToken) throw new ClientLoginError("not_connected", service);
+    developerToken = adsDeveloperTokenOrThrow(service);
   }
 
   const rawPin = client.dataSources[0]?.pinned ?? null;
   if (rawPin !== null && !KINDS.includes(rawPin as LoginKind)) throw new ClientLoginError("not_connected", service);
   const pinned = rawPin as LoginKind | null;
+  return { target: { service, agencyId: client.agencyId, clientAccountId, pinned }, developerToken };
+}
+
+function adsDeveloperTokenOrThrow(service: LoginService): string {
+  const token = process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
+  if (!token) throw new ClientLoginError("not_connected", service);
+  return token;
+}
+
+/** Access token only: a refresh inside googleapis would skip the BROKEN marking. */
+function accessTokenAuth(accessToken: string): OAuth2Client {
+  const auth = new google.auth.OAuth2();
+  auth.setCredentials({ access_token: accessToken });
+  return auth;
+}
+
+/**
+ * The login for this client's work on this service. Throws ClientLoginError:
+ * `feature_off` when the client's agency lacks the feature, `broken` when the
+ * login the walk stops at is BROKEN or was just revoked, `not_connected` when
+ * there is none (or, for Ads, no platform developer token).
+ */
+export async function resolveClientLogin(clientAccountId: string, service: GoogleService): Promise<ResolvedLogin> {
+  const { target, developerToken } = await clientTarget(clientAccountId, service);
 
   let login: WalkedLogin;
   try {
-    login = await resolveLogin({ service, agencyId: client.agencyId, clientAccountId, pinned });
+    login = await resolveLogin(target);
   } catch (err) {
     if (err instanceof AgencyConnectionError) throw new ClientLoginError("broken", service, "AGENCY");
     if (err instanceof PlatformConnectionError) {
@@ -339,14 +359,75 @@ export async function resolveClientLogin(clientAccountId: string, service: Googl
     throw err;
   }
 
-  // Access token only: a refresh inside googleapis would skip the BROKEN marking above.
-  const auth = new google.auth.OAuth2();
-  auth.setCredentials({ access_token: login.accessToken });
   return {
     kind: login.kind,
-    auth,
+    auth: accessTokenAuth(login.accessToken),
     ...(developerToken ? { developerToken } : {}),
     ...(login.managerCustomerId ? { managerCustomerId: login.managerCustomerId } : {}),
+    credentialKey: login.credentialKey,
+  };
+}
+
+/** The access token a ResolvedLogin carries. */
+export function accessTokenOf(login: ResolvedLogin): string {
+  return String(login.auth.credentials.access_token ?? "");
+}
+
+export type LoginCheck = { ok: true; kind: LoginKind } | { ok: false; code: ClientLoginErrorCode };
+
+/**
+ * Readiness without fetching a token: the same preamble and walk as
+ * resolveClientLogin (feature gate, developer token, pin, client → agency →
+ * grey, BROKEN stops). A revoked grant is still only noticed on the real call.
+ */
+export async function checkClientLogin(clientAccountId: string, service: GoogleService): Promise<LoginCheck> {
+  try {
+    const { target } = await clientTarget(clientAccountId, service);
+    const picked = await pickLogin(target);
+    return { ok: true, kind: picked.kind };
+  } catch (err) {
+    if (err instanceof ClientLoginError) return { ok: false, code: err.code };
+    if (err instanceof AgencyConnectionError) return { ok: false, code: "broken" };
+    throw err;
+  }
+}
+
+/**
+ * After Google rejects this client's token (401): drop every cached token the
+ * walk could have used for it, so the next resolve refreshes and notices a
+ * revoked grant.
+ */
+export async function forgetClientLogin(clientAccountId: string, service: GoogleService): Promise<void> {
+  dropClientLoginToken(clientAccountId, service);
+  const client = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { agencyId: true } });
+  if (client) dropAgencyLoginToken(client.agencyId, service);
+  if (GREY_SERVICES.includes(service)) dropPlatformGoogleToken();
+}
+
+/**
+ * The grey Ads manager's own login (for linking clients to it, spec §6.1 "Grey
+ * Ads"): the grey step of the same walk, pinned, plus the platform developer
+ * token. Throws ClientLoginError not_connected / broken.
+ */
+export async function resolveGreyAdsLogin(): Promise<ResolvedLogin & { managerCustomerId: string; developerToken: string }> {
+  const developerToken = adsDeveloperTokenOrThrow("GOOGLE_ADS");
+  // The grey step never reads the agency; the pin keeps the walk on it alone.
+  const target: LoginTarget = { service: "GOOGLE_ADS", agencyId: "", pinned: "GREY" };
+  let login: WalkedLogin;
+  try {
+    login = await resolveLogin(target);
+  } catch (err) {
+    if (err instanceof PlatformConnectionError) {
+      throw new ClientLoginError(err.reason === "revoked" ? "broken" : "not_connected", "GOOGLE_ADS", "GREY");
+    }
+    throw err;
+  }
+  if (!login.managerCustomerId) throw new ClientLoginError("not_connected", "GOOGLE_ADS", "GREY");
+  return {
+    kind: login.kind,
+    auth: accessTokenAuth(login.accessToken),
+    developerToken,
+    managerCustomerId: login.managerCustomerId,
     credentialKey: login.credentialKey,
   };
 }
