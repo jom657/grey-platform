@@ -28,6 +28,8 @@ jest.mock("@/components/dashboard/ClientRequestLauncher", () => ({ ClientRequest
 jest.mock("@/components/tour/TourLaunchBadge", () => ({ TourLaunchBadge: () => null }));
 jest.mock("@/components/analytics/LeadsSparkline", () => ({ LeadsSparkline: () => null }));
 jest.mock("@/components/dashboard/company-pulse", () => ({ CompanyPulse: () => null }));
+const mockGetPulse = jest.fn(async () => ({ totalOverdue: 0 }));
+jest.mock("@/lib/dashboard/pulse", () => ({ getPulse: (...a: unknown[]) => (mockGetPulse as (...x: unknown[]) => unknown)(...a) }));
 jest.mock("@/actions/analytics", () => {
   const metric = { current: 0, prior: 0, deltaPct: null, fb: 0, google: 0, ghlForms: 0, lsa: 0 };
   return {

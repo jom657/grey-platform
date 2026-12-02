@@ -16,6 +16,7 @@
     "db:seed:canary": "tsx prisma/seed-canary.ts",
     "test:tenant": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/tenant/__tests__/tenant-db.integration.test.ts src/lib/tenant/__tests__/project-agency.integration.test.ts",
     "test:completion": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/__tests__/task-completion.integration.test.ts",
+    "test:pulse": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/dashboard/__tests__/pulse.test.ts",
     "test:notifications": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/notifications/__tests__/overdue-job.integration.test.ts src/app/api/notifications/__tests__/check-budget.test.ts",
     "test:fk-indexes": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/__tests__/fk-index-coverage.test.ts"
   },

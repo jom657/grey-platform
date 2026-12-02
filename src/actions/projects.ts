@@ -713,6 +713,9 @@ export async function copyProject(projectId: string): Promise<ProjectState> {
           position: task.position,
           priority: task.priority,
           dueDate: task.dueDate,
+          // Keep when it was finished (the done-column trigger keeps an explicit value),
+          // otherwise a copied done task is stamped now and spikes the weekly trend.
+          completedAt: task.completedAt,
           columnId: newColumnId,
           projectId: newProject.id,
           subprojectId: newCol.subprojectId,

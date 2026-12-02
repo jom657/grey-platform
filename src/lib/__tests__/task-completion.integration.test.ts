@@ -10,6 +10,10 @@ import { assertPlatformDatabase } from "@/lib/platform/db-guard";
 
 const URL_ = process.env.TENANT_TEST_DATABASE_URL;
 const run = URL_ ? describe : describe.skip;
+jest.setTimeout(90_000); // copyProject loads the whole actions module graph
+
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn() }));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: process.env.A3_COPY_USER } })) }));
 
 run("task completion maintained by the database", () => {
   const tag = `A3_${randomBytes(3).toString("hex")}`;
@@ -62,7 +66,7 @@ run("task completion maintained by the database", () => {
 
   afterAll(async () => {
     if (pool) {
-      await pool.query(`DELETE FROM "Project" WHERE id LIKE $1`, [`${tag}%`]);
+      await pool.query(`DELETE FROM "Project" WHERE id LIKE $1 OR "agencyId" = $2`, [`${tag}%`, agency]);
       await pool.query(`DELETE FROM "Agency" WHERE id LIKE $1`, [`${tag}%`]);
       await pool.end();
     }
@@ -113,6 +117,30 @@ run("task completion maintained by the database", () => {
       await prisma.task.updateMany({ where: { id: t }, data: { columnId: todo } });
       expect(await completedAt(t)).toBeNull();
     } finally {
+      await prisma.$disconnect();
+    }
+  });
+
+  it("copyProject keeps a done task's original completedAt", async () => {
+    process.env.DATABASE_URL = URL_;
+    process.env.A3_COPY_USER = ownerId;
+    const prisma = (await import("@/lib/prisma")).default;
+    try {
+      const t = await newTask("copy_src", done);
+      const original = new Date("2026-03-04T05:06:07.000Z");
+      await prisma.task.update({ where: { id: t }, data: { completedAt: original } });
+      expect((await completedAt(t))?.toISOString()).toBe(original.toISOString());
+      const { copyProject } = await import("@/actions/projects");
+      expect(await copyProject(project)).toEqual({ success: true });
+      const copies = await pool.query(
+        `SELECT t."completedAt", t.title FROM "Task" t JOIN "Project" p ON p.id = t."projectId"
+         WHERE p.name = $1 AND t.title = $2`,
+        [`${project} (Copy)`, t],
+      );
+      expect(copies.rows).toHaveLength(1);
+      expect(copies.rows[0].completedAt.toISOString()).toBe(original.toISOString());
+    } finally {
+      await pool.query(`DELETE FROM "Project" WHERE name = $1`, [`${project} (Copy)`]);
       await prisma.$disconnect();
     }
   });
