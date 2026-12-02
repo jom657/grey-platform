@@ -14,6 +14,9 @@ export const META_SCOPES = [
   "instagram_content_publish",
 ];
 
+/** OAuth state purpose for an agency's own Facebook login (agency page Meta card). */
+export const AGENCY_META_PURPOSE = "agency-meta";
+
 export type MetaPage = {
   id: string;
   name: string;

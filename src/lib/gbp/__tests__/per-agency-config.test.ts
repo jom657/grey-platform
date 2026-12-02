@@ -47,7 +47,7 @@ beforeEach(() => {
     async ({ where }: { where: { agencyId_service: { agencyId: string; service: string } } }) => {
       const status = GBP_LOGIN[where.agencyId_service.agencyId];
       return where.agencyId_service.service === "GOOGLE_GBP" && status
-        ? { id: `ac_${where.agencyId_service.agencyId}`, status, secretsEnc: JSON.stringify({ refreshToken: "rt" }), agency: { name: "x" } }
+        ? { id: `ac_${where.agencyId_service.agencyId}`, status, oauthClientId: "plat-id", secretsEnc: JSON.stringify({ refreshToken: "rt" }), agency: { name: "x" } }
         : null;
     },
   );

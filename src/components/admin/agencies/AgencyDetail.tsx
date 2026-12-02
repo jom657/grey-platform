@@ -17,6 +17,7 @@ import {
   MessageCircle,
   PhoneCall,
   ScanSearch,
+  Share2,
   Trash2,
   UserRound,
 } from "lucide-react";
@@ -50,8 +51,11 @@ import { SectionHeader } from "./SectionHeader";
 
 type Connection = AgencyDetail["connections"][number];
 type OpenLink = AgencyDetail["openLinks"][number];
-/** "platform": no login of its own, running on the platform grey account (GBP, Gmail, Drive). */
-type ConnectionState = "connected" | "broken" | "off" | "platform";
+/**
+ * "platform": no login of its own, running on the platform grey account (GBP, Gmail, Drive).
+ * "reconnect": a Google login made on an older OAuth client (not the platform's); nothing uses it.
+ */
+type ConnectionState = "connected" | "broken" | "reconnect" | "off" | "platform";
 
 type ServiceRow = {
   service: AgencyService;
@@ -64,6 +68,9 @@ type ServiceRow = {
   secretLabel?: string;
   webhookHint?: string;
   save?: (agencyId: string, secret: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Services that sign in somewhere other than Google (Meta): the connect route. */
+  connectHref?: (agencyId: string) => string;
+  connectLabel?: string;
 };
 
 const SERVICES: ServiceRow[] = [
@@ -111,6 +118,14 @@ const SERVICES: ServiceRow[] = [
     icon: FolderOpen,
   },
   {
+    service: "META",
+    title: "Meta (Facebook and Instagram)",
+    usedFor: "The agency's own Facebook login, for its clients' Pages and Instagram accounts.",
+    icon: Share2,
+    connectHref: (agencyId) => `/api/integrations/meta/agency/connect?agencyId=${encodeURIComponent(agencyId)}`,
+    connectLabel: "Sign in with Facebook",
+  },
+  {
     service: "LSA_PORTAL",
     title: "LSA portal session",
     usedFor: "Pushes Booked and Archived into Google's LSA dashboard.",
@@ -124,12 +139,19 @@ const SERVICES: ServiceRow[] = [
 const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
   connected: { ok: true, text: "Google login connected." },
   error: { ok: false, text: "Google sign-in didn't finish, so nothing was saved. Try again." },
-  not_configured: { ok: false, text: "Google sign-in isn't set up in this environment." },
+  not_configured: { ok: false, text: "Google sign-in isn't set up in this environment (platform Google client)." },
+};
+
+const META_RESULT: Record<string, { ok: boolean; text: string }> = {
+  connected: { ok: true, text: "Facebook login connected." },
+  error: { ok: false, text: "Facebook sign-in didn't finish, so nothing was saved. Try again." },
+  not_configured: { ok: false, text: "Facebook sign-in isn't set up in this environment (platform Meta app)." },
 };
 
 function stateOf(connection: Connection | undefined, onPlatform = false): ConnectionState {
   if (!connection) return onPlatform ? "platform" : "off";
-  return connection.status === "BROKEN" ? "broken" : "connected";
+  if (connection.status === "BROKEN") return "broken";
+  return connection.reconnectNeeded ? "reconnect" : "connected";
 }
 
 function CopyUrl({ url, label = "Webhook URL" }: { url: string; label?: string }) {
@@ -166,6 +188,11 @@ const STATE_CHIP: Record<ConnectionState, { label: string; chip: string; dot: st
     chip: "bg-rose-500/12 text-rose-600 ring-rose-500/25 dark:text-rose-300",
     dot: "bg-rose-500",
   },
+  reconnect: {
+    label: "Reconnect needed",
+    chip: "bg-amber-500/12 text-amber-700 ring-amber-500/25 dark:text-amber-300",
+    dot: "bg-amber-500",
+  },
   off: {
     label: "Not connected",
     chip: "bg-muted text-muted-foreground ring-border",
@@ -196,6 +223,7 @@ function StatusChip({ state }: { state: ConnectionState }) {
 const ICON_BY_STATE: Record<ConnectionState, string> = {
   connected: "bg-emerald-500/12 text-emerald-600 ring-emerald-500/25 dark:text-emerald-300",
   broken: "bg-rose-500/12 text-rose-600 ring-rose-500/25 dark:text-rose-300",
+  reconnect: "bg-amber-500/12 text-amber-600 ring-amber-500/25 dark:text-amber-300",
   off: "bg-muted text-muted-foreground ring-border",
   platform: "bg-sky-500/12 text-sky-600 ring-sky-500/25 dark:text-sky-300",
 };
@@ -231,7 +259,7 @@ function ServiceCard({
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const state = stateOf(connection, onPlatform);
-  const usesGoogle = !row.save;
+  const usesGoogle = !row.save && !row.connectHref;
   const Icon = row.icon;
 
   function connect(e: React.FormEvent) {
@@ -298,7 +326,7 @@ function ServiceCard({
     ? "Cancel"
     : state === "off" || state === "platform"
       ? "Connect"
-      : state === "broken" || usesGoogle
+      : state === "broken" || state === "reconnect" || usesGoogle || row.connectHref
         ? "Reconnect"
         : "Replace key";
 
@@ -350,13 +378,19 @@ function ServiceCard({
           {state === "broken" && connection?.lastError && (
             <p className="mt-1 text-xs text-destructive">{connection.lastError}</p>
           )}
+          {state === "reconnect" && (
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+              Signed in on an older Google app, so nothing uses this login. Sign in again to move it to the
+              platform&apos;s Google app.
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <StatusChip state={state} />
           <Button
             type="button"
             size="sm"
-            variant={state === "broken" && !editing ? "default" : "outline"}
+            variant={(state === "broken" || state === "reconnect") && !editing ? "default" : "outline"}
             aria-expanded={editing}
             disabled={!!blockedReason}
             onClick={() => {
@@ -452,7 +486,18 @@ function ServiceCard({
         </div>
       )}
 
-      {editing && !usesGoogle && (
+      {editing && row.connectHref && (
+        <div className="analytics-subcard mt-3 space-y-3 rounded-xl border border-border/60 bg-muted/30 p-4 sm:ml-12">
+          <p className="text-xs text-muted-foreground">
+            Sign in here with this agency&apos;s own login, never another agency&apos;s.
+          </p>
+          <Button asChild size="sm">
+            <a href={row.connectHref(agencyId)}>{row.connectLabel ?? "Sign in"}</a>
+          </Button>
+        </div>
+      )}
+
+      {editing && !usesGoogle && !row.connectHref && (
         <form
           onSubmit={connect}
           className="analytics-subcard mt-3 rounded-xl border border-border/60 bg-muted/30 p-4 sm:ml-12"
@@ -493,7 +538,7 @@ function SetupMeter({ connections, kind }: { connections: Connection[]; kind: st
   const rows = SERVICES.filter((row) => agencyMayConnect(kind, row.service));
   const states = rows.map((row) => stateOf(connections.find((c) => c.service === row.service)));
   const connected = states.filter((s) => s === "connected").length;
-  const broken = states.filter((s) => s === "broken").length;
+  const broken = states.filter((s) => s === "broken" || s === "reconnect").length;
   const label = broken
     ? `${broken} ${broken === 1 ? "account needs" : "accounts need"} reconnecting`
     : connected === states.length
@@ -522,6 +567,7 @@ function SetupMeter({ connections, kind }: { connections: Connection[]; kind: st
               "h-1.5 rounded-full transition-colors",
               state === "connected" && "bg-emerald-500",
               state === "broken" && "bg-rose-500",
+              state === "reconnect" && "bg-amber-500",
               state === "off" && "bg-muted-foreground/20",
             )}
           />
@@ -538,7 +584,8 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
   const [reportEmail, setReportEmail] = useState(agency.reportEmail ?? "");
   const [pending, start] = useTransition();
   const isHouse = agency.kind === "HOUSE";
-  const googleResult = GOOGLE_RESULT[useSearchParams().get("google") ?? ""];
+  const params = useSearchParams();
+  const googleResult = GOOGLE_RESULT[params.get("google") ?? ""] ?? META_RESULT[params.get("meta") ?? ""];
   const clientCount = agency._count.clients;
   const dirty =
     name !== agency.name || brandName !== agency.brandName || reportEmail !== (agency.reportEmail ?? "");

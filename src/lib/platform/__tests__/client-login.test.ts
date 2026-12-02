@@ -5,7 +5,8 @@
 // Order: pinned choice if set, else client's own → agency's own → grey → not_connected.
 // A BROKEN entry stops the walk. Two agencies throughout: Magnet (HOUSE) and agency B.
 type Status = "CONNECTED" | "BROKEN";
-type Row = { status: Status; secrets: Record<string, string> };
+// oauthClientId: the OAuth client the grant was made on (B4); unset = the platform client.
+type Row = { status: Status; secrets: Record<string, string>; oauthClientId?: string | null };
 
 const state: {
   clients: Record<string, { agencyId: string }>;
@@ -37,7 +38,15 @@ jest.mock("@/lib/prisma", () => ({
       findUnique: jest.fn(async ({ where }: { where: { clientAccountId_service: { clientAccountId: string; service: string } } }) => {
         const { clientAccountId, service } = where.clientAccountId_service;
         const r = state.clientConns[clientAccountId]?.[service];
-        return r ? { id: `cc_${clientAccountId}_${service}`, status: r.status, secretsEnc: `enc:${JSON.stringify(r.secrets)}`, accountEmail: null } : null;
+        return r
+          ? {
+              id: `cc_${clientAccountId}_${service}`,
+              status: r.status,
+              secretsEnc: `enc:${JSON.stringify(r.secrets)}`,
+              accountEmail: null,
+              oauthClientId: r.oauthClientId === undefined ? "plat-id" : r.oauthClientId,
+            }
+          : null;
       }),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
@@ -49,7 +58,13 @@ jest.mock("@/lib/prisma", () => ({
         const { agencyId, service } = where.agencyId_service;
         const r = state.agencyConns[agencyId]?.[service];
         return r
-          ? { id: `ac_${agencyId}_${service}`, status: r.status, secretsEnc: `enc:${JSON.stringify(r.secrets)}`, agency: { name: agencyId } }
+          ? {
+              id: `ac_${agencyId}_${service}`,
+              status: r.status,
+              secretsEnc: `enc:${JSON.stringify(r.secrets)}`,
+              oauthClientId: r.oauthClientId === undefined ? "plat-id" : r.oauthClientId,
+              agency: { name: agencyId },
+            }
           : null;
       }),
       updateMany: jest.fn(async () => ({ count: 1 })),
@@ -370,6 +385,44 @@ describe("tokens", () => {
     await resolveClientLogin(C_B, "GOOGLE_GBP");
     await resolveClientLogin(C_B, "GOOGLE_GBP");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("reconnect needed (B4: grants not made on the platform OAuth client)", () => {
+  const SERVICES_B4: GoogleService[] = ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GA", "GOOGLE_GSC"];
+
+  it.each(SERVICES_B4)("%s: an agency login made on Magnet's old OAuth client is refused as broken, grey never used", async (service) => {
+    greyConnected();
+    agencyConn(AGENCY_B, service, { ...ok("old-rt", { managerCustomerId: "1112223333" }), oauthClientId: "magnet-old-client" });
+    expect(await codeOf(resolveClientLogin(C_B, service))).toBe("broken");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("an agency login from before B4 (no OAuth client recorded) is refused too (Magnet's included)", async () => {
+    greyConnected();
+    agencyConn(MAGNET, "GOOGLE_GBP", { ...ok("pre-b4-rt"), oauthClientId: null });
+    expect(await codeOf(resolveClientLogin(C_MAGNET, "GOOGLE_GBP"))).toBe("broken");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a client's own login on another OAuth client stops the walk before the agency's login", async () => {
+    agencyConn(AGENCY_B, "GOOGLE_GA", ok("agency-b-rt"));
+    clientConn(C_B, "GOOGLE_GA", { ...ok("client-old-rt"), oauthClientId: "someone-else" });
+    expect(await codeOf(resolveClientLogin(C_B, "GOOGLE_GA"))).toBe("broken");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("an unset platform client flags every grant (nothing is refreshed)", async () => {
+    delete process.env.PLATFORM_GOOGLE_CLIENT_ID;
+    clientConn(C_B, "GOOGLE_GSC", ok("client-b-rt"));
+    expect(await codeOf(resolveClientLogin(C_B, "GOOGLE_GSC"))).toBe("broken");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a login on the platform client still works", async () => {
+    agencyConn(AGENCY_B, "GOOGLE_GBP", { ...ok("agency-b-rt"), oauthClientId: "plat-id" });
+    const login = await resolveClientLogin(C_B, "GOOGLE_GBP");
+    expect(login.kind).toBe("AGENCY");
   });
 });
 

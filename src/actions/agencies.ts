@@ -22,9 +22,17 @@ import {
 } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
 import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
-import { googleClientFor, isAgencyGoogleService, type AgencyGoogleService } from "@/lib/agencies/google-oauth";
 import {
+  googleClientFor,
+  googleReconnectNeeded,
+  isAgencyGoogleService,
+  type AgencyGoogleService,
+} from "@/lib/agencies/google-oauth";
+import type { ClientGoogleService } from "@/lib/agencies/constants";
+import {
+  cancelClientSignInLink as cancelClientLink,
   cancelSignInLink,
+  createClientSignInLink as createClientLink,
   createSignInLink,
   hasWorkingConnection,
   hasWorkingGoogle,
@@ -228,7 +236,7 @@ export async function getAgencyDetail(id: string) {
   if (!agency) return null;
   const connections = await prisma.agencyConnection.findMany({
     where: { agencyId: id },
-    select: { id: true, service: true, label: true, status: true, lastError: true, updatedAt: true },
+    select: { id: true, service: true, label: true, status: true, lastError: true, oauthClientId: true, updatedAt: true },
   });
   const [openLinks, linkSignIns] = await Promise.all([listOpenSignInLinks(id), lastLinkSignIns(id)]);
   const automations = await prisma.automation.findMany({
@@ -252,11 +260,17 @@ export async function getAgencyDetail(id: string) {
   });
   return {
     ...agency,
-    connections: connections.map(({ updatedAt, ...c }) => {
+    connections: connections.map(({ updatedAt, oauthClientId, ...c }) => {
       // Saved within minutes of a link being used means the agency signed in through it.
       const usedAt = linkSignIns[c.service];
       const viaLink = !!usedAt && Math.abs(updatedAt.getTime() - usedAt.getTime()) < 5 * 60_000;
-      return { ...c, webhookUrl: webhookUrl(c.id, c.service), connectedViaLinkAt: viaLink ? usedAt.toISOString() : null };
+      return {
+        ...c,
+        // A Google grant not made on the platform OAuth client: the resolver refuses it (B4).
+        reconnectNeeded: c.status === "CONNECTED" && googleReconnectNeeded(c.service, oauthClientId),
+        webhookUrl: webhookUrl(c.id, c.service),
+        connectedViaLinkAt: viaLink ? usedAt.toISOString() : null,
+      };
     }),
     openLinks: openLinks.map((l) => ({ ...l, expiresAt: l.expiresAt.toISOString(), createdAt: l.createdAt.toISOString() })),
     leadProblems,
@@ -382,6 +396,29 @@ export async function createAgencySignInLink(
   });
   revalidatePath(`${PATH}/${agencyId}`);
   return { ok: true, url: signInLinkUrl(token), expiresAt: expiresAt.toISOString() };
+}
+
+/**
+ * A per-client sign-in link (B4): the client signs in to Google once and the grant
+ * is stored as its own ClientConnection. Team roles only; the link's agency is
+ * always the client's own. Shown once; only its hash is kept.
+ */
+export async function createClientSignInLink(
+  clientAccountId: string,
+  service: ClientGoogleService,
+): Promise<{ ok: true; url: string; expiresAt: string } | { ok: false; error: string }> {
+  await requireTeam();
+  const session = await auth();
+  if (!session?.user?.id) return { ok: false, error: "Sign in again" };
+  const r = await createClientLink({ clientAccountId, service, createdById: session.user.id });
+  if (!r.ok) return r;
+  return { ok: true, url: signInLinkUrl(r.token), expiresAt: r.expiresAt.toISOString() };
+}
+
+export async function cancelClientSignInLink(clientAccountId: string, linkId: string): Promise<Result> {
+  await requireTeam();
+  await cancelClientLink(linkId, clientAccountId);
+  return { ok: true };
 }
 
 export async function cancelAgencySignInLink(agencyId: string, linkId: string): Promise<Result> {

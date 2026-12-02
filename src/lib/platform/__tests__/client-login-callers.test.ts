@@ -79,7 +79,7 @@ jest.mock("@/lib/prisma", () => ({
         const { agencyId, service } = where.agencyId_service;
         const r = state.agencyConns[agencyId]?.[service];
         return r
-          ? { id: `ac_${agencyId}_${service}`, status: r.status, secretsEnc: `enc:${JSON.stringify(r.secrets)}`, agency: { name: agencyId } }
+          ? { id: `ac_${agencyId}_${service}`, status: r.status, oauthClientId: "plat-id", secretsEnc: `enc:${JSON.stringify(r.secrets)}`, agency: { name: agencyId } }
           : null;
       }),
       updateMany: jest.fn(async () => ({ count: 1 })),

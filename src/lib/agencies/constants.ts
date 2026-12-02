@@ -18,8 +18,17 @@ export const AGENCY_SERVICES = [
   "WHATSAPP",
   "CALLRAIL",
   "LSA_PORTAL",
+  "META",
 ] as const;
 export type AgencyService = (typeof AGENCY_SERVICES)[number];
+
+/** Per-client Google services (ClientConnection / ClientDataSource.service, per-client sign-in links). */
+export const CLIENT_GOOGLE_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GA", "GOOGLE_GSC"] as const;
+export type ClientGoogleService = (typeof CLIENT_GOOGLE_SERVICES)[number];
+
+export function isClientGoogleService(service: string | null | undefined): service is ClientGoogleService {
+  return (CLIENT_GOOGLE_SERVICES as readonly string[]).includes(service ?? "");
+}
 
 /** Google logins an agency can sign in to through a sign-in link (the link page only knows these). */
 export const SIGN_IN_LINK_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS"] as const;

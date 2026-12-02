@@ -80,6 +80,7 @@ describe("createSignInLink", () => {
     expect(JSON.stringify(data)).not.toContain(token);
     expect(db.agencySignInLink.updateMany.mock.calls[0][0].where).toEqual({
       agencyId: "a1",
+      clientAccountId: null,
       service: "GOOGLE_GBP",
       usedAt: null,
       cancelledAt: null,
@@ -113,7 +114,7 @@ describe("link start route", () => {
   });
 
   it("won't replace a working login", async () => {
-    db.agencyConnection.findUnique.mockResolvedValue({ status: "CONNECTED" });
+    db.agencyConnection.findUnique.mockResolvedValue({ status: "CONNECTED", oauthClientId: "plat-id" });
     expect((await go("tok")).headers.get("location")).toContain("r=already");
   });
 });
@@ -124,7 +125,7 @@ describe("callback from a link", () => {
     google({ accounts: [{ accountName: "Kogan GBP" }] });
     const res = await cb(linkState());
     expect(db.agencySignInLink.updateMany).toHaveBeenCalled();
-    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, "Kogan GBP");
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, "Kogan GBP", "plat-id");
     expect(res.headers.get("location")).toContain("/connect/google/done?r=connected");
   });
 
@@ -140,7 +141,7 @@ describe("callback from a link", () => {
     db.agencySignInLink.findUnique.mockResolvedValue(linkRow({ service: "GOOGLE_ADS", managerCustomerId: "999" }));
     google({ refresh_token: "rt", access_token: "at" });
     await cb(linkState({ service: "GOOGLE_ADS", managerCustomerId: "123" }));
-    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_ADS", { refreshToken: "rt", managerCustomerId: "999" }, "Manager account 999");
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_ADS", { refreshToken: "rt", managerCustomerId: "999" }, "Manager account 999", "plat-id");
   });
 
   it("saves nothing when the link was cancelled meanwhile", async () => {
@@ -166,7 +167,7 @@ describe("callback from a link", () => {
   });
 
   it("won't replace a working login", async () => {
-    db.agencyConnection.findUnique.mockResolvedValue({ status: "CONNECTED" });
+    db.agencyConnection.findUnique.mockResolvedValue({ status: "CONNECTED", oauthClientId: "plat-id" });
     const res = await cb(linkState());
     expect(save).not.toHaveBeenCalled();
     expect(res.headers.get("location")).toContain("r=already");

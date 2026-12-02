@@ -16,15 +16,15 @@ import prisma from "@/lib/prisma";
 import { decryptKey } from "@/lib/agents/security/crypto";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { AgencyConnectionError, getConnectionSecrets, markConnectionBroken } from "@/lib/agencies/connections";
-import type { AgencyService } from "@/lib/agencies/constants";
+import type { AgencyService, ClientGoogleService } from "@/lib/agencies/constants";
 import { agencyHasFeature } from "@/lib/agencies/features";
-import { googleClientFor, type AgencyGoogleService } from "@/lib/agencies/google-oauth";
+import { googleClientFor, googleReconnectNeeded, type AgencyGoogleService } from "@/lib/agencies/google-oauth";
 import { PlatformConnectionError, platformConnectionState } from "./connections";
 import { dropPlatformGoogleToken, getPlatformGoogleToken, platformGoogleClient, type OAuth2Client } from "./google";
 
 /** Per-client Google services (ClientConnection / ClientDataSource.service). */
-export const CLIENT_GOOGLE_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GA", "GOOGLE_GSC"] as const;
-export type GoogleService = (typeof CLIENT_GOOGLE_SERVICES)[number];
+export { CLIENT_GOOGLE_SERVICES } from "@/lib/agencies/constants";
+export type GoogleService = ClientGoogleService;
 /** Everything the walk resolves: client services plus agency-only Gmail and Drive. */
 export type LoginService = GoogleService | AgencyGoogleService;
 
@@ -121,10 +121,12 @@ async function clientStep(t: LoginTarget): Promise<Picked | null> {
   if (!t.clientAccountId) return null;
   const row = await prisma.clientConnection.findUnique({
     where: { clientAccountId_service: { clientAccountId: t.clientAccountId, service: t.service } },
-    select: { id: true, status: true, secretsEnc: true, accountEmail: true },
+    select: { id: true, status: true, secretsEnc: true, accountEmail: true, oauthClientId: true },
   });
   if (!row) return null;
   if (row.status !== "CONNECTED") throw stop("broken", t, "CLIENT");
+  // Made on another OAuth client: reconnect needed, never used (B4).
+  if (googleReconnectNeeded(t.service, row.oauthClientId)) throw stop("broken", t, "CLIENT");
   const secrets = JSON.parse(decryptKey(row.secretsEnc)) as Record<string, string>;
   if (!secrets.refreshToken) throw stop("broken", t, "CLIENT");
   return {
@@ -140,10 +142,14 @@ async function agencyStep(t: LoginTarget): Promise<Picked | null> {
   // Read fresh: a stale miss would mean using the grey account.
   const row = await prisma.agencyConnection.findUnique({
     where: { agencyId_service: { agencyId: t.agencyId, service: t.service } },
-    select: { id: true, status: true },
+    select: { id: true, status: true, oauthClientId: true },
   });
   if (!row) return null;
   if (row.status !== "CONNECTED") throw stop("broken", t, "AGENCY");
+  // Made on another OAuth client (Magnet's old ones, or before B4): reconnect
+  // needed. It stops the walk like BROKEN, so nothing silently uses an old grant
+  // and nothing drops to grey.
+  if (googleReconnectNeeded(t.service, row.oauthClientId)) throw stop("broken", t, "AGENCY");
   // Throws AgencyConnectionError if it turned BROKEN in between.
   const secrets = await getConnectionSecrets(t.agencyId, t.service as AgencyService);
   if (t.service === "GOOGLE_ADS" && !secrets.managerCustomerId) throw stop("broken", t, "AGENCY");

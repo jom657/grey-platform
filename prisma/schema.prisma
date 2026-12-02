@@ -299,6 +299,7 @@ model ClientAccount {
 
   // Per-client logins and the ids each service reads (parity design 6.1).
   clientConnections ClientConnection[]
+  signInLinks       AgencySignInLink[]
   dataSources       ClientDataSource[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
@@ -3047,7 +3048,11 @@ model AgencySignInLink {
   id                String    @id @default(cuid())
   agencyId          String
   agency            Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  service           String // GOOGLE_GBP | GOOGLE_ADS
+  // Set for a per-client link (B4): the grant is stored in ClientConnection.
+  // agencyId is then the client's agency when the link was made.
+  clientAccountId   String?
+  clientAccount     ClientAccount? @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  service           String // agency: GOOGLE_GBP | GOOGLE_ADS; client: GOOGLE_GBP | GOOGLE_ADS | GOOGLE_GA | GOOGLE_GSC
   managerCustomerId String?
   tokenHash         String    @unique
   createdById       String
@@ -3057,6 +3062,7 @@ model AgencySignInLink {
   createdAt         DateTime  @default(now())
 
   @@index([agencyId, service])
+  @@index([clientAccountId, service])
 }
 
 // One agency's login for one outside service. secretsEnc is an encrypted JSON
@@ -3070,6 +3076,9 @@ model AgencyConnection {
   label      String?
   status     String   @default("CONNECTED") // CONNECTED | BROKEN
   lastError  String?
+  // Google logins: the OAuth client the grant was made on. Not the platform
+  // client (or null, made before B4) = "reconnect needed", refused by the resolver.
+  oauthClientId String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 

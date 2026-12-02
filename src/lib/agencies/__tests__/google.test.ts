@@ -7,7 +7,7 @@ jest.mock("@/lib/prisma", () => ({
     clientAccount: { findMany: jest.fn() },
     agency: { findUnique: jest.fn(async () => ({ kind: "WHITE_LABEL", features: ["tool:gbp", "tool:lsa"] })) },
     // These cases are about the agency's own login (grey-account fallback: platform/google-resolver.test).
-    agencyConnection: { findUnique: jest.fn(async () => ({ status: "CONNECTED" })) },
+    agencyConnection: { findUnique: jest.fn(async () => ({ status: "CONNECTED", oauthClientId: "plat-id" })) },
   },
 }));
 jest.mock("@/lib/notifications/discord", () => ({ notifyDiscord: jest.fn() }));

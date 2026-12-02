@@ -11,7 +11,7 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     agency: { findUnique: jest.fn() },
     // The agency's own login exists (grey-account fallback: platform/google-resolver.test).
-    agencyConnection: { findUnique: jest.fn(async () => ({ status: "CONNECTED" })) },
+    agencyConnection: { findUnique: jest.fn(async () => ({ status: "CONNECTED", oauthClientId: "i" })) },
     automation: { findUnique: jest.fn() },
     automationClient: { upsert: jest.fn(), findMany: jest.fn(async () => []) },
     clientAccount: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
@@ -131,7 +131,7 @@ function whiteLabelClients(rows: Client[]) {
   db.agencyConnection.findUnique.mockImplementation(
     async ({ where }: { where: { agencyId_service: { agencyId: string } } }) => {
       const c = list.find((x) => x.agencyId === where.agencyId_service.agencyId);
-      return c?.agency && c.agency.connections.length === 0 ? null : { id: "conn", status: "CONNECTED" };
+      return c?.agency && c.agency.connections.length === 0 ? null : { id: "conn", status: "CONNECTED", oauthClientId: "i" };
     },
   );
 }

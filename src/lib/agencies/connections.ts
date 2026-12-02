@@ -22,12 +22,14 @@ export async function saveConnection(
   service: AgencyService,
   secrets: Record<string, string>,
   label: string | null,
+  /** Google logins: the OAuth client the grant was made on (B4 reconnect flag). Others leave it as is. */
+  oauthClientId?: string,
 ): Promise<void> {
   const secretsEnc = encryptKey(JSON.stringify(secrets));
   await prisma.agencyConnection.upsert({
     where: { agencyId_service: { agencyId, service } },
-    create: { agencyId, service, secretsEnc, label },
-    update: { secretsEnc, label, status: "CONNECTED", lastError: null },
+    create: { agencyId, service, secretsEnc, label, oauthClientId },
+    update: { secretsEnc, label, status: "CONNECTED", lastError: null, ...(oauthClientId ? { oauthClientId } : {}) },
   });
 }
 
@@ -75,6 +77,7 @@ export async function listConnections(agencyId: string) {
       label: true,
       status: true,
       lastError: true,
+      oauthClientId: true,
       updatedAt: true,
     },
   });

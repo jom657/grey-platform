@@ -180,7 +180,7 @@ describe("callback route", () => {
     tokenResponse({ refresh_token: "rt", access_token: "at" });
     tokenResponse({ accounts: [{ accountName: "Kogan" }] });
     const res = await cb(signAgencyGoogleState(STATE));
-    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, "Kogan");
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, "Kogan", "plat-id");
     expect(res.headers.get("location")).toContain("/admin/agencies/a1?google=connected");
   });
 
@@ -192,6 +192,7 @@ describe("callback route", () => {
       "GOOGLE_ADS",
       { refreshToken: "rt", managerCustomerId: "999" },
       "Manager account 999",
+      "plat-id",
     );
   });
 
@@ -214,14 +215,14 @@ describe("callback route", () => {
     tokenResponse({ accounts: [{ accountName: "Magnet GBP" }] });
     as("ADMIN");
     await cb(signAgencyGoogleState({ ...STATE, agencyId: "agency_magnet" }));
-    expect(save).toHaveBeenCalledWith("agency_magnet", "GOOGLE_GBP", { refreshToken: "rt" }, "Magnet GBP");
+    expect(save).toHaveBeenCalledWith("agency_magnet", "GOOGLE_GBP", { refreshToken: "rt" }, "Magnet GBP", "plat-id");
   });
 
   it("stores a Gmail login with the signed-in address (from the id_token)", async () => {
     const idToken = `h.${Buffer.from(JSON.stringify({ email: "Info@Magnet.test", email_verified: true })).toString("base64url")}.s`;
     tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
     await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
-    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "info@magnet.test" }, "info@magnet.test");
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "info@magnet.test" }, "info@magnet.test", "plat-id");
   });
 
   it("never saves a white-label agency's own Drive login, even with a valid state", async () => {
@@ -237,7 +238,7 @@ describe("callback route", () => {
     const idToken = `h.${Buffer.from(JSON.stringify({ email: "drive@magnet.test" })).toString("base64url")}.s`;
     tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
     await cb(signAgencyGoogleState({ ...STATE, agencyId: "agency_magnet", service: "GOOGLE_DRIVE" }));
-    expect(save).toHaveBeenCalledWith("agency_magnet", "GOOGLE_DRIVE", { refreshToken: "rt", accountEmail: "drive@magnet.test" }, "drive@magnet.test");
+    expect(save).toHaveBeenCalledWith("agency_magnet", "GOOGLE_DRIVE", { refreshToken: "rt", accountEmail: "drive@magnet.test" }, "drive@magnet.test", "plat-id");
   });
 
   it("saves no Gmail login when Google gives no address", async () => {
@@ -258,6 +259,6 @@ describe("callback route", () => {
     tokenResponse({ refresh_token: "rt", access_token: "at" });
     tokenResponse({}, 500);
     await cb(signAgencyGoogleState(STATE));
-    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, null);
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, null, "plat-id");
   });
 });

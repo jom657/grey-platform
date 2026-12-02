@@ -47,7 +47,7 @@ function own(rows: Record<string, "CONNECTED" | "BROKEN">) {
   ownFind.mockImplementation(async ({ where }: { where: { agencyId_service: { service: string } } }) => {
     const status = rows[where.agencyId_service.service];
     return status
-      ? { status, secretsEnc: enc({ refreshToken: "own-rt", managerCustomerId: "999" }), agency: { name: "Canary A" } }
+      ? { status, oauthClientId: "plat-id", secretsEnc: enc({ refreshToken: "own-rt", managerCustomerId: "999" }), agency: { name: "Canary A" } }
       : null;
   });
 }
@@ -241,6 +241,7 @@ describe("getAgencyGoogleToken resolution order", () => {
     it("own CONNECTED Gmail: AGENCY with the stored address; no feature check", async () => {
       ownFind.mockImplementation(async () => ({
         status: "CONNECTED",
+        oauthClientId: "plat-id",
         secretsEnc: enc({ refreshToken: "gm-rt", accountEmail: "info@magnet.test" }),
         agency: { name: "Magnet" },
       }));

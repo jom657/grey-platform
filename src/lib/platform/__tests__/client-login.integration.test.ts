@@ -63,11 +63,11 @@ run("per-client login resolver (real database)", () => {
       await sql(`INSERT INTO "ClientAccount" (id, "businessName", "agencyId", "updatedAt") VALUES ($1, $1, $2, now())`, [c, a]);
     }
     await sql(
-      `INSERT INTO "AgencyConnection" (id, "agencyId", service, "secretsEnc", "updatedAt") VALUES ($1, $2, 'GOOGLE_GBP', $3, now())`,
+      `INSERT INTO "AgencyConnection" (id, "agencyId", service, "secretsEnc", "oauthClientId", "updatedAt") VALUES ($1, $2, 'GOOGLE_GBP', $3, 'b2-client-id', now())`,
       [id("acA"), agencyA, encryptKey(JSON.stringify({ refreshToken: "agency-a-rt" }))],
     );
     await sql(
-      `INSERT INTO "ClientConnection" (id, "clientAccountId", service, "secretsEnc", "updatedAt") VALUES ($1, $2, 'GOOGLE_GA', $3, now())`,
+      `INSERT INTO "ClientConnection" (id, "clientAccountId", service, "secretsEnc", "oauthClientId", "updatedAt") VALUES ($1, $2, 'GOOGLE_GA', $3, 'b2-client-id', now())`,
       [id("ccA2"), clientA2, encryptKey(JSON.stringify({ refreshToken: "client-a2-rt" }))],
     );
     // Agency B's client is pinned to its agency's login, which B doesn't have.
