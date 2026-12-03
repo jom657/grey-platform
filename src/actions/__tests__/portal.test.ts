@@ -1,7 +1,13 @@
 // The portal save action: the agency always comes from agencyAuth(), never
 // from the request; input is size-checked.
 const agencyAuth = jest.fn();
-jest.mock("@/lib/auth", () => ({ agencyAuth }));
+// requirePortalWrite() reads portalAuth(); a real agency user is preview: false.
+jest.mock("@/lib/auth", () => ({
+  portalAuth: async () => {
+    const me = await agencyAuth();
+    return me ? { ...me, preview: false } : null;
+  },
+}));
 const savePortalOnboarding = jest.fn();
 class PortalNotFoundError extends Error {}
 jest.mock("@/lib/portal/onboarding", () => ({ savePortalOnboarding, PortalNotFoundError }));

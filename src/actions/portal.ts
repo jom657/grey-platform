@@ -2,12 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { agencyAuth } from "@/lib/auth";
+import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { PortalNotFoundError, savePortalOnboarding } from "@/lib/portal/onboarding";
 import { FormWriteError } from "@/lib/onboarding/forms";
 
-// Agency portal actions. The agency always comes from agencyAuth() (the
-// signed-in agency user, re-read from the database), never from the request.
+// Agency portal actions. The agency always comes from requirePortalWrite()
+// (the signed-in agency user, re-read from the database), never from the
+// request. Every action here calls it first: it refuses during an admin's
+// read-only preview (enforced by portal-write-guard.test.ts).
 
 const MAX_KEYS = 200;
 const MAX_JSON = 20_000;
@@ -23,8 +25,9 @@ export async function savePortalOnboardingAnswers(
   clientId: string,
   values: Record<string, unknown>
 ): Promise<{ ok: true; completion: Completion } | { ok: false; error: string }> {
-  const me = await agencyAuth();
-  if (!me) return { ok: false, error: "Please sign in again." };
+  const gate = await requirePortalWrite();
+  if (!gate.ok) return gate;
+  const me = gate.me;
 
   const id = z.string().min(1).max(64).safeParse(clientId);
   const parsed = valuesSchema.safeParse(values);

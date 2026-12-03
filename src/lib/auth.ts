@@ -1,7 +1,9 @@
 import NextAuth, { type Session } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
+import { cookies } from "next/headers";
 import prisma from "./prisma";
+import { PREVIEW_COOKIE, verifyPreviewToken } from "./agencies/preview-token";
 
 type AgencyUserRole = "OWNER" | "STAFF";
 
@@ -174,4 +176,37 @@ export async function agencyAuth(): Promise<{ userId: string; agencyId: string; 
   });
   if (!user || user.role !== "AGENCY" || !user.isActive || !user.agencyId || !user.agencyRole) return null;
   return { userId: user.id, agencyId: user.agencyId, agencyRole: user.agencyRole };
+}
+
+/** What every portal entry point (pages, layout, actions) acts as. */
+export type PortalContext =
+  | { userId: string; agencyId: string; agencyRole: AgencyUserRole; preview: false }
+  | { agencyId: string; agencyRole: "OWNER"; preview: true; actorUserId: string };
+
+/**
+ * The portal's one auth call. A real AGENCY user gets their own agency, as
+ * agencyAuth() returns it. Otherwise, a platform ADMIN previewing an agency
+ * ("Preview as agency") gets that agency as its OWNER, read-only (portal writes
+ * refuse through requirePortalWrite), and only when all hold: the session is an
+ * active ADMIN in the database, the preview cookie verifies and hasn't expired,
+ * and the cookie was signed for this same admin. Anything else is null.
+ */
+export async function portalAuth(): Promise<PortalContext | null> {
+  const me = await agencyAuth();
+  if (me) return { ...me, preview: false };
+  return previewAuth();
+}
+
+async function previewAuth(): Promise<PortalContext | null> {
+  const session = await baseAuth();
+  const sessionUserId = session?.user?.id;
+  if (session?.user?.role !== "ADMIN" || !sessionUserId) return null;
+  const token = (await cookies()).get(PREVIEW_COOKIE)?.value;
+  const preview = verifyPreviewToken(token);
+  if (!preview || preview.adminUserId !== sessionUserId) return null;
+  const user = await prisma.user.findUnique({ where: { id: sessionUserId }, select: { role: true, isActive: true } });
+  if (!user || user.role !== "ADMIN" || !user.isActive) return null;
+  const agency = await prisma.agency.findUnique({ where: { id: preview.agencyId }, select: { id: true } });
+  if (!agency) return null;
+  return { agencyId: agency.id, agencyRole: "OWNER", preview: true, actorUserId: sessionUserId };
 }

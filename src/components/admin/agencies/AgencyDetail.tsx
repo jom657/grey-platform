@@ -9,6 +9,7 @@ import {
   Check,
   CircleAlert,
   Copy,
+  Eye,
   FolderOpen,
   Link2,
   Mail,
@@ -38,6 +39,7 @@ import {
   updateAgency,
   type AgencyDetail,
 } from "@/actions/agencies";
+import { startAgencyPreview } from "@/actions/agency-preview";
 import {
   WHITE_LABEL_DRIVE_REASON,
   agencyMayConnect,
@@ -576,7 +578,7 @@ function SetupMeter({ connections, kind }: { connections: Connection[]; kind: st
   );
 }
 
-export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
+export function AgencyDetailView({ agency, canPreview = false }: { agency: AgencyDetail; canPreview?: boolean }) {
   const router = useRouter();
   const [name, setName] = useState(agency.name);
   const [brandName, setBrandName] = useState(agency.brandName);
@@ -603,6 +605,14 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
       } else {
         toast.error(r.error);
       }
+    });
+  }
+
+  // ADMIN only (enforced in the action). On success the action redirects to /portal.
+  function preview() {
+    start(async () => {
+      const r = await startAgencyPreview(agency.id);
+      if (r && !r.ok) toast.error(r.error);
     });
   }
 
@@ -650,7 +660,15 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
               </p>
             </div>
           </div>
-          <SetupMeter connections={agency.connections} kind={agency.kind} />
+          <div className="flex flex-wrap items-center gap-3">
+            {canPreview && (
+              <Button type="button" variant="outline" size="sm" onClick={preview} disabled={pending}>
+                <Eye className="h-4 w-4" />
+                Preview as agency
+              </Button>
+            )}
+            <SetupMeter connections={agency.connections} kind={agency.kind} />
+          </div>
         </div>
       </div>
 

@@ -1,26 +1,29 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { agencyAuth } from "@/lib/auth";
+import { portalAuth } from "@/lib/auth";
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import { PortalSignOut } from "@/components/portal/PortalSignOut";
+import { PreviewBanner } from "@/components/portal/PreviewBanner";
 import { ClientEmailNotice } from "@/components/agencies/ClientEmailNotice";
 import { readClientEmailState } from "@/lib/agencies/client-email-notice";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const me = await agencyAuth();
+  const me = await portalAuth();
   if (!me) return {};
   return { title: (await getAgencyBrand(me.agencyId)).name };
 }
 
-// Agency staff only. Shows the agency's own brand, never the platform's or Magnet's.
+// Agency staff only, or a platform ADMIN previewing the agency as its owner
+// (read-only, banner on top). Shows the agency's own brand, never the platform's or Magnet's.
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
-  const me = await agencyAuth();
+  const me = await portalAuth();
   if (!me) redirect("/client-login");
   // Read-only on page load: the notice date is set by the send path and the team's agency page.
   const [brand, clientEmail] = await Promise.all([getAgencyBrand(me.agencyId), readClientEmailState(me.agencyId)]);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
+      {me.preview && <PreviewBanner brandName={brand.name} />}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-border/60 px-4 sm:px-6">
         <div className="flex items-center gap-2.5">
           {brand.logoUrl ? (
@@ -33,7 +36,7 @@ export default async function PortalLayout({ children }: { children: React.React
           )}
           <span className="text-sm font-semibold tracking-tight text-foreground">{brand.name}</span>
         </div>
-        <PortalSignOut />
+        {!me.preview && <PortalSignOut />}
       </header>
       <main className="app-canvas flex-1 overflow-auto">
         {/* The 7-day notice before this agency's clients get email in its name (E2). */}

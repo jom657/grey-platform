@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, BarChart3, ClipboardList, Zap } from "lucide-react";
-import { agencyAuth } from "@/lib/auth";
+import { portalAuth } from "@/lib/auth";
 import { getPortalClient } from "@/lib/portal/clients";
 import { getPortalOnboarding } from "@/lib/portal/onboarding";
 import { PortalOnboardingForm } from "@/components/portal/PortalOnboardingForm";
@@ -17,7 +17,7 @@ export default async function PortalClientPage({
   params: Promise<{ clientId: string }>;
   searchParams: Promise<{ period?: string }>;
 }) {
-  const me = await agencyAuth();
+  const me = await portalAuth();
   if (!me) redirect("/client-login");
   const { clientId } = await params;
   const client = await getPortalClient(me.agencyId, clientId);

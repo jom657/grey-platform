@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowRight, Users } from "lucide-react";
-import { agencyAuth } from "@/lib/auth";
+import { portalAuth } from "@/lib/auth";
 import { listPortalClients } from "@/lib/portal/clients";
 
 const STATUS_STYLE: Record<string, string> = {
@@ -10,7 +10,7 @@ const STATUS_STYLE: Record<string, string> = {
 };
 
 export default async function PortalHome() {
-  const me = await agencyAuth();
+  const me = await portalAuth();
   if (!me) redirect("/client-login");
   const clients = await listPortalClients(me.agencyId);
 

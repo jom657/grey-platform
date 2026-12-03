@@ -3007,6 +3007,26 @@ model Agency {
   analyticsKey      Int                @unique @default(autoincrement())
 }
 
+enum AgencyPreviewEvent {
+  START
+  STOP
+}
+
+// A platform ADMIN previewing an agency's portal as its owner (read-only):
+// who, which agency, when, start or stop. No foreign keys, so the history
+// stays after an agency or admin is deleted. Platform-only.
+model AgencyPreviewAudit {
+  id          String             @id @default(cuid())
+  agencyId    String
+  adminUserId String
+  event       AgencyPreviewEvent
+  createdAt   DateTime           @default(now())
+
+  @@index([createdAt])
+  @@index([agencyId, createdAt])
+  @@index([adminUserId, createdAt])
+}
+
 // One public intake link per agency (/start/<token>). Only the token's sha256
 // is stored, so the URL is shown once; rotating replaces it.
 model AgencyIntakeLink {

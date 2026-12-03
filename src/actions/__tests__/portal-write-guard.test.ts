@@ -1,0 +1,123 @@
+// Every portal write goes through requirePortalWrite(), which refuses while an
+// admin is previewing an agency ("Preview is read-only"). This test enumerates
+// the portal's server actions and route handlers, so a new write can't skip it.
+import fs from "fs";
+import path from "path";
+
+const portalAuth = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth }));
+const savePortalOnboarding = jest.fn();
+jest.mock("@/lib/portal/onboarding", () => ({ savePortalOnboarding, PortalNotFoundError: class extends Error {} }));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/lib/onboarding/forms", () => ({ FormWriteError: class FormWriteError extends Error {} }));
+
+import * as portalActions from "../portal";
+import { PREVIEW_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
+
+const ROOT = path.resolve(__dirname, "../../..");
+const SRC = path.join(ROOT, "src");
+
+function walk(dir: string, out: string[] = []): string[] {
+  if (!fs.existsSync(dir)) return out;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      if (e.name !== "__tests__") walk(p, out);
+    } else if (/\.tsx?$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Server-action files that act for a portal user: named portal*, or reading
+ * the portal session (portalAuth / agencyAuth / the guard), or the portal libs.
+ */
+function portalActionFiles(): string[] {
+  return walk(path.join(SRC, "actions")).filter((f) => {
+    const src = fs.readFileSync(f, "utf8");
+    if (!/^["']use server["']/m.test(src)) return false;
+    return (
+      /^portal/i.test(path.basename(f)) ||
+      /\b(portalAuth|agencyAuth|requirePortalWrite)\b/.test(src) ||
+      /from ["']@\/lib\/portal\//.test(src)
+    );
+  });
+}
+
+/**
+ * Team actions that mention the portal but don't act for a portal user. Each
+ * must stay off the portal session: it may not call portalAuth()/agencyAuth().
+ */
+const NOT_PORTAL_WRITES: Record<string, string> = {
+  "actions/agency-preview.ts": "ADMIN starts/stops the preview itself (auth() + database role)",
+};
+
+const rel = (f: string) => path.relative(SRC, f).replace(/\\/g, "/");
+
+/** Exported functions and the text of each one's body (up to the next export). */
+function exportedFunctions(src: string): { name: string; body: string }[] {
+  const re = /export\s+(?:async\s+)?function\s+(\w+)/g;
+  const hits = [...src.matchAll(re)];
+  return hits.map((m, i) => ({ name: m[1], body: src.slice(m.index!, hits[i + 1]?.index ?? src.length) }));
+}
+
+describe("every portal write calls the shared guard", () => {
+  it("finds the portal action files (the enumeration works)", () => {
+    const files = portalActionFiles().map((f) => path.relative(SRC, f).replace(/\\/g, "/"));
+    expect(files).toContain("actions/portal.ts");
+  });
+
+  it.each(Object.keys(NOT_PORTAL_WRITES))("%s (exempt) never acts as a portal user", (file) => {
+    const src = fs.readFileSync(path.join(SRC, file), "utf8");
+    expect(src).not.toMatch(/\b(portalAuth|agencyAuth|tenantDb)\(/);
+  });
+
+  it.each(portalActionFiles().filter((f) => !(rel(f) in NOT_PORTAL_WRITES)).map((f) => [rel(f), f]))(
+    "%s: each exported action calls requirePortalWrite() and nothing reads agencyAuth() directly",
+    (_rel, file) => {
+      const src = fs.readFileSync(file as string, "utf8");
+      const fns = exportedFunctions(src);
+      expect(fns.length).toBeGreaterThan(0);
+      for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+      expect(src).not.toMatch(/\bagencyAuth\(/);
+    },
+  );
+
+  it("portal route handlers that write call requirePortalWrite() (none today; any new one must)", () => {
+    const dirs = [path.join(SRC, "app", "(portal)"), path.join(SRC, "app", "api", "portal")];
+    const routes = dirs.flatMap((d) => walk(d)).filter((f) => /[\\/]route\.ts$/.test(f));
+    for (const f of routes) {
+      const src = fs.readFileSync(f, "utf8");
+      if (/export\s+(?:async\s+)?(?:function|const)\s+(POST|PUT|PATCH|DELETE)\b/.test(src)) {
+        expect([f, src.includes("requirePortalWrite(")]).toEqual([f, true]);
+      }
+    }
+  });
+});
+
+describe("in preview, every portal write refuses", () => {
+  const preview = { agencyId: "agA", agencyRole: "OWNER", preview: true, actorUserId: "admin1" };
+  const owner = { userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it("the guard refuses a preview with the read-only error and lets the real owner through", async () => {
+    portalAuth.mockResolvedValue(preview);
+    await expect(requirePortalWrite()).resolves.toEqual({ ok: false, error: PREVIEW_READ_ONLY });
+    expect(PREVIEW_READ_ONLY).toBe("Preview is read-only");
+    portalAuth.mockResolvedValue(owner);
+    await expect(requirePortalWrite()).resolves.toEqual({ ok: true, me: owner });
+    portalAuth.mockResolvedValue(null);
+    await expect(requirePortalWrite()).resolves.toMatchObject({ ok: false });
+  });
+
+  it.each(Object.entries(portalActions).filter(([, v]) => typeof v === "function"))(
+    "%s refuses in preview and writes nothing",
+    async (_name, fn) => {
+      portalAuth.mockResolvedValue(preview);
+      const r = await (fn as (...a: unknown[]) => Promise<unknown>)("client1", { name: "x" });
+      expect(r).toEqual({ ok: false, error: PREVIEW_READ_ONLY });
+      expect(savePortalOnboarding).not.toHaveBeenCalled();
+    },
+  );
+});
