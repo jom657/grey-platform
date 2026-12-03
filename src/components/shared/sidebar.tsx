@@ -225,12 +225,23 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
           : []),
       ];
 
-  const { accountItems, analyticsItems, agentChildren, toolsItems, settingsItems } = buildSidebarNav({
+  const { accountItems, analyticsItems, agentChildren, toolsItems, primary, troubleshoot, settings } = buildSidebarNav({
     userRole,
     hasClientProjects: clientProjects.length > 0,
     enabledFeatures,
     isHidden,
   });
+
+  // Team menus (agency-first): primary, Troubleshoot, Settings. Automations is
+  // the only AI entry left and sits with Troubleshoot.
+  const troubleshootItems: NavItemDef[] = [...troubleshoot, ...(canAccessAi ? agentChildren : [])];
+  const teamHrefs = [...primary, ...troubleshootItems, ...settings].map((i) => i.href);
+  // Active = exact match, or the longest href that is a path prefix of the page.
+  function isTeamItemActive(href: string): boolean {
+    if (pathname === href) return true;
+    if (!pathname.startsWith(`${href}/`)) return false;
+    return !teamHrefs.some((h) => h.length > href.length && (pathname === h || pathname.startsWith(`${h}/`)));
+  }
 
   if (!mounted) {
     return (
@@ -272,6 +283,55 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   // ─── Expanded nav content ─────────────────────────────────────────────────────
 
   function NavContent({ onNavigate }: { onNavigate?: () => void }) {
+    if (!isClient) {
+      return (
+        <div className="px-2 pb-4">
+          <div className="pt-3">
+            <AgencySwitcher agencies={agencies} current={agencyScope} canOpenSettings />
+          </div>
+          <div className="pt-4 space-y-[1px]">
+            {primary.map((item) => (
+              <NavItem key={item.href} href={item.href} icon={item.icon} title={item.title} isActive={isTeamItemActive(item.href)} onClick={onNavigate} />
+            ))}
+          </div>
+          {troubleshootItems.length > 0 && (
+            <>
+              <SectionLabel>Troubleshoot</SectionLabel>
+              <div className="space-y-[1px]">
+                {troubleshootItems.map((item) => (
+                  <NavItem key={item.href} href={item.href} icon={item.icon} title={item.title} isActive={isTeamItemActive(item.href)} onClick={onNavigate} />
+                ))}
+              </div>
+            </>
+          )}
+          {showSettings && settings.length > 0 && (
+            <>
+              <div className="my-4 mx-1 h-px bg-sidebar-border/70" />
+              <div className="space-y-[1px]">
+                <button
+                  onClick={() => setSettingsOpen((o) => !o)}
+                  className={cn(
+                    "w-full flex items-center gap-2 rounded-md px-3 py-[6px] transition-all duration-150",
+                    isSettingsActive ? "text-sidebar-foreground/88" : "text-sidebar-foreground/55 hover:text-sidebar-foreground/80"
+                  )}
+                >
+                  <Shield className={cn("h-[12px] w-[12px] shrink-0 stroke-[1.8]", isSettingsActive ? "text-sidebar-primary/80" : "text-sidebar-foreground/50")} />
+                  <span className="flex-1 text-left text-[10px] font-semibold uppercase tracking-[0.12em] leading-none">Settings</span>
+                  <ChevronRight className={cn("h-3 w-3 shrink-0 stroke-[1.5] text-sidebar-foreground/45 transition-transform duration-200", settingsOpen && "rotate-90")} />
+                </button>
+                {settingsOpen && (
+                  <div className="space-y-[1px]">
+                    {settings.map((item) => (
+                      <NavItem key={item.href} href={item.href} icon={item.icon} title={item.title} isActive={isTeamItemActive(item.href)} depth={1} onClick={onNavigate} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      );
+    }
     return (
       <div className="px-2 pb-4">
         <div className="pt-3">
@@ -478,7 +538,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
 
               {settingsOpen && (
                 <div className="space-y-[1px]">
-                  {settingsItems.map((item) => (
+                  {settings.map((item) => (
                     <NavItem
                       key={item.href}
                       href={item.href}
@@ -501,6 +561,16 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   // ─── Collapsed icon strip ─────────────────────────────────────────────────────
 
   function CollapsedNav() {
+    if (!isClient) {
+      return (
+        <div className="px-[7px] pt-1 space-y-0.5">
+          <AgencySwitcher agencies={agencies} current={agencyScope} collapsed canOpenSettings />
+          {[...primary, ...troubleshootItems, ...(showSettings ? settings : [])].map((item) => (
+            <NavItem key={item.href} href={item.href} icon={item.icon} title={item.title} isActive={isTeamItemActive(item.href)} collapsed />
+          ))}
+        </div>
+      );
+    }
     return (
       <div className="px-[7px] pt-1 space-y-0.5">
         <AgencySwitcher agencies={agencies} current={agencyScope} collapsed canOpenSettings={!isClient} />

@@ -1,11 +1,10 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { CompanyOnlyPage } from "@/components/shared/CompanyOnlyPage";
-import { scopeIsWhiteLabel } from "@/lib/agencies/features";
-import { getAgencyScope } from "@/lib/agencies/scope";
 
-/** Agencies are managed by the whole Magnet team (the rest of Settings is admin only). */
+/** Agencies are managed by the whole Magnet team (the rest of Settings is admin only).
+ *  Also open while one agency is chosen in the switcher: Agencies is a primary menu item and the
+ *  switcher is display scope only. */
 export default async function AgenciesLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
@@ -16,10 +15,6 @@ export default async function AgenciesLayout({ children }: { children: React.Rea
   });
   if (currentUser?.role !== "ADMIN" && currentUser?.role !== "MANAGER" && currentUser?.role !== "MEMBER") {
     redirect("/dashboard");
-  }
-
-  if (await scopeIsWhiteLabel(await getAgencyScope())) {
-    return <CompanyOnlyPage />;
   }
 
   return <>{children}</>;

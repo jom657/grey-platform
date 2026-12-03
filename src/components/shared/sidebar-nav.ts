@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import {
   Bot, Building, Building2, Settings, MessageSquareMore, Key, BookOpen, Zap, Workflow, ListTodo,
   KeyRound, MapPin, Images, Clapperboard, Newspaper, Wrench, HelpCircle, Globe, BarChart3, Plug,
-  CreditCard, ClipboardList, Megaphone, Star, Users,
+  CreditCard, ClipboardList, Megaphone, Star, Users, HeartPulse, ListChecks, CheckSquare, FolderKanban, LayoutTemplate,
 } from "lucide-react";
 import { visibleAgentItems, visibleToolItems } from "@/lib/agencies/constants";
 
@@ -112,5 +112,60 @@ export function buildSidebarNav({
     { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
   ].filter((item) => isAdmin || item.href === "/admin/agencies"));
 
-  return { accountItems, analyticsItems, agentChildren, toolsItems, settingsItems };
+  // Agency-first menus for the team (operator console, spec 5.1). CLIENT keeps the
+  // groups above untouched; the team gets primary / troubleshoot / settings, and
+  // the old per-section lists come back empty for them. The same hidden-module
+  // and per-agency feature filters apply to every item.
+  if (!isTeam) {
+    return { accountItems, analyticsItems, agentChildren, toolsItems, settingsItems, primary: [] as NavItemDef[], troubleshoot: [] as NavItemDef[], settings: [] as NavItemDef[] };
+  }
+
+  const primary: NavItemDef[] = shown<NavItemDef>([
+    { title: "Health", href: "/health", icon: HeartPulse },
+    { title: "Agencies", href: "/admin/agencies", icon: Building },
+    { title: "Onboarding", href: "/health/onboarding", icon: ListChecks },
+    ...(isAdminOrManager
+      ? [
+          { title: "Clients", href: "/analytics/clients", icon: Building2 },
+          { title: "Analytics", href: "/analytics", icon: BarChart3 },
+        ]
+      : []),
+  ]);
+
+  // Tools in the planned order, then the other tools (hidden unless switched on),
+  // then the PM links, which an agency view leaves out.
+  const troubleshootTools = shown(visibleToolItems<NavItemDef>([
+    { title: "Content", href: "/tools/content", icon: Newspaper },
+    ...(isAdminOrManager ? [{ title: "GBP", href: "/tools/gbp", icon: Star }] : []),
+    { title: "SEO Fixes", href: "/tools/seo-fixes", icon: Wrench },
+    ...(isAdminOrManager ? [{ title: "LSA", href: "/tools/lsa", icon: Megaphone }] : []),
+  ], enabledFeatures));
+  const pmItems: NavItemDef[] = isWhiteLabelView
+    ? []
+    : shown<NavItemDef>([
+        { title: "Projects", href: "/projects", icon: FolderKanban },
+        ...(isAdminOrManager ? [{ title: "Templates", href: "/templates", icon: LayoutTemplate }] : []),
+        { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
+      ]);
+  const otherTools = toolsItems.filter((t) => !["/tools/content", "/tools/gbp", "/tools/seo-fixes", "/tools/lsa"].includes(t.href));
+  const troubleshoot: NavItemDef[] = [...troubleshootTools, ...pmItems, ...otherTools];
+
+  const settings: NavItemDef[] = isAdmin
+    ? shown<NavItemDef>([
+        { title: "Users", href: "/admin/users", icon: Users },
+        { title: "System", href: "/admin/settings", icon: Settings },
+        { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquareMore },
+        { title: "Onboarding templates", href: "/admin/onboarding", icon: ClipboardList },
+        { title: "Departments", href: "/admin/departments", icon: Building2 },
+        { title: "GHL Integration", href: "/admin/integrations/crm", icon: Plug },
+        { title: "API Keys", href: "/admin/api-keys", icon: Key },
+        { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
+        ...(!isWhiteLabelView ? [{ title: "Billing", href: "/analytics/billing", icon: CreditCard }] : []),
+      ])
+    : [];
+
+  return {
+    accountItems, agentChildren, primary, troubleshoot, settings,
+    analyticsItems: [] as NavItemDef[], toolsItems: [] as NavItemDef[], settingsItems: [] as NavItemDef[],
+  };
 }

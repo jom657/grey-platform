@@ -12,6 +12,7 @@ import { getAgencyScope } from "@/lib/agencies/scope";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { BrandProvider } from "@/components/shared/brand-context";
 import { getPlatformBrand, houseBrandName } from "@/lib/platform/brand";
+import { AgencyWorkspaceBanner } from "@/components/shared/AgencyWorkspaceBanner";
 import { ModulesProvider } from "@/components/shared/modules-context";
 import { enabledModuleKeys } from "@/lib/platform/modules";
 import { clientPortalBrand } from "@/lib/platform/agency-brand";
@@ -112,6 +113,13 @@ export default async function DashboardLayout({
               the lifted-glass palette. Light mode is unaffected. See
               docs/ui-patterns.md "App canvas theme" for the full reference. */}
           <main className="app-canvas flex-1 overflow-auto">
+            {/* Team only, while one agency is chosen in the switcher. */}
+            {isTeam && agencyScope && (
+              <AgencyWorkspaceBanner
+                agency={agencies.find((a) => a.id === agencyScope) ?? null}
+                canPreview={currentUser?.role === "ADMIN"}
+              />
+            )}
             {/* Team: the platform brand (house name only here, never in the root
                 layout). Client portal: its agency's brand. */}
             <CatalogProvider catalog={catalog}>{children}</CatalogProvider>

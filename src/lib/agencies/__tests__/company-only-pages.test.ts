@@ -125,11 +125,11 @@ describe("Agencies settings", () => {
     await expect(AgenciesLayout({ children: child })).rejects.toThrow("redirect:/dashboard");
   });
 
-  it("show the switch screen while viewing a white-label agency", async () => {
+  it("stay open while viewing a white-label agency (Agencies is a primary menu item)", async () => {
     whiteLabel.mockResolvedValue(true);
     findUser.mockResolvedValue({ role: "MEMBER" });
     const el = (await AgenciesLayout({ children: child })) as ReactElement;
-    expect(el.type).toBe(CompanyOnlyPage);
+    expect(el.type).not.toBe(CompanyOnlyPage);
   });
 });
 
