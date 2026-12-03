@@ -12,7 +12,7 @@ import { google } from "googleapis";
 import prisma from "@/lib/prisma";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
 import { resolveAgencyGoogle } from "@/lib/agencies/google";
-import { googleClientFor } from "@/lib/agencies/google-oauth";
+import { googleClientFor, googleReconnectNeeded } from "@/lib/agencies/google-oauth";
 import { getPlatformBrand } from "./brand";
 import { PlatformConnectionError, getPlatformConnection } from "./connections";
 import { getPlatformGoogleAuth, type OAuth2Client } from "./google";
@@ -69,9 +69,64 @@ export async function agencyIdForContext(ctx: SenderContext): Promise<string | n
   return ctx.agencyId ?? null;
 }
 
+export type SenderState = { kind: "AGENCY_GMAIL" | "GREY_AS_AGENCY" | "NONE"; reason?: string };
+
+/**
+ * The one sender rule, from rows already read (no network). Own Gmail
+ * CONNECTED on the platform OAuth client → AGENCY_GMAIL; BROKEN or on an old
+ * client → NONE (never the grey account); none → grey account in the agency's
+ * name, which needs a reply-to address.
+ */
+export function senderStateFromRows(input: {
+  replyToEmail: string | null;
+  agencyGmail: { status: string; oauthClientIdOk: boolean } | null;
+  greyConnected: boolean;
+}): SenderState {
+  const { agencyGmail } = input;
+  if (agencyGmail) {
+    if (agencyGmail.status !== "CONNECTED" || !agencyGmail.oauthClientIdOk) {
+      return { kind: "NONE", reason: "Agency Gmail is broken: reconnect it" };
+    }
+    return { kind: "AGENCY_GMAIL" };
+  }
+  if (!input.greyConnected) return { kind: "NONE", reason: "Agency sender not connected" };
+  if (!input.replyToEmail?.trim()) return { kind: "NONE", reason: "Agency has no reply-to address for client email" };
+  return { kind: "GREY_AS_AGENCY" };
+}
+
+/** Sender state for many agencies: three set-based queries, no network. */
+export async function senderStatesForAgencies(agencyIds: string[]): Promise<Map<string, SenderState>> {
+  const out = new Map<string, SenderState>();
+  if (agencyIds.length === 0) return out;
+  const [agencies, conns, grey] = await Promise.all([
+    prisma.agency.findMany({ where: { id: { in: agencyIds } }, select: { id: true, replyToEmail: true } }),
+    prisma.agencyConnection.findMany({
+      where: { agencyId: { in: agencyIds }, service: "GOOGLE_GMAIL" },
+      select: { agencyId: true, status: true, oauthClientId: true },
+    }),
+    prisma.platformConnection.findUnique({ where: { service: "GOOGLE" }, select: { status: true, accountEmail: true } }),
+  ]);
+  const greyConnected = !!grey && grey.status === "CONNECTED" && !!grey.accountEmail;
+  const gmailBy = new Map(conns.map((c) => [c.agencyId, c]));
+  const replyBy = new Map(agencies.map((a) => [a.id, a.replyToEmail]));
+  for (const id of agencyIds) {
+    const c = gmailBy.get(id);
+    out.set(
+      id,
+      senderStateFromRows({
+        replyToEmail: replyBy.get(id) ?? null,
+        agencyGmail: c ? { status: c.status, oauthClientIdOk: !googleReconnectNeeded("GOOGLE_GMAIL", c.oauthClientId) } : null,
+        greyConnected,
+      }),
+    );
+  }
+  return out;
+}
+
 /**
  * Client email in the agency's name. A BROKEN own Gmail is NONE: it never drops
  * to the grey account (the resolver rule). Safe mode is checked at the send.
+ * The kind is decided by senderStateFromRows; only then is a token built.
  */
 export async function pickSender(ctx: SenderContext): Promise<PickedSender> {
   if (!hasSenderContext(ctx)) return { kind: "NONE", reason: "No client, project or agency given" };
@@ -89,20 +144,25 @@ export async function pickSender(ctx: SenderContext): Promise<PickedSender> {
   try {
     login = await resolveAgencyGoogle(agencyId, "GOOGLE_GMAIL");
   } catch (err) {
-    if (err instanceof AgencyConnectionError) return { kind: "NONE", reason: "Agency Gmail is broken: reconnect it" };
-    if (err instanceof PlatformConnectionError) return { kind: "NONE", reason: "Agency sender not connected" };
+    if (err instanceof AgencyConnectionError) {
+      return senderStateFromRows({ replyToEmail: replyTo ?? null, agencyGmail: { status: "BROKEN", oauthClientIdOk: false }, greyConnected: false }) as PickedSender;
+    }
+    if (err instanceof PlatformConnectionError) {
+      return senderStateFromRows({ replyToEmail: replyTo ?? null, agencyGmail: null, greyConnected: false }) as PickedSender;
+    }
     throw err;
   }
 
   if (login.kind === "GREY") {
-    if (!replyTo) return { kind: "NONE", reason: "Agency has no reply-to address for client email" };
     const grey = await platformSender();
-    if (!grey) return { kind: "NONE", reason: "Agency sender not connected" };
+    const state = senderStateFromRows({ replyToEmail: replyTo ?? null, agencyGmail: null, greyConnected: !!grey });
+    if (state.kind !== "GREY_AS_AGENCY" || !grey) return { kind: "NONE", reason: state.reason ?? "Agency sender not connected" };
     return { kind: "GREY_AS_AGENCY", agencyId, sender: { ...grey, fromName }, fromName, replyTo };
   }
 
+  const state = senderStateFromRows({ replyToEmail: replyTo ?? null, agencyGmail: { status: "CONNECTED", oauthClientIdOk: true }, greyConnected: false });
   const client = googleClientFor("GOOGLE_GMAIL");
-  if (!client || !login.accountEmail) return { kind: "NONE", reason: "Agency sender not connected" };
+  if (state.kind !== "AGENCY_GMAIL" || !client || !login.accountEmail) return { kind: "NONE", reason: "Agency sender not connected" };
   const auth = new google.auth.OAuth2(client.id, client.secret);
   auth.setCredentials({ access_token: login.accessToken });
   return { kind: "AGENCY_GMAIL", agencyId, sender: { auth, fromEmail: login.accountEmail, fromName }, fromName, replyTo };
