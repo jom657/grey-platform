@@ -51,6 +51,7 @@ export async function getTaskEmailReplies(taskId: string): Promise<
       newClientMessage: { from: string; date: string } | null;
       gmailUrl: string | null;
       readScope: boolean;
+      readReason?: "not_configured" | "no_scope" | "error" | null;
       gmailConfigured: boolean;
     }
   | Fail
@@ -126,6 +127,8 @@ export async function getTaskEmailReplies(taskId: string): Promise<
     newClientMessage,
     gmailUrl: task.sourceUrl,
     readScope: thread.ok,
+    // "no_scope" = the mailbox's grant can't read mail (new sign-ins): "Reading email isn't enabled".
+    readReason: thread.ok ? null : thread.reason,
     gmailConfigured,
   };
 }

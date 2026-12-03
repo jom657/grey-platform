@@ -33,13 +33,19 @@ export function googleReconnectNeeded(service: string, oauthClientId: string | n
   return service.startsWith("GOOGLE_") && !isPlatformGrant(oauthClientId);
 }
 
-/** Gmail and Drive also ask for the address, so the sender knows who it sends as. */
+/**
+ * Gmail and Drive also ask for the address, so the sender knows who it sends as.
+ * No restricted scopes, so Google's verification needs no CASA assessment (Jom,
+ * 2026-12-03): Gmail is send-only (no `gmail.readonly`: email-reply drafts can't
+ * read the thread, see src/lib/email-replies/gmail.ts), and Drive is `drive.file`
+ * (only files and folders the platform created; see src/lib/google-drive.ts).
+ * Grants made earlier with the broad scopes keep working; only new sign-ins narrow.
+ */
 const SCOPES: Record<AgencyGoogleService, string> = {
   GOOGLE_GBP: "https://www.googleapis.com/auth/business.manage",
   GOOGLE_ADS: "https://www.googleapis.com/auth/adwords",
-  GOOGLE_GMAIL:
-    "openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly",
-  GOOGLE_DRIVE: "openid email https://www.googleapis.com/auth/drive",
+  GOOGLE_GMAIL: "openid email https://www.googleapis.com/auth/gmail.send",
+  GOOGLE_DRIVE: "openid email https://www.googleapis.com/auth/drive.file",
 };
 const PURPOSE = "agency-google";
 

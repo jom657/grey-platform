@@ -1,6 +1,7 @@
 import { clientDriveOrNull } from "@/lib/platform/client-drive";
 import type { GbpAutomationConfig } from "@prisma/client";
 import { outboundAllowed } from "@/lib/platform/outbound";
+import { DRIVE_NOT_VISIBLE_MESSAGE, driveCanSee } from "@/lib/google-drive";
 
 /** Drive's direct-content URL — Google fetches this when creating a post/media. */
 export function driveDirectUrl(fileId: string): string {
@@ -29,6 +30,13 @@ export async function pickPostImage(
   const cd = await clientDriveOrNull({ clientAccountId: config.clientAccountId }, config.postDriveFolderId, "gbp-media");
   if (!cd) return null;
   const drive = cd.drive;
+
+  // drive.file: a folder someone made by hand lists as empty. Say why, then fall
+  // back to the approval queue like any other "no image".
+  if (!(await driveCanSee(drive, config.postDriveFolderId))) {
+    console.warn(`[gbp-media] post image folder ${config.postDriveFolderId}: ${DRIVE_NOT_VISIBLE_MESSAGE}`);
+    return null;
+  }
 
   const used = usedIds(config);
   const res = await drive.files.list({

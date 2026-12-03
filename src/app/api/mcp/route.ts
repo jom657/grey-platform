@@ -9,7 +9,7 @@ import {
   listClientsWithWhatsapp,
 } from "@/lib/whatsapp/agent-send";
 import { readViaAgentKey } from "@/lib/whatsapp/agent-read";
-import { listFilesInFolder } from "@/lib/google-drive";
+import { listDriveFolder } from "@/lib/google-drive";
 import { Priority } from "@prisma/client";
 import {
   createTemplateFromPayload,
@@ -607,8 +607,11 @@ async function buildServer(apiKey?: ApiKeyDetails) {
       if (!project) return err("Project not found");
       if (!project.googleDriveFolderId) return err("No Google Drive folder is configured for this project");
 
-      const files = await listFilesInFolder(project.googleDriveFolderId);
-      if (files === null) return err("Google Drive is not configured on this server or listing failed");
+      const listing = await listDriveFolder(project.googleDriveFolderId);
+      if (!listing.ok) {
+        return err(listing.reason === "not_visible" ? listing.error : "Google Drive is not configured on this server or listing failed");
+      }
+      const files = listing.files;
       return ok({ files, count: files.length, folderId: project.googleDriveFolderId });
     }
   );
@@ -626,8 +629,11 @@ async function buildServer(apiKey?: ApiKeyDetails) {
       if (!project) return err("Project not found");
       if (!project.googleDriveFolderId) return err("No Google Drive folder is configured for this project");
 
-      const files = await listFilesInFolder(project.googleDriveFolderId, query);
-      if (files === null) return err("Google Drive is not configured on this server or search failed");
+      const listing = await listDriveFolder(project.googleDriveFolderId, query);
+      if (!listing.ok) {
+        return err(listing.reason === "not_visible" ? listing.error : "Google Drive is not configured on this server or search failed");
+      }
+      const files = listing.files;
       return ok({ files, count: files.length, query });
     }
   );

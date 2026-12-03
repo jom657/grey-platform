@@ -7,8 +7,9 @@ import type { GbpAutomationConfig } from "@prisma/client";
 const resolve = clientDriveOrNull as jest.Mock;
 const mockDrive = () => {
   const list = jest.fn();
+  const get = jest.fn().mockResolvedValue({ data: { id: "folder1" } });
   const create = jest.fn().mockResolvedValue({});
-  return { drive: { files: { list }, permissions: { create } }, list, create };
+  return { drive: { files: { list, get }, permissions: { create } }, list, get, create };
 };
 
 const cfg = (over: Partial<GbpAutomationConfig> = {}): GbpAutomationConfig =>
@@ -35,6 +36,17 @@ it("uses the client's own Drive account (house env or grey) and makes the pick p
   expect(resolve).toHaveBeenCalledWith({ clientAccountId: "c1" }, "folder1", "gbp-media");
   expect(res).toEqual({ driveFileId: "img2", publicUrl: "https://drive.google.com/uc?export=view&id=img2" });
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ fileId: "img2" }));
+});
+
+it("drive.file: a folder the platform didn't create gives no image (approval queue), with no listing", async () => {
+  const { drive, list, get } = mockDrive();
+  resolve.mockResolvedValue({ account: "platform", drive });
+  get.mockRejectedValue(Object.assign(new Error("File not found"), { code: 404 }));
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  expect(await pickPostImage(cfg())).toBeNull();
+  expect(list).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("Can't read files the platform didn't create"));
+  warn.mockRestore();
 });
 
 it("returns null when every image is already used", async () => {

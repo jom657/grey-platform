@@ -4,7 +4,7 @@
 // with the client by the team. Every call takes the files' owner: house clients use
 // the env Drive, agency clients the grey account's (refused when not connected).
 import { Readable } from "stream";
-import { extractFolderIdFromUrl } from "@/lib/google-drive";
+import { DRIVE_NOT_VISIBLE_MESSAGE, extractFolderIdFromUrl, isDriveNotVisibleError } from "@/lib/google-drive";
 import prisma from "@/lib/prisma";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { getClientDrive, type DriveOwner } from "@/lib/platform/client-drive";
@@ -15,6 +15,16 @@ const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
 async function drive(owner: DriveOwner, target: string) {
   return (await getClientDrive(owner, target)).drive;
+}
+
+/** drive.file: a client folder someone made by hand is invisible; say so in plain words. */
+async function plain<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (err) {
+    if (isDriveNotVisibleError(err)) throw new Error(DRIVE_NOT_VISIBLE_MESSAGE);
+    throw err;
+  }
 }
 
 /** The client's Drive folder: the project's Drive folder, else the client's Drive link. */
@@ -45,11 +55,13 @@ export async function ensureFolder(parentId: string, name: string, owner: DriveO
     kids.find((f) => f.name.trim().toLowerCase() === want) ??
     (allowPrefix ? kids.find((f) => f.name.trim().toLowerCase().startsWith(`${want} `)) : undefined);
   if (hit) return hit.id;
-  const res = await (await drive(owner, parentId)).files.create({
-    requestBody: { name, mimeType: FOLDER, parents: [parentId] },
-    fields: "id",
-    supportsAllDrives: true,
-  });
+  const res = await plain(
+    (await drive(owner, parentId)).files.create({
+      requestBody: { name, mimeType: FOLDER, parents: [parentId] },
+      fields: "id",
+      supportsAllDrives: true,
+    }),
+  );
   return res.data.id!;
 }
 
@@ -78,8 +90,8 @@ export async function uploadReplace(
   const media = { mimeType, body: Readable.from(buf) };
   const prevId = existing.data.files?.[0]?.id;
   const id = prevId
-    ? (await d.files.update({ fileId: prevId, media, fields: "id", supportsAllDrives: true })).data.id!
-    : (await d.files.create({ requestBody: { name, parents: [parentId] }, media, fields: "id", supportsAllDrives: true })).data.id!;
+    ? (await plain(d.files.update({ fileId: prevId, media, fields: "id", supportsAllDrives: true }))).data.id!
+    : (await plain(d.files.create({ requestBody: { name, parents: [parentId] }, media, fields: "id", supportsAllDrives: true }))).data.id!;
   return { id, url: `https://drive.google.com/file/d/${id}/view` };
 }
 

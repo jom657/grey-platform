@@ -16,11 +16,14 @@ import {
 
 export type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
 
+// No restricted scopes (no CASA assessment, Jom 2026-12-03): Drive is `drive.file`
+// (only what the platform created), Gmail send-only. A grant made before keeps
+// its broader scopes and keeps working.
 export const PLATFORM_GOOGLE_SCOPES = [
   "openid",
   "email",
   "https://www.googleapis.com/auth/gmail.send",
-  "https://www.googleapis.com/auth/drive",
+  "https://www.googleapis.com/auth/drive.file",
   "https://www.googleapis.com/auth/business.manage",
   "https://www.googleapis.com/auth/webmasters.readonly",
   "https://www.googleapis.com/auth/analytics.readonly",

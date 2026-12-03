@@ -107,7 +107,7 @@ describe("auth URL", () => {
     const gmail = new URL(buildAgencyGoogleAuthUrl("GOOGLE_GMAIL", "st")).searchParams.get("scope")!;
     expect(gmail.split(" ")).toEqual(expect.arrayContaining(["openid", "email", "https://www.googleapis.com/auth/gmail.send"]));
     const drive = new URL(buildAgencyGoogleAuthUrl("GOOGLE_DRIVE", "st")).searchParams.get("scope")!;
-    expect(drive.split(" ")).toEqual(expect.arrayContaining(["email", "https://www.googleapis.com/auth/drive"]));
+    expect(drive.split(" ")).toEqual(expect.arrayContaining(["email", "https://www.googleapis.com/auth/drive.file"]));
   });
 
   it("every agency sign-in uses the platform OAuth client; Magnet's old env clients are ignored", () => {
