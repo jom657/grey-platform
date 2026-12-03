@@ -254,11 +254,18 @@ export async function enqueueFetchJobs(jobs: FetchJobData[], q?: FetchQueueLike)
           counts.skipped++;
           continue;
         }
+        try {
+          await existing.remove();
+        } catch {
+          // A worker locked it between getState() and remove(): it is running
+          // now, so treat it as active. One job never aborts the plan (N-1).
+          counts.skipped++;
+          continue;
+        }
         if (PENDING.has(state)) {
           next = mergeJobWindows(existing.data, data);
           counts.merged++;
         }
-        await existing.remove();
       }
       await target.add(data.fetcher, next, { jobId: id });
       counts.added++;

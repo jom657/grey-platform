@@ -11,7 +11,7 @@
 import type { FactRow, TotalsRow } from "../load";
 import { googleJson } from "./google-http";
 import { FetchSession } from "./session";
-import { assertDay, int, num, type FetchDayResult, type FetchLogin, type SourceRow } from "./types";
+import { UnexpectedShapeError, assertDay, int, num, type FetchDayResult, type FetchLogin, type SourceRow } from "./types";
 
 export const GSC_DETAIL_ROW_LIMIT = 1000;
 export const GSC_TOP_N = 250;
@@ -83,14 +83,27 @@ export function gscTotals(rows: GscRow[] | undefined, day: string): TotalsRow {
   return { day, clicks: int(r?.clicks), impressions, position_x_impr: num(r?.position) * impressions };
 }
 
+/**
+ * Search Analytics always answers with responseAggregationType; a day with no
+ * traffic omits `rows` but keeps it, and loads as explicit zeros. Neither
+ * `rows` nor responseAggregationType is an unexpected shape, not a zero day
+ * (Phase C re-review).
+ */
+export function assertGscShape(r: GscResponse): GscResponse {
+  if (!r || (!Array.isArray(r.rows) && typeof r.responseAggregationType !== "string")) {
+    throw new UnexpectedShapeError("Search Console", "searchAnalytics.query answer with neither rows nor responseAggregationType");
+  }
+  return r;
+}
+
 export async function fetchDay(source: SourceRow, day: string, login: FetchLogin): Promise<FetchDayResult> {
   assertDay(day);
   if (source.kind !== "GOOGLE_GSC") throw new Error(`gsc fetcher got a ${source.kind} source`);
   const session = new FetchSession(source, login);
   const url = queryUrl(source.externalId);
   const req = gscRequests(day);
-  const totals = await session.call("gsc", (l) => googleJson<GscResponse>("Search Console", l, url, { body: req.totals }));
-  const detail = await session.call("gsc", (l) => googleJson<GscResponse>("Search Console", l, url, { body: req.detail }));
+  const totals = assertGscShape(await session.call("gsc", (l) => googleJson<GscResponse>("Search Console", l, url, { body: req.totals })));
+  const detail = assertGscShape(await session.call("gsc", (l) => googleJson<GscResponse>("Search Console", l, url, { body: req.detail })));
   return {
     table: "gsc_query_page_day",
     rows: capGscRows(detail.rows ?? [], day),

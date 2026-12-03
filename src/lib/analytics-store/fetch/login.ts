@@ -2,7 +2,7 @@
 // (analytics store design §6 "Failures"; parity spec §6.1, §6.4).
 //
 // - Every source needs `tool:analytics` on the client's agency (feature_off
-//   otherwise; the house agency has every feature).
+//   otherwise), the house agency included: no exemption.
 // - Google sources (GSC, GA4, Ads/LSA, GBP): resolveClientLogin, the one walk
 //   (pinned → client's own → agency's own → grey; BROKEN stops). A GOOGLE_ADS id on
 //   the grey Ads manager runs only once its link is ACTIVE (B3 review).
@@ -16,7 +16,6 @@
 // (SourceAccessError; Phase C review I-4). No fallback to another login.
 import prisma from "@/lib/prisma";
 import { AgencyConnectionError, getConnectionSecrets, markConnectionBroken } from "@/lib/agencies/connections";
-import { agencyHasFeature } from "@/lib/agencies/features";
 import {
   ClientLoginError,
   dropClientLoginToken,
@@ -85,7 +84,8 @@ async function clientAgency(source: SourceRow) {
 /** The login this source is fetched with. Throws ClientLoginError / SourceLoginError. */
 export async function resolveFetchLogin(source: SourceRow): Promise<FetchLogin> {
   const client = await clientAgency(source);
-  if (!agencyHasFeature(client.agency, ANALYTICS_FEATURE)) throw refuse(source, "feature_off");
+  // Every agency needs the key, the house agency included (no exemption).
+  if (!client.agency.features.includes(ANALYTICS_FEATURE)) throw refuse(source, "feature_off");
 
   if (isGoogleKind(source.kind)) {
     const login = await resolveClientLogin(source.clientAccountId, source.kind);

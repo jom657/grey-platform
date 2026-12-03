@@ -185,6 +185,21 @@ describe("enqueueFetchJobs: one job per (source, fetcher), deduped across nights
     expect(added).toEqual([{ id: "af-7-ads", data: { ...tonight, from: "2026-09-04", to: "2026-12-03", runKind: "weekly" } }]);
   });
 
+  it("a job a worker picks up between getState() and remove() is treated as active; the rest of the plan still queues", async () => {
+    const last: FetchJobData = { ...tonight, from: "2026-11-03", to: "2026-12-02", planDay: "2026-12-03" };
+    const other: FetchJobData = { ...tonight, sourceId: 8 };
+    const { q, added } = fakeQueue({ "af-7-ads": { state: "waiting", data: last } });
+    const getJob = q.getJob as jest.Mock;
+    const real = getJob.getMockImplementation()!;
+    getJob.mockImplementation(async (id: string) => {
+      const j = await real(id);
+      return j && { ...j, remove: async () => Promise.reject(new Error("Job af-7-ads could not be removed because it is locked by another worker")) };
+    });
+    const r = await enqueueFetchJobs([tonight, other], q);
+    expect(r).toEqual({ added: 1, merged: 0, skipped: 1 });
+    expect(added).toEqual([{ id: "af-8-ads", data: other }]);
+  });
+
   it("a job that is running now is left alone (no duplicate)", async () => {
     const { q, added, removed } = fakeQueue({ "af-7-ads": { state: "active", data: { ...tonight, planDay: "2026-12-03" } } });
     await enqueueFetchJobs([tonight], q);

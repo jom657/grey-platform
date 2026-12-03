@@ -71,7 +71,16 @@ export async function fetchWindow(source: SourceRow, from: string, to: string, l
   }
 
   const leadResults = await adsSearch(session, customerId, leadsQuery(from, to));
-  const leads = leadResults.map(parseLeadRow).filter((l) => l.googleLeadId && l.createdAt);
+  const parsed = leadResults.map(parseLeadRow);
+  const leads = parsed.filter((l) => l.googleLeadId && l.createdAt);
+  // A lead with no id can't be keyed, and one with no creation time can't be
+  // given a day: counted and logged, never silently dropped (Phase C re-review).
+  const unusable = parsed.length - leads.length;
+  if (unusable > 0) {
+    console.warn(
+      `[analytics-fetch] lsa: ${unusable} lead(s) without an id or creation time skipped (source ${source.sourceId}, ${from}..${to})`,
+    );
+  }
   const contacts = leadResults.map(
     (r) => (r as { localServicesLead?: { id?: string; contactDetails?: { email?: string } } }).localServicesLead,
   );

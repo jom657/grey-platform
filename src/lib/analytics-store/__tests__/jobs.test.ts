@@ -5,6 +5,7 @@ import {
   BACKFILL_CHUNK_DAYS,
   BACKFILL_MONTHS,
   BackfillRunner,
+  DEFAULT_FRESHNESS_MAX_SKIP_SHARE,
   PAUSED_FETCHERS,
   expectedLoadedThrough,
   freshnessReport,
@@ -168,15 +169,21 @@ describe("planWindows", () => {
     expect(jobsForWindows(planWindows(all, NIGHT, { weekly: true, outboundMode: "live" }), "2026-12-03")).toHaveLength(7);
   });
 
-  it("agencies without tool:analytics get no jobs; the house agency always does", () => {
+  it("agencies without tool:analytics get no jobs, the house agency included (no exemption)", () => {
     const off = { kind: "AGENCY", features: ["tool:gbp"] };
-    const house = { kind: "HOUSE", features: [] };
+    const houseOff = { kind: "HOUSE", features: [] };
+    const houseOn = { kind: "HOUSE", features: ["tool:analytics"] };
     const w = planWindows(
-      [src(1, "GOOGLE_GSC", null, true, off), src(2, "GOOGLE_GA", "UTC", true, house), src(3, "GOOGLE_GBP", null, true, WITH)],
+      [
+        src(1, "GOOGLE_GSC", null, true, off),
+        src(2, "GOOGLE_GA", "UTC", true, houseOff),
+        src(3, "GOOGLE_GBP", null, true, WITH),
+        src(4, "GOOGLE_GSC", null, true, houseOn),
+      ],
       NIGHT,
       { weekly: false, outboundMode: "off" },
     );
-    expect(w.map((x) => x.sourceId)).toEqual([2, 3]);
+    expect(w.map((x) => x.sourceId)).toEqual([3, 4]);
   });
 });
 
@@ -352,17 +359,45 @@ describe("freshness check (the nightly dead-man ping, Phase C review I-3)", () =
       [2, { loadedThrough: "2026-12-02", lastError: null }],
       [3, { loadedThrough: "2026-11-01", lastError: "gbp: login access_denied: refused" }],
     ]);
-    const r = freshnessReport(exp, wm, 0.95);
+    const r = freshnessReport(exp, wm, 0.95, { maxSkipShare: 0.5 });
     expect(r).toMatchObject({ expected: 3, fresh: 2, loginSkipped: 1, stale: [], ok: true });
 
     const behind = new Map([...wm, [2, { loadedThrough: "2026-12-01", lastError: null }]]);
-    const r2 = freshnessReport(exp, behind, 0.95);
+    const r2 = freshnessReport(exp, behind, 0.95, { maxSkipShare: 0.5 });
     expect(r2.ok).toBe(false);
     expect(r2.stale).toEqual([2]);
     // A source that never loaded is stale.
-    const r3 = freshnessReport(exp, new Map([[1, { loadedThrough: "2026-11-30", lastError: null }]]), 0.5);
+    const r3 = freshnessReport(exp, new Map([[1, { loadedThrough: "2026-11-30", lastError: null }]]), 0.5, { maxSkipShare: 0.5 });
     expect(r3.stale).toEqual([2, 3]);
     expect(r3.ok).toBe(false);
+  });
+
+  // Phase C re-review N-2: a systemic failure (API disabled, developer token
+  // suspended, dead grey grant) skips every source of a kind; that must not ping.
+  const skipped = (n: number) => ({ loadedThrough: null, lastError: `ga4: login access_denied: GA4 returned 403 (${n})` });
+
+  it("every source skipped: the check fails (no green ping)", () => {
+    const exp = new Map([[1, "2026-12-02"], [2, "2026-12-02"], [3, "2026-12-02"]]);
+    const wm = new Map([[1, skipped(1)], [2, skipped(2)], [3, skipped(3)]]);
+    const r = freshnessReport(exp, wm, 0.95);
+    expect(r.ok).toBe(false);
+    expect(r.skipFailures).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "all", share: 1 })]));
+  });
+
+  it("a kind whose skipped share passes the threshold (default 20%) fails and is named, even when the overall share is fine", () => {
+    // 10 sources: 8 GSC loaded, 2 GA4 both skipped. Overall skips 20% (not above), GA4 100%.
+    const ids = Array.from({ length: 10 }, (_, i) => i + 1);
+    const exp = new Map(ids.map((id) => [id, "2026-12-02"]));
+    const kinds = new Map(ids.map((id) => [id, id <= 8 ? "GOOGLE_GSC" : "GOOGLE_GA"]));
+    const wm = new Map(ids.map((id) => [id, id <= 8 ? { loadedThrough: "2026-12-02", lastError: null } : skipped(id)]));
+    const r = freshnessReport(exp, wm, 0.95, { kinds });
+    expect(r.ok).toBe(false);
+    expect(r.skipFailures.map((f) => f.kind)).toEqual(["GOOGLE_GA"]);
+    expect(DEFAULT_FRESHNESS_MAX_SKIP_SHARE).toBe(0.2);
+    // Below the threshold for every kind: green.
+    const few = new Map(ids.map((id) => [id, id === 10 ? skipped(id) : { loadedThrough: "2026-12-02", lastError: null }]));
+    const kinds2 = new Map(ids.map((id) => [id, "GOOGLE_GSC"]));
+    expect(freshnessReport(exp, few, 0.95, { kinds: kinds2 }).ok).toBe(true);
   });
 });
 

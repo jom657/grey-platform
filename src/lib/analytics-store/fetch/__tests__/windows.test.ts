@@ -304,3 +304,27 @@ describe("perDay and window load inputs", () => {
     expect(inputs[0].dayFlags?.[FROM]).toEqual({ sampled: false });
   });
 });
+
+describe("LSA: leads the API returns without an id or creation time", () => {
+  it("are counted and logged, not silently dropped", async () => {
+    mockFetch([
+      {
+        match: (_u, b) => q(b).includes("FROM local_services_lead\n"),
+        json: {
+          results: [
+            { localServicesLead: { resourceName: `customers/${CID}/localServicesLeads/L1`, id: "L1", creationDateTime: "2026-11-30 09:00:00" } },
+            { localServicesLead: { resourceName: `customers/${CID}/localServicesLeads/X`, creationDateTime: "2026-11-30 10:00:00" } },
+            { localServicesLead: { id: "L3" } },
+          ],
+        },
+      },
+      { match: (_u, b) => q(b).includes("local_services_lead_conversation"), json: { results: [] } },
+      { match: (_u, b) => q(b).includes("LOCAL_SERVICES"), json: { results: [] } },
+    ]);
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await lsaWindow(source("GOOGLE_ADS", CID, { timeZone: "UTC" }), TO, TO, adsLogin());
+    expect(res.rows.map((r) => r.lead_id)).toEqual(["L1"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/lsa: 2 lead\(s\) without an id or creation time/));
+    warn.mockRestore();
+  });
+});

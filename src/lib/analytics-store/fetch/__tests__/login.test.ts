@@ -77,6 +77,7 @@ beforeEach(() => {
     c_a: { agencyId: "agency_a", callrailAccountId: "ACC1", agency: ON },
     c_off: { agencyId: "agency_off", callrailAccountId: "ACC2", agency: OFF },
     c_magnet: { agencyId: "agency_magnet", callrailAccountId: null, agency: { kind: "HOUSE", features: [] } },
+    c_magnet_on: { agencyId: "agency_magnet", callrailAccountId: null, agency: { kind: "HOUSE", features: ["tool:analytics"] } },
   };
   state.agencyConns = {
     "agency_a:CALLRAIL": { id: "conn_cr_a", status: "CONNECTED" },
@@ -99,8 +100,9 @@ describe("tool:analytics", () => {
     },
   );
 
-  it("Magnet (HOUSE) has it", async () => {
-    expect(await codeOf(resolveFetchLogin(source("GOOGLE_GSC", "s", { clientAccountId: "c_magnet" })))).toBe("ok");
+  it("Magnet (HOUSE) needs the key like every agency (no house exemption)", async () => {
+    expect(await codeOf(resolveFetchLogin(source("GOOGLE_GSC", "s", { clientAccountId: "c_magnet" })))).toBe("feature_off");
+    expect(await codeOf(resolveFetchLogin(source("GOOGLE_GSC", "s", { clientAccountId: "c_magnet_on" })))).toBe("ok");
   });
 });
 

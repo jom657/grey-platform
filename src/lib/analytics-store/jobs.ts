@@ -29,7 +29,7 @@ export { windowDays };
 export type FetcherName = "gsc" | "ga4" | "ads" | "lsa" | "gbp" | "fb-ads" | "callrail" | "ghl";
 export type RunKind = "nightly" | "weekly" | "backfill";
 
-/** The analytics feature key (TOOL_FEATURES); the house agency has every feature. */
+/** The analytics feature key (TOOL_FEATURES). Required of every agency, house included. */
 export const ANALYTICS_FEATURE = "tool:analytics";
 
 /** The fetchers of each source kind (same names as fetch/index.ts FETCHERS, which pulls in every API client). */
@@ -90,6 +90,13 @@ export const BACKFILL_MAX_CONCURRENT = 2;
 export const DEFAULT_BACKFILL_HOURS = "01:00-06:00";
 /** Share of planned sources (login skips excluded) that must be loaded for the freshness ping. Override: ANALYTICS_FRESHNESS_MIN_SHARE. */
 export const DEFAULT_FRESHNESS_MIN_SHARE = 0.95;
+/**
+ * Above this share of login-skipped sources (overall, or within one source
+ * kind) the freshness check fails: a disabled API, a suspended developer token
+ * or a dead grey grant skips every source of a kind, and that must not look
+ * green (Phase C re-review N-2). Override: ANALYTICS_FRESHNESS_MAX_SKIP_SHARE.
+ */
+export const DEFAULT_FRESHNESS_MAX_SKIP_SHARE = 0.2;
 
 export const CRON = {
   nightly: "15 8 * * *", // 00:15 PST / 01:15 PDT: every source's yesterday is over; well before 09:00 ET
@@ -126,9 +133,12 @@ export interface FetchJobData extends FetchWindow {
   planDay: string;
 }
 
-/** Same rule as agencyHasFeature (src/lib/agencies/features.ts), without importing Prisma here. */
+/**
+ * Every agency needs tool:analytics to be fetched, the house agency included
+ * (no exemption; the pages require the same since C6a fix M6).
+ */
 export function agencyHasAnalytics(agency: { kind: string; features: string[] }): boolean {
-  return agency.kind === "HOUSE" || agency.features.includes(ANALYTICS_FEATURE);
+  return agency.features.includes(ANALYTICS_FEATURE);
 }
 
 /** The source's own calendar day at `now` (Search Console: Pacific Time). */
@@ -258,6 +268,8 @@ export interface FreshnessReport {
   loginSkipped: number;
   stale: number[];
   share: number;
+  /** Kinds (or "all") whose login-skipped share is above the threshold. */
+  skipFailures: { kind: string; skipped: number; of: number; share: number }[];
   ok: boolean;
 }
 
@@ -268,19 +280,47 @@ export function freshnessReport(
   expected: Map<number, string>,
   watermarks: Map<number, { loadedThrough: string | null; lastError: string | null }>,
   minShare: number,
+  opts: { kinds?: Map<number, string>; maxSkipShare?: number } = {},
 ): FreshnessReport {
+  const maxSkip = opts.maxSkipShare ?? DEFAULT_FRESHNESS_MAX_SKIP_SHARE;
   let fresh = 0;
   let loginSkipped = 0;
   const stale: number[] = [];
+  const perKind = new Map<string, { skipped: number; of: number }>();
   for (const [sourceId, day] of expected) {
+    const kind = opts.kinds?.get(sourceId);
+    const k = kind ? (perKind.get(kind) ?? { skipped: 0, of: 0 }) : null;
+    if (k) {
+      k.of++;
+      perKind.set(kind!, k);
+    }
     const wm = watermarks.get(sourceId);
     if (wm?.loadedThrough && wm.loadedThrough >= day) fresh++;
-    else if (wm?.lastError && LOGIN_SKIP.test(wm.lastError)) loginSkipped++;
-    else stale.push(sourceId);
+    else if (wm?.lastError && LOGIN_SKIP.test(wm.lastError)) {
+      loginSkipped++;
+      if (k) k.skipped++;
+    } else stale.push(sourceId);
   }
   const counted = expected.size - loginSkipped;
-  const share = counted === 0 ? 1 : fresh / counted;
-  return { expected: expected.size, fresh, loginSkipped, stale: stale.sort((a, b) => a - b), share, ok: share >= minShare };
+  const share = counted === 0 ? (expected.size === 0 ? 1 : 0) : fresh / counted;
+  // Skips count against freshness once they pass the threshold, overall or per kind.
+  const skipFailures: FreshnessReport["skipFailures"] = [];
+  const check = (kind: string, skipped: number, of: number) => {
+    if (of > 0 && skipped / of > maxSkip) skipFailures.push({ kind, skipped, of, share: skipped / of });
+  };
+  check("all", loginSkipped, expected.size);
+  for (const [kind, k] of [...perKind.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) check(kind, k.skipped, k.of);
+  // "all" is named only when no single kind explains it.
+  const named = skipFailures.length > 1 ? skipFailures.filter((f) => f.kind !== "all") : skipFailures;
+  return {
+    expected: expected.size,
+    fresh,
+    loginSkipped,
+    stale: stale.sort((a, b) => a - b),
+    share,
+    skipFailures: named,
+    ok: share >= minShare && named.length === 0,
+  };
 }
 
 // ── Backfill ────────────────────────────────────────────────────────────────
@@ -390,12 +430,11 @@ const SOURCE_KINDS = Object.keys(KIND_FETCHERS) as SourceKind[];
 /** Active sources of active clients whose agency has tool:analytics (Phase C review I-5). */
 export async function listPlanSources(): Promise<PlanSource[]> {
   const { default: prisma } = await import("@/lib/prisma");
-  const { featureClientWhere } = await import("@/lib/agencies/features");
   const rows = await prisma.clientDataSourceId.findMany({
     where: {
       active: true,
       service: { in: SOURCE_KINDS },
-      dataSource: { clientAccount: { status: "ACTIVE", ...featureClientWhere(ANALYTICS_FEATURE) } },
+      dataSource: { clientAccount: { status: "ACTIVE", agency: { features: { has: ANALYTICS_FEATURE } } } },
     },
     select: {
       analyticsKey: true,
@@ -455,13 +494,19 @@ async function readWatermarks(
  * are loaded through their nightly window's end. Throws otherwise (no ping).
  */
 export async function runFreshnessCheck(now = new Date()): Promise<FreshnessReport> {
-  const expected = expectedLoadedThrough(await listPlanSources(), now, getOutboundMode());
+  const sources = await listPlanSources();
+  const expected = expectedLoadedThrough(sources, now, getOutboundMode());
   const min = Number(process.env.ANALYTICS_FRESHNESS_MIN_SHARE);
-  const report = freshnessReport(expected, await readWatermarks(), min > 0 && min <= 1 ? min : DEFAULT_FRESHNESS_MIN_SHARE);
+  const maxSkip = Number(process.env.ANALYTICS_FRESHNESS_MAX_SKIP_SHARE);
+  const report = freshnessReport(expected, await readWatermarks(), min > 0 && min <= 1 ? min : DEFAULT_FRESHNESS_MIN_SHARE, {
+    kinds: new Map(sources.map((s) => [s.sourceId, s.kind])),
+    maxSkipShare: maxSkip >= 0 && maxSkip <= 1 && process.env.ANALYTICS_FRESHNESS_MAX_SKIP_SHARE ? maxSkip : DEFAULT_FRESHNESS_MAX_SKIP_SHARE,
+  });
   if (!report.ok) {
+    const skips = report.skipFailures.map((f) => `${f.kind} ${f.skipped}/${f.of} login-skipped`).join("; ");
     throw new Error(
       `analytics not fresh: ${report.fresh} of ${report.expected - report.loginSkipped} sources loaded ` +
-        `(${(report.share * 100).toFixed(1)}%); stale: ${report.stale.slice(0, 20).join(", ")}${report.stale.length > 20 ? ", …" : ""}`,
+        `(${(report.share * 100).toFixed(1)}%)${skips ? `; ${skips}` : ""}; stale: ${report.stale.slice(0, 20).join(", ")}${report.stale.length > 20 ? ", …" : ""}`,
     );
   }
   return report;
