@@ -233,11 +233,16 @@ describe("ensureClientDriveTree", () => {
     expect(prisma.project.update).not.toHaveBeenCalled();
   });
 
-  it("OUTBOUND_MODE=off: no Drive login is fetched and nothing is created", async () => {
-    process.env.OUTBOUND_MODE = "off";
+  it.each(["off", "test", "live"])("OUTBOUND_MODE=%s: folders are still created (not a send), sharing never notifies", async (mode) => {
+    process.env.OUTBOUND_MODE = mode;
     const r = await ensureClientDriveTree("pA");
-    expect(r).toEqual(expect.objectContaining({ ok: false, reason: "outbound_off" }));
-    expect(agencyDrive).not.toHaveBeenCalled();
+    expect(r).toEqual(expect.objectContaining({ ok: true }));
+    expect(agencyDrive).toHaveBeenCalled();
+    const grants = (grey.permissions?.create as jest.Mock | undefined)?.mock.calls ?? [];
+    for (const [arg] of grants) {
+      expect(arg.sendNotificationEmail).toBe(false);
+      if (arg.requestBody.type === "anyone") expect(arg.requestBody.allowFileDiscovery).toBe(false);
+    }
   });
 
   it("refuses a project with no client", async () => {
@@ -349,11 +354,11 @@ describe("projectDriveStatus", () => {
     await expect(projectDriveStatus("pA")).resolves.toEqual(expect.objectContaining({ state: "none", canCreate: true }));
   });
 
-  it("OUTBOUND_MODE=off: doesn't check Google, state unknown", async () => {
+  it("OUTBOUND_MODE=off: still checks visibility (a read, not a send)", async () => {
     db.projects.get("pA")!.googleDriveFolderId = "hand-made-folder";
     process.env.OUTBOUND_MODE = "off";
-    await expect(projectDriveStatus("pA")).resolves.toEqual(expect.objectContaining({ state: "unknown" }));
-    expect(agencyDrive).not.toHaveBeenCalled();
+    await expect(projectDriveStatus("pA")).resolves.toEqual(expect.objectContaining({ state: "not_visible" }));
+    expect(agencyDrive).toHaveBeenCalled();
   });
 });
 

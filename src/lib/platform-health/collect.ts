@@ -379,6 +379,43 @@ type FailedRow = { id: string; clientAccountId: string | null; agencyId: string 
  * - SEO fixes: marked done but never found live after every check.
  * Archived and cancelled clients are left out. HighLevel and CallRail have none.
  */
+/**
+ * One run subject (`run:<client|none>:<automation>`), re-checked after a run
+ * finishes: the latest finished run for that pair only, same rules as
+ * collectAutomations (archived and cancelled clients draft nothing).
+ */
+export async function collectAutomationRun(clientAccountId: string | null, automationId: string, now: Date): Promise<IssueDraft[]> {
+  const since = new Date(now.getTime() - RUN_LOOKBACK_DAYS * 86_400_000).toISOString();
+  const rows = await prisma.$queryRaw<
+    { status: string; error: string | null; key: string; name: string; agencyId: string | null; businessName: string | null; clientStatus: string | null }[]
+  >`
+    SELECT r.status::text AS status, r.error, a.key, a.name, c."agencyId", c."businessName", c.status::text AS "clientStatus"
+      FROM "SkillRun" r
+      JOIN "Automation" a ON a.id = r."automationId"
+      LEFT JOIN "ClientAccount" c ON c.id = r."clientAccountId"
+     WHERE r."automationId" = ${automationId}
+       AND r."clientAccountId" IS NOT DISTINCT FROM ${clientAccountId}
+       AND r.status IN ('COMPLETED', 'FAILED', 'TIMEOUT')
+       AND r."queuedAt" >= ${since}::timestamp
+     ORDER BY r."queuedAt" DESC, r.id DESC
+     LIMIT 1`;
+  const r = rows[0];
+  if (!r || (r.status !== "FAILED" && r.status !== "TIMEOUT")) return [];
+  if (clientAccountId && r.clientStatus !== "ACTIVE") return [];
+  const why = r.error?.trim() ? `: ${clip(r.error.trim(), 120)}` : "";
+  return [
+    {
+      kind: "AUTOMATION_FAILED",
+      agencyId: r.agencyId,
+      clientAccountId,
+      subjectKey: `run:${clientAccountId ?? "none"}:${automationId}`,
+      message: withName(r.businessName, r.status === "TIMEOUT" ? `${r.name} timed out` : `${r.name} failed${why}`),
+      fixHref: `/automations/${encodeURIComponent(r.key)}`,
+      adminOnlyFix: false,
+    },
+  ];
+}
+
 export async function collectAutomations(now: Date): Promise<IssueDraft[]> {
   const since = new Date(now.getTime() - RUN_LOOKBACK_DAYS * 86_400_000).toISOString();
   const [runs, blogs, socials, fixes] = await Promise.all([

@@ -169,9 +169,9 @@ describe("connect route", () => {
     expect(new URL(res.headers.get("location")!).host).toBe("accounts.google.com");
   });
 
-  it("a white-label agency can't connect its own Drive (its client folders live in the grey Drive)", async () => {
+  it("a white-label agency can connect its own Drive (rule 1)", async () => {
     const res = await go("agencyId=a1&service=GOOGLE_DRIVE");
-    expect(res.status).toBe(400);
+    expect(new URL(res.headers.get("location")!).host).toBe("accounts.google.com");
   });
 
   it("the house agency (Magnet) can connect its own Drive", async () => {
@@ -262,12 +262,11 @@ describe("callback route", () => {
     expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "info@magnet.test" }, "info@magnet.test", "plat-id", expect.anything());
   });
 
-  it("never saves a white-label agency's own Drive login, even with a valid state", async () => {
+  it("saves a white-label agency's own Drive login", async () => {
     const idToken = `h.${Buffer.from(JSON.stringify({ email: "drive@agency.test" })).toString("base64url")}.s`;
     tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
-    const res = await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_DRIVE" }));
-    expect(save).not.toHaveBeenCalled();
-    expect(res.headers.get("location")).toContain("google=error");
+    await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_DRIVE" }));
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_DRIVE", { refreshToken: "rt", accountEmail: "drive@agency.test" }, "drive@agency.test", "plat-id");
   });
 
   it("saves the house agency's own Drive login", async () => {

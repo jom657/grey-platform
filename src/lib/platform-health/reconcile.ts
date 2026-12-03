@@ -14,7 +14,7 @@
 // cron in src/lib/scheduler.ts (live only). Single Railway instance: the
 // in-memory "last run" and single-flight are per process.
 import prisma from "@/lib/prisma";
-import { collectIssuesDetailed, partForSubject, type CollectPart, type IssueDraft } from "./collect";
+import { collectAutomationRun, collectIssuesDetailed, partForSubject, type CollectPart, type IssueDraft } from "./collect";
 
 export type { IssueDraft } from "./collect";
 
@@ -93,7 +93,12 @@ async function applyPlan(plan: ReconcilePlan, now: Date): Promise<void> {
         "fixHref" = v.fix,
         "adminOnlyFix" = v.admin,
         "firstSeenAt" = v.first::timestamp(3),
-        "lastAlertedAt" = v.alerted::timestamp(3),
+        -- Only the digest stamps lastAlertedAt: a reconcile never lowers it or
+        -- clears it, except when the row starts a new episode (firstSeenAt moves forward).
+        "lastAlertedAt" = CASE
+          WHEN v.first::timestamp(3) > p."firstSeenAt" THEN v.alerted::timestamp(3)
+          ELSE GREATEST(p."lastAlertedAt", v.alerted::timestamp(3))
+        END,
         "lastSeenAt" = ${nowIso}::timestamp(3),
         "resolvedAt" = NULL
       FROM unnest(
@@ -167,6 +172,12 @@ function selects(sel: FixSelector, x: Subject): boolean {
  * collector that failed are left as they were.
  */
 export async function reconcileSubjects(selectors: FixSelector[]): Promise<void> {
+  // A finished automation run re-checks only its own subject: one indexed
+  // query, not the 180-day scan over every client (final re-review N1).
+  if (selectors.length > 0 && selectors.every((s) => typeof s === "string" && s.startsWith("run:"))) {
+    await reconcileRunSubjects(selectors as string[]);
+    return;
+  }
   const parts = new Set<CollectPart>();
   for (const s of selectors) {
     const part = typeof s === "string" ? partForSubject(s) : s.part;
@@ -194,6 +205,28 @@ export async function reconcileSubjects(selectors: FixSelector[]): Promise<void>
   });
   const scope = new Set(existing.filter((r) => selectors.some((s) => selects(s, r))).map((r) => r.subjectKey));
   await applyPlan(planReconcile(existing, mine, now, { protectedPrefixes: failedPrefixes, scope }), now);
+}
+
+async function reconcileRunSubjects(keys: string[]): Promise<void> {
+  const now = new Date();
+  const drafts: IssueDraft[] = [];
+  const failedPrefixes: string[] = [];
+  for (const key of keys) {
+    const [, client, ...rest] = key.split(":");
+    const automationId = rest.join(":");
+    if (!client || !automationId) continue;
+    try {
+      drafts.push(...(await collectAutomationRun(client === "none" ? null : client, automationId, now)));
+    } catch (err) {
+      console.error("[platform-health] run re-check failed:", err instanceof Error ? err.message : err);
+      failedPrefixes.push(key);
+    }
+  }
+  const existing = await prisma.platformIssue.findMany({
+    where: { subjectKey: { in: keys } },
+    select: EXISTING_SELECT,
+  });
+  await applyPlan(planReconcile(existing, drafts, now, { protectedPrefixes: failedPrefixes, scope: new Set(keys) }), now);
 }
 
 /** Re-check one subject now, with only the collector that owns it. */

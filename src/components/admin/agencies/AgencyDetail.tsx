@@ -41,7 +41,6 @@ import {
 } from "@/actions/agencies";
 import { startAgencyPreview } from "@/actions/agency-preview";
 import {
-  WHITE_LABEL_DRIVE_REASON,
   agencyMayConnect,
   isSignInLinkService,
   type AgencyService,
@@ -731,7 +730,6 @@ export function AgencyDetailView({ agency, canPreview = false }: { agency: Agenc
                 onPlatform={agency.onPlatform.includes(row.service)}
                 whatsappMode={row.service === "WHATSAPP" ? agency.whatsappMode : null}
                 isHouse={isHouse}
-                blockedReason={agencyMayConnect(agency.kind, row.service) ? null : WHITE_LABEL_DRIVE_REASON}
               />
             ))}
           </Card>

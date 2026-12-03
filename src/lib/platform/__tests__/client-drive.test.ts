@@ -122,14 +122,27 @@ describe("Magnet (house agency)", () => {
 });
 
 describe("a white-label agency", () => {
-  it("always uses the grey Drive (where its client folders are), even with an own Drive row", async () => {
+  it("uses its own Drive when it has one (grey-label rule 1)", async () => {
     logins.agency_b = "own";
+    clientFind.mockResolvedValue({ agencyId: "agency_b" });
+    const cd = await getClientDrive({ clientAccountId: "c2" }, "f");
+    expect(cd.account).toBe("agency");
+    expect(cd.accountEmail).toBe("drive@agency_b.test");
+    expect(resolve).toHaveBeenCalledWith("agency_b", "GOOGLE_DRIVE");
+  });
+
+  it("with no own Drive it uses the grey account", async () => {
     clientFind.mockResolvedValue({ agencyId: "agency_b" });
     const cd = await getClientDrive({ clientAccountId: "c2" }, "f");
     expect(cd.account).toBe("platform");
     expect(cd.accountEmail).toBe("info@team.marketing");
-    expect(await cd.accessToken()).toBe("grey-token");
-    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("a BROKEN own Drive is refused, not replaced by grey", async () => {
+    logins.agency_b = "broken";
+    clientFind.mockResolvedValue({ agencyId: "agency_b" });
+    await expect(getClientDrive({ clientAccountId: "c2" }, "f")).rejects.toBeInstanceOf(DriveAccountError);
+    expect(greyToken).not.toHaveBeenCalled();
   });
 
   it("never touches Magnet's login (cross-agency)", async () => {
@@ -139,7 +152,7 @@ describe("a white-label agency", () => {
   });
 
   it("no grey account: refused", async () => {
-    greyToken.mockRejectedValue(new PlatformConnectionError("GOOGLE"));
+    logins.agency_b = "none";
     clientFind.mockResolvedValue({ agencyId: "agency_b" });
     await expect(getClientDrive({ clientAccountId: "c2" }, "f")).rejects.toBeInstanceOf(DriveAccountError);
   });
@@ -161,6 +174,6 @@ describe("safe mode", () => {
     clientFind.mockResolvedValue({ agencyId: "agency_b" });
     expect((await getClientDrive({ clientAccountId: "c2" }, "ok-folder")).account).toBe("platform");
     await expect(getClientDrive({ clientAccountId: "c2" }, "other")).rejects.toBeInstanceOf(DriveAccountError);
-    expect(greyToken).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledTimes(1);
   });
 });

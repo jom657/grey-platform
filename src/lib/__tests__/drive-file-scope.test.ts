@@ -87,3 +87,11 @@ it("GET /api/ext/projects/:id/drive-files on a hand-made folder answers 409 with
   expect(res.status).toBe(409);
   expect(await res.json()).toEqual({ success: false, error: DRIVE_NOT_VISIBLE_MESSAGE });
 });
+
+it("validateFolderId uses the project's agency Drive login through the one resolver", async () => {
+  const { agencyDrive } = jest.requireMock("@/lib/platform/client-drive") as { agencyDrive: jest.Mock };
+  agencyDrive.mockClear();
+  expect(await validateFolderId(PLATFORM_FOLDER, "agency_b")).toEqual({ valid: true, name: "Client A" });
+  expect(agencyDrive).toHaveBeenCalledWith("agency_b");
+  expect(agencyDrive).not.toHaveBeenCalledWith("agency_magnet");
+});

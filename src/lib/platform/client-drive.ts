@@ -1,14 +1,13 @@
 // Which Google Drive a client's files go through (Task B0): the owning agency's own
 // Drive login (AgencyConnection GOOGLE_DRIVE) → the platform grey account's Drive →
 // refused. A BROKEN own login is refused; it never drops to grey. Work with no
-// client belongs to the house agency. There is no server-setting Drive. Only the
-// house agency can connect its own Drive for now (agencyMayConnect): white-label
-// client folders are created in the grey Drive, so white-label Drive work stays
-// there.
+// client belongs to the house agency. There is no server-setting Drive. Every
+// agency may connect its own Drive; the platform creates client folders under
+// whichever login resolves.
 import { google, type drive_v3 } from "googleapis";
 import prisma from "@/lib/prisma";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
-import { HOUSE_AGENCY_ID, agencyMayConnect } from "@/lib/agencies/constants";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { resolveAgencyGoogle, type AgencyGoogleLogin } from "@/lib/agencies/google";
 import { googleClientFor } from "@/lib/agencies/google-oauth";
 import { PlatformConnectionError, getPlatformConnection } from "@/lib/platform/connections";
@@ -71,21 +70,12 @@ async function greyDriveLogin(): Promise<AgencyGoogleLogin> {
   return { kind: "GREY", accessToken, accountEmail: conn?.accountEmail ?? null };
 }
 
-/**
- * The Drive login for an agency: the house agency resolves own → grey; a
- * white-label agency always uses the grey Drive, where its client folders are
- * created, even if an own Drive row exists (it can't connect one: agencyMayConnect).
- */
+/** The Drive login for an agency: its own, else the platform grey account (rule 1). A BROKEN own login is refused. */
 async function driveLoginFor(agencyId: string): Promise<AgencyGoogleLogin> {
-  const agency =
-    agencyId === HOUSE_AGENCY_ID
-      ? { kind: "HOUSE" }
-      : await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true } });
-  if (!agency) throw new DriveAccountError("Agency not found", null);
-  return agencyMayConnect(agency.kind, "GOOGLE_DRIVE") ? resolveAgencyGoogle(agencyId, "GOOGLE_DRIVE") : greyDriveLogin();
+  return resolveAgencyGoogle(agencyId, "GOOGLE_DRIVE");
 }
 
-/** An agency's Drive (house: own → grey; white label: grey), without the OUTBOUND_MODE check. Callers check it. */
+/** An agency's Drive (own → grey), without the OUTBOUND_MODE check. Callers check it. */
 export async function agencyDrive(agencyId: string): Promise<ClientDrive> {
   let login;
   try {

@@ -19,7 +19,6 @@
 import type { drive_v3 } from "googleapis";
 import prisma from "@/lib/prisma";
 import { agencyDrive, DriveAccountError, type DriveAccount } from "@/lib/platform/client-drive";
-import { outboundAllowed } from "@/lib/platform/outbound";
 import { getPlatformBrand } from "@/lib/platform/brand";
 import { DRIVE_NOT_VISIBLE_MESSAGE, driveCanSee, extractFolderIdFromUrl, isDriveNotVisibleError } from "@/lib/google-drive";
 import { driveFolderName, layoutForServices, platformRootFolderName, type DriveFolderSpec } from "./drive-layout";
@@ -51,11 +50,6 @@ export function driveFolderUrl(folderId: string): string {
 /** The client folder id a project or client already points at, if any. */
 function existingFolderId(projectFolder: string | null | undefined, clientDrive: string | null | undefined): string | null {
   return projectFolder || (clientDrive ? extractFolderIdFromUrl(clientDrive) : null);
-}
-
-/** The target string OUTBOUND_MODE checks Drive work against (test mode allowlist). */
-function driveTarget(): string {
-  return process.env.PLATFORM_DRIVE_ROOT_ID?.trim() || "root";
 }
 
 /** Find-or-create folders by name with one Drive login, counting what it creates. */
@@ -173,10 +167,8 @@ async function agencyOwnerEmail(agencyId: string): Promise<string | null> {
 }
 
 async function resolveDrive(agencyId: string): Promise<{ drive: drive_v3.Drive; account: DriveAccount } | DriveTreeResult> {
-  // Before the token: fetching one is itself a Google call, which safe mode must not make.
-  if (!outboundAllowed("drive", driveTarget())) {
-    return { ok: false, reason: "outbound_off", error: "Drive is off (OUTBOUND_MODE)" };
-  }
+  // Creating folders and view-only, non-notifying permissions is not a send, so
+  // this runs in every OUTBOUND_MODE (clients need folders before go-live).
   try {
     const cd = await agencyDrive(agencyId);
     return { drive: cd.drive, account: cd.account };

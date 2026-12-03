@@ -6,9 +6,11 @@
 import type { IssueDraft } from "../collect";
 
 const collectMock = jest.fn();
+const runMock = jest.fn();
 jest.mock("../collect", () => ({
   ...jest.requireActual("../collect"),
   collectIssuesDetailed: (...a: unknown[]) => collectMock(...a),
+  collectAutomationRun: (...a: unknown[]) => runMock(...a),
   collectIssues: async () => (await collectMock()).drafts,
 }));
 
@@ -63,6 +65,7 @@ beforeEach(() => {
   prismaMock.platformIssue.findMany.mockResolvedValue([]);
   prismaMock.platformIssue.aggregate.mockResolvedValue({ _max: { lastSeenAt: null } });
   collectMock.mockResolvedValue({ drafts: [], failedPrefixes: [] });
+  runMock.mockResolvedValue([]);
 });
 
 describe("reconcileIssues", () => {
@@ -214,9 +217,46 @@ describe("reconcileSubjects", () => {
   });
 
   it("leaves rows alone when the collector failed", async () => {
-    prismaMock.platformIssue.findMany.mockResolvedValue([scoped("run:c1:a1")]);
-    collectMock.mockResolvedValue({ drafts: [], failedPrefixes: ["run:", "publish:", "seofix:"] });
-    await reconcileSubjects(["run:c1:a1"]);
+    prismaMock.platformIssue.findMany.mockResolvedValue([scoped("sender:agA")]);
+    collectMock.mockResolvedValue({ drafts: [], failedPrefixes: ["sender:"] });
+    await reconcileSubjects(["sender:agA"]);
     expect(prismaMock.platformIssue.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("run: subjects use the single-subject collector, never the full one (N1)", async () => {
+    prismaMock.platformIssue.findMany.mockResolvedValue([scoped("run:c1:a1")]);
+    await reconcileSubjects(["run:c1:a1"]);
+    expect(runMock).toHaveBeenCalledWith("c1", "a1", expect.any(Date));
+    expect(collectMock).not.toHaveBeenCalled();
+    expect(prismaMock.platformIssue.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ["id_run:c1:a1"] }, resolvedAt: null } }),
+    );
+  });
+
+  it("a bulk of 20 completed runs causes no full collector runs (N1)", async () => {
+    await Promise.all(Array.from({ length: 20 }, (_, i) => reconcileSubjects([`run:c${i}:a1`])));
+    expect(collectMock).not.toHaveBeenCalled();
+    expect(runMock).toHaveBeenCalledTimes(20);
+  });
+
+  it("a run subject with no client key reads 'none' as null (N1)", async () => {
+    await reconcileSubjects(["run:none:a1"]);
+    expect(runMock).toHaveBeenCalledWith(null, "a1", expect.any(Date));
+  });
+
+  it("a failed single-subject read leaves the row alone", async () => {
+    prismaMock.platformIssue.findMany.mockResolvedValue([scoped("run:c1:a1")]);
+    runMock.mockRejectedValue(new Error("db down"));
+    await reconcileSubjects(["run:c1:a1"]).catch(() => {});
+    expect(prismaMock.platformIssue.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("never overwrites lastAlertedAt with an older or null value (N3)", async () => {
+    prismaMock.platformIssue.findMany.mockResolvedValue([scoped("sender:agA")]);
+    collectMock.mockResolvedValue({ drafts: [draft("sender:agA", { kind: "CLIENT_EMAIL_OFF" })], failedPrefixes: [] });
+    await reconcileSubjects(["sender:agA"]);
+    const sql = ((prismaMock.$executeRaw.mock.calls[0] as unknown[])[0] as string[]).join("?");
+    expect(sql).toMatch(/"lastAlertedAt"\s*=\s*CASE/);
+    expect(sql).toMatch(/GREATEST\(p\."lastAlertedAt"/);
   });
 });

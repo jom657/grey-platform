@@ -205,13 +205,13 @@ describe("readHealth under an agency scope", () => {
     expect(h.agencies[0].logins).toBe(0);
   });
 
-  it("a white-label agency always relies on the grey Drive", async () => {
+  it("a white-label agency with its own Drive (and every other grey service) is not affected", async () => {
     p.platformIssue.findMany.mockResolvedValue([grey]);
     p.agencyConnection.findMany.mockResolvedValue(
       ["GOOGLE_GBP", "GOOGLE_GA", "GOOGLE_GSC", "GOOGLE_GMAIL", "GOOGLE_DRIVE"].map((service) => ({ agencyId: "a1", service })),
     );
     const h = await readHealth({ agencyId: "a1", role: "ADMIN" });
-    expect(h.openCount).toBe(1);
+    expect(h.openCount).toBe(0);
   });
 
   it("analytics fetch off: every stale source counts against an agency with sources (Analytics column, not OK)", async () => {

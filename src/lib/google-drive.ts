@@ -47,10 +47,10 @@ export async function driveCanSee(drive: drive_v3.Drive, fileId: string): Promis
   }
 }
 
-/** The house agency's Drive client, or null when it has no working Drive login. */
-export async function getDriveClient(): Promise<drive_v3.Drive | null> {
+/** An agency's Drive client (default: the house agency), or null when it has no working Drive login. */
+export async function getDriveClient(agencyId: string = HOUSE_AGENCY_ID): Promise<drive_v3.Drive | null> {
   try {
-    return (await agencyDrive(HOUSE_AGENCY_ID)).drive;
+    return (await agencyDrive(agencyId)).drive;
   } catch (err) {
     if (err instanceof DriveAccountError) return null;
     throw err;
@@ -96,9 +96,10 @@ export function extractFolderIdFromUrl(url: string): string | null {
  * Validate that a folder ID exists and is accessible
  */
 export async function validateFolderId(
-  folderId: string
+  folderId: string,
+  agencyId: string = HOUSE_AGENCY_ID,
 ): Promise<{ valid: boolean; name?: string; error?: string }> {
-  const drive = await getDriveClient();
+  const drive = await getDriveClient(agencyId);
 
   if (!drive) {
     return { valid: false, error: "Google Drive is not configured" };
