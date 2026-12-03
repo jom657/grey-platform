@@ -179,6 +179,19 @@ it("HighLevel and CallRail: calls and leads read not available, never 0, even li
   }
 });
 
+it("the store readers never see HighLevel or CallRail sources (leads are LSA only)", async () => {
+  process.env.OUTBOUND_MODE = "live";
+  await getPortalAnalyticsHome("D", "30d");
+  await getPortalClientAnalytics("D", "d2", "30d");
+  const seen = [...readKpis.mock.calls, ...readClientRows.mock.calls, ...readClientSources.mock.calls].flatMap((call) => {
+    const arg = (call as unknown[])[1] as { sources: { kind: string }[] } | { sources: { kind: string }[] }[];
+    return (Array.isArray(arg) ? arg : [arg]).flatMap((c) => c.sources.map((s) => s.kind));
+  });
+  expect(seen).toContain("GOOGLE_GBP");
+  expect(seen).not.toContain("GHL");
+  expect(seen).not.toContain("CALLRAIL");
+});
+
 it("calls read not available even for an agency with only LSA", async () => {
   const a1 = ready(await getPortalClientAnalytics("A", "a1", "30d"));
   expect(a1.kpis.calls).toBe("not_available");

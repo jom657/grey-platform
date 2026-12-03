@@ -128,6 +128,9 @@ it("HighLevel / CallRail clients in live mode: no calls or leads metric (never 0
   });
   const keys = (r!.performance as { metrics: { key: string }[] }).metrics.map((m) => m.key);
   expect(keys).toEqual(["sessions"]);
+  // Trends never read HighLevel or CallRail.
+  const trendClient = (readTrends.mock.calls[0] as unknown[])[1] as { sources: { kind: string }[] };
+  expect(trendClient.sources.map((s) => s.kind)).toEqual(["GOOGLE_GA"]);
 });
 
 it("a store failure keeps the report, with performance unavailable", async () => {

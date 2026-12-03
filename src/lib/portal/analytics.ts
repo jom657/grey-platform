@@ -87,6 +87,15 @@ export function leadsCountable(c: StoreClient): boolean {
 }
 
 /**
+ * The client as the store readers see it in the portal: without its HighLevel
+ * and CallRail sources, so they're never queried and HighLevel form leads
+ * never reach the Leads number (LSA only). Labels use the full client.
+ */
+export function withoutHighLevel(c: StoreClient): StoreClient {
+  return { ...c, sources: c.sources.filter((s) => s.kind !== "GHL" && s.kind !== "CALLRAIL") };
+}
+
+/**
  * The agency's analytics clients, read through tenantDb. Null when the agency
  * doesn't have tool:analytics or the store isn't configured here.
  */
@@ -146,8 +155,9 @@ export async function getPortalAnalyticsHome(
       const none = "not_connected" as const;
       return { ...base, kpis: { leads: none, calls: "not_available", spend: none, gscClicks: none, sessions: none, gbpActions: none }, headlines: {} };
     }
+    const readable = clients.map(withoutHighLevel);
     const { kpis, rows } = await withStore(storeAccessFor(clients, { team: false }), async (q) => {
-      const [kpis, rows] = await Promise.all([readKpis(q, clients, win), readClientRows(q, clients, win)]);
+      const [kpis, rows] = await Promise.all([readKpis(q, readable, win), readClientRows(q, readable, win)]);
       return { kpis, rows };
     });
     const byId = new Map(rows.map((r) => [r.clientId, r]));
@@ -179,7 +189,8 @@ export async function getPortalClientAnalytics(
     if (!client || client.id !== clientId) return null;
     const win = resolveWindow(window);
     const { kpis, sections } = await withStore(storeAccessFor([client], { team: false }), async (q) => {
-      const [kpis, sections] = await Promise.all([readKpis(q, [client], win), readClientSources(q, client, win)]);
+      const readable = withoutHighLevel(client);
+      const [kpis, sections] = await Promise.all([readKpis(q, [readable], win), readClientSources(q, readable, win)]);
       return { kpis, sections };
     });
     return {

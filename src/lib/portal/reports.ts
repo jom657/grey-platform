@@ -2,7 +2,7 @@ import { tenantDb } from "@/lib/tenant/db";
 import { reviewSummary, workDone, type ReviewSummary, type WorkDone } from "@/lib/project-analytics/activity";
 import { resolveWindow } from "@/lib/analytics/window";
 import { platformLinks, readTrends, storeAccessFor, withStore, type StoreClient, type TrendMetric } from "@/lib/analytics-store/read";
-import { leadsCountable, loadPortalStoreClients } from "@/lib/portal/analytics";
+import { leadsCountable, loadPortalStoreClients, withoutHighLevel } from "@/lib/portal/analytics";
 import { getAgencyAnalytics } from "@/lib/platform/agency-info";
 import { agencyBrandName, approvedHighlights, type ReportHighlight } from "@/lib/platform/report-data";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
@@ -105,7 +105,7 @@ export async function getPortalReport(agencyId: string, clientId: string, period
     const sc = store?.[0];
     const shown = sc ? METRIC_ORDER.filter((x) => metricConnected(x.key, sc)) : [];
     if (sc && shown.length > 0) {
-      const trends = await withStore(storeAccessFor([sc], { team: false }), (q) => readTrends(q, sc, win, 2));
+      const trends = await withStore(storeAccessFor([sc], { team: false }), (q) => readTrends(q, withoutHighLevel(sc), win, 2));
       performance = {
         state: "ready",
         dataThrough: trends.gscDataThrough ?? trends.gbpDataThrough ?? null,
