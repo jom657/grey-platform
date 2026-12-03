@@ -19,7 +19,7 @@
 import prisma from "@/lib/prisma";
 import { googleReconnectNeeded } from "@/lib/agencies/google-oauth";
 import { platformGoogleClient } from "@/lib/platform/google";
-import { getOutboundMode } from "@/lib/platform/outbound";
+import { analyticsFetchOnly, getOutboundMode } from "@/lib/platform/outbound";
 import { senderStatesForAgencies } from "@/lib/platform/sender";
 import { addDays } from "@/lib/analytics-store/fetch/types";
 import { expectedLoadedThrough, listPlanSources, loginSkipCode, readWatermarks, type PlanSource, type Watermark } from "@/lib/analytics-store/jobs";
@@ -184,7 +184,14 @@ export type AnalyticsInput = {
   failingSince: Map<number, Date>;
   coverage: LoginCoverage;
   now: Date;
+  /** Analytics fetching is running (live, or ANALYTICS_FETCH=on). Default true. */
+  fetchRunning?: boolean;
 };
+
+/** Fetching runs in live mode, or pre-launch with ANALYTICS_FETCH=on (the same rule the boot code uses). */
+export function analyticsFetchRunning(): boolean {
+  return getOutboundMode() === "live" || analyticsFetchOnly();
+}
 
 const isGoogleKind = (k: string) => k.startsWith("GOOGLE_");
 
@@ -278,6 +285,20 @@ export function analyticsDrafts(input: AnalyticsInput): IssueDraft[] {
           },
     );
   }
+  // With fetching off every source goes stale together; one platform row says so.
+  if (input.fetchRunning === false && out.some((d) => d.kind === "ANALYTICS_STALE")) {
+    const rest = out.filter((d) => d.kind !== "ANALYTICS_STALE");
+    rest.push({
+      kind: "ANALYTICS_STALE",
+      agencyId: null,
+      clientAccountId: null,
+      subjectKey: "stale:fetch-off",
+      message: "Analytics fetch is off: no new data loads until it's turned on",
+      fixHref: null,
+      adminOnlyFix: false,
+    });
+    return rest;
+  }
   return out;
 }
 
@@ -310,7 +331,7 @@ export async function collectAnalytics(coverage: LoginCoverage, now: Date): Prom
   const watermarks = await readWatermarks([...expected.keys()], { login: "reader" });
   const failing = [...watermarks].filter(([, w]) => w.lastError && !loginSkipCode(w.lastError)).map(([id]) => id);
   const failingSince = await readFailingSince(failing);
-  return analyticsDrafts({ sources, expected, watermarks, failingSince, coverage, now });
+  return analyticsDrafts({ sources, expected, watermarks, failingSince, coverage, now, fetchRunning: analyticsFetchRunning() });
 }
 
 // ── Automations ─────────────────────────────────────────────────────────────

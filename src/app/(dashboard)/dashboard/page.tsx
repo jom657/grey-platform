@@ -38,6 +38,7 @@ import type { NarrativeBullet } from "@/lib/magnet/analysis-types";
 import { differenceInDays, differenceInMonths, subDays } from "date-fns";
 import { CompanyPulse } from "@/components/dashboard/company-pulse";
 import { getPulse } from "@/lib/dashboard/pulse";
+import { teamHomeRedirect } from "./redirect";
 
 function formatNumber(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -83,6 +84,7 @@ function formatDistanceToNowShort(date: Date): string {
 }
 
 export default async function DashboardPage() {
+  await teamHomeRedirect();
   const session = await auth();
 
   if (!session?.user) {
