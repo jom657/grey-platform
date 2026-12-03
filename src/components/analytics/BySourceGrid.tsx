@@ -135,6 +135,8 @@ function headlineGhlForms(detailed: DetailedAnalytics | null): Headline {
 }
 function headlineGhlCalls(detailed: DetailedAnalytics | null): Headline {
   if (!detailed) return { label: "Calls", value: "—", spark: [] };
+  // HighLevel isn't fetched until live: "not available", never 0.
+  if (!detailed.ghlCalls.available) return { label: "Calls", value: "—", spark: [] };
   const s = detailed.ghlCalls.summary;
   const spark = (detailed.ghlCalls.daily ?? []).map((d) => ({ value: d.count }));
   return { label: "Calls", value: fmtCompact(s.total ?? 0), spark };
