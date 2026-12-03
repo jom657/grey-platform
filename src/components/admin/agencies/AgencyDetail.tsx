@@ -46,7 +46,6 @@ import {
 } from "@/lib/agencies/constants";
 import { cn } from "@/lib/utils";
 import { AgencyFeatures } from "./AgencyFeatures";
-import { AgencyKindPill } from "./AgencyKindPill";
 import { SectionHeader } from "./SectionHeader";
 
 type Connection = AgencyDetail["connections"][number];
@@ -642,7 +641,6 @@ export function AgencyDetailView({ agency }: { agency: AgencyDetail }) {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="truncate text-[28px] font-bold leading-tight tracking-tight">{agency.name}</h1>
-                <AgencyKindPill kind={agency.kind} />
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
                 <span className="tabular-nums">

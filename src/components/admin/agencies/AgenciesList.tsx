@@ -10,7 +10,6 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { createAgency } from "@/actions/agencies";
 import type { AgencySummary } from "@/lib/agencies/constants";
-import { AgencyKindPill } from "./AgencyKindPill";
 
 export function AgenciesList({
   agencies,
@@ -46,7 +45,7 @@ export function AgenciesList({
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Agencies</h1>
             <p className="text-sm text-muted-foreground">
-              Every client belongs to an agency. White label agencies stay hidden from their clients.
+              Every client belongs to an agency, and only ever sees that agency&apos;s brand.
             </p>
           </div>
         </div>
@@ -89,7 +88,6 @@ export function AgenciesList({
           <thead>
             <tr className="border-b border-border/60 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3 font-medium">Agency</th>
-              <th className="px-4 py-3 font-medium">Type</th>
               <th className="px-4 py-3 text-right font-medium">Clients</th>
               <th className="w-10 px-4 py-3" />
             </tr>
@@ -101,9 +99,6 @@ export function AgenciesList({
                   <Link href={`/admin/agencies/${a.id}`} className="hover:underline">
                     {a.name}
                   </Link>
-                </td>
-                <td className="px-4 py-3">
-                  <AgencyKindPill kind={a.kind} />
                 </td>
                 <td className="px-4 py-3 text-right tabular-nums">{a.clientCount}</td>
                 <td className="px-4 py-3 text-muted-foreground">

@@ -699,9 +699,7 @@ export function CreateProjectModal({
                         </div>
                       </div>
                       <p className="text-[11.5px] text-muted-foreground">
-                        {newClientIsWhiteLabel
-                          ? "White label client: this client won't get portal access or emails from us."
-                          : "We'll create the client account with this email and link it to the project. It's the address their client access is set up against."}
+                        We&apos;ll create the client account with this email and link it to the project. Their portal access and emails come in their agency&apos;s name.
                       </p>
                     </div>
                   ) : (
