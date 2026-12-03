@@ -105,6 +105,12 @@ jobs:
       - name: Schema drift check
         run: npx tsx prisma/check-drift.ts
 
+      # The canary seed needs a team ADMIN; the CI database starts empty.
+      - name: Create CI admin
+        run: npm run admin:create -- --email ci-admin@example.test --name "CI Admin"
+        env:
+          ADMIN_PASSWORD: ci-admin-password-only
+
       - name: Seed canary data
         run: npm run db:seed:canary
 
