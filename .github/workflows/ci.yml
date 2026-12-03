@@ -1,8 +1,13 @@
 name: CI
 
+# Branch flow: feature branches merge into staging locally; pushing staging runs
+# CI; a PR staging → main must be green before merging (Railway deploys main).
 on:
   push:
+    branches: [staging, main]
   pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -145,6 +150,12 @@ jobs:
 
       - name: Analytics retention and fetch failures (C5)
         run: npm run test:analytics-jobs
+
+      - name: Analytics fetch → load (C4)
+        run: npm run test:analytics-fetch
+
+      - name: Analytics pages read the store (C6a)
+        run: npm run test:analytics-read
 
       - name: Build
         run: npm run build
