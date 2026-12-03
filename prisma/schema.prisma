@@ -190,6 +190,8 @@ model ClientAccount {
   businessName String
   website      String?
   status       ClientStatus @default(ACTIVE)
+  // Services this client doesn't use (GOOGLE_ADS, LSA): onboarding and health skip them.
+  unusedServices String[] @default([])
 
   // Contact / owner (a person may own several businesses → several accounts)
   contactName      String?
@@ -3025,6 +3027,25 @@ model AgencyPreviewAudit {
   @@index([createdAt])
   @@index([agencyId, createdAt])
   @@index([adminUserId, createdAt])
+}
+
+// One row per problem the platform team should see (Platform health home).
+// Rebuilt from current state by the reconcile function; resolvedAt closes it.
+model PlatformIssue {
+  id              String    @id @default(cuid())
+  kind            String // LOGIN_BROKEN | GREY_NOT_CONNECTED | ANALYTICS_FAILING | ANALYTICS_STALE | AUTOMATION_FAILED | CLIENT_EMAIL_OFF
+  agencyId        String?
+  clientAccountId String?
+  subjectKey      String    @unique
+  message         String
+  fixHref         String?
+  adminOnlyFix    Boolean   @default(false)
+  firstSeenAt     DateTime  @default(now())
+  lastSeenAt      DateTime
+  resolvedAt      DateTime?
+  lastAlertedAt   DateTime?
+
+  @@index([resolvedAt, agencyId])
 }
 
 // One public intake link per agency (/start/<token>). Only the token's sha256
