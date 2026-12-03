@@ -9,6 +9,8 @@ RUN apk add --no-cache openssl
 COPY package*.json ./
 COPY prisma/schema.prisma ./prisma/
 COPY prisma.config.ts ./
+# prisma.config.ts imports the platform database guard; postinstall runs `prisma generate`
+COPY src/lib/platform/db-guard.ts ./src/lib/platform/
 
 # Install dependencies
 RUN npm ci
@@ -22,6 +24,8 @@ COPY analytics-db ./analytics-db
 # One-off operator scripts run in the container (`railway ssh`): first admin, analytics smoke fetch
 COPY scripts/create-admin.ts scripts/analytics-smoke-fetch.ts ./scripts/
 COPY public ./public
+# Database server CA (public, not a secret): PGSSLROOTCERT=/app/certs/platform-db-ca.crt
+COPY certs ./certs
 COPY next.config.ts ./
 COPY tsconfig.json ./
 COPY components.json ./
