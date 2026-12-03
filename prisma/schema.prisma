@@ -1110,6 +1110,9 @@ model TemplateSubtaskLink {
 model SystemSettings {
   id                          String     @id @default("singleton")
   generalDriveFolderId        String?
+  // "<PLATFORM_NAME> Clients" root in the grey account's Drive, created once by
+  // ensureClientDriveTree (drive.file). PLATFORM_DRIVE_ROOT_ID wins when visible.
+  platformDriveRootId         String?
   // System-wide default LLM used as the deepest fallback when a skill has no
   // providerOverride/modelOverride and no SkillRun-attached agent. Admin-
   // editable at /agents/settings/models.
@@ -2993,6 +2996,9 @@ model Agency {
   replyToEmail      String?
   // When this agency's clients start getting email in its name (E2 notice).
   clientEmailStartsAt DateTime?
+  // This agency's folder in its Drive login (under the platform root), created
+  // once by ensureClientDriveTree (drive.file). Re-made if the login can't see it.
+  driveFolderId     String?
   features          String[]           @default([])
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt

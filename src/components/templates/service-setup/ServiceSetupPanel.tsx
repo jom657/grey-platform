@@ -1,11 +1,12 @@
 "use client";
 
 // Service Setup (tab on /templates). Maps each service package to the boards
-// (project templates) + a Drive template folder that auto-provision when a
-// client finishes onboarding.
+// (project templates) that auto-provision when a client finishes onboarding.
+// Drive folders are created by the platform itself (drive-layout.ts; drive.file
+// can't read hand-made template folders), so there's no Drive template picker.
 //
 // UX: the team sees only the packages they've CONFIGURED, as summary cards.
-// An "Add mapping" dialog walks them through service → package → boards → Drive.
+// An "Add mapping" dialog walks them through service → package → boards.
 // This keeps the surface calm instead of dumping every package + a checkbox wall.
 
 import { useMemo, useState, useTransition } from "react";
@@ -31,7 +32,6 @@ import {
   Loader2,
   LayoutGrid,
   FolderCheck,
-  FolderX,
   Pencil,
   Trash2,
   Search,
@@ -167,8 +167,9 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
       </span>
       <h3 className="text-[15px] font-semibold">Set up automatic provisioning</h3>
       <p className="mt-1 max-w-sm text-[13px] text-muted-foreground">
-        Map a package to the boards and Drive template it should create when a client
-        finishes onboarding. Pick a service, then a package, then the boards.
+        Map a package to the boards it should create when a client finishes
+        onboarding. Pick a service, then a package, then the boards. Drive folders
+        are created by the platform.
       </p>
       <Button size="sm" className="mt-4 gap-1.5" onClick={onAdd}>
         <Plus className="h-4 w-4" /> Add your first mapping
@@ -252,15 +253,9 @@ function MappingCard({
 
       {/* Drive */}
       <div className="mt-2 flex items-center gap-1.5 text-[11px]">
-        {cfg.driveTemplateFolderId ? (
-          <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
-            <FolderCheck className="h-3.5 w-3.5" /> Drive template set
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-muted-foreground">
-            <FolderX className="h-3.5 w-3.5" /> No Drive template
-          </span>
-        )}
+        <span className="inline-flex items-center gap-1 text-muted-foreground">
+          <FolderCheck className="h-3.5 w-3.5" /> Folders are created by the platform
+        </span>
       </div>
     </div>
   );
@@ -288,7 +283,6 @@ function ConfigDialog({
   // mode it's fixed to `target`.
   const [sel, setSel] = useState<PackageMeta>(target);
   const [templateIds, setTemplateIds] = useState<string[]>(initial.templateIds);
-  const [driveUrl, setDriveUrl] = useState(initial.driveTemplateFolderId ?? "");
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -337,9 +331,8 @@ function ConfigDialog({
         code: sel.code,
         packageKey: sel.packageKey,
         templateIds,
-        driveTemplateUrl: driveUrl.trim() || null,
       });
-      if (res.ok) onSaved(sel, { templateIds, driveTemplateFolderId: driveUrl.trim() || null });
+      if (res.ok) onSaved(sel, { templateIds, driveTemplateFolderId: initial.driveTemplateFolderId });
       else setError(res.error || "Failed to save");
     });
   };
@@ -350,8 +343,8 @@ function ConfigDialog({
         <DialogHeader>
           <DialogTitle>{isNew ? "Add mapping" : `${sel.serviceLabel} · ${sel.label}`}</DialogTitle>
           <DialogDescription>
-            Boards and the Drive template below are created automatically when a client
-            finishes onboarding for this package.
+            The boards below are created automatically when a client finishes
+            onboarding for this package. Drive folders are created by the platform.
           </DialogDescription>
         </DialogHeader>
 
@@ -468,13 +461,12 @@ function ConfigDialog({
             </div>
           </Field>
 
-          {/* Step 4 — drive */}
-          <Field label="Drive template folder" hint="Copied (with subfolders) into the client's project Drive folder.">
-            <Input
-              value={driveUrl}
-              onChange={(e) => setDriveUrl(e.target.value)}
-              placeholder="Paste the Drive folder URL or ID (optional)"
-            />
+          {/* Drive: built by the platform, not copied from a template */}
+          <Field label="Drive folders">
+            <p className="flex items-center gap-1.5 rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-[12px] text-muted-foreground">
+              <FolderCheck className="h-3.5 w-3.5 shrink-0 text-primary" />
+              Folders are created by the platform: Blogs, Media, Reports and Brand in each client&apos;s folder.
+            </p>
           </Field>
 
           {error && <p className="text-xs text-destructive">{error}</p>}

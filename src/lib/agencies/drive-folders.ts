@@ -1,55 +1,27 @@
-// Each white-label agency gets a Drive folder under the platform root, and each
-// of its clients a subfolder inside it. On the platform these live in the grey
-// account's Drive (PLATFORM_DRIVE_ROOT_ID), never Magnet's (spec §6.5): with no
-// grey account connected, nothing is made. Folders are found by name, so calling
-// these again never makes a duplicate. Best-effort: a Drive failure is logged
-// and never blocks creating the agency or client.
-import prisma from "@/lib/prisma";
-import { ensureChildFolder } from "@/lib/google-drive";
-import { getPlatformDriveClient } from "@/lib/platform/google";
-import { outboundAllowed } from "@/lib/platform/outbound";
+// Each agency gets a Drive folder under the platform root, and each of its
+// clients a folder (with the standard layout) inside it. Since drive.file the
+// platform builds these itself: this file is a thin, best-effort wrapper over
+// src/lib/provisioning/drive-tree.ts, which picks the agency's Drive login
+// (own Drive where allowed, else the grey account; none → nothing), stores the
+// ids and never duplicates a folder. A Drive failure is logged and never blocks
+// creating the agency or client.
+import { ensureAgencyDriveFolder as ensureAgencyFolder, ensureClientDriveTreeForClient } from "@/lib/provisioning/drive-tree";
 
-/** The agency-clients root in the grey account's Drive. Read per call (env can change in tests). */
-export function platformDriveRoot(): string | null {
-  return process.env.PLATFORM_DRIVE_ROOT_ID?.trim() || null;
-}
-
-/** Drive folder names can't hold slashes cleanly; keep the rest as typed. */
-const folderName = (name: string) => name.replace(/[\\/]/g, "-").trim();
-
-/** The grey Drive and the agency's folder in it, or null for the house agency / no grey account. */
-async function agencyFolder(agencyId: string) {
-  const agency = await prisma.agency.findUnique({
-    where: { id: agencyId },
-    select: { name: true, kind: true },
-  });
-  if (!agency || agency.kind !== "WHITE_LABEL") return null;
-  const root = platformDriveRoot();
-  if (!root) return null;
-  // Before the token: fetching one is itself a call to Google (and can mark the
-  // grey account broken), which safe mode must not make.
-  if (!outboundAllowed("drive", root)) return null;
-  const drive = await getPlatformDriveClient();
-  if (!drive) return null;
-  const id = await ensureChildFolder(root, folderName(agency.name), drive);
-  return id ? { id, drive } : null;
-}
-
-/** The agency's folder id, or null for the house agency or when Drive fails. */
+/** The agency's folder id, or null when Drive is off, refused or fails. */
 export async function ensureAgencyDriveFolder(agencyId: string): Promise<string | null> {
-  return (await agencyFolder(agencyId))?.id ?? null;
+  return ensureAgencyFolder(agencyId);
 }
 
-/** The client's folder inside its agency's folder. Null for house clients. */
+/**
+ * The client's folder inside its agency's folder, or null when it can't be
+ * made. An existing link the login can't see is kept (null here); the project
+ * Drive panel's "Create platform folder" replaces it.
+ */
 export async function ensureClientDriveFolder(clientAccountId: string): Promise<string | null> {
-  const client = await prisma.clientAccount.findUnique({
-    where: { id: clientAccountId },
-    select: { businessName: true, agencyId: true },
-  });
-  if (!client) return null;
-  const parent = await agencyFolder(client.agencyId);
-  if (!parent) return null;
-  return ensureChildFolder(parent.id, folderName(client.businessName), parent.drive);
+  const r = await ensureClientDriveTreeForClient(clientAccountId);
+  if (r.ok) return r.folderId;
+  console.warn(`[agency-drive] client folder skipped (${r.reason}): ${r.error}`);
+  return null;
 }
 
 /** Fire and forget from create paths. */

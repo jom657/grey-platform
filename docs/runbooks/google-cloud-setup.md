@@ -87,6 +87,21 @@ Don't add `gmail.readonly` or full `drive`: the app no longer asks for them.
 > - **Gmail: `gmail.send` only** (plus `openid`, `email`), no `gmail.readonly`. Sending is unchanged. Email-reply drafts can't read the Gmail thread ("Reading email isn't enabled"), so they draft from the email excerpt on the task.
 >
 > Logins connected before the change keep their broader scopes and keep working; only new sign-ins get the narrower ones. Only sensitive scopes remain: a normal review, no assessment.
+>
+> **Client folders the platform creates.** Onboarding no longer copies hand-made Drive templates. Under the agency's Drive login (its own Drive where connected, else the grey account) the platform makes, once:
+>
+> ```
+> <PLATFORM_NAME> Clients/          (or PLATFORM_DRIVE_ROOT_ID when it is visible)
+>   <Agency>/
+>     <Client>/                      shared view-only with anyone who has the link (not searchable) + the agency owner
+>       Blogs/
+>       Media/  Photos/, Edited Videos/Thumbnails/
+>       Reports/
+>       Brand/
+>       (package extras, e.g. Ads/, Website/)
+> ```
+>
+> The layout is defined in code (`src/lib/provisioning/drive-layout.ts`). No notification emails are sent when sharing. A project linked to a folder made by hand shows "Create platform folder" on its Drive panel, which makes the platform folder and relinks the project.
 
 ## 5. Create the OAuth client
 
@@ -148,7 +163,7 @@ A test-access token only works on test accounts, so real client Ads/LSA data nee
 - [ ] Domain verified in Search Console
 - [ ] Consent screen filled: name, links, authorised domain
 - [x] Scope decision made: `drive.file`, no `gmail.readonly` (Jom, 2026-12-03)
-- [ ] `PLATFORM_DRIVE_ROOT_ID` is a folder the platform created (or `root`), not one made by hand
+- [ ] `PLATFORM_DRIVE_ROOT_ID` is a folder the platform created (or `root`), not one made by hand, or left unset (the platform then makes its own root)
 - [ ] OAuth web client created; both redirect URIs added
 - [ ] `PLATFORM_GOOGLE_CLIENT_ID` / `SECRET` on Railway and in Vaultwarden
 - [ ] App published to "In production"

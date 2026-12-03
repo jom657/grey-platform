@@ -708,7 +708,7 @@ export async function completeOnboarding(
   revalidatePath(`/projects/${projectId}`);
   revalidatePath("/dashboard");
 
-  // Auto-provision boards + Drive templates for any not-yet-provisioned service
+  // Auto-provision boards + Drive folders for any not-yet-provisioned service
   // packages. Backgrounded — never blocks or fails the client's completion.
   void enqueueProvisioning(projectId);
 
@@ -764,7 +764,7 @@ export async function getProjectServices(
   return (await loadServices(projectId)).map((s) => s.code as ServiceCode);
 }
 
-// Team-only manual provisioning: create the boards + Drive template mapped to a
+// Team-only manual provisioning: create the boards + Drive folders mapped to a
 // service (Service Setup) NOW, so the team can start work without waiting for
 // the client to finish onboarding. Deliberately does NOT touch onboarding state
 // — the client still sees setup as unfinished and goes through it normally. Runs

@@ -1,7 +1,7 @@
 import type { ServiceCode } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { createSubproject } from "@/lib/subprojects/create";
-import { copyDriveFolderTreeIfAbsent } from "@/lib/google-drive";
+import { ensureClientDriveTree } from "./drive-tree";
 import { withKeyedLock } from "./lock";
 
 export interface ProvisionSummary {
@@ -14,9 +14,10 @@ export interface ProvisionSummary {
 /**
  * Provision a project's not-yet-provisioned service packages: create boards from
  * each package's mapped templates (deduped by name across packages + existing
- * subprojects) and copy each package's Drive template into the project folder.
- * Stamps ProjectService.provisionedAt once processed. Never throws — collects
- * per-package errors in the summary.
+ * subprojects) and make sure the client's platform Drive folder tree exists
+ * (`ensureClientDriveTree`, drive-layout.ts; hand-made Drive templates are no
+ * longer copied: drive.file can't read them). Stamps provisionedAt once
+ * processed. Never throws — collects errors in the summary.
  */
 export async function provisionProject(
   projectId: string,
@@ -111,51 +112,39 @@ async function provisionProjectInner(
     }
   }
 
-  // Copy Drive templates (idempotent: a folder already named after the source
-  // under the project folder is left as-is, so re-runs never duplicate it).
-  // Track per-source success so a service with a Drive template is only marked
-  // done once its template is actually present.
-  const driveDoneBySrc = new Map<string, boolean>();
-  if (project.googleDriveFolderId) {
-    for (const svc of services) {
-      const cfg = svc.packageKey ? configByKey.get(`${svc.code}:${svc.packageKey}`) : undefined;
-      const src = cfg?.driveTemplateFolderId;
-      if (!src || driveDoneBySrc.has(src)) continue;
-      try {
-        const r = await copyDriveFolderTreeIfAbsent(src, project.googleDriveFolderId);
-        if (r?.alreadyExisted) {
-          summary.skipped.push(`drive "${src}" already copied`);
-          driveDoneBySrc.set(src, true);
-        } else if (r) {
-          summary.drivesCopied += 1;
-          driveDoneBySrc.set(src, true);
-        } else {
-          // Drive integration not configured on the server — nothing to copy.
-          driveDoneBySrc.set(src, false);
-        }
-      } catch (e) {
-        summary.errors.push(`drive copy ${src}: ${(e as Error).message}`);
-        driveDoneBySrc.set(src, false);
-      }
+  // The client's Drive folder tree, built by the platform (idempotent: a re-run
+  // finds every folder by id or name). A Drive API error leaves the services
+  // pending so a later run finishes it. A refusal (no Drive login, OUTBOUND_MODE,
+  // or an existing hand-made folder the login can't see) doesn't hold the
+  // boards back: retrying wouldn't change it, and the project's Drive panel
+  // offers "Create platform folder".
+  let driveOk = true;
+  try {
+    const tree = await ensureClientDriveTree(projectId);
+    if (tree.ok) {
+      if (tree.created > 0) summary.drivesCopied += 1;
+      else summary.skipped.push("Drive folders already there");
+      for (const w of tree.warnings) summary.errors.push(`drive sharing: ${w}`);
+    } else if (tree.reason === "error" || tree.reason === "not_found") {
+      summary.errors.push(`drive folders: ${tree.error}`);
+      driveOk = false;
+    } else {
+      summary.skipped.push(`Drive folders not created: ${tree.error}`);
     }
-  } else {
-    // No destination yet — any service with a Drive template stays pending so a
-    // later run finishes the copy once the project's Drive folder is set.
-    summary.skipped.push("no project Drive folder — skipped Drive copy");
+  } catch (e) {
+    summary.errors.push(`drive folders: ${(e as Error).message}`);
+    driveOk = false;
   }
 
   // Stamp provisionedAt only for services whose work is fully complete: every
-  // mapped board exists AND its Drive template is copied (or it has none). An
-  // incomplete service (missing Drive folder, an errored/absent board) is left
-  // unprovisioned so a later run — auto or the manual "Set up boards now"
-  // button — finishes it. Board-name + Drive-name dedup guarantee that
-  // finishing never duplicates what already landed.
+  // mapped board exists AND the Drive tree didn't hit an error. An incomplete
+  // service is left unprovisioned so a later run — auto or the manual "Set up
+  // boards now" button — finishes it. Board-name + folder-name dedup guarantee
+  // that finishing never duplicates what already landed.
   const now = new Date();
   for (const svc of services) {
     const cfg = svc.packageKey ? configByKey.get(`${svc.code}:${svc.packageKey}`) : undefined;
     const boardsOk = (cfg?.templateIds ?? []).every((tid) => boardDoneByTid.get(tid) === true);
-    const src = cfg?.driveTemplateFolderId;
-    const driveOk = !src ? true : driveDoneBySrc.get(src) === true;
     if (boardsOk && driveOk) {
       await prisma.clientService.update({ where: { id: svc.id }, data: { provisionedAt: now } });
     } else {

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, BarChart3, ClipboardList, LineChart, Zap } from "lucide-react";
+import { ArrowLeft, BarChart3, ClipboardList, ExternalLink, FolderOpen, LineChart, Zap } from "lucide-react";
 import { portalAuth } from "@/lib/auth";
 import { getPortalClient } from "@/lib/portal/clients";
 import { getPortalOnboarding } from "@/lib/portal/onboarding";
@@ -42,7 +42,21 @@ export default async function PortalClientPage({
         <ArrowLeft className="h-4 w-4" />
         All clients
       </Link>
-      <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">{client.businessName}</h1>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">{client.businessName}</h1>
+        {client.driveUrl && (
+          <a
+            href={client.driveUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-xl border border-border/60 bg-card px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+          >
+            <FolderOpen className="h-4 w-4 text-primary" />
+            Drive folder
+            <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
+          </a>
+        )}
+      </div>
 
       {analytics?.state === "unavailable" && (
         <section className="mt-8">

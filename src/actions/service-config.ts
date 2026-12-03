@@ -4,7 +4,6 @@ import { ServiceCode } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { extractFolderIdFromUrl } from "@/lib/google-drive";
 import { getPackages } from "@/lib/onboarding/catalog";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 
@@ -31,14 +30,17 @@ export async function listServicePackageConfigs(): Promise<
 
 /**
  * Create or update the provisioning config for one package. Validates the code
- * + package against the catalog, parses the Drive URL to a folder id, and
- * upserts on (code, packageKey). Team-only.
+ * + package against the catalog and upserts its boards on (code, packageKey).
+ * Drive folders are created by the platform (drive-layout.ts, drive.file), so
+ * `driveTemplateUrl` is ignored and `driveTemplateFolderId` is left as it is
+ * (the column stays for now, unused). Team-only.
  */
 export async function upsertServicePackageConfig(input: {
   code: string;
   packageKey: string;
   templateIds: string[];
-  driveTemplateUrl: string | null;
+  /** Ignored: hand-made Drive templates can't be read under drive.file. */
+  driveTemplateUrl?: string | null;
 }): Promise<{ ok: boolean; error?: string }> {
   await requireAdminOrManager();
 
@@ -51,14 +53,10 @@ export async function upsertServicePackageConfig(input: {
   }
 
   const templateIds = (input.templateIds ?? []).filter((t) => typeof t === "string" && t);
-  const driveTemplateFolderId = input.driveTemplateUrl
-    ? extractFolderIdFromUrl(input.driveTemplateUrl.trim())
-    : null;
-
   await prisma.servicePackageConfig.upsert({
     where: { code_packageKey: { code: sc, packageKey: input.packageKey } },
-    create: { code: sc, packageKey: input.packageKey, templateIds, driveTemplateFolderId },
-    update: { templateIds, driveTemplateFolderId },
+    create: { code: sc, packageKey: input.packageKey, templateIds },
+    update: { templateIds },
   });
 
   revalidatePath("/templates");

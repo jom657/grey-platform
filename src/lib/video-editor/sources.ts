@@ -153,7 +153,7 @@ export async function ensureOutputFolder(title: string, owner: DriveOwner): Prom
   const clientAccountId = owner && "clientAccountId" in owner ? owner.clientAccountId : null;
   const clientFolder = clientAccountId ? await ensureClientDriveFolder(clientAccountId) : null;
   if (!clientFolder)
-    throw new DriveAccountError("No Drive folder for this agency client (platform account not connected, or PLATFORM_DRIVE_ROOT_ID unset)", "platform");
+    throw new DriveAccountError("No Drive folder for this agency client (no Drive login, Drive is off, or its folder was made by hand)", "platform");
   const cd = await getClientDrive(owner, clientFolder);
   const results = await ensureChildFolder(clientFolder, AGENCY_RESULTS_FOLDER_NAME, cd.drive);
   if (!results) throw new Error("Drive did not create the Video Editor folder");
