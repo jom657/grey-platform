@@ -143,14 +143,15 @@ Until verification passes, users see an "unverified app" warning, and the app is
 2. Use the project number (Google Cloud home page → Project info) and the same company details. The requester's GBP should manage at least one verified profile for 60+ days, ideally `info@team.marketing` or Magnet's account.
 3. Approval usually takes 1–2 weeks. Until then the GBP API quotas are 0 and GBP data won't load.
 
-## 8. Google Ads developer token (separate application)
+## 8. Google Ads API access (Cloud Console)
 
-1. Sign in to the **Google Ads manager account (MCC)** owned by `info@team.marketing`. Create one at https://ads.google.com/home/tools/manager-accounts/ if needed.
-2. **Admin (Tools) → API Centre**. Fill in the form, accept the terms, and you get a token at **Test access**.
-3. Apply for **Basic access**. Describe it as a reporting tool for agencies' clients, read-only plus LSA lead replies. Approval takes days.
-4. Put the token in Railway as `PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN`, and save it in Vaultwarden.
+Since September 2026 Google grants Ads API access to the **Cloud project**, not to a developer token, and the API Centre in Google Ads can no longer upgrade access.
 
-A test-access token only works on test accounts, so real client Ads/LSA data needs Basic access.
+1. In this project (`grey-platform`), go to **APIs & Services → Google Ads API** and open its **Google Ads API overview** page.
+2. Request **Basic access**. Describe it as a reporting tool for agencies' clients, read-only plus LSA lead replies. Google requires brand verification (Step 6) for Basic access. Approval takes days.
+3. Nothing to set on Railway: `PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN` is optional (sent only when set).
+
+A new project starts at **Test** access, which only works on test accounts, so real client Ads/LSA data needs Basic access. A manager account is not needed for access; clients' Ads data comes through each agency's own Ads login.
 
 ## 9. After deploy: connect the grey account
 

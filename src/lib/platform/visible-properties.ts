@@ -30,7 +30,7 @@ const bearer = (login: ResolvedLogin) => ({ Authorization: `Bearer ${accessToken
 async function adsCustomers(login: ResolvedLogin): Promise<VisibleProperty[]> {
   const headers: Record<string, string> = {
     ...bearer(login),
-    "developer-token": login.developerToken ?? "",
+    ...(login.developerToken ? { "developer-token": login.developerToken } : {}),
     "Content-Type": "application/json",
   };
   if (login.managerCustomerId) {

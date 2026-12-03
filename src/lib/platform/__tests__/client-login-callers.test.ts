@@ -225,6 +225,13 @@ describe("LSA (Ads) on the resolver", () => {
     expect(refreshTokensUsed()).toEqual(["magnet-ads-rt"]);
   });
 
+  it("no developer token: the call goes out without a developer-token header", async () => {
+    delete process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN;
+    await searchLeads("1110000001");
+    expect(apiHeaders()).toMatchObject({ Authorization: "Bearer tok:magnet-ads-rt", "login-customer-id": "6530692280" });
+    expect(apiHeaders()).not.toHaveProperty("developer-token");
+  });
+
   it("a BROKEN own login is refused, not dropped to grey; nothing reaches Google", async () => {
     const err = await searchLeads("3330000003").catch((e) => e);
     expect(err).toBeInstanceOf(ClientLoginError);
@@ -264,9 +271,9 @@ describe("LSA readiness = active + tool:lsa + the resolver finds a login", () =>
     expect([...(await readyLsaCustomerIds())]).toEqual(["1110000001"]);
   });
 
-  it("no developer token → nothing is ready", async () => {
+  it("no developer token → still ready (Ads access is on the Cloud project)", async () => {
     delete process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN;
-    expect([...(await readyLsaCustomerIds())]).toEqual([]);
+    expect([...(await readyLsaCustomerIds())].sort()).toEqual(["1110000001", "2220000002"]);
   });
 
   it("an archived client or tool:lsa off is not ready", async () => {

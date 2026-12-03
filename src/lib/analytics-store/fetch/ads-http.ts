@@ -32,7 +32,7 @@ export async function adsSearch(session: FetchSession, customerId: string, query
       return googleJson<{ results?: unknown[]; nextPageToken?: string }>("Google Ads", l, url, {
         body: { query, ...(pageToken ? { pageToken } : {}) },
         headers: {
-          "developer-token": login.developerToken ?? "",
+          ...(login.developerToken ? { "developer-token": login.developerToken } : {}),
           ...(login.managerCustomerId ? { "login-customer-id": normCustomerId(login.managerCustomerId) } : {}),
         },
         onError: async (res) => {

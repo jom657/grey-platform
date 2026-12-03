@@ -67,7 +67,7 @@ REDIS_URL=${{Redis.REDIS_URL}}
 # Google (google-cloud-setup.md)
 PLATFORM_GOOGLE_CLIENT_ID=<from Google Cloud>
 PLATFORM_GOOGLE_CLIENT_SECRET=<from Google Cloud>
-PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN=<after Basic access>
+# PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN  ← not needed: Ads API access is on the Cloud project (google-cloud-setup.md step 8)
 
 # Alerts (only send in live)
 DISCORD_WEBHOOK_PLATFORM_HEALTH=<Discord webhook URL>

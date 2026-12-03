@@ -48,7 +48,10 @@ export class ClientLoginError extends Error {
 export type ResolvedLogin = {
   kind: LoginKind;
   auth: OAuth2Client;
-  /** Ads only: always PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN. */
+  /**
+   * Ads only: PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN when set. Optional since Google moved
+   * Ads API access to the Cloud project (Sept 2026); absent means no header is sent.
+   */
   developerToken?: string;
   /** Ads only: the manager account for the `login-customer-id` header (none for a client's own login). */
   managerCustomerId?: string;
@@ -329,10 +332,7 @@ async function clientTarget(clientAccountId: string, service: GoogleService): Pr
   const feature = loginFeatureFor(service);
   if (feature && !agencyHasFeature(client.agency, feature)) throw new ClientLoginError("feature_off", service);
 
-  let developerToken: string | undefined;
-  if (service === "GOOGLE_ADS") {
-    developerToken = adsDeveloperTokenOrThrow(service);
-  }
+  const developerToken = service === "GOOGLE_ADS" ? adsDeveloperToken() : undefined;
 
   const rawPin = client.dataSources[0]?.pinned ?? null;
   if (rawPin !== null && !KINDS.includes(rawPin as LoginKind)) throw new ClientLoginError("not_connected", service);
@@ -340,10 +340,13 @@ async function clientTarget(clientAccountId: string, service: GoogleService): Pr
   return { target: { service, agencyId: client.agencyId, clientAccountId, pinned }, developerToken };
 }
 
-function adsDeveloperTokenOrThrow(service: LoginService): string {
-  const token = process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
-  if (!token) throw new ClientLoginError("not_connected", service);
-  return token;
+/**
+ * The legacy Ads developer token, or undefined. Google Ads API access now belongs
+ * to the Cloud project behind PLATFORM_GOOGLE_CLIENT_ID (Sept 2026), so a missing
+ * token no longer blocks Ads; when one is set it is still sent.
+ */
+function adsDeveloperToken(): string | undefined {
+  return process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 }
 
 /** Access token only: a refresh inside googleapis would skip the BROKEN marking. */
@@ -357,7 +360,7 @@ function accessTokenAuth(accessToken: string): OAuth2Client {
  * The login for this client's work on this service. Throws ClientLoginError:
  * `feature_off` when the client's agency lacks the feature, `broken` when the
  * login the walk stops at is BROKEN or was just revoked, `not_connected` when
- * there is none (or, for Ads, no platform developer token).
+ * there is none.
  */
 export async function resolveClientLogin(clientAccountId: string, service: GoogleService): Promise<ResolvedLogin> {
   const { target, developerToken } = await clientTarget(clientAccountId, service);
@@ -443,7 +446,6 @@ export async function checkClientLogins(clientAccountIds: string[], service: Goo
     try {
       const feature = loginFeatureFor(service);
       if (feature && !agencyHasFeature(agency, feature)) throw new ClientLoginError("feature_off", service);
-      if (service === "GOOGLE_ADS") adsDeveloperTokenOrThrow(service);
       const picked = await pickLogin({ service, agencyId });
       return { ok: true, kind: picked.kind };
     } catch (err) {
@@ -484,11 +486,11 @@ export async function forgetClientLogin(clientAccountId: string, service: Google
 
 /**
  * The grey Ads manager's own login (for linking clients to it, spec §6.1 "Grey
- * Ads"): the grey step of the same walk, pinned, plus the platform developer
- * token. Throws ClientLoginError not_connected / broken.
+ * Ads"): the grey step of the same walk, pinned, plus the developer token when
+ * one is set. Throws ClientLoginError not_connected / broken.
  */
-export async function resolveGreyAdsLogin(): Promise<ResolvedLogin & { managerCustomerId: string; developerToken: string }> {
-  const developerToken = adsDeveloperTokenOrThrow("GOOGLE_ADS");
+export async function resolveGreyAdsLogin(): Promise<ResolvedLogin & { managerCustomerId: string }> {
+  const developerToken = adsDeveloperToken();
   // The grey step never reads the agency; the pin keeps the walk on it alone.
   const target: LoginTarget = { service: "GOOGLE_ADS", agencyId: "", pinned: "GREY" };
   let login: WalkedLogin;
@@ -504,7 +506,7 @@ export async function resolveGreyAdsLogin(): Promise<ResolvedLogin & { managerCu
   return {
     kind: login.kind,
     auth: accessTokenAuth(login.accessToken),
-    developerToken,
+    ...(developerToken ? { developerToken } : {}),
     managerCustomerId: login.managerCustomerId,
     credentialKey: login.credentialKey,
   };

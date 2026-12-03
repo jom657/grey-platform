@@ -180,10 +180,9 @@ describe("ads-api pure helpers", () => {
       }
     });
 
-    it("is false without the platform developer token (Magnet's old token is ignored)", () => {
+    it("is true without a developer token: Ads access is on the Cloud project", () => {
       delete process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN;
-      process.env.GOOGLE_ADS_DEVELOPER_TOKEN = "old-magnet-token";
-      expect(isAdsReplyConfigured()).toBe(false);
+      expect(isAdsReplyConfigured()).toBe(true);
     });
 
     it("is true with the platform OAuth client and developer token", () => {

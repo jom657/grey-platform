@@ -57,7 +57,7 @@ async function greyHeaders(): Promise<{ managerId: string; headers: Record<strin
     managerId: login.managerCustomerId,
     headers: {
       Authorization: `Bearer ${accessTokenOf(login)}`,
-      "developer-token": login.developerToken,
+      ...(login.developerToken ? { "developer-token": login.developerToken } : {}),
       "login-customer-id": login.managerCustomerId,
       "Content-Type": "application/json",
     },

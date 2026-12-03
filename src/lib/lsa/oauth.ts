@@ -1,8 +1,8 @@
 // What LSA / Google Ads work needs from the server. There is no server-setting
 // Ads login (Task B0): every customer id runs on its agency's own GOOGLE_ADS
 // connection (manager account + refresh token), Magnet included, refreshed with
-// the platform OAuth client, and every Ads call carries the platform developer
-// token. Only those two platform settings live in the environment.
+// the platform OAuth client. Ads API access belongs to that client's Cloud project
+// (Sept 2026); the old developer token is optional and sent only when set.
 
 export class LsaOauthError extends Error {
   constructor(message: string) {
@@ -11,9 +11,9 @@ export class LsaOauthError extends Error {
   }
 }
 
-const REQUIRED = ["PLATFORM_GOOGLE_CLIENT_ID", "PLATFORM_GOOGLE_CLIENT_SECRET", "PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN"];
+const REQUIRED = ["PLATFORM_GOOGLE_CLIENT_ID", "PLATFORM_GOOGLE_CLIENT_SECRET"];
 
-/** The platform developer token for every agency's Google Ads calls ("" when unset). */
+/** The legacy Ads developer token ("" when unset: no header is sent). */
 export function adsDeveloperToken(): string {
   return process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN ?? "";
 }

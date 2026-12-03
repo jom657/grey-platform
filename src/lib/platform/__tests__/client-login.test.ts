@@ -322,12 +322,14 @@ describe("Ads", () => {
     expect(client.managerCustomerId).toBeUndefined();
   });
 
-  it("no platform developer token → not_connected, even with logins connected", async () => {
+  it("no developer token: Ads still resolves (access is on the Cloud project), with no token", async () => {
     delete process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN;
     agencyConn(AGENCY_B, "GOOGLE_ADS", ok("agency-b-rt", { managerCustomerId: "999" }));
     greyConnected();
-    expect(await codeOf(resolveClientLogin(C_B, "GOOGLE_ADS"))).toBe("not_connected");
-    expect(fetchMock).not.toHaveBeenCalled();
+    const login = await resolveClientLogin(C_B, "GOOGLE_ADS");
+    expect(login.kind).toBe("AGENCY");
+    expect(login.managerCustomerId).toBe("999");
+    expect(login.developerToken).toBeUndefined();
   });
 
   it("grey Ads needs the grey Ads manager account", async () => {
