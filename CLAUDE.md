@@ -85,6 +85,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | Google Drive | `.claude/rules/google-drive.md` |
 | External API (`/api/ext`) + MCP server (`/api/mcp`) | `.claude/rules/external-api-mcp.md` |
 | Muse connector | `.claude/rules/muse.md` |
+| Platform health (Health, Onboarding, problems, Discord digest, team nav) | `.claude/rules/platform-health.md` |
 
 When you add a feature, add its section to a rules file with `paths:` frontmatter (or a new file) and one row here. Keep each rules file under 40,000 characters (past that, Claude only gets the start of it).
 
