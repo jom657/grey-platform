@@ -101,7 +101,8 @@ async function adsHeaders(customerId: string): Promise<Record<string, string>> {
   const { token, developerToken, managerId } = await lsaLoginFor(customerId);
   return {
     Authorization: `Bearer ${token}`,
-    "developer-token": developerToken,
+    // Optional since Ads API access moved to the Cloud project (Sept 2026).
+    ...(developerToken ? { "developer-token": developerToken } : {}),
     // A client's own login may carry no manager: it then calls its account directly.
     ...(managerId ? { "login-customer-id": managerId } : {}),
     "Content-Type": "application/json",

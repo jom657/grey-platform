@@ -101,9 +101,11 @@ MAGNET_DATABASE_URL_WRITE="postgresql://writer:***@host:5432/magnet"
 # client PLATFORM_GOOGLE_CLIENT_* above. Add
 # ${NEXT_PUBLIC_APP_URL}/api/integrations/google/oauth/callback as its redirect URI.
 # LSA / Google Ads calls: every agency's manager account (its GOOGLE_ADS
-# connection) with the platform developer token. Unset → LSA ingestion and
-# auto-reply report "not configured".
-PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN="..."
+# connection). Since Sept 2026 Google grants Ads API access to the Cloud project
+# behind PLATFORM_GOOGLE_CLIENT_ID (Basic access requested in Cloud Console), not
+# to a developer token. Optional and legacy: when set, it is still sent as the
+# developer-token header; unset, no header is sent.
+PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN=""
 
 # Analytics — Bing Webmaster Tools (Bing Search Console section).
 # When unset, the Bing section renders a "not configured" notice and skips
