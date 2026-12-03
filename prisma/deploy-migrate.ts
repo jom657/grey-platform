@@ -23,8 +23,9 @@ import { DEPLOY_LOCK_KEY as LOCK_KEY } from "./deploy-lock";
  * Postgres refuses to alter or drop a column a view depends on, so they are
  * dropped before Prisma runs (analytics store design §3). The analytics runner
  * recreates them from analytics-db/views/*.sql after the analytics migrations.
- * If Prisma fails, the views are put back before the error propagates, so the
- * version still serving keeps working.
+ * If Prisma or the analytics migrations fail, the views are put back (one
+ * transaction, best effort) before the error propagates, so the version still
+ * serving keeps working.
  */
 export async function deployMigrate(
   client: MigrationClient,
@@ -50,7 +51,18 @@ export async function deployMigrate(
   // Needs the analytics roles (analytics-db/bootstrap-roles.sql, run once per
   // environment by a superuser).
   log("analytics migrations");
-  await runAnalyticsMigrations(client);
+  try {
+    await runAnalyticsMigrations(client);
+  } catch (err) {
+    // A failed analytics migration (or checksum check, or view recreate) must
+    // not leave the identity views dropped while the old version keeps serving:
+    // every load and fetch_run write reads them (Phase C review I-2).
+    log("analytics migrations failed; restoring analytics identity views");
+    await recreateIdentityViews(client).catch((viewErr) =>
+      console.error("[deploy-migrate] could not restore identity views:", viewErr instanceof Error ? viewErr.message : viewErr),
+    );
+    throw err;
+  }
   log("done");
 }
 

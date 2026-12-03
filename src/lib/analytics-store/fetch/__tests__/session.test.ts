@@ -17,7 +17,7 @@ import { markFetchLoginBroken, refreshFetchLogin } from "../login";
 import { fetchDay as gscFetchDay } from "../gsc";
 import { RateLimiter, rateLimiter } from "../rate-limit";
 import { FetchSession, isAuthFailure } from "../session";
-import { FetchHttpError } from "../types";
+import { FetchHttpError, SourceAccessError } from "../types";
 import { fixture, googleLogin, mockFetch, source } from "./fixture";
 
 const refresh = refreshFetchLogin as jest.Mock;
@@ -94,4 +94,33 @@ it("gives up after repeated 429s", async () => {
   });
   await expect(session.call("gsc", fn)).rejects.toThrow(/429/);
   expect(fn).toHaveBeenCalledTimes(4);
+});
+
+it("a Google 403 on this property fails only this source at once (no refresh, no retry, nothing marked BROKEN)", async () => {
+  const session = new FetchSession(source("GOOGLE_GA", "123"), googleLogin("t"));
+  const fn = jest.fn(async () => {
+    throw new FetchHttpError(403, "GA4", '{"error":{"code":403,"status":"PERMISSION_DENIED"}}');
+  });
+  await expect(session.call("ga4", fn)).rejects.toBeInstanceOf(SourceAccessError);
+  expect(fn).toHaveBeenCalledTimes(1);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(broken).not.toHaveBeenCalled();
+});
+
+it("a Google 403 that is really a rate limit (rateLimitExceeded / quota) backs off like a 429", async () => {
+  let now = 0;
+  const limiter = new RateLimiter({ now: () => now, sleep: async (ms) => void (now += ms), random: () => 0.5 });
+  const session = new FetchSession(source("GOOGLE_GSC", "s"), googleLogin("t"), limiter);
+  let n = 0;
+  const out = await session.call("gsc", async () => {
+    if (n++ === 0) throw new FetchHttpError(403, "Search Console", '{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}');
+    return "ok";
+  });
+  expect(out).toBe("ok");
+});
+
+it("GBP calls share one project-wide bucket; other APIs stay per credential", async () => {
+  const { bucketKey } = await import("../session");
+  expect(bucketKey("gbp", "GREY:pc1")).toBe(bucketKey("gbp", "AGENCY:ag1"));
+  expect(bucketKey("gsc", "GREY:pc1")).not.toBe(bucketKey("gsc", "AGENCY:ag1"));
 });

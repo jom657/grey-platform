@@ -1,5 +1,5 @@
 // CallRail fetcher (analytics store design §4.5): every call of the source's
-// CallRail company on the day, through the existing CallRail client
+// CallRail company in the window (one listing per window), through the existing CallRail client
 // (src/lib/callrail/client.ts, `callrailFetch` with the agency's own API key).
 // Calls are not capped, so analytics_agg.calls_day is counted from the full list.
 // The day is the call's local date as CallRail reports it (start_time carries
@@ -7,7 +7,7 @@
 import { callrailFetch } from "@/lib/callrail/client";
 import type { FactRow } from "../load";
 import { FetchSession } from "./session";
-import { assertDay, int, isGoogleLogin, type FetchDayResult, type FetchLogin, type SourceRow } from "./types";
+import { UnexpectedShapeError, int, isGoogleLogin, windowDays, type FetchDayResult, type FetchLogin, type SourceRow } from "./types";
 
 const PER_PAGE = 250;
 const MAX_PAGES = 40;
@@ -30,11 +30,11 @@ export interface CallrailRawCall {
   transcription?: string | null;
 }
 
-export function callsPath(accountId: string, companyId: string, day: string, page: number): string {
+export function callsPath(accountId: string, companyId: string, from: string, page: number, to: string = from): string {
   const qs = new URLSearchParams({
     company_id: companyId,
-    start_date: day,
-    end_date: day,
+    start_date: from,
+    end_date: to,
     fields: CALL_FIELDS,
     per_page: String(PER_PAGE),
     page: String(page),
@@ -46,7 +46,11 @@ export function callsPath(accountId: string, companyId: string, day: string, pag
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
-export function parseCalls(raw: CallrailRawCall[], day: string, companyId: string): FactRow[] {
+/** Fields the totals depend on: requested explicitly (CALL_FIELDS) or always present; a missing one is a shape change, not a zero. */
+const REQUIRED: (keyof CallrailRawCall)[] = ["answered", "duration", "first_call"];
+
+export function parseCalls(raw: CallrailRawCall[], days: string | string[], companyId: string): FactRow[] {
+  const list = typeof days === "string" ? [days] : days;
   const rows: FactRow[] = [];
   const seen = new Set<string>();
   for (const c of raw) {
@@ -56,7 +60,11 @@ export function parseCalls(raw: CallrailRawCall[], day: string, companyId: strin
     // CallRail scopes by company already; a stray other-company call is dropped.
     if (c.company_id && c.company_id !== companyId) continue;
     // The local date as CallRail wrote it ("2026-11-30T14:03:22.000-05:00").
-    if (start.slice(0, 10) !== day) continue;
+    const day = start.slice(0, 10);
+    if (!list.includes(day)) continue;
+    for (const k of REQUIRED) {
+      if (!(k in c)) throw new UnexpectedShapeError("CallRail", `call without ${k}`);
+    }
     seen.add(id);
     rows.push({
       day,
@@ -77,32 +85,38 @@ export function parseCalls(raw: CallrailRawCall[], day: string, companyId: strin
   return rows;
 }
 
-export async function fetchDay(source: SourceRow, day: string, login: FetchLogin): Promise<FetchDayResult> {
-  assertDay(day);
+export async function fetchWindow(source: SourceRow, from: string, to: string, login: FetchLogin): Promise<FetchDayResult> {
+  const days = windowDays(from, to);
   if (source.kind !== "CALLRAIL") throw new Error(`callrail fetcher got a ${source.kind} source`);
   const session = new FetchSession(source, login);
   const raw: CallrailRawCall[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
     const json = await session.call("callrail", (l) => {
       if (isGoogleLogin(l) || l.kind !== "CALLRAIL") throw new Error("a CallRail source needs the agency's CallRail login");
-      return callrailFetch<{ calls?: CallrailRawCall[]; total_pages?: number }>(l.apiKey, callsPath(l.accountId, source.externalId, day, page));
+      return callrailFetch<{ calls?: CallrailRawCall[]; total_pages?: number }>(l.apiKey, callsPath(l.accountId, source.externalId, from, page, to));
     });
-    raw.push(...(json.calls ?? []));
+    if (!Array.isArray(json?.calls)) throw new UnexpectedShapeError("CallRail", "calls listing without a calls array");
+    raw.push(...json.calls);
     if (page >= (json.total_pages ?? 1)) break;
   }
-  const rows = parseCalls(raw, day, source.externalId);
+  const rows = parseCalls(raw, days, source.externalId);
   return {
     table: "callrail_call",
     rows,
-    totals: [
-      {
+    totals: days.map((day) => {
+      const d = rows.filter((r) => r.day === day);
+      return {
         day,
-        calls: rows.length,
-        answered_calls: rows.filter((r) => r.answered).length,
-        first_time_calls: rows.filter((r) => r.first_call).length,
-        duration_seconds: rows.reduce((a, r) => a + (r.duration_seconds as number), 0),
-      },
-    ],
+        calls: d.length,
+        answered_calls: d.filter((r) => r.answered).length,
+        first_time_calls: d.filter((r) => r.first_call).length,
+        duration_seconds: d.reduce((a, r) => a + (r.duration_seconds as number), 0),
+      };
+    }),
     flags: {},
   };
+}
+
+export function fetchDay(source: SourceRow, day: string, login: FetchLogin): Promise<FetchDayResult> {
+  return fetchWindow(source, day, day, login);
 }

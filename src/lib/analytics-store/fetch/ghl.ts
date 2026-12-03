@@ -14,7 +14,7 @@
 import { crmFetch } from "@/lib/crm/client";
 import type { FactRow } from "../load";
 import { FetchSession } from "./session";
-import { FetchHttpError, addDays, assertDay, dayStartUtc, int, isGoogleLogin, localDay, type FetchDayResult, type FetchLogin, type SourceRow } from "./types";
+import { FetchHttpError, UnexpectedShapeError, addDays, assertDay, dayStartUtc, int, isGoogleLogin, localDay, type FetchDayResult, type FetchLogin, type SourceRow } from "./types";
 
 const PAGE_LIMIT = 100;
 const MAX_FORM_PAGES = 50;
@@ -105,6 +105,12 @@ export function parseCalls(convs: { conv: GhlConversation; messages: GhlMessage[
       if (!m.id || !m.dateAdded || seen.has(m.id) || !isCall(m)) continue;
       if (localDay(m.dateAdded, tz) !== day) continue;
       seen.add(m.id);
+      // Duration lives in callDuration or meta.call.duration (assumed from the
+      // docs and the reconcile code); neither means the shape changed: fail
+      // loudly rather than store a 0-second call.
+      if (m.callDuration == null && m.meta?.call?.duration == null) {
+        throw new UnexpectedShapeError("HighLevel", "call message without callDuration or meta.call.duration");
+      }
       const status = text(m.callStatus) ?? text(m.meta?.call?.status);
       rows.push({
         day,

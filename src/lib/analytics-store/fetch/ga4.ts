@@ -16,7 +16,7 @@ import type { FactTable } from "../load-tables";
 import { googleJson } from "./google-http";
 import { rateLimiter, type Ga4PropertyQuota } from "./rate-limit";
 import { FetchSession } from "./session";
-import { assertDay, int, type FetchDayResult, type FetchLogin, type QualityFlags, type SourceRow, type TableLoad } from "./types";
+import { UnexpectedShapeError, assertDay, int, type FetchDayResult, type FetchLogin, type QualityFlags, type SourceRow, type TableLoad } from "./types";
 
 const BASE = "https://analyticsdata.googleapis.com/v1beta";
 
@@ -186,6 +186,17 @@ function reportFlags(report: Ga4Report): QualityFlags {
   };
 }
 
+/**
+ * A runReport answer always carries metricHeaders, even with no rows (GA then
+ * omits `rows` and reports rowCount 0). Without metricHeaders every metric
+ * would read 0, and rowCount > 0 without rows would drop real data: both are
+ * an unexpected shape, never a zero day (Phase C re-review).
+ */
+export function assertGa4Shape(r: Ga4Report): void {
+  if (!r || !Array.isArray(r.metricHeaders)) throw new UnexpectedShapeError("GA4", "runReport without metricHeaders");
+  if ((r.rowCount ?? 0) > 0 && !Array.isArray(r.rows)) throw new UnexpectedShapeError("GA4", `rowCount ${r.rowCount} but no rows`);
+}
+
 export async function fetchDay(source: SourceRow, day: string, login: FetchLogin): Promise<FetchDayResult> {
   assertDay(day);
   if (source.kind !== "GOOGLE_GA") throw new Error(`ga4 fetcher got a ${source.kind} source`);
@@ -197,6 +208,7 @@ export async function fetchDay(source: SourceRow, day: string, login: FetchLogin
     await rateLimiter.acquireGa4Property(propertyId);
     const r = await session.call("ga4", (l) => googleJson<Ga4Report>("GA4", l, url, { body }));
     rateLimiter.noteGa4Quota(propertyId, r.propertyQuota);
+    assertGa4Shape(r);
     return r;
   };
 

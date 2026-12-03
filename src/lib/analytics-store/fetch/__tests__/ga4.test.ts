@@ -99,3 +99,22 @@ it("a property whose quota is nearly spent is not called again", async () => {
   await expect(fetchDay(source("GOOGLE_GA", "999"), DAY, googleLogin("tok"))).rejects.toBeInstanceOf(Ga4QuotaExhaustedError);
   expect(calls).toHaveLength(1);
 });
+
+describe("GA4 response shape", () => {
+  it("a report without metricHeaders is an unexpected shape (an empty report still has them)", async () => {
+    mockFetch([{ match: () => true, json: { rowCount: 0, kind: "analyticsData#runReport" } }]);
+    await expect(fetchDay(source("GOOGLE_GA", "123"), "2026-11-30", googleLogin("t"))).rejects.toThrow(/unexpected response shape.*metricHeaders/);
+  });
+
+  it("rowCount > 0 with no rows is an unexpected shape", async () => {
+    const totals = fixture<Record<string, unknown>>("ga4-totals");
+    mockFetch([{ match: () => true, json: { ...totals, rows: undefined, rowCount: 3 } }]);
+    await expect(fetchDay(source("GOOGLE_GA", "123"), "2026-11-30", googleLogin("t"))).rejects.toThrow(/unexpected response shape/);
+  });
+
+  it("a legitimately empty report (metricHeaders, rowCount 0, no rows) loads as zeros", async () => {
+    mockFetch([{ match: () => true, json: fixture("ga4-empty") }]);
+    const res = await fetchDay(source("GOOGLE_GA", "123"), "2026-11-30", googleLogin("t"));
+    expect(res.totals[0].sessions).toBe(0);
+  });
+});

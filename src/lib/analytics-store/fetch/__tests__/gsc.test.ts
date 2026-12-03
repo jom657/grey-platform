@@ -143,11 +143,16 @@ describe("fetchDay", () => {
     expect(r).not.toHaveProperty("position");
   });
 
-  it("an empty day gives explicit zero totals and no rows", async () => {
-    mockFetch([{ match: () => true, json: {} }]);
+  it("an empty day (Google answers with responseAggregationType and no rows) gives explicit zero totals and no rows", async () => {
+    mockFetch([{ match: () => true, json: { responseAggregationType: "byProperty" } }]);
     const res = await fetchDay(source("GOOGLE_GSC", SITE), DAY, googleLogin("t"));
     expect(res.rows).toEqual([]);
     expect(res.totals).toEqual([{ day: DAY, clicks: 0, impressions: 0, position_x_impr: 0 }]);
+  });
+
+  it("a response with neither rows nor responseAggregationType is an unexpected shape, not a zero day", async () => {
+    mockFetch([{ match: () => true, json: {} }]);
+    await expect(fetchDay(source("GOOGLE_GSC", SITE), DAY, googleLogin("t"))).rejects.toThrow(/unexpected response shape/);
   });
 
   it("two GSC properties of one client are two sources, each fetched on its own site", async () => {

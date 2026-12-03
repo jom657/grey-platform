@@ -49,6 +49,35 @@ describe("deployMigrate", () => {
     expect(calls.some((s) => /analytics_meta\.migrations/.test(s))).toBe(false);
   });
 
+  it("when an analytics migration fails, the identity views are put back before the error propagates", async () => {
+    const calls: string[] = [];
+    let failedOnce = false;
+    const client: MigrationClient = {
+      query: jest.fn(async (sql: string) => {
+        calls.push(sql.trim());
+        if (/current_database\(\)/.test(sql)) return { rows: [{ db: "platform_ci", version_num: 160015 }] };
+        // The ledger is empty, so every shipped migration is "new"; the first one fails.
+        if (/FROM analytics_meta\.migrations/.test(sql)) return { rows: [] };
+        if (!failedOnce && /^-- 0001/.test(sql.trim())) {
+          failedOnce = true;
+          throw new Error("syntax error at or near \"CREAT\"");
+        }
+        return { rows: [] };
+      }),
+    };
+    await expect(deployMigrate(client, async () => {}, { log: quiet })).rejects.toThrow(/analytics migration .* failed/);
+    const failedAt = calls.findIndex((s) => /^-- 0001/.test(s));
+    expect(failedAt).toBeGreaterThan(0);
+    // After the failure: a fresh transaction drops and recreates the views, then commits.
+    const after = calls.slice(failedAt + 1);
+    expect(after).toContain("ROLLBACK");
+    const begin = after.lastIndexOf("BEGIN");
+    expect(begin).toBeGreaterThanOrEqual(0);
+    expect(after[begin + 1]).toBe(DROP);
+    expect(after.slice(begin).some((s) => /CREATE (OR REPLACE )?VIEW|analytics_meta\.client/.test(s))).toBe(true);
+    expect(after.at(-1)).toBe("COMMIT");
+  });
+
   it("still rethrows the Prisma error when recreating the views also fails", async () => {
     const calls: string[] = [];
     const client: MigrationClient = {

@@ -64,7 +64,7 @@ import { markConnectionBroken } from "@/lib/agencies/connections";
 import { markPlatformConnectionBroken } from "@/lib/platform/connections";
 import { forgetClientLogin, resolveClientLogin } from "@/lib/platform/client-login";
 import { markFetchLoginBroken, refreshFetchLogin, resolveFetchLogin } from "../login";
-import { SourceLoginError } from "../types";
+import { SourceAccessError, SourceLoginError } from "../types";
 import { googleLogin, source } from "./fixture";
 
 const resolve = resolveClientLogin as jest.Mock;
@@ -77,6 +77,7 @@ beforeEach(() => {
     c_a: { agencyId: "agency_a", callrailAccountId: "ACC1", agency: ON },
     c_off: { agencyId: "agency_off", callrailAccountId: "ACC2", agency: OFF },
     c_magnet: { agencyId: "agency_magnet", callrailAccountId: null, agency: { kind: "HOUSE", features: [] } },
+    c_magnet_on: { agencyId: "agency_magnet", callrailAccountId: null, agency: { kind: "HOUSE", features: ["tool:analytics"] } },
   };
   state.agencyConns = {
     "agency_a:CALLRAIL": { id: "conn_cr_a", status: "CONNECTED" },
@@ -99,8 +100,9 @@ describe("tool:analytics", () => {
     },
   );
 
-  it("Magnet (HOUSE) has it", async () => {
-    expect(await codeOf(resolveFetchLogin(source("GOOGLE_GSC", "s", { clientAccountId: "c_magnet" })))).toBe("ok");
+  it("Magnet (HOUSE) needs the key like every agency (no house exemption)", async () => {
+    expect(await codeOf(resolveFetchLogin(source("GOOGLE_GSC", "s", { clientAccountId: "c_magnet" })))).toBe("feature_off");
+    expect(await codeOf(resolveFetchLogin(source("GOOGLE_GSC", "s", { clientAccountId: "c_magnet_on" })))).toBe("ok");
   });
 });
 
@@ -125,23 +127,26 @@ describe("Google sources", () => {
     expect(resolve).toHaveBeenCalledWith("c_a", "GOOGLE_GSC");
   });
 
-  it.each([
-    ["CLIENT:cc1", "clientConnection"],
-    ["AGENCY:ag1", "agencyConnection"],
-  ] as const)("a second 401 on %s marks that row BROKEN", async (credentialKey, model) => {
-    const err = await markFetchLoginBroken(source("GOOGLE_GSC", "s"), googleLogin("t", credentialKey));
+  it("a second 401 on the client's own login marks that client's connection BROKEN (it serves only this client)", async () => {
+    const err = await markFetchLoginBroken(source("GOOGLE_GSC", "s"), googleLogin("t", "CLIENT:cc1"));
     expect((err as { code?: string }).code).toBe("broken");
-    expect((prisma[model] as unknown as { updateMany: jest.Mock }).updateMany).toHaveBeenCalledWith({
-      where: { id: credentialKey.split(":")[1], status: "CONNECTED" },
+    expect((prisma.clientConnection as unknown as { updateMany: jest.Mock }).updateMany).toHaveBeenCalledWith({
+      where: { id: "cc1", status: "CONNECTED" },
       data: { status: "BROKEN", lastError: expect.any(String) },
     });
     expect(markPlatformConnectionBroken).not.toHaveBeenCalled();
   });
 
-  it("a second 401 on the grey account marks the grey connection BROKEN", async () => {
-    await markFetchLoginBroken(source("GOOGLE_GSC", "s"), googleLogin("t", "GREY:pc1"));
-    expect(markPlatformConnectionBroken).toHaveBeenCalledWith("GOOGLE", expect.any(String));
+  // Phase C review I-4: a 401 on one client's property after a successful
+  // refresh says nothing about the grant; the shared grey (or agency) login is
+  // marked BROKEN only when its refresh fails with invalid_grant (the resolver).
+  it.each(["GREY:pc1", "AGENCY:ag1"])("a second 401 on the shared %s login fails only this source", async (credentialKey) => {
+    const err = await markFetchLoginBroken(source("GOOGLE_GSC", "s"), googleLogin("t", credentialKey));
+    expect(err).toBeInstanceOf(SourceAccessError);
+    expect((err as SourceAccessError).code).toBe("access_denied");
+    expect(markPlatformConnectionBroken).not.toHaveBeenCalled();
     expect(prisma.agencyConnection.updateMany).not.toHaveBeenCalled();
+    expect((prisma.clientConnection as unknown as { updateMany: jest.Mock }).updateMany).not.toHaveBeenCalled();
   });
 });
 
