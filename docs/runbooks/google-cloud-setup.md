@@ -110,9 +110,11 @@ Don't add `gmail.readonly` or full `drive`: the app no longer asks for them.
 3. **Authorised JavaScript origins:**
    - `https://<production domain>`
    - `http://localhost:3000` (development)
-4. **Authorised redirect URIs:**
+4. **Authorised redirect URIs** (all four; the platform Google account card uses its own callback):
    - `https://<production domain>/api/integrations/google/oauth/callback`
+   - `https://<production domain>/api/integrations/platform-google/callback`
    - `http://localhost:3000/api/integrations/google/oauth/callback`
+   - `http://localhost:3000/api/integrations/platform-google/callback`
 5. Create it, then copy the **Client ID** and **Client secret**:
    - Railway (app service): `PLATFORM_GOOGLE_CLIENT_ID`, `PLATFORM_GOOGLE_CLIENT_SECRET`.
    - Local `.env`: the same two values (for testing on localhost).
