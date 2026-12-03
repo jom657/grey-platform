@@ -78,9 +78,14 @@ jobs:
 
       # Unit suites mock every network call and default to OUTBOUND_MODE=live
       # (jest.setup.ts); safe-mode tests set the mode themselves. The job-level
-      # "off" is for the database steps, so unset it here.
+      # "off" is for the database steps, so unset it here. The test-database
+      # URLs are unset too: some suites switch to real-DB mode when they see
+      # one, and the database isn't migrated until the steps below.
       - name: Unit tests
-        run: env -u OUTBOUND_MODE npm test
+        run: >-
+          env -u OUTBOUND_MODE -u TENANT_TEST_DATABASE_URL -u ANALYTICS_TEST_DATABASE_URL
+          -u ANALYTICS_WRITER_URL -u ANALYTICS_READER_URL -u ANALYTICS_TENANT_URL -u ANALYTICS_BACKUP_URL
+          npm test
 
       # On VPS 1 a superuser (Jom) runs this once per environment; here the
       # container's superuser does it so the analytics migrations can grant.
