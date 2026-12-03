@@ -12,7 +12,8 @@ export type DiscordChannelKey =
   | "blog-syndication"
   | "video-editor"
   | "monthly-highlights"
-  | "agency-leads";
+  | "agency-leads"
+  | "platform-health";
 
 export interface DiscordEmbedField {
   name: string;
@@ -49,6 +50,7 @@ const ENV_VAR_BY_CHANNEL: Record<DiscordChannelKey, string> = {
   "video-editor": "DISCORD_WEBHOOK_VIDEO_EDITOR",
   "monthly-highlights": "DISCORD_WEBHOOK_MONTHLY_HIGHLIGHTS",
   "agency-leads": "DISCORD_WEBHOOK_AGENCY_LEADS",
+  "platform-health": "DISCORD_WEBHOOK_PLATFORM_HEALTH",
 };
 
 // Fire-and-forget Discord webhook post. NEVER throws — Discord failures
@@ -57,10 +59,10 @@ const ENV_VAR_BY_CHANNEL: Record<DiscordChannelKey, string> = {
 // Missing env var for the channel = silent no-op (intentional). This is
 // how we ship `email-tasks` today without forcing the user to also wire
 // up `client-requests` + `whatsapp-tasks` env vars on day 1.
-export async function notifyDiscord(
+export async function notifyDiscordResult(
   channel: DiscordChannelKey,
   payload: DiscordPayload,
-): Promise<void> {
+): Promise<boolean> {
   const url = process.env[ENV_VAR_BY_CHANNEL[channel]];
   // Safe mode: refuse, but never block the caller (Discord is fire-and-forget).
   if (url) {
@@ -68,12 +70,12 @@ export async function notifyDiscord(
       assertOutboundAllowed("discord", "discord");
     } catch (err) {
       console.warn(`[notifyDiscord:${channel}] ${(err as Error).message}`);
-      return;
+      return false;
     }
   }
   if (!url) {
     // Debug-only — don't escalate.
-    return;
+    return false;
   }
 
   try {
@@ -87,8 +89,18 @@ export async function notifyDiscord(
       console.error(
         `[notifyDiscord:${channel}] webhook returned ${res.status}: ${body.slice(0, 200)}`,
       );
+      return false;
     }
+    return true;
   } catch (err) {
     console.error(`[notifyDiscord:${channel}] fetch failed:`, err);
+    return false;
   }
+}
+
+export async function notifyDiscord(
+  channel: DiscordChannelKey,
+  payload: DiscordPayload,
+): Promise<void> {
+  await notifyDiscordResult(channel, payload);
 }

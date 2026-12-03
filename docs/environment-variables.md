@@ -367,3 +367,9 @@ WHAPI_WEBHOOK_SECRET                     # removed: agency webhook URL /api/what
 ```
 
 Kept on purpose (not a Magnet login): `GHL_CLIENT_*` / `GHL_WEBHOOK_SECRET` (the HighLevel Marketplace app agencies install), `DISCORD_WEBHOOK_*` (the platform team's own alert channels), `WHAPI_BASE_URL` (API host), `HOUSE_SENDER_NAME` / `AGENCY_NAME` (display names). CallRail never had a server-setting key.
+
+# Discord webhook for the platform health digest (operator console): new or
+# long-unresolved platform problems, hourly at minute 20, grouped by agency.
+# Missing = no alert. Sent only via notifyDiscord, so nothing goes out while
+# OUTBOUND_MODE=off.
+DISCORD_WEBHOOK_PLATFORM_HEALTH="https://discord.com/api/webhooks/..."

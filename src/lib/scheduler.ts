@@ -20,6 +20,7 @@ import { runOverdueJob } from "@/lib/notifications/overdue-job";
 import { heartbeat } from "@/lib/platform/heartbeat";
 import { runNightlyRetention } from "@/lib/retention/nightly";
 import { reconcileIssues } from "@/lib/platform-health/reconcile";
+import { sendHealthDigest } from "@/lib/platform-health/alerts";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
 import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
 
@@ -112,6 +113,18 @@ export function startScheduler() {
     } catch (err) {
       console.error("[scheduler] platform health reconcile crashed:", err);
       recordBeat("platform-health", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // Platform health Discord digest — hourly at :20. New problems, or ones open
+  // more than 24 h and not alerted in 24 h. notifyDiscord obeys OUTBOUND_MODE.
+  cron.schedule("20 * * * *", async () => {
+    try {
+      const { sent, count } = await sendHealthDigest();
+      recordBeat("platform-health-alerts", true, `sent=${sent} count=${count}`);
+    } catch (err) {
+      console.error("[scheduler] platform health digest crashed:", err);
+      recordBeat("platform-health-alerts", false, err instanceof Error ? err.message : String(err));
     }
   });
 
