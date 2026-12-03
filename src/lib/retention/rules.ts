@@ -50,6 +50,8 @@ export const RETENTION_RULES: RetentionRule[] = [
   { name: "ActivityLog", table: "ActivityLog", action: "delete", olderThan: { column: "createdAt", days: 730 }, batch: BATCH },
   { name: "VaultAudit", table: "VaultAudit", action: "delete", olderThan: { column: "createdAt", days: 730 }, batch: BATCH },
   { name: "AgencyPreviewAudit", table: "AgencyPreviewAudit", action: "delete", olderThan: { column: "createdAt", days: 730 }, batch: BATCH },
+  // Resolved platform-health problems (open ones have resolvedAt NULL and are never matched).
+  { name: "PlatformIssue", table: "PlatformIssue", action: "delete", olderThan: { column: "resolvedAt", days: 90 }, batch: BATCH },
   // Run history: large JSON / log fields reset after 180 days; the rows stay (counts, status, timings).
   // Only finished runs, so a long-running job never loses its input.
   { name: "SkillRun", table: "SkillRun", action: "null", columns: { input: "'{}'::jsonb", output: "NULL", error: "NULL" }, olderThan: { column: "queuedAt", days: 180 }, extraWhere: `"status" NOT IN ('QUEUED', 'RUNNING')`, batch: BATCH },
