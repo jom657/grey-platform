@@ -173,7 +173,9 @@ export function EmailReplyPanel({ taskId }: { taskId: string }) {
 
       {!data.readScope && (
         <p className="text-[11.5px] text-muted-foreground">
-          Drafts use the email excerpt on this task. Re-connect Gmail with read access for full threads.
+          {data.readReason === "no_scope"
+            ? "Reading email isn't enabled, so drafts use the email excerpt on this task."
+            : "Drafts use the email excerpt on this task. The Gmail thread couldn't be read."}
         </p>
       )}
 

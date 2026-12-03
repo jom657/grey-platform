@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
-import { listFilesInFolder } from "@/lib/google-drive";
+import { listDriveFolder } from "@/lib/google-drive";
 
 interface RouteContext {
   params: Promise<{ projectId: string }>;
@@ -34,14 +34,19 @@ export async function GET(request: Request, { params }: RouteContext) {
     );
   }
 
-  const files = await listFilesInFolder(project.googleDriveFolderId, query);
+  const listing = await listDriveFolder(project.googleDriveFolderId, query);
 
-  if (files === null) {
+  if (!listing.ok) {
+    // drive.file: a folder the platform didn't create can't be read (409, plain message).
+    if (listing.reason === "not_visible") {
+      return NextResponse.json({ success: false, error: listing.error }, { status: 409 });
+    }
     return NextResponse.json(
       { success: false, error: "Google Drive is not configured on this server or listing failed" },
       { status: 503 }
     );
   }
+  const files = listing.files;
 
   return NextResponse.json({
     success: true,

@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { clientDriveOrNull } from "@/lib/platform/client-drive";
 import { broadcastMessage } from "./broadcaster";
 import { outboundAllowed } from "@/lib/platform/outbound";
+import { DRIVE_NOT_VISIBLE_MESSAGE, isDriveNotVisibleError } from "@/lib/google-drive";
 
 const WHATSAPP_SUBFOLDER_NAME = "Whatsapp Files";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
@@ -210,6 +211,11 @@ export async function archiveWhatsappMediaToDrive(input: {
       `[wa-archive] archived message ${messageId} to Drive fileId=${fileId} in Whatsapp Files/`
     );
   } catch (err) {
+    if (isDriveNotVisibleError(err)) {
+      // drive.file: the project's Drive folder wasn't created by the platform.
+      console.warn(`[wa-archive] project ${projectId}: ${DRIVE_NOT_VISIBLE_MESSAGE} Whapi URL stays as mediaUrl.`);
+      return;
+    }
     console.error(
       "[wa-archive] unexpected failure — Whapi URL stays as mediaUrl:",
       err instanceof Error ? err.message : err

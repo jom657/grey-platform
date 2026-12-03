@@ -2,10 +2,16 @@
 // reply inside it. A thread lives in the mailbox of the task's project's agency
 // (Task E2: every agency, Magnet included; the inbox routine files Magnet's
 // mail), so this uses that agency's own Gmail connection (AgencyConnection
-// GOOGLE_GMAIL, with the gmail.readonly scope). The grey account can't see an
-// agency's mailbox, so it is never used here; no own login → not configured.
-// Never another agency's mailbox. There is no server-setting Gmail (Task B0).
-// Pure builders are exported for tests.
+// GOOGLE_GMAIL). The grey account can't see an agency's mailbox, so it is never
+// used here; no own login → not configured. Never another agency's mailbox.
+// There is no server-setting Gmail (Task B0). Pure builders are exported for tests.
+//
+// Reading needs a Gmail read scope, which new sign-ins no longer ask for (no
+// `gmail.readonly`, so Google's verification needs no CASA assessment; Jom
+// 2026-12-03). readThread checks the grant's scopes first and answers
+// { ok: false, reason: "no_scope", error: READ_NOT_ENABLED } without calling
+// Gmail; drafts then use the task's excerpt and replies thread by threadId only.
+// Older grants that still carry gmail.readonly keep reading. Sending is unaffected.
 import { google, type gmail_v1 } from "googleapis";
 import { encodeAddress, encodeHeaderValue } from "@/lib/gmail";
 import prisma from "@/lib/prisma";
@@ -37,7 +43,9 @@ export async function inboxAddress(agencyId: string): Promise<string | null> {
  * An agency's mailbox: its own CONNECTED Gmail login, or null. Own row only
  * (checked first), so a missing login never resolves to the grey account.
  */
-export async function getInboxGmail(agencyId: string): Promise<{ gmail: gmail_v1.Gmail; email: string } | null> {
+export async function getInboxGmail(
+  agencyId: string,
+): Promise<{ gmail: gmail_v1.Gmail; email: string; accessToken: string } | null> {
   const own = await prisma.agencyConnection.findUnique({
     where: { agencyId_service: { agencyId, service: "GOOGLE_GMAIL" } },
     select: { status: true },
@@ -51,7 +59,7 @@ export async function getInboxGmail(agencyId: string): Promise<{ gmail: gmail_v1
     remember(login.accountEmail);
     const auth = new google.auth.OAuth2(client.id, client.secret);
     auth.setCredentials({ access_token: login.accessToken });
-    return { gmail: google.gmail({ version: "v1", auth }), email: login.accountEmail };
+    return { gmail: google.gmail({ version: "v1", auth }), email: login.accountEmail, accessToken: login.accessToken };
   } catch (err) {
     if (err instanceof AgencyConnectionError) return null;
     throw err;
@@ -176,10 +184,62 @@ export function parseThread(thread: gmail_v1.Schema$Thread): ThreadMessage[] {
     .sort((a, b) => a.date.getTime() - b.date.getTime());
 }
 
+/** What reply features say when the mailbox's grant can't read mail. */
+export const READ_NOT_ENABLED = "Reading email isn't enabled";
+
+/** Any of these lets the platform read a thread; new sign-ins ask for none of them. */
+const GMAIL_READ_SCOPES = [
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/gmail.modify",
+  "https://mail.google.com/",
+];
+
+/** Pure: whether a space-separated scope list includes a Gmail read scope. */
+export function scopesAllowGmailRead(scope: string | null | undefined): boolean {
+  const granted = (scope ?? "").split(/\s+/);
+  return GMAIL_READ_SCOPES.some((s) => granted.includes(s));
+}
+
+// Access token → can it read mail. Tokens live about an hour; on globalThis like
+// the other token caches (server actions and workers can load separate copies).
+const scopeMem = globalThis as unknown as { gmailReadScope?: Map<string, { canRead: boolean; at: number }> };
+const SCOPE_TTL_MS = 50 * 60 * 1000;
+
+/**
+ * Whether this access token's grant can read Gmail, from Google's tokeninfo
+ * endpoint (token in the POST body, never a URL). Null when it can't be told
+ * (network or Google error): the caller then tries the read and maps a 403.
+ */
+export async function grantCanReadGmail(accessToken: string): Promise<boolean | null> {
+  const cache = (scopeMem.gmailReadScope ??= new Map());
+  const hit = cache.get(accessToken);
+  if (hit && Date.now() - hit.at < SCOPE_TTL_MS) return hit.canRead;
+  try {
+    const res = await fetch("https://oauth2.googleapis.com/tokeninfo", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ access_token: accessToken }),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { scope?: string };
+    if (typeof json.scope !== "string") return null;
+    const canRead = scopesAllowGmailRead(json.scope);
+    if (cache.size > 500) cache.clear();
+    cache.set(accessToken, { canRead, at: Date.now() });
+    return canRead;
+  } catch {
+    return null;
+  }
+}
+
 /** Read a thread from the mailbox of `agencyId` (the task's project's agency). */
 export async function readThread(threadId: string, agencyId: string): Promise<ReadThreadResult> {
   const inbox = await getInboxGmail(agencyId);
   if (!inbox) return { ok: false, reason: "not_configured" };
+  // No read scope on the grant (new sign-ins): refuse without calling Gmail.
+  if ((await grantCanReadGmail(inbox.accessToken)) === false) {
+    return { ok: false, reason: "no_scope", error: READ_NOT_ENABLED };
+  }
   const { gmail } = inbox;
   try {
     const res = await gmail.users.threads.get({ userId: "me", id: threadId, format: "full" });
@@ -187,7 +247,7 @@ export async function readThread(threadId: string, agencyId: string): Promise<Re
   } catch (e) {
     const err = e as { code?: number; message?: string };
     const msg = err.message ?? String(e);
-    if (err.code === 403 && /insufficient|scope|permission/i.test(msg)) return { ok: false, reason: "no_scope", error: msg };
+    if (err.code === 403 && /insufficient|scope|permission/i.test(msg)) return { ok: false, reason: "no_scope", error: READ_NOT_ENABLED };
     return { ok: false, reason: "error", error: msg };
   }
 }

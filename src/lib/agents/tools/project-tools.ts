@@ -1,5 +1,5 @@
 import prisma from '@/lib/prisma'
-import { listFilesInFolder } from '@/lib/google-drive'
+import { listDriveFolder } from '@/lib/google-drive'
 import { Priority } from '@prisma/client'
 import type { ToolDefinition, ToolContext } from './types'
 
@@ -332,8 +332,10 @@ export const searchProjectFiles: ToolDefinition = {
     await assertProjectLinked(ctx, projectId)
     const project = await prisma.project.findUnique({ where: { id: projectId }, select: { googleDriveFolderId: true } })
     if (!project?.googleDriveFolderId) return { summary: 'No Google Drive folder is configured for this project.', data: { files: [] } }
-    const files = await listFilesInFolder(project.googleDriveFolderId, query)
-    if (files === null) throw new Error('Google Drive search failed (server may not be configured)')
+    const listing = await listDriveFolder(project.googleDriveFolderId, query)
+    if (!listing.ok && listing.reason === 'not_visible') return { summary: listing.error, data: { files: [] } }
+    if (!listing.ok) throw new Error('Google Drive search failed (server may not be configured)')
+    const files = listing.files
     if (files.length === 0) return { summary: `No Drive files match "${query}".`, data: { files: [] } }
     const lines = files.map((f) => `• ${f.name} — ${f.webViewLink}`)
     return {
@@ -359,8 +361,10 @@ export const listProjectFiles: ToolDefinition = {
     await assertProjectLinked(ctx, projectId)
     const project = await prisma.project.findUnique({ where: { id: projectId }, select: { googleDriveFolderId: true } })
     if (!project?.googleDriveFolderId) return { summary: 'No Google Drive folder is configured for this project.', data: { files: [] } }
-    const files = await listFilesInFolder(project.googleDriveFolderId)
-    if (files === null) throw new Error('Google Drive listing failed (server may not be configured)')
+    const listing = await listDriveFolder(project.googleDriveFolderId)
+    if (!listing.ok && listing.reason === 'not_visible') return { summary: listing.error, data: { files: [] } }
+    if (!listing.ok) throw new Error('Google Drive listing failed (server may not be configured)')
+    const files = listing.files
     if (files.length === 0) return { summary: 'Drive folder is empty.', data: { files: [] } }
     const lines = files.slice(0, 50).map((f) => `• ${f.name} — ${f.webViewLink}`)
     return {
