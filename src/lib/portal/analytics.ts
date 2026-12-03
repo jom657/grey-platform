@@ -2,7 +2,6 @@ import { tenantDb } from "@/lib/tenant/db";
 import { getAgencyAnalytics } from "@/lib/platform/agency-info";
 import {
   STORE_CLIENT_SELECT,
-  highLevelAvailable,
   platformLinks,
   readClientRows,
   readClientSources,
@@ -20,9 +19,10 @@ import type { KpiNumbers, OverviewKpis, PlatformLinks } from "@/lib/analytics/ty
 // Clients come from tenantDb(agencyId) only, so another agency's client id
 // finds nothing; store reads run on the agency's tenant login (RLS backstop).
 // tool:analytics is checked here, server-side. A source the client hasn't
-// connected is never queried and never shows as 0. Calls and form leads come
-// from HighLevel only (never CallRail), and only once HighLevel is fetched
-// (go-live); until then they're "not available". A store failure degrades to
+// connected is never queried and never shows as 0. HighLevel and CallRail
+// aren't part of the portal for now (Jom, 2026-12-03): Calls always read "not
+// available", and leads count LSA only (a client with HighLevel or CallRail
+// but no LSA reads "not available"). A store failure degrades to
 // { state: "unavailable" } so the rest of the portal still renders.
 
 import { PORTAL_WINDOW_LABEL, type PortalWindow } from "./window";
@@ -81,16 +81,9 @@ function storeConfigured(): boolean {
   return !!process.env.ANALYTICS_TENANT_URL;
 }
 
-const hasGhlSource = (c: StoreClient) => c.sources.some((s) => s.kind === "GHL");
-
-/** HighLevel calls and forms can be counted: a HighLevel source (CallRail doesn't count) and HighLevel is fetched. */
-export function highLevelConnected(c: StoreClient): boolean {
-  return highLevelAvailable() && hasGhlSource(c);
-}
-
-/** Leads can be counted for the client: LSA, or HighLevel forms once fetched. */
+/** Leads are shown for the client only from LSA (no HighLevel / CallRail in the portal for now). */
 export function leadsCountable(c: StoreClient): boolean {
-  return platformLinks(c).lsa || highLevelConnected(c);
+  return platformLinks(c).lsa;
 }
 
 /**
@@ -121,8 +114,8 @@ export function toPortalKpis(k: OverviewKpis, clients: StoreClient[]): PortalKpi
   const linked = (pick: (l: PlatformLinks) => boolean) => any((c) => pick(platformLinks(c)));
   const cell = ({ current, prior, deltaPct }: KpiNumbers): KpiNumbers => ({ current, prior, deltaPct });
   return {
-    leads: any(leadsCountable) ? cell(k.leads) : any(hasGhlSource) ? "not_available" : "not_connected",
-    calls: k.calls.available && any(highLevelConnected) ? cell(k.calls) : "not_available",
+    leads: any(leadsCountable) ? cell(k.leads) : linked((l) => l.ghl) ? "not_available" : "not_connected",
+    calls: "not_available",
     spend: linked((l) => l.googleAds || l.fb) ? cell(k.spend) : "not_connected",
     gscClicks: linked((l) => l.gsc) ? cell(k.gscClicks) : "not_connected",
     sessions: linked((l) => l.ga) ? cell(k.sessions) : "not_connected",

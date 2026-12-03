@@ -113,9 +113,9 @@ it("replaces the house agency's name in highlight text", () => {
   expect(sanitizeHouseName("Ask MagBot or Magnet, or mail access@magnetmarketingseo.com", "Acme SEO")).toBe("Ask Acme SEO or Acme SEO, or mail Acme SEO");
 });
 
-it("CallRail-only client in live mode: no calls or leads metric (never 0)", async () => {
+it("HighLevel / CallRail clients in live mode: no calls or leads metric (never 0)", async () => {
   clientFindFirst.mockResolvedValue({ id: "c1", project: { id: "p1", magnetClientId: null } });
-  loadPortalStoreClients.mockResolvedValue([storeClient(["CALLRAIL", "GOOGLE_GA"])]);
+  loadPortalStoreClients.mockResolvedValue([storeClient(["CALLRAIL", "GHL", "GOOGLE_GA"])]);
   readTrends.mockResolvedValue({
     series: { leads: [0, 0], calls: [0, 0], profileActions: [0, 0], profileViews: [0, 0], gscClicks: [0, 0], gscImpressions: [0, 0], position: [null, null], sessions: [5, 7], spend: [0, 0] },
     gscDataThrough: null,

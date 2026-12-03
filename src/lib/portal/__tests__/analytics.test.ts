@@ -165,24 +165,24 @@ it("client page: own client, including an archived one", async () => {
   expect(withTenantRead).toHaveBeenCalledWith(1, expect.any(Function));
 });
 
-it("CallRail never counts as HighLevel: calls and form leads stay not available, even live", async () => {
+it("HighLevel and CallRail: calls and leads read not available, never 0, even live", async () => {
   process.env.OUTBOUND_MODE = "live";
   const home = ready(await getPortalAnalyticsHome("D", "30d"));
-  // d1 has CallRail only: no calls, no leads (never 0).
   expect(home.headlines.d1.leads).toBeNull();
-  const d1 = ready(await getPortalClientAnalytics("D", "d1", "30d"));
-  expect(d1.kpis.calls).toBe("not_available");
-  expect(d1.kpis.leads).toBe("not_connected");
-  // d2 has HighLevel: counted once live.
-  expect(home.headlines.d2.leads).toBe(4);
-  const d2 = ready(await getPortalClientAnalytics("D", "d2", "30d"));
-  expect(d2.kpis.calls).toEqual({ current: 0, prior: 1, deltaPct: null });
+  expect(home.headlines.d2.leads).toBeNull();
+  expect(home.kpis.calls).toBe("not_available");
+  expect(home.kpis.leads).toBe("not_available");
+  for (const id of ["d1", "d2"]) {
+    const c = ready(await getPortalClientAnalytics("D", id, "30d"));
+    expect(c.kpis.calls).toBe("not_available");
+    expect(c.kpis.leads).toBe("not_available");
+  }
 });
 
-it("before go-live, HighLevel leads are not available (not 'not connected')", async () => {
-  const d2 = ready(await getPortalClientAnalytics("D", "d2", "30d"));
-  expect(d2.kpis.leads).toBe("not_available");
-  expect(d2.kpis.calls).toBe("not_available");
+it("calls read not available even for an agency with only LSA", async () => {
+  const a1 = ready(await getPortalClientAnalytics("A", "a1", "30d"));
+  expect(a1.kpis.calls).toBe("not_available");
+  expect(a1.kpis.leads).toEqual({ current: 4, prior: 1, deltaPct: null });
 });
 
 it("a connected Business Profile with no recent data says so", async () => {

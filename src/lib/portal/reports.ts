@@ -2,7 +2,7 @@ import { tenantDb } from "@/lib/tenant/db";
 import { reviewSummary, workDone, type ReviewSummary, type WorkDone } from "@/lib/project-analytics/activity";
 import { resolveWindow } from "@/lib/analytics/window";
 import { platformLinks, readTrends, storeAccessFor, withStore, type StoreClient, type TrendMetric } from "@/lib/analytics-store/read";
-import { highLevelConnected, leadsCountable, loadPortalStoreClients } from "@/lib/portal/analytics";
+import { leadsCountable, loadPortalStoreClients } from "@/lib/portal/analytics";
 import { getAgencyAnalytics } from "@/lib/platform/agency-info";
 import { agencyBrandName, approvedHighlights, type ReportHighlight } from "@/lib/platform/report-data";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
@@ -49,8 +49,8 @@ const METRIC_ORDER: { key: TrendMetric; label: string }[] = [
 ];
 
 /**
- * A metric shows only when its source is connected. Calls and form leads are
- * HighLevel only (never CallRail) and only once HighLevel is fetched.
+ * A metric shows only when its source is connected. No HighLevel / CallRail
+ * in the portal for now: calls never show, leads only from LSA.
  */
 function metricConnected(key: TrendMetric, c: StoreClient): boolean {
   const l = platformLinks(c);
@@ -58,7 +58,7 @@ function metricConnected(key: TrendMetric, c: StoreClient): boolean {
     case "leads":
       return leadsCountable(c);
     case "calls":
-      return highLevelConnected(c);
+      return false;
     case "profileActions":
     case "profileViews":
       return l.gbp;
