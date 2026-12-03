@@ -22,17 +22,30 @@ Sharing the server with live MagnetOS means, until the platform moves:
 | Env | Database (VPS 1) | App | Data |
 |---|---|---|---|
 | Development | `platform_dev` (+ `platform_shadow` for Prisma) | `npm run dev` on the engineer's machine, connecting **through an SSH tunnel** | demo seed + canary agencies; never real client data |
-| Staging | `platform_staging` | Railway service `platform-staging` (own Redis) | demo seed + canary agencies + **test** Google/Ads accounts; never real OAuth grants, never MagnetOS data |
-| Production | `platform_prod` (created empty) | Railway service `platform-prod` (own Redis) | Magnet Marketing onboarded here first, then other agencies |
+| Staging | `platform_staging` (database only) | **none**: no Railway staging deploy (Jom, 2026-12-02). The `staging` branch is a CI gate, not a deploy | demo seed + canary agencies; never real OAuth grants, never MagnetOS data |
+| Production | `platform_prod` (created empty) | Railway service `platform-prod` (own Redis), deploys `main` only | Magnet Marketing onboarded here first, then other agencies |
+
+**No staging deploy (Jom, 2026-12-02).** Railway deploys `main` only, to `platform_prod`. Flow: feature branch → merged into `staging` locally → push `origin/staging` (CI) → PR `staging` → `main` → merge when CI is green. Until switch-over prod is empty, `OUTBOUND_MODE=off` and every webhook still points at MagnetOS, so prod doubles as the pre-launch test environment. Wherever this document or the runbooks say "staging" for a Railway service, read "prod in its pre-launch window".
+
+### 3a. First prod deploy (order)
+
+1. Superuser (Jom), once: roles, `platform_prod`, extensions, analytics roles with `env=prod`, CONNECT locked down (`docs/runbooks/db-roles-and-network.md` §1e "Prod").
+2. Railway `platform-prod` variables: `DATABASE_URL` (web role), **`MIGRATE_DATABASE_URL`** (migrate role, required: it owns the database), `ANALYTICS_WRITER_URL`, `ANALYTICS_READER_URL`, `ANALYTICS_TENANT_URL`, `PGSSLROOTCERT`, `REDIS_URL`, `OUTBOUND_MODE=off`, **`ANALYTICS_FETCH` unset**. `ANALYTICS_MAINT_URL` can wait for switch-over (maintenance runs only in live).
+3. Merge to `main` → the pre-deploy step migrates the empty database → `/api/health` 200.
+4. First admin: `railway ssh` into the service, `npm run admin:create -- --email <addr> --name <name>`; store the printed password in Vaultwarden. Never `npm run db:seed` on prod.
+5. Connect Magnet's logins on its agency page and its clients' data sources.
+6. `npm run analytics:smoke` in the container: one real fetch per kind (GSC, GA4, Ads, LSA, GBP), loads nothing, must exit 0; compare its totals with each source's UI.
+7. Set `ANALYTICS_FETCH=on` (redeploy): the pre-launch backfill starts.
 
 - Analytics lives **inside each environment's database** in its own schemas (`analytics_*`, see the analytics design), not in a separate database: one database per environment to create, back up and connect to.
-- Staging parity comes from the same Docker image, same migrations, same env-var names; once backups exist, a monthly **scrubbed restore of prod into staging** (tokens, secrets and personal fields removed by a script) doubles as the restore drill.
-- **Magnet's real connections go on prod only.** Staging uses test accounts so a token refresh on staging can never invalidate prod's grants.
+- Parity comes from the same Docker image, same migrations, same env-var names; once backups exist, a monthly **scrubbed restore of prod into `platform_staging`** (tokens, secrets and personal fields removed by a script) doubles as the restore drill.
+- **Magnet's real connections go on prod only.** Dev and `platform_staging` use test accounts so a token refresh there can never invalidate prod's grants.
 
 ## 4. Deploys, migrations and CI
 
 - **CI (GitHub Actions, free tier) on every push and PR:** a `postgres:17` service container; `npx tsc --noEmit`, `npm run lint`, `npm test`, `npm run build`; Prisma migrations applied to the service container; `prisma migrate diff` drift check (only allow-listed raw-SQL objects may differ); analytics SQL migrations applied to the same container; the tenant/RLS integration suites (`TENANT_TEST_DATABASE_URL` and the analytics tests point at the CI container, never VPS 1).
-- **Railway:** "wait for CI" on; one `preDeployCommand` that runs, in order and under a Postgres advisory lock, `prisma migrate deploy` then the analytics migration runner. A failing migration fails the deploy and the old version keeps serving.
+- **CI is the gate** (no staging deploy): CI runs on pushes to `staging` and `main` and on PRs; branch protection on `main` requires it.
+- **Railway:** deploys `main` only; "wait for CI" on; one `preDeployCommand` that runs, in order and under a Postgres advisory lock, `prisma migrate deploy` then the analytics migration runner. A failing migration fails the deploy and the old version keeps serving.
 - **Before launch** (prod empty) migrations are plain and transactional. **After launch** the online-migration conventions in the scalability design §3.10 apply (lock timeout, batched backfills, `NOT VALID`/`VALIDATE`, single-statement `CONCURRENTLY` files).
 - **Runbook: a migration that failed or timed out** (`docs/runbooks/failed-migration.md`): inspect `_prisma_migrations`, fix forward, `prisma migrate resolve --rolled-back|--applied`, redeploy. Without it the next deploy is wedged.
 - **Rollback** = redeploy the previous image (schema changes are additive before contract steps) and fix forward; restoring data is the backups' job (§6).
@@ -54,7 +67,7 @@ Sharing the server with live MagnetOS means, until the platform moves:
 | Consumer | Max connections |
 |---|---|
 | Platform prod app (single process) | 10 |
-| Platform staging app | 5 |
+| Platform staging app | 0 (no staging deploy) |
 | Analytics writer + readers (prod) | 4 + 2 |
 | Migrations / admin | 2 |
 | MagnetOS (until switch-over) | its current pool |
@@ -73,7 +86,7 @@ Checked against `show max_connections;` before go-live and before any new instan
 
 Alerts must work when the app is down and when `OUTBOUND_MODE=off`, so they don't depend on the app sending them:
 - **`/api/health`** (DB `select 1` + Redis `PING`, no auth, no data) as the Railway healthcheck.
-- **External uptime check** (free tier, e.g. UptimeRobot / Better Stack) on `/api/health` for prod and staging → email + phone push.
+- **External uptime check** (free tier, e.g. UptimeRobot / Better Stack) on `/api/health` for prod → email + phone push. It is the alarm for a Redis outage too: health is 503 while Redis is down and 200 again once the connections reconnect by themselves (they retry forever with a capped backoff; workers resume without a restart).
 - **Dead-man switches** (Healthchecks.io free tier): the nightly analytics fetch, retention, backups (when running) and the partition monitor each ping on success; a missed ping alerts.
 - **Errors:** Sentry free tier for the app and workers.
 - **Server:** VPS 1 disk alerts at 80 % and 90 %, memory and I/O wait (Hostinger panel alerts or a 5-line cron that pings Healthchecks with the numbers).
@@ -87,7 +100,7 @@ Alerts must work when the app is down and when `OUTBOUND_MODE=off`, so they don'
 
 ## 9. Redis (BullMQ)
 
-- Required in production and staging; the app **fails its healthcheck without it** (no silent inline fallback in prod; the inline fallback remains only for local development).
+- Required in production; the app **fails its healthcheck without it** (no silent inline fallback in prod; the inline fallback remains only for local development).
 - Railway Redis settings verified at setup: `maxmemory-policy noeviction` (BullMQ requirement) and AOF persistence on.
 - Jobs are re-derivable: analytics re-plans from database watermarks, notification and retention jobs are idempotent, so a Redis loss costs at most one cycle.
 
@@ -102,9 +115,9 @@ Alerts must work when the app is down and when `OUTBOUND_MODE=off`, so they don'
 
 ## 11. Go-live with history
 
-Prod starts empty and Search Console only keeps 16 months, so Magnet's analytics history must be fetched **before** go-live: prod runs in a pre-launch window with `OUTBOUND_MODE=off` and `ANALYTICS_FETCH=on` (a narrow exception: only the analytics fetch queue runs; it only reads from Google/Meta/CallRail and sends nothing), Magnet connects its accounts, and the backfill completes before switch-over.
+Prod starts empty and Search Console only keeps 16 months, so Magnet's analytics history must be fetched **before** go-live: prod runs in a pre-launch window with `OUTBOUND_MODE=off` and, once the smoke fetch has passed (§3a step 6; a wrong response shape would otherwise be backfilled as months of false zeros that the watermark never re-asks for), `ANALYTICS_FETCH=on` (a narrow exception: only the analytics fetch queue runs; it only reads from Google/Meta/CallRail and sends nothing), Magnet connects its accounts, and the backfill completes before switch-over.
 - **Don't break live MagnetOS during the window:** HighLevel refresh tokens rotate and are single-use, so if Magnet's HighLevel locations are authorized for the same app in MagnetOS and the platform, one breaks. HighLevel is connected in the platform **only at switch-over** (or through a separate HighLevel app). Google, Meta and CallRail grants are independent per OAuth client/API key, so connecting them early doesn't affect MagnetOS.
-- **Nothing piles up for go-live:** in `off`, refused sends are dropped and logged, never queued, so switching to `live` doesn't flush a backlog to clients (a test pins this).
+- **Notifications do pile up (final review I-5):** in `off`, direct sends are refused at the send layer and dropped, but task and comment notifications are still written to `EmailQueue` as PENDING, and the first live digest would send every one of them, however old, in the agency's name. Switch-over must cancel the pre-launch PENDING rows first (go-live checklist), or the enqueue must skip in `off`. Welcome emails refused in the window are not re-sent (I-6).
 
 ## 11a. OAuth app approvals (long lead times, start now)
 

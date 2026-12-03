@@ -36,11 +36,13 @@ HOUSE_SENDER_NAME="Magnet Marketing"
 
 # Database connection (src/lib/platform/db-pool.ts; roles, TLS and the
 # connection budget: docs/runbooks/db-roles-and-network.md).
-DB_POOL_MAX="10"                  # app pool size; default 10 (prod 10, staging 5 per the budget)
+DB_POOL_MAX="10"                  # app pool size; default 10 (prod 10, dev 4 per the budget)
 PGSSLROOTCERT=""                  # path to the private CA cert. Set = TLS required and verified
                                   # (verify-full: CA + host name); unset = no TLS override (local dev / tunnel)
-MIGRATE_DATABASE_URL=""           # optional: platform_<env>_migrate login used by prisma/deploy-migrate.ts
-                                  # (Railway pre-deploy); unset = DATABASE_URL
+MIGRATE_DATABASE_URL=""           # REQUIRED on Railway (prod): platform_<env>_migrate login used by
+                                  # prisma/deploy-migrate.ts (pre-deploy). The migrate role owns the database;
+                                  # with only DATABASE_URL (the web role) `prisma migrate deploy` and the
+                                  # analytics runner's CREATE SCHEMA fail. Unset = DATABASE_URL (local dev only).
 
 # Encryption of stored OAuth tokens, credentials and API keys
 # (src/lib/agents/security/crypto.ts, AES-256-GCM). Escrow every key in
@@ -264,6 +266,9 @@ STRIPE_SECRET_KEY="sk_live_..."
 ```bash
 # REQUIRED when NODE_ENV=production: missing -> /api/health 503 and BullMQ workers
 # are not started (no silent inline fallback). Unset in local dev (health: redis "skipped").
+# The connections reconnect forever with a capped backoff (0.5 s steps, max 10 s): during
+# a Redis outage /api/health is 503, enqueues fail fast, workers wait; once Redis is back,
+# health is 200 again and the workers resume without a restart (src/lib/platform/redis-options.ts).
 REDIS_URL="redis://..."
 # One per nightly job, Healthchecks.io-style URL; unset = no ping. Name is upper-cased,
 # non-alphanumerics become "_" (heartbeat("analytics-fetch") -> HEARTBEAT_URL_ANALYTICS_FETCH).
@@ -293,6 +298,9 @@ ANALYTICS_TENANT_URL="postgresql://analytics_<env>_tenant:<pw>@HOST:5432/platfor
 # ANALYZE need the owner, so the writer can't run them. Unset = those steps are skipped with a
 # warning and the job reports a failure (no heartbeat). Personal-field nulling, the dictionary
 # prune and ensure_partitions() run as the writer either way.
+# Not needed while prod runs fetch-only (OUTBOUND_MODE=off + ANALYTICS_FETCH=on: maintenance waits
+# for live); set it before switch-over. Same login as MIGRATE_DATABASE_URL, node-postgres form
+# (TLS from PGSSLROOTCERT, no Prisma ssl* parameters).
 ANALYTICS_MAINT_URL="postgresql://platform_<env>_migrate:<pw>@HOST:5432/platform_<env>"
 # Backfill throttle (Task C5): off-hours window in server UTC (may wrap midnight; default
 # 01:00-06:00) and the database size in GB (pg_database_size) at which backfills pause (default 50).
@@ -304,12 +312,23 @@ ANALYTICS_FETCH_CONCURRENCY="8"
 # by the 13:30 UTC freshness check for the analytics-fetch heartbeat to ping (default 0.95).
 ANALYTICS_FRESHNESS_MIN_SHARE="0.95"
 # Test-only: migration-role URL for `npm run test:analytics-roles` (with the three URLs above).
-# Unset = the suite skips; never point it at staging or prod.
+# Unset = the suite skips; never point it at prod.
 ANALYTICS_TEST_DATABASE_URL=""
 # on = outside live, start only the analytics-fetch worker and its planner (nightly plan +
 # backfill; pre-launch backfill). Fetches only read from the source APIs; HighLevel waits for
-# live. Unset/anything else = off.
+# live. Unset/anything else = off. Prod's first deploy leaves it UNSET: connect the logins, run
+# `npm run analytics:smoke` in the container (one real fetch per kind, loads nothing, exit 0),
+# compare its totals with each source's UI, and only then set ANALYTICS_FETCH=on (final review I-2).
 ANALYTICS_FETCH=""
+```
+
+### Operator scripts (one-off, run in the Railway container with `railway ssh`)
+
+```bash
+# scripts/create-admin.ts (npm run admin:create -- --email <addr> --name <name>): the first ADMIN
+# on an empty database. Unset = a strong password is generated and printed once (store it in
+# Vaultwarden). Set = used as is (min 12 characters, not a demo password); never pass it as an argument.
+ADMIN_PASSWORD=""
 ```
 
 **Deployment:** App runs on **Railway** (Docker). `vercel.json` crons do **not** run — email digests are scheduled via `node-cron` inside `instrumentation.ts`.

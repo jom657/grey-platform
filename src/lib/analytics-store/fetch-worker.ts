@@ -216,6 +216,11 @@ async function redis() {
   return (await import("@/lib/agents/queue")).getRedisConnection();
 }
 
+/** The worker connection (waits out a Redis outage and resumes; final review I-1). */
+async function workerRedis() {
+  return (await import("@/lib/agents/queue")).getWorkerRedisConnection();
+}
+
 export async function getFetchQueue(): Promise<Queue<FetchJobData>> {
   const connection = await redis();
   return (queue ??= new Queue<FetchJobData>(FETCH_QUEUE, {
@@ -288,7 +293,7 @@ export async function enqueueFetchJobs(jobs: FetchJobData[], q?: FetchQueueLike)
 let inlineChain: Promise<unknown> = Promise.resolve();
 
 export async function startAnalyticsFetchWorker(): Promise<Worker<FetchJobData>> {
-  const connection = await redis();
+  const connection = await workerRedis();
   const worker = new Worker<FetchJobData>(
     FETCH_QUEUE,
     async (job: Job<FetchJobData>, token?: string) => {

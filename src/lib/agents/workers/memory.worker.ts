@@ -1,5 +1,5 @@
 import { Worker } from 'bullmq'
-import { getRedisConnection } from '@/lib/agents/queue'
+import { getWorkerRedisConnection } from '@/lib/agents/queue'
 
 export function startMemoryWorker() {
   const worker = new Worker(
@@ -15,7 +15,7 @@ export function startMemoryWorker() {
         await summarizeConversationIfNeeded(conversationId)
       }
     },
-    { connection: getRedisConnection() }
+    { connection: getWorkerRedisConnection() }
   )
 
   worker.on('failed', (job, err) =>

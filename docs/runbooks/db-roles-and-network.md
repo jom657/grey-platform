@@ -90,15 +90,36 @@ ALTER ROLE platform_<env>_migrate SET search_path = public, extensions;
 
 ### 1e. Databases, ownership and grants
 
-**Prod, at switch-over only** (`platform_prod` and the `platform_prod_*` roles are created then; created empty, so the migrate role owns everything it creates):
+**Prod, before the first deploy of `main`** (no staging deploy, Jom 2026-12-02: Railway deploys `main` to `platform_prod` from the start, so prod and the `platform_prod_*` roles exist now, not at switch-over; created empty, so the migrate role owns everything it creates). All of it as a superuser (Jom), in this order:
+
+1. Section 1a–1d with `<env>` = `prod` (login roles, timeouts, search path), then `\password` for each.
+2. Database, extensions, schema owner:
 
 ```sql
 CREATE DATABASE platform_prod OWNER platform_prod_migrate;
 \c platform_prod
 CREATE SCHEMA IF NOT EXISTS extensions;
-CREATE EXTENSION IF NOT EXISTS vector SCHEMA extensions;   -- superuser
+CREATE EXTENSION IF NOT EXISTS vector  SCHEMA extensions;  -- superuser only (not a trusted extension)
+CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA extensions;  -- see the note below
 ALTER SCHEMA public OWNER TO platform_prod_migrate;
 ```
+
+   **pg_trgm note.** Migration `20261201161200_trgm_search` runs `CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions` as the migrate role, which has only USAGE on `extensions`. pg_trgm is a *trusted* extension on Postgres 13+ (checked on VPS 1, 16.15: `pg_available_extension_versions.trusted = true` for 1.3 to 1.6), so a non-superuser with CREATE on the database (the migrate role owns it) may install it: Postgres doesn't check CREATE on the target schema, and a trusted extension's script runs as the bootstrap superuser. It should therefore work without help, but that path was never exercised by a role with only USAGE on `extensions` (dev's role owns the schema), and a failure there leaves a failed Prisma migration (P3009) that blocks every later deploy until `prisma migrate resolve`. Pre-creating it here costs nothing and makes the migration's `IF NOT EXISTS` a no-op.
+
+3. "Every environment" grants below, inside `platform_prod`.
+4. Analytics login roles for prod, once (`analytics-db/README.md`; generate four passwords of 16+ characters straight into Vaultwarden):
+
+```bash
+# On VPS 1, with analytics-db/bootstrap-roles.sql copied there; as the superuser:
+sudo -u postgres psql -d platform_prod -v env=prod -v writer_pw=... -v reader_pw=... -v tenant_pw=... -v backup_pw=... -f bootstrap-roles.sql
+```
+
+   (A leading space keeps the command out of bash history; or set the four values with `\set` inside an interactive `psql` and run `\i bootstrap-roles.sql`.)
+
+   Without this run, migration 0001 still passes (the group roles exist cluster-wide from dev), but every `ANALYTICS_*_URL` login fails at runtime.
+
+5. Section 1f for prod (`REVOKE CONNECT ... FROM PUBLIC`, `GRANT CONNECT` to the prod roles) and the prod lines in section 3 (`pg_hba.conf`) and section 4 (`ufw`).
+6. Railway `platform-prod` variables: `DATABASE_URL` (`platform_prod_web`), **`MIGRATE_DATABASE_URL`** (`platform_prod_migrate`, Prisma TLS parameters as in section 2; required: the pre-deploy step needs the owner role), `ANALYTICS_WRITER_URL`, `ANALYTICS_READER_URL`, `ANALYTICS_TENANT_URL` (the logins from step 4), `PGSSLROOTCERT`, `DB_POOL_MAX=10`. `ANALYTICS_MAINT_URL` (the migrate login in node-postgres form) is needed only once maintenance runs, in live; set it before switch-over. Then the first-deploy order in the operations design §3a (first admin with `npm run admin:create`, smoke fetch, then `ANALYTICS_FETCH=on`).
 
 **Staging / dev** (already exist; hand the objects to the migrate role). Do **not** use `REASSIGN OWNED BY <CURRENT_OWNER>`: it also moves databases that role owns, and `<CURRENT_OWNER>` may own MagnetOS's database. Change owners object by object, inside the platform database only:
 
@@ -168,7 +189,7 @@ GRANT CONNECT ON DATABASE platform_staging TO platform_staging_web, platform_sta
 -- Transition: today's staging login keeps working until Railway is switched (removed in section 6).
 GRANT CONNECT ON DATABASE platform_staging TO <OLD_STAGING_LOGIN>;
 
--- At switch-over only (platform_prod and the platform_prod_* roles don't exist before then):
+-- Prod, before its first deploy (see 1e "Prod"):
 REVOKE CONNECT ON DATABASE platform_prod    FROM PUBLIC;
 GRANT CONNECT ON DATABASE platform_prod    TO platform_prod_web, platform_prod_jobs, platform_prod_migrate;
 ```
@@ -212,8 +233,8 @@ SELECT name, setting, pending_restart FROM pg_settings WHERE name LIKE 'ssl%';  
 
 App side:
 - The CA **certificate** (not the key) is public. Commit it as `certs/platform-db-ca.crt` and add `COPY certs ./certs` to the `Dockerfile` in the same change.
-- Railway (`platform-staging`, `platform-prod`): `PGSSLROOTCERT=/app/certs/platform-db-ca.crt`. With it set, `src/lib/platform/db-pool.ts` sends `ssl: { ca, rejectUnauthorized: true }` (CA chain **and** host name checked) and ignores any `ssl*` parameters in the URL, so `DATABASE_URL` may stay a plain `postgresql://platform_<env>_web:<password>@<DB_HOST>:5432/platform_<env>`.
-- `prisma migrate deploy` (the Prisma CLI, not node-postgres) reads TLS only from its URL. Give `MIGRATE_DATABASE_URL` Prisma's parameters: `postgresql://platform_<env>_migrate:<password>@<DB_HOST>:5432/platform_<env>?sslmode=require&sslcert=/app/certs/platform-db-ca.crt&sslaccept=strict` (Prisma's `sslcert` is the server CA; `strict` rejects an unverifiable certificate). The advisory-lock connection in `prisma/deploy-migrate.ts` uses the same CA through `db-pool.ts`. Check on staging that a deploy with a **wrong** CA file fails.
+- Railway (`platform-prod`; there is no staging deploy): `PGSSLROOTCERT=/app/certs/platform-db-ca.crt`. With it set, `src/lib/platform/db-pool.ts` sends `ssl: { ca, rejectUnauthorized: true }` (CA chain **and** host name checked) and ignores any `ssl*` parameters in the URL, so `DATABASE_URL` may stay a plain `postgresql://platform_<env>_web:<password>@<DB_HOST>:5432/platform_<env>`.
+- `prisma migrate deploy` (the Prisma CLI, not node-postgres) reads TLS only from its URL. Give `MIGRATE_DATABASE_URL` Prisma's parameters: `postgresql://platform_<env>_migrate:<password>@<DB_HOST>:5432/platform_<env>?sslmode=require&sslcert=/app/certs/platform-db-ca.crt&sslaccept=strict` (Prisma's `sslcert` is the server CA; `strict` rejects an unverifiable certificate). The advisory-lock connection in `prisma/deploy-migrate.ts` uses the same CA through `db-pool.ts`. Before prod holds anything that matters, check that a deploy with a **wrong** CA file fails.
 - Local development uses the SSH tunnel (section 4) and leaves `PGSSLROOTCERT` unset.
 
 Verify from a machine with the CA (after section 3 allows it):
@@ -234,7 +255,7 @@ Renew the server certificate before day 825 (calendar reminder): new CSR, sign, 
 Prerequisite: Railway static egress IPs are enabled on `platform-staging` (the old staging login must also come from them, or the reject lines below cut it off).
 
 ```
-# --- platform: prod (Railway platform-prod static egress) — add at switch-over, when platform_prod exists ---
+# --- platform: prod (Railway platform-prod static egress) — add before prod's first deploy ---
 hostssl platform_prod    platform_prod_web,platform_prod_jobs,platform_prod_migrate          <RAILWAY_PROD_IP_1>/32    scram-sha-256
 hostssl platform_prod    platform_prod_web,platform_prod_jobs,platform_prod_migrate          <RAILWAY_PROD_IP_2>/32    scram-sha-256
 # --- platform: staging (Railway platform-staging static egress) ---
@@ -297,8 +318,8 @@ Dev `.env`: `DATABASE_URL="postgresql://platform_dev_web:<password>@127.0.0.1:15
 
 | Consumer | Pool / limit | Where it's set |
 |---|---|---|
-| Platform prod app (single process; from switch-over) | 10 (role limit 12) | `DB_POOL_MAX=10`, `CONNECTION LIMIT` |
-| Platform staging app | 5 (role limit 7) | `DB_POOL_MAX=5` |
+| Platform prod app (single process; from its first deploy) | 10 (role limit 12) | `DB_POOL_MAX=10`, `CONNECTION LIMIT` |
+| Platform staging app | none (no staging deploy, Jom 2026-12-02) | — |
 | Platform dev (tunnel) | 4 (role limit 5) | `DB_POOL_MAX=4` in local `.env` |
 | `*_jobs` roles | **0** (`CONNECTION LIMIT 0` until the worker split; then 5 each, and the budget is redone) | `CONNECTION LIMIT` |
 | Analytics writer + readers (prod) | 4 + 2 | analytics-store task |
@@ -307,7 +328,7 @@ Dev `.env`: `DATABASE_URL="postgresql://platform_dev_web:<password>@127.0.0.1:15
 | Superuser reserve | 3 | `superuser_reserved_connections` |
 
 Platform role limits, worst case:
-- **Before switch-over** (dev + staging only): staging 7 + dev 5 + migrations 2 × 2 + reserve 3 = **19**, plus the temporary old staging login until section 6.
+- **Before switch-over** (prod pre-launch + dev; no staging deploy): prod 12 + dev 5 + analytics 6 + migrations 2 × 2 + reserve 3 = **30**, plus the temporary old staging login until section 6 if it still exists.
 - **From switch-over**: prod 12 + staging 7 + dev 5 + analytics 6 + migrations 2 × 3 + reserve 3 = **39**, leaving ~61 of 100 for MagnetOS until it is switched off.
 
 Re-check before go-live and before any new instance:

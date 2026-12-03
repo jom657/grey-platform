@@ -1,5 +1,7 @@
 # Grey-platform setup: step by step
 
+> **Superseded on deploys (Jom, 2026-12-02):** there is no Railway staging deploy. Railway deploys `main` only, to `platform_prod` (`OUTBOUND_MODE=off` until switch-over). Step 6 below is void; follow **Step 9** for the first prod deploy. Branch flow: feature → `staging` (local merge) → push `origin/staging` (CI) → PR `staging` → `main` → merge when CI is green.
+>
 > **Superseded on data (Jom, 2026-12-01):** don't copy or restore MagnetOS's database (or the magnet analytics DB) into any `platform_*` database. Create `platform_staging` empty and seed it with test data; Magnet Marketing is onboarded fresh. Any step below that dumps or restores MagnetOS data is void. See CLAUDE.md.
 
 Sets up the new `grey-platform` project next to `mm-tracker` so live MagnetOS is never touched. Spec: `docs/superpowers/specs/2026-11-28-grey-label-platform-design.md`. Plan: `docs/superpowers/plans/2026-11-28-grey-label-phase-0-1.md`.
@@ -157,7 +159,9 @@ Expected: "Database schema is up to date" for `platform_staging`. If it names an
 
 ---
 
-## Step 6. Railway (can wait until Phase 1, Task 1)
+## Step 6. Railway (void: no staging deploy, see Step 9)
+
+Kept for history only; don't create a `platform-staging` service.
 
 1. Railway → New service → GitHub repo `jom657/grey-platform`, branch `staging`. Name it `platform-staging`.
 2. Add a Redis plugin to that service.
@@ -184,6 +188,37 @@ For the agencies waiting this week. Follow Task 0 of the plan: create each agenc
 
 ---
 
+## Step 9. First prod deploy (empty `platform_prod`)
+
+Do this before the first merge to `main` reaches Railway. Order matters; operations design §3a has the same list.
+
+**9a. Database (Jom, as superuser on VPS 1).** Follow `docs/runbooks/db-roles-and-network.md` §1e "Prod": the `platform_prod_*` roles, `CREATE DATABASE platform_prod OWNER platform_prod_migrate`, `vector` **and `pg_trgm`** in the `extensions` schema, the grants, then **`analytics-db/bootstrap-roles.sql` with `-v env=prod`** (once; creates the `analytics_prod_*` logins), then `REVOKE CONNECT ... FROM PUBLIC`, `pg_hba.conf` and `ufw` lines for Railway's prod egress IPs.
+
+**9b. Railway service `platform-prod`** (repo `jom657/grey-platform`, branch **`main`**, "Wait for CI" on), with its own Redis (`noeviction`, AOF). Variables:
+- `DATABASE_URL` = `platform_prod_web`; **`MIGRATE_DATABASE_URL` = `platform_prod_migrate` (required:** the pre-deploy step runs `prisma migrate deploy` and the analytics runner, which need the role that owns the database; with only the web role they fail).
+- `ANALYTICS_WRITER_URL`, `ANALYTICS_READER_URL`, `ANALYTICS_TENANT_URL` = the `analytics_prod_*` logins from 9a. `ANALYTICS_MAINT_URL` (migrate login) only before switch-over: maintenance runs in live only.
+- `PGSSLROOTCERT`, `DB_POOL_MAX=10`, `REDIS_URL`, fresh `AGENT_ENCRYPTION_KEYS` / `AUTH_SECRET` / `CRON_SECRET` (escrowed in Vaultwarden), `PLATFORM_*`.
+- `OUTBOUND_MODE=off`. **`ANALYTICS_FETCH` unset** for now (9e).
+- Don't change any webhook URL anywhere (WhatsApp/Whapi, CallRail, Stripe, Google OAuth, GHL, n8n). They keep pointing at MagnetOS until switch-over.
+
+**9c. Deploy.** Merge the release into `main` (after CI is green). The pre-deploy step migrates the empty database; `/api/health` must return 200 (`{"ok":true,"db":"ok","redis":"ok"}`).
+
+**9d. First admin.** An empty database has no users, registration needs an invitation and invitations are emailed (refused in `off`). Create the first admin in the container:
+
+```bash
+railway ssh            # into platform-prod (working directory /app)
+npm run admin:create -- --email <your address> --name "<your name>"
+```
+
+It refuses any database not named `platform_*`, creates no demo data, and upserts the user as an active ADMIN (bcrypt, cost 12, the same as sign-in). With no `ADMIN_PASSWORD` set it generates a 32-character password and prints it **once**: store it in Vaultwarden immediately. To choose the password instead, set `ADMIN_PASSWORD` for that one command (12+ characters; never pass it as an argument). Running it again for the same email resets that user's password. **Never run `npm run db:seed` on prod** (it creates `password123` admins and demo clients; the seed isn't even in the image).
+
+**9e. Logins, smoke fetch, then analytics fetching.**
+1. Sign in, create Magnet's agency data, connect Magnet's Google / Ads / Meta on its agency page (not HighLevel: switch-over only) and its clients' data sources.
+2. In the container: `npm run analytics:smoke` (optionally `-- --client <ClientAccount id>`). For one client per kind (GSC, GA4, Ads, LSA, GBP) it runs the real fetcher for one recent day and **loads nothing**; it prints the shape check, row counts and totals per source. Exit 0 = every fetched check passed; 1 = an API answered in an unexpected shape (do **not** turn fetching on); 2 = a check couldn't fetch, or nothing was connected. Compare the printed totals with each source's own UI for that day.
+3. Only then set `ANALYTICS_FETCH=on` on `platform-prod` and redeploy: the nightly plan and the off-hours backfill start.
+
+---
+
 ## Later: pulling MagnetOS fixes into grey-platform
 
 ```powershell
@@ -200,6 +235,7 @@ git fetch upstream; git merge upstream/staging
 - [ ] 3. Local folder cloned, remotes `origin` + `upstream`, branches pushed
 - [ ] 4. MagnetOS backup taken; `platform_staging` (restored copy) and `platform_shadow` created; counts match
 - [ ] 5. `grey-platform\.env` points only at `platform_*`; `OUTBOUND_MODE=off`; `prisma migrate status` OK
-- [ ] 6. Railway `platform-staging` service (can wait)
+- [ ] 6. (void: no staging deploy)
 - [ ] 7. New Claude session started in `grey-platform`
 - [ ] 8. Phase 0 running in MagnetOS
+- [ ] 9. First prod deploy: database + `bootstrap-roles.sql env=prod` (9a), `platform-prod` variables incl. `MIGRATE_DATABASE_URL`, `ANALYTICS_FETCH` unset (9b), deploy healthy (9c), `npm run admin:create` (9d), logins + `npm run analytics:smoke` exit 0, then `ANALYTICS_FETCH=on` (9e)
