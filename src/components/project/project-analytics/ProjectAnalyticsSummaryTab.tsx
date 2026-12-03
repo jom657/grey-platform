@@ -808,7 +808,8 @@ function Footnotes({ data }: { data: Ready }) {
   if (data.gbpDataThrough && data.gbpDataThrough < data.current.end) {
     lag.push(`Business Profile data through ${shortDate(data.gbpDataThrough)}`);
   }
-  if (lag.length === 0 && data.notConnected.length === 0) return null;
+  const stale = data.gbpStale ?? [];
+  if (lag.length === 0 && data.notConnected.length === 0 && stale.length === 0) return null;
 
   return (
     <div className="space-y-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
@@ -818,6 +819,15 @@ function Footnotes({ data }: { data: Ready }) {
           {data.gbpDataThrough && data.gbpDataThrough < data.current.end
             ? "; Business Profile periods end on its last reported day."
             : "."}
+        </p>
+      )}
+      {stale.length > 0 && (
+        <p>
+          Business Profile stopped updating
+          {stale.length === 1
+            ? ` on ${shortDate(stale[0].lastDate)}`
+            : ` for ${stale.length} locations (last on ${shortDate(stale.map((s) => s.lastDate).sort().at(-1)!)})`}
+          ; its numbers are left out until it updates again.
         </p>
       )}
       {data.notConnected.length > 0 && (

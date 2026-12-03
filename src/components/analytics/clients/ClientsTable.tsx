@@ -335,10 +335,10 @@ function ClientRow({
         {/* Actions */}
         <td className="px-4 py-2.5 align-middle">
           <div className="flex items-center justify-end gap-0.5" onClick={stop}>
-            {c.magnetClientId != null && (
+            {c.status === "ACTIVE" && (
               <IconBtn
                 title="View on dashboard"
-                onClick={() => router.push(`/analytics?clientId=${c.magnetClientId}`)}
+                onClick={() => router.push(`/analytics?clientId=${encodeURIComponent(c.id)}`)}
               >
                 <BarChart3 className="h-3.5 w-3.5" />
               </IconBtn>

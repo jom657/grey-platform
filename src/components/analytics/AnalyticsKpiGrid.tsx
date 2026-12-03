@@ -72,9 +72,9 @@ export function AnalyticsKpiGrid({
       <FeatureKpi
         icon={PhoneCall}
         label="Calls"
-        value={formatNumber(kpis.calls.current)}
-        context="GHL call log"
-        deltaPct={kpis.calls.deltaPct}
+        value={kpis.calls.available ? formatNumber(kpis.calls.current) : "—"}
+        context={kpis.calls.available ? "GHL call log" : "Not available yet"}
+        deltaPct={kpis.calls.available ? kpis.calls.deltaPct : null}
         spark={sparks.calls}
         color="var(--c-calls, #b794f6)"
       />

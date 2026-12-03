@@ -150,9 +150,6 @@ run("analytics store reader (C6a)", () => {
       await admin.end().catch(() => {});
     }
     await db?.closeAnalyticsPools();
-    // readDetailed's HighLevel revenue read (single client with a GHL source) loads Prisma.
-    const { default: prisma } = await import("@/lib/prisma");
-    await prisma.$disconnect().catch(() => {});
   });
 
   it("the team reads Magnet's client and the grey agency's client the same way", async () => {

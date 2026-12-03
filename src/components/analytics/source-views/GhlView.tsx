@@ -50,7 +50,13 @@ export function GhlView({
           title="Calls"
           subtitle="Answered, missed, voicemail"
         />
-        <CallsView data={calls} meta={meta} scopeLabel={scopeLabel} hideHeader />
+        {calls.available ? (
+          <CallsView data={calls} meta={meta} scopeLabel={scopeLabel} hideHeader />
+        ) : (
+          <p className="px-1 py-6 text-center text-sm text-muted-foreground">
+            Calls are not available yet.
+          </p>
+        )}
       </section>
 
       {opportunities && (

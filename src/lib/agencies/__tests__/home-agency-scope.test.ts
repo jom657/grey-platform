@@ -22,6 +22,12 @@ jest.mock("@/lib/agencies/scope", () => ({
   magnetClientFilter: jest.fn(),
 }));
 jest.mock("@/lib/agencies/features", () => ({ scopeIsWhiteLabel: jest.fn(async () => false) }));
+// Modules that open BullMQ queues on import (Redis isn't running in unit tests).
+jest.mock("@/lib/agents/queue", () => ({ docIngestionQueue: {}, skillRunQueue: {}, memoryQueue: {}, getRedisConnection: jest.fn() }));
+jest.mock("@/lib/crm/queue", () => ({ crmWebhookQueue: {} }));
+jest.mock("@/lib/email-replies/queue", () => ({ EMAIL_REPLY_QUEUE: "email-reply", emailReplyQueue: {}, enqueueDraft: jest.fn() }));
+jest.mock("@/lib/provisioning/queue", () => ({ provisioningQueue: {}, enqueueProvisioning: jest.fn() }));
+jest.mock("@/lib/vault/queue", () => ({ vaultQueue: {}, enqueueVaultCollection: jest.fn() }));
 jest.mock("@/lib/analytics-store/read", () => ({
   ...jest.requireActual("@/lib/analytics-store/read"),
   loadStoreClients: jest.fn(),

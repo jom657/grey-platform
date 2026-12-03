@@ -35,7 +35,8 @@ export function deriveFunnel(
     { stage: "Impressions", value: impressions, color: "var(--c-organic, #36d399)" },
     { stage: "Clicks / Visits", value: clicks, color: "var(--accent, #18cfe3)" },
     { stage: "Leads", value: leads, color: "var(--c-leads, #18cfe3)" },
-    { stage: "Calls + Books", value: calls, color: "var(--c-calls, #b794f6)" },
+    // HighLevel calls aren't available until they're fetched: no stage, never a 0.
+    ...(kpis.calls.available ? [{ stage: "Calls + Books", value: calls, color: "var(--c-calls, #b794f6)" }] : []),
   ];
 }
 

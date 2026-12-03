@@ -48,8 +48,9 @@ export function OpportunitiesView({
       <div className="space-y-5">
         {!hideHeader && <SourceHeader meta={meta} scopeLabel={scopeLabel} />}
         <div className="px-1 py-8 text-center text-sm text-muted-foreground">
-          Revenue not connected — link this client&rsquo;s HighLevel sub-account to
-          see opportunity revenue and ROAS.
+          {data.notAvailable
+            ? "Revenue is not available yet."
+            : <>Revenue not connected — link this client&rsquo;s HighLevel sub-account to see opportunity revenue and ROAS.</>}
         </div>
       </div>
     );

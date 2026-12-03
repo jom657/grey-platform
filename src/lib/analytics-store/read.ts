@@ -18,7 +18,7 @@
 // empty.
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { featureClientWhere } from "@/lib/agencies/features";
+import { getOutboundMode } from "@/lib/platform/outbound";
 import { buildGscReports, deriveBrandTerms, type QueryPageTotals } from "@/lib/analytics/gsc-reports";
 import type { ClientHealthTotals } from "@/lib/analytics/analysis-types";
 import type { ClientHealthInput, SourcePresence } from "@/lib/analytics/health-score";
@@ -99,12 +99,13 @@ function splitIds(v: string | null | undefined): string[] {
 
 /**
  * The analytics clients matching `where`, limited to agencies with
- * tool:analytics (house agencies always have it). Callers add the access
+ * tool:analytics (every agency the same way, house included). Callers add the access
  * scope (agency switcher, a CLIENT user's own clients) to `where`.
  */
 export async function loadStoreClients(where: Prisma.ClientAccountWhereInput): Promise<StoreClient[]> {
   const rows = await prisma.clientAccount.findMany({
-    where: { AND: [where, featureClientWhere(ANALYTICS_FEATURE)] },
+    // Same gate for every agency, the house one included (Magnet is a regular agency).
+    where: { AND: [where, { agency: { features: { has: ANALYTICS_FEATURE } } }] },
     orderBy: { businessName: "asc" },
     select: {
       id: true,
@@ -142,6 +143,15 @@ export async function loadStoreClients(where: Prisma.ClientAccountWhereInput): P
   }));
 }
 
+/** Id and name only (the client picker): same gate as loadStoreClients, no sources. */
+export async function loadStoreClientNames(where: Prisma.ClientAccountWhereInput): Promise<{ id: string; businessName: string }[]> {
+  return prisma.clientAccount.findMany({
+    where: { AND: [where, { agency: { features: { has: ANALYTICS_FEATURE } } }] },
+    orderBy: { businessName: "asc" },
+    select: { id: true, businessName: true },
+  });
+}
+
 /**
  * Which login a read uses. The team reads on the reader login; anything else
  * (a client user, an agency user) on the tenant login of the clients' agency,
@@ -161,13 +171,23 @@ export function withStore<T>(access: ReadAccess, fn: (q: Queryable) => Promise<T
 
 const hasKind = (c: StoreClient, ...kinds: SourceKind[]) => c.sources.some((s) => kinds.includes(s.kind));
 
-/** Connected platforms for one client. LSA = an Ads account listed as one of its LSA customers. */
+/**
+ * The one LSA rule: an Ads source is the client's LSA account when it is
+ * listed in the client's LSA customer ids. "Connected", the LSA tab, the Leads
+ * KPI, trends, recent leads and the health score all follow it.
+ */
+export function isLsaSource(c: StoreClient, s: StoreSource): boolean {
+  if (s.kind !== "GOOGLE_ADS") return false;
+  const id = s.externalId.replace(/\D/g, "");
+  return c.lsaCustomerIds.some((x) => x.replace(/\D/g, "") === id);
+}
+
+/** Connected platforms for one client. */
 export function platformLinks(c: StoreClient): PlatformLinks {
-  const lsa = new Set(c.lsaCustomerIds.map((x) => x.replace(/\D/g, "")));
   return {
     fb: hasKind(c, "FACEBOOK_ADS"),
     googleAds: hasKind(c, "GOOGLE_ADS"),
-    lsa: c.sources.some((s) => s.kind === "GOOGLE_ADS" && lsa.has(s.externalId.replace(/\D/g, ""))),
+    lsa: c.sources.some((s) => isLsaSource(c, s)),
     ghl: hasKind(c, "GHL", "CALLRAIL"),
     ga: hasKind(c, "GOOGLE_GA"),
     gsc: hasKind(c, "GOOGLE_GSC"),
@@ -192,13 +212,40 @@ type Scope = {
   bySource: Map<number, { client: StoreClient; source: StoreSource }>;
 };
 
-function scopeOf(clients: StoreClient[], kinds: SourceKind[]): Scope {
+function scopeWhere(clients: StoreClient[], pick: (c: StoreClient, s: StoreSource) => boolean): Scope {
   const bySource = new Map<number, { client: StoreClient; source: StoreSource }>();
   for (const c of clients) {
-    for (const s of c.sources) if (kinds.includes(s.kind)) bySource.set(s.sourceId, { client: c, source: s });
+    for (const s of c.sources) if (pick(c, s)) bySource.set(s.sourceId, { client: c, source: s });
   }
   const clientKeys = [...new Set([...bySource.values()].map((v) => v.client.clientKey))];
   return { clientKeys, sourceIds: [...bySource.keys()], bySource };
+}
+
+function scopeOf(clients: StoreClient[], kinds: SourceKind[]): Scope {
+  return scopeWhere(clients, (_c, s) => kinds.includes(s.kind));
+}
+
+/** The clients' LSA accounts (isLsaSource). */
+function lsaScope(clients: StoreClient[]): Scope {
+  return scopeWhere(clients, isLsaSource);
+}
+
+/**
+ * HighLevel is fetched into the store only when OUTBOUND_MODE=live (the C5
+ * fetch plan), and its live revenue read follows the same rule. Until then
+ * Calls and revenue are "not available", never 0.
+ */
+export function highLevelAvailable(): boolean {
+  return getOutboundMode() === "live";
+}
+
+/**
+ * Calls are HighLevel's call log only, as before (owner's decision, C6a fix
+ * round): CallRail calls are not counted or shown here. Empty (nothing
+ * queried) while HighLevel isn't available.
+ */
+function callScope(clients: StoreClient[]): Scope {
+  return highLevelAvailable() ? scopeOf(clients, ["GHL"]) : scopeWhere(clients, () => false);
 }
 
 const empty = (s: Scope) => s.sourceIds.length === 0;
@@ -231,15 +278,19 @@ async function rows(q: Queryable, sql: string, params: unknown[]): Promise<AnyRo
 /**
  * SELECT list: each column summed over the current ($3–$4) and prior ($5–$6)
  * windows, as c_<key> / p_<key>. Keys are the view's column names where the
- * expression is a plain column.
+ * expression is a plain column. An expression "max:<expr>" takes the largest
+ * day instead of the sum.
  */
 function curPriCols(cols: Record<string, string>): string {
   return Object.entries(cols)
-    .map(
-      ([k, e]) =>
-        `COALESCE(SUM(${e}) FILTER (WHERE day >= $3::date AND day < $4::date), 0)::float8 AS c_${k}, ` +
-        `COALESCE(SUM(${e}) FILTER (WHERE day >= $5::date AND day < $6::date), 0)::float8 AS p_${k}`
-    )
+    .map(([k, raw]) => {
+      // "max:<expr>" takes the window's largest day instead of the sum (distinct counts).
+      const [fn, e] = raw.startsWith("max:") ? ["MAX", raw.slice(4)] : ["SUM", raw];
+      return (
+        `COALESCE(${fn}(${e}) FILTER (WHERE day >= $3::date AND day < $4::date), 0)::float8 AS c_${k}, ` +
+        `COALESCE(${fn}(${e}) FILTER (WHERE day >= $5::date AND day < $6::date), 0)::float8 AS p_${k}`
+      );
+    })
     .join(", ");
 }
 
@@ -458,13 +509,17 @@ function toGbpTotals(n: Nums): GbpTotals {
   };
 }
 
-/** Locations more than 7 days behind the newest location in scope. */
-export function findStaleSources(latest: Map<number, string>): Set<number> {
+/** Today (UTC, YYYY-MM-DD). */
+const todayUtc = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * Locations whose newest day is more than 7 days before `today`. Judged
+ * against today, not against the other locations in view, so a client whose
+ * only location stopped fetching is stale in every view.
+ */
+export function findStaleSources(latest: Map<number, string>, today: string = todayUtc()): Set<number> {
   const stale = new Set<number>();
-  let ref: string | undefined;
-  for (const d of latest.values()) if (!ref || d > ref) ref = d;
-  if (!ref) return stale;
-  const cutoff = shiftDay(ref, -GBP_STALE_DAYS);
+  const cutoff = shiftDay(today, -GBP_STALE_DAYS);
   for (const [id, d] of latest) if (d < cutoff) stale.add(id);
   return stale;
 }
@@ -544,8 +599,9 @@ const MICROS = { cost_micros: "cost_micros" };
 export async function readKpis(q: Queryable, clients: StoreClient[], win: WindowRange): Promise<OverviewKpis> {
   const fb = scopeOf(clients, ["FACEBOOK_ADS"]);
   const ads = scopeOf(clients, ["GOOGLE_ADS"]);
+  const lsa = lsaScope(clients);
   const forms = scopeOf(clients, ["GHL"]);
-  const calls = scopeOf(clients, ["GHL", "CALLRAIL"]);
+  const calls = callScope(clients);
   const ga = scopeOf(clients, ["GOOGLE_GA"]);
   const gsc = scopeOf(clients, ["GOOGLE_GSC"]);
 
@@ -553,12 +609,12 @@ export async function readKpis(q: Queryable, clients: StoreClient[], win: Window
     windowTotals(q, "fb_day", { cost_micros: "cost_micros" }, fb, win),
     windowTotals(q, "ads_day", { cost_micros: "cost_micros" }, ads, win),
     windowTotals(q, "forms_day", { submissions: "submissions" }, forms, win),
-    windowTotals(q, "lsa_day", { leads: "leads" }, ads, win),
+    windowTotals(q, "lsa_day", { leads: "leads" }, lsa, win),
     windowTotals(q, "calls_day", { calls: "calls" }, calls, win),
     windowTotals(q, "ga_day", { sessions: "sessions" }, ga, win),
     windowTotals(q, "gsc_day", { clicks: "clicks", impressions: "impressions" }, gsc, win),
     dailySums(q, "forms_day", { n: "submissions" }, forms, win.currentStart, win.currentEnd),
-    dailySums(q, "lsa_day", { n: "leads" }, ads, win.currentStart, win.currentEnd),
+    dailySums(q, "lsa_day", { n: "leads" }, lsa, win.currentStart, win.currentEnd),
     (async () => {
       const g = await gbpState(q, clients, win);
       return { g, totals: g.live.size ? await gbpTotals(q, g) : new Map<number, CurPri>() };
@@ -588,7 +644,7 @@ export async function readKpis(q: Queryable, clients: StoreClient[], win: Window
       ghlForms: formsS.cur.submissions,
       lsa: lsaS.cur.leads,
     },
-    calls: kpi(callsS.cur.calls, callsS.pri.calls),
+    calls: { ...kpi(callsS.cur.calls, callsS.pri.calls), available: highLevelAvailable() },
     sessions: kpi(gaS.cur.sessions, gaS.pri.sessions),
     gscClicks: kpi(gscS.cur.clicks, gscS.pri.clicks),
     gscImpressions: kpi(gscS.cur.impressions, gscS.pri.impressions),
@@ -615,14 +671,14 @@ export async function readClientRows(
     windowTotals(q, "fb_day", MICROS, fb, win),
     windowTotals(q, "ads_day", MICROS, ads, win),
     windowTotals(q, "forms_day", { submissions: "submissions" }, forms, win),
-    windowTotals(q, "lsa_day", { leads: "leads" }, ads, win),
+    windowTotals(q, "lsa_day", { leads: "leads" }, lsaScope(clients), win),
     windowTotals(q, "ga_day", { sessions: "sessions" }, ga, win),
     windowTotals(q, "gsc_day", { clicks: "clicks" }, gsc, win),
   ]);
   const fbSpend = byClient(fbT, fb, ["cost_micros"]);
   const adsSpend = byClient(adsT, ads, ["cost_micros"]);
   const formsC = byClient(formsT, forms, ["submissions"]);
-  const lsaC = byClient(lsaT, ads, ["leads"]);
+  const lsaC = byClient(lsaT, lsaScope(clients), ["leads"]);
   const gaC = byClient(gaT, ga, ["sessions"]);
   const gscC = byClient(gscT, gsc, ["clicks"]);
   return clients.map((c) => ({
@@ -647,12 +703,13 @@ export async function readHealthInputs(
   const gsc = scopeOf(clients, ["GOOGLE_GSC"]);
   const ga = scopeOf(clients, ["GOOGLE_GA"]);
   const ads = scopeOf(clients, ["GOOGLE_ADS"]);
+  const lsa = lsaScope(clients);
   const GSC = { clicks: "clicks", impressions: "impressions", position_x_impr: "position_x_impr" };
   const ADS = { conversions: "conversions", phone_calls: "phone_calls", interactions: "interactions", clicks: "clicks" };
   const [gscT, gaT, lsaT, adsT, gbp] = await Promise.all([
     windowTotals(q, "gsc_day", GSC, gsc, win),
     windowTotals(q, "ga_day", { users: "total_users_distinct" }, ga, win),
-    windowTotals(q, "lsa_day", { leads: "leads" }, ads, win),
+    windowTotals(q, "lsa_day", { leads: "leads" }, lsa, win),
     windowTotals(q, "ads_day", ADS, ads, win),
     (async () => {
       const g = await gbpState(q, clients, win);
@@ -663,9 +720,7 @@ export async function readHealthInputs(
   const gaC = byClient(gaT, ga, ["users"]);
   const adsC = byClient(adsT, ads, Object.keys(ADS));
   const gbpC = byClient(gbp.totals, gbp.g.scope, GBP_KEYS);
-  // LSA rows exist only for Ads accounts that run LSA; the score skips LSA
-  // unless the client lists the account as an LSA customer (sourcePresence).
-  const lsaC = byClient(lsaT, ads, ["leads"]);
+  const lsaC = byClient(lsaT, lsa, ["leads"]);
 
   return clients.map((c) => {
     const g = gscC.get(c.id) ?? zeroCurPri(Object.keys(GSC));
@@ -737,8 +792,9 @@ const FB_COLS = {
   clicks: "clicks",
   leads: "leads",
   conversions: "conversions",
-  // Reach is a distinct count per day; summed days over-count (shown as such).
-  reach: "reach_distinct",
+  // Reach is a distinct count per day: the window's largest day per account (a
+  // lower bound, summed across accounts; the UI marks reach and frequency "approx.").
+  reach: "max:reach_distinct",
 };
 
 async function fbSection(q: Queryable, scope: Scope, win: WindowRange): Promise<FbAdsSection> {
@@ -789,7 +845,7 @@ async function fbSection(q: Queryable, scope: Scope, win: WindowRange): Promise<
 
 function emptyGoogleAds(): GoogleAdsSection {
   return {
-    summary: { impressions: 0, clicks: 0, interactions: 0, ctr: 0, avg_cpc: 0, cost: 0, conversions: 0, conv_rate: 0, phone_calls: 0, search_impression_share: 0 },
+    summary: { impressions: 0, clicks: 0, interactions: 0, ctr: 0, avg_cpc: 0, cost: 0, conversions: 0, conv_rate: 0, phone_calls: 0, search_impression_share: null },
     perCampaign: [],
     daily: [],
     dailyPriorCost: [],
@@ -817,8 +873,8 @@ function adsSummary(n: Nums): GoogleAdsSummary {
     conversions,
     conv_rate: ratio(conversions, interactions),
     phone_calls,
-    // Not fetched into the store.
-    search_impression_share: 0,
+    // Not fetched into the store: not available, never 0.
+    search_impression_share: null,
   };
 }
 
@@ -874,7 +930,7 @@ function emptyLsa(): LsaSection {
     summary: { total: 0, charged: 0, notCharged: 0, chargedRate: 0 },
     byType: [],
     byStatus: [],
-    byCreditState: [],
+    byCreditState: null,
     byService: [],
     daily: [],
     dailyPrior: [],
@@ -914,7 +970,7 @@ async function lsaSection(q: Queryable, scope: Scope, win: WindowRange, customer
     priorSummary: lsaSummary(total.pri),
     byType: byType.map((r) => ({ lead_type: r.key, count: r.count })),
     byStatus: byStatus.map((r) => ({ lead_status: r.key, count: r.count })),
-    byCreditState: [],
+    byCreditState: null,
     byService: byService.map((r) => ({ service_id: r.key, count: r.count })),
     daily: daysIn(win.currentStart, win.currentEnd).map((date) => ({ date, count: daily.get(date)?.n ?? 0 })),
     dailyPrior: daysIn(win.priorStart, win.priorEnd).map((d) => ({ value: dailyPrior.get(d)?.n ?? 0 })),
@@ -929,7 +985,7 @@ async function lsaSection(q: Queryable, scope: Scope, win: WindowRange, customer
 }
 
 function emptyForms(): GhlFormsSection {
-  return { summary: { total: 0 }, byFormType: [], bySource: [], byMedium: [], bySourceMedium: [], byPageVisitType: [], daily: [], dailyPrior: [], recent: [] };
+  return { summary: { total: 0 }, byFormType: [], bySource: [], byMedium: null, bySourceMedium: [], byPageVisitType: null, daily: [], dailyPrior: [], recent: [] };
 }
 
 async function formsSection(q: Queryable, scope: Scope, win: WindowRange): Promise<GhlFormsSection> {
@@ -955,9 +1011,10 @@ async function formsSection(q: Queryable, scope: Scope, win: WindowRange): Promi
     priorSummary: { total: total.pri.n },
     byFormType: byForm.map((r) => ({ form_type: r.key, count: r.count })),
     bySource: bySource.map((r) => ({ source: r.key, count: r.count })),
-    byMedium: [],
+    // The store keeps the lead source, not medium or page-visit type: not available.
+    byMedium: null,
     bySourceMedium: bySource.map((r) => ({ label: r.key, count: r.count })),
-    byPageVisitType: [],
+    byPageVisitType: null,
     daily: daysIn(win.currentStart, win.currentEnd).map((date) => ({ date, count: daily.get(date)?.n ?? 0 })),
     dailyPrior: daysIn(win.priorStart, win.priorEnd).map((d) => ({ value: dailyPrior.get(d)?.n ?? 0 })),
     recent: recent.map((r) => ({
@@ -976,6 +1033,7 @@ const QUALIFIED_CALL_SECONDS = 60;
 
 function emptyCalls(): GhlCallsSection {
   return {
+    available: highLevelAvailable(),
     summary: { total: 0, totalDurationSeconds: 0, avgDurationSeconds: 0 },
     byDirection: [],
     byStatus: [],
@@ -986,13 +1044,12 @@ function emptyCalls(): GhlCallsSection {
   };
 }
 
-/** HighLevel and CallRail calls (one "Calls" section; same columns in both views). */
-async function callsSection(q: Queryable, ghl: Scope, callrail: Scope, all: Scope, win: WindowRange): Promise<GhlCallsSection> {
+/** HighLevel calls (callScope: CallRail is not counted here). */
+async function callsSection(q: Queryable, all: Scope, win: WindowRange): Promise<GhlCallsSection> {
   if (empty(all)) return emptyCalls();
   const callViews: { view: string; scope: Scope; name: string; phone: string; status: string }[] = [
-    { view: "ghl_call", scope: ghl, name: "contact_name", phone: "contact_phone", status: "call_status" },
-    { view: "callrail_call", scope: callrail, name: "caller_name", phone: "caller_phone", status: "CASE WHEN answered THEN 'answered' ELSE 'missed' END" },
-  ].filter((v) => !empty(v.scope));
+    { view: "ghl_call", scope: all, name: "contact_name", phone: "contact_phone", status: "call_status" },
+  ];
 
   const perView = await Promise.all(
     callViews.map(async (v) => {
@@ -1053,6 +1110,7 @@ async function callsSection(q: Queryable, ghl: Scope, callrail: Scope, all: Scop
   const qualified = sumQ("qualified");
   const summary = (n: Nums) => ({ total: n.calls, totalDurationSeconds: n.duration, avgDurationSeconds: ratio(n.duration, n.calls) });
   return {
+    available: true,
     summary: summary(t.cur),
     priorSummary: summary(t.pri),
     byDirection: merge(perView.map((v) => v.dir)).map(([direction, count]) => ({ direction, count })),
@@ -1182,7 +1240,8 @@ async function gscSection(q: Queryable, scope: Scope, win: WindowRange, single: 
       const s = gscSummary(n);
       return { date, clicks: s.clicks, impressions: s.impressions, ctr: s.ctr, position: s.avgPosition };
     }),
-    dailyPriorClicks: [...dailyPrior.values()].map((n) => ({ value: n.clicks })),
+    // Prior points line up with the current days (same offset), so both series have one length.
+    dailyPriorClicks: [...daily.keys()].map((d) => ({ value: dailyPrior.get(shiftDay(d, -win.days))?.clicks ?? 0 })),
     topQueries: topQ.map((r) => ({ query: r.key, ...row(r) })),
     topPages: topP.map((r) => ({ page: r.key, ...row(r) })),
     strikingKeywords: reports?.strikingKeywords ?? null,
@@ -1213,8 +1272,8 @@ function emptyGa(): GaSection {
 // GA4 users are distinct per day; like the inherited dashboard, windows sum the days.
 const GA_COLS = { active: "active_users_distinct", new_users: "new_users_distinct", total: "total_users_distinct", sessions: "sessions" };
 
-async function gaSection(q: Queryable, scope: Scope, win: WindowRange): Promise<GaSection> {
-  if (empty(scope)) return emptyGa();
+async function gaSection(q: Queryable, scope: Scope, win: WindowRange): Promise<GaSection & { sessionsTotal: number }> {
+  if (empty(scope)) return { ...emptyGa(), sessionsTotal: 0 };
   const [per, events, daily, dailyEvents, dailyPrior, channels, sm, countries, pages, topEvents] = await Promise.all([
     windowTotals(q, "ga_day", GA_COLS, scope, win),
     windowTotals(q, "ga_event_day", { n: "event_count" }, scope, win),
@@ -1239,6 +1298,7 @@ async function gaSection(q: Queryable, scope: Scope, win: WindowRange): Promise<
   const e = sumOf(events, ["n"]);
   const summary = (n: Nums, ev: number) => ({ activeUsers: n.active, newUsers: n.new_users, totalUsers: n.total, eventCount: ev });
   return {
+    sessionsTotal: t.cur.sessions,
     summary: summary(t.cur, e.cur.n),
     priorSummary: summary(t.pri, e.pri.n),
     keyMetricsDaily: [...daily.entries()].map(([date, n]) => ({
@@ -1248,7 +1308,7 @@ async function gaSection(q: Queryable, scope: Scope, win: WindowRange): Promise<
       total_users: n.total,
       event_count: dailyEvents.get(date)?.n ?? 0,
     })),
-    dailyPriorActiveUsers: [...dailyPrior.values()].map((n) => ({ value: n.active })),
+    dailyPriorActiveUsers: [...daily.keys()].map((d) => ({ value: dailyPrior.get(shiftDay(d, -win.days))?.active ?? 0 })),
     sessionsByChannel: channels.map((r) => ({ channel: r.key, sessions: r.cur.sessions })),
     sourceMedium: sm.map((r) => ({
       source_medium: r.key,
@@ -1303,7 +1363,7 @@ async function llmSection(q: Queryable, scope: Scope, win: WindowRange): Promise
     summary: summary(t.cur),
     priorSummary: summary(t.pri),
     daily: [...daily.entries()].map(([date, n]) => ({ date, sessions: n.sessions, users: n.users, event_count: n.events })),
-    dailyPriorSessions: [...dailyPrior.values()].map((n) => ({ value: n.sessions })),
+    dailyPriorSessions: [...daily.keys()].map((d) => ({ value: dailyPrior.get(shiftDay(d, -win.days))?.sessions ?? 0 })),
     // GA4 is stored by source/medium and by page title separately, not crossed.
     byPage: [],
     bySource: bySource.map((r) => ({
@@ -1384,6 +1444,44 @@ function emptyBing(configured: boolean): BingSection {
   return { configured, summary: { clicks: 0, impressions: 0, ctr: 0, avgPosition: 0 }, daily: [], perSite: [] };
 }
 
+// Bing is a live API (not in the store yet): at most 4 calls at a time, and
+// each client + site cached for 6 hours, so the all-clients view can't fan out
+// one request per client on every load.
+const BING_CONCURRENCY = 4;
+const BING_TTL_MS = 6 * 60 * 60 * 1000;
+type BingRows = Awaited<ReturnType<typeof import("@/lib/bing/api").fetchBingRankAndTraffic>>;
+const bingCache = new Map<string, { at: number; rows: Promise<BingRows> }>();
+
+/** Drop the Bing cache (tests). */
+export function clearBingCache(): void {
+  bingCache.clear();
+}
+
+function cachedBing(key: string, load: () => Promise<BingRows>): Promise<BingRows> {
+  const hit = bingCache.get(key);
+  if (hit && Date.now() - hit.at < BING_TTL_MS) return hit.rows;
+  const rows = load().catch((err) => {
+    bingCache.delete(key);
+    throw err;
+  });
+  bingCache.set(key, { at: Date.now(), rows });
+  return rows;
+}
+
+/** Map with at most `limit` calls in flight; results keep input order. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 /** Bing Webmaster (live API, per client website; not part of the store). */
 async function bingSection(clients: StoreClient[], win: WindowRange): Promise<BingSection> {
   const bing = await import("@/lib/bing/api");
@@ -1392,9 +1490,10 @@ async function bingSection(clients: StoreClient[], win: WindowRange): Promise<Bi
     .map((c) => ({ c, site: bing.normalizeBingSiteUrl(c.website) }))
     .filter((t): t is { c: StoreClient; site: string } => !!t.site);
   if (targets.length === 0) return emptyBing(true);
-  const fetched = await Promise.all(
-    targets.map(async (t) => ({ label: t.c.businessName, rows: await bing.fetchBingRankAndTraffic(t.site) }))
-  );
+  const fetched = await mapLimit(targets, BING_CONCURRENCY, async (t) => ({
+    label: t.c.businessName,
+    rows: await cachedBing(`${t.c.id}|${t.site}`, () => bing.fetchBingRankAndTraffic(t.site)),
+  }));
   type Stat = (typeof fetched)[number]["rows"][number];
   const inRange = (r: Stat[], s: string, e: string) => r.filter((x) => x.date >= s && x.date < e);
   const summarize = (r: Stat[]) => {
@@ -1451,8 +1550,7 @@ async function bingSection(clients: StoreClient[], win: WindowRange): Promise<Bi
 
 /** Ads accounts of the client that are its LSA customers (single-client view only). */
 function lsaCustomerIdsOf(c: StoreClient): string[] {
-  const lsa = new Set(c.lsaCustomerIds.map((x) => x.replace(/\D/g, "")));
-  return c.sources.filter((s) => s.kind === "GOOGLE_ADS" && lsa.has(s.externalId.replace(/\D/g, ""))).map((s) => s.externalId);
+  return c.sources.filter((s) => isLsaSource(c, s)).map((s) => s.externalId);
 }
 
 export function emptyDetailedAnalytics(scopeLabel: string): DetailedAnalytics {
@@ -1474,6 +1572,23 @@ export function emptyDetailedAnalytics(scopeLabel: string): DetailedAnalytics {
   };
 }
 
+/** Revenue while the live HighLevel read is off: "not available", never 0. */
+function notAvailableOpportunities(paidSpend: number): NonNullable<DetailedAnalytics["ghlOpportunities"]> {
+  return {
+    connected: false,
+    notAvailable: true,
+    wonRevenue: 0,
+    openValue: 0,
+    lostValue: 0,
+    counts: { won: 0, open: 0, lost: 0, abandoned: 0, total: 0 },
+    winRate: 0,
+    avgDeal: 0,
+    roas: null,
+    paidSpend,
+    recentWon: [],
+  };
+}
+
 /** Every per-platform block for the clients in view. */
 export async function readDetailed(
   q: Queryable,
@@ -1484,24 +1599,26 @@ export async function readDetailed(
   const single = clients.length === 1 ? clients[0] : null;
   const ads = scopeOf(clients, ["GOOGLE_ADS"]);
   const ga = scopeOf(clients, ["GOOGLE_GA"]);
-  const [fbAds, googleAds, lsa, ghlForms, ghlCalls, gsc, gaS, llm, bing, gbp] = await Promise.all([
+  const [fbAds, googleAds, lsa, ghlForms, ghlCalls, gsc, gaFull, llm, bing, gbp] = await Promise.all([
     fbSection(q, scopeOf(clients, ["FACEBOOK_ADS"]), win),
     googleAdsSection(q, ads, win),
-    lsaSection(q, ads, win, single ? lsaCustomerIdsOf(single) : []),
+    lsaSection(q, lsaScope(clients), win, single ? lsaCustomerIdsOf(single) : []),
     formsSection(q, scopeOf(clients, ["GHL"]), win),
-    callsSection(q, scopeOf(clients, ["GHL"]), scopeOf(clients, ["CALLRAIL"]), scopeOf(clients, ["GHL", "CALLRAIL"]), win),
+    callsSection(q, callScope(clients), win),
     gscSection(q, scopeOf(clients, ["GOOGLE_GSC"]), win, single),
     gaSection(q, ga, win),
     llmSection(q, ga, win),
     bingSection(clients, win),
     gbpSection(q, clients, win),
   ]);
+  const { sessionsTotal, ...gaS } = gaFull;
 
   const totals: CombinedTotals = {
     totalSpend: fbAds.summary.spend + googleAds.summary.cost,
     totalLeads: ghlForms.summary.total + lsa.summary.total,
     totalCalls: ghlCalls.summary.total,
-    totalSessions: gaS.sessionsByChannel.reduce((s, r) => s + r.sessions, 0),
+    // All sessions (ga_day), not just the top channels.
+    totalSessions: sessionsTotal,
     totalImpressions: fbAds.summary.impressions + googleAds.summary.impressions + gsc.summary.impressions,
     totalClicks: fbAds.summary.clicks + googleAds.summary.clicks + gsc.summary.clicks,
     totalConversions: googleAds.summary.conversions + ghlForms.summary.total + lsa.summary.total,
@@ -1511,7 +1628,9 @@ export async function readDetailed(
   // Revenue / ROI: single client with a HighLevel location (live CRM read).
   const ghlLocation = single?.sources.find((s) => s.kind === "GHL")?.externalId ?? null;
   let ghlOpportunities: DetailedAnalytics["ghlOpportunities"] = null;
-  if (ghlLocation) {
+  if (ghlLocation && !highLevelAvailable()) {
+    ghlOpportunities = notAvailableOpportunities(totals.totalSpend);
+  } else if (ghlLocation) {
     const { buildOpportunitiesSection } = await import("@/lib/crm/opportunities");
     ghlOpportunities = await buildOpportunitiesSection(ghlLocation, win, totals.totalSpend);
   }
@@ -1555,6 +1674,8 @@ export type ClientTrends = {
   series: Record<TrendMetric, TrendSeries>;
   gscDataThrough: string | null;
   gbpDataThrough: string | null;
+  /** GBP locations that stopped updating (newest day > 7 days ago), with that day. */
+  gbpStale: { locationId: string; lastDate: string }[];
 };
 
 /** `count` buckets of `len` days ending (exclusive) at `end`, oldest → newest. */
@@ -1612,8 +1733,8 @@ export async function readTrends(q: Queryable, client: StoreClient, win: WindowR
 
   const [forms, lsa, calls, fb, gads, ga, gscD, gscLatest, gbpD] = await Promise.all([
     dailySums(q, "forms_day", { n: "submissions" }, s(["GHL"]), start, end),
-    dailySums(q, "lsa_day", { n: "leads" }, ads, start, end),
-    dailySums(q, "calls_day", { n: "calls" }, s(["GHL", "CALLRAIL"]), start, end),
+    dailySums(q, "lsa_day", { n: "leads" }, lsaScope([client]), start, end),
+    dailySums(q, "calls_day", { n: "calls" }, callScope([client]), start, end),
     dailySums(q, "fb_day", { n: "cost_micros / 1000000.0" }, s(["FACEBOOK_ADS"]), start, end),
     dailySums(q, "ads_day", { n: "cost_micros / 1000000.0" }, ads, start, end),
     dailySums(q, "ga_day", { n: "sessions" }, s(["GOOGLE_GA"]), start, end),
@@ -1657,6 +1778,7 @@ export async function readTrends(q: Queryable, client: StoreClient, win: WindowR
     },
     gscDataThrough: gscLatest[0]?.latest ? String(gscLatest[0].latest) : null,
     gbpDataThrough: g.dataThrough,
+    gbpStale: [...g.stale].map((id) => ({ locationId: g.scope.bySource.get(id)!.source.externalId, lastDate: g.latest.get(id)! })),
   };
 }
 
@@ -1705,16 +1827,14 @@ function fmtDuration(secs: number): string | null {
 export async function readRecentLeads(q: Queryable, client: StoreClient, win: WindowRange, limit = 10): Promise<RecentLead[]> {
   const p = (s: Scope) => [s.clientKeys, s.sourceIds, win.currentStart, win.currentEnd];
   const ghl = scopeOf([client], ["GHL"]);
-  const ads = scopeOf([client], ["GOOGLE_ADS"]);
-  const callrail = scopeOf([client], ["CALLRAIL"]);
+  const ads = lsaScope([client]);
   const lim = Math.max(1, Math.floor(limit));
   const sel = (s: Scope, sql: string) => (empty(s) ? Promise.resolve([] as AnyRow[]) : rows(q, sql, p(s)));
   const W = `${SCOPE_WHERE} AND day >= $3::date AND day < $4::date`;
-  const [forms, lsa, ghlCalls, crCalls] = await Promise.all([
+  const [forms, lsa, ghlCalls] = await Promise.all([
     sel(ghl, `SELECT to_char(submitted_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS at, contact_name AS name, form_name FROM analytics_api.ghl_form WHERE ${W} ORDER BY submitted_at DESC LIMIT ${lim}`),
     sel(ads, `SELECT to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS at, lead_type, lead_status FROM analytics_api.lsa_lead WHERE ${W} ORDER BY created_at DESC LIMIT ${lim}`),
     sel(ghl, `SELECT to_char(started_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS at, contact_name AS name, duration_seconds FROM analytics_api.ghl_call WHERE ${W} AND direction = 'inbound' ORDER BY started_at DESC LIMIT ${lim}`),
-    sel(callrail, `SELECT to_char(started_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS at, caller_name AS name, duration_seconds FROM analytics_api.callrail_call WHERE ${W} AND direction = 'inbound' ORDER BY started_at DESC LIMIT ${lim}`),
   ]);
   const name = (v: unknown) => (v ? String(v).trim() || null : null);
   const all: RecentLead[] = [
@@ -1725,7 +1845,7 @@ export async function readRecentLeads(q: Queryable, client: StoreClient, win: Wi
       name: null,
       detail: lsaDetail(r.lead_type ? String(r.lead_type) : null, r.lead_status ? String(r.lead_status) : null),
     })),
-    ...[...ghlCalls, ...crCalls].map((r) => ({ at: String(r.at), source: "call" as const, name: name(r.name), detail: fmtDuration(num(r.duration_seconds)) })),
+    ...ghlCalls.map((r) => ({ at: String(r.at), source: "call" as const, name: name(r.name), detail: fmtDuration(num(r.duration_seconds)) })),
   ];
   all.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   return all.slice(0, lim);

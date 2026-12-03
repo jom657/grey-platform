@@ -34,7 +34,8 @@ export type KpiNumbers = {
 export type OverviewKpis = {
   spend: KpiNumbers & { fb: number; google: number };
   leads: KpiNumbers & { ghlForms: number; lsa: number };
-  calls: KpiNumbers;
+  /** HighLevel calls. `available: false` = not fetched yet (shown as "not available", never 0). */
+  calls: KpiNumbers & { available: boolean };
   sessions: KpiNumbers;
   gscClicks: KpiNumbers;
   gscImpressions: KpiNumbers;

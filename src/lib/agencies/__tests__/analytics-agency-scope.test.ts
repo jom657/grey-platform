@@ -24,6 +24,7 @@ jest.mock("@/lib/analytics-store/read", () => {
   return {
     ...actual,
     loadStoreClients: jest.fn(),
+    loadStoreClientNames: jest.fn(),
     withStore: jest.fn(async (_access: unknown, fn: (q: unknown) => unknown) => fn({})),
     readKpis: jest.fn(async () => ({ spend: { current: 0 } })),
     readClientRows: jest.fn(async () => []),
@@ -43,6 +44,7 @@ import {
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { getAgencyScope, magnetClientFilter } from "@/lib/agencies/scope";
 import {
+  loadStoreClientNames,
   loadStoreClients,
   readDetailed,
   readHealthInputs,
@@ -89,6 +91,9 @@ beforeEach(() => {
   projects.mockResolvedValue([]);
   load.mockImplementation(async (where: { agencyId?: string; id?: string }) =>
     [magnet, kogan].filter((c) => (!where.agencyId || c.agencyId === where.agencyId) && (!where.id || c.id === where.id))
+  );
+  (loadStoreClientNames as jest.Mock).mockImplementation(async (where: { agencyId?: string }) =>
+    [magnet, kogan].filter((c) => !where.agencyId || c.agencyId === where.agencyId).map((c) => ({ id: c.id, businessName: c.businessName }))
   );
 });
 

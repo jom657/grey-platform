@@ -57,7 +57,7 @@ export function ProjectLinkChips({
             <TooltipContent side="top" className="text-xs">
               {analyticsBusinessName
                 ? `Linked to ${analyticsBusinessName}`
-                : "Magnet analytics client linked"}
+                : "Analytics client linked"}
             </TooltipContent>
           </Tooltip>
         )}

@@ -10,6 +10,7 @@ import prisma from "@/lib/prisma";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import {
   emptyDetailedAnalytics,
+  loadStoreClientNames,
   loadStoreClients,
   platformLinks,
   readClientRows,
@@ -354,13 +355,17 @@ export type LocalPresence = {
 
 /** One client the caller may see (tool:analytics enforced), or a thrown Forbidden. */
 async function requireOneClient(clientId: string): Promise<StoreClient> {
+  return (await requireOneClientWithAccess(clientId)).client;
+}
+
+async function requireOneClientWithAccess(clientId: string): Promise<{ client: StoreClient; access: AnalyticsAccess }> {
   const access = await requireAnalyticsAccess();
   if (access.kind === "client" && !access.clientIds.includes(clientId)) {
     throw new Error("Forbidden: client not in your scope.");
   }
   const [client] = await loadStoreClients({ id: clientId });
   if (!client) throw new Error("Forbidden: client not in your scope.");
-  return client;
+  return { client, access };
 }
 
 /**
@@ -415,7 +420,7 @@ export async function getLlmVisibility(clientId: string, opts?: { refresh?: bool
 
 /** Rank Tracker: live SERP positions for the client's top Search Console queries (from the store). */
 export async function getRankTracker(clientId: string, opts?: { refresh?: boolean }): Promise<RankTrackerResult> {
-  const client = await requireOneClient(clientId);
+  const { client, access } = await requireOneClientWithAccess(clientId);
   if (!isDataForSeoConfigured()) return { configured: false, reason: "no-key" };
   if (!opts?.refresh) {
     const snap = await readSnapshot<RankTrackerData>(client.clientKey, "rank-tracker");
@@ -423,7 +428,6 @@ export async function getRankTracker(clientId: string, opts?: { refresh?: boolea
   }
   const website = client.website?.trim();
   if (!website) return { configured: false, reason: "no-website" };
-  const access = await requireAnalyticsAccess();
   const keywords = isStoreConfigured()
     ? await withStore(storeAccessFor([client], { team: access.kind === "admin" }), (q) => readTopQueries(q, client))
     : [];
@@ -455,7 +459,7 @@ export async function listAnalyticsClientsForPicker(): Promise<
   const access = await requireAnalyticsAccess();
   const where: Prisma.ClientAccountWhereInput =
     access.kind === "client" ? { id: { in: access.clientIds } } : clientScopeWhere(await getAgencyScope());
-  const clients = await loadStoreClients(where);
+  const clients = await loadStoreClientNames(where);
   return clients.map((c) => ({ id: c.id, businessName: c.businessName, clientName: null }));
 }
 
@@ -466,7 +470,7 @@ function emptyKpis(days: number): OverviewKpis {
   return {
     spend: { ...z, fb: 0, google: 0 },
     leads: { ...z, ghlForms: 0, lsa: 0 },
-    calls: { ...z },
+    calls: { ...z, available: false },
     sessions: { ...z },
     gscClicks: { ...z },
     gscImpressions: { ...z },

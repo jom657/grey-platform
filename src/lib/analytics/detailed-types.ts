@@ -94,7 +94,8 @@ export type GoogleAdsCampaignRow = {
   conversions: number;
   conv_rate: number;
   phone_calls: number;
-  search_impression_share: number;
+  /** Not held by the analytics store: null = not available (never 0). */
+  search_impression_share: number | null;
   /** Prior-period values for the same campaign. `null` = campaign did not
    *  exist in the prior window. Drives per-row MetricCell delta chips. */
   impressionsPrior: number | null;
@@ -119,7 +120,8 @@ export type GoogleAdsSummary = {
   conversions: number;
   conv_rate: number;
   phone_calls: number;
-  search_impression_share: number;
+  /** Not held by the analytics store: null = not available (never 0). */
+  search_impression_share: number | null;
 };
 
 export type GoogleAdsSection = {
@@ -146,7 +148,7 @@ export type LsaSection = {
   byStatus: { lead_status: string; count: number }[];
   /** Distribution of Google's credit decisions on charged leads
    *  (CREDITED / IN_REVIEW / NOT_CREDITED / etc.). */
-  byCreditState: { credit_state: string; count: number }[];
+  byCreditState: { credit_state: string; count: number }[] | null;
   /** Top services requested across leads (service_id from LSA). */
   byService: { service_id: string; count: number }[];
   daily: { date: string; count: number }[];
@@ -182,9 +184,10 @@ export type GhlFormsSection = {
   priorSummary?: GhlFormsSummary;
   byFormType: { form_type: string; count: number }[];
   bySource: { source: string; count: number }[];
-  byMedium: { medium: string; count: number }[];
+  /** null = not available (the store keeps the lead source, not the medium). */
+  byMedium: { medium: string; count: number }[] | null;
   bySourceMedium: { label: string; count: number }[];
-  byPageVisitType: { page_visit_type: string; count: number }[];
+  byPageVisitType: { page_visit_type: string; count: number }[] | null;
   daily: { date: string; count: number }[];
   dailyPrior?: { value: number }[];
   recent: GhlFormRow[];
@@ -229,6 +232,8 @@ export type GhlCallQuality = {
 };
 
 export type GhlCallsSection = {
+  /** false = HighLevel isn't fetched yet: "not available", never 0. */
+  available: boolean;
   summary: GhlCallsSummary;
   priorSummary?: GhlCallsSummary;
   byDirection: { direction: string; count: number }[];
@@ -577,6 +582,8 @@ export type GhlOpportunityDeal = {
  *  `connected: false` = no GHL location linked / token / fetch failed. */
 export type GhlOpportunitiesSection = {
   connected: boolean;
+  /** True when the live HighLevel read is off (OUTBOUND_MODE isn't live): "not available". */
+  notAvailable?: boolean;
   wonRevenue: number;
   openValue: number;
   lostValue: number;

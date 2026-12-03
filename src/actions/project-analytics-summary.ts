@@ -2,6 +2,7 @@
 
 import { requireProjectAnalyticsAccess } from "@/lib/project-analytics/access";
 import {
+  highLevelAvailable,
   loadStoreClients,
   platformLinks,
   readChannelCosts,
@@ -65,6 +66,8 @@ export type ProjectAnalyticsSummary =
       gbpBuckets: { start: string; end: string }[] | null;
       gscDataThrough: string | null;
       gbpDataThrough: string | null;
+      /** GBP locations that stopped updating (shown as stale, not as current numbers). */
+      gbpStale: { locationId: string; lastDate: string }[];
     }
   | { state: "unlinked" }
   | { state: "not-configured" };
@@ -108,7 +111,8 @@ export async function getProjectAnalyticsSummary(
   const l = platformLinks(client);
   const links: Record<TrendMetric, boolean> = {
     leads: l.ghl || l.lsa,
-    calls: l.ghl,
+    // HighLevel calls: hidden until HighLevel is fetched (not available, never 0).
+    calls: l.ghl && highLevelAvailable(),
     profileActions: l.gbp,
     profileViews: l.gbp,
     gscClicks: l.gsc,
@@ -174,6 +178,7 @@ export async function getProjectAnalyticsSummary(
     gbpBuckets: trends.gbpBuckets,
     gscDataThrough: trends.gscDataThrough,
     gbpDataThrough: trends.gbpDataThrough,
+    gbpStale: trends.gbpStale,
   };
 }
 

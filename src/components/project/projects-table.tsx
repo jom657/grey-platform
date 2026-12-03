@@ -113,6 +113,8 @@ export type ProjectRow = {
   createdAt: Date;
   updatedAt: Date;
   magnetClientId: number | null;
+  /** The project's client (analytics is keyed on it). */
+  clientAccountId: string | null;
   magnetBusinessName: string | null;
   departments: { name: string }[];
   services: { code: ServiceCode; packageKey: string | null; billingStatus: BillingStatus }[];
@@ -1509,7 +1511,7 @@ export function ProjectsTable({
                               <ProjectLinkChips
                                 clientCount={project._count.clientUsers}
                                 clientNames={project.clientUsers.map((c) => c.name)}
-                                hasAnalytics={project.magnetClientId != null}
+                                hasAnalytics={project.clientAccountId != null}
                                 analyticsBusinessName={project.magnetBusinessName}
                               />
                             </span>

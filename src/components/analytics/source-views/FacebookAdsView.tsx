@@ -113,7 +113,8 @@ export function FacebookAdsView({
           prior={p?.spend ?? 0}
         />
         <SourceKpiCard
-          label="Reach"
+          // Reach is the largest day's unique reach per account (a lower bound).
+          label="Reach (approx.)"
           value={fmtNum(s.reach)}
           context={noSpend ? "—" : p ? `vs ${fmtNum(p.reach)} prior` : undefined}
           current={s.reach}

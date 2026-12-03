@@ -45,7 +45,8 @@ export function FormsView({
   const accent = "#c084fc";
 
   const uniqueSources = data.bySource.length;
-  const uniqueMediums = data.byMedium.length;
+  // null = the store doesn't keep mediums: shown as not available, never 0.
+  const uniqueMediums = data.byMedium?.length ?? null;
 
   return (
     <div className="space-y-5">
@@ -78,8 +79,8 @@ export function FormsView({
         />
         <SourceKpiCard
           label="Mediums"
-          value={fmtNum(uniqueMediums)}
-          context="Unique attribution mediums"
+          value={uniqueMediums == null ? "—" : fmtNum(uniqueMediums)}
+          context={uniqueMediums == null ? "Not available" : "Unique attribution mediums"}
         />
       </div>
 
@@ -172,14 +173,16 @@ export function FormsView({
           }))}
           color="var(--accent, #18cfe3)"
         />
-        <BreakdownCard
-          title="By medium"
-          data={data.byMedium.slice(0, 6).map((r) => ({
-            label: r.medium,
-            value: r.count,
-          }))}
-          color="var(--c-spend, #d1b46f)"
-        />
+        {data.byMedium && (
+          <BreakdownCard
+            title="By medium"
+            data={data.byMedium.slice(0, 6).map((r) => ({
+              label: r.medium,
+              value: r.count,
+            }))}
+            color="var(--c-spend, #d1b46f)"
+          />
+        )}
       </div>
     </div>
   );

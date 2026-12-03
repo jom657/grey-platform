@@ -59,6 +59,7 @@ type RawProject = {
   createdAt: Date;
   updatedAt: Date;
   magnetClientId: number | null;
+  clientAccountId: string | null;
   owner: { name: string | null } | null;
   departments: { name: string }[];
   businessName: string | null;
@@ -109,7 +110,7 @@ export async function listProjectsPage(opts: {
   const [rows, grouped] = await Promise.all([
     prisma.$queryRaw<RawProject[]>`
       SELECT p.id, p.name, p.description, p.status::text AS status, p.kind::text AS kind,
-             p."endedAt", p."createdAt", p."updatedAt", p."magnetClientId",
+             p."endedAt", p."createdAt", p."updatedAt", p."magnetClientId", p."clientAccountId",
              (SELECT json_build_object('name', o.name) FROM "User" o WHERE o.id = p."ownerId") AS owner,
              COALESCE((SELECT json_agg(json_build_object('name', d.name) ORDER BY d.name)
                          FROM "_ProjectDepartments" pd JOIN "Department" d ON d.id = pd."A"
