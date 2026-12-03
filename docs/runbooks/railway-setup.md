@@ -13,7 +13,7 @@ Do the steps in order. Database details are in `docs/runbooks/db-roles-and-netwo
 
 ## 2. Services
 
-1. **Redis:** **+ Create → Database → Redis**. The default settings are fine.
+1. **Redis:** **+ Create → Database → Redis**. Keep Railway's defaults; don't change its start command, which ends Railway support for the database. Its default `noeviction` and disk snapshots are enough: a missed job is planned again on the next run.
 2. **App:** **+ Create → GitHub Repo → `jom657/grey-platform`**. Approve Railway's GitHub access if asked. Then:
    - **Settings → Service name:** `platform-prod`.
    - **Settings → Source → Branch:** `main`. Leave auto-deploy on.
