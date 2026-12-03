@@ -118,6 +118,11 @@ export interface PlanSource {
   active: boolean;
   /** The client's agency (feature check). */
   agency: { kind: string; features: string[] };
+  /** Who owns it (platform health names the client; listPlanSources fills these). */
+  clientAccountId?: string;
+  agencyId?: string;
+  clientName?: string;
+  createdAt?: Date;
 }
 
 export interface FetchWindow {
@@ -274,7 +279,12 @@ export interface FreshnessReport {
 }
 
 /** A login refusal is the client page's business, not the dead-man check's. */
-const LOGIN_SKIP = /: login \w+/;
+const LOGIN_SKIP = /: login (\w+)/;
+
+/** The login refusal code in a watermark's last_error (not_connected, broken, feature_off, …), or null if it isn't one. */
+export function loginSkipCode(lastError: string | null | undefined): string | null {
+  return lastError ? (LOGIN_SKIP.exec(lastError)?.[1] ?? null) : null;
+}
 
 export function freshnessReport(
   expected: Map<number, string>,
@@ -441,7 +451,12 @@ export async function listPlanSources(): Promise<PlanSource[]> {
       service: true,
       timeZone: true,
       active: true,
-      dataSource: { select: { clientAccount: { select: { agency: { select: { kind: true, features: true } } } } } },
+      createdAt: true,
+      dataSource: {
+        select: {
+          clientAccount: { select: { id: true, agencyId: true, businessName: true, agency: { select: { kind: true, features: true } } } },
+        },
+      },
     },
     orderBy: { analyticsKey: "asc" },
   });
@@ -451,6 +466,10 @@ export async function listPlanSources(): Promise<PlanSource[]> {
     timeZone: r.timeZone,
     active: r.active,
     agency: r.dataSource.clientAccount.agency,
+    clientAccountId: r.dataSource.clientAccount.id,
+    agencyId: r.dataSource.clientAccount.agencyId,
+    clientName: r.dataSource.clientAccount.businessName,
+    createdAt: r.createdAt,
   }));
 }
 
@@ -471,22 +490,42 @@ export async function runNightlyPlan(now = new Date()): Promise<{ jobs: number; 
   return { jobs: jobs.length, ...r };
 }
 
-/** Watermarks of the given sources (or all). */
-async function readWatermarks(
-  sourceIds?: number[],
-): Promise<Map<number, { loadedThrough: string | null; backfilledFrom: string | null; lastError: string | null }>> {
-  const { withWriter } = await import("./db");
-  const rows = await withWriter(
+export interface Watermark {
+  loadedThrough: string | null;
+  backfilledFrom: string | null;
+  lastError: string | null;
+  lastAttemptAt: Date | null;
+}
+
+/**
+ * Watermarks of the given sources (or all). The fetch pipeline reads on the
+ * writer login; platform health reads on the reader login (`{ login: "reader" }`).
+ */
+export async function readWatermarks(sourceIds?: number[], opts: { login?: "writer" | "reader" } = {}): Promise<Map<number, Watermark>> {
+  const { withWriter, withReader } = await import("./db");
+  const withLogin = opts.login === "reader" ? withReader : withWriter;
+  const rows = await withLogin(
     async (q) =>
       (
-        await q.query<{ source_id: number; loaded_through: string | null; backfilled_from: string | null; last_error: string | null }>(
-          `SELECT source_id, loaded_through::text AS loaded_through, backfilled_from::text AS backfilled_from, last_error
+        await q.query<{
+          source_id: number;
+          loaded_through: string | null;
+          backfilled_from: string | null;
+          last_error: string | null;
+          last_attempt_at: Date | null;
+        }>(
+          `SELECT source_id, loaded_through::text AS loaded_through, backfilled_from::text AS backfilled_from, last_error, last_attempt_at
              FROM analytics_meta.source_watermark ${sourceIds ? "WHERE source_id = ANY($1::int[])" : ""}`,
           sourceIds ? [sourceIds] : [],
         )
       ).rows,
   );
-  return new Map(rows.map((r) => [r.source_id, { loadedThrough: r.loaded_through, backfilledFrom: r.backfilled_from, lastError: r.last_error }]));
+  return new Map(
+    rows.map((r) => [
+      r.source_id,
+      { loadedThrough: r.loaded_through, backfilledFrom: r.backfilled_from, lastError: r.last_error, lastAttemptAt: r.last_attempt_at },
+    ]),
+  );
 }
 
 /**

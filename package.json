@@ -22,6 +22,7 @@
     "test:fk-indexes": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/__tests__/fk-index-coverage.test.ts",
     "test:data-sources": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/platform/__tests__/data-sources.model.test.ts src/lib/platform/__tests__/client-login.integration.test.ts src/lib/platform/__tests__/data-source-ids.integration.test.ts src/lib/agencies/__tests__/client-sign-in-link.integration.test.ts src/actions/__tests__/data-sources.integration.test.ts",
     "test:retention": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/retention/__tests__/run.integration.test.ts",
+    "test:health": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/platform-health/__tests__/reconcile.integration.test.ts",
     "test:analytics-roles": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/analytics-store/__tests__/roles.integration.test.ts",
     "test:analytics-schema": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/analytics-store/__tests__/schema.integration.test.ts",
     "test:analytics-load": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/analytics-store/__tests__/load.integration.test.ts",

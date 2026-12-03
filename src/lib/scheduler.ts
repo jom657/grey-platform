@@ -19,6 +19,7 @@ import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 import { runOverdueJob } from "@/lib/notifications/overdue-job";
 import { heartbeat } from "@/lib/platform/heartbeat";
 import { runNightlyRetention } from "@/lib/retention/nightly";
+import { reconcileIssues } from "@/lib/platform-health/reconcile";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
 import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
 
@@ -101,6 +102,18 @@ export function startScheduler() {
   // Retention — nightly 02:20 Manila (18:20 UTC). Batched deletes/resets per
   // src/lib/retention/rules.ts; always unscoped here. Pings the "retention" heartbeat on success.
   cron.schedule("20 18 * * *", () => runNightlyRetention());
+
+  // Platform health — every 15 min, rebuild the PlatformIssue table (set-based).
+  // Live only, like every job here; before go-live pages call ensureFreshIssues().
+  cron.schedule("11-59/15 * * * *", async () => {
+    try {
+      const { opened, resolved, open } = await reconcileIssues();
+      recordBeat("platform-health", true, `open=${open} opened=${opened} resolved=${resolved}`);
+    } catch (err) {
+      console.error("[scheduler] platform health reconcile crashed:", err);
+      recordBeat("platform-health", false, err instanceof Error ? err.message : String(err));
+    }
+  });
 
   // GBP Reputation Manager — poll (not push): notificationSetting is owned by
   // AdviceLocal, so we never touch it. Monitor every 15 min for enabled clients:

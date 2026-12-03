@@ -140,6 +140,9 @@ jobs:
       - name: Retention rules
         run: npm run test:retention
 
+      - name: Platform health reconcile
+        run: npm run test:health
+
       # Must run, not skip: the suite fails when CI=true and the bootstrap is missing.
       - name: Analytics roles and grants (C1)
         run: npm run test:analytics-roles
