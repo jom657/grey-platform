@@ -1,5 +1,5 @@
-import type { ClientTier } from "@/lib/magnet/analysis-types";
-import type { TrendMetric } from "@/lib/magnet/trend-queries";
+import type { ClientTier } from "@/lib/analytics/analysis-types";
+import type { TrendMetric } from "@/lib/analytics-store/read";
 
 export type Tone = "good" | "bad" | "flat" | "warn";
 

@@ -15,7 +15,7 @@ import type {
   GhlCallsSection,
   GhlFormsSection,
   GhlOpportunitiesSection,
-} from "@/lib/magnet/detailed-types";
+} from "@/lib/analytics/detailed-types";
 
 export function GhlView({
   forms,

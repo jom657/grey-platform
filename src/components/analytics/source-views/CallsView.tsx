@@ -24,7 +24,7 @@ import {
 } from "../source-primitives";
 import { RefreshCw } from "lucide-react";
 import type { SourceMeta } from "../source-registry";
-import type { GhlCallsSection as CallsData } from "@/lib/magnet/detailed-types";
+import type { GhlCallsSection as CallsData } from "@/lib/analytics/detailed-types";
 
 const OUTCOME_TONE: Record<
   string,

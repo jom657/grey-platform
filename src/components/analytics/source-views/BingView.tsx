@@ -27,7 +27,7 @@ import {
 } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
 import { Search } from "lucide-react";
-import type { BingSection as BingData } from "@/lib/magnet/detailed-types";
+import type { BingSection as BingData } from "@/lib/analytics/detailed-types";
 
 export function BingView({
   data,

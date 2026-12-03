@@ -4,7 +4,7 @@ import { CheckCircle2, ExternalLink, MessageSquareReply, RotateCw, Star } from "
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { ProjectActivity } from "@/actions/project-analytics-summary";
-import type { ChannelCost, RecentLead } from "@/lib/magnet/lead-queries";
+import type { ChannelCost, RecentLead } from "@/lib/analytics-store/read";
 import type { ReviewSummary, WorkDone } from "@/lib/project-analytics/activity";
 import { costPerLead, shortDate } from "./summary-format";
 

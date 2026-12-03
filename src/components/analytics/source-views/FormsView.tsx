@@ -25,7 +25,7 @@ import {
   fmtNum,
 } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
-import type { GhlFormsSection as FormsData } from "@/lib/magnet/detailed-types";
+import type { GhlFormsSection as FormsData } from "@/lib/analytics/detailed-types";
 
 export function FormsView({
   data,

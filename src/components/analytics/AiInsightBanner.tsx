@@ -7,7 +7,7 @@
 // full Overall analysis section.
 
 import { Sparkles, ChevronRight } from "lucide-react";
-import type { OverallAnalysis } from "@/lib/magnet/analysis-types";
+import type { OverallAnalysis } from "@/lib/analytics/analysis-types";
 
 export function AiInsightBanner({
   analysis,

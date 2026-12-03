@@ -23,7 +23,7 @@ import type {
   ClientHealthRow,
   ClientTier,
   TierDistribution,
-} from "@/lib/magnet/analysis-types";
+} from "@/lib/analytics/analysis-types";
 
 // ── Tier display config ──────────────────────────────────────────────────────
 
@@ -451,7 +451,7 @@ export function ClientHealthSection({
             </thead>
             <tbody>
               {health.rows.map((r) => (
-                <HealthRow key={r.magnetClientId} row={r} />
+                <HealthRow key={r.clientId} row={r} />
               ))}
             </tbody>
           </table>

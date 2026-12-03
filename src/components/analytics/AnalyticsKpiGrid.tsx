@@ -12,8 +12,8 @@ import { AnalyticsCard } from "./AnalyticsCard";
 import { AreaSparkline } from "./charts";
 import { FeatureKpi } from "./FeatureKpi";
 import { deriveKpiSparklines } from "./kpi-sparklines";
-import type { OverviewKpis } from "@/lib/magnet/types";
-import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
+import type { OverviewKpis } from "@/lib/analytics/types";
+import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 
 // Reference formatting (Dashboard-embed.html `fmtK` + `fmtMoney`):
 //   < 1k        → raw with commas       (162)

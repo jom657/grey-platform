@@ -48,13 +48,13 @@ import {
   type LocalPresence,
   type OverallAnalysisResult,
 } from "@/actions/analytics";
-import type { AnalyticsWindow, CustomRange } from "@/lib/magnet/types";
+import type { AnalyticsWindow, CustomRange } from "@/lib/analytics/types";
 
 /** Stable cache key combining window + custom range + clientId so the effect re-runs when any change. */
 function cacheKey(
   window: AnalyticsWindow,
   custom: CustomRange | undefined,
-  clientId: number | null
+  clientId: string | null
 ): string {
   const base =
     window === "custom" && custom
@@ -70,12 +70,12 @@ export function AnalyticsOverviewView({
   lockedClientIds = null,
 }: {
   initial: AnalyticsOverview;
-  initialClientId?: number | null;
+  initialClientId?: string | null;
   clientOptions?: ClientFilterOption[];
   /** When set (CLIENT users), the filter is locked: only these IDs are
    *  selectable, the "Show all clients" option is hidden, and clientId
    *  always resolves to one of them. */
-  lockedClientIds?: number[] | null;
+  lockedClientIds?: string[] | null;
 }) {
   const isLocked = lockedClientIds != null && lockedClientIds.length > 0;
   const router = useRouter();
@@ -84,7 +84,7 @@ export function AnalyticsOverviewView({
 
   const [data, setData] = useState<AnalyticsOverview>(initial);
   const [customRange, setCustomRange] = useState<CustomRange | undefined>(undefined);
-  const [clientId, setClientId] = useState<number | null>(initialClientId);
+  const [clientId, setClientId] = useState<string | null>(initialClientId);
   const [activeSource, setActiveSource] = useState<SourceId>(() =>
     parseSourceId(searchParams.get("source"))
   );
@@ -108,7 +108,7 @@ export function AnalyticsOverviewView({
   // (links don't change with date range).
   const [localPresence, setLocalPresence] = useState<{
     result: LocalPresence | null;
-    forClientId: number | null;
+    forClientId: string | null;
   }>({ result: null, forClientId: null });
   const [pending, startTransition] = useTransition();
 
@@ -212,7 +212,7 @@ export function AnalyticsOverviewView({
   }, [data.window, customRange, dataKey, filteringByClient]);
 
   const syncUrl = (
-    next: { clientId?: number | null; source?: SourceId } = {}
+    next: { clientId?: string | null; source?: SourceId } = {}
   ) => {
     const params = new URLSearchParams(searchParams.toString());
     if ("clientId" in next) {
@@ -253,7 +253,7 @@ export function AnalyticsOverviewView({
     });
   };
 
-  const handleClientChange = (nextId: number | null) => {
+  const handleClientChange = (nextId: string | null) => {
     if (nextId === clientId) return;
     // Locked view (CLIENT users): never allow "show all" — collapse to
     // the first allowed ID if the chip's clear path is somehow hit.
@@ -349,7 +349,8 @@ export function AnalyticsOverviewView({
       {!data.configured && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/8 px-4 py-3 text-[12.5px] text-amber-700 dark:text-amber-300">
           Analytics is not configured. Set{" "}
-          <code className="px-1 py-0.5 rounded bg-amber-500/15 text-[11.5px]">MAGNET_DATABASE_URL</code>{" "}
+          <code className="px-1 py-0.5 rounded bg-amber-500/15 text-[11.5px]">ANALYTICS_READER_URL</code> and{" "}
+          <code className="px-1 py-0.5 rounded bg-amber-500/15 text-[11.5px]">ANALYTICS_TENANT_URL</code>{" "}
           in the environment to enable it.
         </div>
       )}
@@ -358,7 +359,7 @@ export function AnalyticsOverviewView({
         <div className="rounded-2xl border border-border/60 bg-card px-4 py-10 text-center">
           <p className="text-[14px] font-semibold">No analytics for this agency yet</p>
           <p className="mt-1 text-[12.5px] text-muted-foreground">
-            None of its clients are linked to analytics.
+            None of its clients have analytics turned on.
           </p>
         </div>
       )}
@@ -368,9 +369,8 @@ export function AnalyticsOverviewView({
           active={activeSource}
           onChange={handleSourceChange}
           /* Local Presence is per-client data (geogrid links + AdviceLocal
-             dashboard live on the magnet `clients` row). Hide the tab on
-             the all-clients view; reveal it once a client is selected and
-             we know the data exists. */
+             dashboard). Hide the tab on the all-clients view; reveal it once
+             a client is selected and we know the data exists. */
           hiddenIds={(() => {
             const hidden = new Set<SourceId>();
             // Site Health (PageSpeed) + AI Visibility (LLM queries) are
@@ -381,7 +381,7 @@ export function AnalyticsOverviewView({
               hidden.add("rankTracker");
               hidden.add("backlinks");
             }
-            // Local Presence: single-client AND the magnet row actually has data.
+            // Local Presence: single-client AND the client actually has data.
             const localOk =
               filteringByClient &&
               localPresenceForView &&
@@ -588,7 +588,7 @@ export function AnalyticsOverviewView({
               sourceId={activeSource}
               detailed={detailedPayload}
               localPresence={localPresenceForView}
-              magnetClientId={clientId}
+              clientId={clientId}
               meta={sourceMeta}
               scopeLabel={scopeLabel}
             />
@@ -622,14 +622,14 @@ function SourceSectionRenderer({
   sourceId,
   detailed,
   localPresence,
-  magnetClientId,
+  clientId,
   meta,
   scopeLabel,
 }: {
   sourceId: SourceId;
   detailed: NonNullable<DetailedAnalyticsResult>["detailed"];
   localPresence: LocalPresence | null;
-  magnetClientId: number | null;
+  clientId: string | null;
   meta: import("./source-registry").SourceMeta;
   scopeLabel?: string;
 }) {
@@ -653,7 +653,7 @@ function SourceSectionRenderer({
     case "siteHealth":
       return (
         <SiteHealthView
-          magnetClientId={magnetClientId}
+          clientId={clientId}
           meta={meta}
           scopeLabel={scopeLabel}
         />
@@ -661,7 +661,7 @@ function SourceSectionRenderer({
     case "llmVisibility":
       return (
         <LlmVisibilityView
-          magnetClientId={magnetClientId}
+          clientId={clientId}
           meta={meta}
           scopeLabel={scopeLabel}
         />
@@ -669,7 +669,7 @@ function SourceSectionRenderer({
     case "rankTracker":
       return (
         <RankTrackerView
-          magnetClientId={magnetClientId}
+          clientId={clientId}
           meta={meta}
           scopeLabel={scopeLabel}
         />
@@ -677,7 +677,7 @@ function SourceSectionRenderer({
     case "backlinks":
       return (
         <BacklinksView
-          magnetClientId={magnetClientId}
+          clientId={clientId}
           meta={meta}
           scopeLabel={scopeLabel}
         />

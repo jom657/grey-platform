@@ -62,10 +62,10 @@ interface ProjectPageTabsProps {
   departments: { id: string; name: string }[];
   projectMembers: ProjectMember[];
   canManage: boolean;
-  /** Authoritative analytics link — `Project.magnetClientId`. When set, the
+  /** The project's client (ClientAccount id) for analytics. When set, the
    *  header "Analytics" button deep-links to `/analytics?clientId=<id>`;
-   *  when null the button renders disabled (no analytics linked). */
-  magnetClientId: number | null;
+   *  when null the button renders disabled (no client linked). */
+  analyticsClientId: string | null;
   overview: FullOverview | null;
   initialActivity: ActivityEntry[];
   aiTabData: AiTabData | null;
@@ -109,7 +109,7 @@ export function ProjectPageTabs({
   departments,
   projectMembers,
   canManage,
-  magnetClientId,
+  analyticsClientId,
   overview,
   initialActivity,
   aiTabData,
@@ -267,9 +267,9 @@ export function ProjectPageTabs({
 
             {/* Secondary icon rail — grouped + quiet, separated from the CTA. */}
             <div className="flex items-center rounded-lg border border-border/60 bg-card/40">
-              {magnetClientId != null ? (
+              {analyticsClientId != null ? (
                 <Link
-                  href={`/analytics?clientId=${magnetClientId}`}
+                  href={`/analytics?clientId=${encodeURIComponent(analyticsClientId)}`}
                   title="Analytics"
                   data-tour="proj-analytics"
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
@@ -352,7 +352,7 @@ export function ProjectPageTabs({
               { id: "boards",       label: "Board",          Icon: Kanban        },
               // Clients only see it once analytics is linked; the team sees
               // it always (its empty state links the analytics client).
-              ...(magnetClientId != null || !isClientUser
+              ...(analyticsClientId != null || !isClientUser
                 ? [{ id: "analytics" as Tab, label: "Analytics", Icon: BarChart3 }]
                 : []),
               { id: "clientDetails",label: "Client Details", Icon: User          },
@@ -438,10 +438,9 @@ export function ProjectPageTabs({
         )}
         {tab === "lsa" && lsaLinked && <ProjectLsaTab projectId={projectId} />}
         {tab === "content" && blogEnabled && <ProjectBlogTab projectId={projectId} />}
-        {tab === "analytics" && (magnetClientId != null || !isClientUser) && (
+        {tab === "analytics" && (analyticsClientId != null || !isClientUser) && (
           <ProjectAnalyticsSummaryTab
             projectId={projectId}
-            magnetClientId={magnetClientId}
             settingsHref={settingsHref}
             isClientUser={isClientUser}
           />

@@ -8,8 +8,8 @@
 // (e.g. "↓ 97%"). Bars use a left→fade gradient at the stage's brand color.
 
 import { AnalyticsCard } from "./AnalyticsCard";
-import type { OverviewKpis } from "@/lib/magnet/types";
-import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
+import type { OverviewKpis } from "@/lib/analytics/types";
+import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 
 export type FunnelStage = {
   stage: string;

@@ -6,7 +6,7 @@
 // pinned rank. The subtitle says so; do not drop that caveat.
 
 import { TableCard, DataTable, Th, Td, fmtNum } from "./source-primitives";
-import type { RankCompareCell, RankCompareRow } from "@/lib/magnet/detailed-types";
+import type { RankCompareCell, RankCompareRow } from "@/lib/analytics/detailed-types";
 
 function posColor(pos: number | null): string {
   if (pos == null) return "var(--text-3, #64748b)";

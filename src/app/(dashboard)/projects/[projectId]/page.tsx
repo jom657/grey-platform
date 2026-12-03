@@ -165,7 +165,7 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
         departments={project.departments}
         projectMembers={projectMembers}
         canManage={canManage}
-        magnetClientId={project.magnetClientId}
+        analyticsClientId={project.clientAccountId}
         lsaLinked={lsaLinked}
         overview={overview}
         initialActivity={initialActivity}

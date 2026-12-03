@@ -17,7 +17,7 @@ import {
   fmtPct,
 } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
-import type { LsaSection as LsaData } from "@/lib/magnet/detailed-types";
+import type { LsaSection as LsaData } from "@/lib/analytics/detailed-types";
 
 export function LsaView({
   data,

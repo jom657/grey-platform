@@ -18,8 +18,8 @@ import {
 import { MapRankingsCard } from "./MapRankingsCard";
 import { ActivityCards, type ActivityState } from "./ActivityCards";
 import { HighlightsSection } from "./HighlightsSection";
-import type { TrendMetric } from "@/lib/magnet/trend-queries";
-import type { NarrativeTone } from "@/lib/magnet/analysis-types";
+import type { TrendMetric } from "@/lib/analytics-store/read";
+import type { NarrativeTone } from "@/lib/analytics/analysis-types";
 import {
   METRIC_META,
   bucketLastDay,
@@ -59,12 +59,10 @@ const NARRATIVE_TONE: Record<NarrativeTone, Tone> = {
  */
 export function ProjectAnalyticsSummaryTab({
   projectId,
-  magnetClientId,
   settingsHref,
   isClientUser,
 }: {
   projectId: string;
-  magnetClientId: number | null;
   settingsHref: string | null;
   isClientUser: boolean;
 }) {
@@ -160,8 +158,8 @@ export function ProjectAnalyticsSummaryTab({
 
   const days = period === "week" ? 7 : 30;
   const fullHref =
-    magnetClientId != null
-      ? `/analytics?clientId=${magnetClientId}&window=${period === "week" ? "7d" : "30d"}`
+    data?.state === "ready"
+      ? `/analytics?clientId=${encodeURIComponent(data.clientId)}&window=${period === "week" ? "7d" : "30d"}`
       : null;
 
   return (

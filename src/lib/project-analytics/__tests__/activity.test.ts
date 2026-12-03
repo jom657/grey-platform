@@ -1,19 +1,13 @@
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/magnet/db", () => ({ magnetQuery: jest.fn() }));
+jest.mock("@/lib/analytics-store/db", () => ({ withReader: jest.fn(), withTenantRead: jest.fn() }));
 
-import { lsaDetail, pagePath } from "@/lib/magnet/lead-queries";
+import { lsaDetail } from "@/lib/analytics-store/read";
 import { costPerLead } from "@/components/project/project-analytics/summary-format";
 
 describe("lead helpers", () => {
   it("labels LSA leads", () => {
     expect(lsaDetail("PHONE_CALL", "BOOKED")).toBe("Phone call, Booked");
     expect(lsaDetail(null, null)).toBeNull();
-  });
-
-  it("reduces a page URL to its path", () => {
-    expect(pagePath("https://site.com/services/drains/?utm=x")).toBe("/services/drains");
-    expect(pagePath("https://site.com/")).toBeNull();
-    expect(pagePath("not a url")).toBeNull();
   });
 
   it("computes cost per lead", () => {

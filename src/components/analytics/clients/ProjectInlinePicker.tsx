@@ -23,7 +23,7 @@ import {
   setClientAccountProject,
   type HubProjectOption,
 } from "@/actions/clients";
-import { LINK_CONFLICT_MARKER } from "@/lib/magnet/clients-admin-schema";
+import { LINK_CONFLICT_MARKER } from "@/lib/clients/link-conflict";
 import { cn } from "@/lib/utils";
 
 export function ProjectInlinePicker({

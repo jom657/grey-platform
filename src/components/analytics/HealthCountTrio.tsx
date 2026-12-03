@@ -5,7 +5,7 @@
 // glowing colored dot + label + count + descriptor.
 
 import { AnalyticsCard } from "./AnalyticsCard";
-import type { TierDistribution } from "@/lib/magnet/analysis-types";
+import type { TierDistribution } from "@/lib/analytics/analysis-types";
 
 export function HealthCountTrio({ distribution }: { distribution: TierDistribution }) {
   const healthy = distribution.star + distribution.growing;

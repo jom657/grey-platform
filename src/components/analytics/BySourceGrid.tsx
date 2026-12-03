@@ -18,7 +18,7 @@ import { ArrowUpRight, Phone } from "lucide-react";
 import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import { SOURCES, type SourceId, type SourceMeta } from "./source-registry";
 import { MiniSparkline } from "./MiniSparkline";
-import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
+import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 import type { PlatformLinks } from "@/actions/analytics";
 
 /** Number formatting matched to the design handoff:

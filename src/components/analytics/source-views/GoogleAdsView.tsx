@@ -25,7 +25,7 @@ import {
   fmtPct,
 } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
-import type { GoogleAdsSection as GoogleAdsData } from "@/lib/magnet/detailed-types";
+import type { GoogleAdsSection as GoogleAdsData } from "@/lib/analytics/detailed-types";
 
 type SortKey = "cost" | "clicks" | "conv" | "cpa";
 

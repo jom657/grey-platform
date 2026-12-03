@@ -81,4 +81,4 @@ export { TEXT_COLUMNS };
 // when the target project is already linked to a different magnet client.
 // Lives here (not in the "use server" action file) because that file may
 // only export async functions.
-export const LINK_CONFLICT_MARKER = "LINK_CONFLICT";
+export { LINK_CONFLICT_MARKER } from "@/lib/clients/link-conflict";

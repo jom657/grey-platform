@@ -32,7 +32,7 @@ import {
   fmtPct,
 } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
-import type { FbAdsSection as FbAdsData } from "@/lib/magnet/detailed-types";
+import type { FbAdsSection as FbAdsData } from "@/lib/analytics/detailed-types";
 
 export function FacebookAdsView({
   data,
@@ -94,7 +94,7 @@ export function FacebookAdsView({
           description={
             pausedCount > 0
               ? `You have ${pausedCount} paused campaign${pausedCount === 1 ? "" : "s"} from earlier in the quarter. Resume any of them, or create a new campaign from a saved template.`
-              : "No Facebook accounts reporting in this window. Connect an ad account in the magnet pipeline to start surfacing data here."
+              : "No Facebook accounts reporting in this window. Connect an ad account on the client's Data sources to start surfacing data here."
           }
         />
       )}

@@ -27,7 +27,7 @@ import type { SourceMeta } from "../source-registry";
 import type {
   GbpSection as GbpData,
   GbpTotals,
-} from "@/lib/magnet/detailed-types";
+} from "@/lib/analytics/detailed-types";
 
 /** Profile actions = calls + website clicks + directions (never messages/bookings). */
 const actionsOf = (t: GbpTotals) => t.calls + t.websiteClicks + t.directions;
@@ -254,7 +254,7 @@ export function GbpView({
                 {data.byClient.map((c) => {
                   if (!c.hasData) {
                     return (
-                      <tr key={c.magnetClientId}>
+                      <tr key={c.clientId}>
                         <Td>{c.businessName}</Td>
                         <td
                           colSpan={5}
@@ -273,7 +273,7 @@ export function GbpView({
                   const a = actionsOf(c.current);
                   const pa = actionsOf(c.prior);
                   return (
-                    <tr key={c.magnetClientId}>
+                    <tr key={c.clientId}>
                       <Td>{c.businessName}</Td>
                       <Td align="right" mono>
                         {fmtNum(c.current.views)}
