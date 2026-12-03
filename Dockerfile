@@ -32,6 +32,14 @@ COPY components.json ./
 COPY postcss.config.mjs ./
 COPY eslint.config.mjs ./
 
+# NEXT_PUBLIC_* values are baked in at build time, server code included (OAuth
+# redirect URIs, email links). Railway passes service variables to the build only
+# when the Dockerfile declares them as ARG.
+ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_VAPID_PUBLIC_KEY
+ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
+ENV NEXT_PUBLIC_VAPID_PUBLIC_KEY=$NEXT_PUBLIC_VAPID_PUBLIC_KEY
+
 # Generate Prisma client and build
 RUN npx prisma generate && npm run build
 
