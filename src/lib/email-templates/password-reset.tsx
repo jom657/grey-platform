@@ -1,18 +1,23 @@
 import { Button, Text } from '@react-email/components';
 import * as React from 'react';
 import { BaseLayout } from './base-layout';
+import { getPlatformBrand } from '@/lib/platform/brand';
 
 export interface PasswordResetEmailProps {
   resetUrl: string;
   expiresInMinutes?: number;
+  /** Defaults to the platform brand (passwords are team logins; clients sign in with a code). */
+  brandName?: string;
 }
 
 export function PasswordResetEmail({
   resetUrl,
   expiresInMinutes = 60,
+  brandName,
 }: PasswordResetEmailProps) {
+  const name = brandName ?? getPlatformBrand().name;
   return (
-    <BaseLayout previewText="Reset your MagnetOS password">
+    <BaseLayout previewText={`Reset your ${name} password`} brandName={name}>
       <Text style={greeting}>Password Reset Request</Text>
       <Text style={paragraph}>
         We received a request to reset your password. Click the button below to choose a new password.

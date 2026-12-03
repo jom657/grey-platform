@@ -1,6 +1,14 @@
 import { notFound } from "next/navigation";
 import { getAgencyDetail } from "@/actions/agencies";
 import { AgencyDetailView } from "@/components/admin/agencies/AgencyDetail";
+import { AgencyIntakeSection } from "@/components/admin/agencies/AgencyIntakeSection";
+import { ClientEmailNotice } from "@/components/agencies/ClientEmailNotice";
+import { safeClientEmailState } from "@/lib/agencies/client-email-notice";
+import { auth } from "@/lib/auth";
+import { AgencyHealthSummary } from "@/components/health/AgencyHealthSummary";
+import { ensureFreshIssues } from "@/lib/platform-health/reconcile";
+import { readHealth } from "@/lib/platform-health/read";
+import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 
 export default async function AgencyPage({
   params,
@@ -10,9 +18,26 @@ export default async function AgencyPage({
   const { agencyId } = await params;
   const agency = await getAgencyDetail(agencyId);
   if (!agency) notFound();
+  // Client email in the agency's name (E2): loading this page also starts the
+  // 7-day notice the first time the agency has a sender and a reply-to email.
+  const clientEmail = await safeClientEmailState(agencyId);
+  // Display only: startAgencyPreview re-checks ADMIN against the database.
+  const role = (await auth())?.user?.role;
+  const canPreview = role === "ADMIN";
+  // The Health page's rows for this agency (same reader, scoped to it). Opening
+  // the page may have just started the notice (the Fix for "notice not
+  // started"), so its client email row is re-checked first.
+  await reconcileAfterFix([`sender:${agencyId}`]);
+  await ensureFreshIssues();
+  const health = await readHealth({ agencyId, role: role === "ADMIN" || role === "MANAGER" ? role : "MEMBER" });
   return (
     <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8">
-      <AgencyDetailView agency={agency} />
+      <div className="mb-6">
+        <AgencyHealthSummary health={health} />
+      </div>
+      <ClientEmailNotice state={clientEmail} showNotReady className="mb-6" />
+      <AgencyDetailView agency={agency} canPreview={canPreview} />
+      <AgencyIntakeSection agencyId={agencyId} />
     </div>
   );
 }

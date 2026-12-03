@@ -15,7 +15,7 @@ import type {
   GoogleAdsSection,
   GscSection,
   LsaSection,
-} from "@/lib/magnet/detailed-types";
+} from "@/lib/analytics/detailed-types";
 
 export function isFbAdsEmpty(d: FbAdsSection): boolean {
   const cur = d.summary;

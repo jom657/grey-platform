@@ -87,6 +87,12 @@ export async function runHighlightsForClient(p: {
         durationMs: Date.now() - started,
       },
     });
+    if (r.status !== "failed") {
+      // A later success clears this automation's failure on Health now.
+      void import("@/lib/platform-health/after-fix")
+        .then((m) => m.reconcileAfterFix([`run:${p.clientAccountId}:${p.automationId}`]))
+        .catch(() => {});
+    }
     return r;
   };
 

@@ -37,14 +37,14 @@ export async function approveRejectedPhoto(id: string, input: OverrideInput, use
   const geo = ctx.geoPoints.find((g) => g.city.toLowerCase() === input.city.trim().toLowerCase());
   if (!geo) throw new PhotoSubmitError(`Pick one of the client's locations: ${ctx.geoPoints.map((g) => g.city).join(", ")}`);
 
-  const buf = await optimizeImage(await fetchFullImage(c.sourceFileId), { lat: geo.lat, lng: geo.lng });
+  const buf = await optimizeImage(await fetchFullImage(c.sourceFileId, { clientAccountId: c.clientAccountId }), { lat: geo.lat, lng: geo.lng });
   const names = allocateFilenames(
     [{ key: c.id, service, city: geo.city, state: geo.state }],
     ctx.clientSlug,
     await existingPhotoNames(c.clientAccountId, ctx.optimizedFolderId)
   );
   const filename = names.get(c.id)!;
-  const optimizedFileId = await uploadJpeg(buf, filename, ctx.optimizedFolderId!);
+  const optimizedFileId = await uploadJpeg(buf, filename, ctx.optimizedFolderId!, { clientAccountId: c.clientAccountId });
 
   const was = c.status === "REJECTED_AI" ? `AI rejected it (${REASON[c.rejectReason ?? ""] ?? "no reason"}${c.rejectNote ? `: ${c.rejectNote}` : ""})` : "it was rejected";
   const audit = `Approved anyway by the team; ${was}.`;

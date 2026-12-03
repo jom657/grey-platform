@@ -6,7 +6,7 @@ const res = (status: number, body: unknown) => ({ ok: status < 300, status, json
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env.META_APP_SECRET = "sec";
+  process.env.PLATFORM_META_APP_SECRET = "sec";
   delete process.env.META_GRAPH_VERSION;
 });
 

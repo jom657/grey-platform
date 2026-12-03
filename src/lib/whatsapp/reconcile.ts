@@ -62,12 +62,9 @@ async function reconcileGroup(group: {
   };
 
   try {
-    // A white-label group is only readable with its agency's number.
+    // A group is only readable with its own agency's number (Magnet's included).
     const agency = await getAgencyForProject(group.projectId);
-    const token =
-      agency.kind === "WHITE_LABEL"
-        ? (await getConnectionSecrets(agency.id, "WHATSAPP")).token
-        : undefined;
+    const { token } = await getConnectionSecrets(agency.id, "WHATSAPP");
 
     const newest = await prisma.whatsappMessage.findFirst({
       where: { groupId: group.id },
@@ -95,7 +92,7 @@ async function reconcileGroup(group: {
             ...m,
             chat_id: m.chat_id ?? group.waGroupId,
           },
-          { agencyId: agency.kind === "WHITE_LABEL" ? agency.id : undefined }
+          { agencyId: agency.id }
         );
         if (outcome === "stored") result.recovered++;
       }

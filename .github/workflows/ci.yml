@@ -1,0 +1,178 @@
+name: CI
+
+# Branch flow: feature branches merge into staging locally; pushing staging runs
+# CI; a PR staging → main must be green before merging (Railway deploys main).
+on:
+  push:
+    branches: [staging, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        # pgvector image: the schema uses the `vector` extension.
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: platform_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Database names must start with platform_ (assertPlatformDatabase).
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci
+      SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci_shadow
+      TENANT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci
+      ANALYTICS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/platform_ci
+      # Login roles created by analytics-db/bootstrap-roles.sql for env "ci"
+      # (CI-only test passwords; the container is thrown away).
+      ANALYTICS_WRITER_URL: postgresql://analytics_ci_writer:ci-writer-password-only@localhost:5432/platform_ci
+      ANALYTICS_READER_URL: postgresql://analytics_ci_reader:ci-reader-password-only@localhost:5432/platform_ci
+      ANALYTICS_TENANT_URL: postgresql://analytics_ci_tenant:ci-tenant-password-only@localhost:5432/platform_ci
+      ANALYTICS_BACKUP_URL: postgresql://analytics_ci_backup:ci-backup-password-only@localhost:5432/platform_ci
+      OUTBOUND_MODE: "off"
+      AUTH_SECRET: ci-only-secret
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Create shadow database
+        run: PGPASSWORD=postgres psql -h localhost -U postgres -c 'CREATE DATABASE platform_ci_shadow'
+
+      # Same layout as the VPS: extensions live in the `extensions` schema, which
+      # is on the database search_path (the baseline uses an unqualified `vector`).
+      - name: Create extensions schema and vector extension
+        run: |
+          export PGPASSWORD=postgres
+          for db in platform_ci platform_ci_shadow; do
+            psql -h localhost -U postgres -d $db -c 'CREATE SCHEMA IF NOT EXISTS extensions' -c 'CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions'
+            psql -h localhost -U postgres -d $db -c "ALTER DATABASE $db SET search_path = \"\$user\", public, extensions"
+          done
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      # Ratchet: fails only if errors exceed .eslint-baseline.json (the errors
+      # inherited from upstream MagnetOS). Lower the baseline as they are fixed.
+      - name: Lint (ratchet)
+        run: node .github/scripts/lint-ratchet.mjs
+
+      # Unit suites mock every network call and default to OUTBOUND_MODE=live
+      # (jest.setup.ts); safe-mode tests set the mode themselves. The job-level
+      # "off" is for the database steps, so unset it here. The test-database
+      # URLs are unset too: some suites switch to real-DB mode when they see
+      # one, and the database isn't migrated until the steps below.
+      - name: Unit tests
+        run: >-
+          env -u OUTBOUND_MODE -u TENANT_TEST_DATABASE_URL -u ANALYTICS_TEST_DATABASE_URL
+          -u ANALYTICS_WRITER_URL -u ANALYTICS_READER_URL -u ANALYTICS_TENANT_URL -u ANALYTICS_BACKUP_URL
+          npm test
+
+      # On VPS 1 a superuser (Jom) runs this once per environment; here the
+      # container's superuser does it so the analytics migrations can grant.
+      - name: Bootstrap analytics roles (superuser)
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -d platform_ci \
+            -v env=ci \
+            -v writer_pw=ci-writer-password-only \
+            -v reader_pw=ci-reader-password-only \
+            -v tenant_pw=ci-tenant-password-only \
+            -v backup_pw=ci-backup-password-only \
+            -f analytics-db/bootstrap-roles.sql
+
+      - name: Apply migrations (deploy-migrate, as Railway runs it)
+        run: npx tsx prisma/deploy-migrate.ts
+
+      - name: Schema drift check
+        run: npx tsx prisma/check-drift.ts
+
+      # The canary seed needs a team ADMIN; the CI database starts empty.
+      - name: Create CI admin
+        run: npm run admin:create -- --email ci-admin@example.test --name "CI Admin"
+        env:
+          ADMIN_PASSWORD: ci-admin-password-only
+
+      - name: Seed canary data
+        run: npm run db:seed:canary
+
+      - name: Tenant / RLS integration tests
+        run: npm run test:tenant
+
+      - name: Task completion triggers
+        run: npm run test:completion
+
+      - name: Dashboard pulse aggregates
+        run: npm run test:pulse
+        env:
+          TZ: UTC
+
+      - name: Bounded lists (My Tasks, Projects)
+        run: npm run test:lists
+
+      - name: Overdue job and notification check
+        run: npm run test:notifications
+
+      - name: Foreign key index coverage
+        run: npm run test:fk-indexes
+
+      - name: Client data sources (B1)
+        run: npm run test:data-sources
+
+      - name: Retention rules
+        run: npm run test:retention
+
+      - name: Platform health reconcile
+        run: npm run test:health
+
+      # Must run, not skip: the suite fails when CI=true and the bootstrap is missing.
+      - name: Analytics roles and grants (C1)
+        run: npm run test:analytics-roles
+
+      # pg_dump must match the server's major version, so use the one inside the
+      # Postgres service container (the runner's client may be older).
+      - name: pg_dump from the Postgres image
+        run: |
+          printf '#!/bin/sh\nexec docker exec -i %s pg_dump "$@"\n' "${{ job.services.postgres.id }}" | sudo tee /usr/local/bin/pg_dump_server >/dev/null
+          sudo chmod +x /usr/local/bin/pg_dump_server
+          pg_dump_server --version
+
+      # Must run, not skip: the suite fails when CI=true and anything is missing.
+      - name: Analytics schema, RLS and partitions (C2)
+        run: npm run test:analytics-schema
+        env:
+          PG_DUMP_BIN: pg_dump_server
+
+      # Must run, not skip: the suite fails when CI=true and anything is missing.
+      - name: Analytics load engine (C3)
+        run: npm run test:analytics-load
+
+      - name: Analytics retention and fetch failures (C5)
+        run: npm run test:analytics-jobs
+
+      - name: Analytics fetch → load (C4)
+        run: npm run test:analytics-fetch
+
+      - name: Analytics pages read the store (C6a)
+        run: npm run test:analytics-read
+
+      - name: Build
+        run: npm run build

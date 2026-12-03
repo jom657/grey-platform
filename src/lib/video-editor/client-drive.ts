@@ -5,7 +5,7 @@
 // (pickedByAgent) and downloads through the normal sources route (EXIF dropped).
 import type { drive_v3 } from "googleapis";
 import prisma from "@/lib/prisma";
-import { getDriveClient } from "@/lib/google-drive";
+import type { ClientDrive } from "@/lib/platform/client-drive";
 import { kindOf, limits, type SourceKind } from "@/lib/video-editor/sources";
 
 export const DRIVE_CALL_CAP = 300; // list + search + preview + pick calls per run
@@ -158,10 +158,9 @@ const node = (f: drive_v3.Schema$File): DriveNode => ({
   parents: f.parents ?? [],
 });
 
-/** The real Drive behind DriveApi (agency Google account). */
-export function driveApi(): DriveApi {
-  const d = getDriveClient();
-  if (!d) throw new ClientDriveError("Google Drive is not configured", 503);
+/** The real Drive behind DriveApi: the client's own account (house env Drive or the grey account). */
+export function driveApi(cd: ClientDrive): DriveApi {
+  const d = cd.drive;
   return {
     get: async (id) => node((await d.files.get({ fileId: id, fields: FIELDS, supportsAllDrives: true })).data),
     children: async (folderId) => {

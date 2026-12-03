@@ -54,18 +54,18 @@ function rateColor(rate: number): string {
 }
 
 export function LlmVisibilityView({
-  magnetClientId,
+  clientId,
   meta,
   scopeLabel,
 }: {
-  magnetClientId: number | null;
+  clientId: string | null;
   meta: SourceMeta;
   scopeLabel?: string;
 }) {
-  const cacheKey = magnetClientId != null ? `llm-visibility:${magnetClientId}` : null;
+  const cacheKey = clientId != null ? `llm-visibility:${clientId}` : null;
   const { data, error, pending, refresh } = useOnDemandData<LlmVisibilityResult>(
     cacheKey,
-    (refresh) => getLlmVisibility(magnetClientId as number, { refresh })
+    (refresh) => getLlmVisibility(clientId as string, { refresh })
   );
 
   const notConfigured = (reason: string) => {

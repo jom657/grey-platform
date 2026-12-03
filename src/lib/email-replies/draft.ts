@@ -2,7 +2,6 @@
 // Nothing here sends email.
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { isWhiteLabelTask } from "@/lib/agencies/agency";
 import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import { buildDraftContext } from "@/lib/email-replies/context";
 import { buildDraftPrompt, parseDraft } from "@/lib/email-replies/prompt";
@@ -17,7 +16,8 @@ export async function requestDraft(
 ): Promise<{ replyId: string }> {
   const task = await prisma.task.findUnique({ where: { id: taskId }, select: { sourceThreadId: true } });
   if (!task?.sourceThreadId) throw new Error("This task is not an email task");
-  if (await isWhiteLabelTask(taskId)) throw new Error("White label client: replies can't be sent from MagnetOS");
+  // Every agency's email tasks get drafts (E2); the send checks the agency's own
+  // Gmail and its client-email notice.
   const threadId = task.sourceThreadId;
   const created = await prisma.$transaction(async (tx) => {
     await tx.emailReply.updateMany({

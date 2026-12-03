@@ -6,7 +6,7 @@ export const CLIENT_TICKET_COLUMNS = [
   { name: "New",         position: 0, color: "#6366f1" },
   { name: "In Review",   position: 1, color: "#f59e0b" },
   { name: "In Progress", position: 2, color: "#3b82f6" },
-  { name: "Done",        position: 3, color: "#22c55e" },
+  { name: "Done",        position: 3, color: "#22c55e", isDone: true },
 ] as const;
 
 export interface EnsureSubprojectResult {
@@ -51,6 +51,7 @@ export async function ensureClientRequestsSubproject(
         name: c.name,
         position: c.position,
         color: c.color,
+        isDone: "isDone" in c ? c.isDone : false,
       })),
     });
 

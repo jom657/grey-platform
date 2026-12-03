@@ -10,6 +10,16 @@ import { CatalogProvider } from "@/components/onboarding/catalog-context";
 import { scopedFeatures } from "@/lib/agencies/features";
 import { getAgencyScope } from "@/lib/agencies/scope";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { BrandProvider } from "@/components/shared/brand-context";
+import { getPlatformBrand } from "@/lib/platform/brand";
+import { AgencyWorkspaceBanner } from "@/components/shared/AgencyWorkspaceBanner";
+import { ModulesProvider } from "@/components/shared/modules-context";
+import { enabledModuleKeys } from "@/lib/platform/modules";
+import { clientPortalBrand } from "@/lib/platform/agency-brand";
+
+function pickBrand(b: { name: string; logoLightUrl: string | null; logoDarkUrl: string | null }) {
+  return { name: b.name, logoLightUrl: b.logoLightUrl, logoDarkUrl: b.logoDarkUrl };
+}
 
 export default async function DashboardLayout({
   children,
@@ -51,12 +61,27 @@ export default async function DashboardLayout({
     : [[], null];
   const enabledFeatures = await scopedFeatures(agencyScope);
 
+  // The client portal (CLIENT role) shows its agency's brand, sidebar included
+  // (E2): the agency of the client's oldest portal project. The team keeps the
+  // platform brand.
+  // A CLIENT with no project yet gets the neutral platform name, never the
+  // house name (E2 review). The team sees the platform name too: no team
+  // screen says "Magnet" (operator console final review I4, the Templates
+  // email preview and the project Muse card read houseName).
+  const isClientUser = currentUser?.role === "CLIENT";
+  const agencyBrand = isClientUser ? await clientPortalBrand(session.user.id) : null;
+  const platform = pickBrand(getPlatformBrand());
+  const brand = agencyBrand
+    ? { name: agencyBrand.name, logoLightUrl: agencyBrand.logoUrl, logoDarkUrl: agencyBrand.logoUrl, houseName: agencyBrand.name }
+    : { ...platform, houseName: platform.name };
+
   // Loaded once (per-request cached) so every client component under the
   // dashboard can read the DB onboarding catalog via useCatalog().
   const catalog = await loadCatalog();
 
   return (
-    <>
+    <BrandProvider brand={brand}>
+      <ModulesProvider enabled={enabledModuleKeys()}>
       {/* Scoped scroll lockdown — only applies while a dashboard route is
           mounted, so landing/auth pages keep their natural body scroll. */}
       <style>{`html, body { height: 100%; overflow: hidden; }`}</style>
@@ -88,6 +113,15 @@ export default async function DashboardLayout({
               the lifted-glass palette. Light mode is unaffected. See
               docs/ui-patterns.md "App canvas theme" for the full reference. */}
           <main className="app-canvas flex-1 overflow-auto">
+            {/* Team only, while one agency is chosen in the switcher. */}
+            {isTeam && agencyScope && (
+              <AgencyWorkspaceBanner
+                agency={agencies.find((a) => a.id === agencyScope) ?? null}
+                canPreview={currentUser?.role === "ADMIN"}
+              />
+            )}
+            {/* Team: the platform brand (house name only here, never in the root
+                layout). Client portal: its agency's brand. */}
             <CatalogProvider catalog={catalog}>{children}</CatalogProvider>
           </main>
         </div>
@@ -99,6 +133,7 @@ export default async function DashboardLayout({
           <TaskSelectionBar />
         )}
       </div>
-    </>
+      </ModulesProvider>
+    </BrandProvider>
   );
 }

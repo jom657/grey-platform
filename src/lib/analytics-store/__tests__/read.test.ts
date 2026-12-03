@@ -1,0 +1,475 @@
+// Analytics store reader (Task C6a): the Analytics pages read the analytics_api
+// views, keyed on ClientAccount, for every client the same way (Magnet's and a
+// grey-account agency's). Unit tests with a fake query surface; the RLS path is
+// covered against a real database by read.integration.test.ts.
+
+jest.mock("@/lib/analytics-store/db", () => ({
+  withReader: jest.fn(),
+  withTenantRead: jest.fn(),
+}));
+jest.mock("@/lib/bing/api", () => ({
+  ...jest.requireActual("@/lib/bing/api"),
+  isBingConfigured: jest.fn(() => false),
+  fetchBingRankAndTraffic: jest.fn(async () => []),
+}));
+jest.mock("@/lib/crm/opportunities", () => ({ buildOpportunitiesSection: jest.fn() }));
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: { clientAccount: { findMany: jest.fn() } },
+}));
+
+import prisma from "@/lib/prisma";
+import { withReader, withTenantRead } from "@/lib/analytics-store/db";
+import {
+  loadStoreClients,
+  platformLinks,
+  readClientRows,
+  readDetailed,
+  readHealthInputs,
+  readKpis,
+  storeAccessFor,
+  withStore,
+  type StoreClient,
+} from "@/lib/analytics-store/read";
+import { buildClientHealth } from "@/lib/analytics/health-score";
+import { clearBingCache, findStaleSources } from "@/lib/analytics-store/read";
+import * as bing from "@/lib/bing/api";
+import { buildOpportunitiesSection } from "@/lib/crm/opportunities";
+import type { WindowRange } from "@/lib/analytics/types";
+
+const findMany = prisma.clientAccount.findMany as unknown as jest.Mock;
+
+const WIN: WindowRange = {
+  currentStart: "2026-11-01",
+  currentEnd: "2026-11-08",
+  priorStart: "2026-10-25",
+  priorEnd: "2026-11-01",
+  days: 7,
+};
+
+/** Magnet Marketing's own client: connects its own sources like any agency. */
+const magnetClient: StoreClient = {
+  id: "ca_magnet_1",
+  clientKey: 11,
+  agencyId: "agency_magnet",
+  agencyKey: 1,
+  businessName: "Acme Plumbing",
+  website: "https://acmeplumbing.example",
+  status: "ACTIVE",
+  lsaCustomerIds: [],
+  sources: [
+    { sourceId: 101, kind: "GOOGLE_GSC", externalId: "sc-domain:acmeplumbing.example", label: null },
+    { sourceId: 102, kind: "FACEBOOK_ADS", externalId: "act_1", label: "Acme FB" },
+    { sourceId: 103, kind: "GHL", externalId: "loc_1", label: null },
+  ],
+};
+
+/** A white-label agency's client on the grey account: GSC + Google Ads only. */
+const greyClient: StoreClient = {
+  id: "ca_grey_1",
+  clientKey: 22,
+  agencyId: "agency_grey",
+  agencyKey: 2,
+  businessName: "Bright Dental",
+  website: "https://brightdental.example",
+  status: "ACTIVE",
+  lsaCustomerIds: [],
+  sources: [
+    { sourceId: 201, kind: "GOOGLE_GSC", externalId: "https://brightdental.example/", label: null },
+    { sourceId: 202, kind: "GOOGLE_ADS", externalId: "1234567890", label: "Bright Ads" },
+  ],
+};
+
+const bareClient: StoreClient = { ...greyClient, id: "ca_bare", clientKey: 33, sources: [] };
+
+type Call = { sql: string; params: unknown[] };
+
+/** A fake query surface: `handler` returns rows per statement; every call is recorded. */
+function fakeQ(handler: (sql: string, params: unknown[]) => Record<string, unknown>[] = () => []) {
+  const calls: Call[] = [];
+  return {
+    calls,
+    q: {
+      query: jest.fn(async (sql: string, params: unknown[] = []) => {
+        calls.push({ sql, params });
+        return { rows: handler(sql, params) };
+      }),
+    } as never,
+  };
+}
+
+/** A per-source totals row in the shape windowTotals reads (c_<col> current, p_<col> prior). */
+function totalsRow(sourceId: number, cur: Record<string, number>, pri: Record<string, number> = {}) {
+  const row: Record<string, unknown> = { source_id: sourceId };
+  for (const [k, v] of Object.entries(cur)) row[`c_${k}`] = v;
+  for (const [k, v] of Object.entries(pri)) row[`p_${k}`] = v;
+  return row;
+}
+
+const isTotals = (sql: string, view: string) => sql.includes(`analytics_api.${view} `) && /GROUP BY source_id/.test(sql);
+
+function expectOnlyApiViews(calls: Call[]) {
+  expect(calls.length).toBeGreaterThan(0);
+  for (const c of calls) {
+    expect(c.sql).toMatch(/analytics_api\./);
+    expect(c.sql).not.toMatch(/analytics_(fact|agg|dim|meta)\./);
+    expect(c.sql).not.toMatch(/magnet|gsc_by_date|ga_key_metrics|fb_ads\b/i);
+    // Every statement is scoped to the requested clients' keys and sources.
+    expect(c.sql).toMatch(/client_key = ANY\(\$1::int\[\]\)/);
+    expect(c.sql).toMatch(/source_id = ANY\(\$2::int\[\]\)/);
+  }
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+describe("withStore / storeAccessFor", () => {
+  it("team reads use the reader login; agency-reachable reads use the tenant login for the client's agency", async () => {
+    (withReader as jest.Mock).mockImplementation((fn) => fn("READER"));
+    (withTenantRead as jest.Mock).mockImplementation((key, fn) => fn(`TENANT:${key}`));
+    await expect(withStore({ kind: "team" }, async (q) => q)).resolves.toBe("READER");
+    await expect(withStore({ kind: "tenant", agencyKey: 2 }, async (q) => q)).resolves.toBe("TENANT:2");
+    expect(withTenantRead).toHaveBeenCalledWith(2, expect.any(Function));
+  });
+
+  it("a client user reads through the tenant path of their client's agency, never the reader", () => {
+    expect(storeAccessFor([greyClient], { team: false })).toEqual({ kind: "tenant", agencyKey: 2 });
+    expect(storeAccessFor([magnetClient], { team: false })).toEqual({ kind: "tenant", agencyKey: 1 });
+    expect(storeAccessFor([magnetClient, greyClient], { team: true })).toEqual({ kind: "team" });
+  });
+
+  it("refuses a tenant read that spans two agencies", () => {
+    expect(() => storeAccessFor([magnetClient, greyClient], { team: false })).toThrow(/one agency/);
+  });
+});
+
+describe("loadStoreClients", () => {
+  it("keys on ClientAccount, enforces tool:analytics, and keeps only active, unreleased sources", async () => {
+    findMany.mockResolvedValue([
+      {
+        id: "ca_grey_1",
+        analyticsKey: 22,
+        agencyId: "agency_grey",
+        businessName: "Bright Dental",
+        website: null,
+        status: "ACTIVE",
+        lsaCustomerId: "111, 222",
+        agency: { analyticsKey: 2 },
+        dataSources: [
+          {
+            service: "GOOGLE_GSC",
+            ids: [
+              { analyticsKey: 201, service: "GOOGLE_GSC", externalId: "https://b.example/", label: null, active: true, releasedAt: null },
+              { analyticsKey: 209, service: "GOOGLE_GSC", externalId: "old~released~x", label: null, active: true, releasedAt: new Date() },
+              { analyticsKey: 210, service: "GOOGLE_GSC", externalId: "off", label: null, active: false, releasedAt: null },
+            ],
+          },
+        ],
+      },
+    ]);
+    const out = await loadStoreClients({ agencyId: "agency_grey" });
+    const where = findMany.mock.calls[0][0].where;
+    expect(JSON.stringify(where)).toContain("tool:analytics");
+    expect(JSON.stringify(where)).toContain("agency_grey");
+    expect(JSON.stringify(where)).not.toContain("magnetClientId");
+    expect(out).toEqual([
+      {
+        id: "ca_grey_1",
+        clientKey: 22,
+        agencyId: "agency_grey",
+        agencyKey: 2,
+        businessName: "Bright Dental",
+        website: null,
+        status: "ACTIVE",
+        lsaCustomerIds: ["111", "222"],
+        sources: [{ sourceId: 201, kind: "GOOGLE_GSC", externalId: "https://b.example/", label: null }],
+      },
+    ]);
+  });
+});
+
+describe("platformLinks", () => {
+  it("a source the client hasn't connected is not connected", () => {
+    expect(platformLinks(greyClient)).toMatchObject({
+      gsc: true,
+      googleAds: true,
+      fb: false,
+      ga: false,
+      gbp: false,
+      ghl: false,
+      lsa: false,
+    });
+    expect(platformLinks(magnetClient)).toMatchObject({ gsc: true, fb: true, ghl: true, googleAds: false });
+    expect(Object.values(platformLinks(bareClient)).some(Boolean)).toBe(false);
+  });
+
+  it("LSA counts as connected when an Ads source is one of the client's LSA customers", () => {
+    expect(platformLinks({ ...greyClient, lsaCustomerIds: ["1234567890"] }).lsa).toBe(true);
+  });
+});
+
+describe("readKpis", () => {
+  it("reads every client from the store the same way, through analytics_api views only", async () => {
+    const { q, calls } = fakeQ((sql) => {
+      if (isTotals(sql, "fb_day")) return [totalsRow(102, { cost_micros: 12_500_000 }, { cost_micros: 10_000_000 })];
+      if (isTotals(sql, "ads_day")) return [totalsRow(202, { cost_micros: 7_500_000 }, { cost_micros: 0 })];
+      if (isTotals(sql, "forms_day")) return [totalsRow(103, { submissions: 4 }, { submissions: 2 })];
+      if (isTotals(sql, "lsa_day")) return [totalsRow(202, { leads: 3 }, { leads: 1 })];
+      if (isTotals(sql, "gsc_day"))
+        return [
+          totalsRow(101, { clicks: 10, impressions: 100 }, { clicks: 5, impressions: 50 }),
+          totalsRow(201, { clicks: 20, impressions: 400 }, { clicks: 20, impressions: 300 }),
+        ];
+      return [];
+    });
+    const k = await readKpis(q, [magnetClient, { ...greyClient, lsaCustomerIds: ["123-456-7890"] }], WIN);
+    expect(k.spend).toMatchObject({ current: 20, prior: 10, fb: 12.5, google: 7.5, deltaPct: 100 });
+    expect(k.leads).toMatchObject({ current: 7, prior: 3, ghlForms: 4, lsa: 3 });
+    expect(k.gscClicks).toMatchObject({ current: 30, prior: 25 });
+    expect(k.gscImpressions).toMatchObject({ current: 500, prior: 350 });
+    expect(k.leadsByDay).toHaveLength(7);
+    expectOnlyApiViews(calls);
+    // Both agencies' client keys are in scope; no GA / GBP source → no query.
+    expect(calls.some((c) => (c.params[0] as number[]).includes(11) && (c.params[0] as number[]).includes(22))).toBe(true);
+    expect(calls.some((c) => /analytics_api\.(ga_day|gbp_metric_day)/.test(c.sql))).toBe(false);
+  });
+
+  it("a client with nothing connected runs no query and reads zero", async () => {
+    const { q, calls } = fakeQ();
+    const k = await readKpis(q, [bareClient], WIN);
+    expect(calls).toHaveLength(0);
+    expect(k.spend.current).toBe(0);
+    expect(k.gbpActions.hasData).toBe(false);
+  });
+});
+
+describe("readClientRows", () => {
+  it("attributes each source's totals to its own ClientAccount", async () => {
+    const { q } = fakeQ((sql) => {
+      if (isTotals(sql, "fb_day")) return [totalsRow(102, { cost_micros: 1_000_000 })];
+      if (isTotals(sql, "ads_day")) return [totalsRow(202, { cost_micros: 3_000_000 })];
+      if (isTotals(sql, "gsc_day")) return [totalsRow(101, { clicks: 7 }), totalsRow(201, { clicks: 9 })];
+      return [];
+    });
+    const rows = await readClientRows(q, [magnetClient, greyClient], WIN);
+    expect(rows).toEqual([
+      expect.objectContaining({ clientId: "ca_magnet_1", spend: 1, gscClicks: 7 }),
+      expect.objectContaining({ clientId: "ca_grey_1", spend: 3, gscClicks: 9 }),
+    ]);
+  });
+});
+
+describe("health score on the store", () => {
+  it("skips sources a client hasn't connected", async () => {
+    const { q } = fakeQ((sql) => {
+      if (isTotals(sql, "gsc_day"))
+        return [totalsRow(201, { clicks: 200, impressions: 4000, position_x_impr: 20000 }, { clicks: 100, impressions: 2000, position_x_impr: 12000 })];
+      if (isTotals(sql, "ads_day"))
+        return [totalsRow(202, { conversions: 10, interactions: 500, clicks: 400, phone_calls: 2 }, { conversions: 10, interactions: 500, clicks: 400, phone_calls: 2 })];
+      return [];
+    });
+    const inputs = await readHealthInputs(q, [greyClient], WIN);
+    expect(inputs[0].present).toEqual({ gsc: true, ga: false, ads: true, lsa: false, gbp: false });
+    const health = buildClientHealth(
+      inputs.map((i) => ({ ...i, projectId: null, projectName: null })),
+      "Last 7 days"
+    );
+    const row = health.rows[0];
+    expect(row.clientId).toBe("ca_grey_1");
+    // Traffic is GSC clicks only (GA absent, not scored as a 0 → 0 drop).
+    expect(row.subScores.traffic).not.toBeNull();
+    expect(row.totals.gaUsersCurrent).toBe(0);
+    expect(row.tier).not.toBe("no-data");
+  });
+
+  it("an absent source never counts even if totals arrive for it", () => {
+    const totals = {
+      gscPositionCurrent: null, gscPositionPrior: null, gscImpressionsCurrent: 0, gscImpressionsPrior: 0,
+      gscClicksCurrent: 0, gscClicksPrior: 0, gaUsersCurrent: 900, gaUsersPrior: 100,
+      lsaLeadsCurrent: 0, lsaLeadsPrior: 0, adsConversionsCurrent: 0, adsConversionsPrior: 0,
+      adsPhoneCallsCurrent: 0, adsPhoneCallsPrior: 0, adsConvRateCurrent: 0, adsConvRatePrior: 0,
+      adsInteractionsCurrent: 0, adsInteractionsPrior: 0, adsClicksCurrent: 0, adsClicksPrior: 0,
+      gbpViewsCurrent: 0, gbpViewsPrior: 0, gbpCallsDirectionsCurrent: 0, gbpCallsDirectionsPrior: 0,
+    };
+    const absent = { gsc: false, ga: false, ads: false, lsa: false, gbp: false };
+    const h = buildClientHealth(
+      [{ clientId: "c", businessName: "C", projectId: null, projectName: null, totals, present: absent }],
+      "x"
+    );
+    expect(h.rows[0].tier).toBe("no-data");
+    expect(h.portfolioScore).toBeNull();
+  });
+});
+
+describe("readDetailed", () => {
+  it("renders unconnected sources empty and only queries the connected ones", async () => {
+    const { q, calls } = fakeQ((sql) => {
+      if (isTotals(sql, "gsc_day"))
+        return [totalsRow(201, { clicks: 20, impressions: 400, position_x_impr: 2000 }, { clicks: 10, impressions: 200, position_x_impr: 1200 })];
+      return [];
+    });
+    const d = await readDetailed(q, [{ ...greyClient, sources: [greyClient.sources[0]] }], WIN, "Bright Dental");
+    expect(d.configured).toBe(true);
+    expect(d.scopeLabel).toBe("Bright Dental");
+    expect(d.gsc.summary).toEqual({ clicks: 20, impressions: 400, ctr: 0.05, avgPosition: 5 });
+    expect(d.gsc.priorSummary?.avgPosition).toBe(6);
+    expect(d.fbAds.perAccount).toEqual([]);
+    expect(d.gbp.connected).toBe(false);
+    expect(d.lsa.customerIds).toEqual([]);
+    expect(d.ghlOpportunities).toBeNull();
+    expectOnlyApiViews(calls);
+    expect(calls.some((c) => /analytics_api\.(fb_|ads_|ga_|gbp_|lsa_|calls_|forms_|ghl_|callrail_)/.test(c.sql))).toBe(false);
+  });
+});
+
+// ── Review fixes (C6a fix round 1) ────────────────────────────────────────────
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+
+describe("I1: metrics the store doesn't hold are not available, never 0", () => {
+  it("Ads impression share, form mediums and LSA credit state come back null", async () => {
+    const { q } = fakeQ();
+    const c = { ...greyClient, lsaCustomerIds: ["1234567890"], sources: [...greyClient.sources, { sourceId: 203, kind: "GHL" as const, externalId: "loc_9", label: null }] };
+    const d = await readDetailed(q, [c], WIN, "x");
+    expect(d.googleAds.summary.search_impression_share).toBeNull();
+    expect(d.googleAds.priorSummary?.search_impression_share).toBeNull();
+    expect(d.ghlForms.byMedium).toBeNull();
+    expect(d.ghlForms.byPageVisitType).toBeNull();
+    expect(d.lsa.byCreditState).toBeNull();
+  });
+});
+
+describe("I2: Facebook reach is the max daily reach per account", () => {
+  it("takes MAX(reach_distinct) per account and sums accounts", async () => {
+    const two = { ...magnetClient, sources: [magnetClient.sources[1], { sourceId: 104, kind: "FACEBOOK_ADS" as const, externalId: "act_2", label: null }] };
+    const { q, calls } = fakeQ((sql) =>
+      isTotals(sql, "fb_day")
+        ? [totalsRow(102, { reach: 1000, impressions: 10000 }), totalsRow(104, { reach: 500, impressions: 5000 })]
+        : []
+    );
+    const d = await readDetailed(q, [two], WIN, "x");
+    const fbSql = calls.find((c) => isTotals(c.sql, "fb_day"))!.sql;
+    expect(fbSql).toMatch(/MAX\(reach_distinct\)/);
+    expect(fbSql).not.toMatch(/SUM\(reach_distinct\)/);
+    expect(d.fbAds.summary.reach).toBe(1500);
+    expect(d.fbAds.summary.frequency).toBe(10);
+  });
+});
+
+describe("I3: the portfolio's live Bing reads are capped and cached", () => {
+  beforeEach(() => {
+    clearBingCache();
+    (bing.isBingConfigured as jest.Mock).mockReturnValue(true);
+  });
+  afterEach(() => (bing.isBingConfigured as jest.Mock).mockReturnValue(false));
+
+  it("runs at most 4 at a time and reuses each client's result for 6 hours", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    (bing.fetchBingRankAndTraffic as jest.Mock).mockImplementation(async () => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight--;
+      return [];
+    });
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      ...bareClient,
+      id: `ca_${i}`,
+      website: `https://site${i}.example`,
+    }));
+    const { q } = fakeQ();
+    await readDetailed(q, many, WIN, "All clients");
+    expect(bing.fetchBingRankAndTraffic).toHaveBeenCalledTimes(10);
+    expect(peak).toBeLessThanOrEqual(4);
+    await readDetailed(q, many, WIN, "All clients");
+    expect(bing.fetchBingRankAndTraffic).toHaveBeenCalledTimes(10);
+  });
+});
+
+describe("I4: GBP staleness is judged against today", () => {
+  it("a lone location whose newest day is over 7 days old is stale", () => {
+    expect([...findStaleSources(new Map([[1, daysAgo(30)]]), daysAgo(0))]).toEqual([1]);
+    expect([...findStaleSources(new Map([[1, daysAgo(3)]]), daysAgo(0))]).toEqual([]);
+  });
+
+  it("a single client's dead location is marked stale and its numbers aren't shown as current", async () => {
+    const gbpClient = { ...bareClient, sources: [{ sourceId: 301, kind: "GOOGLE_GBP" as const, externalId: "loc-1", label: null }] };
+    const { q } = fakeQ((sql) => (/max\(day\)/.test(sql) && sql.includes("gbp_metric_day") ? [{ source_id: 301, latest: daysAgo(30) }] : []));
+    const d = await readDetailed(q, [gbpClient], WIN, "x");
+    expect(d.gbp.connected).toBe(true);
+    expect(d.gbp.hasData).toBe(false);
+    expect(d.gbp.stale).toEqual([{ locationId: "loc-1", businessName: gbpClient.businessName, lastDate: daysAgo(30) }]);
+  });
+});
+
+describe("Calls: HighLevel only, not available until HighLevel is fetched (live)", () => {
+  const prev = process.env.OUTBOUND_MODE;
+  afterEach(() => {
+    process.env.OUTBOUND_MODE = prev;
+  });
+  const both = {
+    ...magnetClient,
+    sources: [...magnetClient.sources, { sourceId: 105, kind: "CALLRAIL" as const, externalId: "co_1", label: null }],
+  };
+
+  it("outside live: no call query, shown as not available", async () => {
+    process.env.OUTBOUND_MODE = "off";
+    const { q, calls } = fakeQ();
+    const k = await readKpis(q, [both], WIN);
+    expect(k.calls.available).toBe(false);
+    const d = await readDetailed(q, [both], WIN, "x");
+    expect(d.ghlCalls.available).toBe(false);
+    expect(calls.some((c) => /analytics_api\.(calls_day|ghl_call|callrail_call)/.test(c.sql))).toBe(false);
+  });
+
+  it("in live: HighLevel calls only, never CallRail", async () => {
+    process.env.OUTBOUND_MODE = "live";
+    (buildOpportunitiesSection as jest.Mock).mockResolvedValue({ connected: true });
+    const { q, calls } = fakeQ((sql) => (isTotals(sql, "calls_day") ? [totalsRow(103, { calls: 4 })] : []));
+    const k = await readKpis(q, [both], WIN);
+    expect(k.calls).toMatchObject({ current: 4, available: true });
+    for (const c of calls.filter((x) => x.sql.includes("analytics_api.calls_day"))) expect(c.params[1]).toEqual([103]);
+    await readDetailed(q, [both], WIN, "x");
+    expect(calls.some((c) => c.sql.includes("analytics_api.callrail_call"))).toBe(false);
+  });
+});
+
+describe("M1: one LSA rule", () => {
+  it("LSA rows are read only for the Ads accounts listed as the client's LSA customers", async () => {
+    const { q, calls } = fakeQ();
+    await readKpis(q, [greyClient], WIN);
+    expect(calls.some((c) => c.sql.includes("analytics_api.lsa_day"))).toBe(false);
+    const listed = fakeQ();
+    await readKpis(listed.q, [{ ...greyClient, lsaCustomerIds: ["1234567890"] }], WIN);
+    expect(listed.calls.some((c) => c.sql.includes("analytics_api.lsa_day"))).toBe(true);
+  });
+});
+
+describe("M6: every agency, house included, needs tool:analytics", () => {
+  it("has no house exception in the client lookup", async () => {
+    findMany.mockResolvedValue([]);
+    await loadStoreClients({});
+    const where = JSON.stringify(findMany.mock.calls[0][0].where);
+    expect(where).toContain('"has":"tool:analytics"');
+    expect(where).not.toContain("HOUSE");
+  });
+});
+
+describe("M10: the live HighLevel revenue read runs only when OUTBOUND_MODE=live", () => {
+  const prev = process.env.OUTBOUND_MODE;
+  afterEach(() => {
+    process.env.OUTBOUND_MODE = prev;
+  });
+
+  it("is not available outside live, and runs in live", async () => {
+    process.env.OUTBOUND_MODE = "off";
+    const { q } = fakeQ();
+    const d = await readDetailed(q, [magnetClient], WIN, "x");
+    expect(buildOpportunitiesSection).not.toHaveBeenCalled();
+    expect(d.ghlOpportunities).toMatchObject({ connected: false, notAvailable: true });
+    process.env.OUTBOUND_MODE = "live";
+    (buildOpportunitiesSection as jest.Mock).mockResolvedValue({ connected: true });
+    await readDetailed(q, [magnetClient], WIN, "x");
+    expect(buildOpportunitiesSection).toHaveBeenCalledWith("loc_1", WIN, expect.any(Number));
+  });
+});

@@ -1,6 +1,7 @@
 import type { PhotoAutomationConfig } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { isDriveConfigured, extractFolderIdFromUrl } from "@/lib/google-drive";
+import { extractFolderIdFromUrl } from "@/lib/google-drive";
+import { DriveAccountError } from "@/lib/platform/client-drive";
 import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
 import { geocodeCity, getOrCreatePhotoConfig, parseGeoPoints, type GeoPoint } from "@/lib/photos/config";
 import { readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/clients/service-list";
@@ -98,7 +99,7 @@ export async function resolvePhotosFolder(clientAccountId: string, config: Photo
   const root =
     client?.project?.googleDriveFolderId ?? (client?.clientDrive ? extractFolderIdFromUrl(client.clientDrive) : null);
   if (!root) return null;
-  return (await findChildFolder(root, "Project Photos")) ?? root;
+  return (await findChildFolder(root, "Project Photos", { clientAccountId })) ?? root;
 }
 
 /**
@@ -126,7 +127,6 @@ export async function buildRunContext(clientAccountId: string): Promise<RunConte
   const block = (reason: string): RunContext => ({ ...base, blocked: reason });
 
   if (!client) return block("Client not found");
-  if (!isDriveConfigured()) return block("Google Drive is not configured in MagnetOS");
   if (base.services.length === 0) {
     // Once: clean answers in the onboarding form are saved to AI Context. AI is
     // never called from a run; the team triggers it from Tools → Photos.
@@ -148,22 +148,30 @@ export async function buildRunContext(clientAccountId: string): Promise<RunConte
   base.defaultCity = pickDefaultCity(base.geoPoints, client.address);
   const [gbpLocationName] = await getClientGbpLocationNames(clientAccountId);
   if (!gbpLocationName) return block("No GBP location linked to this client (Tools → GBP)");
-  const photosFolderId = await resolvePhotosFolder(clientAccountId, config);
-  if (!photosFolderId)
-    return block("No Drive folder for this client (set the project's Drive folder or Photo settings → photos folder)");
+  // House clients: env Drive. Agency clients: the grey account's Drive; with none
+  // connected (or OUTBOUND_MODE blocking it) the run is blocked, never the env Drive.
+  const owner = { clientAccountId };
+  let photosFolderId: string | null;
+  let optimizedFolderId: string;
+  let images: Awaited<ReturnType<typeof listImagesRecursive>>;
+  try {
+    photosFolderId = await resolvePhotosFolder(clientAccountId, config);
+    if (!photosFolderId)
+      return block("No Drive folder for this client (set the project's Drive folder or Photo settings → photos folder)");
 
-  const optimizedFolderId = config.optimizedFolderId ?? (await ensureChildFolder(photosFolderId, OPTIMIZED_FOLDER_NAME));
-  if (optimizedFolderId !== config.optimizedFolderId || photosFolderId !== config.photosFolderId) {
-    await prisma.photoAutomationConfig.update({ where: { id: config.id }, data: { optimizedFolderId, photosFolderId } });
+    optimizedFolderId = config.optimizedFolderId ?? (await ensureChildFolder(photosFolderId, OPTIMIZED_FOLDER_NAME, owner));
+    if (optimizedFolderId !== config.optimizedFolderId || photosFolderId !== config.photosFolderId) {
+      await prisma.photoAutomationConfig.update({ where: { id: config.id }, data: { optimizedFolderId, photosFolderId } });
+    }
+    images = await listImagesRecursive(photosFolderId, optimizedFolderId, 4, owner);
+  } catch (err) {
+    if (err instanceof DriveAccountError) return block(err.message);
+    throw err;
   }
-
-  const [images, known] = await Promise.all([
-    listImagesRecursive(photosFolderId, optimizedFolderId),
-    prisma.photoCandidate.findMany({
-      where: { clientAccountId },
-      select: { sourceFileId: true, status: true, score: true, runsHeld: true },
-    }),
-  ]);
+  const known = await prisma.photoCandidate.findMany({
+    where: { clientAccountId },
+    select: { sourceFileId: true, status: true, score: true, runsHeld: true },
+  });
   const byId = new Map(known.map((k) => [k.sourceFileId, k]));
   const candidates: RunCandidate[] = images
     .filter((img) => {

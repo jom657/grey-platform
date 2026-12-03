@@ -18,7 +18,7 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured: jest.fn(() => true), magnetQuery: jest.fn() }));
-jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn(() => true) }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn(async () => true), isGbpSetUp: () => true }));
 jest.mock("@/lib/gbp/linkage", () => ({ resolveGbpLinkage: jest.fn(), getClientGbpLocationNames: jest.fn() }));
 jest.mock("@/lib/automations/run-client", () => ({
   ACTIVE_RUN_WINDOW_MS: 20 * 60_000,

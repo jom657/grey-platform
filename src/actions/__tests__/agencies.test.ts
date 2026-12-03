@@ -16,6 +16,7 @@ jest.mock("@/lib/prisma", () => ({
     },
     agencyConnection: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(async () => null),
       findMany: jest.fn(),
       upsert: jest.fn(),
       deleteMany: jest.fn(),
@@ -25,16 +26,38 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/agencies/connections", () => ({
   ...jest.requireActual("@/lib/agencies/connections"),
   saveConnection: jest.fn(),
+  getConnectionSecrets: jest.fn(),
 }));
+jest.mock("@/lib/whatsapp/group-policy", () => ({ whatsappModeFor: jest.fn(async () => "READ_ONLY") }));
+jest.mock("@/lib/platform/connections", () => {
+  const getPlatformConnection = jest.fn(async () => null);
+  return {
+    ...jest.requireActual("@/lib/platform/connections"),
+    getPlatformConnection,
+    // hasWorkingGoogle runs the resolver's walk (B3 review), which reads the grey
+    // grant's state; it follows getPlatformConnection here.
+    platformConnectionState: jest.fn(async (service: string) =>
+      service === "GOOGLE" && (await getPlatformConnection())
+        ? { id: "pc_google", status: "CONNECTED", accountEmail: "info@team.marketing", secrets: {} }
+        : null,
+    ),
+  };
+});
 jest.mock("@/lib/callrail/client", () => ({ listAccounts: jest.fn() }));
 jest.mock("@/lib/whatsapp/provider/whapi", () => ({ checkWhapiToken: jest.fn() }));
+jest.mock("@/lib/platform-health/after-fix", () => ({
+  ...jest.requireActual("@/lib/platform-health/after-fix"),
+  reconcileAfterFix: jest.fn(async () => {}),
+}));
 
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { saveConnection } from "@/lib/agencies/connections";
+import { getConnectionSecrets, saveConnection } from "@/lib/agencies/connections";
+import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
 import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
+import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import {
   createAgency,
   deleteAgency,
@@ -42,8 +65,10 @@ import {
   getAgencyDetail,
   listAgencies,
   saveCallrailConnection,
+  saveLsaPortalConnection,
   saveWhatsappConnection,
   setAgencyFeatures,
+  setWhatsappMode,
   updateAgency,
 } from "@/actions/agencies";
 
@@ -107,7 +132,8 @@ describe("agency records", () => {
       brandName: "Kogan",
       reportEmail: null,
       kind: "WHITE_LABEL",
-      features: ["tool:lsa", "tool:gbp"],
+      // tool:analytics is on by default for new agencies (parity spec §6.4, C4).
+      features: ["tool:lsa", "tool:gbp", "tool:analytics"],
     });
   });
 
@@ -126,6 +152,34 @@ describe("agency records", () => {
   it("never updates kind", async () => {
     await updateAgency("a1", { brandName: "New", kind: "HOUSE" } as never);
     expect(db.agency.update.mock.calls[0][0].data).not.toHaveProperty("kind");
+  });
+
+  it("saves the client reply-to address (Task E1), trimmed and lower-cased; blank clears it", async () => {
+    expect(await updateAgency("a1", { replyToEmail: "  Team@Bravo.test " })).toEqual({ ok: true });
+    expect(db.agency.update.mock.calls[0][0].data).toEqual({ replyToEmail: "team@bravo.test" });
+    expect(await updateAgency("a1", { replyToEmail: "  " })).toEqual({ ok: true });
+    expect(db.agency.update.mock.calls[1][0].data).toEqual({ replyToEmail: null });
+  });
+
+  it("saving a reply-to re-checks the agency's client email problem at once (final review I3)", async () => {
+    await updateAgency("a1", { replyToEmail: "team@bravo.test" });
+    expect(reconcileAfterFix).toHaveBeenCalledWith(["sender:a1"]);
+    (reconcileAfterFix as jest.Mock).mockClear();
+    await updateAgency("a1", { brandName: "New" });
+    expect(reconcileAfterFix).not.toHaveBeenCalled();
+  });
+
+  it("refuses a reply-to that isn't one plain address (it goes in a header)", async () => {
+    for (const bad of ["nope", "a@b.test\r\nBcc: x@evil.test", "A <a@b.test>", "a@b.test, c@d.test"]) {
+      expect(await updateAgency("a1", { replyToEmail: bad })).toMatchObject({ ok: false });
+    }
+    expect(db.agency.update).not.toHaveBeenCalled();
+  });
+
+  it("only the team sets the reply-to address", async () => {
+    as("CLIENT");
+    await expect(updateAgency("a1", { replyToEmail: "x@y.test" })).rejects.toThrow("Forbidden");
+    expect(db.agency.update).not.toHaveBeenCalled();
   });
 
   it("refuses to delete the house agency", async () => {
@@ -178,6 +232,40 @@ describe("connections", () => {
     expect(db.agencyConnection.findMany.mock.calls[0][0].select.secretsEnc).toBeUndefined();
   });
 
+  describe("work on the platform grey account (onPlatform)", () => {
+    const platConn = jest.requireMock("@/lib/platform/connections").getPlatformConnection as jest.Mock;
+    beforeEach(() => {
+      db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", name: "K", brandName: "K", features: ["tool:gbp"] });
+      db.agencyConnection.findUnique.mockResolvedValue(null);
+    });
+
+    it("is true with no own GBP row and the platform account connected", async () => {
+      db.agencyConnection.findMany.mockResolvedValue([]);
+      platConn.mockResolvedValue({ refreshToken: "rt", accountEmail: "info@team.marketing" });
+      expect((await getAgencyDetail("a1"))?.onPlatform).toEqual(["GOOGLE_GBP", "GOOGLE_GMAIL", "GOOGLE_DRIVE"]);
+    });
+
+    it("is false when the platform account isn't connected", async () => {
+      db.agencyConnection.findMany.mockResolvedValue([]);
+      platConn.mockResolvedValue(null);
+      expect((await getAgencyDetail("a1"))?.onPlatform).toEqual([]);
+    });
+
+    it("is false when the agency has its own GBP login, even a broken one", async () => {
+      db.agencyConnection.findMany.mockResolvedValue([{ id: "g", service: "GOOGLE_GBP", status: "BROKEN" }]);
+      db.agencyConnection.findUnique.mockResolvedValue({ status: "BROKEN" });
+      platConn.mockResolvedValue({ refreshToken: "rt", accountEmail: "info@team.marketing" });
+      expect((await getAgencyDetail("a1"))?.onPlatform).not.toContain("GOOGLE_GBP");
+    });
+
+    it("applies to the house agency like any agency (Magnet is a regular agency)", async () => {
+      db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE", name: "M", brandName: "M", features: [] });
+      db.agencyConnection.findMany.mockResolvedValue([]);
+      platConn.mockResolvedValue({ refreshToken: "rt", accountEmail: "info@team.marketing" });
+      expect((await getAgencyDetail(HOUSE_AGENCY_ID))?.onPlatform).toContain("GOOGLE_GMAIL");
+    });
+  });
+
   it("shows call leads that failed or are waiting on a connection", async () => {
     db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", name: "K", brandName: "K" });
     db.agencyConnection.findMany.mockResolvedValue([]);
@@ -226,15 +314,84 @@ describe("connections", () => {
     expect(save).toHaveBeenCalledWith(
       "a1",
       "WHATSAPP",
-      { token: "good-token-value-long-enough" },
+      { token: "good-token-value-long-enough", mode: "READ_ONLY" },
       "15551234567",
     );
   });
 
-  it("doesn't save connections on the house agency", async () => {
+  it("replacing a token keeps the number's mode", async () => {
+    (whatsappModeFor as jest.Mock).mockResolvedValueOnce("FULL");
+    (checkWhapiToken as jest.Mock).mockResolvedValue({ ok: true, phone: "1" });
+    await saveWhatsappConnection("a1", "good-token-value-long-enough");
+    expect(save.mock.calls[0][2]).toEqual({ token: "good-token-value-long-enough", mode: "FULL" });
+  });
+
+  it("saves the house agency's (Magnet's) own connections like any agency's", async () => {
     db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE" });
-    expect(await saveCallrailConnection(HOUSE_AGENCY_ID, "k")).toMatchObject({ ok: false });
+    (listAccounts as jest.Mock).mockResolvedValue([{ id: "A", name: "Magnet CallRail" }]);
+    expect(await saveCallrailConnection(HOUSE_AGENCY_ID, "k")).toEqual({ ok: true });
+    (checkWhapiToken as jest.Mock).mockResolvedValue({ ok: true, phone: "15550000000" });
+    expect(await saveWhatsappConnection(HOUSE_AGENCY_ID, "magnet-token-long-enough")).toEqual({ ok: true });
+    expect(save).toHaveBeenCalledWith(HOUSE_AGENCY_ID, "WHATSAPP", expect.objectContaining({ token: "magnet-token-long-enough" }), "15550000000");
+  });
+
+  it("refuses a connection for an agency that doesn't exist", async () => {
+    db.agency.findUnique.mockResolvedValue(null);
+    expect(await saveCallrailConnection("nope", "k")).toMatchObject({ ok: false });
     expect(save).not.toHaveBeenCalled();
+  });
+
+  describe("WhatsApp mode", () => {
+    beforeEach(() => {
+      db.agencyConnection.findUnique.mockResolvedValue({ label: "15550000000" });
+      (getConnectionSecrets as jest.Mock).mockResolvedValue({ token: "tok", mode: "READ_ONLY" });
+    });
+
+    it("an admin can make Magnet's number FULL; the token is kept", async () => {
+      expect(await setWhatsappMode(HOUSE_AGENCY_ID, "FULL")).toEqual({ ok: true });
+      expect(save).toHaveBeenCalledWith(HOUSE_AGENCY_ID, "WHATSAPP", { token: "tok", mode: "FULL" }, "15550000000");
+    });
+
+    it("only a platform admin can change it", async () => {
+      as("MANAGER");
+      expect(await setWhatsappMode("a1", "FULL")).toMatchObject({ ok: false });
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("refuses an unknown mode and a missing number", async () => {
+      expect(await setWhatsappMode("a1", "LOUD" as never)).toMatchObject({ ok: false });
+      db.agencyConnection.findUnique.mockResolvedValue(null);
+      expect(await setWhatsappMode("a1", "FULL")).toMatchObject({ ok: false });
+      expect(save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("sign-in links", () => {
+    it("are refused for Gmail and Drive (the link page only opens GBP and Ads)", async () => {
+      const { createAgencySignInLink } = await import("@/actions/agencies");
+      expect(await createAgencySignInLink("a1", "GOOGLE_GMAIL")).toMatchObject({ ok: false });
+      expect(await createAgencySignInLink("a1", "GOOGLE_DRIVE")).toMatchObject({ ok: false });
+    });
+  });
+
+  describe("LSA portal session", () => {
+    it("saves Magnet's session name", async () => {
+      expect(await saveLsaPortalConnection(HOUSE_AGENCY_ID, " magnet-bot ")).toEqual({ ok: true });
+      expect(save).toHaveBeenCalledWith(HOUSE_AGENCY_ID, "LSA_PORTAL", { session: "magnet-bot" }, "Session magnet-bot");
+    });
+
+    it("refuses a session name another agency already uses", async () => {
+      db.agencyConnection.findFirst.mockResolvedValueOnce({ id: "other" });
+      expect(await saveLsaPortalConnection("a1", "magnet-bot")).toMatchObject({ ok: false, error: expect.stringMatching(/another agency/i) });
+      expect(save).not.toHaveBeenCalled();
+      const where = db.agencyConnection.findFirst.mock.calls[0][0].where;
+      expect(where).toMatchObject({ service: "LSA_PORTAL", agencyId: { not: "a1" } });
+    });
+
+    it("refuses a name with odd characters", async () => {
+      expect(await saveLsaPortalConnection("a1", "bad name; rm")).toMatchObject({ ok: false });
+      expect(save).not.toHaveBeenCalled();
+    });
   });
 
   it("disconnect deletes only that service", async () => {

@@ -6,8 +6,8 @@
 // `{ value: number }[]`. Dates are dropped — the spark renders raw
 // progression, not an axis.
 
-import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
-import type { OverviewKpis } from "@/lib/magnet/types";
+import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
+import type { OverviewKpis } from "@/lib/analytics/types";
 
 export type SparkPoint = { value: number };
 

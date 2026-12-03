@@ -12,8 +12,8 @@ import { AnalyticsCard } from "./AnalyticsCard";
 import { AreaSparkline } from "./charts";
 import { FeatureKpi } from "./FeatureKpi";
 import { deriveKpiSparklines } from "./kpi-sparklines";
-import type { OverviewKpis } from "@/lib/magnet/types";
-import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
+import type { OverviewKpis } from "@/lib/analytics/types";
+import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 
 // Reference formatting (Dashboard-embed.html `fmtK` + `fmtMoney`):
 //   < 1k        → raw with commas       (162)
@@ -72,9 +72,9 @@ export function AnalyticsKpiGrid({
       <FeatureKpi
         icon={PhoneCall}
         label="Calls"
-        value={formatNumber(kpis.calls.current)}
-        context="GHL call log"
-        deltaPct={kpis.calls.deltaPct}
+        value={kpis.calls.available ? formatNumber(kpis.calls.current) : "—"}
+        context={kpis.calls.available ? "GHL call log" : "Not available yet"}
+        deltaPct={kpis.calls.available ? kpis.calls.deltaPct : null}
         spark={sparks.calls}
         color="var(--c-calls, #b794f6)"
       />

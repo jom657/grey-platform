@@ -85,6 +85,17 @@ export async function retrySkillRun(id: string) {
     return { error: 'Can only retry FAILED, CANCELLED, or TIMEOUT jobs' }
   }
 
+  // Retention resets the input of finished runs older than 180 days to {}; a retry would run with no input.
+  if (
+    run.input !== null &&
+    typeof run.input === 'object' &&
+    !Array.isArray(run.input) &&
+    Object.keys(run.input).length === 0 &&
+    run.queuedAt.getTime() < Date.now() - 180 * 86_400_000
+  ) {
+    return { error: 'This run is too old to retry: its input was cleared by data retention. Start a new run instead.' }
+  }
+
   const newRun = await prisma.skillRun.create({
     data: {
       clientId: run.clientId,

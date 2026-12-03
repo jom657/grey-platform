@@ -8,10 +8,58 @@ DATABASE_URL="postgresql://..."
 NEXTAUTH_URL="http://localhost:3000"
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
 
-# Email — sent via Gmail API (OAuth2). Reuses the Gmail/Drive OAuth
-# credentials below (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET /
-# GMAIL_REFRESH_TOKEN / GMAIL_USER_EMAIL). When those are unset, email
-# sending is a silent no-op. No Resend / EMAIL_FROM env vars are used.
+# Grey-label platform. DATABASE_URL and SHADOW_DATABASE_URL must name a
+# platform_* database (platform_dev, platform_staging, platform_shadow,
+# platform_prod): the app, the seed scripts and prisma.config.ts refuse to
+# start otherwise (src/lib/platform/db-guard.ts).
+# Safe mode: off | test | live. Unset or unknown = off (no schedulers/workers,
+# every outbound send refused). test = manual sends only to the allowlist,
+# still no schedulers/workers. live = everything (switch-over only). Writes to
+# the live magnet analytics DB (magnetExecute) are allowed only in live.
+OUTBOUND_MODE=off
+OUTBOUND_TEST_ALLOWLIST=""        # comma-separated emails / ids allowed in test
+# Modules hidden for now (menu links and a 404 from src/proxy.ts) are switched back on by key:
+# billing, agents, photos, video, vault, seo-utils, departments, crm, api-keys, api-docs.
+# Unset/empty = all hidden. Registry: src/lib/platform/modules.ts.
+PLATFORM_ENABLED_MODULES=""
+PLATFORM_NAME=""                  # neutral platform name shown to agencies
+PLATFORM_URL=""
+PLATFORM_LOGO_LIGHT_URL=""
+PLATFORM_LOGO_DARK_URL=""
+PLATFORM_SUPPORT_EMAIL=""
+PLATFORM_GOOGLE_CLIENT_ID=""      # grey account (info@team.marketing) OAuth client
+PLATFORM_GOOGLE_CLIENT_SECRET=""
+PLATFORM_GOOGLE_EMAIL=""          # optional: the only address the grey account connect accepts (e.g. info@team.marketing)
+PLATFORM_DRIVE_ROOT_ID=""         # optional grey account Drive root for client folders. Unset or not visible (drive.file: a hand-made folder) = the platform makes "<PLATFORM_NAME> Clients" itself and stores it in SystemSettings
+PLATFORM_ACCESS_EMAIL=""          # shown to agency clients in "grant access" steps (never the house address); unset = "ask your account manager"
+HOUSE_SENDER_NAME="Magnet Marketing"
+
+# Database connection (src/lib/platform/db-pool.ts; roles, TLS and the
+# connection budget: docs/runbooks/db-roles-and-network.md).
+DB_POOL_MAX="10"                  # app pool size; default 10 (prod 10, dev 4 per the budget)
+PGSSLROOTCERT=""                  # path to the private CA cert. Set = TLS required and verified
+                                  # (verify-full: CA + host name); unset = no TLS override (local dev / tunnel)
+MIGRATE_DATABASE_URL=""           # REQUIRED on Railway (prod): platform_<env>_migrate login used by
+                                  # prisma/deploy-migrate.ts (pre-deploy). The migrate role owns the database;
+                                  # with only DATABASE_URL (the web role) `prisma migrate deploy` and the
+                                  # analytics runner's CREATE SCHEMA fail. Unset = DATABASE_URL (local dev only).
+
+# Encryption of stored OAuth tokens, credentials and API keys
+# (src/lib/agents/security/crypto.ts, AES-256-GCM). Escrow every key in
+# Vaultwarden: without it, a restored database can't be decrypted.
+# AGENT_ENCRYPTION_KEYS: comma-separated "k<n>:<64 hex chars>" (openssl rand -hex 32),
+# NEWEST LAST; new writes use the last key, reads pick the key by the ciphertext's
+# "k<n>:" prefix, and legacy unprefixed ciphertexts are read with k1.
+# Unset: AGENT_ENCRYPTION_KEY alone is used as k1 (existing environments).
+# Rotation: docs/runbooks/secret-rotation.md.
+AGENT_ENCRYPTION_KEYS="k1:<64-hex>,k2:<64-hex>"
+AGENT_ENCRYPTION_KEY="<64-hex>"   # legacy single key; ignored when AGENT_ENCRYPTION_KEYS is set
+
+# Email — sent via Gmail API (OAuth2), never from a server-setting login (Task B0).
+# Team mail (notifications, digests, sign-in codes) goes from the grey account
+# (PlatformConnection, info@team.marketing); mail to an agency's clients goes from
+# the agency's own GOOGLE_GMAIL connection, else the grey account in the agency's
+# name, else it isn't sent. Magnet is an agency like any other.
 
 # Cron security - optional (used by /api/email/digest route auth)
 CRON_SECRET="your-cron-secret"
@@ -48,32 +96,14 @@ MAGNET_DATABASE_URL="postgresql://reader:***@host:5432/magnet"
 # existing user's role works with no extra config).
 MAGNET_DATABASE_URL_WRITE="postgresql://writer:***@host:5432/magnet"
 
-# Analytics — Google Local Services API (LSA) live KPIs.
-# When any of these are missing, the LSA KPI panel renders a
-# "Not configured" notice; the magnet-DB-driven LSA sub-cards still work.
-GOOGLE_ADS_CLIENT_ID="..."
-GOOGLE_ADS_CLIENT_SECRET="..."
-GOOGLE_ADS_REFRESH_TOKEN="..."       # must include adwords scope
-GOOGLE_LSA_MANAGER_CUSTOMER_ID="6530692280"
-
-# White-label agency Google sign-in (Settings → Agencies → Connect Google).
-# Optional "Web application" OAuth clients, used instead of GOOGLE_GBP_* /
-# GOOGLE_ADS_* for agency sign-ins when both id and secret are set. Needed when
-# our own client is a Desktop one (the GBP client is), since only web clients
-# accept a redirect URI. Create each in the SAME Google Cloud project as our
-# client (API access is approved per project) and add
-# ${NEXT_PUBLIC_APP_URL}/api/integrations/google/oauth/callback as its redirect
-# URI. Agency tokens are refreshed with this client: changing it later means
-# every agency signs in again.
-GOOGLE_AGENCY_GBP_CLIENT_ID=""
-GOOGLE_AGENCY_GBP_CLIENT_SECRET=""
-GOOGLE_AGENCY_ADS_CLIENT_ID=""
-GOOGLE_AGENCY_ADS_CLIENT_SECRET=""
-# Required for LSA Auto-Reply (the Google Ads API v22 write path —
-# appendLeadConversation / provideLeadFeedback — used by src/lib/lsa/ads-api.ts).
-# NOT required for the read-only Local Services API report above, which only
-# needs OAuth2. Confirmed working against the live account.
-GOOGLE_ADS_DEVELOPER_TOKEN="..."
+# Agency Google sign-in (Settings → Agencies → Connect Google, every agency incl.
+# Magnet): GBP, Ads manager, Gmail and Drive logins all use the platform OAuth
+# client PLATFORM_GOOGLE_CLIENT_* above. Add
+# ${NEXT_PUBLIC_APP_URL}/api/integrations/google/oauth/callback as its redirect URI.
+# LSA / Google Ads calls: every agency's manager account (its GOOGLE_ADS
+# connection) with the platform developer token. Unset → LSA ingestion and
+# auto-reply report "not configured".
+PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN="..."
 
 # Analytics — Bing Webmaster Tools (Bing Search Console section).
 # When unset, the Bing section renders a "not configured" notice and skips
@@ -103,13 +133,7 @@ GHL_CLIENT_SECRET="..."
 GHL_WEBHOOK_SECRET="..."
 
 # Prisma migrations — separate shadow DB on the same VPS
-SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/mm_shadow"
-
-# Gmail OAuth (also used for Google Drive)
-GMAIL_CLIENT_ID="..."
-GMAIL_CLIENT_SECRET="..."
-GMAIL_REFRESH_TOKEN="..."
-GMAIL_USER_EMAIL="..."
+SHADOW_DATABASE_URL="postgresql://magnet:***@145.79.0.25:5432/platform_shadow"
 
 # AI Image Generation — optional. Keys are usually managed in-app at
 # /agents/settings (encrypted in the ApiKey table); these env vars are only
@@ -117,12 +141,8 @@ GMAIL_USER_EMAIL="..."
 GOOGLE_GEMINI_API_KEY="..."          # for Gemini 2.5 Flash Image (Nano Banana)
 # OPENAI_API_KEY is reused for gpt-image-1 / DALL·E 3 — same key as the LLM.
 
-# Drive root where AI-generated images live. Per-project subfolders are
-# auto-created inside this folder on first generation. INTENTIONALLY
-# separate from the attachment root so visual-asset libraries don't mix
-# with task files. Falls back to Drive root when unset. Admin can also
-# override at /agents/settings (Image Generation section).
-GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID="..."
+# Drive root where AI-generated images live: set it at /agents/settings (Image
+# Generation section); unset → the Drive root of the house agency's Drive login.
 
 # Inbox → Email Tasks (Cowork routine + Discord)
 # The bearer token Cowork uses to call /api/inbox/*. Generate with
@@ -154,20 +174,21 @@ GOOGLE_MAPS_EMBED_API_KEY="AIza..."
 # uploads). Falls back to GOOGLE_API_KEY. Unset → the writer gets no videos.
 YOUTUBE_API_KEY="AIza..."
 
-# Blog YouTube upload: a separate Google OAuth web client (YouTube Data API v3
-# enabled). Redirect URI: ${NEXT_PUBLIC_APP_URL}/api/integrations/youtube/oauth/callback.
-# Unset → Connect YouTube is disabled. A project created after 2020-07-28 needs
+# Blog YouTube upload: the platform's neutral Google OAuth web client under
+# team.marketing (YouTube Data API v3 enabled). Redirect URI:
+# ${NEXT_PUBLIC_APP_URL}/api/integrations/youtube/oauth/callback.
+# Unset → Connect YouTube is refused. A project created after 2020-07-28 needs
 # YouTube's API audit, else uploads are forced private.
-GOOGLE_YOUTUBE_CLIENT_ID="..."
-GOOGLE_YOUTUBE_CLIENT_SECRET="..."
+PLATFORM_YOUTUBE_CLIENT_ID="..."
+PLATFORM_YOUTUBE_CLIENT_SECRET="..."
 
-# Blog Facebook & Instagram (Reels + posts): a Meta app (Business type) with
-# Facebook Login for Business + Instagram. Redirect URI:
-# ${NEXT_PUBLIC_APP_URL}/api/integrations/meta/oauth/callback. Unset → Connect
-# Facebook is disabled. Team members who connect clients must be app testers
-# (standard access) unless the app passed App Review.
-META_APP_ID="..."
-META_APP_SECRET="..."          # also signs appsecret_proof on every Graph call
+# Blog Facebook & Instagram (Reels + posts): the platform's neutral Meta app
+# under team.marketing (Business type) with Facebook Login for Business +
+# Instagram. Redirect URI: ${NEXT_PUBLIC_APP_URL}/api/integrations/meta/oauth/callback.
+# Unset → Connect Facebook is refused. Team members who connect clients must be
+# app testers (standard access) unless the app passed App Review.
+PLATFORM_META_APP_ID="..."
+PLATFORM_META_APP_SECRET="..." # also signs appsecret_proof on every Graph call
 META_GRAPH_VERSION="v24.0"     # optional
 
 # Blog channels via OAuth (Blog settings → Other accounts). Each app's redirect URL:
@@ -238,6 +259,117 @@ STRIPE_SECRET_KEY="sk_live_..."
 # STRIPE_WEBHOOK_SECRET="whsec_..."
 ```
 
+### Operations (health, Redis, dead-man pings)
+
+`GET /api/health` is public and returns only `{ ok, db, redis }` (`ok` / `fail` / `skipped`): 200 when healthy, 503 otherwise (Railway healthcheck). DB check has a 2 s timeout.
+
+```bash
+# REQUIRED when NODE_ENV=production: missing -> /api/health 503 and BullMQ workers
+# are not started (no silent inline fallback). Unset in local dev (health: redis "skipped").
+# The connections reconnect forever with a capped backoff (0.5 s steps, max 10 s): during
+# a Redis outage /api/health is 503, enqueues fail fast, workers wait; once Redis is back,
+# health is 200 again and the workers resume without a restart (src/lib/platform/redis-options.ts).
+REDIS_URL="redis://..."
+# One per nightly job, Healthchecks.io-style URL; unset = no ping. Name is upper-cased,
+# non-alphanumerics become "_" (heartbeat("analytics-fetch") -> HEARTBEAT_URL_ANALYTICS_FETCH).
+HEARTBEAT_URL_OVERDUE="https://hc-ping.com/..."
+HEARTBEAT_URL_RETENTION="https://hc-ping.com/..."
+HEARTBEAT_URL_ANALYTICS_FETCH="https://hc-ping.com/..."
+# Analytics maintenance (Task C5): partition monitor, monthly retention, month-close VACUUM, weekly ANALYZE.
+HEARTBEAT_URL_ANALYTICS_PARTITIONS="https://hc-ping.com/..."
+HEARTBEAT_URL_ANALYTICS_RETENTION="https://hc-ping.com/..."
+HEARTBEAT_URL_ANALYTICS_VACUUM="https://hc-ping.com/..."
+HEARTBEAT_URL_ANALYTICS_ANALYZE="https://hc-ping.com/..."
+```
+
+### Analytics store (analytics_* schemas)
+
+Login roles from `analytics-db/bootstrap-roles.sql` (run once per environment by a superuser;
+`analytics-db/README.md`). Each URL must name this environment's `platform_*` database
+(`src/lib/analytics-store/db.ts` refuses anything else) and uses the same TLS policy as
+`DATABASE_URL` (`PGSSLROOTCERT`). Pools are lazy: unset URLs only fail when used.
+
+```bash
+ANALYTICS_WRITER_URL="postgresql://analytics_<env>_writer:<pw>@HOST:5432/platform_<env>"  # fetch worker (withWriter)
+ANALYTICS_READER_URL="postgresql://analytics_<env>_reader:<pw>@HOST:5432/platform_<env>"  # team reads (withReader)
+ANALYTICS_TENANT_URL="postgresql://analytics_<env>_tenant:<pw>@HOST:5432/platform_<env>"  # agency reads, RLS (withTenantRead)
+# Maintenance login (Task C5): a login of the migration role, which owns the analytics tables and
+# their partitions. DETACH PARTITION ... CONCURRENTLY, DROP, VACUUM (FREEZE, ANALYZE) and parent
+# ANALYZE need the owner, so the writer can't run them. Unset = those steps are skipped with a
+# warning and the job reports a failure (no heartbeat). Personal-field nulling, the dictionary
+# prune and ensure_partitions() run as the writer either way.
+# Not needed while prod runs fetch-only (OUTBOUND_MODE=off + ANALYTICS_FETCH=on: maintenance waits
+# for live); set it before switch-over. Same login as MIGRATE_DATABASE_URL, node-postgres form
+# (TLS from PGSSLROOTCERT, no Prisma ssl* parameters).
+ANALYTICS_MAINT_URL="postgresql://platform_<env>_migrate:<pw>@HOST:5432/platform_<env>"
+# Backfill throttle (Task C5): off-hours window in server UTC (may wrap midnight; default
+# 01:00-06:00) and the database size in GB (pg_database_size) at which backfills pause (default 50).
+ANALYTICS_BACKFILL_HOURS="01:00-06:00"
+ANALYTICS_BACKFILL_MAX_DB_GB="50"
+# analytics-fetch jobs in flight (default 8, max 32). Loads are capped at 3 at once regardless (writer pool 4).
+ANALYTICS_FETCH_CONCURRENCY="8"
+# Share of planned sources (login skips excluded) that must be loaded through their nightly window
+# by the 13:30 UTC freshness check for the analytics-fetch heartbeat to ping (default 0.95).
+ANALYTICS_FRESHNESS_MIN_SHARE="0.95"
+# Test-only: migration-role URL for `npm run test:analytics-roles` (with the three URLs above).
+# Unset = the suite skips; never point it at prod.
+ANALYTICS_TEST_DATABASE_URL=""
+# on = outside live, start only the analytics-fetch worker and its planner (nightly plan +
+# backfill; pre-launch backfill). Fetches only read from the source APIs; HighLevel waits for
+# live. Unset/anything else = off. Prod's first deploy leaves it UNSET: connect the logins, run
+# `npm run analytics:smoke` in the container (one real fetch per kind, loads nothing, exit 0),
+# compare its totals with each source's UI, and only then set ANALYTICS_FETCH=on (final review I-2).
+ANALYTICS_FETCH=""
+```
+
+### Operator scripts (one-off, run in the Railway container with `railway ssh`)
+
+```bash
+# scripts/create-admin.ts (npm run admin:create -- --email <addr> --name <name>): the first ADMIN
+# on an empty database. Unset = a strong password is generated and printed once (store it in
+# Vaultwarden). Set = used as is (min 12 characters, not a demo password); never pass it as an argument.
+ADMIN_PASSWORD=""
+```
+
 **Deployment:** App runs on **Railway** (Docker). `vercel.json` crons do **not** run — email digests are scheduled via `node-cron` inside `instrumentation.ts`.
 
-**Note:** Google Drive integration reuses the Gmail OAuth credentials (`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`). The refresh token must include the `https://www.googleapis.com/auth/drive.file` scope in addition to Gmail scopes.
+**Note:** Google Drive work runs on the owning agency's `GOOGLE_DRIVE` connection, else the grey account's Drive (Magnet included; team work with no client belongs to the house agency).
+
+### Removed server-setting logins (Task B0)
+
+Magnet Marketing is a regular agency: it connects its Gmail, Drive, GBP, Ads manager, WhatsApp (Whapi) and LSA portal session on its agency page. The names below must not be read by app code; `src/lib/__tests__/no-server-logins.test.ts` fails if any appears in `src/` (it parses every line marked `# removed`). Delete them from every environment.
+
+```env
+GMAIL_CLIENT_ID                          # removed: Magnet's GOOGLE_GMAIL / GOOGLE_DRIVE agency connections; team mail from the grey account
+GMAIL_CLIENT_SECRET                      # removed
+GMAIL_REFRESH_TOKEN                      # removed
+GMAIL_USER_EMAIL                         # removed
+GOOGLE_GBP_CLIENT_ID                     # removed: Magnet's GOOGLE_GBP agency connection (else grey)
+GOOGLE_GBP_CLIENT_SECRET                 # removed
+GOOGLE_GBP_REFRESH_TOKEN                 # removed
+GOOGLE_ADS_CLIENT_ID                     # removed: Magnet's GOOGLE_ADS agency connection
+GOOGLE_ADS_CLIENT_SECRET                 # removed
+GOOGLE_ADS_REFRESH_TOKEN                 # removed
+GOOGLE_ADS_DEVELOPER_TOKEN               # removed: PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN
+GOOGLE_LSA_MANAGER_CUSTOMER_ID           # removed: the manager id on Magnet's GOOGLE_ADS connection
+GOOGLE_AGENCY_GBP_CLIENT_ID              # removed: PLATFORM_GOOGLE_CLIENT_* signs in every agency
+GOOGLE_AGENCY_GBP_CLIENT_SECRET          # removed
+GOOGLE_AGENCY_ADS_CLIENT_ID              # removed
+GOOGLE_AGENCY_ADS_CLIENT_SECRET          # removed
+GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID  # removed: /agents/settings (SystemSettings) only
+META_APP_ID                              # removed: PLATFORM_META_APP_ID
+META_APP_SECRET                          # removed: PLATFORM_META_APP_SECRET
+GOOGLE_YOUTUBE_CLIENT_ID                 # removed: PLATFORM_YOUTUBE_CLIENT_ID
+GOOGLE_YOUTUBE_CLIENT_SECRET             # removed: PLATFORM_YOUTUBE_CLIENT_SECRET
+WHATSAPP_PROVIDER                        # removed: every number is an agency's Whapi connection (Magnet's in FULL mode)
+WHAPI_API_TOKEN                          # removed: Magnet's WHATSAPP agency connection
+WHAPI_WEBHOOK_SECRET                     # removed: agency webhook URL /api/whatsapp/webhook/agency/<id>?t=
+```
+
+Kept on purpose (not a Magnet login): `GHL_CLIENT_*` / `GHL_WEBHOOK_SECRET` (the HighLevel Marketplace app agencies install), `DISCORD_WEBHOOK_*` (the platform team's own alert channels), `WHAPI_BASE_URL` (API host), `HOUSE_SENDER_NAME` / `AGENCY_NAME` (display names). CallRail never had a server-setting key.
+
+# Discord webhook for the platform health digest (operator console): new or
+# long-unresolved platform problems, hourly at minute 20, grouped by agency.
+# Missing = no alert. Sent only via notifyDiscord, so nothing goes out while
+# OUTBOUND_MODE=off.
+DISCORD_WEBHOOK_PLATFORM_HEALTH="https://discord.com/api/webhooks/..."

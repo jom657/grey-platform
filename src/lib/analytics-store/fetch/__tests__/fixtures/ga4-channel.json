@@ -1,0 +1,29 @@
+{
+  "dimensionHeaders": [{ "name": "sessionDefaultChannelGroup" }],
+  "metricHeaders": [
+    { "name": "sessions", "type": "TYPE_INTEGER" },
+    { "name": "engagedSessions", "type": "TYPE_INTEGER" },
+    { "name": "keyEvents", "type": "TYPE_FLOAT" },
+    { "name": "totalUsers", "type": "TYPE_INTEGER" },
+    { "name": "newUsers", "type": "TYPE_INTEGER" },
+    { "name": "activeUsers", "type": "TYPE_INTEGER" }
+  ],
+  "rows": [
+    { "dimensionValues": [{ "value": "Organic Search" }], "metricValues": [{ "value": "310" }, { "value": "190" }, { "value": "11" }, { "value": "250" }, { "value": "201" }, { "value": "244" }] },
+    { "dimensionValues": [{ "value": "Direct" }], "metricValues": [{ "value": "120" }, { "value": "60" }, { "value": "3" }, { "value": "101" }, { "value": "80" }, { "value": "99" }] },
+    { "dimensionValues": [{ "value": "Paid Search" }], "metricValues": [{ "value": "93" }, { "value": "51" }, { "value": "3" }, { "value": "70" }, { "value": "52" }, { "value": "68" }] }
+  ],
+  "rowCount": 3,
+  "metadata": {
+    "currencyCode": "USD",
+    "timeZone": "America/Chicago",
+    "samplingMetadatas": [{ "samplesReadCount": "500000", "samplingSpaceSize": "2000000" }]
+  },
+  "propertyQuota": {
+    "tokensPerDay": { "consumed": 14, "remaining": 199286 },
+    "tokensPerHour": { "consumed": 14, "remaining": 39886 },
+    "concurrentRequests": { "consumed": 0, "remaining": 10 },
+    "tokensPerProjectPerHour": { "consumed": 14, "remaining": 11886 }
+  },
+  "kind": "analyticsData#runReport"
+}

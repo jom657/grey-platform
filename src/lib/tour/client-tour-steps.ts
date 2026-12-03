@@ -222,9 +222,11 @@ function resolve<T extends RouteResolver | TargetResolver>(
 
 export function buildClientTourSteps(
   primaryProjectId: string | null,
+  /** Steps that point at a hidden page (src/lib/platform/modules.ts) are dropped. */
+  isHidden: (path: string) => boolean = () => false,
 ): ResolvedStep[] {
   return STEPS.filter(
-    (s) => s.phase !== "project" || primaryProjectId != null,
+    (s) => (s.phase !== "project" || primaryProjectId != null) && !(s.phase === "plan" && isHidden("/plan")),
   ).map((s) => ({
     key: s.key,
     route: resolve(s.route, primaryProjectId),

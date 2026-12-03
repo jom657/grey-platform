@@ -1,0 +1,14 @@
+{
+  "conversations": [
+    {
+      "id": "conv_fixture_1",
+      "locationId": "loc_fixture",
+      "contactId": "contact_fixture_3",
+      "fullName": "Caller Fixture",
+      "phone": "+15550100031",
+      "lastMessageType": "TYPE_CALL",
+      "lastMessageDate": 1764531600000
+    }
+  ],
+  "total": 1
+}

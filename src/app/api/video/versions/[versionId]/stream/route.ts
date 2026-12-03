@@ -16,11 +16,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ versionI
   const { versionId } = await params;
   const url = new URL(req.url);
   const f = url.searchParams.get("f") ?? "video";
-  const v = await prisma.videoVersion.findUnique({ where: { id: versionId }, include: { project: { select: { title: true } } } });
+  const v = await prisma.videoVersion.findUnique({ where: { id: versionId }, include: { project: { select: { title: true, clientAccountId: true } } } });
   if (!v) return NextResponse.json({ error: "Version not found" }, { status: 404 });
   const fileId = f === "thumb" ? v.thumbDriveFileId : f === "sheet" ? v.contactSheetDriveFileId : v.driveFileId;
   if (!fileId) return NextResponse.json({ error: "No such file for this version" }, { status: 404 });
   const kind = f === "thumb" ? "thumb" : f === "sheet" ? "contact_sheet" : v.kind === "FINAL" ? "final" : "draft";
   const download = url.searchParams.get("download") === "1" ? versionFileName(v.project.title, v.number, kind) : undefined;
-  return streamDriveFile(fileId, req, { download });
+  return streamDriveFile(fileId, req, { clientAccountId: v.project.clientAccountId }, { download });
 }

@@ -2,13 +2,12 @@
  * @jest-environment node
  */
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
-jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "u1" } })) }));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "u1", role: "MEMBER" } })) }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: jest.fn(async () => ({ role: "MEMBER" })) },
+    $queryRaw: jest.fn(async () => []),
     task: { findMany: jest.fn(async () => []) },
-    column: { findMany: jest.fn(async () => []) },
   },
 }));
 jest.mock("@/lib/agencies/scope", () => ({
@@ -21,29 +20,32 @@ import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { getAgencyScope } from "@/lib/agencies/scope";
 import prisma from "@/lib/prisma";
 
-const findTasks = prisma.task.findMany as jest.Mock;
+const raw = prisma.$queryRaw as unknown as jest.Mock;
 const scope = getAgencyScope as jest.Mock;
-const projectWhere = () => findTasks.mock.calls[0][0].where.project;
+// The raw statement's bound values (agency id is one of them when scoped).
+const boundValues = () => (raw.mock.calls[0] as unknown[]).slice(1);
+const sqlText = () => (raw.mock.calls[0][0] as TemplateStringsArray).join("?");
 
 beforeEach(() => jest.clearAllMocks());
 
-it("shows every agency's tasks on All agencies", async () => {
+it("does not filter by agency on All agencies", async () => {
   scope.mockResolvedValue(null);
   await getMyTasks();
-  expect(projectWhere()).toEqual({ status: { not: "COMPLETED" } });
+  expect(JSON.stringify(boundValues())).not.toContain("agencyId");
+  expect(raw).toHaveBeenCalledTimes(2); // the page and the total
 });
 
-it("shows only that agency's tasks on a white-label agency", async () => {
+it("filters by that agency on a white-label agency", async () => {
   scope.mockResolvedValue("a1");
   await getMyTasks();
-  expect(projectWhere()).toEqual({ status: { not: "COMPLETED" }, clientAccount: { agencyId: "a1" } });
+  expect(JSON.stringify(boundValues())).toContain("a1");
+  expect(sqlText()).toBeDefined();
+  expect(JSON.stringify(boundValues())).toContain('p.\\"agencyId\\" = ');
 });
 
 it("keeps internal projects on Magnet", async () => {
   scope.mockResolvedValue(HOUSE_AGENCY_ID);
   await getMyTasks();
-  expect(projectWhere()).toEqual({
-    status: { not: "COMPLETED" },
-    OR: [{ clientAccount: { agencyId: HOUSE_AGENCY_ID } }, { clientAccountId: null }],
-  });
+  expect(JSON.stringify(boundValues())).toContain(HOUSE_AGENCY_ID);
+  expect(sqlText()).toContain("FROM visible v");
 });

@@ -1,8 +1,11 @@
 import { Button, Text } from '@react-email/components';
 import * as React from 'react';
 import { BaseLayout } from './base-layout';
+import { getPlatformBrand } from '@/lib/platform/brand';
 
 export interface UserInvitationEmailProps {
+  /** Defaults to the platform brand (team mail). */
+  brandName?: string;
   recipientName?: string;
   recipientEmail: string;
   inviterName: string;
@@ -18,16 +21,19 @@ export function UserInvitationEmail({
   role,
   acceptUrl,
   expiresInDays,
+  brandName,
 }: UserInvitationEmailProps) {
   const roleDisplay = role.charAt(0) + role.slice(1).toLowerCase();
+  const name = brandName ?? getPlatformBrand().name;
 
   return (
     <BaseLayout
-      previewText={`${inviterName} invited you to join MagnetOS`}
+      previewText={`${inviterName} invited you to join ${name}`}
+      brandName={name}
     >
       <Text style={greeting}>Hi {recipientName || 'there'},</Text>
       <Text style={paragraph}>
-        <strong>{inviterName}</strong> has invited you to join MagnetOS as a <strong>{roleDisplay}</strong>.
+        <strong>{inviterName}</strong> has invited you to join {name} as a <strong>{roleDisplay}</strong>.
       </Text>
       <Text style={paragraph}>
         Click the button below to create your account and get started:

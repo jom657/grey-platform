@@ -48,14 +48,12 @@ describe("filters", () => {
     expect(clientScopeWhere("a1")).toEqual({ agencyId: "a1" });
   });
 
-  it("filters projects by the client's agency", () => {
-    expect(projectScopeWhere("a1")).toEqual({ clientAccount: { agencyId: "a1" } });
+  it("filters projects by their own agencyId", () => {
+    expect(projectScopeWhere("a1")).toEqual({ agencyId: "a1" });
   });
 
-  it("includes internal projects under the house agency", () => {
-    expect(projectScopeWhere(HOUSE_AGENCY_ID)).toEqual({
-      OR: [{ clientAccount: { agencyId: HOUSE_AGENCY_ID } }, { clientAccountId: null }],
-    });
+  it("filters house projects the same way (internal ones carry the house agency)", () => {
+    expect(projectScopeWhere(HOUSE_AGENCY_ID)).toEqual({ agencyId: HOUSE_AGENCY_ID });
   });
 });
 

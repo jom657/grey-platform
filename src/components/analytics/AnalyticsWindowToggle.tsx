@@ -5,7 +5,7 @@ import { Calendar } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { AnalyticsWindow, CustomRange } from "@/lib/magnet/types";
+import type { AnalyticsWindow, CustomRange } from "@/lib/analytics/types";
 
 const PRESETS: { id: Exclude<AnalyticsWindow, "custom">; label: string }[] = [
   { id: "7d", label: "7d" },

@@ -4,6 +4,7 @@ import { ensureClientVaultCollection } from "@/lib/vault/collections";
 import { isVaultConfigured } from "@/lib/vault/config";
 import { recordVaultAudit, type VaultSource } from "@/lib/vault/audit";
 import type { CredRow } from "@/lib/vault/redact";
+import { getPlatformBrand } from "@/lib/platform/brand";
 
 export type VaultActor = { userId: string | null; role: string; source: VaultSource };
 export class VaultSaveError extends Error {}
@@ -78,7 +79,7 @@ export async function vaultCredentialRows(args: {
       await audit("UPDATE", vaultItemId, _id, col);
     } else if (secret) {
       const col = await getCollection();
-      const res = await createLogin({ collectionName: col, ...fields, password: secret, notes: "Added via MagnetOS" }, "return");
+      const res = await createLogin({ collectionName: col, ...fields, password: secret, notes: `Added via ${getPlatformBrand().name}` }, "return");
       if (res.duplicate) await updateLogin(res.itemId, { collectionName: col, password: secret });
       vaultItemId = res.itemId;
       await audit(newPw ? "CREATE" : "MOVE", vaultItemId, _id, col);
@@ -120,7 +121,7 @@ export async function vaultSingleCredential(args: {
     await recordVaultAudit({ ...base, action: "UPDATE", vaultItemId: args.vaultItemId });
     return args.vaultItemId;
   }
-  const res = await createLogin({ collectionName: col, ...fields, password: args.password, notes: "Added via MagnetOS" }, "return");
+  const res = await createLogin({ collectionName: col, ...fields, password: args.password, notes: `Added via ${getPlatformBrand().name}` }, "return");
   if (res.duplicate) await updateLogin(res.itemId, { collectionName: col, password: args.password });
   await recordVaultAudit({ ...base, action: "CREATE", vaultItemId: res.itemId });
   return res.itemId;

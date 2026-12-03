@@ -16,6 +16,11 @@ import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
 import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
+import { runOverdueJob } from "@/lib/notifications/overdue-job";
+import { heartbeat } from "@/lib/platform/heartbeat";
+import { runNightlyRetention } from "@/lib/retention/nightly";
+import { reconcileIssues } from "@/lib/platform-health/reconcile";
+import { sendHealthDigest } from "@/lib/platform-health/alerts";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
 import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
 
@@ -78,6 +83,48 @@ export function startScheduler() {
     } catch (err) {
       console.error("[scheduler] lsa sync crashed:", err);
       recordBeat("lsa-sync", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // Overdue notices + due-soon reminders — one set-based job every 15 min (the notification
+  // check route only reads). Idempotent: a notice is unique per (user, task, dueDate) and a
+  // reminder is claimed by the UPDATE that fires it. Single-instance caveat as above.
+  cron.schedule("7-59/15 * * * *", async () => {
+    try {
+      const { created, reminders } = await runOverdueJob(new Date());
+      recordBeat("overdue", true, `created=${created}, reminders=${reminders}`);
+      await heartbeat("overdue");
+    } catch (err) {
+      console.error("[scheduler] overdue job crashed:", err);
+      recordBeat("overdue", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // Retention — nightly 02:20 Manila (18:20 UTC). Batched deletes/resets per
+  // src/lib/retention/rules.ts; always unscoped here. Pings the "retention" heartbeat on success.
+  cron.schedule("20 18 * * *", () => runNightlyRetention());
+
+  // Platform health — every 15 min, rebuild the PlatformIssue table (set-based).
+  // Live only, like every job here; before go-live pages call ensureFreshIssues().
+  cron.schedule("11-59/15 * * * *", async () => {
+    try {
+      const { opened, resolved, open } = await reconcileIssues();
+      recordBeat("platform-health", true, `open=${open} opened=${opened} resolved=${resolved}`);
+    } catch (err) {
+      console.error("[scheduler] platform health reconcile crashed:", err);
+      recordBeat("platform-health", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // Platform health Discord digest — hourly at :20. New problems, or ones open
+  // more than 24 h and not alerted in 24 h. notifyDiscord obeys OUTBOUND_MODE.
+  cron.schedule("20 * * * *", async () => {
+    try {
+      const { sent, count } = await sendHealthDigest();
+      recordBeat("platform-health-alerts", true, `sent=${sent} count=${count}`);
+    } catch (err) {
+      console.error("[scheduler] platform health digest crashed:", err);
+      recordBeat("platform-health-alerts", false, err instanceof Error ? err.message : String(err));
     }
   });
 

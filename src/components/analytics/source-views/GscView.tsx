@@ -22,7 +22,7 @@ import {
   fmtPct,
 } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
-import type { GscSection as GscData } from "@/lib/magnet/detailed-types";
+import type { GscSection as GscData } from "@/lib/analytics/detailed-types";
 
 export function GscView({
   data,

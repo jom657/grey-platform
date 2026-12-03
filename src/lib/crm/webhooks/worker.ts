@@ -12,7 +12,7 @@
 // the route file for the fallback path.
 
 import { Worker } from "bullmq";
-import { getRedisConnection } from "@/lib/agents/queue";
+import { getWorkerRedisConnection } from "@/lib/agents/queue";
 import { dispatchWebhookEvent } from "./dispatch";
 import type { CrmWebhookJob } from "../queue";
 
@@ -23,7 +23,7 @@ export function startCrmWebhookWorker() {
       const { eventId } = job.data;
       await dispatchWebhookEvent(eventId);
     },
-    { connection: getRedisConnection(), concurrency: 4 }
+    { connection: getWorkerRedisConnection(), concurrency: 4 }
   );
 
   worker.on("failed", (job, err) =>

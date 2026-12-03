@@ -11,9 +11,10 @@ import { draftLeadReply, selectTemplate } from "./reply-drafter";
 import { configToDrafterConfig, parseFollowups } from "./automation-config";
 import { initialFollowupState, advanceFollowup } from "./followups";
 import { syncClientLeads, needsFirstReply, listActiveLsaCustomerIds } from "./sync";
-import { whiteLabelLsaCustomerIds } from "@/lib/agencies/recipients";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
-import { lsaDigits, readyWhiteLabelLsaIds } from "./clients";
+import { ClientLoginError } from "@/lib/platform/client-login";
+import { refreshPendingAdsLinks } from "@/lib/platform/ads-link";
+import { lsaDigits, readyLsaCustomerIds } from "./clients";
 import { notifyLeadEvent } from "./notify";
 import { analyzeLeadsForCustomer, autoSubmitRatingsForCustomer } from "./auto-rate-run";
 import { processCallLeadsForCustomer, archivePendingCallsForCustomer } from "./call-intel";
@@ -29,6 +30,11 @@ const BATCH = 50;
 export async function tickLsaSync(): Promise<{ synced: number; failed: number }> {
   // Quota spent: rejected calls still count, so calling now only extends it.
   if (!isAdsReplyConfigured() || adsQuotaPausedUntil()) return { synced: 0, failed: 0 };
+  // Grey-manager ids run only once their link is ACTIVE; re-read pending ones
+  // at most once a day each (one manager-level query, never per lead).
+  await refreshPendingAdsLinks().catch((err) =>
+    console.error("[lsa-sync] link status refresh failed:", err instanceof Error ? err.message : err),
+  );
   const activeIds = await listActiveLsaCustomerIds();
   const enabled = new Set(
     (
@@ -94,9 +100,9 @@ export async function tickLsaReply(): Promise<{ ran: number; failed: number }> {
         try {
           await appendLeadConversation(cfg.lsaCustomerId, resource, reply);
         } catch (err) {
-          // Quota-paused: nothing went out, so release the claim and the lead
-          // gets its first reply once calls resume.
-          if (err instanceof AdsQuotaPausedError) {
+          // Quota-paused or no usable login: nothing went out, so release the
+          // claim and the lead gets its first reply once calls can go again.
+          if (err instanceof AdsQuotaPausedError || err instanceof ClientLoginError) {
             await prisma.lsaLead.updateMany({
               where: { id: s.lead.id, firstAutoReplyAt: now },
               data: { firstAutoReplyAt: null },
@@ -149,8 +155,7 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
     sequenceComplete: false,
     nextFollowupAt: { lte: now, not: null },
   };
-  const [whiteLabel, readyIds] = await Promise.all([whiteLabelLsaCustomerIds(), readyWhiteLabelLsaIds()]);
-  const ready = new Set([...readyIds].map(lsaDigits));
+  const ready = new Set([...(await readyLsaCustomerIds())].map(lsaDigits));
   // Leads whose agency login isn't usable stay due until it is. Leave them out
   // of the batch, or 50 of them would starve every other client's follow-ups.
   const dueAccounts = await prisma.lsaLead.findMany({
@@ -160,7 +165,7 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
   });
   const parked = dueAccounts
     .map((a) => a.lsaCustomerId)
-    .filter((id) => whiteLabel.has(lsaDigits(id)) && !ready.has(lsaDigits(id)));
+    .filter((id) => !ready.has(lsaDigits(id)));
   const due = await prisma.lsaLead.findMany({
     where: { ...dueWhere, ...(parked.length ? { lsaCustomerId: { notIn: parked } } : {}) },
     orderBy: { nextFollowupAt: "asc" },
@@ -172,7 +177,7 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
   for (const lead of due) {
     // Not on our Google login, and its agency's isn't usable right now.
     const leadId = lsaDigits(lead.lsaCustomerId);
-    if (whiteLabel.has(leadId) && !ready.has(leadId)) continue;
+    if (!ready.has(leadId)) continue;
     try {
       const cfg = await prisma.lsaAutomationConfig.findUnique({
         where: { lsaCustomerId: lead.lsaCustomerId },
@@ -244,10 +249,10 @@ export async function tickLsaFollowups(): Promise<{ ran: number; failed: number 
       try {
         await prisma.lsaLead.update({
           where: { id: lead.id },
-          // A lost agency login or a quota pause means nothing went out, so put
-          // the lead back to send later. Any other failure ends the sequence.
+          // A lost login or a quota pause means nothing went out, so put the
+          // lead back to send later. Any other failure ends the sequence.
           data:
-            err instanceof AgencyConnectionError || err instanceof AdsQuotaPausedError
+            err instanceof AgencyConnectionError || err instanceof ClientLoginError || err instanceof AdsQuotaPausedError
               ? { followupIndex: lead.followupIndex, nextFollowupAt: lead.nextFollowupAt, sequenceComplete: false }
               : { nextFollowupAt: null },
         });

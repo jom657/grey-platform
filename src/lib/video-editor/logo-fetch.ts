@@ -3,6 +3,7 @@
 // (the route answers 404 and the template uses the business-name wordmark).
 import sharp from "sharp";
 import { fetchFullImage } from "@/lib/photos/drive";
+import type { DriveOwner } from "@/lib/platform/client-drive";
 import type { FetchFn } from "@/lib/video-editor/brand-detect";
 import { safeFetch } from "@/lib/video-editor/safe-fetch";
 
@@ -51,10 +52,11 @@ async function download(url: string, fetchFn: FetchFn): Promise<Buffer | null> {
   return buf?.length ? buf : null;
 }
 
-export async function fetchLogoPng(url: string, fetchFn: FetchFn = fetch): Promise<Buffer | null> {
+/** `owner`: the client, so a Drive logo is read with its own account (house env or grey). */
+export async function fetchLogoPng(url: string, owner: DriveOwner, fetchFn: FetchFn = fetch): Promise<Buffer | null> {
   try {
     const fileId = driveFileIdFromUrl(url);
-    const raw = fileId ? await fetchFullImage(fileId) : await download(url, fetchFn);
+    const raw = fileId ? await fetchFullImage(fileId, owner) : await download(url, fetchFn);
     if (!raw || raw.length > MAX_BYTES) return null;
     // limitInputPixels: a small PNG can declare a huge canvas and exhaust memory.
     // Trim plain margins (many site logos sit small in a big square canvas), then size.

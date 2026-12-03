@@ -1,11 +1,9 @@
 import prisma from '@/lib/prisma'
-import { listFilesInFolder } from '@/lib/google-drive'
+import { listDriveFolder } from '@/lib/google-drive'
 import { Priority } from '@prisma/client'
 import type { ToolDefinition, ToolContext } from './types'
 
 const VALID_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const
-const DONE_NAMES = ['done', 'complete', 'completed', 'finished']
-const isDoneColumn = (name: string) => DONE_NAMES.some((d) => name.toLowerCase().includes(d))
 
 /**
  * Throws if the requested project is not the one connected to the current client.
@@ -285,6 +283,7 @@ export const getProjectProgress: ToolDefinition = {
         columns: {
           select: {
             name: true,
+            isDone: true,
             tasks: { select: { id: true, subtasks: { select: { completed: true } } } },
           },
         },
@@ -293,7 +292,7 @@ export const getProjectProgress: ToolDefinition = {
 
     let totalTasks = 0, completedTasks = 0, totalSub = 0, doneSub = 0
     const stats = subprojects.map((sp) => {
-      const cols = sp.columns.map((c) => ({ name: c.name, count: c.tasks.length, isDone: isDoneColumn(c.name), tasks: c.tasks }))
+      const cols = sp.columns.map((c) => ({ name: c.name, count: c.tasks.length, isDone: c.isDone, tasks: c.tasks }))
       const spTotal = cols.reduce((s, c) => s + c.count, 0)
       const spDone = cols.filter((c) => c.isDone).reduce((s, c) => s + c.count, 0)
       totalTasks += spTotal; completedTasks += spDone
@@ -333,8 +332,10 @@ export const searchProjectFiles: ToolDefinition = {
     await assertProjectLinked(ctx, projectId)
     const project = await prisma.project.findUnique({ where: { id: projectId }, select: { googleDriveFolderId: true } })
     if (!project?.googleDriveFolderId) return { summary: 'No Google Drive folder is configured for this project.', data: { files: [] } }
-    const files = await listFilesInFolder(project.googleDriveFolderId, query)
-    if (files === null) throw new Error('Google Drive search failed (server may not be configured)')
+    const listing = await listDriveFolder(project.googleDriveFolderId, query)
+    if (!listing.ok && listing.reason === 'not_visible') return { summary: listing.error, data: { files: [] } }
+    if (!listing.ok) throw new Error('Google Drive search failed (server may not be configured)')
+    const files = listing.files
     if (files.length === 0) return { summary: `No Drive files match "${query}".`, data: { files: [] } }
     const lines = files.map((f) => `• ${f.name} — ${f.webViewLink}`)
     return {
@@ -360,8 +361,10 @@ export const listProjectFiles: ToolDefinition = {
     await assertProjectLinked(ctx, projectId)
     const project = await prisma.project.findUnique({ where: { id: projectId }, select: { googleDriveFolderId: true } })
     if (!project?.googleDriveFolderId) return { summary: 'No Google Drive folder is configured for this project.', data: { files: [] } }
-    const files = await listFilesInFolder(project.googleDriveFolderId)
-    if (files === null) throw new Error('Google Drive listing failed (server may not be configured)')
+    const listing = await listDriveFolder(project.googleDriveFolderId)
+    if (!listing.ok && listing.reason === 'not_visible') return { summary: listing.error, data: { files: [] } }
+    if (!listing.ok) throw new Error('Google Drive listing failed (server may not be configured)')
+    const files = listing.files
     if (files.length === 0) return { summary: 'Drive folder is empty.', data: { files: [] } }
     const lines = files.slice(0, 50).map((f) => `• ${f.name} — ${f.webViewLink}`)
     return {

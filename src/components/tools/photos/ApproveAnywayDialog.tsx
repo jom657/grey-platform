@@ -85,7 +85,7 @@ export function ApproveAnywayDialog({
             Approve anyway
           </DialogTitle>
           <DialogDescription>
-            The AI rejected this photo. If you approve it, MagnetOS optimizes and geotags it, names it, and publishes it to GBP
+            The AI rejected this photo. If you approve it, the app optimizes and geotags it, names it, and publishes it to GBP
             (and the website gallery when WordPress is set up).
           </DialogDescription>
         </DialogHeader>

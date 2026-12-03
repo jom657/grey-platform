@@ -13,7 +13,7 @@ import { CHANNEL_LIMITS, SOCIAL_ENABLED, SYNDICATION_CHANNELS } from "@/lib/blog
 
 /** What the writer drafts for WordPress.com / Blogger / Tumblr (posted with the title and a "Read the full article" link). */
 const SYNDICATION_HINT =
-  "A 150-300 word standalone summary of the post in plain paragraphs (blank line between them), written fresh rather than copied from the article, for a second blog. No hashtags, no links: MagnetOS adds the post title and a link to the full article.";
+  "A 150-300 word standalone summary of the post in plain paragraphs (blank line between them), written fresh rather than copied from the article, for a second blog. No hashtags, no links: the app adds the post title and a link to the full article.";
 import { nextPostKind, defaultLocalAreas, type PostKind } from "@/lib/blog/local";
 import { planLocalPost, type LocalPlan } from "@/lib/blog/local-context";
 
@@ -397,7 +397,7 @@ async function blogReviews(clientAccountId: string): Promise<BlogContext["review
  */
 export async function blogPhotos(clientAccountId: string, photoCfg: PhotoAutomationConfig | null): Promise<BlogContext["photos"]> {
   const optimized = photoCfg?.optimizedFolderId
-    ? (await listImagesRecursive(photoCfg.optimizedFolderId, null, 0).catch(() => []))
+    ? (await listImagesRecursive(photoCfg.optimizedFolderId, null, 0, { clientAccountId }).catch(() => []))
         .slice(0, MAX_PHOTOS)
         .map((f) => ({ driveFileId: f.id, name: f.name, source: "optimized" as const, folder: f.folderPath }))
     : [];
@@ -405,7 +405,7 @@ export async function blogPhotos(clientAccountId: string, photoCfg: PhotoAutomat
     ? await resolvePhotosFolder(clientAccountId, photoCfg).catch(() => null)
     : null;
   const own = root
-    ? (await listImagesRecursive(root, photoCfg?.optimizedFolderId ?? null, 2).catch(() => []))
+    ? (await listImagesRecursive(root, photoCfg?.optimizedFolderId ?? null, 2, { clientAccountId }).catch(() => []))
         .sort((a, b) => b.createdTime.localeCompare(a.createdTime))
         .slice(0, MAX_CLIENT_PHOTOS)
         .map((f) => ({ driveFileId: f.id, name: f.name, source: "client" as const, folder: f.folderPath }))

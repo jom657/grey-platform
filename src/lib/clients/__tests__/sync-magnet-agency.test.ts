@@ -2,6 +2,7 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     agencyConnection: { findUnique: jest.fn() },
+    platformConnection: { findUnique: jest.fn() },
     agency: { findUnique: jest.fn() },
     clientAccount: { findMany: jest.fn(), update: jest.fn() },
     project: { updateMany: jest.fn() },
@@ -108,6 +109,14 @@ describe("pushAgencyGbpIds", () => {
     await pushAgencyGbpIds("a1");
     expect(setLogin).toHaveBeenCalledWith(2, "a1");
     expect(update).toHaveBeenCalledWith(2, { gbp_location_ids: "y" });
+  });
+
+  it("pushes nothing for an agency on the platform grey account (no own GBP row): grey-label rule 6", async () => {
+    gbpReady(false);
+    db.platformConnection.findUnique.mockResolvedValue({ status: "CONNECTED", secretsEnc: "x", accountEmail: "info@team.marketing" });
+    await pushAgencyGbpIds("a1");
+    expect(db.clientAccount.findMany).not.toHaveBeenCalled();
+    expect(setLogin).not.toHaveBeenCalled();
   });
 
   it("pushes nothing when the agency can't use GBP", async () => {

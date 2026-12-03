@@ -38,13 +38,9 @@ export function clientScopeWhere(scope: string | null): Prisma.ClientAccountWher
   return scope ? { agencyId: scope } : {};
 }
 
-/** Internal projects have no client, so they count as the house agency's. */
+/** Every project carries its agency (a client-less one too), so no house special case. */
 export function projectScopeWhere(scope: string | null): Prisma.ProjectWhereInput {
-  if (!scope) return {};
-  if (scope === HOUSE_AGENCY_ID) {
-    return { OR: [{ clientAccount: { agencyId: scope } }, { clientAccountId: null }] };
-  }
-  return { clientAccount: { agencyId: scope } };
+  return scope ? { agencyId: scope } : {};
 }
 
 /** For records that point at a client, spread into their where. */

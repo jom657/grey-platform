@@ -10,7 +10,8 @@ import { getManagersForProject } from "@/lib/notification-permissions";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { rejectIfClient } from "@/lib/role-guards";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
+import { queryMyTasks } from "@/lib/tasks/my-tasks";
+import { getAgencyScope } from "@/lib/agencies/scope";
 import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 
 export interface TaskState {
@@ -519,121 +520,24 @@ export async function moveTask(
 }
 
 /**
- * Get all tasks assigned to the current user, grouped by column name.
- * Used for the "My Tasks" Kanban view.
+ * The current user's tasks for the "My Tasks" board: keyset-paginated (50 per page,
+ * ordered by due date then id, undated last), open tasks only unless asked.
+ * Grouping into display columns happens in the UI.
  */
-export async function getMyTasks() {
+export async function getMyTasks(opts: { cursor?: string | null; includeCompleted?: boolean } = {}) {
+  const empty = { items: [], nextCursor: null as string | null, total: 0 };
   const session = await auth();
-  if (!session?.user) return [];
+  if (!session?.user) return empty;
 
-  // Fetch the user's role for rule 4 (admin/manager see unassigned-subtask tasks)
-  const currentUser = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true },
-  });
-  const isAdminOrManager =
-    currentUser?.role === "ADMIN" || currentUser?.role === "MANAGER";
-  const userId = session.user.id;
+  const role = session.user.role;
   const agencyScope = await getAgencyScope();
-
-  const tasks = await prisma.task.findMany({
-    where: {
-      OR: [
-        { assignees: { some: { id: userId } } },
-        { subtasks: { some: { assigneeId: userId } } },
-      ],
-      project: { status: { not: "COMPLETED" }, ...projectScopeWhere(agencyScope) },
-    },
-    include: {
-      column: { select: { id: true, name: true, color: true, position: true } },
-      project: { select: { id: true, name: true, status: true } },
-      subproject: { select: { id: true, name: true } },
-      assignees: { select: { id: true, name: true, email: true, image: true } },
-      creator: { select: { id: true, name: true, email: true, image: true } },
-      subtasks: {
-        orderBy: { position: "asc" },
-        include: {
-          assignee: { select: { id: true, name: true, email: true, image: true } },
-          links: { orderBy: { position: "asc" }, select: { id: true, url: true, title: true, position: true } },
-        },
-      },
-      comments: {
-        include: {
-          author: { select: { id: true, name: true, email: true, image: true } },
-        },
-        orderBy: { createdAt: "desc" },
-      },
-    },
-    orderBy: { position: "asc" },
+  return queryMyTasks({
+    userId: session.user.id,
+    isAdminOrManager: role === "ADMIN" || role === "MANAGER",
+    agencyScope,
+    cursor: opts.cursor,
+    includeCompleted: opts.includeCompleted,
   });
-
-  // Apply My Tasks visibility rules per-task
-  const visibleTasks = tasks.flatMap((task) => {
-    const isDirectAssignee = task.assignees.some((a) => a.id === userId);
-    const hasSubtasks = task.subtasks.length > 0;
-
-    // Rule 3: directly assigned, no subtasks → always show
-    if (!hasSubtasks) {
-      return isDirectAssignee ? [task] : [];
-    }
-
-    // Task has subtasks — check which belong to the current user
-    const mySubtasks = task.subtasks.filter((s) => s.assigneeId === userId);
-
-    // Rule 1: user has subtasks assigned to them → show only those subtasks
-    if (mySubtasks.length > 0) {
-      return [{ ...task, subtasks: mySubtasks }];
-    }
-
-    // No subtasks assigned to current user — check if any are assigned to others
-    const hasSubtasksAssignedToOthers = task.subtasks.some(
-      (s) => s.assigneeId !== null && s.assigneeId !== userId
-    );
-
-    // Rule 2: subtasks exist but all belong to other users → never show
-    if (hasSubtasksAssignedToOthers) {
-      return [];
-    }
-
-    // All subtasks are unassigned (no assigneeId on any)
-    const isMultiAssignee = task.assignees.length > 1;
-
-    if (isMultiAssignee) {
-      // Rule 4: multi-assignee task with unassigned subtasks → ADMIN/MANAGER only
-      return isAdminOrManager ? [task] : [];
-    }
-
-    // Single-assignee task (the current user) with unassigned subtasks → show
-    return isDirectAssignee ? [task] : [];
-  });
-
-  // Group by column name, preserving column metadata for ordering
-  const columnMap = new Map<
-    string,
-    { name: string; color: string; position: number; tasks: typeof visibleTasks }
-  >();
-
-  for (const task of visibleTasks) {
-    const key = task.column.name;
-    if (!columnMap.has(key)) {
-      columnMap.set(key, {
-        name: key,
-        color: task.column.color,
-        position: task.column.position,
-        tasks: [],
-      });
-    }
-    columnMap.get(key)!.tasks.push(task);
-  }
-
-  return Array.from(columnMap.values())
-    .sort((a, b) => a.position - b.position)
-    .map((col) => ({
-      id: col.name, // virtual column ID = column name
-      name: col.name,
-      color: col.color,
-      tasks: col.tasks,
-    }));
 }
 
 /**
@@ -643,7 +547,8 @@ export async function getMyTasks() {
 export async function moveMyTaskToColumn(
   taskId: string,
   targetColumnName: string,
-  newPosition: number
+  newPosition: number,
+  toDoneGroup = false
 ): Promise<TaskState> {
   const guard = await rejectIfClient();
   if (!guard.ok) return { error: guard.error };
@@ -660,9 +565,16 @@ export async function moveMyTaskToColumn(
     if (!task) return { error: "Task not found" };
 
     // Find the matching column in the task's own project
-    const targetColumn = await prisma.column.findFirst({
-      where: { projectId: task.projectId, name: targetColumnName },
-    });
+    // The board's Done group stands for the project's done column (isDone), whatever it is
+    // named; never match a column that merely happens to be called "Done".
+    const targetColumn = toDoneGroup
+      ? await prisma.column.findFirst({
+          where: { projectId: task.projectId, isDone: true },
+          orderBy: { position: "asc" },
+        })
+      : await prisma.column.findFirst({
+          where: { projectId: task.projectId, name: targetColumnName },
+        });
 
     if (!targetColumn) {
       return {
@@ -776,7 +688,8 @@ export async function getMentionableUsers(
   if (!session?.user) return [];
 
   const team = await prisma.user.findMany({
-    where: { isActive: true, role: { not: "CLIENT" } },
+    // Team only: never clients or agency staff (AGENCY).
+    where: { isActive: true, role: { in: ["ADMIN", "MANAGER", "MEMBER"] } },
     select: { id: true, name: true, email: true, image: true },
     orderBy: [{ name: "asc" }, { email: "asc" }],
   });

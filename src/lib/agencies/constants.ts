@@ -1,13 +1,59 @@
 // Client-safe agency constants and types (no server imports).
 
-/** The seeded Magnet Marketing row. Created by migration 20261107000000. */
+/**
+ * The seeded Magnet Marketing row. Created by migration 20261107000000. It is a
+ * regular agency (Task B0): it carries no credential meaning, and its logins are
+ * its own AgencyConnection rows. Team work with no client belongs to it.
+ */
 export const HOUSE_AGENCY_ID = "agency_magnet";
 
 /** Remembers each team member's agency switcher choice. */
 export const AGENCY_SCOPE_COOKIE = "agency-scope";
 
-export const AGENCY_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "WHATSAPP", "CALLRAIL"] as const;
+export const AGENCY_SERVICES = [
+  "GOOGLE_GBP",
+  "GOOGLE_ADS",
+  "GOOGLE_GMAIL",
+  "GOOGLE_DRIVE",
+  "WHATSAPP",
+  "CALLRAIL",
+  "LSA_PORTAL",
+  "META",
+] as const;
 export type AgencyService = (typeof AGENCY_SERVICES)[number];
+
+/** Per-client Google services (ClientConnection / ClientDataSource.service, per-client sign-in links). */
+export const CLIENT_GOOGLE_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GA", "GOOGLE_GSC"] as const;
+export type ClientGoogleService = (typeof CLIENT_GOOGLE_SERVICES)[number];
+
+export function isClientGoogleService(service: string | null | undefined): service is ClientGoogleService {
+  return (CLIENT_GOOGLE_SERVICES as readonly string[]).includes(service ?? "");
+}
+
+/** Google logins an agency can sign in to through a sign-in link (the link page only knows these). */
+export const SIGN_IN_LINK_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS"] as const;
+
+export function isSignInLinkService(service: string): service is (typeof SIGN_IN_LINK_SERVICES)[number] {
+  return (SIGN_IN_LINK_SERVICES as readonly string[]).includes(service);
+}
+
+/**
+ * Whether an agency of this kind may connect its own login for a service. Every
+ * agency may connect every service (Drive included: the platform creates client
+ * folders under the resolved login, own then grey). Kept as the one place a
+ * future per-kind rule would go.
+ */
+export function agencyMayConnect(_kind: string, _service: string): boolean {
+  return true;
+}
+
+/**
+ * An agency's WhatsApp number: READ_ONLY (default; the agency's own number in its
+ * clients' groups, no sends, /task or pin) or FULL (the team runs the number).
+ * Set by a platform admin; stored with the connection's secrets.
+ */
+export const WHATSAPP_MODES = ["READ_ONLY", "FULL"] as const;
+export type WhatsappMode = (typeof WHATSAPP_MODES)[number];
 
 export const TOOL_FEATURES = [
   "tool:lsa",
@@ -17,6 +63,7 @@ export const TOOL_FEATURES = [
   "tool:photos",
   "tool:video",
   "tool:vault",
+  "tool:analytics",
 ] as const;
 export type ToolFeature = (typeof TOOL_FEATURES)[number];
 
@@ -28,10 +75,11 @@ export const TOOL_FEATURE_LABELS: Record<ToolFeature, string> = {
   "tool:photos": "Photos",
   "tool:video": "Video editor",
   "tool:vault": "Vault",
+  "tool:analytics": "Analytics",
 };
 
-/** What a new white-label agency starts with. */
-export const DEFAULT_AGENCY_FEATURES: ToolFeature[] = ["tool:lsa", "tool:gbp"];
+/** What a new white-label agency starts with (analytics: parity spec §6.4, on by default). */
+export const DEFAULT_AGENCY_FEATURES: ToolFeature[] = ["tool:lsa", "tool:gbp", "tool:analytics"];
 
 export const TOOL_HREF_FEATURE: Record<string, ToolFeature> = {
   "/tools/lsa": "tool:lsa",

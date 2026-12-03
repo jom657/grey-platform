@@ -50,7 +50,7 @@ export default async function TemplatesPage({ searchParams }: PageProps) {
             ? 'Reusable project scaffolds — pre-defined cards, subtasks, and assignments.'
             : active === 'email'
               ? 'Reusable email templates members can send from any task card.'
-              : 'Map which boards + Drive template each service package provisions on onboarding completion.'}
+              : 'Map which boards each service package provisions on onboarding completion. Drive folders are created by the platform.'}
         </p>
       </div>
 

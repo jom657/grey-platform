@@ -11,7 +11,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { setAgencyScope } from "@/actions/agencies";
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { cn } from "@/lib/utils";
 
 export type SwitcherAgency = { id: string; name: string };
@@ -43,16 +42,13 @@ export function AgencySwitcher({
     });
   }
 
-  // Settings pages only open on Magnet, so the view switches first.
+  // Opens the chosen agency's page and keeps the view on that agency, so the
+  // banner names the agency actually in scope (final review I5).
   function openSettings(id: string) {
-    start(async () => {
-      await setAgencyScope(HOUSE_AGENCY_ID);
-      router.push(`/admin/agencies/${id}`);
-    });
+    router.push(`/admin/agencies/${id}`);
   }
 
-  const selectedWhiteLabel =
-    current && current !== HOUSE_AGENCY_ID && agencies.some((a) => a.id === current) ? current : null;
+  const selected = current && agencies.some((a) => a.id === current) ? current : null;
 
   return (
     <DropdownMenu>
@@ -88,10 +84,10 @@ export function AgencySwitcher({
             {current === a.id && <Check className="h-3.5 w-3.5" />}
           </DropdownMenuItem>
         ))}
-        {canOpenSettings && selectedWhiteLabel && (
+        {canOpenSettings && selected && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => openSettings(selectedWhiteLabel)}>
+            <DropdownMenuItem onSelect={() => openSettings(selected)}>
               <Settings className="h-3.5 w-3.5" />
               <span className="flex-1">Agency settings</span>
             </DropdownMenuItem>

@@ -1,12 +1,23 @@
 // Streams a Drive file through MagnetOS without buffering it, passing the request's
-// Range header so <video> seeking and curl resumes work.
-import { getDriveAccessToken } from "@/lib/google-drive";
+// Range header so <video> seeking and curl resumes work. `owner` = whose file it is
+// (house env Drive, or the grey account for agency clients).
+import { DriveAccountError, getClientDrive, type DriveOwner } from "@/lib/platform/client-drive";
 
 const PASS_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified"];
 
-export async function streamDriveFile(fileId: string, req: Request, opts: { download?: string } = {}): Promise<Response> {
-  const token = await getDriveAccessToken();
-  if (!token) return Response.json({ error: "Google Drive is not configured" }, { status: 503 });
+export async function streamDriveFile(
+  fileId: string,
+  req: Request,
+  owner: DriveOwner,
+  opts: { download?: string } = {}
+): Promise<Response> {
+  let token: string;
+  try {
+    token = await (await getClientDrive(owner, fileId)).accessToken();
+  } catch (err) {
+    if (err instanceof DriveAccountError) return Response.json({ error: err.message }, { status: 503 });
+    throw err;
+  }
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   const range = req.headers.get("range");
   if (range) headers.Range = range;

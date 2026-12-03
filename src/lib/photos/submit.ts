@@ -33,7 +33,7 @@ type RowData = Omit<Prisma.PhotoCandidateUncheckedCreateInput, "clientAccountId"
 export async function existingPhotoNames(clientAccountId: string, optimizedFolderId: string | null): Promise<string[]> {
   const [rows, files] = await Promise.all([
     prisma.photoCandidate.findMany({ where: { clientAccountId, filename: { not: null } }, select: { filename: true } }),
-    optimizedFolderId ? listImagesRecursive(optimizedFolderId, null, 0) : Promise.resolve([]),
+    optimizedFolderId ? listImagesRecursive(optimizedFolderId, null, 0, { clientAccountId }) : Promise.resolve([]),
   ]);
   return [...rows.map((r) => r.filename!), ...files.map((f) => f.name)];
 }
@@ -69,7 +69,7 @@ export async function submitPhotoBatch(input: SubmitInput) {
   const failed: { sourceFileId: string; error: string }[] = [];
   for (const p of resolved) {
     try {
-      const buf = await optimizeImage(await fetchFullImage(p.sourceFileId), { lat: p.geo.lat, lng: p.geo.lng });
+      const buf = await optimizeImage(await fetchFullImage(p.sourceFileId, { clientAccountId: input.clientAccountId }), { lat: p.geo.lat, lng: p.geo.lng });
       const hash = await dHash(buf);
       if (ready.some((r) => hamming(r.hash, hash) <= DUP_THRESHOLD)) dupes.push(p.sourceFileId);
       else ready.push({ ...p, buf, hash });
@@ -95,7 +95,7 @@ export async function submitPhotoBatch(input: SubmitInput) {
   for (const r of ready) {
     const filename = names.get(r.sourceFileId)!;
     try {
-      const optimizedFileId = await uploadJpeg(r.buf, filename, ctx.optimizedFolderId!);
+      const optimizedFileId = await uploadJpeg(r.buf, filename, ctx.optimizedFolderId!, { clientAccountId: input.clientAccountId });
       const row = await upsert(r.sourceFileId, {
         status: "PENDING_APPROVAL",
         rejectReason: null,

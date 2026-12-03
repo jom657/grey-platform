@@ -3,13 +3,14 @@ import prisma from "@/lib/prisma";
 import { buildClientContext } from "@/lib/clients/brain-context";
 import { readThread, replyAllRecipients, replySubject } from "@/lib/email-replies/gmail";
 import type { DraftContext } from "@/lib/email-replies/prompt";
+import { getAgencyBrand } from "@/lib/platform/agency-brand";
 
-const DONE = /\b(done|complete|completed)\b/i;
 const DONE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const FOLLOW_UP = "📧 Follow-up email";
 
-export function signOff(): string {
-  return `Best,\n${process.env.AGENCY_NAME || "Magnet Marketing SEO"} team`;
+/** "Best, <agency brand> team": the project's agency signs (E2). */
+export function signOff(brandName: string): string {
+  return `Best,\n${brandName} team`;
 }
 
 export async function buildDraftContext(
@@ -30,19 +31,19 @@ export async function buildDraftContext(
       sourceThreadId: true,
       sourceFromEmail: true,
       projectId: true,
-      project: { select: { clientAccountId: true, clientAccount: { select: { businessName: true } } } },
+      project: { select: { agencyId: true, clientAccountId: true, clientAccount: { select: { businessName: true } } } },
       comments: { orderBy: { createdAt: "asc" }, select: { content: true, createdAt: true } },
     },
   });
   if (!task?.sourceThreadId) throw new Error("This task is not an email task");
 
-  const [threadRes, others, sent, clientContext] = await Promise.all([
-    readThread(task.sourceThreadId),
+  const [threadRes, others, sent, clientContext, brand] = await Promise.all([
+    readThread(task.sourceThreadId, task.project.agencyId),
     prisma.task.findMany({
       where: { projectId: task.projectId, id: { not: task.id } },
       orderBy: { updatedAt: "desc" },
       take: 200,
-      select: { title: true, updatedAt: true, column: { select: { name: true } } },
+      select: { title: true, completedAt: true, column: { select: { name: true } } },
     }),
     prisma.emailReply.findMany({
       where: { taskId, status: "SENT" },
@@ -50,6 +51,7 @@ export async function buildDraftContext(
       select: { sentAt: true, body: true },
     }),
     task.project.clientAccountId ? buildClientContext(task.project.clientAccountId).catch(() => "") : Promise.resolve(""),
+    getAgencyBrand(task.project.agencyId),
   ]);
 
   const thread = threadRes.ok ? threadRes.messages : null;
@@ -65,13 +67,13 @@ export async function buildDraftContext(
       contactName: r.answers?.from.replace(/<[^>]*>/, "").replace(/"/g, "").trim() || null,
       thread,
       fallbackEmail: [task.description ?? "", ...followUps].join("\n\n"),
-      openTasks: others.filter((t) => !DONE.test(t.column.name)).map((t) => ({ title: t.title, column: t.column.name })),
+      openTasks: others.filter((t) => !t.completedAt).map((t) => ({ title: t.title, column: t.column.name })),
       doneTasks: others
-        .filter((t) => DONE.test(t.column.name) && t.updatedAt.getTime() >= since)
-        .map((t) => ({ title: t.title, doneAt: t.updatedAt })),
+        .filter((t) => t.completedAt && t.completedAt.getTime() >= since)
+        .map((t) => ({ title: t.title, doneAt: t.completedAt as Date })),
       sentReplies: sent.filter((s) => s.sentAt).map((s) => ({ sentAt: s.sentAt!, body: s.body })),
       note,
-      signOff: signOff(),
+      signOff: signOff(brand.name),
     },
     recipients: { to: r.to.filter(Boolean), cc: r.cc },
     inReplyToMessageId: r.answers?.rfcMessageId ?? null,

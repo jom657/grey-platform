@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { CheckCircle2, CircleAlert, KeyRound } from "lucide-react";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import { cn } from "@/lib/utils";
 
 export type ConnectTone = "ready" | "done" | "problem";
@@ -11,13 +12,15 @@ const TONE: Record<ConnectTone, { icon: typeof KeyRound; chip: string }> = {
 };
 
 /**
- * The page an agency sees from a sign-in link. Deliberately unbranded: no
- * MagnetOS or Magnet Marketing name, since links can be passed along.
+ * The page an agency or a client sees from a sign-in link. Neutral: only the
+ * platform's own name (PLATFORM_NAME), never Magnet's, since links can be
+ * passed along and clients of any agency open them.
  * body is overflow-hidden app-wide, so this wrapper scrolls itself.
  */
 export function ConnectShell({ tone, title, children }: { tone: ConnectTone; title: string; children: ReactNode }) {
   const t = TONE[tone];
   const Icon = t.icon;
+  const brand = getPlatformBrand().name;
   return (
     <main className="flex h-dvh overflow-y-auto bg-background px-4 py-10 text-foreground">
       <div className="m-auto w-full max-w-md rounded-2xl border border-border/60 bg-card p-8 shadow-xs">
@@ -26,6 +29,7 @@ export function ConnectShell({ tone, title, children }: { tone: ConnectTone; tit
         </span>
         <h1 className="mt-5 text-xl font-bold tracking-tight">{title}</h1>
         <div className="mt-2 space-y-4 text-sm leading-relaxed text-muted-foreground">{children}</div>
+        <p className="mt-6 border-t border-border/60 pt-4 text-xs text-muted-foreground">{brand}</p>
       </div>
     </main>
   );

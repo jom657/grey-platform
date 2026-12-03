@@ -1,30 +1,34 @@
 ---
 paths:
   - "src/lib/magnet/**"
+  - "src/lib/analytics/**"
+  - "src/lib/analytics-store/read.ts"
   - "src/components/analytics/**"
 ---
 
 # Analytics KPIs, Health Score, Overall Analysis
 
-### KPIs (`computeKpis` in `lib/magnet/queries.ts`)
+### KPIs (`readKpis` in `src/lib/analytics-store/read.ts`; platform, read from the analytics store)
 Six headline metrics, each carrying `{ current, prior, deltaPct }`:
 - **Paid spend** (FB Ads + Google Ads, with per-channel breakdown)
-- **Leads** (GHL forms + LSA, with per-source breakdown)
-- **Calls** (GHL call log)
+- **Leads** (GHL forms + LSA, with per-source breakdown; LSA = the client's Ads accounts listed as LSA customers, `isLsaSource`)
+- **Calls** (HighLevel call log only, never CallRail; "not available" (`calls.available: false`) until HighLevel is fetched, i.e. `OUTBOUND_MODE=live`)
 - **GA sessions** (all channels)
 - **GSC clicks** (organic)
 - **GSC impressions** (organic surface)
 
 Plus `leadsByDay`: one row per day in the current window for the floating sparkline.
 
-### Health Score system (`lib/magnet/health-score.ts`)
+### Health Score system (`src/lib/analytics/health-score.ts`, pure; totals from `readHealthInputs`)
 A **0–100 SEO-weighted composite score** per client, where **50 = no change** vs the equal-length prior period.
 
 **Group weights** (sum to 1.0):
-- Rank — `0.35` (GSC avg position 60% + GSC impressions 40%)
+- Rank — `0.35` (GSC avg position 45% + GSC impressions 30% + GBP views 25%)
 - Traffic — `0.30` (GSC clicks 50% + GA total users 50%)
-- Leads — `0.25` (LSA leads 40% + Ads conversions 35% + Ads phone calls 25%)
+- Leads — `0.25` (LSA leads 32% + Ads conversions 28% + Ads phone calls 20% + GBP calls + directions 20%)
 - Ads — `0.10` (conv rate 50% + interactions 30% + clicks 20%)
+
+**Absent sources**: a source the client hasn't connected (`sourcePresence`: GSC, GA, Ads, LSA, GBP) is masked before scoring (`maskAbsentSources`), so it is skipped and the weights renormalize, never scored as a zero.
 
 **Math**: each sub-metric becomes a `deltaPctOrNew(current, prior, smoothing)` (capped ±100), grouped into a `-100..+100` per-group score via weighted average, then composited and mapped to `0..100` via `50 + raw / 2`. Missing groups are excluded and remaining weights renormalized — so a client without Google Ads isn't penalized.
 
@@ -43,5 +47,5 @@ A **0–100 SEO-weighted composite score** per client, where **50 = no change** 
 
 **Portfolio score** = mean of rated rows (excludes `no-data` and `tracking-issue`). Surfaced top-right of the Client Health card.
 
-### Overall Analysis (`lib/magnet/analysis.ts`)
+### Overall Analysis (`src/lib/analytics/analysis.ts`, `buildOverallAnalysis`)
 Narrative summary card. `pickHeadline()` picks each client's biggest-absolute sub-score movement (e.g. "Traffic +100" vs "Rank -64") so the winners/losers list answers *what's driving each client this period*. Bullets describe portfolio-level moves in organic surface, clicks, rank, conversions. Driven entirely off the same SEO-weighted sub-scores as Client Health, so the two cards always agree.

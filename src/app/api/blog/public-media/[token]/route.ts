@@ -17,13 +17,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   if (!t) return notFound();
 
   if (t.kind === "video") {
-    const v = await prisma.blogVideo.findUnique({ where: { id: t.id }, select: { driveFileId: true, status: true } });
+    const v = await prisma.blogVideo.findUnique({ where: { id: t.id }, select: { driveFileId: true, status: true, clientAccountId: true } });
     if (!v?.driveFileId || v.status !== "READY") return notFound();
-    return streamDriveFile(v.driveFileId, req);
+    return streamDriveFile(v.driveFileId, req, { clientAccountId: v.clientAccountId });
   }
 
-  const post = await prisma.blogPost.findUnique({ where: { id: t.id }, select: { imageDriveFileId: true } });
+  const post = await prisma.blogPost.findUnique({ where: { id: t.id }, select: { imageDriveFileId: true, clientAccountId: true } });
   if (!post?.imageDriveFileId) return notFound();
-  const bytes = await featuredImageJpeg(post.imageDriveFileId);
+  const bytes = await featuredImageJpeg(post.imageDriveFileId, { clientAccountId: post.clientAccountId });
   return new Response(new Uint8Array(bytes), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store" } });
 }

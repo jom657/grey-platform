@@ -9,7 +9,7 @@ import {
   listClientsWithWhatsapp,
 } from "@/lib/whatsapp/agent-send";
 import { readViaAgentKey } from "@/lib/whatsapp/agent-read";
-import { listFilesInFolder } from "@/lib/google-drive";
+import { listDriveFolder } from "@/lib/google-drive";
 import { Priority } from "@prisma/client";
 import {
   createTemplateFromPayload,
@@ -58,6 +58,7 @@ import { registerVaultTools } from "@/lib/vault/mcp-tools";
 import { serpSearch } from "@/lib/serp";
 import { logForumMention, listForumMentions } from "@/lib/forum-mentions/log";
 import { getClientAccountForAutomation } from "@/lib/client-accounts/lookup";
+import { searchProjectsForAgent, getProjectForAgent } from "@/lib/projects/agent-read";
 import { applyClientAccountPatch } from "@/lib/clients/update";
 import { PROJECT_STATUSES, setProjectStatus } from "@/lib/projects/status";
 import {
@@ -76,9 +77,6 @@ import type {
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 const VALID_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
-const DONE_NAMES = ["done", "complete", "completed", "finished"];
-const isDoneColumn = (name: string) =>
-  DONE_NAMES.some((d) => name.toLowerCase().includes(d));
 
 const TASK_INCLUDE = {
   column: { select: { id: true, name: true } },
@@ -170,45 +168,20 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── 1. search_projects ──────────────────────────────────────────────────
   server.tool(
     "search_projects",
-    "Search for projects by name. Returns matching projects with id, name, description, owner, and the agency the client belongs to (WHITE_LABEL = a partner's client: never contact them).",
+    "Search for projects by name. Returns matching projects with id, name, description, owner, and the agency the project belongs to (WHITE_LABEL = a partner's: never contact its client).",
     { query: z.string().describe("Project name to search for"), limit: z.number().optional().describe("Max results (default 20)") },
-    async ({ query, limit = 20 }) => {
-      const projects = await prisma.project.findMany({
-        where: { name: { contains: query, mode: "insensitive" } },
-        take: Math.min(limit, 50),
-        select: {
-          id: true, name: true, description: true, createdAt: true,
-          clientAccountId: true,
-          clientAccount: { select: { agency: { select: { id: true, name: true, kind: true } } } },
-          owner: { select: { id: true, name: true, email: true } },
-          _count: { select: { subprojects: true, members: true } },
-        },
-      });
-      return ok(projects.map(({ clientAccount, ...p }) => ({ ...p, agency: clientAccount?.agency ?? null })));
-    }
+    async ({ query, limit = 20 }) => ok(await searchProjectsForAgent(query, limit))
   );
 
   // ── 2. get_project ───────────────────────────────────────────────────────
   server.tool(
     "get_project",
-    "Get full details of a project including members, departments, and the agency its client belongs to (null for an internal project). WHITE_LABEL = a partner's client: never contact them.",
+    "Get full details of a project including members, departments, and the agency the project belongs to (internal team projects belong to the house agency). WHITE_LABEL = a partner's: never contact its client.",
     { projectId: z.string().describe("Project ID") },
     async ({ projectId }) => {
-      const project = await prisma.project.findUnique({
-        where: { id: projectId },
-        select: {
-          id: true, name: true, description: true, createdAt: true,
-          ghlLocationId: true, clientAccountId: true,
-          clientAccount: { select: { agency: { select: { id: true, name: true, kind: true } } } },
-          owner: { select: { id: true, name: true, email: true } },
-          members: { select: { id: true, name: true, email: true } },
-          departments: { select: { id: true, name: true } },
-          _count: { select: { subprojects: true } },
-        },
-      });
+      const project = await getProjectForAgent(projectId);
       if (!project) return err("Project not found");
-      const { clientAccount, ...rest } = project;
-      return ok({ ...rest, agency: clientAccount?.agency ?? null });
+      return ok(project);
     }
   );
 
@@ -476,6 +449,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
             orderBy: { position: "asc" },
             select: {
               name: true,
+              isDone: true,
               tasks: { select: { id: true, subtasks: { select: { completed: true } } } },
             },
           },
@@ -484,7 +458,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
 
       let totalTasks = 0, totalCompleted = 0, totalSub = 0, totalSubDone = 0;
       const subprojectStats = subprojects.map((sp) => {
-        const cols = sp.columns.map((c) => ({ name: c.name, taskCount: c.tasks.length, isDone: isDoneColumn(c.name), tasks: c.tasks }));
+        const cols = sp.columns.map((c) => ({ name: c.name, taskCount: c.tasks.length, isDone: c.isDone, tasks: c.tasks }));
         const spTotal = cols.reduce((s, c) => s + c.taskCount, 0);
         const spDone = cols.filter((c) => c.isDone).reduce((s, c) => s + c.taskCount, 0);
         const allSub = cols.flatMap((c) => c.tasks.flatMap((t) => t.subtasks));
@@ -520,6 +494,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
             orderBy: { position: "asc" },
             select: {
               name: true,
+              isDone: true,
               tasks: { select: { id: true, title: true, priority: true, dueDate: true, subtasks: { select: { completed: true } } } },
             },
           },
@@ -527,7 +502,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
       });
       if (!sp || sp.projectId !== projectId) return err("Subproject not found");
 
-      const cols = sp.columns.map((c) => ({ name: c.name, tasks: c.tasks, isDone: isDoneColumn(c.name) }));
+      const cols = sp.columns.map((c) => ({ name: c.name, tasks: c.tasks, isDone: c.isDone }));
       const totalTasks = cols.reduce((s, c) => s + c.tasks.length, 0);
       const completedTasks = cols.filter((c) => c.isDone).reduce((s, c) => s + c.tasks.length, 0);
       const completedTaskList = cols.filter((c) => c.isDone).flatMap((c) => c.tasks.map((t) => ({ id: t.id, title: t.title, priority: t.priority, dueDate: t.dueDate, column: c.name })));
@@ -546,7 +521,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── 12. list_completed_tasks ─────────────────────────────────────────────
   server.tool(
     "list_completed_tasks",
-    "List all completed tasks across a project (tasks in 'Done' columns). Ideal for showing clients what has been accomplished.",
+    "List all completed tasks across a project (tasks in columns marked as done). Ideal for showing clients what has been accomplished.",
     {
       projectId: z.string(),
       subprojectId: z.string().optional().describe("Optionally filter to a specific board"),
@@ -556,16 +531,16 @@ async function buildServer(apiKey?: ApiKeyDetails) {
         where: {
           projectId,
           ...(subprojectId ? { subprojectId } : {}),
-          name: { contains: "done", mode: "insensitive" },
+          isDone: true,
         },
         select: { id: true, name: true, subprojectId: true },
       });
 
-      if (doneColumns.length === 0) return ok({ completedTasks: [], message: "No 'Done' columns found" });
+      if (doneColumns.length === 0) return ok({ completedTasks: [], message: "No done columns found" });
 
       const tasks = await prisma.task.findMany({
         where: { columnId: { in: doneColumns.map((c) => c.id) } },
-        orderBy: [{ updatedAt: "desc" }],
+        orderBy: [{ completedAt: { sort: "desc", nulls: "last" } }],
         include: TASK_INCLUDE,
       });
 
@@ -632,8 +607,11 @@ async function buildServer(apiKey?: ApiKeyDetails) {
       if (!project) return err("Project not found");
       if (!project.googleDriveFolderId) return err("No Google Drive folder is configured for this project");
 
-      const files = await listFilesInFolder(project.googleDriveFolderId);
-      if (files === null) return err("Google Drive is not configured on this server or listing failed");
+      const listing = await listDriveFolder(project.googleDriveFolderId);
+      if (!listing.ok) {
+        return err(listing.reason === "not_visible" ? listing.error : "Google Drive is not configured on this server or listing failed");
+      }
+      const files = listing.files;
       return ok({ files, count: files.length, folderId: project.googleDriveFolderId });
     }
   );
@@ -651,8 +629,11 @@ async function buildServer(apiKey?: ApiKeyDetails) {
       if (!project) return err("Project not found");
       if (!project.googleDriveFolderId) return err("No Google Drive folder is configured for this project");
 
-      const files = await listFilesInFolder(project.googleDriveFolderId, query);
-      if (files === null) return err("Google Drive is not configured on this server or search failed");
+      const listing = await listDriveFolder(project.googleDriveFolderId, query);
+      if (!listing.ok) {
+        return err(listing.reason === "not_visible" ? listing.error : "Google Drive is not configured on this server or search failed");
+      }
+      const files = listing.files;
       return ok({ files, count: files.length, query });
     }
   );
@@ -675,6 +656,10 @@ async function buildServer(apiKey?: ApiKeyDetails) {
               .string()
               .optional()
               .describe("Hex color (defaults to #6366f1)"),
+            isDone: z
+              .boolean()
+              .optional()
+              .describe("Mark as the finished column (tasks moved here count as completed)"),
           })
         )
         .optional()
@@ -740,6 +725,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
           ? columns.map((c) => ({
               name: c.name,
               color: c.color?.trim() || "#6366f1",
+              isDone: c.isDone === true,
             }))
           : DEFAULT_TEMPLATE_COLUMNS;
 
@@ -1176,7 +1162,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── read_whatsapp_messages ───────────────────────────────────────────────
   server.tool(
     "read_whatsapp_messages",
-    "Read messages from a client's linked WhatsApp group (MagnetOS's own log of the group: client messages plus the team's sends). Provide clientId OR projectId (same rules as send_whatsapp_message). Returns the newest `limit` messages matching the filters, oldest first, with sender, text, media info and any task created from the message. Page back by passing the returned nextBefore as `before`. Read-only.",
+    "Read messages from a client's linked WhatsApp group (the app's own log of the group: client messages plus the team's sends). Provide clientId OR projectId (same rules as send_whatsapp_message). Returns the newest `limit` messages matching the filters, oldest first, with sender, text, media info and any task created from the message. Page back by passing the returned nextBefore as `before`. Read-only.",
     {
       clientId: z.string().optional().describe("Client ID from list_clients_with_whatsapp (either this or projectId required)"),
       projectId: z.string().optional().describe("Project ID (either this or clientId required)"),

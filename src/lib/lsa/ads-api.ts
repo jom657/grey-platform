@@ -1,11 +1,7 @@
-import {
-  agencyForLsaCustomer,
-  agencyManagerId,
-  dropAgencyGoogleToken,
-  getAgencyGoogleToken,
-} from "@/lib/agencies/google";
-import { getAccessToken, isLsaConfigured } from "./oauth";
+import { isLsaConfigured } from "./oauth";
+import { lsaLoginFor, forgetLsaLogin } from "./login";
 import type { LeadRecord, ConversationEntry, LeadRating } from "./ads-types";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 // Google sunsets each Google Ads API version about a year after release; a
 // retired version answers 400 UNSUPPORTED_VERSION. v22 was blocked 2026-10;
@@ -98,34 +94,16 @@ function logAdsFailure(label: string, customerId: string, res: Response, body: s
 }
 
 export function isAdsReplyConfigured(): boolean {
-  return isLsaConfigured() && !!process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
-}
-
-function mccId(): string {
-  return (process.env.GOOGLE_LSA_MANAGER_CUSTOMER_ID ?? "").replace(/-/g, "");
-}
-
-/**
- * A white-label client's customer uses its agency's login and manager account,
- * which fail rather than falling back to ours.
- */
-async function loginFor(customerId: string): Promise<{ token: string; managerId: string }> {
-  const agencyId = await agencyForLsaCustomer(customerId);
-  if (agencyId) {
-    return {
-      token: await getAgencyGoogleToken(agencyId, "GOOGLE_ADS"),
-      managerId: await agencyManagerId(agencyId),
-    };
-  }
-  return { token: await getAccessToken(), managerId: mccId() };
+  return isLsaConfigured();
 }
 
 async function adsHeaders(customerId: string): Promise<Record<string, string>> {
-  const { token, managerId } = await loginFor(customerId);
+  const { token, developerToken, managerId } = await lsaLoginFor(customerId);
   return {
     Authorization: `Bearer ${token}`,
-    "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "",
-    "login-customer-id": managerId,
+    "developer-token": developerToken,
+    // A client's own login may carry no manager: it then calls its account directly.
+    ...(managerId ? { "login-customer-id": managerId } : {}),
     "Content-Type": "application/json",
   };
 }
@@ -137,19 +115,16 @@ async function adsHeaders(customerId: string): Promise<Record<string, string>> {
  * any call. (Stored ids keep their original form; only the URL is normalized.)
  */
 /**
- * A Google Ads call for this customer. A cached agency token can die early, so a
- * 401 refreshes once; that notices a revoked grant and marks the connection broken.
+ * A Google Ads call for this customer. A cached token can die early, so a 401
+ * refreshes once; that notices a revoked grant and marks the connection broken.
  */
 async function adsFetch(customerId: string, url: string, init: RequestInit): Promise<Response> {
   const paused = adsQuotaPausedUntil(customerId);
   if (paused) throw new AdsQuotaPausedError(paused);
   let res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
   if (res.status === 401) {
-    const agencyId = await agencyForLsaCustomer(customerId);
-    if (agencyId) {
-      dropAgencyGoogleToken(agencyId, "GOOGLE_ADS");
-      res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
-    }
+    await forgetLsaLogin(customerId);
+    res = await fetch(url, { ...init, headers: await adsHeaders(customerId) });
   }
   if (res.status === 429) await pauseOnQuotaError(customerId, url, res);
   return res;
@@ -201,7 +176,8 @@ export function parseRetryAfterSeconds(body: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-async function pauseOnQuotaError(customerId: string, url: string, res: Response): Promise<never> {
+/** Also used by the analytics Ads/LSA fetchers, which share the developer token. */
+export async function pauseOnQuotaError(customerId: string, url: string, res: Response): Promise<never> {
   const body = await res.text();
   const label = url.split("/").pop()?.split(":").pop() ?? "call";
   logAdsFailure(label, customerId, res, body);
@@ -395,6 +371,7 @@ export async function appendLeadConversation(
   leadResource: string,
   text: string
 ): Promise<void> {
+  assertOutboundAllowed("lsa", leadResource);
   const res = await adsFetch(customerId,
     `${BASE}/customers/${normCustomerId(customerId)}/localServices:appendLeadConversation`,
     {
@@ -415,7 +392,7 @@ export async function appendLeadConversation(
  * authenticated with the account's OAuth bearer token. Verified live 2026-09-13.
  */
 export async function downloadRecording(url: string, customerId: string): Promise<Buffer> {
-  const { token } = await loginFor(customerId);
+  const { token } = await lsaLoginFor(customerId);
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) {
     throw new Error(`downloadRecording ${res.status}`);
@@ -429,6 +406,7 @@ export async function provideLeadFeedback(
   rating: LeadRating,
   reasonComment?: string
 ): Promise<{ alreadyRated: boolean }> {
+  assertOutboundAllowed("lsa", leadResource);
   // surveyAnswer values: VERY_SATISFIED, SATISFIED, NEUTRAL, DISSATISFIED,
   // VERY_DISSATISFIED. Google requires the matching survey details for both
   // sides (a bare SATISFIED 400s with REQUIRED_FIELD_MISSING "Survey details is

@@ -4,11 +4,23 @@ Guidance for Claude Code in this repository. Kept short on purpose: feature deta
 
 ## Project
 
-**MagnetOS**: the project operating system for Magnet Marketing (and white-label agencies). Next.js 16 App Router, React 19, TypeScript strict, Prisma 7 + PostgreSQL, NextAuth 5 (credentials, JWT; roles ADMIN / MANAGER / MEMBER / CLIENT), Zustand, React Hook Form + Zod, shadcn/ui + Tailwind 4, @dnd-kit, BullMQ + Redis, node-cron.
+**The grey-label platform** (working name only; the platform name comes from `PLATFORM_NAME`, don't invent a brand). A multi-agency app our team uses to run every agency and every agency's clients. **Every agency, Magnet Marketing included, is a tenant**; the platform team account (ADMIN / MANAGER / MEMBER) sees all agencies. Agencies get a portal that shows only their own clients. Spec: `docs/superpowers/specs/2026-11-28-grey-label-platform-design.md`; plan: `docs/superpowers/plans/2026-11-28-grey-label-phase-0-1.md`; setup: `docs/superpowers/runbooks/2026-11-28-grey-platform-setup.md`.
 
-Main areas: Kanban project management (subprojects, tasks, comments, attachments), WhatsApp group integration, team chat, email notifications + digests, AI Agents (`/agents`), Analytics (`/analytics`, read-only "magnet" Postgres), Automations run on the Claude Code sidecar (Blog & Social, Photos, SEO Autopilot, Monthly highlights), Tools (Content, Photos, SEO Fixes, Video editor, LSA, GBP, Vault, SEO Utils), External API + MCP server, white-label agencies.
+**No MagnetOS data, ever (Jom, 2026-12-01).** The platform never reads from or writes to MagnetOS's database or the "magnet" analytics database: no runtime connection, no one-time copy at switch-over, no migration of its data. Magnet Marketing is onboarded fresh like any agency; its clients are created in the platform and its analytics are pulled from the source APIs (Google, Ads, Meta, HighLevel, CallRail) into the platform database's `analytics_*` schemas. Only MagnetOS **code** comes over (via git). Any plan, spec or task that reads MagnetOS data is wrong; flag it.
+
+**Magnet Marketing is a regular agency (Jom, 2026-12-01).** It connects its own Google, Ads, Gmail, Meta, HighLevel and CallRail on its agency page like any agency. Server-setting logins (`GMAIL_*`, `GOOGLE_GBP_*`, `GOOGLE_ADS_*`, `GOOGLE_AGENCY_*`, house Drive, `META_APP_*`, `GOOGLE_YOUTUBE_CLIENT_*`, house WhatsApp) and house-only credential branches are removed (Task B0): the names are marked `removed` in `docs/environment-variables.md` and `src/lib/__tests__/no-server-logins.test.ts` fails if app code reads one. Don't add new uses.
+
+**Operations (Jom, 2026-12-01):** platform databases are new `platform_*` databases on VPS 1's existing Postgres server (shared with MagnetOS until switch-over: no server restarts or preload changes). Backups are designed but not running until Jom picks a storage target. See `docs/superpowers/specs/2026-12-01-platform-operations-design.md`.
+
+This repo is a full copy of MagnetOS's code with history: `upstream` = `jom657/mm-tracker` (live MagnetOS, keeps running until switch-over), `origin` = `jom657/grey-platform`. Pull MagnetOS fixes with `git fetch upstream; git merge upstream/staging`. Feature docs (`.claude/rules/`, `docs/`) still describe MagnetOS and are kept close to upstream so merges stay clean; where they say "MagnetOS", read "the platform".
+
+Stack: Next.js 16 App Router, React 19, TypeScript strict, Prisma 7 + PostgreSQL, NextAuth 5 (credentials, JWT; roles ADMIN / MANAGER / MEMBER / CLIENT, plus AGENCY planned), Zustand, React Hook Form + Zod, shadcn/ui + Tailwind 4, @dnd-kit, BullMQ + Redis, node-cron.
+
+Main areas: Kanban project management (subprojects, tasks, comments, attachments), WhatsApp group integration, team chat, email notifications + digests, AI Agents (`/agents`), Analytics (`/analytics`; inherited code reads the "magnet" Postgres, which is being replaced by the `analytics_*` schemas and must not be used), Automations run on the Claude Code sidecar (Blog & Social, Photos, SEO Autopilot, Monthly highlights), Tools (Content, Photos, SEO Fixes, Video editor, LSA, GBP, Vault, SEO Utils), External API + MCP server, agencies.
 
 ## Commands
+
+Don't run `npm run dev`, `npx prisma ...` or `npm test` unless `.env` points at a `platform_*` database (locally `platform_dev` / `platform_shadow`) and sets `OUTBOUND_MODE=off`. If you can't confirm that, stop and ask.
 
 ```bash
 npm run dev          # dev server (localhost:3000)
@@ -21,23 +33,25 @@ npm run db:seed      # seed demo data
 
 ## Architecture
 
-- Pages (Server Components) → Server Actions (`src/actions/`) → Prisma → PostgreSQL on a self-managed VPS (`145.79.0.25`). **The same database serves dev and prod.**
+- Pages (Server Components) → Server Actions (`src/actions/`) → Prisma → PostgreSQL on a self-managed VPS (`145.79.0.25`). Databases (all on VPS 1's Postgres server): `platform_dev` (development, reached from the dev machine through an SSH tunnel), `platform_shadow` (Prisma scratch), `platform_staging` (database only, no deploy: demo seed, canary agencies and test accounts; never real grants, never MagnetOS data), `platform_prod` (created empty, migrated by `prisma/deploy-migrate.ts` as `MIGRATE_DATABASE_URL`; Magnet onboarded here; first admin via `npm run admin:create`, never the seed). Each holds its own analytics in `analytics_*` schemas (plain SQL migrations, not Prisma). **Never connect to MagnetOS's database or the "magnet" analytics database**, only databases named `platform_*` (startup guard `assertPlatformDatabase`).
 - All mutations go through `src/actions/`. Actions check auth with `auth()`, `requireAdminOrManager()` or `requireProjectMembership(projectId)`, validate input, then `revalidatePath()`.
 - REST routes and MCP tools that write share one helper in `src/lib/` (never two copies of the write logic).
-- Background work: BullMQ workers booted from `instrumentation.ts`, with an inline fallback when Redis is down. Cron jobs live in `src/lib/scheduler.ts`. **Single Railway instance**: schedulers, in-memory broadcasters and rate limits assume one replica.
-- Deployed on **Railway** (Docker). `vercel.json` crons do not run.
+- Background work: BullMQ workers booted from `instrumentation.ts`. The inline fallback when Redis is down is for local development only; prod requires Redis (`noeviction`, AOF) and reports unhealthy without it (operations design §9, Task O2). Connections reconnect forever with a capped backoff (`src/lib/platform/redis-options.ts`): producers (queues, rate limits, health) fail fast while it is down, Workers use `getWorkerRedisConnection()` and resume by themselves. Cron jobs live in `src/lib/scheduler.ts`. **Single Railway instance**: schedulers, in-memory broadcasters and rate limits assume one replica.
+- Deployed on **Railway** (Docker): one service, `platform-prod` (own Redis), deploys `main` only; **no staging deploy** (Jom, 2026-12-02), CI on `staging`/`main` is the gate. First deploy: setup runbook Step 9 (`MIGRATE_DATABASE_URL` required, `bootstrap-roles.sql` with `env=prod` by a superuser, `ANALYTICS_FETCH` unset until `npm run analytics:smoke` passes). `vercel.json` crons do not run.
+- **Safe mode:** `OUTBOUND_MODE` = `off` | `test` | `live`, default `off` (unset or unknown = `off`). `off`: no schedulers/workers, every outbound send refused (email, WhatsApp, GBP, LSA, social, WordPress, CRM, CallRail, Discord, YouTube); `test`: only to `OUTBOUND_TEST_ALLOWLIST`. **Nothing reaches real clients until switch-over**; only switch-over sets `live`. The guard sits at the send layer (Phase 1 Task 2), not in the UI. One exception (Task C5): `ANALYTICS_FETCH=on` outside `live` starts only the `analytics-fetch` worker and its planner (nightly plan + backfill; `src/lib/analytics-store/jobs.ts`), since it only reads from the source APIs (pre-launch backfill); no scheduler, no sender, and HighLevel isn't fetched until `live`.
+- **Webhooks stay pointed at MagnetOS until switch-over** (WhatsApp/Whapi, CallRail, Stripe, Google OAuth, GHL, n8n). Don't repoint any.
 - Directory map and key components: `docs/architecture.md`. Env vars: `docs/environment-variables.md`. API docs: `MM-Task-Tracker.md`, `docs/API-REFERENCE.md`, `docs/MCP-REFERENCE.md`. Specs and plans: `docs/superpowers/`.
 
 ## Gotchas that apply everywhere
 
-- **Shared prod database.** Migrations hit production. Never write `migration.sql` with PowerShell `Set-Content` (the BOM breaks it, P3018); use the Write tool on a new file. Shadow DB for `prisma migrate dev`: `mm_shadow` on the same VPS. pgvector lives in the `extensions` schema.
+- **Migrations** run only against `platform_*` databases. Never write `migration.sql` with PowerShell `Set-Content` (the BOM breaks it, P3018); use the Write tool on a new file. Shadow DB for `prisma migrate dev`: `platform_shadow` on the same VPS. pgvector lives in the `extensions` schema.
 - Prisma client is generated into `src/generated/prisma/`.
 - **Credentials are never returned.** Client passwords live in `ProjectOverview.sectionData` credential rows and in Vaultwarden. Every read path runs through the redact helpers in `src/lib/vault/redact.ts`; never add one that returns raw `sectionData`.
-- **White-label clients never use our logins** and hear nothing automatic from us. See the checklist under Dev Workflow and `.claude/rules/white-label.md`.
+- **No agency's client uses another agency's logins**, and Magnet's server-setting logins are on their way out (Magnet becomes a regular agency, Task B0). Since Task E2, every agency's clients get automatic email and portal access in their own agency's name, after a 7-day notice (grey-label rules 2 and 3). See the grey-label rules under Dev Workflow and `.claude/rules/white-label.md`.
 - **Claude Code sidecar** (`CLAUDE_SIDECAR_URL`) runs `claude -p` on the agency's Max subscription. **Every LLM text call in Automations and Tools, existing and future, goes through it** (`runSidecarPrompt`, a short label as `skillName`, the full prompt), client-facing outputs included (GBP replies and posts, LSA replies). Never the Anthropic API key, OpenRouter or OpenAI chat there, and no API fallback: on failure use the feature's safe fallback (template, or throw and keep it queued). Embeddings, transcription and image generation keep their providers. The AI Agents module (agent chat, memory, client updates, WhatsApp task agent) still uses the provider layer and stays team-facing.
 - Voyage embeddings are called via REST `fetch`, not the `voyageai` SDK (its ESM build crashes Node).
-- The magnet analytics DB is read-only, except `src/lib/magnet/clients-admin.ts` via `magnetExecute`.
-- "Active client" = `ClientAccount.status` ACTIVE (not cancelled); analytics features also need `magnetClientId`.
+- **The magnet analytics DB is off-limits.** It is MagnetOS's live database; inherited code that reads it (`src/lib/magnet/*`) or writes it (`magnetExecute`, Magnet sync, `tools/gbp-ingest`) is being removed (plan `2026-12-01-grey-parity-and-scale.md`). Never set `MAGNET_DATABASE_URL*`, never add a new use, and read analytics from the `analytics_*` schemas instead.
+- "Active client" = `ClientAccount.status` ACTIVE (not cancelled). (`magnetClientId` is legacy and goes away with the magnet DB.)
 - Fonts load from `src/app/fonts/` via `next/font/local`. Don't switch back to `next/font/google` (a failed download fails the Railway build).
 
 ## Feature index
@@ -71,6 +85,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | Google Drive | `.claude/rules/google-drive.md` |
 | External API (`/api/ext`) + MCP server (`/api/mcp`) | `.claude/rules/external-api-mcp.md` |
 | Muse connector | `.claude/rules/muse.md` |
+| Platform health (Health, Onboarding, problems, Discord digest, team nav) | `.claude/rules/platform-health.md` |
 
 When you add a feature, add its section to a rules file with `paths:` frontmatter (or a new file) and one row here. Keep each rules file under 40,000 characters (past that, Claude only gets the start of it).
 
@@ -86,20 +101,21 @@ When you add a feature, add its section to a rules file with `paths:` frontmatte
 ### Reuse before building
 Before designing or planning any new feature, skill, prompt or integration, **search GitHub (and the web) for open-source projects and Claude Code skills that already do it**. Check our own skills too (`.claude/skills/` here and in the `claude-sidecar` repo). Compare the options (fit for local-service SEO clients, license, stars and activity, how much would need trimming) against building it ourselves, and say which you recommend and why. Prefer adapting a proven project or skill: vendor a pinned snapshot, keep its LICENSE/NOTICE + attribution, and trim it to our use. Write from scratch only when nothing suitable exists or adapting would cost more than building.
 
-### Design every feature for white-label agencies too
-MagnetOS serves Magnet Marketing **and** white-label agencies (see `.claude/rules/white-label.md`). When designing or planning any new feature, automation, tool, integration or client-facing surface, decide up front how it works for a white-label agency's clients, not only for Magnet's. Put the answers in the spec/plan under a **"White label"** heading (or say in one line why the feature doesn't apply), and raise anything unclear with the user before building:
+### Grey-label rules (every feature)
+Spec §6.4–6.6 and §8. Several helpers below are planned in Phase 1 (task numbers given) and may not exist yet; check before relying on them. Put a **"White label"** heading in every spec/plan answering these (or say in one line why the feature doesn't apply), and raise anything unclear with the user before building:
 
-1. **Whose accounts?** House clients use our env vars / `WhatsappConnection`; a white-label client uses only its agency's `AgencyConnection` (`getAgencyForClient` / `getAgencyForProject`). Missing or broken → fail with `AgencyConnectionError`. **Never fall back to our logins.** If the agency needs a new login type, plan its connect flow on the agency page.
-2. **Does it reach the client?** White-label clients hear nothing automatic from us (CallRail leads are the only exception). Any email, WhatsApp, portal access, report or reply path must go through the existing guards (`sendEmail` white-label drop, `group-policy.ts`, portal-access helpers) or add its own refusal, and never shows the Magnet name or branding.
-3. **Is it a per-agency feature?** If agencies should be able to have it or not, give it a feature key (`tool:<name>` in `TOOL_FEATURES`, or `automation:<key>`), enforce it server-side with `featureClientWhere` / `clientHasFeature` / `featureBlockFor` in actions, schedulers, Run now, REST and MCP tools (not just by hiding UI), and decide whether new agencies get it by default.
-4. **Data and analytics:** white-label platform ids are not sent to the magnet DB (except GBP ids under the agency's own `gbp_login`). Don't read or write magnet data for a white-label client with our credentials.
-5. **What the team sees:** lists and dashboards follow the agency switcher (`getAgencyScope` + `clientScopeWhere` / `projectScopeWhere`) for display only; company-only pages show `CompanyOnlyPage` on a white-label view. The switcher is never access control.
-6. **Agents:** MCP tools and REST routes that act on a client check the agency the same way the UI does; creating clients always needs an explicit `agencyId`.
-7. **Tests:** add at least one test with a white-label client (refused / uses the agency's login / sends nothing) next to the house-client test.
+1. **Whose accounts?** Resolve in this order: **the agency's own `AgencyConnection` → the platform grey account (`info@team.marketing`, `PlatformConnection`, Task 6) → fail.** (Magnet is treated exactly like every other agency since Task B0: `resolveAgencyGoogle` in `src/lib/agencies/google.ts`. Planned, parity design §6.1: a per-client level first, `resolveClientLogin`.) An agency's own login that is BROKEN fails (`AgencyConnectionError`), it doesn't drop to the grey account. Grey fallback covers Google (GBP, Gmail, Drive, Search Console, GA) and Google Ads, where grey Ads is the platform's manager account linked to the client's Ads account, usable only once the client accepts the link (`linkStatus` ACTIVE; parity spec §6.1, Task B3). There is still no grey WhatsApp, so WhatsApp needs the agency's own connection or fails. One resolver implements this order; don't add another.
+2. **Sender:** client email goes through `pickSender(context)` (`src/lib/platform/sender.ts`, Task E1), with the client account or project as `context` (required), never the recipient: the agency's own Gmail (`AgencyConnection` GOOGLE_GMAIL) → else the grey account `info@team.marketing` in the agency's name with Reply-To `Agency.replyToEmail` → else NONE: not sent, logged, no fallback. Magnet goes the same way. Team mail (`TEAM_EMAIL`) goes from the grey account in the platform's name. Never an env Gmail.
+3. **Does it reach the client?** Yes, by email and the client portal, in the agency's name (Task E2): client email is on for an agency when it has a sender, a `replyToEmail`, and now ≥ `Agency.clientEmailStartsAt` (set to now + 7 days the first time it can send; the agency page and portal show the notice; `src/lib/agencies/client-email-notice.ts`). Same rule for every agency, Magnet included. The notice holds only automatic mail: mail the recipient asked for (sign-in codes, password resets) or a team member sent by clicking invite is `kind: "requested"` on the send context and goes out during the notice, but still needs a sender (none → the sign-in page says "Your sign-in email isn't set up yet, contact your agency") and still obeys `OUTBOUND_MODE`; `clientEmailGate` is the one place this is checked. New client sends go through `sendEmail` (or apply `clientEmailGate` themselves) and need an `OUTBOUND_MODE=off` refusal test; `findBlockedRecipients` keeps one agency's client out of another's mail. WhatsApp is unchanged (`group-policy.ts` READ_ONLY/FULL). Agency users are not clients and get team email from the grey sender. **Nothing agency-facing shows "Magnet" or "MagnetOS"** (Task 3 adds a test).
+4. **Roles and tenant isolation:** agency staff have role `AGENCY` (`User.agencyId`, `agencyRole` OWNER/STAFF; Task 4). `auth()` returns `null` for them; portal code uses `agencyAuth()`, and `src/proxy.ts` fences them into `/portal`, `/start/*` and sign-in. **Portal code reaches the database only through `tenantDb(agencyId)`** (`src/lib/tenant/`, Task 5), never `@/lib/prisma` (lint ban) or raw SQL. Every new Prisma model goes in `TENANT_MODELS` or `PLATFORM_ONLY_MODELS`. File routes check the agency owns the file; cache keys read by portal code include `agencyId`. The agency switcher is display only for the team, never access control.
+5. **Per-agency feature?** Give it a feature key (`tool:<name>` in `TOOL_FEATURES`, or `automation:<key>`), enforce it server-side with `featureClientWhere` / `clientHasFeature` / `featureBlockFor` in actions, schedulers, Run now, REST and MCP (not just by hiding UI), and decide whether new agencies get it by default.
+6. **Data and analytics:** no client's data or ids go to or come from the magnet DB (it isn't used at all). Every client's analytics lives in the platform database's `analytics_*` schemas, tagged by client and source, read through the tenant-safe `analytics_api` views.
+7. **Agents and intake:** AI Agents and access keys stay platform-team only. Creating a client always needs an explicit `agencyId`; the intake form (`/start/[agencyToken]`) takes it from the token, never the form body.
+8. **Tests:** test with at least two agencies (one may be Magnet, which is a regular agency): the agency's own login / the grey account / refuses / sends nothing and a cross-agency test (agency B can't read agency A's record by id). New sends get an `OUTBOUND_MODE=off` refusal test.
 
 ### Branches
-- `main`: production / PR target.
-- `staging`: pre-production gate. Feature branches merge here first (fast-forward when possible).
+- `main`: production (Railway deploys it) / PR target.
+- `staging`: CI gate (not a deploy). Feature branches merge here first (fast-forward when possible), then PR `staging` → `main`.
 
 ### Commits
 - Lowercase prefixes: `feat:`, `feat(scope):`, `fix:`, `design:`, `refine:`, `chore:`, `docs:`. Match the recent log when in doubt.
@@ -110,6 +126,7 @@ MagnetOS serves Magnet Marketing **and** white-label agencies (see `.claude/rule
 ### Pushing
 - Local merges to `staging` are fine without confirmation. **Never push to `origin/staging` or `origin/main` without explicit user approval.**
 - Never force-push without explicit instruction.
+- **Never push to `upstream`** (live MagnetOS). Fixes for MagnetOS are made in `mm-tracker` and merged in here.
 
 ### Verification
 - UI changes: check the page in a browser (`npm run dev` → localhost:3000) in **both** light and dark modes before reporting done.

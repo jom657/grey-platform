@@ -1,5 +1,6 @@
 import { getSocket } from "../connection";
 import prisma from "@/lib/prisma";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import type { WhatsappProvider, WhatsappConnectionStatus } from "./types";
 
 /**
@@ -14,7 +15,7 @@ import type { WhatsappProvider, WhatsappConnectionStatus } from "./types";
 export const baileysProvider: WhatsappProvider = {
   async sendTextToGroup() {
     throw new Error(
-      "Outbound sending via Baileys is not implemented. Set WHATSAPP_PROVIDER=whapi to enable outbound."
+      "Outbound sending via Baileys is not implemented. Connect the agency's WhatsApp number (Whapi) instead."
     );
   },
 
@@ -42,11 +43,12 @@ export const baileysProvider: WhatsappProvider = {
 
   async sendMediaToGroup() {
     throw new Error(
-      "Outbound media via Baileys is not implemented. Set WHATSAPP_PROVIDER=whapi to enable media uploads."
+      "Outbound media via Baileys is not implemented. Connect the agency's WhatsApp number (Whapi) instead."
     );
   },
 
   async sendReaction({ groupJid, messageId, emoji }) {
+    assertOutboundAllowed("whatsapp", groupJid);
     const sock = getSocket();
     if (!sock) {
       throw new Error("Baileys socket is not connected");

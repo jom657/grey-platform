@@ -35,21 +35,10 @@ import { TourLaunchBadge } from "@/components/tour/TourLaunchBadge";
 import { cn } from "@/lib/utils";
 import { LeadsSparkline } from "@/components/analytics/LeadsSparkline";
 import type { NarrativeBullet } from "@/lib/magnet/analysis-types";
-import {
-  differenceInDays,
-  differenceInMonths,
-  subWeeks,
-  subMonths,
-  subDays,
-  startOfWeek,
-  startOfMonth,
-  startOfDay,
-} from "date-fns";
-import {
-  CompanyPulse,
-  type CompanyPulseData,
-  type ProjectAttentionRow,
-} from "@/components/dashboard/company-pulse";
+import { differenceInDays, differenceInMonths, subDays } from "date-fns";
+import { CompanyPulse } from "@/components/dashboard/company-pulse";
+import { getPulse } from "@/lib/dashboard/pulse";
+import { teamHomeRedirect } from "./redirect";
 
 function formatNumber(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -95,6 +84,7 @@ function formatDistanceToNowShort(date: Date): string {
 }
 
 export default async function DashboardPage() {
+  await teamHomeRedirect();
   const session = await auth();
 
   if (!session?.user) {
@@ -132,20 +122,6 @@ export default async function DashboardPage() {
   // White-label agencies don't use project management yet: Home is analytics only.
   const isWhiteLabelView = await scopeIsWhiteLabel(agencyScope);
   const showPulse = isAdminOrManager && !isWhiteLabelView;
-  const baseStatsFilter = isAdminOrManager
-    ? {}
-    : isClient
-      ? { clientUsers: { some: { id: session.user.id } } }
-      : {
-          OR: [
-            { ownerId: session.user.id },
-            { members: { some: { id: session.user.id } } },
-          ],
-        };
-  const statsProjectFilter =
-    agencyScope && !isClient
-      ? { AND: [baseStatsFilter, projectScopeWhere(agencyScope)] }
-      : baseStatsFilter;
 
   // Personal task scope — same shape for every non-admin role: tasks where
   // you're an assignee (direct or via subtasks) in non-completed projects.
@@ -155,8 +131,6 @@ export default async function DashboardPage() {
   };
 
   const now = new Date();
-  // 12 months covers the longest granularity (monthly view); we re-bucket on the server
-  const oneYearAgo = subMonths(now, 12);
 
   const [
     totalTaskCount,
@@ -165,12 +139,8 @@ export default async function DashboardPage() {
     urgentHighTasks,
     overdueTasks,
     projectCount,
-    // ── Company Pulse (admin/manager only) ──
-    pulseOverdueTotal,
-    pulseProjectStatuses,
-    pulseOpenTasksWithAssignees,
-    pulseProjectsWithTasks,
-    pulseCompletions,
+    // ── Company Pulse (admin/manager only), from aggregate SQL ──
+    companyPulse,
     // ── Marketing KPIs (all users — auth-gated only) ──
     homeAnalytics,
   ] = await Promise.all([
@@ -184,7 +154,7 @@ export default async function DashboardPage() {
       where: {
         ...taskWhere,
         priority: { in: ["URGENT", "HIGH"] },
-        column: { name: { notIn: ["Done", "Completed"] } },
+        completedAt: null,
       },
     }),
 
@@ -193,7 +163,7 @@ export default async function DashboardPage() {
       where: {
         ...taskWhere,
         dueDate: { lt: now },
-        column: { name: { notIn: ["Done", "Completed"] } },
+        completedAt: null,
       },
     }),
 
@@ -202,7 +172,7 @@ export default async function DashboardPage() {
       where: {
         ...taskWhere,
         priority: { in: ["URGENT", "HIGH"] },
-        column: { name: { notIn: ["Done", "Completed"] } },
+        completedAt: null,
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -218,7 +188,7 @@ export default async function DashboardPage() {
       where: {
         ...taskWhere,
         dueDate: { lt: now },
-        column: { name: { notIn: ["Done", "Completed"] } },
+        completedAt: null,
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -239,93 +209,7 @@ export default async function DashboardPage() {
       },
     }),
 
-    // ── Pulse: total overdue across all visible projects ──
-    showPulse
-      ? prisma.task.count({
-          where: {
-            project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
-            column: { name: { notIn: ["Done", "Completed"] } },
-            dueDate: { lt: now },
-          },
-        })
-      : Promise.resolve(0),
-
-    // ── Pulse: project counts grouped by status (pipeline funnel) ──
-    showPulse
-      ? prisma.project.groupBy({
-          by: ["status"],
-          where: statsProjectFilter,
-          _count: { id: true },
-        })
-      : Promise.resolve(
-          [] as { status: string; _count: { id: number } }[]
-        ),
-
-    // ── Pulse: open tasks → workload distribution by assignee ──
-    showPulse
-      ? prisma.task.findMany({
-          where: {
-            project: { ...statsProjectFilter, status: { not: "COMPLETED" } },
-            column: { name: { notIn: ["Done", "Completed"] } },
-          },
-          select: {
-            assignees: {
-              select: { id: true, name: true, image: true, isActive: true },
-            },
-          },
-        })
-      : Promise.resolve(
-          [] as {
-            assignees: {
-              id: string;
-              name: string | null;
-              image: string | null;
-              isActive: boolean;
-            }[];
-          }[]
-        ),
-
-    // ── Pulse: active projects + their tasks (for top-5 attention lists) ──
-    showPulse
-      ? prisma.project.findMany({
-          where: { ...statsProjectFilter, status: { not: "COMPLETED" } },
-          select: {
-            id: true,
-            name: true,
-            owner: { select: { name: true, image: true } },
-            tasks: {
-              select: {
-                priority: true,
-                dueDate: true,
-                column: { select: { name: true } },
-              },
-            },
-          },
-        })
-      : Promise.resolve(
-          [] as {
-            id: string;
-            name: string;
-            owner: { name: string | null; image: string | null };
-            tasks: {
-              priority: string;
-              dueDate: Date | null;
-              column: { name: string };
-            }[];
-          }[]
-        ),
-
-    // ── Pulse: completed tasks in last 12 months (throughput, all granularities) ──
-    showPulse
-      ? prisma.task.findMany({
-          where: {
-            project: statsProjectFilter,
-            column: { name: { in: ["Done", "Completed"] } },
-            updatedAt: { gte: oneYearAgo },
-          },
-          select: { updatedAt: true },
-        })
-      : Promise.resolve([] as { updatedAt: Date }[]),
+    showPulse ? getPulse(agencyScope) : Promise.resolve(null),
 
     // ── Marketing KPIs — auth-only, available to every signed-in user
     getHomeAnalyticsKpis(),
@@ -378,8 +262,7 @@ export default async function DashboardPage() {
         prisma.task.count({
           where: {
             project: { clientUsers: { some: { id: session.user.id } } },
-            column: { name: { in: ["Done", "Completed"] } },
-            updatedAt: { gte: sevenDaysAgo },
+            completedAt: { gte: sevenDaysAgo },
           },
         }),
         // Tasks in progress — team workload (any assignee)
@@ -389,7 +272,7 @@ export default async function DashboardPage() {
               clientUsers: { some: { id: session.user.id } },
               status: { not: "COMPLETED" },
             },
-            column: { name: { notIn: ["Done", "Completed"] } },
+            completedAt: null,
           },
         }),
         // Per-project status (active only) — for the Project Status section
@@ -405,7 +288,7 @@ export default async function DashboardPage() {
               status: true,
               updatedAt: true,
               columns: {
-                select: { name: true, _count: { select: { tasks: true } } },
+                select: { name: true, isDone: true, _count: { select: { tasks: true } } },
               },
             },
             orderBy: { updatedAt: "desc" },
@@ -417,7 +300,7 @@ export default async function DashboardPage() {
                 0
               );
               const doneTasks = p.columns
-                .filter((c) => ["Done", "Completed"].includes(c.name))
+                .filter((c) => c.isDone)
                 .reduce((s, c) => s + c._count.tasks, 0);
               const progress =
                 totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
@@ -440,7 +323,7 @@ export default async function DashboardPage() {
               status: { not: "COMPLETED" },
             },
             dueDate: { gte: now, lt: sevenDaysAhead },
-            column: { name: { notIn: ["Done", "Completed"] } },
+            completedAt: null,
           },
           select: {
             id: true,
@@ -462,7 +345,7 @@ export default async function DashboardPage() {
           where: {
             assignees: { some: { id: session.user.id } },
             project: { clientUsers: { some: { id: session.user.id } } },
-            column: { name: { notIn: ["Done", "Completed"] } },
+            completedAt: null,
             OR: [
               { dueDate: { lt: now } },
               { priority: { in: ["URGENT", "HIGH"] } },
@@ -501,143 +384,6 @@ export default async function DashboardPage() {
           : 0;
       })()
     : 0;
-
-  // ── Compute Company Pulse data ─────────────────────────────────────────────
-  let companyPulse: CompanyPulseData | null = null;
-
-  if (showPulse) {
-    // Workload — open tasks by assignee, sorted desc, includes inactive flag
-    const assigneeMap = new Map<
-      string,
-      {
-        name: string | null;
-        image: string | null;
-        count: number;
-        isDeactivated: boolean;
-      }
-    >();
-    for (const task of pulseOpenTasksWithAssignees) {
-      for (const a of task.assignees) {
-        const entry = assigneeMap.get(a.id);
-        if (entry) {
-          entry.count++;
-        } else {
-          assigneeMap.set(a.id, {
-            name: a.name,
-            image: a.image,
-            count: 1,
-            isDeactivated: !a.isActive,
-          });
-        }
-      }
-    }
-    const workload = Array.from(assigneeMap.entries())
-      .map(([id, v]) => ({
-        id,
-        name: v.name ?? "Unknown",
-        image: v.image,
-        count: v.count,
-        isDeactivated: v.isDeactivated,
-      }))
-      .sort((a, b) => b.count - a.count);
-
-    // Pipeline — project counts by status
-    const pipeline = pulseProjectStatuses.map((g) => ({
-      status: g.status,
-      count: g._count.id,
-    }));
-
-    // Per-project attention metrics — compute once, project two top-5 lists
-    const projectMetrics = pulseProjectsWithTasks.map((p) => {
-      const totalTasks = p.tasks.length;
-      const overdueCount = p.tasks.filter(
-        (t) =>
-          t.dueDate &&
-          t.dueDate < now &&
-          !["Done", "Completed"].includes(t.column.name)
-      ).length;
-      const urgentCount = p.tasks.filter(
-        (t) =>
-          (t.priority === "URGENT" || t.priority === "HIGH") &&
-          !["Done", "Completed"].includes(t.column.name)
-      ).length;
-      return {
-        id: p.id,
-        name: p.name,
-        ownerName: p.owner.name,
-        ownerImage: p.owner.image,
-        totalTasks,
-        overdueCount,
-        urgentCount,
-      };
-    });
-
-    const topOverdue: ProjectAttentionRow[] = projectMetrics
-      .filter((p) => p.overdueCount > 0)
-      .sort((a, b) => b.overdueCount - a.overdueCount)
-      .slice(0, 5)
-      .map((p) => ({
-        id: p.id,
-        name: p.name,
-        ownerName: p.ownerName,
-        ownerImage: p.ownerImage,
-        count: p.overdueCount,
-        totalTasks: p.totalTasks,
-      }));
-
-    const topUrgent: ProjectAttentionRow[] = projectMetrics
-      .filter((p) => p.urgentCount > 0)
-      .sort((a, b) => b.urgentCount - a.urgentCount)
-      .slice(0, 5)
-      .map((p) => ({
-        id: p.id,
-        name: p.name,
-        ownerName: p.ownerName,
-        ownerImage: p.ownerImage,
-        count: p.urgentCount,
-        totalTasks: p.totalTasks,
-      }));
-
-    // Throughput — bucket completions at three granularities for client toggle
-    const dailyMap = new Map<string, number>();
-    const weeklyMap = new Map<string, number>();
-    const monthlyMap = new Map<string, number>();
-    for (const t of pulseCompletions) {
-      const dKey = startOfDay(t.updatedAt).toISOString();
-      const wKey = startOfWeek(t.updatedAt, { weekStartsOn: 1 }).toISOString();
-      const mKey = startOfMonth(t.updatedAt).toISOString();
-      dailyMap.set(dKey, (dailyMap.get(dKey) ?? 0) + 1);
-      weeklyMap.set(wKey, (weeklyMap.get(wKey) ?? 0) + 1);
-      monthlyMap.set(mKey, (monthlyMap.get(mKey) ?? 0) + 1);
-    }
-
-    const daily: { date: string; count: number }[] = [];
-    for (let i = 29; i >= 0; i--) {
-      const date = startOfDay(subDays(now, i)).toISOString();
-      daily.push({ date, count: dailyMap.get(date) ?? 0 });
-    }
-    const weekly: { date: string; count: number }[] = [];
-    for (let i = 11; i >= 0; i--) {
-      const date = startOfWeek(subWeeks(now, i), {
-        weekStartsOn: 1,
-      }).toISOString();
-      weekly.push({ date, count: weeklyMap.get(date) ?? 0 });
-    }
-    const monthly: { date: string; count: number }[] = [];
-    for (let i = 11; i >= 0; i--) {
-      const date = startOfMonth(subMonths(now, i)).toISOString();
-      monthly.push({ date, count: monthlyMap.get(date) ?? 0 });
-    }
-
-    companyPulse = {
-      totalOverdue: pulseOverdueTotal,
-      topOverdue,
-      topUrgent,
-      workload,
-      pipeline,
-      throughput: { daily, weekly, monthly },
-    };
-  }
 
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",

@@ -12,10 +12,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
   if (!user || user.role === "CLIENT") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const { id } = await params;
-  const video = await prisma.blogVideo.findUnique({ where: { blogPostId: id }, select: { thumbDriveFileId: true } });
+  const video = await prisma.blogVideo.findUnique({ where: { blogPostId: id }, select: { thumbDriveFileId: true, clientAccountId: true } });
   if (!video?.thumbDriveFileId) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
-    const jpeg = await fetchPreview(video.thumbDriveFileId, 640);
+    const jpeg = await fetchPreview(video.thumbDriveFileId, 640, { clientAccountId: video.clientAccountId });
     return new NextResponse(new Uint8Array(jpeg), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=600" } });
   } catch {
     return NextResponse.json({ error: "Thumbnail unavailable" }, { status: 502 });

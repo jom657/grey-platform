@@ -1,48 +1,91 @@
-// Connecting an agency's Google login. It uses our existing OAuth clients: an
-// approved Google Cloud project serves any account that signs in, so agencies
-// don't need API access of their own.
+// Connecting a Google login: an agency's (every agency, Magnet included) or one
+// client's own, through a per-client sign-in link (Task B4). Every Google sign-in
+// uses the platform's one neutral OAuth client (PLATFORM_GOOGLE_CLIENT_*), so the
+// consent screen shows the platform's name, never Magnet's. There is no
+// server-setting Google login (Task B0). A grant made on any other OAuth client
+// (Magnet's old ones, or before B4 recorded the client) is "reconnect needed":
+// shown on the cards and refused by the resolver (googleReconnectNeeded).
 import { signOAuthState, verifyOAuthState } from "@/lib/oauth-state";
+import { emailFromIdToken, platformGoogleClient } from "@/lib/platform/google";
+import { isClientGoogleService, type ClientGoogleService } from "./constants";
 
-export type AgencyGoogleService = "GOOGLE_GBP" | "GOOGLE_ADS";
+export const AGENCY_GOOGLE_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GMAIL", "GOOGLE_DRIVE"] as const;
+export type AgencyGoogleService = (typeof AGENCY_GOOGLE_SERVICES)[number];
 
 export function isAgencyGoogleService(v: string | null): v is AgencyGoogleService {
-  return v === "GOOGLE_GBP" || v === "GOOGLE_ADS";
+  return (AGENCY_GOOGLE_SERVICES as readonly string[]).includes(v ?? "");
 }
 
+export { agencyMayConnect } from "./constants";
+
+/** Whether a Google grant was made on the platform OAuth client (unset platform client: never). */
+export function isPlatformGrant(oauthClientId: string | null | undefined): boolean {
+  const platform = platformGoogleClient();
+  return !!platform && !!oauthClientId && oauthClientId === platform.id;
+}
+
+/**
+ * A Google login (GOOGLE_* service) whose grant wasn't made on the platform
+ * client: it must be reconnected, and nothing may use it meanwhile. Non-Google
+ * services are never flagged here (Meta and YouTube are Task F1).
+ */
+export function googleReconnectNeeded(service: string, oauthClientId: string | null | undefined): boolean {
+  return service.startsWith("GOOGLE_") && !isPlatformGrant(oauthClientId);
+}
+
+/**
+ * Gmail and Drive also ask for the address, so the sender knows who it sends as.
+ * No restricted scopes, so Google's verification needs no CASA assessment (Jom,
+ * 2026-12-03): Gmail is send-only (no `gmail.readonly`: email-reply drafts can't
+ * read the thread, see src/lib/email-replies/gmail.ts), and Drive is `drive.file`
+ * (only files and folders the platform created; see src/lib/google-drive.ts).
+ * Grants made earlier with the broad scopes keep working; only new sign-ins narrow.
+ */
 const SCOPES: Record<AgencyGoogleService, string> = {
   GOOGLE_GBP: "https://www.googleapis.com/auth/business.manage",
   GOOGLE_ADS: "https://www.googleapis.com/auth/adwords",
+  GOOGLE_GMAIL: "openid email https://www.googleapis.com/auth/gmail.send",
+  GOOGLE_DRIVE: "openid email https://www.googleapis.com/auth/drive.file",
 };
 const PURPOSE = "agency-google";
 
 /**
- * The OAuth client for an agency sign-in. GOOGLE_AGENCY_<GBP|ADS>_CLIENT_* wins when
- * both are set: a "Web application" client in the same Google Cloud project, since
- * our own client may be a Desktop one, which can't take a redirect URI. Tokens are
- * refreshed with this same client, so changing it means agencies sign in again.
+ * The OAuth client for an agency sign-in and its token refreshes: the platform's
+ * own client. Null when it isn't set up (sign-in refused).
  */
 export function googleClientFor(service: AgencyGoogleService): { id: string; secret: string } | null {
-  const key = service === "GOOGLE_GBP" ? "GBP" : "ADS";
-  const agencyId = process.env[`GOOGLE_AGENCY_${key}_CLIENT_ID`];
-  const agencySecret = process.env[`GOOGLE_AGENCY_${key}_CLIENT_SECRET`];
-  if (agencyId && agencySecret) return { id: agencyId, secret: agencySecret };
-  const id = process.env[`GOOGLE_${key}_CLIENT_ID`];
-  const secret = process.env[`GOOGLE_${key}_CLIENT_SECRET`];
-  return id && secret ? { id, secret } : null;
+  void service; // one client for every service; kept so callers name what they sign in to
+  return platformGoogleClient();
 }
+
+/** A client's own login: read access for the service, plus the address it signed in as. */
+const CLIENT_SCOPES: Record<ClientGoogleService, string> = {
+  GOOGLE_GBP: "openid email https://www.googleapis.com/auth/business.manage",
+  GOOGLE_ADS: "openid email https://www.googleapis.com/auth/adwords",
+  GOOGLE_GA: "openid email https://www.googleapis.com/auth/analytics.readonly",
+  GOOGLE_GSC: "openid email https://www.googleapis.com/auth/webmasters.readonly",
+};
 
 function redirectUri(): string {
   return `${(process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/+$/, "")}/api/integrations/google/oauth/callback`;
 }
 
 export function buildAgencyGoogleAuthUrl(service: AgencyGoogleService, state: string): string {
-  const client = googleClientFor(service);
-  if (!client) throw new Error(`Google sign-in isn't set up for ${service}`);
+  return authUrl(SCOPES[service], state);
+}
+
+export function buildClientGoogleAuthUrl(service: ClientGoogleService, state: string): string {
+  return authUrl(CLIENT_SCOPES[service], state);
+}
+
+function authUrl(scope: string, state: string): string {
+  const client = platformGoogleClient();
+  if (!client) throw new Error("Google sign-in isn't set up (PLATFORM_GOOGLE_CLIENT_*)");
   const qs = new URLSearchParams({
     client_id: client.id,
     redirect_uri: redirectUri(),
     response_type: "code",
-    scope: SCOPES[service],
+    scope,
     access_type: "offline",
     // Without this, Google omits the refresh token for an account that signed in before.
     prompt: "consent",
@@ -51,12 +94,23 @@ export function buildAgencyGoogleAuthUrl(service: AgencyGoogleService, state: st
   return `https://accounts.google.com/o/oauth2/v2/auth?${qs}`;
 }
 
-export async function exchangeAgencyGoogleCode(
-  service: AgencyGoogleService,
-  code: string,
-): Promise<{ refreshToken: string; accessToken: string | null }> {
-  const client = googleClientFor(service);
-  if (!client) throw new Error(`Google sign-in isn't set up for ${service}`);
+export type GoogleGrant = {
+  refreshToken: string;
+  accessToken: string | null;
+  email: string | null;
+  /** The OAuth client the grant was made on (always the platform client). */
+  oauthClientId: string;
+};
+
+/** Code → grant, on the platform client (agency and client sign-ins alike). */
+export async function exchangeAgencyGoogleCode(service: AgencyGoogleService, code: string): Promise<GoogleGrant> {
+  void service;
+  return exchangeGoogleCode(code);
+}
+
+export async function exchangeGoogleCode(code: string): Promise<GoogleGrant> {
+  const client = platformGoogleClient();
+  if (!client) throw new Error("Google sign-in isn't set up (PLATFORM_GOOGLE_CLIENT_*)");
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -69,9 +123,14 @@ export async function exchangeAgencyGoogleCode(
     }),
   });
   if (!res.ok) throw new Error(`Google token exchange failed (${res.status})`);
-  const json = (await res.json()) as { refresh_token?: string; access_token?: string };
+  const json = (await res.json()) as { refresh_token?: string; access_token?: string; id_token?: string };
   if (!json.refresh_token) throw new Error("Google didn't return a refresh token");
-  return { refreshToken: json.refresh_token, accessToken: json.access_token ?? null };
+  return {
+    refreshToken: json.refresh_token,
+    accessToken: json.access_token ?? null,
+    email: emailFromIdToken(json.id_token),
+    oauthClientId: client.id,
+  };
 }
 
 export type AgencyGoogleState = {
@@ -103,4 +162,26 @@ export function verifyAgencyGoogleState(state: string): AgencyGoogleState | null
     userId: v.userId,
     ...(v.extra?.managerCustomerId ? { managerCustomerId: v.extra.managerCustomerId } : {}),
   };
+}
+
+// Per-client sign-in links. The state is bound to the link: it names the link id,
+// the client and the service, and the callback checks all three against the
+// stored (still open) link, so a state can't be pointed at another client.
+const CLIENT_PURPOSE = "client-google";
+
+export type ClientGoogleState = { clientAccountId: string; service: ClientGoogleService; linkId: string };
+
+export function signClientGoogleState(s: ClientGoogleState, now = Date.now()): string {
+  return signOAuthState(
+    CLIENT_PURPOSE,
+    { clientAccountId: s.clientAccountId, userId: `link:${s.linkId}`, extra: { service: s.service } },
+    now,
+  );
+}
+
+export function verifyClientGoogleState(state: string): ClientGoogleState | null {
+  const v = verifyOAuthState(CLIENT_PURPOSE, state);
+  const service = v?.extra?.service ?? null;
+  if (!v || !isClientGoogleService(service) || !v.userId.startsWith("link:")) return null;
+  return { clientAccountId: v.clientAccountId, service, linkId: v.userId.slice("link:".length) };
 }

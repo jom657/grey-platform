@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Loader2, WifiOff, Send, Paperclip, FileText, Pin } from "lucide-react";
+import { usePlatformBrand } from "@/components/shared/brand-context";
 import {
   getWhatsappMessages,
   getProjectWhatsappGroup,
@@ -90,6 +91,7 @@ interface Props {
 
 export function WhatsappChatPanel({ projectId }: Props) {
   const [group, setGroup] = useState<WaGroup | null | undefined>(undefined);
+  const brand = usePlatformBrand();
   const [messages, setMessages] = useState<WaMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(false);
@@ -193,7 +195,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
           // outbound, still pending or just-sent), swap it in place rather
           // than rendering twice.
           const incomingIsOutbound =
-            msg.senderName?.endsWith("(via MagnetOS)") || msg.isOutbound;
+            /\(via [^)]+\)$/.test(msg.senderName ?? "") || msg.isOutbound;
           if (incomingIsOutbound) {
             const idx = prev.findIndex(
               (m) =>
@@ -274,7 +276,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
     const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const optimistic: WaMessage = {
       id: tempId,
-      senderName: "You (via MagnetOS)",
+      senderName: `You (via ${brand.name})`,
       content: body,
       timestamp: new Date().toISOString(),
       isTaskCreated: false,
@@ -340,7 +342,7 @@ export function WhatsappChatPanel({ projectId }: Props) {
 
     const optimistic: WaMessage = {
       id: tempId,
-      senderName: "You (via MagnetOS)",
+      senderName: `You (via ${brand.name})`,
       content: composerBody.trim(),
       timestamp: new Date().toISOString(),
       isTaskCreated: false,

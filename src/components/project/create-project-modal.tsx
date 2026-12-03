@@ -30,6 +30,7 @@ import {
   resolvePackageLabel,
 } from "@/lib/onboarding/catalog";
 import { useCatalog } from "@/components/onboarding/catalog-context";
+import { usePlatformBrand } from "@/components/shared/brand-context";
 import { cn } from "@/lib/utils";
 import {
   AlertCircle,
@@ -155,6 +156,7 @@ export function CreateProjectModal({
   // Offerings attached to the client at creation — a SET of "code::packageKey"
   // ids (à-la-carte: any mix of packages + individual services).
   const catalog = useCatalog();
+  const brand = usePlatformBrand();
   const [offerings, setOfferings] = useState<Set<string>>(new Set());
 
   // Wizard position.
@@ -388,7 +390,7 @@ export function CreateProjectModal({
               </span>
               <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary/80">
                 <Sparkles className="mr-1 inline h-3 w-3" />
-                MagnetOS
+                {brand.name}
               </p>
               <h2 className="mt-1 text-lg font-bold tracking-tight">New project</h2>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
@@ -697,9 +699,7 @@ export function CreateProjectModal({
                         </div>
                       </div>
                       <p className="text-[11.5px] text-muted-foreground">
-                        {newClientIsWhiteLabel
-                          ? "White label client: this client won't get portal access or emails from us."
-                          : "We'll create the client account with this email and link it to the project. It's the address their client access is set up against."}
+                        We&apos;ll create the client account with this email and link it to the project. Their portal access and emails come in their agency&apos;s name.
                       </p>
                     </div>
                   ) : (

@@ -1,69 +1,119 @@
 import prisma from "@/lib/prisma";
+import { agencyHasFeature } from "@/lib/agencies/features";
+import { checkClientLogins, type LoginCheck } from "@/lib/platform/client-login";
+import { externalIdRow, externalIdsByClient, type ClientIds } from "@/lib/platform/data-source-ids";
 
 /**
- * White-label LSA accounts. Their ids are withheld from analytics, so everything
- * that lists LSA accounts from the magnet table adds these from the hub.
- * `ready` means our ticks may run for it: an active client whose agency has the
- * tool and a working Google Ads connection.
+ * Every client's LSA accounts, for every agency (Magnet is a regular agency):
+ * each client's LSA ids in ClientDataSourceId (service GOOGLE_ADS). There is no
+ * other source (the magnet DB isn't read). `ready` means our ticks may run for it
+ * (parity spec §6.2): an active client whose agency has `tool:lsa` and for which
+ * the per-client resolver finds a login (the client's own, its agency's own Ads
+ * manager, or the grey Ads manager). On the grey Ads manager the id must also be
+ * linked: its CustomerClientLink is ACTIVE (B3 review). Until then every call
+ * would fail and still spend the shared developer-token quota. A missing or
+ * BROKEN login is simply not ready: the ticks skip it, never crash.
  */
 /** Ids are stored with and without dashes, so compare digits. */
 export function lsaDigits(id: string): string {
   return id.replace(/\D/g, "");
 }
 
-export type WhiteLabelLsaRow = {
+export type LsaClientRow = {
   agencyId: string;
   clientAccountId: string;
-  magnetClientId: number | null;
   businessName: string;
+  projectId: string | null;
+  projectName: string | null;
   lsaCustomerId: string;
   active: boolean;
   hasFeature: boolean;
+  /** The login the resolver would use (null when it finds none). */
+  loginKind: "CLIENT" | "AGENCY" | "GREY" | null;
+  /** The grey Ads link status (null = never checked). */
+  linkStatus: string | null;
   ready: boolean;
 };
 
-export async function whiteLabelLsaRows(): Promise<WhiteLabelLsaRow[]> {
+/** A grey-manager id runs only once the client accepted the link. */
+export function linkAllowsCalls(loginKind: LsaClientRow["loginKind"], linkStatus: string | null): boolean {
+  return loginKind !== "GREY" || linkStatus === "ACTIVE";
+}
+
+/** Rows for these clients' ids: two client queries plus one batched login check (no per-client walk). */
+async function rowsFor(byClient: ClientIds[]): Promise<LsaClientRow[]> {
+  if (byClient.length === 0) return [];
+  const clientIds = byClient.map((c) => c.clientAccountId);
   const clients = await prisma.clientAccount.findMany({
-    where: { agency: { kind: "WHITE_LABEL" }, lsaCustomerId: { not: null } },
+    where: { id: { in: clientIds } },
     select: {
       id: true,
-      agencyId: true,
-      magnetClientId: true,
       businessName: true,
       status: true,
-      lsaCustomerId: true,
-      agency: {
-        select: {
-          features: true,
-          connections: {
-            where: { service: "GOOGLE_ADS", status: "CONNECTED" },
-            select: { id: true },
-          },
-        },
-      },
+      agency: { select: { kind: true, features: true } },
+      project: { select: { id: true, name: true } },
     },
   });
-  return clients.flatMap((c) => {
+  const info = new Map(clients.map((c) => [c.id, c]));
+  // Only clients that could run need a login check.
+  const candidates = clients
+    .filter((c) => c.status === "ACTIVE" && agencyHasFeature(c.agency, "tool:lsa"))
+    .map((c) => c.id);
+  let checks = new Map<string, LoginCheck>();
+  try {
+    checks = await checkClientLogins(candidates, "GOOGLE_ADS");
+  } catch (err) {
+    // Reads as not ready for everyone this time; never crashes a tick.
+    console.error("[lsa] login check failed:", err instanceof Error ? err.message : "error");
+  }
+  const out: LsaClientRow[] = [];
+  for (const { clientAccountId, agencyId, ids, linkStatus } of byClient) {
+    const c = info.get(clientAccountId);
+    if (!c) continue;
     const active = c.status === "ACTIVE";
-    const hasFeature = c.agency.features.includes("tool:lsa");
-    const ready = active && hasFeature && c.agency.connections.length > 0;
-    return (c.lsaCustomerId ?? "")
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean)
-      .map((lsaCustomerId) => ({
-        agencyId: c.agencyId,
-        clientAccountId: c.id,
-        magnetClientId: c.magnetClientId,
+    const hasFeature = agencyHasFeature(c.agency, "tool:lsa");
+    const check = checks.get(clientAccountId);
+    const loginKind = check?.ok ? check.kind : null;
+    for (const lsaCustomerId of ids) {
+      const status = linkStatus?.[lsaCustomerId] ?? null;
+      out.push({
+        agencyId,
+        clientAccountId,
         businessName: c.businessName,
+        projectId: c.project?.id ?? null,
+        projectName: c.project?.name ?? null,
         lsaCustomerId,
         active,
         hasFeature,
-        ready,
-      }));
-  });
+        loginKind,
+        linkStatus: status,
+        ready: active && hasFeature && loginKind !== null && linkAllowsCalls(loginKind, status),
+      });
+    }
+  }
+  return out;
 }
 
-export async function readyWhiteLabelLsaIds(): Promise<Set<string>> {
-  return new Set((await whiteLabelLsaRows()).filter((r) => r.ready).map((r) => r.lsaCustomerId));
+export async function lsaClientRows(): Promise<LsaClientRow[]> {
+  return rowsFor(await externalIdsByClient("GOOGLE_ADS"));
+}
+
+/** LSA ids our ticks run for (ready rows), every agency's. */
+export async function readyLsaCustomerIds(): Promise<Set<string>> {
+  return new Set((await lsaClientRows()).filter((r) => r.ready).map((r) => r.lsaCustomerId));
+}
+
+/** The row for one LSA id (compared as digits): one id lookup and that client only. */
+export async function lsaClientRowFor(lsaCustomerId: string): Promise<LsaClientRow | undefined> {
+  const row = await externalIdRow("GOOGLE_ADS", lsaCustomerId);
+  if (!row) return undefined;
+  const [one] = await rowsFor([
+    {
+      clientAccountId: row.clientAccountId,
+      agencyId: row.agencyId,
+      ids: [row.externalId],
+      linkStatus: { [row.externalId]: row.linkStatus },
+    },
+  ]);
+  return one;
 }

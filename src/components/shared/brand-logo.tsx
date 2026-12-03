@@ -1,5 +1,7 @@
-import Image from "next/image";
+"use client";
+
 import { cn } from "@/lib/utils";
+import { usePlatformBrand } from "@/components/shared/brand-context";
 
 interface BrandLogoProps {
   variant?: "full" | "compact";
@@ -13,59 +15,63 @@ interface BrandLogoProps {
    */
   onDark?: boolean;
   /** Optional override for the mark (logo plate) pixel dimension. Wordmark
-   *  size still follows `size`. Lets the sidebar enlarge just the mark
-   *  without bumping every other place that uses `size="sm"`. */
+   *  size still follows `size`. */
   markPx?: number;
-  /** Optional small subtitle line rendered beneath the wordmark (e.g.
-   *  "PLATFORM"). Stacks tight against the wordmark so the text block
-   *  reads as one balanced unit beside the mark. */
+  /** Optional small subtitle line rendered beneath the wordmark (e.g. "PLATFORM"). */
   tagline?: string;
 }
 
+/**
+ * The platform's brand (PLATFORM_NAME / PLATFORM_LOGO_*_URL via BrandProvider).
+ * With no logo configured, the mark is a neutral lettermark of the name.
+ */
 export function BrandLogo({ variant = "full", size = "md", className, onDark, markPx, tagline }: BrandLogoProps) {
+  const brand = usePlatformBrand();
   const logoSize = { sm: 36, md: 52, lg: 72 };
   const px = markPx ?? logoSize[size];
   const fontSize = size === "sm" ? "1rem" : size === "lg" ? "1.7rem" : "1.25rem";
 
-  // Mode: 'auto' renders both wordmark variants and hides the wrong one with
-  // dark: class variants — guarantees SSR/CSR DOM parity. 'dark' / 'light'
-  // force one branch (used in static surfaces like landing/auth where the
-  // background is intentionally fixed regardless of theme).
-  const mode: "auto" | "dark" | "light" =
-    onDark === undefined ? "auto" : onDark ? "dark" : "light";
-
-  const imgClass =
-    mode === "dark"
-      ? "[mix-blend-mode:screen]"
-      : mode === "light"
-        ? "[mix-blend-mode:multiply] brightness-[0.7] contrast-[1.15]"
-        : "[mix-blend-mode:multiply] brightness-[0.7] contrast-[1.15] dark:[mix-blend-mode:screen] dark:brightness-100 dark:contrast-100";
-
-  const showDarkText = mode === "dark" || mode === "auto";
-  const showLightText = mode === "light" || mode === "auto";
+  const mode: "auto" | "dark" | "light" = onDark === undefined ? "auto" : onDark ? "dark" : "light";
+  const showDark = mode === "dark" || mode === "auto";
+  const showLight = mode === "light" || mode === "auto";
+  const darkOnly = mode === "dark" ? "" : "hidden dark:block";
+  const lightOnly = mode === "light" ? "" : "block dark:hidden";
   const darkTextClass = mode === "dark" ? "inline-flex" : "hidden dark:inline-flex";
   const lightTextClass = mode === "light" ? "inline-block" : "inline-block dark:hidden";
+
+  const lightLogo = brand.logoLightUrl ?? brand.logoDarkUrl;
+  const darkLogo = brand.logoDarkUrl ?? brand.logoLightUrl;
+  const initial = brand.name.trim().charAt(0).toUpperCase() || "•";
 
   return (
     <div className={cn("flex items-center gap-2.5", className)}>
       <div
         className="brand-mark"
         style={{ position: "relative", width: px, height: px, flexShrink: 0 }}
+        aria-hidden={variant === "full" ? true : undefined}
       >
-        <Image
-          src="/logo_final.png"
-          alt="Magnet Marketing"
-          fill
-          sizes={`${px * 2}px`}
-          className={cn("object-contain", imgClass)}
-          priority
-        />
+        {lightLogo || darkLogo ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element -- configured external URL */}
+            {showLight && lightLogo && <img src={lightLogo} alt={brand.name} className={cn("h-full w-full object-contain", lightOnly)} />}
+            {/* eslint-disable-next-line @next/next/no-img-element -- configured external URL */}
+            {showDark && darkLogo && <img src={darkLogo} alt={brand.name} className={cn("h-full w-full object-contain", darkOnly)} />}
+          </>
+        ) : (
+          <div
+            role="img"
+            aria-label={brand.name}
+            className="flex h-full w-full items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/25"
+            style={{ fontFamily: "var(--font-brand, sans-serif)", fontWeight: 800, fontSize: Math.round(px * 0.46) }}
+          >
+            {initial}
+          </div>
+        )}
       </div>
 
       {variant === "full" && (
         <div className="flex flex-col leading-none gap-[3px]">
-          {showDarkText && (
-            // No whitespace between child spans — prevents the inline spacing gap between "t" and "O"
+          {showDark && (
             <span
               className={darkTextClass}
               style={{
@@ -73,43 +79,25 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark, ma
                 fontWeight: 700,
                 letterSpacing: "0.03em",
                 fontSize,
-                // 1.15 (instead of 1) makes the line box tall enough to
-                // contain the "g" descender, so it can't overlap the
-                // PLATFORM tagline below.
                 lineHeight: 1.15,
-                alignItems: "baseline",
-                gap: 0,
-              }}
-            ><span style={{
-                // Logo recipe: mid-cobalt fill (navy "block weight") with a
-                // layered electric-cyan glow via text-shadow ("edge highlight").
-                // Solid fill (not background-clip:text) so the font keeps
-                // subpixel antialiasing and reads rounded/crisp.
-                color: "#6aa3df",
-                textShadow:
-                  "0 0 3px rgba(34, 211, 238, 0.75), 0 0 10px rgba(34, 211, 238, 0.5), 0 0 22px rgba(60, 200, 240, 0.3)",
-                letterSpacing: "0.03em",
-              }}>Magnet</span><span style={{
                 color: "#d6f0ff",
-                textShadow: "0 0 4px rgba(100, 210, 255, 0.9), 0 0 10px rgba(60, 180, 255, 0.4)",
-                letterSpacing: "0.03em",
-              }}>OS</span></span>
+                textShadow: "0 0 4px rgba(100, 210, 255, 0.6), 0 0 10px rgba(60, 180, 255, 0.3)",
+              }}
+            >
+              {brand.name}
+            </span>
           )}
 
-          {showLightText && (
+          {showLight && (
             <span
               className={cn(
-                "leading-none",
+                "leading-none text-foreground",
                 size === "sm" ? "text-sm" : size === "lg" ? "text-2xl" : "text-lg",
                 lightTextClass
               )}
-              style={{
-                fontFamily: "var(--font-brand, sans-serif)",
-                fontWeight: 700,
-                letterSpacing: "0.03em",
-              }}
+              style={{ fontFamily: "var(--font-brand, sans-serif)", fontWeight: 700, letterSpacing: "0.03em" }}
             >
-              MagnetOS
+              {brand.name}
             </span>
           )}
 

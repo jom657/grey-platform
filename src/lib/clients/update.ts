@@ -14,7 +14,9 @@ import { syncClientAccountToProjectOverview } from "./upsert";
 export async function applyClientAccountPatch(
   id: string,
   patch: unknown,
-  opts: { cascadeProjects?: boolean } = {}
+  // syncMagnet: false skips the magnet warehouse push (archive passes it: no new
+  // uses of the magnet database; the push goes away entirely in B0).
+  opts: { cascadeProjects?: boolean; syncMagnet?: boolean } = {}
 ): Promise<ClientAccount> {
   const parsed = clientAccountPatchSchema.parse(patch);
   // businessName is required (non-nullable) — never clear it on update.
@@ -26,9 +28,12 @@ export async function applyClientAccountPatch(
   const before = parsed.status
     ? await prisma.clientAccount.findUnique({ where: { id }, select: { status: true } })
     : null;
+  // GBP / LSA ids aren't in the patch schema: the Data sources card
+  // (src/actions/data-sources.ts) is their only editor, so this path never
+  // touches ClientDataSourceId.
   const updated = await prisma.clientAccount.update({ where: { id }, data });
   clearAgencyGoogleCache();
-  await syncClientAccountToMagnet(updated);
+  if (opts.syncMagnet !== false) await syncClientAccountToMagnet(updated);
   await syncClientAccountToProjectOverview(id).catch(() => {});
   if (opts.cascadeProjects !== false && before && before.status !== updated.status) {
     await cascadeClientStatusToProjects(id, updated.status === "ARCHIVED");

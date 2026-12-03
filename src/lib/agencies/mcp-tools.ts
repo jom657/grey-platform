@@ -20,7 +20,7 @@ function err(message: string) {
 export function registerAgencyTools(server: McpServer, apiKey?: ApiKeyDetails) {
   server.tool(
     "list_agencies",
-    "List the agencies clients can belong to: Magnet Marketing (kind HOUSE, id agency_magnet) and our white-label partners (kind WHITE_LABEL). Use it to turn an agency name into the agencyId that create_client_project needs. Never guess an agency: if the user didn't say which one, ask.",
+    "List the agencies clients can belong to: the house agency (kind HOUSE, id agency_magnet) and our white-label partners (kind WHITE_LABEL). Use it to turn an agency name into the agencyId that create_client_project needs. Never guess an agency: if the user didn't say which one, ask.",
     {},
     async () => {
       const agencies = await prisma.agency.findMany({

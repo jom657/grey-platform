@@ -57,7 +57,7 @@ export async function validateDriveFolder(url: string): Promise<ActionResult> {
   const session = await auth();
   if (!session?.user) return { success: false, error: "Unauthorized" };
 
-  if (!isDriveConfigured()) {
+  if (!(await isDriveConfigured())) {
     return { success: false, error: "Google Drive is not configured" };
   }
 
@@ -88,18 +88,15 @@ export async function updateProjectDriveFolder(
     return { success: false, error: "Access required" };
   }
 
-  if (!isDriveConfigured()) {
-    return { success: false, error: "Google Drive is not configured" };
-  }
-
   const folderId = extractFolderIdFromUrl(folderUrl);
   if (!folderId) return { success: false, error: "Invalid folder URL format" };
 
-  const validation = await validateFolderId(folderId);
-  if (!validation.valid) return { success: false, error: validation.error };
-
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) return { success: false, error: "Project not found" };
+
+  // The project's own agency Drive login (own, else grey), via the one resolver.
+  const validation = await validateFolderId(folderId, project.agencyId);
+  if (!validation.valid) return { success: false, error: validation.error };
 
   await prisma.project.update({
     where: { id: projectId },
@@ -210,7 +207,7 @@ export async function updateGeneralDriveFolder(folderUrl: string): Promise<Actio
   if (!session?.user) return { success: false, error: "Unauthorized" };
   if (!(await isAdmin())) return { success: false, error: "Admin access required" };
 
-  if (!isDriveConfigured()) {
+  if (!(await isDriveConfigured())) {
     return { success: false, error: "Google Drive is not configured" };
   }
 

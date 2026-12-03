@@ -10,9 +10,10 @@ import {
   Text,
 } from '@react-email/components'
 import * as React from 'react'
-
 interface Props {
   previewText?: string
+  /** Optional second line in the footer; omitted when it is the agency's own name. */
+  brandName?: string
   agencyName: string
   agencyLogoUrl?: string | null
   agencyPrimaryColor?: string
@@ -21,6 +22,7 @@ interface Props {
 
 export function ClientUpdateBaseLayout({
   previewText,
+  brandName,
   agencyName,
   agencyLogoUrl,
   agencyPrimaryColor = '#0EA5E9',
@@ -45,7 +47,8 @@ export function ClientUpdateBaseLayout({
             <Text style={footerText}>
               {agencyName} · Reply to this email if you have questions.
             </Text>
-            <Text style={footerSmall}>Powered by MagnetOS</Text>
+            {/* Client mail carries only its agency's brand (E2): no "powered by". */}
+            {brandName && brandName !== agencyName ? <Text style={footerSmall}>{brandName}</Text> : null}
           </Section>
         </Container>
       </Body>

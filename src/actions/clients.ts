@@ -8,17 +8,19 @@ import type {
   BillingStatus,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { projectIdsOfClient, releasePortalUsersOnClientChange, snapshotProjectClients } from "@/lib/agencies/portal-access";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
+import { idFieldsOf, syncClientDataSourceIds } from "@/lib/platform/data-source-ids";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { queueClientDriveFolder } from "@/lib/agencies/drive-folders";
 import { setMagnetGbpLogin } from "@/lib/magnet/clients-admin";
-import { dropPortalAccessForProject, dropPortalAccessIfWhiteLabel } from "@/lib/agencies/portal-access";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { applyClientAccountPatch } from "@/lib/clients/update";
+import { archiveClientAccount } from "@/lib/clients/archive";
 import {
   clientBrainSchema,
   renderBrainToMarkdown,
@@ -200,7 +202,15 @@ export async function createClientAccount(
 ): Promise<ClientAccountWithProject> {
   await requireAdminOrManager();
   const parsed = clientAccountCreateSchema.parse(input);
-  const created = await prisma.clientAccount.create({ data: parsed });
+  // GBP / LSA ids also go into ClientDataSourceId, in the same transaction.
+  const idFields = idFieldsOf(parsed);
+  const created = idFields
+    ? await prisma.$transaction(async (tx) => {
+        const row = await tx.clientAccount.create({ data: parsed });
+        await syncClientDataSourceIds(tx, row.id, idFields);
+        return row;
+      })
+    : await prisma.clientAccount.create({ data: parsed });
   // New clients get their Vaultwarden collection right away (best-effort, async).
   void enqueueVaultCollection(created.id);
   queueClientDriveFolder(created.id);
@@ -229,7 +239,6 @@ export async function setClientAgency(id: string, agencyId: string): Promise<Cli
   const { role } = await requireAdminOrManager();
   if (role !== "ADMIN" && role !== "MANAGER") throw new Error("Forbidden");
   const updated = await prisma.clientAccount.update({ where: { id }, data: { agencyId } });
-  await dropPortalAccessIfWhiteLabel(id, agencyId);
   queueClientDriveFolder(id);
   clearAgencyGoogleCache();
   // Back to Magnet: the loader reads this client with our login again.
@@ -242,21 +251,16 @@ export async function setClientAgency(id: string, agencyId: string): Promise<Cli
 }
 
 /**
- * Delete a hub record. Leaves the magnet warehouse row intact (analytics KPI
- * history lives there). The linked project's `clientAccountId` auto-nulls via
- * the FK; we also clear its legacy `magnetClientId` so it fully detaches.
+ * "Delete" a hub record: archives it and cancels its projects through the
+ * normal archive path (no re-homing, no cascade delete; the project FK
+ * restricts a hard delete). Analytics history in the warehouse is kept.
  */
 export async function deleteClientAccount(id: string): Promise<void> {
   await requireAdminOrManager();
-  await prisma.$transaction(async (tx) => {
-    await tx.project.updateMany({
-      where: { clientAccountId: id },
-      data: { magnetClientId: null },
-    });
-    await tx.clientAccount.delete({ where: { id } });
-  });
+  await archiveClientAccount(id);
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");
+  revalidatePath("/projects");
 }
 
 /** Clients not yet linked to a project — for the create-project client picker. */
@@ -308,10 +312,16 @@ export async function setClientAccountProject(
 ): Promise<void> {
   await requireAdminOrManager();
 
+  // The previous client's portal users lose any project whose client changes
+  // (E2 review): snapshot, client write and release in one transaction.
   if (projectId === null) {
-    await prisma.project.updateMany({
-      where: { clientAccountId },
-      data: { clientAccountId: null, magnetClientId: null },
+    await prisma.$transaction(async (tx) => {
+      const before = await snapshotProjectClients(await projectIdsOfClient(clientAccountId, tx), tx);
+      await tx.project.updateMany({
+        where: { clientAccountId },
+        data: { clientAccountId: null, magnetClientId: null },
+      });
+      await releasePortalUsersOnClientChange(before, tx);
     });
     revalidatePath("/analytics/clients");
     revalidatePath("/analytics");
@@ -319,9 +329,10 @@ export async function setClientAccountProject(
   }
 
   await prisma.$transaction(async (tx) => {
+    const before = await snapshotProjectClients([...(await projectIdsOfClient(clientAccountId, tx)), projectId], tx);
     const account = await tx.clientAccount.findUnique({
       where: { id: clientAccountId },
-      select: { magnetClientId: true },
+      select: { magnetClientId: true, agencyId: true },
     });
     if (!account) throw new Error(`ClientAccount ${clientAccountId} not found`);
 
@@ -351,11 +362,13 @@ export async function setClientAccountProject(
       where: { id: projectId },
       data: {
         clientAccountId,
+        // The project takes its client's agency (composite FK).
+        agencyId: account.agencyId,
         magnetClientId: account.magnetClientId,
       },
     });
+    await releasePortalUsersOnClientChange(before, tx);
   });
-  await dropPortalAccessForProject(projectId);
 
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");

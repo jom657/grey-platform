@@ -4,9 +4,7 @@ import { getMyTasks } from "@/actions/tasks";
 import { MyTasksBoard } from "@/components/board/my-tasks-board";
 import { TaskModal } from "@/components/task/task-modal";
 import { CheckSquare } from "lucide-react";
-import { CompanyOnlyPage } from "@/components/shared/CompanyOnlyPage";
-import { scopeIsWhiteLabel } from "@/lib/agencies/features";
-import { getAgencyScope } from "@/lib/agencies/scope";
+import { groupMyTasks } from "@/lib/tasks/my-tasks-group";
 import { Priority } from "@prisma/client";
 
 const VALID_PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
@@ -18,11 +16,11 @@ export default async function MyTasksPage({
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  if (await scopeIsWhiteLabel(await getAgencyScope())) return <CompanyOnlyPage />;
 
   const params = await searchParams;
-  const columns = await getMyTasks();
-  const totalTasks = columns.reduce((sum, col) => sum + col.tasks.length, 0);
+  const page = await getMyTasks();
+  const columns = groupMyTasks(page.items);
+  const totalTasks = page.total;
 
   // Parse URL params into initial filter values
   const initialPriorities = params.priority
@@ -51,7 +49,7 @@ export default async function MyTasksPage({
           <p className="text-sm text-muted-foreground">
             {totalTasks === 0
               ? "No tasks assigned to you"
-              : `${totalTasks} task${totalTasks !== 1 ? "s" : ""} assigned to you across ${columns.filter((c) => c.tasks.length > 0).length} status${columns.filter((c) => c.tasks.length > 0).length !== 1 ? "es" : ""}`}
+              : `${totalTasks} open task${totalTasks !== 1 ? "s" : ""} assigned to you`}
           </p>
         </div>
       </div>
@@ -60,6 +58,8 @@ export default async function MyTasksPage({
       <div className="flex-1 overflow-y-auto md:overflow-hidden">
         <MyTasksBoard
           initialColumns={columns}
+          initialNextCursor={page.nextCursor}
+          initialTotal={page.total}
           initialFilters={{
             priorities: initialPriorities,
             dueDateFilter: initialDueDate,

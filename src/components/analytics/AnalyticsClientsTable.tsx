@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { AnalyticsCard } from "./AnalyticsCard";
-import type { ClientRow } from "@/lib/magnet/types";
+import type { ClientRow } from "@/lib/analytics/types";
 import { cn } from "@/lib/utils";
 
 function fmtMoney(n: number): string {
@@ -43,7 +43,7 @@ export function AnalyticsClientsTable({
 
       {rows.length === 0 ? (
         <p className="text-[12px] text-muted-foreground py-6 text-center">
-          No clients found in the magnet database.
+          No clients with analytics yet.
         </p>
       ) : (
         <div className="overflow-x-auto -mx-2">
@@ -61,7 +61,7 @@ export function AnalyticsClientsTable({
             <tbody className="divide-y divide-border/40">
               {rows.map((r) => (
                 <tr
-                  key={r.magnetClientId}
+                  key={r.clientId}
                   className="group transition-colors hover:bg-muted/30"
                 >
                   <td className="px-2 py-2.5">

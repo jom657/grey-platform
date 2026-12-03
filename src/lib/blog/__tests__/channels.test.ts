@@ -1,4 +1,4 @@
-jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn(() => true) }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn(async () => true), isGbpSetUp: () => true }));
 jest.mock("@/lib/gbp/api", () => ({ createLocalPost: jest.fn() }));
 jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocationNames: jest.fn() }));
 jest.mock("@/lib/agencies/agency", () => ({
@@ -26,6 +26,7 @@ it("GBP posts with a Learn more button to the blog", async () => {
     imageUrl: "https://img",
   });
   expect(createLocalPost).toHaveBeenCalledWith("accounts/1/locations/2", {
+    clientAccountId: expect.any(String),
     summary: "Hi",
     cta: { actionType: "LEARN_MORE", url: "https://acme.com/a/" },
     mediaSourceUrl: "https://img",
@@ -43,5 +44,10 @@ it("GBP posts without a button when there is no blog link", async () => {
   (getClientGbpLocationNames as jest.Mock).mockResolvedValue(["loc"]);
   (createLocalPost as jest.Mock).mockResolvedValue("loc/localPosts/1");
   await getConnector("GBP")!.publish({ clientAccountId: "cla", text: "Hi", link: null });
-  expect(createLocalPost).toHaveBeenCalledWith("loc", { summary: "Hi", cta: null, mediaSourceUrl: null });
+  expect(createLocalPost).toHaveBeenCalledWith("loc", {
+    clientAccountId: expect.any(String),
+    summary: "Hi",
+    cta: null,
+    mediaSourceUrl: null,
+  });
 });

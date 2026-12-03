@@ -54,18 +54,18 @@ function spamColor(score: number): string {
 }
 
 export function BacklinksView({
-  magnetClientId,
+  clientId,
   meta,
   scopeLabel,
 }: {
-  magnetClientId: number | null;
+  clientId: string | null;
   meta: SourceMeta;
   scopeLabel?: string;
 }) {
-  const cacheKey = magnetClientId != null ? `backlinks:${magnetClientId}` : null;
+  const cacheKey = clientId != null ? `backlinks:${clientId}` : null;
   const { data, error, pending, refresh } = useOnDemandData<BacklinksResult>(
     cacheKey,
-    (refresh) => getBacklinks(magnetClientId as number, { refresh })
+    (refresh) => getBacklinks(clientId as string, { refresh })
   );
 
   const notConfigured = (reason: string) => {

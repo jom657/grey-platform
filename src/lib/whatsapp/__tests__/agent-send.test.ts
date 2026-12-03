@@ -25,6 +25,14 @@ jest.mock("../agent-send-rate-limit", () => ({
   checkAndRecordRateLimit: jest.fn(async () => ({ ok: true })),
 }));
 
+// The number's mode and phone (group-policy has its own tests): a FULL number here.
+jest.mock("../group-policy", () => ({
+  ...jest.requireActual("../group-policy"),
+  groupAllowsManualSend: jest.fn(async () => true),
+  projectNumberPhone: jest.fn(async () => "639170000000"),
+}));
+import { groupAllowsManualSend } from "../group-policy";
+
 import prisma from "@/lib/prisma";
 import { getProvider } from "@/lib/whatsapp/provider";
 import { checkAndRecordRateLimit } from "../agent-send-rate-limit";
@@ -56,7 +64,6 @@ beforeEach(() => {
     providerMock,
     rateLimitMock,
   ].forEach((m) => m.mockReset());
-  process.env.WHATSAPP_PROVIDER = "whapi";
   rateLimitMock.mockResolvedValue({ ok: true });
   clientFind.mockResolvedValue({
     id: "cln1",
@@ -212,15 +219,16 @@ describe("sendViaAgentKey", () => {
     if (!tooLong.ok) expect(tooLong.code).toBe("BAD_BODY");
   });
 
-  it("rejects when WHATSAPP_PROVIDER != whapi", async () => {
-    process.env.WHATSAPP_PROVIDER = "baileys";
+  it("rejects on a READ_ONLY number without calling WhatsApp", async () => {
+    (groupAllowsManualSend as jest.Mock).mockResolvedValueOnce(false);
     const result = await sendViaAgentKey({
       apiKey: API_KEY,
       clientId: "cln1",
       body: "hi",
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("WRONG_PROVIDER");
+    if (!result.ok) expect(result.code).toBe("WHITE_LABEL_BLOCKED");
+    expect(providerMock).not.toHaveBeenCalled();
   });
 
   it("rejects when rate-limited and passes retryAfterSec through", async () => {
@@ -307,7 +315,6 @@ describe("listClientsWithWhatsapp", () => {
         projectLink: null,
       },
     ]);
-    process.env.WHATSAPP_PROVIDER = "whapi";
     const result = await listClientsWithWhatsapp();
     expect(result).toEqual([
       {

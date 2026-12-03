@@ -6,12 +6,12 @@ import { pickColumn } from "@/lib/blog/board";
 const cols = [
   { name: "To Do", position: 0 },
   { name: "In Review", position: 1 },
-  { name: "Completed", position: 2 },
+  { name: "Closed out", position: 2, isDone: true },
 ];
 
 it("picks the review, done and first columns by name", () => {
   expect(pickColumn(cols, "review")?.name).toBe("In Review");
-  expect(pickColumn(cols, "done")?.name).toBe("Completed");
+  expect(pickColumn(cols, "done")?.name).toBe("Closed out");
   expect(pickColumn(cols, "first")?.name).toBe("To Do");
 });
 

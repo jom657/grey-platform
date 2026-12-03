@@ -114,8 +114,8 @@ it("delivers to Edited Videos with the house names and marks the job ready", asy
   const job = { id: "j", clientAccountId: "cla", template: "list" } as never;
   const r = await deliverBlogVideo(job, { video: Buffer.alloc(20_000), thumbnail: Buffer.alloc(2_000) }, goodMeta);
   expect(r).toEqual({ ok: true, driveUrl: "https://drive/3 Signs Your Water Heater Is Failing - Believe Plumbing.mp4" });
-  expect(uploadReplace).toHaveBeenCalledWith("ev", "3 Signs Your Water Heater Is Failing - Believe Plumbing.mp4", "video/mp4", expect.any(Buffer));
-  expect(uploadReplace).toHaveBeenCalledWith("th", "3 Signs Your Water Heater Is Failing - Believe Plumbing (thumbnail).jpg", "image/jpeg", expect.any(Buffer));
+  expect(uploadReplace).toHaveBeenCalledWith("ev", "3 Signs Your Water Heater Is Failing - Believe Plumbing.mp4", "video/mp4", expect.any(Buffer), { clientAccountId: expect.any(String) });
+  expect(uploadReplace).toHaveBeenCalledWith("th", "3 Signs Your Water Heater Is Failing - Believe Plumbing (thumbnail).jpg", "image/jpeg", expect.any(Buffer), { clientAccountId: expect.any(String) });
   expect(db.blogVideo.update.mock.calls[0][0].data).toMatchObject({ status: "READY", tokenHash: null, hashtags: goodMeta.hashtags });
 });
 

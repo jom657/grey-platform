@@ -1,9 +1,9 @@
 import { crmFetchJson } from "./client";
-import type { WindowRange } from "../magnet/types";
+import type { WindowRange } from "@/lib/analytics/types";
 import type {
   GhlOpportunitiesSection,
   GhlOpportunityDeal,
-} from "../magnet/detailed-types";
+} from "@/lib/analytics/detailed-types";
 
 // Live GHL opportunity revenue/ROI. Fetched via the wired CRM OAuth (crmFetch),
 // single-client only, with a short in-memory cache. No magnet table involved.

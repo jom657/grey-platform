@@ -1,15 +1,13 @@
 "use server";
 
-import { whiteLabelAgencyId } from "@/lib/whatsapp/group-policy";
 import { newClientAgencyError, newClientEmailError } from "@/lib/clients/new-client";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { ProjectKind } from "@prisma/client";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { logActivity, ActivityTypes } from "@/lib/activity";
-import { sendEmail, getAppUrl } from "@/lib/email";
-import { ClientInviteEmail } from "@/lib/email-templates";
 import {ClientAgencyConflictError,
   ensureClientAccount,
   addClientServices,
@@ -85,7 +83,7 @@ export async function getAssignableUsers() {
 const DEFAULT_COLUMNS = [
   { name: "To Do", position: 0, color: "#6366f1" },
   { name: "In Progress", position: 1, color: "#f59e0b" },
-  { name: "Done", position: 2, color: "#22c55e" },
+  { name: "Done", position: 2, color: "#22c55e", isDone: true },
 ];
 
 export async function createProject(
@@ -153,7 +151,9 @@ export async function createProject(
     if (!newClientAgency) return { error: "Selected agency not found" };
     const emailError = newClientEmailError(newClientEmail, newClientAgency.kind);
     if (emailError) return { error: emailError };
-    if (newClientAgency.kind !== "WHITE_LABEL") {
+    // Every agency's client gets portal access when it has an email (E2); the
+    // welcome goes out in its agency's name once that agency's client email is on.
+    if (newClientEmail?.trim()) {
       clientEmailForInvite = newClientEmail;
       clientNameForInvite = newClientName;
     }
@@ -192,11 +192,15 @@ export async function createProject(
     }
   }
 
+  // The project's agency: its client's, or the house agency for the team's own
+  // internal work (only the team creates projects here).
+  let projectAgencyId: string = HOUSE_AGENCY_ID;
   if (clientAccountId) {
     const client = await prisma.clientAccount.findUnique({
       where: { id: clientAccountId },
       select: {
         id: true,
+        agencyId: true,
         contactEmail: true,
         contactName: true,
         project: { select: { id: true } },
@@ -207,11 +211,11 @@ export async function createProject(
     if (client.project) {
       return { error: "That client already has a project linked" };
     }
-    // Provision portal access for an existing client too, when it has an email.
-    // White-label clients never get a portal user or a welcome email from us.
-    const isWhiteLabel = client.agency.kind === "WHITE_LABEL";
-    clientEmailForInvite = isWhiteLabel ? null : client.contactEmail;
-    clientNameForInvite = isWhiteLabel ? null : client.contactName;
+    projectAgencyId = client.agencyId;
+    // Provision portal access for an existing client too, when it has an email,
+    // for every agency (E2: in the agency's name).
+    clientEmailForInvite = client.contactEmail;
+    clientNameForInvite = client.contactName;
   }
 
   // Case-insensitive duplicate guard. Prisma's `mode: "insensitive"` is the
@@ -278,6 +282,7 @@ export async function createProject(
           name: col.name,
           position: col.position,
           color: col.color,
+          isDone: col.isDone,
         }))
       : DEFAULT_COLUMNS;
 
@@ -288,6 +293,7 @@ export async function createProject(
         description: description?.trim() || null,
         ownerId: session.user.id,
         kind,
+        agencyId: projectAgencyId,
         ...(clientAccountId && { clientAccountId }),
         members: {
           connect: allMemberIds.map((id) => ({ id })),
@@ -326,6 +332,9 @@ export async function createProject(
             email: clientEmailForInvite,
             name: clientNameForInvite,
             projectNames: [project.name],
+            // Sent because a team member created the client's project with them:
+            // "requested" mail (not held by the notice).
+            context: { projectId: project.id, kind: "requested" },
           });
         }
       } catch (err) {
@@ -346,6 +355,7 @@ export async function createProject(
           name: col.name,
           position: col.position,
           color: col.color,
+          isDone: col.isDone,
           projectId: project.id,
           subprojectId: subproject.id,
         },
@@ -655,6 +665,8 @@ export async function copyProject(projectId: string): Promise<ProjectState> {
         name: `${project.name} (Copy)`,
         description: project.description,
         ownerId: session.user.id,
+        // The copy has no client; it stays with the original's agency.
+        agencyId: project.agencyId,
       },
     });
 
@@ -672,6 +684,7 @@ export async function copyProject(projectId: string): Promise<ProjectState> {
             name: col.name,
             position: col.position,
             color: col.color,
+            isDone: col.isDone,
             projectId: newProject.id,
             subprojectId: newSp.id,
           },
@@ -700,6 +713,9 @@ export async function copyProject(projectId: string): Promise<ProjectState> {
           position: task.position,
           priority: task.priority,
           dueDate: task.dueDate,
+          // Keep when it was finished (the done-column trigger keeps an explicit value),
+          // otherwise a copied done task is stamped now and spikes the weekly trend.
+          completedAt: task.completedAt,
           columnId: newColumnId,
           projectId: newProject.id,
           subprojectId: newCol.subprojectId,
@@ -1005,10 +1021,6 @@ export async function addProjectClient(
   if (target.role !== "CLIENT") {
     return { error: "Only CLIENT users can be linked here" };
   }
-  if (await whiteLabelAgencyId(projectId)) {
-    return { error: "White label clients don't get portal access" };
-  }
-
   await prisma.project.update({
     where: { id: projectId },
     data: { clientUsers: { connect: { id: userId } } },
@@ -1034,17 +1046,13 @@ export async function addProjectClient(
         }),
       ]);
       if (client?.email && project?.name) {
-        const portalUrl = `${getAppUrl()}/client-login?email=${encodeURIComponent(client.email)}`;
-        const agencyName = process.env.AGENCY_NAME ?? "Magnet Marketing";
-        await sendEmail({
-          to: client.email,
-          subject: `Welcome to ${agencyName} — your client portal`,
-          react: ClientInviteEmail({
-            recipientName: client.name ?? undefined,
-            projectName: project.name,
-            portalUrl,
-            agencyName,
-          }),
+        // In the project's agency's name, once its client email is on (E2).
+        await sendClientWelcomeEmail({
+          email: client.email,
+          name: client.name,
+          projectNames: [project.name],
+          // A team member linked them: "requested" mail (not held by the notice).
+          context: { projectId, kind: "requested" },
         });
       }
     }

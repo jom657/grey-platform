@@ -1,8 +1,10 @@
+// TODO(legal): name the operating company
 import Link from "next/link";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { LEGAL_SUPPORT_EMAIL } from "@/content/legal/constants";
+import { getPlatformBrand } from "@/lib/platform/brand";
 
 const markdownComponents: Components = {
   h2: ({ children }) => (
@@ -40,11 +42,12 @@ export function LegalDocument({
   lastUpdated: string;
   markdown: string;
 }) {
+  const brand = getPlatformBrand();
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-4">
-          <Link href="/" aria-label="MagnetOS home">
+          <Link href="/" aria-label={`${brand.name} home`}>
             <BrandLogo variant="full" size="sm" />
           </Link>
           <nav className="flex gap-5 text-sm">
@@ -69,7 +72,7 @@ export function LegalDocument({
 
       <footer className="border-t border-border">
         <div className="mx-auto flex max-w-3xl flex-col gap-2 px-6 py-6 text-xs text-muted-foreground sm:flex-row sm:justify-between">
-          <p>&copy; {new Date().getFullYear()} Magnet Marketing SEO</p>
+          <p>&copy; {new Date().getFullYear()} {brand.name}</p>
           <a href={`mailto:${LEGAL_SUPPORT_EMAIL}`} className="hover:text-foreground">
             {LEGAL_SUPPORT_EMAIL}
           </a>

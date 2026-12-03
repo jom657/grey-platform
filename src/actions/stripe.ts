@@ -3,6 +3,7 @@
 import { createHash } from "crypto";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { requireAdmin, requireAdminOrManager } from "@/lib/agents/auth";
 import { getStripe, isStripeConfigured } from "@/lib/stripe/client";
 import { getAccountSnapshot } from "@/lib/stripe/snapshot";
@@ -260,6 +261,8 @@ export async function sendClientInvoice(
   opts: SendInvoiceOpts = {}
 ): Promise<SendInvoiceResult> {
   await requireAdmin();
+  // Before the customer is created: that is already a write to live Stripe.
+  assertOutboundAllowed("billing", clientAccountId);
 
   const daysUntilDue = opts.daysUntilDue ?? 7;
   const invalid = validateInvoiceInput(lineItems, daysUntilDue);

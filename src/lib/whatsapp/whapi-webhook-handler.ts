@@ -3,7 +3,7 @@ import { broadcastMessage } from "./broadcaster";
 import { markConnectionBroken, markConnectionHealthy } from "@/lib/agencies/connections";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { createTaskFromMessage } from "./message-handler";
-import { whiteLabelAgencyId } from "./group-policy";
+import { projectAgencyId, whatsappModeFor } from "./group-policy";
 
 interface WhapiMedia {
   id?: string;
@@ -61,7 +61,7 @@ interface WhapiEvent {
   statuses?: Array<{ id?: string; status?: string; phone?: string }>;
 }
 
-/** Set when the event came from an agency's number, not our own. */
+/** The agency whose number sent the event (every number is an agency's, Magnet's included). */
 type EventSource = { agencyId?: string };
 
 export async function handleWhapiEvent(event: WhapiEvent, source: EventSource = {}): Promise<void> {
@@ -86,27 +86,8 @@ export async function handleWhapiEvent(event: WhapiEvent, source: EventSource = 
 
   if (event.statuses?.length) {
     for (const s of event.statuses) {
-      const status = mapWhapiStatus(s.status);
-      if (source.agencyId) {
-        await applyAgencyStatus(source.agencyId, s);
-        continue;
-      }
-      if (status) {
-        await prisma.whatsappConnection.upsert({
-          where: { id: "default" },
-          create: {
-            id: "default",
-            status,
-            phoneNumber: s.phone ?? null,
-            providerType: "WHAPI",
-          },
-          update: {
-            status,
-            providerType: "WHAPI",
-            ...(s.phone ? { phoneNumber: s.phone } : {}),
-          },
-        });
-      }
+      // Every number is an agency's; an event without one is ignored.
+      if (source.agencyId) await applyAgencyStatus(source.agencyId, s);
     }
   }
 }
@@ -161,12 +142,12 @@ export async function handleIncomingMessage(
   });
   if (!group) return "skipped"; // not linked to any project
 
-  // A group belongs to one number: its agency's, or ours for house clients. An
-  // event from any other number is ignored, even if that number is in the group.
-  const whiteLabelAgency = await whiteLabelAgencyId(group.projectId);
-  if (whiteLabelAgency !== (source.agencyId ?? null)) return "skipped";
-  // White-label groups are read only: their messages never create tasks.
-  const createsTasks = whiteLabelAgency === null;
+  // A group belongs to one number: its agency's (Magnet's included). An event
+  // from any other number is ignored, even if that number is in the group.
+  const groupAgency = await projectAgencyId(group.projectId);
+  if (!groupAgency || groupAgency !== source.agencyId) return "skipped";
+  // Only a FULL number (the team runs it) creates tasks; READ_ONLY groups don't.
+  const createsTasks = (await whatsappModeFor(groupAgency)) === "FULL";
 
   // ── 📌 reaction → create task ─────────────────────────────────────────
   // Whapi sends reactions as `type=action` with the details under `action`:

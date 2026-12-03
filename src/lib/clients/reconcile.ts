@@ -1,8 +1,8 @@
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { releasePortalUsersOnClientChange, snapshotProjectClients } from "@/lib/agencies/portal-access";
 import { enqueueVaultCollection } from "@/lib/vault/queue";
-import { dropPortalAccessForProject } from "@/lib/agencies/portal-access";
 import { isMagnetConfigured } from "@/lib/magnet/db";
 import { listAllClients, type MagnetClientRow } from "@/lib/magnet/clients-admin";
 import {
@@ -64,12 +64,12 @@ export async function reconcileClientAccounts(
 
   // Existing hub records → dedup on magnetClientId.
   const existingAccounts = await prisma.clientAccount.findMany({
-    select: { id: true, magnetClientId: true, businessName: true },
+    select: { id: true, magnetClientId: true, businessName: true, agencyId: true },
   });
-  const accountByMagnetId = new Map<number, { id: string; businessName: string }>();
+  const accountByMagnetId = new Map<number, { id: string; businessName: string; agencyId: string }>();
   for (const a of existingAccounts) {
     if (a.magnetClientId != null)
-      accountByMagnetId.set(a.magnetClientId, { id: a.id, businessName: a.businessName });
+      accountByMagnetId.set(a.magnetClientId, { id: a.id, businessName: a.businessName, agencyId: a.agencyId });
   }
 
   // Magnet portfolio → lookup by id + by business name.
@@ -151,11 +151,15 @@ export async function reconcileClientAccounts(
           continue;
         }
         if (!dryRun) {
-          await prisma.project.update({
-            where: { id: project.id },
-            data: { clientAccountId: acct.id, magnetClientId: magnetRow.id },
+          await prisma.$transaction(async (tx) => {
+            const before = await snapshotProjectClients([project.id], tx);
+            await tx.project.update({
+              where: { id: project.id },
+              // The project takes its client's agency (composite FK).
+              data: { clientAccountId: acct.id, agencyId: acct.agencyId, magnetClientId: magnetRow.id },
+            });
+            await releasePortalUsersOnClientChange(before, tx);
           });
-          await dropPortalAccessForProject(project.id);
         }
         takenAccountIds.add(acct.id);
         report.linkedToExistingAccount.push({
@@ -185,6 +189,7 @@ export async function reconcileClientAccounts(
           where: { id: project.id },
           data: {
             clientAccountId: account.id,
+            agencyId: account.agencyId,
             ...(account.magnetClientId != null
               ? { magnetClientId: account.magnetClientId }
               : {}),
@@ -194,6 +199,7 @@ export async function reconcileClientAccounts(
           accountByMagnetId.set(magnetRow.id, {
             id: account.id,
             businessName: data.businessName,
+            agencyId: account.agencyId,
           });
         takenAccountIds.add(account.id);
       }
@@ -230,7 +236,7 @@ export async function reconcileClientAccounts(
       if (!dryRun) {
         const account = await prisma.clientAccount.create({ data: { ...data, agencyId: HOUSE_AGENCY_ID } });
         void enqueueVaultCollection(account.id);
-        accountByMagnetId.set(r.id, { id: account.id, businessName });
+        accountByMagnetId.set(r.id, { id: account.id, businessName, agencyId: account.agencyId });
       }
       usedMagnetIds.add(r.id);
       report.unlinkedClientsCreated.push({
@@ -298,14 +304,18 @@ export async function reclassifyProjectKinds(
     }
     try {
       if (!dryRun) {
-        // Deleting the hub record nulls Project.clientAccountId via onDelete:
-        // SetNull and cascades its ClientService rows.
-        if (p.clientAccountId) {
-          await prisma.clientAccount.delete({ where: { id: p.clientAccountId } });
-        }
-        await prisma.project.update({
-          where: { id: p.id },
-          data: { kind: "INTERNAL", clientAccountId: null, magnetClientId: null },
+        // One transaction: unlink first (the project FK restricts deleting a
+        // client that still has one; the project keeps its agency), then delete
+        // the hub record, which cascades its ClientService rows.
+        const clientAccountId = p.clientAccountId;
+        await prisma.$transaction(async (tx) => {
+          const before = await snapshotProjectClients([p.id], tx);
+          await tx.project.update({
+            where: { id: p.id },
+            data: { kind: "INTERNAL", clientAccountId: null, magnetClientId: null },
+          });
+          await releasePortalUsersOnClientChange(before, tx);
+          if (clientAccountId) await tx.clientAccount.delete({ where: { id: clientAccountId } });
         });
       }
       report.markedInternal.push({

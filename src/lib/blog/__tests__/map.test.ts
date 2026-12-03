@@ -1,5 +1,5 @@
 jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocations: jest.fn() }));
-jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn(() => true) }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn(async () => true), isGbpSetUp: () => true }));
 
 import { getClientGbpLocations } from "@/lib/gbp/linkage";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
@@ -18,7 +18,7 @@ const loc = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   process.env.GOOGLE_MAPS_EMBED_API_KEY = "KEY";
-  (isGbpConfigured as jest.Mock).mockReturnValue(true);
+  (isGbpConfigured as jest.Mock).mockResolvedValue(true);
 });
 
 describe("localMapFor", () => {
@@ -48,7 +48,7 @@ describe("localMapFor", () => {
     expect(await localMapFor("cla", null)).toBeNull();
     (getClientGbpLocations as jest.Mock).mockRejectedValue(new Error("boom"));
     expect(await localMapFor("cla", null)).toBeNull();
-    (isGbpConfigured as jest.Mock).mockReturnValue(false);
+    (isGbpConfigured as jest.Mock).mockResolvedValue(false);
     expect(await localMapFor("cla", null)).toBeNull();
   });
 });

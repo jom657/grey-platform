@@ -2,37 +2,38 @@
 
 import { useEffect, useCallback } from "react";
 import { useNotificationStore } from "@/stores/notification-store";
-import { getNotifications } from "@/actions/notifications";
+import type { NotificationWithTask } from "@/types/notifications";
+
+// JSON turns Dates into strings; the store and components expect Dates.
+type NotificationJson = Omit<NotificationWithTask, "createdAt" | "snoozedUntil"> & {
+  createdAt: string;
+  snoozedUntil: string | null;
+};
 
 export function NotificationInitializer() {
-  const { setNotifications, setLastChecked, addNotification } = useNotificationStore();
+  const { setNotifications, setLastChecked } = useNotificationStore();
 
   const checkForNewNotifications = useCallback(async () => {
     try {
-      // Trigger the check endpoint to process due reminders and overdue tasks
-      const response = await fetch("/api/notifications/check", {
-        method: "POST",
-      });
+      // A cheap read: the unread count and the newest notices. Overdue notices and
+      // reminders are created by the scheduled job on the server, not by this poll.
+      const response = await fetch("/api/notifications/check", { cache: "no-store" });
+      if (!response.ok) return;
 
-      if (response.ok) {
-        const data = await response.json();
-
-        // Add any newly created notifications to the store
-        if (data.notifications && data.notifications.length > 0) {
-          for (const notification of data.notifications) {
-            addNotification(notification);
-          }
-        }
-      }
-
-      // Refresh the full notification list
-      const notifications = await getNotifications();
-      setNotifications(notifications);
+      const data = (await response.json()) as { unread: number; latest: NotificationJson[] };
+      setNotifications(
+        data.latest.map((n) => ({
+          ...n,
+          createdAt: new Date(n.createdAt),
+          snoozedUntil: n.snoozedUntil ? new Date(n.snoozedUntil) : null,
+        })),
+        data.unread,
+      );
       setLastChecked(new Date());
     } catch (error) {
       console.error("Error checking notifications:", error);
     }
-  }, [setNotifications, setLastChecked, addNotification]);
+  }, [setNotifications, setLastChecked]);
 
   useEffect(() => {
     // Check immediately on mount

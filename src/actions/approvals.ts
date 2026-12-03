@@ -5,7 +5,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { ApprovalBoardType, Prisma } from "@prisma/client";
 import { requireApprovalAccess } from "@/lib/approvals/access";
-import { listFilesInFolder } from "@/lib/google-drive";
+import { listDriveFolder, listFilesInFolder, type DriveFileInfo } from "@/lib/google-drive";
 import { mergeDriveItems, type PersistedDecision, type MergedDriveItem } from "@/lib/approvals/merge";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { resolveDecisionRecipients, notifyDecision, notifyReviewRequested } from "@/lib/approvals/notify";
@@ -91,6 +91,8 @@ export interface BoardDetail {
   type: ApprovalBoardType;
   driveFolderId: string | null;
   driveError: boolean;
+  /** Why the folder couldn't be read, when there's a plain answer (drive.file). */
+  driveErrorMessage?: string | null;
   assignees: AssigneeLite[];
   items: MergedDriveItem[];
   access: "team" | "client";
@@ -135,8 +137,17 @@ export async function getApprovalBoard(boardId: string): Promise<BoardDetail | n
 
   // DRIVE board: list live + merge
   let driveError = false;
-  let files = board.driveFolderId ? await listFilesInFolder(board.driveFolderId) : [];
-  if (files === null) { driveError = true; files = []; }
+  let driveErrorMessage: string | null = null;
+  let files: DriveFileInfo[] = [];
+  if (board.driveFolderId) {
+    const listing = await listDriveFolder(board.driveFolderId);
+    if (listing.ok) files = listing.files;
+    else {
+      driveError = true;
+      // drive.file: a folder the platform didn't create gets the plain message.
+      if (listing.reason === "not_visible") driveErrorMessage = listing.error;
+    }
+  }
 
   const decisions: PersistedDecision[] = board.items
     .filter((i) => i.kind === "DRIVE_FILE" && i.driveFileId)
@@ -152,7 +163,7 @@ export async function getApprovalBoard(boardId: string): Promise<BoardDetail | n
 
   return {
     id: board.id, name: board.name, type: board.type, driveFolderId: board.driveFolderId,
-    driveError, assignees: board.assignees, items: mergeDriveItems(files, decisions), access: access.kind,
+    driveError, driveErrorMessage, assignees: board.assignees, items: mergeDriveItems(files, decisions), access: access.kind,
   };
 }
 

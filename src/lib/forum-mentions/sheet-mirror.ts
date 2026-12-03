@@ -1,4 +1,5 @@
 import type { LogInput } from './log'
+import { outboundAllowed } from "@/lib/platform/outbound";
 
 // Best-effort mirror of a new mention into the client's "Forum Mentions"
 // Google Sheet tab via the existing n8n webhooks. NEVER throws — the DB row is
@@ -7,6 +8,7 @@ import type { LogInput } from './log'
 export async function mirrorToSheet(clientAccountId: string, row: LogInput): Promise<void> {
   const base = process.env.N8N_SHEETS_WEBHOOK_BASE
   if (!base) return
+  if (!outboundAllowed('drive', clientAccountId)) return
   try {
     await fetch(`${base.replace(/\/$/, '')}/webhook/sheet-values-update`, {
       method: 'POST',

@@ -18,8 +18,8 @@ import {
 import { MapRankingsCard } from "./MapRankingsCard";
 import { ActivityCards, type ActivityState } from "./ActivityCards";
 import { HighlightsSection } from "./HighlightsSection";
-import type { TrendMetric } from "@/lib/magnet/trend-queries";
-import type { NarrativeTone } from "@/lib/magnet/analysis-types";
+import type { TrendMetric } from "@/lib/analytics-store/read";
+import type { NarrativeTone } from "@/lib/analytics/analysis-types";
 import {
   METRIC_META,
   bucketLastDay,
@@ -59,12 +59,10 @@ const NARRATIVE_TONE: Record<NarrativeTone, Tone> = {
  */
 export function ProjectAnalyticsSummaryTab({
   projectId,
-  magnetClientId,
   settingsHref,
   isClientUser,
 }: {
   projectId: string;
-  magnetClientId: number | null;
   settingsHref: string | null;
   isClientUser: boolean;
 }) {
@@ -160,8 +158,8 @@ export function ProjectAnalyticsSummaryTab({
 
   const days = period === "week" ? 7 : 30;
   const fullHref =
-    magnetClientId != null
-      ? `/analytics?clientId=${magnetClientId}&window=${period === "week" ? "7d" : "30d"}`
+    data?.state === "ready"
+      ? `/analytics?clientId=${encodeURIComponent(data.clientId)}&window=${period === "week" ? "7d" : "30d"}`
       : null;
 
   return (
@@ -213,7 +211,7 @@ export function ProjectAnalyticsSummaryTab({
       ) : !data ? (
         <SummarySkeleton />
       ) : data.state === "not-configured" ? (
-        <EmptyPanel title="Analytics isn't set up yet" body="The analytics database isn't connected to MagnetOS." />
+        <EmptyPanel title="Analytics isn't set up yet" body="The analytics database isn't connected to the app." />
       ) : data.state === "unlinked" ? (
         isClientUser ? (
           <EmptyPanel
@@ -810,7 +808,8 @@ function Footnotes({ data }: { data: Ready }) {
   if (data.gbpDataThrough && data.gbpDataThrough < data.current.end) {
     lag.push(`Business Profile data through ${shortDate(data.gbpDataThrough)}`);
   }
-  if (lag.length === 0 && data.notConnected.length === 0) return null;
+  const stale = data.gbpStale ?? [];
+  if (lag.length === 0 && data.notConnected.length === 0 && stale.length === 0) return null;
 
   return (
     <div className="space-y-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
@@ -820,6 +819,15 @@ function Footnotes({ data }: { data: Ready }) {
           {data.gbpDataThrough && data.gbpDataThrough < data.current.end
             ? "; Business Profile periods end on its last reported day."
             : "."}
+        </p>
+      )}
+      {stale.length > 0 && (
+        <p>
+          Business Profile stopped updating
+          {stale.length === 1
+            ? ` on ${shortDate(stale[0].lastDate)}`
+            : ` for ${stale.length} locations (last on ${shortDate(stale.map((s) => s.lastDate).sort().at(-1)!)})`}
+          ; its numbers are left out until it updates again.
         </p>
       )}
       {data.notConnected.length > 0 && (

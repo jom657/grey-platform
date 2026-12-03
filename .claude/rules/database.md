@@ -9,9 +9,10 @@ paths:
 - **Project** - id, name, description, ownerId, googleDriveFolderId, **`magnetClientId` (nullable Int — FK-by-value into the external magnet DB's `clients.id`, used by Analytics)**
 - **Column** - id, name, position, color, projectId
 - **Task** - id, title, description, position, priority, dueDate, columnId, assigneeId
+- **Dashboard Pulse** (`src/lib/dashboard/pulse.ts`): aggregate SQL scoped by `Project.agencyId`; day/week/month trend buckets are UTC (weeks start Monday), zero-filled in JS.
 - **Subtask** - id, title, completed, position, taskId
 - **Comment** - id, content, taskId, authorId
-- **Notification** - id, type, title, message, isRead, taskId, userId
+- **Notification** - id, type, title, message, isRead, taskId, userId, dueDate (OVERDUE rows: one per user, task and due date; created by the scheduled overdue job, never by the check route)
 - **Reminder** - id, taskId, userId, type, triggerAt, status
 - **UserNotificationPreference** - enableInApp, enableBrowserPush, enableEmail, emailFrequency, unsubscribeToken
 - **EmailQueue** - id, userId, type, subject, taskId, projectId, status, metadata

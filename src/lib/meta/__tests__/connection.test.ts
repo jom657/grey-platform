@@ -16,7 +16,7 @@ global.fetch = fetchMock as unknown as typeof fetch;
 beforeEach(() => {
   jest.clearAllMocks();
   process.env.AGENT_ENCRYPTION_KEY = "b".repeat(64);
-  process.env.META_APP_SECRET = "sec";
+  process.env.PLATFORM_META_APP_SECRET = "sec";
 });
 
 const page = { id: "p1", name: "Acme", picture: "u", accessToken: "pt", igUserId: "ig1", igUsername: "acme" };

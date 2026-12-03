@@ -3,7 +3,9 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { hash } from "bcryptjs";
 import "dotenv/config";
+import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
 
+assertPlatformDatabase(process.env.DATABASE_URL);
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
@@ -110,6 +112,7 @@ async function main() {
   const project1 = await prisma.project.create({
     data: {
       name: "Website Redesign",
+      agencyId: "agency_magnet", // the house agency: demo projects have no client
       description: "Complete overhaul of the company website with modern design and improved UX",
       ownerId: managerUser.id,
       members: {
@@ -134,7 +137,7 @@ async function main() {
       { name: "To Do",       position: 1, color: "#6366f1", projectId: project1.id, subprojectId: sp1.id },
       { name: "In Progress", position: 2, color: "#f59e0b", projectId: project1.id, subprojectId: sp1.id },
       { name: "Review",      position: 3, color: "#8b5cf6", projectId: project1.id, subprojectId: sp1.id },
-      { name: "Done",        position: 4, color: "#22c55e", projectId: project1.id, subprojectId: sp1.id },
+      { name: "Done",        position: 4, color: "#22c55e", isDone: true, projectId: project1.id, subprojectId: sp1.id },
     ],
   });
 
@@ -317,6 +320,7 @@ async function main() {
   const project2 = await prisma.project.create({
     data: {
       name: "Mobile App Development",
+      agencyId: "agency_magnet", // the house agency: demo projects have no client
       description: "Native mobile app for iOS and Android platforms",
       ownerId: adminUser.id,
       members: {
@@ -338,7 +342,7 @@ async function main() {
     data: [
       { name: "To Do",       position: 0, color: "#6366f1", projectId: project2.id, subprojectId: sp2.id },
       { name: "In Progress", position: 1, color: "#f59e0b", projectId: project2.id, subprojectId: sp2.id },
-      { name: "Done",        position: 2, color: "#22c55e", projectId: project2.id, subprojectId: sp2.id },
+      { name: "Done",        position: 2, color: "#22c55e", isDone: true, projectId: project2.id, subprojectId: sp2.id },
     ],
   });
 
@@ -419,6 +423,7 @@ async function main() {
   const project3 = await prisma.project.create({
     data: {
       name: "Q1 Marketing Campaign",
+      agencyId: "agency_magnet", // the house agency: demo projects have no client
       description: "Marketing initiatives for Q1 2024",
       ownerId: clientUser.id,
       members: {
@@ -440,7 +445,7 @@ async function main() {
       { name: "Ideas",       position: 0, color: "#ec4899", projectId: project3.id, subprojectId: sp3.id },
       { name: "Planning",    position: 1, color: "#6366f1", projectId: project3.id, subprojectId: sp3.id },
       { name: "In Progress", position: 2, color: "#f59e0b", projectId: project3.id, subprojectId: sp3.id },
-      { name: "Completed",   position: 3, color: "#22c55e", projectId: project3.id, subprojectId: sp3.id },
+      { name: "Completed",   position: 3, color: "#22c55e", isDone: true, projectId: project3.id, subprojectId: sp3.id },
     ],
   });
 

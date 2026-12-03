@@ -1,7 +1,4 @@
 import { MapPin } from "lucide-react";
-import { CompanyOnlyPage } from "@/components/shared/CompanyOnlyPage";
-import { scopeIsWhiteLabel } from "@/lib/agencies/features";
-import { getAgencyScope } from "@/lib/agencies/scope";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { seoUtilsConfigured } from "@/lib/seo-utils/bridge";
 import { listSeoUtilsLinks } from "@/actions/seo-utils";
@@ -11,7 +8,6 @@ export const dynamic = "force-dynamic";
 
 export default async function SeoUtilsPage() {
   await requireAdminOrManager(); // any team role (blocks CLIENT)
-  if (await scopeIsWhiteLabel(await getAgencyScope())) return <CompanyOnlyPage />;
   const initial = await listSeoUtilsLinks("GRID");
 
   return (

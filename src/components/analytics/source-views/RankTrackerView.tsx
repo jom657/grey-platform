@@ -65,18 +65,18 @@ function StatBlock({
 }
 
 export function RankTrackerView({
-  magnetClientId,
+  clientId,
   meta,
   scopeLabel,
 }: {
-  magnetClientId: number | null;
+  clientId: string | null;
   meta: SourceMeta;
   scopeLabel?: string;
 }) {
-  const cacheKey = magnetClientId != null ? `rank-tracker:${magnetClientId}` : null;
+  const cacheKey = clientId != null ? `rank-tracker:${clientId}` : null;
   const { data, error, pending, refresh } = useOnDemandData<RankTrackerResult>(
     cacheKey,
-    (refresh) => getRankTracker(magnetClientId as number, { refresh })
+    (refresh) => getRankTracker(clientId as string, { refresh })
   );
 
   const notConfigured = (reason: string) => {

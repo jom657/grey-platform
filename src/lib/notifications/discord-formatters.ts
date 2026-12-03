@@ -1,4 +1,5 @@
 import type { DiscordEmbed } from "./discord";
+import { getPlatformBrand } from "@/lib/platform/brand";
 
 export type RequestCategory = "FEATURE" | "BUG" | "CONTENT" | "SEO_CONCERN" | "OTHER";
 export type Priority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
@@ -67,7 +68,7 @@ export function buildEmailTaskEmbed(input: EmailTaskEmbedInput): DiscordEmbed {
         inline: false,
       },
     ],
-    footer: { text: "MagnetOS · Email Tasks · 🤖 Auto-imported" },
+    footer: { text: `${getPlatformBrand().name} · Email Tasks · 🤖 Auto-imported` },
     timestamp: input.createdAt.toISOString(),
   };
 }

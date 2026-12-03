@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition, useMemo } from "react";
+import { useState, useEffect, useRef, useTransition, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -95,6 +95,7 @@ import {
   assignDepartmentsToProject,
 } from "@/actions/departments";
 import { toast } from "sonner";
+import { loadProjectsPage } from "@/actions/projects-list";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -112,18 +113,27 @@ export type ProjectRow = {
   createdAt: Date;
   updatedAt: Date;
   magnetClientId: number | null;
+  /** The project's client (analytics is keyed on it). */
+  clientAccountId: string | null;
   magnetBusinessName: string | null;
   departments: { name: string }[];
   services: { code: ServiceCode; packageKey: string | null; billingStatus: BillingStatus }[];
   members: { id: string; name: string | null; image: string | null }[];
   clientUsers: { id: string; name: string | null; image: string | null }[];
   owner: { name: string | null };
-  columns: { name: string; _count: { tasks: number } }[];
+  columns: { name: string; isDone: boolean; _count: { tasks: number } }[];
   _count: { tasks: number; members: number; clientUsers: number };
 };
 
 interface ProjectsTableProps {
   projects: ProjectRow[];
+  initialNextCursor?: string | null;
+  initialTotal?: number;
+  /** Department / member choices for the filters, from the server (all of them, not just loaded rows). */
+  filterOptions?: {
+    departments: string[];
+    members: { id: string; name: string | null; image: string | null }[];
+  } | null;
   canManage: boolean;
 }
 
@@ -177,8 +187,9 @@ const ALL_STATUSES: { value: ProjectStatusValue; label: string }[] = [
 function getProgress(project: ProjectRow): number {
   const total = project._count.tasks;
   if (total === 0) return 0;
-  const done =
-    project.columns.find((c) => c.name === "Done")?._count.tasks ?? 0;
+  const done = project.columns
+    .filter((c) => c.isDone)
+    .reduce((s, c) => s + c._count.tasks, 0);
   return Math.round((done / total) * 100);
 }
 
@@ -986,8 +997,9 @@ function AssignDialog({
 
 function ProgressCell({ project }: { project: ProjectRow }) {
   const progress = getProgress(project);
-  const done =
-    project.columns.find((c) => c.name === "Done")?._count.tasks ?? 0;
+  const done = project.columns
+    .filter((c) => c.isDone)
+    .reduce((s, c) => s + c._count.tasks, 0);
   const total = project._count.tasks;
 
   // Three-tier visual progression: starting → almost-there → complete
@@ -1061,8 +1073,19 @@ function TimelineCell({ project }: { project: ProjectRow }) {
 // Main table
 // ---------------------------------------------------------------------------
 
-export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
+export function ProjectsTable({
+  projects: initialProjects,
+  initialNextCursor = null,
+  initialTotal = initialProjects.length,
+  filterOptions = null,
+  canManage,
+}: ProjectsTableProps) {
   const router = useRouter();
+  // The list is paginated on the server (50 per page, name search server-side).
+  const [projects, setProjects] = useState<ProjectRow[]>(initialProjects);
+  const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
+  const [total, setTotal] = useState(initialTotal);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ProjectRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [copyingId, setCopyingId] = useState<string | null>(null);
@@ -1078,11 +1101,76 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
   const [deptFilter, setDeptFilter] = useState<string[]>([]);
   const [memberFilter, setMemberFilter] = useState<string[]>([]);
 
+  // Search and filters are server-side where-clauses: any change re-queries from page 1.
+  const filtersRef = useRef({ q: "", status: [] as string[], kind: [] as string[], departments: [] as string[], members: [] as string[] });
+  const isFiltered = () => {
+    const f = filtersRef.current;
+    return !!(f.q || f.status.length || f.kind.length || f.departments.length || f.members.length);
+  };
+  const queryArgs = (cursor?: string | null) => {
+    const f = filtersRef.current;
+    return { cursor, q: f.q, filters: { status: f.status, kind: f.kind, departments: f.departments, members: f.members } };
+  };
+
+  // router.refresh() delivers a fresh unfiltered first page; re-apply the active filters over it.
+  useEffect(() => {
+    if (isFiltered()) {
+      loadProjectsPage(queryArgs()).then((r) => {
+        setProjects(r.items as ProjectRow[]);
+        setNextCursor(r.nextCursor);
+        setTotal(r.total);
+      });
+    } else {
+      setProjects(initialProjects);
+      setNextCursor(initialNextCursor);
+      setTotal(initialTotal);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the filter ref on purpose
+  }, [initialProjects, initialNextCursor, initialTotal]);
+
+  useEffect(() => {
+    const next = { q: search.trim(), status: statusFilter, kind: kindFilter, departments: deptFilter, members: memberFilter };
+    if (JSON.stringify(next) === JSON.stringify(filtersRef.current)) return;
+    const t = setTimeout(async () => {
+      const r = await loadProjectsPage({
+        q: next.q,
+        filters: { status: next.status, kind: next.kind, departments: next.departments, members: next.members },
+      });
+      filtersRef.current = next;
+      setProjects(r.items as ProjectRow[]);
+      setNextCursor(r.nextCursor);
+      setTotal(r.total);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [search, statusFilter, kindFilter, deptFilter, memberFilter]);
+
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const r = await loadProjectsPage(queryArgs(nextCursor));
+      setProjects((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...(r.items as ProjectRow[]).filter((p) => !seen.has(p.id))];
+      });
+      setNextCursor(r.nextCursor);
+      setTotal(r.total);
+    } catch {
+      toast.error("Couldn't load more projects");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   // Sort state
   const [sortBy, setSortBy] = useState<SortColumn | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>("asc");
 
   const handleSort = (column: SortColumn) => {
+    if (nextCursor) {
+      toast.info("Load all projects to sort by this column. The list is ordered by name.");
+      return;
+    }
     if (sortBy === column) {
       if (sortDir === "asc") {
         setSortDir("desc");
@@ -1097,14 +1185,26 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
     }
   };
 
-  // Derive filter options from all projects
+  // More pages exist: a client-side sort would only reorder what is loaded, so drop it.
+  useEffect(() => {
+    if (nextCursor && sortBy) {
+      setSortBy(null);
+      setSortDir("asc");
+    }
+  }, [nextCursor, sortBy]);
+
+  // Filter options: server-provided for the team; derived from the (small) loaded list for clients.
   const allDeptOptions = useMemo(() => {
+    if (filterOptions) return filterOptions.departments.map((n) => ({ value: n, label: n }));
     const names = new Set<string>();
     projects.forEach((p) => p.departments.forEach((d) => names.add(d.name)));
     return Array.from(names).sort().map((n) => ({ value: n, label: n }));
-  }, [projects]);
+  }, [projects, filterOptions]);
 
   const allMemberOptions = useMemo(() => {
+    if (filterOptions) {
+      return filterOptions.members.map((m) => ({ value: m.id, label: m.name ?? m.id, image: m.image }));
+    }
     const seen = new Map<string, { id: string; name: string | null; image: string | null }>();
     projects.forEach((p) =>
       p.members.forEach((m) => {
@@ -1114,7 +1214,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
     return Array.from(seen.values())
       .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
       .map((m) => ({ value: m.id, label: m.name ?? m.id, image: m.image }));
-  }, [projects]);
+  }, [projects, filterOptions]);
 
   // Apply filters + sorting
   const filteredProjects = useMemo(() => {
@@ -1126,29 +1226,11 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
         if (!nameMatch && !descMatch) return false;
       }
 
-      if (statusFilter.length > 0) {
-        const { status: effectiveStatus } = getEffectiveStatus(project);
-        if (!statusFilter.includes(effectiveStatus)) return false;
-      }
-      if (kindFilter.length > 0 && !kindFilter.includes(project.kind)) {
-        return false;
-      }
-
-      if (deptFilter.length > 0) {
-        const projectDeptNames = project.departments.map((d) => d.name);
-        if (!deptFilter.some((df) => projectDeptNames.includes(df))) return false;
-      }
-
-      if (memberFilter.length > 0) {
-        const projectMemberIds = project.members.map((m) => m.id);
-        if (!memberFilter.some((mf) => projectMemberIds.includes(mf))) return false;
-      }
-
       return true;
     });
 
     return sortProjects(filtered, sortBy, sortDir);
-  }, [projects, search, statusFilter, kindFilter, deptFilter, memberFilter, sortBy, sortDir]);
+  }, [projects, search, sortBy, sortDir]);
 
   const hasActiveFilters =
     search.trim() !== "" ||
@@ -1284,13 +1366,13 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
         {/* Count */}
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">
           {filteredProjects.length}
-          {hasActiveFilters && ` / ${projects.length}`} project
-          {projects.length !== 1 ? "s" : ""}
+          {nextCursor && ` / ${total}`} project
+          {total !== 1 ? "s" : ""}
         </span>
       </div>
 
       {/* ── Empty state (no projects at all) ────────────────────── */}
-      {projects.length === 0 ? (
+      {projects.length === 0 && !hasActiveFilters ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-muted/20 p-16 text-center">
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-muted">
             <FolderKanban className="h-8 w-8 text-muted-foreground" />
@@ -1429,7 +1511,7 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
                               <ProjectLinkChips
                                 clientCount={project._count.clientUsers}
                                 clientNames={project.clientUsers.map((c) => c.name)}
-                                hasAnalytics={project.magnetClientId != null}
+                                hasAnalytics={project.clientAccountId != null}
                                 analyticsBusinessName={project.magnetBusinessName}
                               />
                             </span>
@@ -1540,6 +1622,14 @@ export function ProjectsTable({ projects, canManage }: ProjectsTableProps) {
               )}
             </TableBody>
           </Table>
+          {nextCursor && (
+            <div className="flex justify-center border-t border-border bg-card p-3">
+              <Button variant="outline" size="sm" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+                Load more
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

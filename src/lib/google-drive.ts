@@ -1,38 +1,65 @@
-import { google, drive_v3 } from "googleapis";
+import type { drive_v3 } from "googleapis";
 import { Readable } from "stream";
+import { assertOutboundAllowed, outboundAllowed } from "@/lib/platform/outbound";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { googleClientFor } from "@/lib/agencies/google-oauth";
+import { hasWorkingGoogle } from "@/lib/agencies/sign-in-links";
+import { agencyDrive, DriveAccountError } from "@/lib/platform/client-drive";
 
-/** OAuth2 client for Google APIs (reuses the Gmail OAuth credentials). null = not configured. */
-export function getGoogleOAuthClient() {
-  if (!process.env.GMAIL_CLIENT_ID || !process.env.GMAIL_CLIENT_SECRET || !process.env.GMAIL_REFRESH_TOKEN) return null;
-  const oauth2Client = new google.auth.OAuth2(process.env.GMAIL_CLIENT_ID, process.env.GMAIL_CLIENT_SECRET);
-  oauth2Client.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN });
-  return oauth2Client;
-}
+// House (owner-less) Drive work: task attachments, provisioning template copies,
+// project folders. It runs on the house agency's Drive login (its own GOOGLE_DRIVE
+// connection, else the grey account), like any agency (Task B0). Writes keep their
+// own OUTBOUND_MODE checks below.
 
-// Initialize OAuth2 client for Google Drive (reuses Gmail OAuth credentials)
-export function getDriveClient(): drive_v3.Drive | null {
-  const auth = getGoogleOAuthClient();
-  return auth ? google.drive({ version: "v3", auth }) : null;
-}
+// Drive sign-ins ask for `drive.file` only (no CASA assessment): the platform
+// sees the files and folders it created itself, nothing else. A folder or file
+// someone made by hand answers 404 (or 403 appNotAuthorizedToFile), and a listing
+// of it comes back empty. Features that read such a folder say so in plain words
+// (DRIVE_NOT_VISIBLE_MESSAGE); they never ask for a broader scope. Grants made
+// before the change still carry full `drive` and keep working.
 
-/** Short-lived OAuth access token for raw Drive fetches (thumbnailLink etc). */
-export async function getDriveAccessToken(): Promise<string | null> {
-  if (!isDriveConfigured()) return null;
-  const o = new google.auth.OAuth2(process.env.GMAIL_CLIENT_ID, process.env.GMAIL_CLIENT_SECRET);
-  o.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN });
-  const { token } = await o.getAccessToken();
-  return token ?? null;
+/** What a feature says when Drive can't see a folder or file the platform didn't create. */
+export const DRIVE_NOT_VISIBLE_MESSAGE =
+  "Can't read files the platform didn't create; move them into the client folder the platform made.";
+
+/** Google's answer for a file outside a `drive.file` grant: 404, or 403 appNotAuthorizedToFile. */
+export function isDriveNotVisibleError(error: unknown): boolean {
+  const err = error as { code?: number | string; status?: number; message?: string; errors?: { reason?: string }[] } | null;
+  if (!err) return false;
+  const code = Number(err.code ?? err.status);
+  if (code === 404) return true;
+  if (code !== 403) return false;
+  const reasons = (err.errors ?? []).map((e) => e.reason ?? "").join(" ");
+  return /appNotAuthorizedToFile|has not granted the app|insufficientFilePermissions/i.test(`${reasons} ${err.message ?? ""}`);
 }
 
 /**
- * Check if Google Drive is configured (uses same credentials as Gmail)
+ * Whether this Drive can see the folder (or file). False = outside the grant
+ * (a folder the platform didn't create); other errors propagate.
  */
-export function isDriveConfigured(): boolean {
-  return !!(
-    process.env.GMAIL_CLIENT_ID &&
-    process.env.GMAIL_CLIENT_SECRET &&
-    process.env.GMAIL_REFRESH_TOKEN
-  );
+export async function driveCanSee(drive: drive_v3.Drive, fileId: string): Promise<boolean> {
+  try {
+    await drive.files.get({ fileId, fields: "id", supportsAllDrives: true });
+    return true;
+  } catch (error) {
+    if (isDriveNotVisibleError(error)) return false;
+    throw error;
+  }
+}
+
+/** An agency's Drive client (default: the house agency), or null when it has no working Drive login. */
+export async function getDriveClient(agencyId: string = HOUSE_AGENCY_ID): Promise<drive_v3.Drive | null> {
+  try {
+    return (await agencyDrive(agencyId)).drive;
+  } catch (err) {
+    if (err instanceof DriveAccountError) return null;
+    throw err;
+  }
+}
+
+/** Whether house Drive work has a login (own CONNECTED Drive, or grey with no own row). */
+export async function isDriveConfigured(): Promise<boolean> {
+  return !!googleClientFor("GOOGLE_DRIVE") && (await hasWorkingGoogle(HOUSE_AGENCY_ID, "GOOGLE_DRIVE"));
 }
 
 /**
@@ -69,9 +96,10 @@ export function extractFolderIdFromUrl(url: string): string | null {
  * Validate that a folder ID exists and is accessible
  */
 export async function validateFolderId(
-  folderId: string
+  folderId: string,
+  agencyId: string = HOUSE_AGENCY_ID,
 ): Promise<{ valid: boolean; name?: string; error?: string }> {
-  const drive = getDriveClient();
+  const drive = await getDriveClient(agencyId);
 
   if (!drive) {
     return { valid: false, error: "Google Drive is not configured" };
@@ -91,14 +119,13 @@ export async function validateFolderId(
     return { valid: true, name: response.data.name || undefined };
   } catch (error) {
     const err = error as { code?: number; message?: string };
-    if (err.code === 404) {
-      return { valid: false, error: "Folder not found or not accessible" };
+    // drive.file: a folder someone made by hand is invisible (404). Only the
+    // platform's own folders (e.g. the client folder it created) can be used.
+    if (isDriveNotVisibleError(error)) {
+      return { valid: false, error: DRIVE_NOT_VISIBLE_MESSAGE };
     }
     if (err.code === 403) {
-      return {
-        valid: false,
-        error: "No permission to access this folder. Make sure the folder is shared with the service account.",
-      };
+      return { valid: false, error: "No permission to access this folder." };
     }
     return {
       valid: false,
@@ -123,9 +150,12 @@ export async function uploadFileToDrive(
     buffer: Buffer;
     originalName: string;
     mimeType: string;
-  }
+  },
+  /** Another account's Drive (the platform grey account); defaults to the house Drive. */
+  driveClient?: drive_v3.Drive
 ): Promise<UploadResult> {
-  const drive = getDriveClient();
+  if (!outboundAllowed("drive", folderId)) return { success: false, error: "Drive writes are off (OUTBOUND_MODE)" };
+  const drive = driveClient ?? (await getDriveClient());
 
   if (!drive) {
     return { success: false, error: "Google Drive is not configured" };
@@ -157,6 +187,10 @@ export async function uploadFileToDrive(
     };
   } catch (error) {
     const err = error as { message?: string };
+    if (isDriveNotVisibleError(error)) {
+      console.warn("[drive] upload refused, folder not created by the platform:", folderId);
+      return { success: false, error: DRIVE_NOT_VISIBLE_MESSAGE };
+    }
     console.error("Failed to upload file to Google Drive:", err);
     return {
       success: false,
@@ -172,9 +206,12 @@ export async function uploadFileToDrive(
  */
 export async function ensureChildFolder(
   parentFolderId: string,
-  name: string
+  name: string,
+  /** Another account's Drive (the platform grey account); defaults to the house Drive. */
+  driveClient?: drive_v3.Drive
 ): Promise<string | null> {
-  const drive = getDriveClient();
+  if (!outboundAllowed("drive", parentFolderId)) return null;
+  const drive = driveClient ?? (await getDriveClient());
   if (!drive) return null;
 
   try {
@@ -201,6 +238,11 @@ export async function ensureChildFolder(
     return created.data.id ?? null;
   } catch (error) {
     const err = error as { message?: string };
+    if (isDriveNotVisibleError(error)) {
+      // drive.file: the parent wasn't created by the platform (e.g. a hand-made PLATFORM_DRIVE_ROOT_ID).
+      console.warn(`[drive] can't use folder ${parentFolderId}: ${DRIVE_NOT_VISIBLE_MESSAGE}`);
+      return null;
+    }
     console.error("Failed to ensure Drive child folder:", err.message);
     return null;
   }
@@ -212,7 +254,8 @@ export async function ensureChildFolder(
 export async function deleteFileFromDrive(
   fileId: string
 ): Promise<{ success: boolean; error?: string }> {
-  const drive = getDriveClient();
+  if (!outboundAllowed("drive", fileId)) return { success: false, error: "Drive writes are off (OUTBOUND_MODE)" };
+  const drive = await getDriveClient();
 
   if (!drive) {
     return { success: false, error: "Google Drive is not configured" };
@@ -243,9 +286,11 @@ export async function deleteFileFromDrive(
  * Returns the file buffer and metadata, or null if failed
  */
 export async function downloadFileFromDrive(
-  fileId: string
+  fileId: string,
+  /** Another account's Drive (the platform grey account); defaults to the house Drive. */
+  driveClient?: drive_v3.Drive
 ): Promise<{ buffer: Buffer; mimeType: string; name: string } | null> {
-  const drive = getDriveClient();
+  const drive = driveClient ?? (await getDriveClient());
   if (!drive) return null;
 
   try {
@@ -291,16 +336,50 @@ export interface DriveFileInfo {
   modifiedTime: string;
 }
 
+export type DriveFolderListing =
+  | { ok: true; files: DriveFileInfo[] }
+  | { ok: false; reason: "not_configured" | "not_visible" | "error"; error: string };
+
 /**
- * List files in a Google Drive folder, optionally filtered by name
+ * List files in a Google Drive folder, optionally filtered by name, saying why
+ * when it can't. Under drive.file a folder the platform didn't create would
+ * list as empty, so the folder is checked first and refused in plain words
+ * (DRIVE_NOT_VISIBLE_MESSAGE). Inside a platform folder only files the
+ * platform put there are listed.
+ */
+export async function listDriveFolder(folderId: string, searchQuery?: string): Promise<DriveFolderListing> {
+  const drive = await getDriveClient();
+  if (!drive) return { ok: false, reason: "not_configured", error: "Google Drive is not configured" };
+  try {
+    if (!(await driveCanSee(drive, folderId))) {
+      return { ok: false, reason: "not_visible", error: DRIVE_NOT_VISIBLE_MESSAGE };
+    }
+  } catch (error) {
+    const err = error as { message?: string };
+    console.error("Failed to read Drive folder:", err.message);
+    return { ok: false, reason: "error", error: "Listing the Drive folder failed" };
+  }
+  const files = await listFilesInFolderWith(drive, folderId, searchQuery);
+  return files ? { ok: true, files } : { ok: false, reason: "error", error: "Listing the Drive folder failed" };
+}
+
+/**
+ * List files in a Google Drive folder, optionally filtered by name. Null when
+ * Drive isn't set up, the folder isn't the platform's (drive.file) or listing failed.
  */
 export async function listFilesInFolder(
   folderId: string,
   searchQuery?: string
 ): Promise<DriveFileInfo[] | null> {
-  const drive = getDriveClient();
-  if (!drive) return null;
+  const r = await listDriveFolder(folderId, searchQuery);
+  return r.ok ? r.files : null;
+}
 
+async function listFilesInFolderWith(
+  drive: drive_v3.Drive,
+  folderId: string,
+  searchQuery?: string
+): Promise<DriveFileInfo[] | null> {
   try {
     let q = `'${folderId}' in parents and trashed = false`;
     if (searchQuery) {
@@ -334,6 +413,20 @@ export async function listFilesInFolder(
   }
 }
 
+/**
+ * A Drive template folder's metadata. Under drive.file a template someone made
+ * by hand is invisible, so the copy stops with the plain message instead of
+ * Google's 404 (provisioning records it in its errors).
+ */
+async function templateMeta(drive: drive_v3.Drive, fileId: string, fields: string) {
+  try {
+    return await drive.files.get({ fileId, fields, supportsAllDrives: true });
+  } catch (error) {
+    if (isDriveNotVisibleError(error)) throw new Error(DRIVE_NOT_VISIBLE_MESSAGE);
+    throw error;
+  }
+}
+
 const MAX_TREE_DEPTH = 20;
 const MAX_CHILDREN_PER_FOLDER = 1000;
 
@@ -349,11 +442,8 @@ export async function copyFolderTreeWith(
   destParentId: string,
   depth = 0
 ): Promise<{ folderId: string; filesCopied: number }> {
-  const srcMeta = await drive.files.get({
-    fileId: sourceFolderId,
-    fields: "id, name",
-    supportsAllDrives: true,
-  });
+  assertOutboundAllowed("drive", destParentId);
+  const srcMeta = await templateMeta(drive, sourceFolderId, "id, name");
   const folder = await drive.files.create({
     requestBody: {
       name: srcMeta.data.name || "Copy",
@@ -401,7 +491,7 @@ export async function copyDriveFolderTree(
   sourceFolderId: string,
   destParentId: string
 ): Promise<{ folderId: string; filesCopied: number } | null> {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   if (!drive) return null;
   return copyFolderTreeWith(drive, sourceFolderId, destParentId);
 }
@@ -418,14 +508,10 @@ export async function copyDriveFolderTreeIfAbsent(
   sourceFolderId: string,
   destParentId: string
 ): Promise<{ folderId: string; filesCopied: number; alreadyExisted: boolean } | null> {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   if (!drive) return null;
 
-  const srcMeta = await drive.files.get({
-    fileId: sourceFolderId,
-    fields: "name",
-    supportsAllDrives: true,
-  });
+  const srcMeta = await templateMeta(drive, sourceFolderId, "name");
   const name = srcMeta.data.name || "";
   if (name) {
     const escaped = name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");

@@ -36,6 +36,12 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Agency staff (role AGENCY) only: which agency they belong to and their
+  // role there. Null for team and client users.
+  agencyId   String?
+  agency     Agency?         @relation("AgencyUsers", fields: [agencyId], references: [id], onDelete: SetNull)
+  agencyRole AgencyUserRole?
+
   videoProjects VideoProject[]
 
   // Set the first time a CLIENT user finishes OR skips the guided product
@@ -79,6 +85,8 @@ model User {
   approvalBoardsCreated  ApprovalBoard[]             @relation("ApprovalBoardCreator")
   approvalItemsDecided   ApprovalItem[]              @relation("ApprovalItemDecider")
   museKeysCreated        MuseKey[]                   @relation("MuseKeyCreator")
+
+  @@index([agencyId])
 }
 
 model Project {
@@ -143,7 +151,12 @@ model Project {
   messageReadCursors ProjectMessageReadCursor[]
   whatsappGroup      WhatsappGroup?
   clientLinks        ClientProjectLink[]
-  clientAccount      ClientAccount?             @relation(fields: [clientAccountId], references: [id], onDelete: SetNull)
+  // The tenant key. Kept equal to the client's agency by the composite foreign
+  // key below (moving a client cascades here in the same statement); a project
+  // with no client carries an explicit agency. Never defaulted.
+  agencyId           String
+  agency             Agency                     @relation("AgencyProjects", fields: [agencyId], references: [id], onDelete: Restrict)
+  clientAccount      ClientAccount?             @relation(fields: [clientAccountId, agencyId], references: [id, agencyId], onUpdate: Cascade, onDelete: Restrict)
   clientUpdates      ClientUpdate[]
   agentConversations AgentConversation[]        @relation("ProjectConversations")
   globalAgentAccess  GlobalAgentProject[]
@@ -152,9 +165,13 @@ model Project {
   onboarding         ProjectOnboarding?
   museKeys           MuseKey[]
 
+  @@unique([clientAccountId, agencyId])
   @@index([magnetClientId])
   @@index([clientAccountId])
   @@index([ghlLocationId])
+  @@index([ownerId])
+  @@index([agencyId, status])
+  @@index([name, id])
 }
 
 // Canonical business-level client record — the single source of truth for
@@ -173,6 +190,8 @@ model ClientAccount {
   businessName String
   website      String?
   status       ClientStatus @default(ACTIVE)
+  // Services this client doesn't use (GOOGLE_ADS, LSA): onboarding and health skip them.
+  unusedServices String[] @default([])
 
   // Contact / owner (a person may own several businesses → several accounts)
   contactName      String?
@@ -277,9 +296,20 @@ model ClientAccount {
   metaConnection        MetaConnection?
   socialConnections     SocialConnection[]
 
+  // Stable integer identity for the analytics store (never changes, never reused).
+  analyticsKey Int @unique @default(autoincrement())
+
+  // Per-client logins and the ids each service reads (parity design 6.1).
+  clientConnections ClientConnection[]
+  signInLinks       AgencySignInLink[]
+  dataSources       ClientDataSource[]
+
+  // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
+  @@unique([id, agencyId])
   @@index([magnetClientId])
   @@index([ghlLocationId])
   @@index([stripeCustomerId])
+  @@index([agencyId])
 }
 
 model Subproject {
@@ -315,6 +345,7 @@ model Subproject {
   waGroupDefaults WhatsappGroup[] @relation("WaGroupDefaultSubproject")
 
   @@index([projectId])
+  @@index([departmentId])
 }
 
 model Column {
@@ -322,6 +353,8 @@ model Column {
   name         String
   position     Int
   color        String @default("#6366f1")
+  // Completion is state, not a name match. Triggers keep Task.completedAt in step.
+  isDone       Boolean @default(false)
   projectId    String
   subprojectId String
 
@@ -330,6 +363,7 @@ model Column {
   tasks      Task[]
 
   @@index([subprojectId])
+  @@index([projectId])
 }
 
 model Task {
@@ -359,6 +393,8 @@ model Task {
   defaultEmailTemplateId String?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
+  // Set/cleared by the database (trg_task_completed_at / trg_column_is_done).
+  completedAt            DateTime? @db.Timestamptz(3)
 
   column               Column             @relation(fields: [columnId], references: [id], onDelete: Cascade)
   project              Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -380,6 +416,11 @@ model Task {
   clientUpdateLinks    ClientUpdateTask[]
 
   @@index([subprojectId])
+  @@index([columnId])
+  @@index([creatorId])
+  @@index([defaultEmailTemplateId])
+  @@index([projectId, completedAt])
+  @@index([dueDate])
 }
 
 model TaskLink {
@@ -406,6 +447,9 @@ model Subtask {
   task     Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
   assignee User?         @relation("SubtaskAssignee", fields: [assigneeId], references: [id])
   links    SubtaskLink[]
+
+  @@index([assigneeId])
+  @@index([taskId])
 }
 
 model SubtaskLink {
@@ -416,6 +460,8 @@ model SubtaskLink {
   subtaskId String
 
   subtask Subtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
+
+  @@index([subtaskId])
 }
 
 model Comment {
@@ -428,6 +474,9 @@ model Comment {
 
   task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   author User @relation(fields: [authorId], references: [id])
+
+  @@index([authorId])
+  @@index([taskId])
 }
 
 enum EmailReplyStatus {
@@ -484,6 +533,7 @@ model Attachment {
   uploadedBy User @relation(fields: [uploadedById], references: [id])
 
   @@index([taskId])
+  @@index([uploadedById])
 }
 
 enum Role {
@@ -491,6 +541,12 @@ enum Role {
   MANAGER
   MEMBER
   CLIENT
+  AGENCY
+}
+
+enum AgencyUserRole {
+  OWNER
+  STAFF
 }
 
 enum Priority {
@@ -758,6 +814,7 @@ model OfferingSection {
   section  FormSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
 
   @@unique([offeringId, sectionId])
+  @@index([sectionId])
 }
 
 // Notification System Models
@@ -778,9 +835,15 @@ model Notification {
   userId       String
   user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   snoozedUntil DateTime?
+  // OVERDUE rows: the task's due date this notice is about. One notice per (user, task, dueDate);
+  // the partial unique index Notification_overdue_once_idx is raw SQL (prisma/raw-objects.ts).
+  dueDate      DateTime?
   createdAt    DateTime         @default(now())
 
   @@index([userId, isRead])
+  @@index([taskId])
+  @@index([createdAt])
+  @@index([userId, createdAt(sort: Desc)])
 }
 
 model Reminder {
@@ -799,6 +862,7 @@ model Reminder {
 
   @@index([triggerAt, status])
   @@index([userId])
+  @@index([taskId])
 }
 
 model UserNotificationPreference {
@@ -910,6 +974,9 @@ model EmailQueue {
 
   @@index([userId, status])
   @@index([status, createdAt])
+  @@index([projectId])
+  @@index([taskId])
+  @@index([createdAt])
 }
 
 model Invitation {
@@ -926,6 +993,7 @@ model Invitation {
 
   @@index([email])
   @@index([token])
+  @@index([createdBy])
 }
 
 model PasswordResetToken {
@@ -937,6 +1005,7 @@ model PasswordResetToken {
 
   @@index([email])
   @@index([token])
+  @@index([expiresAt])
 }
 
 // App API Key Model (internal MagnetOS access keys — renamed from ApiKey)
@@ -952,6 +1021,7 @@ model AgentAccessKey {
   createdBy User @relation("AgentAccessKeyCreator", fields: [createdById], references: [id], onDelete: Cascade)
 
   @@index([key])
+  @@index([createdById])
 }
 
 // Project Template Models
@@ -967,6 +1037,8 @@ model ProjectTemplate {
   createdBy User             @relation("TemplateCreator", fields: [createdById], references: [id])
   columns   TemplateColumn[]
   tasks     TemplateTask[]
+
+  @@index([createdById])
 }
 
 model TemplateColumn {
@@ -974,10 +1046,13 @@ model TemplateColumn {
   name       String
   position   Int
   color      String @default("#6366f1")
+  isDone     Boolean @default(false)
   templateId String
 
   template ProjectTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   tasks    TemplateTask[]
+
+  @@index([templateId])
 }
 
 model TemplateTask {
@@ -997,6 +1072,10 @@ model TemplateTask {
   departments          Department[]      @relation("TemplateTaskDepartments")
   subtasks             TemplateSubtask[]
   defaultEmailTemplate EmailTemplate?    @relation("TemplateTaskDefaultEmail", fields: [defaultEmailTemplateId], references: [id], onDelete: SetNull)
+
+  @@index([columnId])
+  @@index([defaultEmailTemplateId])
+  @@index([templateId])
 }
 
 model TemplateSubtask {
@@ -1010,6 +1089,9 @@ model TemplateSubtask {
   task     TemplateTask          @relation(fields: [taskId], references: [id], onDelete: Cascade)
   assignee User?                 @relation("TemplateSubtaskAssignee", fields: [assigneeId], references: [id])
   links    TemplateSubtaskLink[]
+
+  @@index([assigneeId])
+  @@index([taskId])
 }
 
 model TemplateSubtaskLink {
@@ -1020,12 +1102,17 @@ model TemplateSubtaskLink {
   subtaskId String
 
   subtask TemplateSubtask @relation(fields: [subtaskId], references: [id], onDelete: Cascade)
+
+  @@index([subtaskId])
 }
 
 // System-level settings singleton
 model SystemSettings {
   id                          String     @id @default("singleton")
   generalDriveFolderId        String?
+  // "<PLATFORM_NAME> Clients" root in the grey account's Drive, created once by
+  // ensureClientDriveTree (drive.file). PLATFORM_DRIVE_ROOT_ID wins when visible.
+  platformDriveRootId         String?
   // System-wide default LLM used as the deepest fallback when a skill has no
   // providerOverride/modelOverride and no SkillRun-attached agent. Admin-
   // editable at /agents/settings/models.
@@ -1115,6 +1202,8 @@ model Automation {
   skillRuns      SkillRun[]
 
   @@index([enabled, nextRunAt])
+  @@index([createdById])
+  @@index([skillId])
 }
 
 model AutomationClient {
@@ -1137,6 +1226,7 @@ model AutomationClient {
 
   @@unique([automationId, clientAccountId])
   @@index([automationId, enabled])
+  @@index([clientAccountId])
 }
 
 // Project Overview Models
@@ -1173,6 +1263,8 @@ model OverviewCredential {
   position    Int             @default(0)
   // Set when the password lives in Vaultwarden (password is then null).
   vaultItemId String?
+
+  @@index([overviewId])
 }
 
 model OverviewChecklistItem {
@@ -1182,6 +1274,8 @@ model OverviewChecklistItem {
   title      String
   completed  Boolean         @default(false)
   position   Int             @default(0)
+
+  @@index([overviewId])
 }
 
 model OverviewLink {
@@ -1191,6 +1285,8 @@ model OverviewLink {
   title      String?
   url        String
   position   Int             @default(0)
+
+  @@index([overviewId])
 }
 
 model OverviewFile {
@@ -1207,6 +1303,9 @@ model OverviewFile {
   uploadedById String
   uploadedBy   User            @relation(fields: [uploadedById], references: [id])
   createdAt    DateTime        @default(now())
+
+  @@index([overviewId])
+  @@index([uploadedById])
 }
 
 // Activity Log
@@ -1228,6 +1327,9 @@ model ActivityLog {
 
   @@index([projectId, createdAt])
   @@index([subprojectId, createdAt])
+  @@index([taskId])
+  @@index([userId])
+  @@index([createdAt])
 }
 
 // Project Chat
@@ -1248,6 +1350,8 @@ model ProjectMessage {
   attachments ProjectMessageAttachment[]
 
   @@index([projectId, createdAt])
+  @@index([authorId])
+  @@index([replyToId])
 }
 
 model ProjectMessageAttachment {
@@ -1262,6 +1366,8 @@ model ProjectMessageAttachment {
   storageType  String  @default("local")
 
   message ProjectMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
 }
 
 model ProjectMessageReadCursor {
@@ -1273,6 +1379,7 @@ model ProjectMessageReadCursor {
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@id([userId, projectId])
+  @@index([projectId])
 }
 
 // ─── WhatsApp Integration ────────────────────────────────────────────────────
@@ -1310,6 +1417,8 @@ model WhatsappGroup {
   project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
   defaultSubproject Subproject?       @relation("WaGroupDefaultSubproject", fields: [defaultSubprojectId], references: [id], onDelete: SetNull)
   messages          WhatsappMessage[]
+
+  @@index([defaultSubprojectId])
 }
 
 model WhatsappMessage {
@@ -1333,6 +1442,8 @@ model WhatsappMessage {
   task  Task?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
   @@index([groupId, timestamp])
+  @@index([taskId])
+  @@index([timestamp])
 }
 
 // ─── Agents Module ────────────────────────────────────────────────────────────
@@ -1355,6 +1466,7 @@ model ApiKey {
   createdAt    DateTime   @default(now())
 
   @@unique([provider, keyName])
+  @@index([createdById])
 }
 
 model Client {
@@ -1402,6 +1514,7 @@ model Client {
 
   @@index([slug])
   @@index([ghlLocationId])
+  @@index([createdById])
 }
 
 model Agent {
@@ -1536,6 +1649,7 @@ model KnowledgeDocument {
   chunks KnowledgeChunk[]
 
   @@index([clientId, status])
+  @@index([createdById])
 }
 
 model KnowledgeChunk {
@@ -1583,6 +1697,10 @@ model AgentConversation {
   skillRuns SkillRun[]
 
   @@index([clientId, agentId])
+  @@index([agentId])
+  @@index([projectId])
+  @@index([startedById])
+  @@index([updatedAt])
 }
 
 enum MessageRole {
@@ -1634,6 +1752,7 @@ model AgentMemory {
   updatedAt       DateTime   @updatedAt
 
   @@index([clientId, agentId, active])
+  @@index([agentId])
 }
 
 enum SkillType {
@@ -1693,6 +1812,8 @@ model Skill {
   runs          SkillRun[]
   scheduledRuns ScheduledSkill[]
   automations   Automation[]
+
+  @@index([createdById])
 }
 
 // One scheduled, recurring run of a skill. The in-process scheduler ticks
@@ -1730,6 +1851,7 @@ model ScheduledSkill {
   @@index([enabled, nextRunAt])
   @@index([clientId])
   @@index([skillId])
+  @@index([createdById])
 }
 
 model AgentSkill {
@@ -1742,6 +1864,7 @@ model AgentSkill {
   config  Json?
 
   @@unique([agentId, skillId])
+  @@index([skillId])
 }
 
 model SkillRun {
@@ -1775,6 +1898,11 @@ model SkillRun {
   @@index([clientId, status])
   @@index([status, queuedAt])
   @@index([automationId])
+  @@index([agentId])
+  @@index([clientAccountId])
+  @@index([conversationId])
+  @@index([skillId])
+  @@index([queuedAt])
 }
 
 model ContentOutput {
@@ -1827,6 +1955,7 @@ model EmailTemplate {
   sends                  ClientUpdate[] @relation("EmailTemplateSends")
 
   @@index([enabled, name])
+  @@index([createdById])
 }
 
 model ClientUpdate {
@@ -1859,6 +1988,8 @@ model ClientUpdate {
 
   @@index([projectId, createdAt])
   @@index([clientId, status])
+  @@index([emailTemplateId])
+  @@index([triggeredById])
 }
 
 model ClientUpdateTask {
@@ -1891,6 +2022,7 @@ model EmailVerificationCode {
   createdAt  DateTime  @default(now())
 
   @@index([email, createdAt])
+  @@index([expiresAt])
 }
 
 // ─── HighLevel (GHL) integration ─────────────────────────────────────────
@@ -2024,6 +2156,7 @@ model ApprovalBoard {
   items     ApprovalItem[]
 
   @@index([projectId])
+  @@index([createdById])
 }
 
 model ApprovalItem {
@@ -2050,6 +2183,7 @@ model ApprovalItem {
 
   @@unique([boardId, driveFileId])
   @@index([boardId])
+  @@index([decidedById])
 }
 
 // Persisted snapshot of an on-demand, single-client analytics result (Site
@@ -2679,6 +2813,7 @@ model BlogContentRun {
 
   @@index([status, startedAt])
   @@index([clientAccountId])
+  @@index([startedAt])
 }
 
 // House rules for an automation (e.g. "blog-social"): the team lead's own rules,
@@ -2850,18 +2985,112 @@ enum AgencyKind {
 // An agency whose clients we serve. Magnet Marketing is the seeded HOUSE row;
 // WHITE_LABEL agencies stay invisible to their clients.
 model Agency {
+  id                String             @id @default(cuid())
+  name              String             @unique
+  kind              AgencyKind         @default(WHITE_LABEL)
+  brandName         String
+  logoUrl           String?
+  reportEmail       String?
+  // Reply-To on client email sent from the grey account in this agency's name
+  // (parity §6.7). Unset → no grey client email for this agency.
+  replyToEmail      String?
+  // When this agency's clients start getting email in its name (E2 notice).
+  clientEmailStartsAt DateTime?
+  // This agency's folder in its Drive login (under the platform root), created
+  // once by ensureClientDriveTree (drive.file). Re-made if the login can't see it.
+  driveFolderId     String?
+  features          String[]           @default([])
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  clients           ClientAccount[]
+  projects          Project[]          @relation("AgencyProjects")
+  connections       AgencyConnection[]
+  signInLinks       AgencySignInLink[]
+  users             User[]             @relation("AgencyUsers")
+  // Offerings shown on this agency's public intake form, as "CODE:packageKey".
+  intakeOfferings   String[]           @default([])
+  intakeLink        AgencyIntakeLink?
+  intakeSubmissions IntakeSubmission[]
+  // Stable integer identity for the analytics store (never changes, never reused).
+  analyticsKey      Int                @unique @default(autoincrement())
+}
+
+enum AgencyPreviewEvent {
+  START
+  STOP
+}
+
+// A platform ADMIN previewing an agency's portal as its owner (read-only):
+// who, which agency, when, start or stop. No foreign keys, so the history
+// stays after an agency or admin is deleted. Platform-only.
+model AgencyPreviewAudit {
   id          String             @id @default(cuid())
-  name        String             @unique
-  kind        AgencyKind         @default(WHITE_LABEL)
-  brandName   String
-  logoUrl     String?
-  reportEmail String?
-  features    String[]           @default([])
+  agencyId    String
+  adminUserId String
+  event       AgencyPreviewEvent
   createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-  clients     ClientAccount[]
-  connections AgencyConnection[]
-  signInLinks AgencySignInLink[]
+
+  @@index([createdAt])
+  @@index([agencyId, createdAt])
+  @@index([adminUserId, createdAt])
+}
+
+// One row per problem the platform team should see (Platform health home).
+// Rebuilt from current state by the reconcile function; resolvedAt closes it.
+model PlatformIssue {
+  id              String    @id @default(cuid())
+  kind            String // LOGIN_BROKEN | GREY_NOT_CONNECTED | ANALYTICS_FAILING | ANALYTICS_STALE | AUTOMATION_FAILED | CLIENT_EMAIL_OFF
+  agencyId        String?
+  clientAccountId String?
+  subjectKey      String    @unique
+  message         String
+  fixHref         String?
+  adminOnlyFix    Boolean   @default(false)
+  firstSeenAt     DateTime  @default(now())
+  lastSeenAt      DateTime
+  resolvedAt      DateTime?
+  lastAlertedAt   DateTime?
+
+  @@index([resolvedAt, agencyId])
+}
+
+// One public intake link per agency (/start/<token>). Only the token's sha256
+// is stored, so the URL is shown once; rotating replaces it.
+model AgencyIntakeLink {
+  id        String    @id @default(cuid())
+  agencyId  String    @unique
+  agency    Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  createdAt DateTime  @default(now())
+  rotatedAt DateTime?
+}
+
+enum IntakeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// A new client submitted through an agency's intake form, waiting for the
+// platform team to review it. Approve provisions the client and project.
+model IntakeSubmission {
+  id                     String       @id @default(cuid())
+  agencyId               String
+  agency                 Agency       @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  status                 IntakeStatus @default(PENDING)
+  businessName           String
+  contactName            String?
+  contactEmail           String?
+  services               Json
+  answers                Json
+  duplicateOfOtherAgency Boolean      @default(false)
+  projectId              String?
+  reviewedById           String?
+  reviewedAt             DateTime?
+  rejectReason           String?
+  createdAt              DateTime     @default(now())
+
+  @@index([agencyId, status])
 }
 
 // A link the team sends an agency so it signs in to Google itself, without a
@@ -2871,7 +3100,11 @@ model AgencySignInLink {
   id                String    @id @default(cuid())
   agencyId          String
   agency            Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  service           String // GOOGLE_GBP | GOOGLE_ADS
+  // Set for a per-client link (B4): the grant is stored in ClientConnection.
+  // agencyId is then the client's agency when the link was made.
+  clientAccountId   String?
+  clientAccount     ClientAccount? @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  service           String // agency: GOOGLE_GBP | GOOGLE_ADS; client: GOOGLE_GBP | GOOGLE_ADS | GOOGLE_GA | GOOGLE_GSC
   managerCustomerId String?
   tokenHash         String    @unique
   createdById       String
@@ -2881,6 +3114,7 @@ model AgencySignInLink {
   createdAt         DateTime  @default(now())
 
   @@index([agencyId, service])
+  @@index([clientAccountId, service])
 }
 
 // One agency's login for one outside service. secretsEnc is an encrypted JSON
@@ -2894,10 +3128,26 @@ model AgencyConnection {
   label      String?
   status     String   @default("CONNECTED") // CONNECTED | BROKEN
   lastError  String?
+  // Google logins: the OAuth client the grant was made on. Not the platform
+  // client (or null, made before B4) = "reconnect needed", refused by the resolver.
+  oauthClientId String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
   @@unique([agencyId, service])
+}
+
+/// The platform's own grey account (info@team.marketing): the fallback for every
+/// agency without its own connection. One row per service. Never Magnet's env logins.
+model PlatformConnection {
+  id           String   @id @default(cuid())
+  service      String   @unique // GOOGLE
+  secretsEnc   String   @db.Text
+  accountEmail String?
+  status       String   @default("CONNECTED") // CONNECTED | BROKEN
+  lastError    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 // One CallRail call on its way to a client's WhatsApp group. The unique callId
@@ -2916,6 +3166,7 @@ model CallrailLead {
   updatedAt         DateTime      @updatedAt
 
   @@index([status, callStartedAt])
+  @@index([clientAccountId])
 }
 
 model MetaConnection {
@@ -3019,6 +3270,7 @@ model MuseKey {
   createdBy User    @relation("MuseKeyCreator", fields: [createdById], references: [id])
 
   @@index([projectId])
+  @@index([createdById])
 }
 
 // One row per Muse API call (incl. 401/429). Writes keep their response body
@@ -3038,6 +3290,7 @@ model MuseAuditLog {
 
   @@unique([keyId, idempotencyKey])
   @@index([projectId, createdAt])
+  @@index([createdAt])
 }
 
 // ─── Tools → Video editor (herk-edit-kit + HyperFrames on the sidecar) ───────
@@ -3092,6 +3345,9 @@ model VideoProject {
   versions            VideoVersion[]
 
   @@index([archivedAt, updatedAt])
+  @@index([clientAccountId])
+  @@index([createdById])
+  @@index([presetId])
 }
 
 model VideoSource {
@@ -3147,6 +3403,7 @@ model VideoMessage {
   createdAt   DateTime     @default(now())
 
   @@index([projectId, createdAt])
+  @@index([runId])
 }
 
 model VideoVersion {
@@ -3169,6 +3426,7 @@ model VideoVersion {
   createdAt               DateTime     @default(now())
 
   @@unique([projectId, number])
+  @@index([runId])
 }
 
 // ─── SEO Autopilot (Tools → SEO Fixes) ──────────────────────────────────────
@@ -3293,6 +3551,7 @@ model SeoFix {
   // in migration 20261027010000_seo_fix_open_unique (Prisma can't model it).
   @@index([clientAccountId, pageUrl, type])
   @@index([status, doneAt])
+  @@index([scanId])
 }
 
 // ── SEO Utils import (docs/superpowers/specs/2026-11-13-seo-utils-import-design.md) ──
@@ -3359,6 +3618,7 @@ model MapGridRun {
   keywords    MapGridKeyword[]
 
   @@index([reportId, ranAt])
+  @@index([ranAt])
 }
 
 model MapGridKeyword {
@@ -3382,4 +3642,67 @@ model SeoUtilsSync {
   lastSuccessAt DateTime?
   lastError     String?
   lastErrorAt   DateTime?
+}
+
+// A client's own OAuth grant (per-client sign-in link). secretsEnc is ciphertext from
+// src/lib/agents/security/crypto.ts (k<n>: prefix); it is never returned by a read path.
+model ClientConnection {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  service         String // GOOGLE_GBP | GOOGLE_ADS | GOOGLE_GA | GOOGLE_GSC
+  secretsEnc      String        @db.Text
+  status          String        @default("CONNECTED") // CONNECTED | BROKEN
+  lastError       String?
+  accountEmail    String?
+  oauthClientId   String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([clientAccountId, service])
+}
+
+// One row per (client, service): which login to use (pinned) and the ids it reads.
+model ClientDataSource {
+  id              String             @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount      @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  service         String // GOOGLE_GBP | GOOGLE_ADS | GOOGLE_GA | GOOGLE_GSC
+  pinned          String? // CLIENT | AGENCY | GREY | null (automatic order)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  ids             ClientDataSourceId[]
+
+  @@unique([clientAccountId, service])
+  // Target of ClientDataSourceId's composite foreign key (keeps service equal to its parent's).
+  @@unique([id, service])
+}
+
+// One external id (GBP location, Ads/LSA customer, GA4 property, GSC site). An external
+// id belongs to one client. Rows are never moved or hard-deleted (analytics store).
+model ClientDataSourceId {
+  id            String           @id @default(cuid())
+  dataSourceId  String
+  service       String // copied from the parent; the composite foreign key keeps it equal
+  dataSource    ClientDataSource @relation(fields: [dataSourceId, service], references: [id, service], onDelete: Cascade)
+  externalId    String
+  label         String?
+  analyticsKey  Int              @unique @default(autoincrement())
+  timeZone      String?
+  currency      String?
+  searchType    String?
+  active        Boolean          @default(true)
+  // GOOGLE_ADS on the grey Ads manager: its CustomerClientLink status
+  // (PENDING | ACTIVE | REFUSED | CANCELED | INACTIVE | NONE; null = never
+  // checked). An id whose login is GREY runs only when ACTIVE (B3 review).
+  linkStatus    String?
+  linkCheckedAt DateTime?
+  // Released by the team (a mistyped or unused id): externalId was renamed with
+  // a "~released~<id>" suffix so the real owner can add the id.
+  releasedAt    DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@unique([service, externalId])
+  @@index([dataSourceId, service])
 }

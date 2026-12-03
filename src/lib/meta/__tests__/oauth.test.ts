@@ -6,8 +6,8 @@ const res = (status: number, body: unknown) => ({ ok: status < 300, status, json
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env.META_APP_ID = "app1";
-  process.env.META_APP_SECRET = "sec";
+  process.env.PLATFORM_META_APP_ID = "app1";
+  process.env.PLATFORM_META_APP_SECRET = "sec";
   process.env.NEXT_PUBLIC_APP_URL = "https://app.test";
   delete process.env.META_GRAPH_VERSION;
 });

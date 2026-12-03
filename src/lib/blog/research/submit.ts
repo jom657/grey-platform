@@ -195,7 +195,7 @@ export async function submitKeywordResearch(input: {
           ...summary.patterns.map((p) => `• ${p}`),
           auto
             ? `Writing about: ${picked?.keyword ?? "—"}. The rest are on the Content page: ${appUrl}/tools/content`
-            : `Choose ideas in MagnetOS: ${appUrl}/tools/content`,
+            : `Choose ideas on the Content page: ${appUrl}/tools/content`,
         ].join("\n"),
       },
     ],

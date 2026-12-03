@@ -4,9 +4,10 @@ import { Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { sendEmail, getAppUrl } from "@/lib/email";
+import { sendEmail, getAppUrl, TEAM_EMAIL } from "@/lib/email";
 import { UserInvitationEmail } from "@/lib/email-templates";
-import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
+import { getPlatformBrand } from "@/lib/platform/brand";
+import { groupProjectsByAgency, sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 
 const INVITATION_EXPIRY_DAYS = 7;
 
@@ -114,7 +115,7 @@ export async function sendInvitation(data: {
 
     await sendEmail({
       to: data.email,
-      subject: `You've been invited to join MagnetOS`,
+      subject: `You've been invited to join ${getPlatformBrand().name}`,
       react: UserInvitationEmail({
         recipientName: data.name,
         recipientEmail: data.email,
@@ -123,6 +124,8 @@ export async function sendInvitation(data: {
         acceptUrl,
         expiresInDays: INVITATION_EXPIRY_DAYS,
       }),
+      // Team invitations only (CLIENT users get no invitation).
+      context: TEAM_EMAIL,
     });
 
     return { success: true };
@@ -311,17 +314,11 @@ export async function inviteClient(data: {
   // the email label from real names.
   const projects = await prisma.project.findMany({
     where: { id: { in: data.projectIds } },
-    select: {
-      id: true,
-      name: true,
-      clientAccount: { select: { agency: { select: { kind: true } } } },
-    },
+    select: { id: true, name: true, agencyId: true },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
   });
   if (projects.length === 0) {
     return { success: false, error: "No matching projects found" };
-  }
-  if (projects.some((p) => p.clientAccount?.agency.kind === "WHITE_LABEL")) {
-    return { success: false, error: "White label clients don't get portal access" };
   }
 
   try {
@@ -370,22 +367,28 @@ export async function inviteClient(data: {
       )
     );
 
-    // Single consolidated welcome email.
+    // One welcome email per agency (E2): each lists that agency's projects and
+    // goes in that agency's name, so projects of two agencies never share a
+    // sender or a brand.
     const client = await prisma.user.findUnique({
       where: { id: userId },
       select: { email: true, name: true },
     });
     if (client?.email) {
-      try {
-        await sendClientWelcomeEmail({
-          email: client.email,
-          name: client.name,
-          projectNames: projects.map((p) => p.name),
-        });
-      } catch (err) {
-        // Don't fail the invite if the email bounces — the account + links are
-        // already committed and the admin can re-send.
-        console.error("[inviteClient] welcome email failed:", err);
+      for (const group of groupProjectsByAgency(projects)) {
+        try {
+          await sendClientWelcomeEmail({
+            email: client.email,
+            name: client.name,
+            projectNames: group.map((p) => p.name),
+            // A team member clicked invite: "requested" mail (not held by the notice).
+            context: { projectId: group[0].id, kind: "requested" },
+          });
+        } catch (err) {
+          // Don't fail the invite if the email bounces — the account + links are
+          // already committed and the admin can re-send.
+          console.error("[inviteClient] welcome email failed:", err);
+        }
       }
     }
 
@@ -445,7 +448,7 @@ export async function resendInvitation(invitationId: string): Promise<{ success:
 
     await sendEmail({
       to: invitation.email,
-      subject: `Reminder: You've been invited to join MagnetOS`,
+      subject: `Reminder: You've been invited to join ${getPlatformBrand().name}`,
       react: UserInvitationEmail({
         recipientName: invitation.name || undefined,
         recipientEmail: invitation.email,
@@ -454,6 +457,8 @@ export async function resendInvitation(invitationId: string): Promise<{ success:
         acceptUrl,
         expiresInDays: INVITATION_EXPIRY_DAYS,
       }),
+      // Team invitations only (CLIENT users get no invitation).
+      context: TEAM_EMAIL,
     });
 
     return { success: true };

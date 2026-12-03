@@ -25,6 +25,7 @@ const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
   "tool:photos": "Picks and publishes the client's new photos",
   "tool:video": "Edits videos from Drive files",
   "tool:vault": "Client logins, kept in Vaultwarden",
+  "tool:analytics": "Search Console, GA4, Ads, GBP, Facebook, CallRail and HighLevel reporting",
 };
 
 function FeatureRow({
@@ -78,7 +79,9 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
   const [pending, start] = useTransition();
 
   const dirty = features.size !== saved.size || [...features].some((f) => !saved.has(f));
-  const working = agency.connections.filter((c) => c.status !== "BROKEN").map((c) => c.service);
+  const working: string[] = agency.connections.filter((c) => c.status !== "BROKEN").map((c) => c.service);
+  // Work on the platform grey account still runs.
+  working.push(...agency.onPlatform);
   const toolsOn = TOOL_FEATURES.filter((f) => features.has(f)).length;
   const automationsOn = agency.automations.filter((a) => features.has(automationFeature(a.key))).length;
 

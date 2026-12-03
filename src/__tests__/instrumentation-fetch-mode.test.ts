@@ -1,0 +1,131 @@
+// Task C5: the pre-launch fetch mode. With OUTBOUND_MODE=off and
+// ANALYTICS_FETCH=on only the analytics-fetch worker and its planner start: no
+// scheduler, no sender worker, no other queue. A send attempted in that mode is
+// refused at the send layer and leaves nothing queued behind.
+const queues: string[] = [];
+const workers: string[] = [];
+const queueAdds: string[] = [];
+jest.mock("bullmq", () => ({
+  Queue: jest.fn().mockImplementation((name: string) => {
+    queues.push(name);
+    return { add: jest.fn(async () => queueAdds.push(name)), addBulk: jest.fn(async () => queueAdds.push(name)), on: jest.fn() };
+  }),
+  Worker: jest.fn().mockImplementation((name: string) => {
+    workers.push(name);
+    return { on: jest.fn(), close: jest.fn() };
+  }),
+  DelayedError: class DelayedError extends Error {},
+}));
+const crons: string[] = [];
+jest.mock("node-cron", () => ({
+  __esModule: true,
+  default: { schedule: jest.fn((expr: string) => (crons.push(expr), { stop: jest.fn() })) },
+}));
+const startScheduler = jest.fn();
+const worker = () => ({ on: jest.fn() });
+const startCrmWebhookWorker = jest.fn(worker);
+const startProvisioningWorker = jest.fn(worker);
+const startEmailReplyWorker = jest.fn(worker);
+const startVaultWorker = jest.fn(worker);
+jest.mock("@/lib/scheduler", () => ({ startScheduler }));
+jest.mock("@/lib/crm/webhooks/worker", () => ({ startCrmWebhookWorker }));
+jest.mock("@/lib/provisioning/worker", () => ({ startProvisioningWorker }));
+jest.mock("@/lib/email-replies/worker", () => ({ startEmailReplyWorker }));
+jest.mock("@/lib/vault/worker", () => ({ startVaultWorker }));
+const gmailSend = jest.fn();
+jest.mock("googleapis", () => ({ google: { gmail: jest.fn(() => ({ users: { messages: { send: gmailSend } } })) } }));
+
+import { register } from "@/instrumentation";
+
+const ENV = { ...process.env };
+function setEnv(over: Record<string, string | undefined>) {
+  const env: Record<string, string | undefined> = {
+    ...ENV,
+    NEXT_RUNTIME: "nodejs",
+    NODE_ENV: "production",
+    REDIS_URL: "redis://r:6379",
+    // Importing the worker loads the Prisma client, whose startup guard wants a platform_* URL (never connected here).
+    DATABASE_URL: "postgresql://u:p@127.0.0.1:1/platform_test",
+    ...over,
+  };
+  for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
+  process.env = env as NodeJS.ProcessEnv;
+}
+
+beforeEach(async () => {
+  queues.length = 0;
+  workers.length = 0;
+  queueAdds.length = 0;
+  crons.length = 0;
+  jest.clearAllMocks();
+  const jobs = await import("@/lib/analytics-store/jobs");
+  jobs.__resetAnalyticsJobsForTests();
+});
+afterAll(() => {
+  process.env = { ...ENV };
+});
+
+describe("pre-launch fetch mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=on)", () => {
+  it("starts only the analytics-fetch worker and its planner", async () => {
+    setEnv({ OUTBOUND_MODE: "off", ANALYTICS_FETCH: "on" });
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    await register();
+    log.mockRestore();
+    expect(workers).toEqual(["analytics-fetch"]);
+    // Importing the shared Redis connection (agents/queue) constructs that
+    // module's Queue objects, but no other worker runs and nothing is queued.
+    expect(queues).not.toContain("crm-webhook");
+    expect(queueAdds).toEqual([]);
+    // Planner: nightly plan, freshness check, backfill tick. No retention/vacuum/analyze/monitor.
+    expect(crons.sort()).toEqual(["*/10 * * * *", "15 8 * * *", "30 13 * * *"].sort());
+    expect(startScheduler).not.toHaveBeenCalled();
+    expect(startCrmWebhookWorker).not.toHaveBeenCalled();
+    expect(startProvisioningWorker).not.toHaveBeenCalled();
+    expect(startEmailReplyWorker).not.toHaveBeenCalled();
+    expect(startVaultWorker).not.toHaveBeenCalled();
+  });
+
+  it("a send refused in off leaves no queued email or job behind", async () => {
+    setEnv({ OUTBOUND_MODE: "off", ANALYTICS_FETCH: "on" });
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    await register();
+    log.mockRestore();
+    const { sendEmailViaGmail } = await import("@/lib/gmail");
+    const { OutboundBlockedError } = await import("@/lib/platform/outbound");
+    await expect(
+      sendEmailViaGmail({ to: "client@example.com", subject: "x", react: null as never, sender: { auth: {} } as never }),
+    ).rejects.toBeInstanceOf(OutboundBlockedError);
+    expect(gmailSend).not.toHaveBeenCalled();
+    expect(queueAdds).toEqual([]);
+  });
+
+  it("without ANALYTICS_FETCH, off starts nothing at all", async () => {
+    setEnv({ OUTBOUND_MODE: "off", ANALYTICS_FETCH: undefined });
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    await register();
+    log.mockRestore();
+    expect(workers).toEqual([]);
+    expect(crons).toEqual([]);
+  });
+
+  it("starts nothing in production without Redis (no inline fallback)", async () => {
+    setEnv({ OUTBOUND_MODE: "off", ANALYTICS_FETCH: "on", REDIS_URL: undefined });
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    await register();
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+    expect(workers).toEqual([]);
+    expect(crons).toEqual([]);
+  });
+
+  it("live starts the full analytics schedule alongside the rest", async () => {
+    setEnv({ OUTBOUND_MODE: "live", ANALYTICS_FETCH: undefined, WHATSAPP_PROVIDER: "whapi" });
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    await register();
+    log.mockRestore();
+    expect(startScheduler).toHaveBeenCalledTimes(1);
+    expect(workers).toContain("analytics-fetch");
+    // nightly, freshness, backfill, partition monitor, retention, month close, weekly analyze
+    expect(crons.length).toBe(7);
+  });
+});

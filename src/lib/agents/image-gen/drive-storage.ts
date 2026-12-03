@@ -1,6 +1,8 @@
-import { google, type drive_v3 } from 'googleapis'
+import { type drive_v3 } from 'googleapis'
 import { Readable } from 'stream'
 import prisma from '@/lib/prisma'
+import { getDriveClient } from '@/lib/google-drive'
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 // Drive storage for AI-generated images. Auto-creates a per-project
 // subfolder under a DISTINCT parent from the existing task-attachments
@@ -8,28 +10,12 @@ import prisma from '@/lib/prisma'
 //
 // Folder resolution priority:
 //   1. SystemSettings.aiImagesDriveParentFolderId (admin-set in UI)
-//   2. process.env.GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID (env fallback)
-//   3. Drive root ("root")
+//   2. Drive root ("root")
+// The Drive is the house agency's Drive login (team work), like any agency's.
 //
 // On first generation for a project, we create "<ProjectName>" inside that
 // parent and persist its id to Project.aiImagesDriveFolderId. Every
 // subsequent image for that project lands in the same folder.
-
-function getDriveClient(): drive_v3.Drive | null {
-  if (
-    !process.env.GMAIL_CLIENT_ID ||
-    !process.env.GMAIL_CLIENT_SECRET ||
-    !process.env.GMAIL_REFRESH_TOKEN
-  ) {
-    return null
-  }
-  const oauth2 = new google.auth.OAuth2(
-    process.env.GMAIL_CLIENT_ID,
-    process.env.GMAIL_CLIENT_SECRET,
-  )
-  oauth2.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN })
-  return google.drive({ version: 'v3', auth: oauth2 })
-}
 
 async function resolveAiImagesParentFolderId(): Promise<string> {
   const settings = await prisma.systemSettings.findUnique({
@@ -38,9 +24,6 @@ async function resolveAiImagesParentFolderId(): Promise<string> {
   })
   if (settings?.aiImagesDriveParentFolderId) {
     return settings.aiImagesDriveParentFolderId
-  }
-  if (process.env.GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID) {
-    return process.env.GOOGLE_DRIVE_AI_IMAGES_PARENT_FOLDER_ID
   }
   return 'root'
 }
@@ -86,10 +69,11 @@ export async function ensureProjectAiImagesFolder(projectId: string): Promise<{
   folderId: string
   projectName: string
 }> {
-  const drive = getDriveClient()
+  assertOutboundAllowed('drive', projectId)
+  const drive = await getDriveClient()
   if (!drive) {
     throw new Error(
-      'Google Drive is not configured. Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN.',
+      'Google Drive is not configured. Connect the house agency Drive login (or the platform Google account) under Settings → Agencies.',
     )
   }
   const project = await prisma.project.findUnique({
@@ -156,7 +140,8 @@ export async function uploadGeneratedImageToDrive(opts: {
   mimeType: string
   filename: string
 }): Promise<DriveImageUpload> {
-  const drive = getDriveClient()
+  assertOutboundAllowed('drive', opts.projectId)
+  const drive = await getDriveClient()
   if (!drive) throw new Error('Google Drive is not configured')
 
   const { folderId } = await ensureProjectAiImagesFolder(opts.projectId)

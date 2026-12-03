@@ -1,0 +1,25 @@
+{
+  "metricHeaders": [
+    { "name": "sessions", "type": "TYPE_INTEGER" },
+    { "name": "engagedSessions", "type": "TYPE_INTEGER" },
+    { "name": "keyEvents", "type": "TYPE_FLOAT" },
+    { "name": "screenPageViews", "type": "TYPE_INTEGER" },
+    { "name": "totalUsers", "type": "TYPE_INTEGER" },
+    { "name": "newUsers", "type": "TYPE_INTEGER" },
+    { "name": "activeUsers", "type": "TYPE_INTEGER" }
+  ],
+  "rows": [
+    { "metricValues": [{ "value": "523" }, { "value": "301" }, { "value": "17" }, { "value": "1480" }, { "value": "410" }, { "value": "322" }, { "value": "398" }] }
+  ],
+  "rowCount": 1,
+  "metadata": { "currencyCode": "USD", "timeZone": "America/Chicago", "subjectToThresholding": true },
+  "propertyQuota": {
+    "tokensPerDay": { "consumed": 12, "remaining": 199300 },
+    "tokensPerHour": { "consumed": 12, "remaining": 39900 },
+    "concurrentRequests": { "consumed": 0, "remaining": 10 },
+    "serverErrorsPerProjectPerHour": { "consumed": 0, "remaining": 10 },
+    "potentiallyThresholdedRequestsPerHour": { "consumed": 0, "remaining": 120 },
+    "tokensPerProjectPerHour": { "consumed": 12, "remaining": 11900 }
+  },
+  "kind": "analyticsData#runReport"
+}

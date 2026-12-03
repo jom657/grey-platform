@@ -1,6 +1,7 @@
 "use client";
 
 import { ClientCallrailSection } from "./ClientCallrailSection";
+import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
 import { useEffect, useState } from "react";
 import {
   useForm,
@@ -13,6 +14,7 @@ import { toast } from "sonner";
 import {
   Building2,
   Contact as ContactIcon,
+  Database,
   KeyRound,
   Link2,
   Loader2,
@@ -57,7 +59,8 @@ import {
 } from "@/actions/clients";
 
 type Mode = "edit" | "create";
-type FormShape = ClientAccountPatch;
+// Create mode also takes the first GBP / LSA ids; edit mode never sends them.
+type FormShape = ClientAccountPatch & { lsaCustomerId?: string | null; gbpLocationIds?: string | null };
 
 const FORM_ID = "client-edit-form";
 
@@ -124,6 +127,17 @@ function TextField({
   );
 }
 
+function ReadOnlyIds({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div>
+      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">{label}</p>
+      <p className="mt-1.5 flex min-h-9 items-center rounded-md border border-border/60 bg-muted/40 px-3 font-mono text-[12px] text-foreground/80 break-all">
+        {value || <span className="font-sans text-muted-foreground">None</span>}
+      </p>
+    </div>
+  );
+}
+
 export function ClientEditSheet({
   open,
   onOpenChange,
@@ -161,8 +175,6 @@ export function ClientEditSheet({
           googleAdsId: c.googleAdsId,
           fbAccountId: c.fbAccountId,
           ghlLocationId: c.ghlLocationId,
-          lsaCustomerId: c.lsaCustomerId,
-          gbpLocationIds: c.gbpLocationIds,
           services: c.services,
           clientDrive: c.clientDrive,
           clientSheet: c.clientSheet,
@@ -193,6 +205,14 @@ export function ClientEditSheet({
   }, [client?.id, mode]);
 
   const status = watch("status");
+  // GBP / LSA ids as stored, shown read-only in edit mode (the Data sources card edits them).
+  const [linkedIds, setLinkedIds] = useState<{ GOOGLE_ADS: string | null; GOOGLE_GBP: string | null }>({
+    GOOGLE_ADS: client?.lsaCustomerId ?? null,
+    GOOGLE_GBP: client?.gbpLocationIds ?? null,
+  });
+  useEffect(() => {
+    setLinkedIds({ GOOGLE_ADS: client?.lsaCustomerId ?? null, GOOGLE_GBP: client?.gbpLocationIds ?? null });
+  }, [client?.id, client?.lsaCustomerId, client?.gbpLocationIds]);
   // With several agencies, a new client needs a deliberate choice.
   const initialAgencyId =
     client?.agencyId ?? defaultAgencyId ?? (agencies.length === 1 ? agencies[0].id : "");
@@ -208,12 +228,12 @@ export function ClientEditSheet({
     setDeleting(true);
     try {
       await deleteClientAccount(client.id);
-      toast.success("Client deleted");
+      toast.success("Client archived");
       onDeleted?.(client.id);
       setConfirmOpen(false);
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Delete failed");
+      toast.error(err instanceof Error ? err.message : "Archive failed");
     } finally {
       setDeleting(false);
     }
@@ -371,6 +391,8 @@ export function ClientEditSheet({
               <TextField name="googleAdsId" label="Google Ads ID" register={register} errors={errors} />
               <TextField name="fbAccountId" label="Facebook Account ID" register={register} errors={errors} />
               <TextField name="ghlLocationId" label="GHL Location ID" register={register} errors={errors} />
+              {mode === "create" ? (
+                <>
               <div className="col-span-2">
                 <TextField name="lsaCustomerId" label="LSA Customer ID" full register={register} errors={errors} />
                 <p className="mt-1 text-[11px] text-muted-foreground">
@@ -389,8 +411,32 @@ export function ClientEditSheet({
                   <code className="font-mono">12345678901234567890,accounts/…/locations/…</code>).
                 </p>
               </div>
+                </>
+              ) : (
+                <div className="col-span-2 grid grid-cols-2 gap-3">
+                  <ReadOnlyIds label="LSA Customer ID" value={linkedIds.GOOGLE_ADS} />
+                  <ReadOnlyIds label="GBP Location ID" value={linkedIds.GOOGLE_GBP} />
+                  <p className="col-span-2 text-[11px] text-muted-foreground">
+                    Manage these in Data sources below: it checks that no other client already uses an id.
+                  </p>
+                </div>
+              )}
             </div>
           </Section>
+
+          {mode === "edit" && client && (
+            <Section icon={Database} title="Data sources">
+              <DataSourcesCard
+                clientAccountId={client.id}
+                onIdsChanged={(service, ids) => {
+                  // Display only: Save never sends these ids (the card is their only editor).
+                  if (service === "GOOGLE_GBP" || service === "GOOGLE_ADS") {
+                    setLinkedIds((v) => ({ ...v, [service]: ids.join(",") || null }));
+                  }
+                }}
+              />
+            </Section>
+          )}
 
           {mode !== "create" && client?.agency.kind === "WHITE_LABEL" && (
             <Section icon={KeyRound} title="CallRail">
@@ -462,7 +508,7 @@ export function ClientEditSheet({
                 disabled={isSubmitting || deleting}
                 className="text-rose-500 hover:bg-rose-500/10 hover:text-rose-500 gap-1.5"
               >
-                <Trash2 className="h-3.5 w-3.5" /> Delete
+                <Trash2 className="h-3.5 w-3.5" /> Archive
               </Button>
             )}
           </div>
@@ -485,14 +531,15 @@ export function ClientEditSheet({
         <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete this client?</AlertDialogTitle>
+              <AlertDialogTitle>Archive this client?</AlertDialogTitle>
               <AlertDialogDescription>
-                This removes{" "}
+                This archives{" "}
                 <span className="font-medium text-foreground">
                   {client?.businessName ?? "this client"}
                 </span>{" "}
-                from the central client list and unlinks any project. Analytics
-                history in the warehouse is left untouched. This cannot be undone.
+                and cancels its projects. Nothing is deleted: set the client back
+                to Active to restore it. Analytics history in the warehouse is
+                left untouched.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -506,7 +553,7 @@ export function ClientEditSheet({
                 className="bg-rose-500 text-white hover:bg-rose-500/90 focus-visible:ring-rose-500/40"
               >
                 {deleting && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
-                Delete
+                Archive
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

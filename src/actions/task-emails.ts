@@ -1,6 +1,5 @@
 'use server'
 
-import { whiteLabelAgencyId } from '@/lib/whatsapp/group-policy'
 import * as React from 'react'
 import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/prisma'
@@ -10,11 +9,10 @@ import { renderMarkdownToHtml, renderMarkdownToPlainText } from '@/lib/markdown'
 import { TaskEmailTemplate } from '@/lib/email-templates/task-email/task-email'
 import { resolveCcList } from '@/lib/email-templates/cc-list'
 import type { Prisma } from '@prisma/client'
+import { brandForContext, CLIENT_MAIL_ACCENT } from '@/lib/platform/agency-brand'
 
-const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
-const AGENCY_LOGO_URL = process.env.AGENCY_LOGO_URL ?? null
-const AGENCY_PRIMARY_COLOR = process.env.AGENCY_PRIMARY_COLOR ?? '#0EA5E9'
-const AGENCY_REPLY_TO = process.env.AGENCY_REPLY_TO ?? undefined
+// Task emails go to every agency's clients in the project's agency's name (E2):
+// its brand and logo here, its sender and the 7-day notice in sendEmail.
 const IDEMPOTENCY_WINDOW_MS = 30_000
 const MAX_GMAIL_ATTACH_BYTES = 25 * 1024 * 1024
 
@@ -67,9 +65,6 @@ export async function sendTaskEmail(input: SendTaskEmailInput): Promise<SendTask
 
   const ctx = await requireProjectMembership(projectId)
   const { client, userId } = ctx
-  if (await whiteLabelAgencyId(projectId)) {
-    throw new Error("White label client: emails can't be sent from MagnetOS")
-  }
   if (!client.contactEmail) {
     throw new Error('Client has no contact email — set it in client settings.')
   }
@@ -144,10 +139,11 @@ export async function sendTaskEmail(input: SendTaskEmailInput): Promise<SendTask
 
   // 6. Render.
   const bodyHtml = renderMarkdownToHtml(input.bodyMarkdown)
+  const brand = await brandForContext({ projectId })
   const reactEl = React.createElement(TaskEmailTemplate, {
-    agencyName: AGENCY_NAME,
-    agencyLogoUrl: AGENCY_LOGO_URL,
-    agencyPrimaryColor: AGENCY_PRIMARY_COLOR,
+    agencyName: brand.name,
+    agencyLogoUrl: brand.logoUrl,
+    agencyPrimaryColor: CLIENT_MAIL_ACCENT,
     clientName: client.name,
     subject: input.subject,
     bodyHtml,
@@ -165,8 +161,8 @@ export async function sendTaskEmail(input: SendTaskEmailInput): Promise<SendTask
       react: reactEl,
       text: finalText,
       attachments: fileAttachments.length ? fileAttachments : undefined,
-      replyTo: AGENCY_REPLY_TO,
-      fromName: AGENCY_NAME,
+      // Sent as the project's agency (its Gmail, or the grey account in its name).
+      context: { projectId },
     })
     if (!sent.success) throw new Error(sent.error ?? 'Unknown send error')
 

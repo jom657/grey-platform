@@ -1,5 +1,5 @@
 import { Worker } from 'bullmq'
-import { getRedisConnection } from '@/lib/agents/queue'
+import { getWorkerRedisConnection } from '@/lib/agents/queue'
 
 export function startSkillWorker() {
   const worker = new Worker(
@@ -11,7 +11,7 @@ export function startSkillWorker() {
         await executeSkill(skillRunId)
       }
     },
-    { connection: getRedisConnection() }
+    { connection: getWorkerRedisConnection() }
   )
 
   worker.on('failed', (job, err) =>

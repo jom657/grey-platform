@@ -21,7 +21,7 @@ import { resolvePhotosFolder } from "@/lib/photos/context";
 import { wpTestConnection } from "@/lib/wordpress/client";
 import { PHOTO_AUTOMATION_KEY } from "@/lib/photos/constants";
 import { isMagnetConfigured, magnetQuery } from "@/lib/magnet/db";
-import { isGbpConfigured } from "@/lib/gbp/oauth";
+import { isGbpConfigured, isGbpSetUp } from "@/lib/gbp/oauth";
 import { resolveGbpLinkage, getClientGbpLocationNames } from "@/lib/gbp/linkage";
 import { photoSetupChecklist, type PhotoChecklist } from "@/lib/photos/checklist";
 import { ACTIVE_RUN_WINDOW_MS, startAutomationForClient } from "@/lib/automations/run-client";
@@ -306,7 +306,7 @@ export async function listPhotoClients(): Promise<{ automationId: string | null;
           select: { clientAccountId: true, queuedAt: true, status: true, output: true, error: true },
         })
       : [],
-    isGbpConfigured() ? resolveGbpLinkage().catch(() => null) : null,
+    isGbpSetUp() ? resolveGbpLinkage().catch(() => null) : null,
     isMagnetConfigured()
       ? magnetQuery<{ id: number }>("SELECT id FROM clients WHERE client_status IS DISTINCT FROM false").then(
           (r) => new Set(r.map((x) => x.id))
@@ -342,7 +342,7 @@ export async function listPhotoClients(): Promise<{ automationId: string | null;
 export async function getPhotoClientChecklist(clientAccountId: string): Promise<PhotoChecklist> {
   await requireAdminOrManager();
   const c = await prisma.clientAccount.findUniqueOrThrow({ where: { id: clientAccountId }, select: CHECKLIST_CLIENT_SELECT });
-  const gbpLinked = isGbpConfigured()
+  const gbpLinked = (await isGbpConfigured({ clientAccountId }))
     ? await getClientGbpLocationNames(clientAccountId)
         .then((n) => n.length > 0)
         .catch(() => null)

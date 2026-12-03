@@ -1,27 +1,34 @@
 import { Queue } from 'bullmq'
-import IORedis from 'ioredis'
+import type IORedis from 'ioredis'
+import { createRedisConnection } from '@/lib/platform/redis-options'
 
 let connection: IORedis | null = null
+let workerConnection: IORedis | null = null
 
-export function getRedisConnection(): IORedis {
-  if (!connection) {
-    connection = new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-      maxRetriesPerRequest: null,
-      // Don't retry forever in dev — fail fast so the fallback kicks in
-      retryStrategy: (times) => (times > 2 ? null : Math.min(times * 200, 1000)),
-      enableOfflineQueue: false,
-      lazyConnect: true,
-    })
-
-    connection.on('error', (err: NodeJS.ErrnoException) => {
-      if (err.code === 'ECONNREFUSED' || err.code === 'ENOTFOUND') {
-        // Redis not available — workers will fall back to sync execution, suppress noise
-      } else {
-        console.error('[redis] unexpected error:', err.message)
-      }
-    })
+function redisUrl(): string {
+  if (process.env.NODE_ENV === 'production' && !process.env.REDIS_URL?.trim()) {
+    console.error('[redis] REDIS_URL is not set in production: queues are unavailable and inline fallbacks are active (health reports 503)')
   }
+  return process.env.REDIS_URL ?? 'redis://localhost:6379'
+}
+
+/**
+ * Producer connection: queues, rate limits, health. Reconnects forever with a
+ * capped backoff (final review I-1), but commands fail fast while Redis is down
+ * (offline queue off), so an enqueue from a request never hangs (O2 ruling).
+ */
+export function getRedisConnection(): IORedis {
+  if (!connection) connection = createRedisConnection('producer', redisUrl())
   return connection
+}
+
+/**
+ * Worker connection: every BullMQ Worker. maxRetriesPerRequest null and the
+ * offline queue on, so a worker waits out a Redis outage and resumes by itself.
+ */
+export function getWorkerRedisConnection(): IORedis {
+  if (!workerConnection) workerConnection = createRedisConnection('worker', redisUrl())
+  return workerConnection
 }
 
 export const docIngestionQueue = new Queue('doc-ingestion', {

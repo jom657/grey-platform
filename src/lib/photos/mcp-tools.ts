@@ -81,7 +81,7 @@ export function registerPhotoTools(server: McpServer) {
         const ctx = await contextForPreview(clientAccountId);
         if (ctx.blocked) return err(ctx.blocked);
         if (!ctx.candidates.some((c) => c.sourceFileId === sourceFileId)) return err("Not a current candidate for this client");
-        const img = await fetchPreview(sourceFileId, size);
+        const img = await fetchPreview(sourceFileId, size, { clientAccountId });
         const hash = await dHash(img);
         const duplicateOf = await findDuplicate(clientAccountId, hash, ctx.gbpLocationName);
         return {
@@ -98,7 +98,7 @@ export function registerPhotoTools(server: McpServer) {
 
   server.tool(
     "photo_submit",
-    "Photo Optimization: submit this run's decisions once (every candidate in exactly one list). MagnetOS optimizes, geotags, renames and uploads the picks, then publishes them or queues them for approval. Returns the run headline.",
+    "Photo Optimization: submit this run's decisions once (every candidate in exactly one list). The app optimizes, geotags, renames and uploads the picks, then publishes them or queues them for approval. Returns the run headline.",
     {
       clientAccountId: CLIENT,
       picked: z.array(

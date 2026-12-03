@@ -84,3 +84,7 @@ The dashboard layout (`src/app/(dashboard)/layout.tsx`) places the `<Sidebar />`
 - Sidebar in light mode matches the canvas (`oklch(0.985 0.002 250)`) — Linear-style, not contrasty.
 - Logo uses `mix-blend-mode: multiply` + `filter: brightness(0.7) contrast(1.15)` in light, `screen` in dark (`src/components/shared/brand-logo.tsx`). Don't change unless asked.
 - For utility pills that should stand off the canvas, use `bg-muted/85 dark:bg-card/40` (different surface per theme).
+
+## Hidden modules
+
+Some MagnetOS areas are hidden from the platform for now (Jom, 2026-12-03), for everyone including ADMIN: Billing and My Plan, the AI Agents pages (`/agents/*`; `/automations` stays), Photos, Video editor, Vault, SEO Utils, and the admin pages Departments, GHL integration, API keys and API docs. The registry is `src/lib/platform/modules.ts`; `PLATFORM_ENABLED_MODULES` (comma-separated keys) switches modules back on. Hidden pages answer 404 from `src/proxy.ts`; the sidebar menus come from `buildSidebarNav` (`sidebar-nav.ts`). Client components that link to a hidden page use `useIsHidden()` from `modules-context.tsx` (the dashboard layout provides the enabled keys). A new link to one of these pages must go through the same check. API routes and server actions stay reachable (see the task report); nothing is removed.

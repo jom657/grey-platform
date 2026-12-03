@@ -63,6 +63,10 @@ export async function verifyDoneFix(fixId: string): Promise<void> {
     where: { id: fixId },
     data: { liveCheck, liveCheckTries: tries, liveCheckedAt: new Date() },
   });
+  // Found live (or still not): the "SEO fix not live" problem follows now.
+  void import("@/lib/platform-health/after-fix")
+    .then((m) => m.reconcileAfterFix([`seofix:${fixId}`]))
+    .catch(() => {});
 }
 
 const round = (n: number, d: number) => Math.round(n * 10 ** d) / 10 ** d;

@@ -1,11 +1,13 @@
-// Refresh OAuth access tokens for the Google Business Profile API.
-// One agency refresh token (business.manage scope) → an access token reused
-// across requests, refreshed when within 5 minutes of expiry. Mirrors
-// src/lib/lsa/oauth.ts. Single-Railway-instance deploy → one token per process.
-
-type CachedToken = { accessToken: string; expiresAt: number };
-const g = globalThis as unknown as { gbpToken: CachedToken | undefined };
-const REFRESH_BUFFER_MS = 5 * 60 * 1000;
+// Whether GBP work has a login. There is no server-setting GBP login (Task B0):
+// client work resolves per client (src/lib/platform/client-login.ts), team-wide
+// work its agency's own GOOGLE_GBP connection, else the platform grey account.
+// Magnet is an agency like any other, so one agency's login health never
+// decides another agency's work.
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { googleClientFor } from "@/lib/agencies/google-oauth";
+import { hasWorkingGoogle } from "@/lib/agencies/sign-in-links";
+import { checkClientLogin } from "@/lib/platform/client-login";
+import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 
 export class GbpOauthError extends Error {
   constructor(message: string) {
@@ -14,44 +16,36 @@ export class GbpOauthError extends Error {
   }
 }
 
-export function isGbpConfigured(): boolean {
-  return !!(
-    process.env.GOOGLE_GBP_CLIENT_ID &&
-    process.env.GOOGLE_GBP_CLIENT_SECRET &&
-    process.env.GOOGLE_GBP_REFRESH_TOKEN
-  );
+/** Whose GBP login: an agency, a client, or a location (the client listing it in ClientDataSourceId). */
+export type GbpScope = { agencyId: string } | { clientAccountId: string } | { locationName: string };
+
+/**
+ * True when this scope has a working GBP login. A client (or a location's
+ * client) runs the per-client resolver's walk (its own → its agency's → grey,
+ * BROKEN stops, `tool:gbp` checked); an agency checks its own login or grey; a
+ * location on no client is team work on the house agency. Callers must say
+ * whose work it is: there is no default.
+ */
+export async function isGbpConfigured(scope: GbpScope): Promise<boolean> {
+  if (!isGbpSetUp()) return false;
+  let clientAccountId: string | null = null;
+  let agencyId: string | null = null;
+  if ("clientAccountId" in scope) clientAccountId = scope.clientAccountId;
+  else if ("agencyId" in scope) agencyId = scope.agencyId;
+  else {
+    const owner = await ownerOfExternalId("GOOGLE_GBP", scope.locationName);
+    if (owner) clientAccountId = owner.clientAccountId;
+    else agencyId = HOUSE_AGENCY_ID;
+  }
+  if (clientAccountId) return (await checkClientLogin(clientAccountId, "GOOGLE_GBP")).ok;
+  return !!agencyId && (await hasWorkingGoogle(agencyId, "GOOGLE_GBP"));
 }
 
-export async function getGbpAccessToken(): Promise<string> {
-  const clientId = process.env.GOOGLE_GBP_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_GBP_CLIENT_SECRET;
-  const refreshToken = process.env.GOOGLE_GBP_REFRESH_TOKEN;
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new GbpOauthError("Missing GOOGLE_GBP_CLIENT_ID / GOOGLE_GBP_CLIENT_SECRET / GOOGLE_GBP_REFRESH_TOKEN env vars.");
-  }
-
-  const now = Date.now();
-  const cached = g.gbpToken;
-  if (cached && cached.expiresAt - REFRESH_BUFFER_MS > now) return cached.accessToken;
-
-  const body = new URLSearchParams({
-    client_id: clientId,
-    client_secret: clientSecret,
-    refresh_token: refreshToken,
-    grant_type: "refresh_token",
-  });
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body,
-  });
-  if (!res.ok) {
-    throw new GbpOauthError(`OAuth refresh failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
-  }
-  const json = (await res.json()) as { access_token?: string; expires_in?: number };
-  if (!json.access_token || !json.expires_in) {
-    throw new GbpOauthError("OAuth refresh returned an invalid response.");
-  }
-  g.gbpToken = { accessToken: json.access_token, expiresAt: now + json.expires_in * 1000 };
-  return json.access_token;
+/**
+ * Team-wide pages (all locations, overview, backfill, sync all): GBP sign-in is
+ * set up in this environment. Each call still resolves and checks its own
+ * agency's login, so no single agency's health gates the page.
+ */
+export function isGbpSetUp(): boolean {
+  return !!googleClientFor("GOOGLE_GBP");
 }

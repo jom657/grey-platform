@@ -7,6 +7,10 @@ export interface ClientInviteEmailProps {
   projectName: string;
   portalUrl: string;
   agencyName: string;
+  /** Portal name shown to the client: the agency's brand (E2). Defaults to agencyName. */
+  brandName?: string;
+  /** The agency's logo, when it has one. */
+  logoUrl?: string | null;
 }
 
 const features: { title: string; body: string }[] = [
@@ -37,18 +41,24 @@ export function ClientInviteEmail({
   projectName,
   portalUrl,
   agencyName,
+  brandName,
+  logoUrl,
 }: ClientInviteEmailProps) {
+  const portalName = brandName ?? agencyName;
   return (
-    <BaseLayout previewText={`Welcome to ${agencyName}, your client portal is ready`}>
+    <BaseLayout
+      previewText={`Welcome to ${agencyName}, your client portal is ready`}
+      brandName={portalName}
+      logoUrl={logoUrl}
+    >
       <Text style={greeting}>Welcome aboard, {recipientName || 'there'} 👋</Text>
       <Text style={paragraph}>
         We&apos;re delighted to have you working with <strong>{agencyName}</strong>. To
-        keep everything in one place, we&apos;ve set up your access to{' '}
-        <strong>MagnetOS</strong>, your private client portal for{' '}
+        keep everything in one place, we&apos;ve set up your private client portal for{' '}
         <strong>{projectName}</strong>.
       </Text>
       <Text style={paragraph}>
-        MagnetOS is where your project lives. Instead of chasing email threads and
+        Your portal is where your project lives. Instead of chasing email threads and
         spreadsheets, you get a single, always-up-to-date view of the work we&apos;re
         doing for you, plus a direct line to the team.
       </Text>

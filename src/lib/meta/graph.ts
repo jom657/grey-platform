@@ -3,12 +3,13 @@
 // MetaError with friendly text (errors.ts).
 import { createHmac } from "crypto";
 import { metaErrorFrom } from "@/lib/meta/errors";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 const DEFAULT_VERSION = "v24.0";
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 export function isMetaConfigured(): boolean {
-  return !!(process.env.META_APP_ID && process.env.META_APP_SECRET);
+  return !!(process.env.PLATFORM_META_APP_ID && process.env.PLATFORM_META_APP_SECRET);
 }
 
 export function graphVersion(): string {
@@ -16,7 +17,7 @@ export function graphVersion(): string {
 }
 
 export function appSecretProof(token: string): string {
-  return createHmac("sha256", process.env.META_APP_SECRET ?? "").update(token).digest("hex");
+  return createHmac("sha256", process.env.PLATFORM_META_APP_SECRET ?? "").update(token).digest("hex");
 }
 
 export async function graphFetch<T>(
@@ -24,6 +25,7 @@ export async function graphFetch<T>(
   opts: { token: string; method?: "GET" | "POST" | "DELETE"; params?: Record<string, string>; timeoutMs?: number }
 ): Promise<T> {
   const method = opts.method ?? "GET";
+  if (method !== "GET") assertOutboundAllowed("social", path);
   const params = new URLSearchParams({ ...opts.params, access_token: opts.token, appsecret_proof: appSecretProof(opts.token) });
   const base = `https://graph.facebook.com/${graphVersion()}${path}`;
   const signal = AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);

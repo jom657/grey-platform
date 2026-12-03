@@ -35,7 +35,7 @@ export const listAgents: ToolDefinition = {
 export const listSkills: ToolDefinition = {
   name: 'listSkills',
   description:
-    'List all skills available in MagnetOS that can be attached to agents. Skills are reusable prompt templates or HTTP integrations. Returns id, name, displayName, description, type.',
+    'List all skills available in this app that can be attached to agents. Skills are reusable prompt templates or HTTP integrations. Returns id, name, displayName, description, type.',
   requiresConfirm: false,
   parameters: {
     type: 'object',

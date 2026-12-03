@@ -9,8 +9,8 @@ const res = (status: number, body: unknown) => ({ ok: status < 300, status, json
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env.META_APP_ID = "1";
-  process.env.META_APP_SECRET = "sec";
+  process.env.PLATFORM_META_APP_ID = "1";
+  process.env.PLATFORM_META_APP_SECRET = "sec";
   delete process.env.META_GRAPH_VERSION;
 });
 
@@ -62,7 +62,7 @@ test("maps 100 to OTHER with Facebook said", async () => {
   expect(await failWith(100, "Invalid parameter")).toMatchObject({ kind: "OTHER", message: "Facebook said: Invalid parameter" });
 });
 
-test("isMetaConfigured is false without META_APP_SECRET", () => {
-  delete process.env.META_APP_SECRET;
+test("isMetaConfigured is false without PLATFORM_META_APP_SECRET", () => {
+  delete process.env.PLATFORM_META_APP_SECRET;
   expect(isMetaConfigured()).toBe(false);
 });

@@ -1,0 +1,22 @@
+{
+  "dimensionHeaders": [{ "name": "eventName" }],
+  "metricHeaders": [
+    { "name": "eventCount", "type": "TYPE_INTEGER" },
+    { "name": "keyEvents", "type": "TYPE_FLOAT" },
+    { "name": "totalUsers", "type": "TYPE_INTEGER" }
+  ],
+  "rows": [
+    { "dimensionValues": [{ "value": "page_view" }], "metricValues": [{ "value": "1480" }, { "value": "0" }, { "value": "410" }] },
+    { "dimensionValues": [{ "value": "session_start" }], "metricValues": [{ "value": "523" }, { "value": "0" }, { "value": "410" }] },
+    { "dimensionValues": [{ "value": "generate_lead" }], "metricValues": [{ "value": "17" }, { "value": "17" }, { "value": "15" }] },
+    { "dimensionValues": [{ "value": "(other)" }], "metricValues": [{ "value": "40" }, { "value": "0" }, { "value": "22" }] }
+  ],
+  "rowCount": 4,
+  "metadata": { "currencyCode": "USD", "timeZone": "America/Chicago" },
+  "propertyQuota": {
+    "tokensPerDay": { "consumed": 9, "remaining": 199277 },
+    "tokensPerHour": { "consumed": 9, "remaining": 39877 },
+    "tokensPerProjectPerHour": { "consumed": 9, "remaining": 11877 }
+  },
+  "kind": "analyticsData#runReport"
+}

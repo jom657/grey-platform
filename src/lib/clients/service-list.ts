@@ -97,7 +97,7 @@ export function parseSidecarServices(out: string): { source: "website" | "ai"; s
 export function buildServicesPrompt(c: { businessName: string; website: string | null; formText: string; about: string }): string {
   return [
     `Find the services that the local business "${c.businessName}" performs for its customers.`,
-    "You are headless: nobody can answer questions. Do not ask anything, do not edit files, do not call MagnetOS tools.",
+    "You are headless: nobody can answer questions. Do not ask anything, do not edit files, do not call our app's MCP tools.",
     "",
     c.website
       ? `1. Read their website ${c.website}: the home page, the services menu and the service pages it links to. List the services they say they offer (source "website").`

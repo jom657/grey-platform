@@ -143,7 +143,7 @@ export function BoardDetail({
 
       {data.driveError && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
-          <AlertTriangle className="h-4 w-4 shrink-0" /> Couldn’t load the Drive folder. Existing decisions are still shown.
+          <AlertTriangle className="h-4 w-4 shrink-0" /> {data.driveErrorMessage ?? "Couldn’t load the Drive folder."} Existing decisions are still shown.
         </div>
       )}
 

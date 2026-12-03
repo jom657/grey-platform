@@ -1,12 +1,11 @@
 name: Email Digests
 
 on:
-  schedule:
-    # Daily digest — every day at 9:00 AM UTC
-    - cron: "0 9 * * *"
-    # Weekly digest — every Monday at 9:00 AM UTC
-    - cron: "0 9 * * 1"
-  # Allow manual trigger from GitHub Actions UI
+  # Schedule off until switch-over: digests run from the app's own scheduler
+  # (src/lib/scheduler.ts) once OUTBOUND_MODE=live. Manual trigger only.
+  # schedule:
+  #   - cron: "0 9 * * *"   # daily, 9:00 UTC
+  #   - cron: "0 9 * * 1"   # weekly, Mondays 9:00 UTC
   workflow_dispatch:
     inputs:
       type:

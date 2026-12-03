@@ -5,19 +5,34 @@ jest.mock("@/lib/auth", () => ({ auth: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
+    // The mailbox guard (E2 review): one transaction under an advisory lock.
+    $queryRaw: jest.fn(async () => [{}]),
+    $transaction: jest.fn(async (arg: unknown) =>
+      typeof arg === "function"
+        ? (arg as (tx: unknown) => unknown)(jest.requireMock("@/lib/prisma").default)
+        : Promise.all(arg as unknown[]),
+    ),
     user: { findUnique: jest.fn() },
     agency: { findUnique: jest.fn() },
+    // The one-mailbox guard (E2 review) reads these.
+    agencyConnection: { findMany: jest.fn() },
+    platformConnection: { findMany: jest.fn() },
   },
 }));
 jest.mock("@/lib/agencies/connections", () => ({ saveConnection: jest.fn() }));
 jest.mock("@/lib/agencies/google", () => ({ clearAgencyGoogleCache: jest.fn() }));
 jest.mock("@/lib/clients/sync-magnet", () => ({ pushAgencyGbpIds: jest.fn(async () => {}) }));
+jest.mock("@/lib/platform-health/after-fix", () => ({
+  ...jest.requireActual("@/lib/platform-health/after-fix"),
+  reconcileAfterFix: jest.fn(async () => {}),
+}));
 
 import { GET as connect } from "@/app/api/integrations/google/connect/route";
 import { GET as callback } from "@/app/api/integrations/google/oauth/callback/route";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { saveConnection } from "@/lib/agencies/connections";
+import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import {
   buildAgencyGoogleAuthUrl,
   exchangeAgencyGoogleCode,
@@ -55,17 +70,22 @@ beforeEach(() => {
   global.fetch = fetchMock as unknown as typeof fetch;
   process.env.AUTH_SECRET = "secret";
   process.env.NEXT_PUBLIC_APP_URL = "https://app.test";
-  process.env.GOOGLE_GBP_CLIENT_ID = "gbp-id";
-  process.env.GOOGLE_GBP_CLIENT_SECRET = "gbp-secret";
-  process.env.GOOGLE_ADS_CLIENT_ID = "ads-id";
-  process.env.GOOGLE_ADS_CLIENT_SECRET = "ads-secret";
-  delete process.env.GOOGLE_AGENCY_GBP_CLIENT_ID;
-  delete process.env.GOOGLE_AGENCY_GBP_CLIENT_SECRET;
-  delete process.env.GOOGLE_AGENCY_ADS_CLIENT_ID;
-  delete process.env.GOOGLE_AGENCY_ADS_CLIENT_SECRET;
+  process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
+  process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
   as("ADMIN");
   db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL" });
+  gmailRows = [];
+  greyEmail = null;
+  db.agencyConnection.findMany.mockImplementation(
+    async ({ where }: { where: { agencyId: { not: string }; label: { equals: string } } }) =>
+      gmailRows.filter((r) => r.agencyId !== where.agencyId.not && r.label.toLowerCase() === where.label.equals.toLowerCase()),
+  );
+  db.platformConnection.findMany.mockImplementation(async ({ where }: { where: { accountEmail: { equals: string } } }) =>
+    greyEmail && greyEmail.toLowerCase() === where.accountEmail.equals.toLowerCase() ? [{ id: "grey" }] : [],
+  );
 });
+let gmailRows: { agencyId: string; label: string }[] = [];
+let greyEmail: string | null = null;
 afterAll(() => {
   process.env = ENV;
 });
@@ -73,26 +93,38 @@ afterAll(() => {
 describe("auth URL", () => {
   it("asks for offline access and a fresh consent, with the service's client and scope", () => {
     const gbp = new URL(buildAgencyGoogleAuthUrl("GOOGLE_GBP", "st"));
-    expect(gbp.searchParams.get("client_id")).toBe("gbp-id");
+    expect(gbp.searchParams.get("client_id")).toBe("plat-id");
     expect(gbp.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/business.manage");
     expect(gbp.searchParams.get("access_type")).toBe("offline");
     expect(gbp.searchParams.get("prompt")).toBe("consent");
     expect(gbp.searchParams.get("redirect_uri")).toBe("https://app.test/api/integrations/google/oauth/callback");
     const ads = new URL(buildAgencyGoogleAuthUrl("GOOGLE_ADS", "st"));
-    expect(ads.searchParams.get("client_id")).toBe("ads-id");
+    expect(ads.searchParams.get("client_id")).toBe("plat-id");
     expect(ads.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/adwords");
   });
 
-  it("uses the agency web client when set, since a desktop client can't take a redirect URI", () => {
-    process.env.GOOGLE_AGENCY_GBP_CLIENT_ID = "agency-gbp-web";
-    process.env.GOOGLE_AGENCY_GBP_CLIENT_SECRET = "agency-gbp-secret";
-    expect(googleClientFor("GOOGLE_GBP")).toEqual({ id: "agency-gbp-web", secret: "agency-gbp-secret" });
-    expect(googleClientFor("GOOGLE_ADS")).toEqual({ id: "ads-id", secret: "ads-secret" });
+  it("Gmail and Drive sign-ins also ask for the address", () => {
+    const gmail = new URL(buildAgencyGoogleAuthUrl("GOOGLE_GMAIL", "st")).searchParams.get("scope")!;
+    expect(gmail.split(" ")).toEqual(expect.arrayContaining(["openid", "email", "https://www.googleapis.com/auth/gmail.send"]));
+    const drive = new URL(buildAgencyGoogleAuthUrl("GOOGLE_DRIVE", "st")).searchParams.get("scope")!;
+    expect(drive.split(" ")).toEqual(expect.arrayContaining(["email", "https://www.googleapis.com/auth/drive.file"]));
   });
 
-  it("ignores a half-set agency client", () => {
+  it("every agency sign-in uses the platform OAuth client; Magnet's old env clients are ignored", () => {
     process.env.GOOGLE_AGENCY_GBP_CLIENT_ID = "agency-gbp-web";
-    expect(googleClientFor("GOOGLE_GBP")).toEqual({ id: "gbp-id", secret: "gbp-secret" });
+    process.env.GOOGLE_AGENCY_GBP_CLIENT_SECRET = "agency-gbp-secret";
+    process.env.GOOGLE_GBP_CLIENT_ID = "gbp-id";
+    process.env.GOOGLE_GBP_CLIENT_SECRET = "gbp-secret";
+    for (const s of ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GMAIL", "GOOGLE_DRIVE"] as const) {
+      expect(googleClientFor(s)).toEqual({ id: "plat-id", secret: "plat-secret" });
+    }
+  });
+
+  it("no platform client → sign-in refused (null), never an env client", () => {
+    delete process.env.PLATFORM_GOOGLE_CLIENT_ID;
+    process.env.GOOGLE_GBP_CLIENT_ID = "gbp-id";
+    process.env.GOOGLE_GBP_CLIENT_SECRET = "gbp-secret";
+    expect(googleClientFor("GOOGLE_GBP")).toBeNull();
   });
 });
 
@@ -131,9 +163,31 @@ describe("connect route", () => {
     expect((await go("agencyId=a1&service=NOPE")).status).toBe(400);
   });
 
-  it("refuses the house agency", async () => {
-    db.agency.findUnique.mockResolvedValue({ id: "h", kind: "HOUSE" });
-    expect((await go("agencyId=h&service=GOOGLE_GBP")).status).toBe(400);
+  it("the house agency (Magnet) connects its own login like any agency", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "agency_magnet", kind: "HOUSE" });
+    const res = await go("agencyId=agency_magnet&service=GOOGLE_GMAIL");
+    expect(new URL(res.headers.get("location")!).host).toBe("accounts.google.com");
+  });
+
+  it("a white-label agency can connect its own Drive (rule 1)", async () => {
+    const res = await go("agencyId=a1&service=GOOGLE_DRIVE");
+    expect(new URL(res.headers.get("location")!).host).toBe("accounts.google.com");
+  });
+
+  it("the house agency (Magnet) can connect its own Drive", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "agency_magnet", kind: "HOUSE" });
+    const res = await go("agencyId=agency_magnet&service=GOOGLE_DRIVE");
+    expect(new URL(res.headers.get("location")!).host).toBe("accounts.google.com");
+  });
+
+  it("a white-label agency can still connect its own Gmail", async () => {
+    const res = await go("agencyId=a1&service=GOOGLE_GMAIL");
+    expect(new URL(res.headers.get("location")!).host).toBe("accounts.google.com");
+  });
+
+  it("refuses an unknown agency", async () => {
+    db.agency.findUnique.mockResolvedValue(null);
+    expect((await go("agencyId=zz&service=GOOGLE_GBP")).status).toBe(400);
   });
 
   it("requires a manager account id for Google Ads", async () => {
@@ -152,8 +206,19 @@ describe("callback route", () => {
     tokenResponse({ refresh_token: "rt", access_token: "at" });
     tokenResponse({ accounts: [{ accountName: "Kogan" }] });
     const res = await cb(signAgencyGoogleState(STATE));
-    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, "Kogan");
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, "Kogan", "plat-id");
     expect(res.headers.get("location")).toContain("/admin/agencies/a1?google=connected");
+  });
+
+  it("a reconnect re-checks the agency's health problems at once (final review I3)", async () => {
+    tokenResponse({ refresh_token: "rt", access_token: "at" });
+    tokenResponse({ accounts: [] });
+    await cb(signAgencyGoogleState(STATE));
+    expect(reconcileAfterFix).toHaveBeenCalledWith([
+      { part: "logins", agencyId: "a1" },
+      { part: "senders", agencyId: "a1" },
+      { part: "analytics", agencyId: "a1" },
+    ]);
   });
 
   it("stores the manager id for Google Ads", async () => {
@@ -164,6 +229,7 @@ describe("callback route", () => {
       "GOOGLE_ADS",
       { refreshToken: "rt", managerCustomerId: "999" },
       "Manager account 999",
+      "plat-id",
     );
   });
 
@@ -180,10 +246,42 @@ describe("callback route", () => {
     expect(res.status).toBe(400);
   });
 
-  it("refuses the house agency", async () => {
-    db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "HOUSE" });
-    await cb(signAgencyGoogleState(STATE));
+  it("saves the house agency's (Magnet's) own login like any agency's", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "agency_magnet", kind: "HOUSE" });
+    tokenResponse({ refresh_token: "rt", access_token: "at" });
+    tokenResponse({ accounts: [{ accountName: "Magnet GBP" }] });
+    as("ADMIN");
+    await cb(signAgencyGoogleState({ ...STATE, agencyId: "agency_magnet" }));
+    expect(save).toHaveBeenCalledWith("agency_magnet", "GOOGLE_GBP", { refreshToken: "rt" }, "Magnet GBP", "plat-id");
+  });
+
+  it("stores a Gmail login with the signed-in address (from the id_token)", async () => {
+    const idToken = `h.${Buffer.from(JSON.stringify({ email: "Info@Magnet.test", email_verified: true })).toString("base64url")}.s`;
+    tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
+    await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "info@magnet.test" }, "info@magnet.test", "plat-id", expect.anything());
+  });
+
+  it("saves a white-label agency's own Drive login", async () => {
+    const idToken = `h.${Buffer.from(JSON.stringify({ email: "drive@agency.test" })).toString("base64url")}.s`;
+    tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
+    await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_DRIVE" }));
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_DRIVE", { refreshToken: "rt", accountEmail: "drive@agency.test" }, "drive@agency.test", "plat-id");
+  });
+
+  it("saves the house agency's own Drive login", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "agency_magnet", kind: "HOUSE" });
+    const idToken = `h.${Buffer.from(JSON.stringify({ email: "drive@magnet.test" })).toString("base64url")}.s`;
+    tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
+    await cb(signAgencyGoogleState({ ...STATE, agencyId: "agency_magnet", service: "GOOGLE_DRIVE" }));
+    expect(save).toHaveBeenCalledWith("agency_magnet", "GOOGLE_DRIVE", { refreshToken: "rt", accountEmail: "drive@magnet.test" }, "drive@magnet.test", "plat-id");
+  });
+
+  it("saves no Gmail login when Google gives no address", async () => {
+    tokenResponse({ refresh_token: "rt", access_token: "at" });
+    const res = await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
     expect(save).not.toHaveBeenCalled();
+    expect(res.headers.get("location")).toContain("google=error");
   });
 
   it("saves nothing when Google gives no refresh token, and says so", async () => {
@@ -197,6 +295,36 @@ describe("callback route", () => {
     tokenResponse({ refresh_token: "rt", access_token: "at" });
     tokenResponse({}, 500);
     await cb(signAgencyGoogleState(STATE));
-    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, null);
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, null, "plat-id");
+  });
+});
+
+describe("one mailbox per sender (E2 review)", () => {
+  const gmailLogin = (email: string) => {
+    const idToken = `h.${Buffer.from(JSON.stringify({ email, email_verified: true })).toString("base64url")}.s`;
+    tokenResponse({ refresh_token: "rt", access_token: "at", id_token: idToken });
+  };
+
+  it("refuses a Gmail address that is already another agency's mailbox (any case)", async () => {
+    gmailRows = [{ agencyId: "agency_magnet", label: "info@magnet.test" }];
+    gmailLogin("INFO@Magnet.test");
+    const res = await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
+    expect(save).not.toHaveBeenCalled();
+    expect(res.headers.get("location")).toContain("google=error");
+  });
+
+  it("refuses the grey account's address as an agency mailbox", async () => {
+    greyEmail = "info@team.marketing";
+    gmailLogin("Info@Team.Marketing");
+    const res = await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
+    expect(save).not.toHaveBeenCalled();
+    expect(res.headers.get("location")).toContain("google=error");
+  });
+
+  it("lets an agency reconnect its own mailbox", async () => {
+    gmailRows = [{ agencyId: "a1", label: "hello@bravo.test" }];
+    gmailLogin("hello@bravo.test");
+    await cb(signAgencyGoogleState({ ...STATE, service: "GOOGLE_GMAIL" }));
+    expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GMAIL", { refreshToken: "rt", accountEmail: "hello@bravo.test" }, "hello@bravo.test", "plat-id", expect.anything());
   });
 });

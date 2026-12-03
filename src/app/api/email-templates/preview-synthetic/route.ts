@@ -3,10 +3,11 @@ import { auth } from '@/lib/auth'
 import * as React from 'react'
 import { TaskEmailTemplate } from '@/lib/email-templates/task-email/task-email'
 import { renderMarkdownToHtml } from '@/lib/markdown'
+import { getPlatformBrand } from '@/lib/platform/brand'
+import { CLIENT_MAIL_ACCENT } from '@/lib/platform/agency-brand'
 
-const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
-const AGENCY_LOGO_URL = process.env.AGENCY_LOGO_URL ?? null
-const AGENCY_PRIMARY_COLOR = process.env.AGENCY_PRIMARY_COLOR ?? '#0EA5E9'
+// Team-only template editor preview with synthetic data and no project: it
+// shows the neutral platform name. Real sends use the project's agency (E2).
 
 export async function POST(req: Request) {
   const session = await auth()
@@ -18,9 +19,9 @@ export async function POST(req: Request) {
 
   const bodyHtml = renderMarkdownToHtml(md)
   const reactEl = React.createElement(TaskEmailTemplate, {
-    agencyName: AGENCY_NAME,
-    agencyLogoUrl: AGENCY_LOGO_URL,
-    agencyPrimaryColor: AGENCY_PRIMARY_COLOR,
+    agencyName: getPlatformBrand().name,
+    agencyLogoUrl: null,
+    agencyPrimaryColor: CLIENT_MAIL_ACCENT,
     clientName: 'Acme Co',
     subject,
     bodyHtml,

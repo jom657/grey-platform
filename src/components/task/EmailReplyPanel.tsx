@@ -173,7 +173,9 @@ export function EmailReplyPanel({ taskId }: { taskId: string }) {
 
       {!data.readScope && (
         <p className="text-[11.5px] text-muted-foreground">
-          Drafts use the email excerpt on this task. Re-connect Gmail with read access for full threads.
+          {data.readReason === "no_scope"
+            ? "Reading email isn't enabled, so drafts use the email excerpt on this task."
+            : "Drafts use the email excerpt on this task. The Gmail thread couldn't be read."}
         </p>
       )}
 
@@ -311,7 +313,7 @@ export function EmailReplyPanel({ taskId }: { taskId: string }) {
             </div>
           )}
           {!data.gmailConfigured && (
-            <p className="text-[11.5px] text-muted-foreground">Sending email isn&apos;t set up in MagnetOS.</p>
+            <p className="text-[11.5px] text-muted-foreground">Sending email isn&apos;t set up in the app.</p>
           )}
         </div>
       )}

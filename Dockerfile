@@ -15,6 +15,12 @@ RUN npm ci
 
 # Copy application source
 COPY src ./src
+# Pre-deploy migration runner (railway preDeployCommand)
+COPY prisma/migrations ./prisma/migrations
+COPY prisma/raw-objects.ts prisma/deploy-migrate.ts prisma/deploy-lock.ts ./prisma/
+COPY analytics-db ./analytics-db
+# One-off operator scripts run in the container (`railway ssh`): first admin, analytics smoke fetch
+COPY scripts/create-admin.ts scripts/analytics-smoke-fetch.ts ./scripts/
 COPY public ./public
 COPY next.config.ts ./
 COPY tsconfig.json ./

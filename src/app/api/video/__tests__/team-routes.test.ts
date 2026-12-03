@@ -4,7 +4,7 @@ jest.mock("@/lib/prisma", () => ({
   default: { videoVersion: { findUnique: jest.fn() } },
 }));
 jest.mock("@/lib/video-editor/drive-stream", () => ({
-  streamDriveFile: jest.fn(async (id: string, _req: Request, opts: { download?: string } = {}) =>
+  streamDriveFile: jest.fn(async (id: string, _req: Request, _owner: unknown, opts: { download?: string } = {}) =>
     Response.json({ id, download: opts.download ?? null })
   ),
 }));

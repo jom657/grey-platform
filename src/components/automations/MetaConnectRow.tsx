@@ -81,7 +81,7 @@ export function MetaConnectRow({ clientAccountId }: { clientAccountId: string })
           <p className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
             {v.configured
               ? "Connect the client's Facebook Page to share each post's Short as a Reel on Facebook and Instagram."
-              : "Facebook isn't set up yet (META_APP_ID / META_APP_SECRET)."}
+              : "Facebook isn't set up yet (PLATFORM_META_APP_ID / PLATFORM_META_APP_SECRET)."}
           </p>
           {connectButton('Connect Facebook')}
         </div>
@@ -148,7 +148,7 @@ export function MetaConnectRow({ clientAccountId }: { clientAccountId: string })
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect Facebook?</AlertDialogTitle>
             <AlertDialogDescription>
-              MagnetOS stops posting to {v.state === 'connected' ? v.pageName : 'this Page'}. Posts already on Facebook and Instagram stay there.
+              The app stops posting to {v.state === 'connected' ? v.pageName : 'this Page'}. Posts already on Facebook and Instagram stay there.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

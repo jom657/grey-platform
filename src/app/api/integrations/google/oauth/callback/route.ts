@@ -1,19 +1,34 @@
-// Google sends the agency's sign-in back here. The signed state says which agency
-// and service, and who started it; the token is only saved for that person.
+// Google sends every Google sign-in back here (platform OAuth client). The signed
+// state says which agency or client and service, and who started it (a team
+// member, or a sign-in link); the grant is saved only for that, together with the
+// OAuth client it was made on (the B4 reconnect flag reads it).
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { appUrl } from "@/lib/app-url";
 import { saveConnection } from "@/lib/agencies/connections";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
-import { exchangeAgencyGoogleCode, verifyAgencyGoogleState } from "@/lib/agencies/google-oauth";
+import { saveAgencyMailbox } from "@/lib/agencies/mailbox";
+import {
+  agencyMayConnect,
+  exchangeAgencyGoogleCode,
+  exchangeGoogleCode,
+  verifyAgencyGoogleState,
+  verifyClientGoogleState,
+  type AgencyGoogleService,
+  type ClientGoogleState,
+} from "@/lib/agencies/google-oauth";
 import { pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
 import {
   LINK_USER_PREFIX,
   claimSignInLink,
   findOpenSignInLinkById,
+  hasWorkingClientConnection,
   hasWorkingConnection,
+  saveClientGrant,
 } from "@/lib/agencies/sign-in-links";
+import { dropClientLoginToken } from "@/lib/platform/client-login";
+import { agencyFixSelectors, clientFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 
 export const dynamic = "force-dynamic";
 
@@ -33,42 +48,69 @@ async function gbpLabel(accessToken: string | null): Promise<string | null> {
   }
 }
 
-/** Saves the token, then refreshes what depends on it. */
+/** Saves the token (with the OAuth client it was made on), then refreshes what depends on it. */
 async function store(
-  state: { agencyId: string; service: "GOOGLE_GBP" | "GOOGLE_ADS"; managerCustomerId?: string },
+  state: { agencyId: string; service: AgencyGoogleService; managerCustomerId?: string },
   refreshToken: string,
   accessToken: string | null,
+  email: string | null,
+  oauthClientId: string,
 ): Promise<boolean> {
-  if (state.service === "GOOGLE_ADS") {
+  if (state.service === "GOOGLE_GMAIL" || state.service === "GOOGLE_DRIVE") {
+    // The sender needs the address it sends as; no address, nothing saved.
+    if (!email) return false;
+    if (state.service === "GOOGLE_GMAIL") {
+      // One mailbox per sender (E2 review): never another agency's Gmail or the
+      // grey account's. Lock, check and save run in one transaction.
+      if (!(await saveAgencyMailbox(state.agencyId, { refreshToken, accountEmail: email }, oauthClientId))) {
+        console.warn("[agency-google] Gmail address already used by another agency or the platform account, not saved");
+        return false;
+      }
+    } else {
+      await saveConnection(state.agencyId, state.service, { refreshToken, accountEmail: email }, email, oauthClientId);
+    }
+  } else if (state.service === "GOOGLE_ADS") {
     const managerCustomerId = state.managerCustomerId ?? "";
     if (!managerCustomerId) return false;
-    await saveConnection(state.agencyId, "GOOGLE_ADS", { refreshToken, managerCustomerId }, `Manager account ${managerCustomerId}`);
+    await saveConnection(
+      state.agencyId,
+      "GOOGLE_ADS",
+      { refreshToken, managerCustomerId },
+      `Manager account ${managerCustomerId}`,
+      oauthClientId,
+    );
   } else {
-    await saveConnection(state.agencyId, "GOOGLE_GBP", { refreshToken }, await gbpLabel(accessToken));
+    await saveConnection(state.agencyId, "GOOGLE_GBP", { refreshToken }, await gbpLabel(accessToken), oauthClientId);
     await pushAgencyGbpIds(state.agencyId).catch(() => {});
   }
   clearAgencyGoogleCache();
+  // A reconnect is a Fix: its health problems clear now, not at the next reconcile.
+  await reconcileAfterFix(agencyFixSelectors(state.agencyId));
   return true;
 }
 
-/** The agency signed in through a link the team sent: no MagnetOS session. */
+const done = (r: string) => NextResponse.redirect(appUrl(`/connect/google/done?r=${r}`));
+
+/** The agency signed in through a link the team sent: no platform session. */
 async function fromLink(
-  req: NextRequest,
   linkId: string,
-  state: { agencyId: string; service: "GOOGLE_GBP" | "GOOGLE_ADS"; managerCustomerId?: string },
+  state: { agencyId: string; service: AgencyGoogleService; managerCustomerId?: string },
   code: string | null,
 ) {
-  const done = (r: string) => NextResponse.redirect(appUrl(`/connect/google/done?r=${r}`));
   const link = await findOpenSignInLinkById(linkId);
-  if (!link || link.agencyId !== state.agencyId || link.service !== state.service) return done("expired");
+  if (!link || link.kind !== "agency" || link.agencyId !== state.agencyId || link.service !== state.service) {
+    return done("expired");
+  }
   if (await hasWorkingConnection(link.agencyId, link.service)) return done("already");
   if (!code) return done("error");
   try {
-    const { refreshToken, accessToken } = await exchangeAgencyGoogleCode(state.service, code);
+    const { refreshToken, accessToken, email, oauthClientId } = await exchangeAgencyGoogleCode(state.service, code);
     // Claimed before saving, so two tabs racing on one link save at most once.
     if (!(await claimSignInLink(link.id))) return done("expired");
     const mcid = link.managerCustomerId ?? undefined;
-    if (!(await store({ ...state, managerCustomerId: mcid }, refreshToken, accessToken))) return done("error");
+    if (!(await store({ ...state, managerCustomerId: mcid }, refreshToken, accessToken, email, oauthClientId))) {
+      return done("error");
+    }
   } catch (err) {
     console.error("[agency-google] link connect failed:", err instanceof Error ? err.message : "error");
     return done("error");
@@ -76,13 +118,51 @@ async function fromLink(
   return done("connected");
 }
 
+/**
+ * A client signed in through its per-client link. The state is bound to the
+ * link: its id, client and service must all match the stored, still open link,
+ * so a state can't write another client's login. The grant goes to
+ * ClientConnection (B2's shape) and never replaces a working one.
+ */
+async function fromClientLink(state: ClientGoogleState, code: string | null) {
+  const link = await findOpenSignInLinkById(state.linkId);
+  if (
+    !link ||
+    link.kind !== "client" ||
+    link.clientAccountId !== state.clientAccountId ||
+    link.service !== state.service
+  ) {
+    return done("expired");
+  }
+  if (await hasWorkingClientConnection(link.clientAccountId, link.service)) return done("already");
+  if (!code) return done("error");
+  try {
+    const grant = await exchangeGoogleCode(code);
+    // Claimed before saving, so two tabs racing on one link save at most once.
+    if (!(await claimSignInLink(link.id))) return done("expired");
+    if (!(await saveClientGrant(link.clientAccountId, link.service, grant))) return done("already");
+    dropClientLoginToken(link.clientAccountId, link.service);
+    await reconcileAfterFix(clientFixSelectors(link.clientAccountId));
+  } catch (err) {
+    console.error("[client-google] link connect failed:", err instanceof Error ? err.message : "error");
+    return done("error");
+  }
+  return done("connected");
+}
+
 export async function GET(req: NextRequest) {
   const params = new URL(req.url).searchParams;
-  const state = verifyAgencyGoogleState(params.get("state") ?? "");
+  const rawState = params.get("state") ?? "";
+
+  // Each flow signs its own purpose, so one flow's state never verifies as the other's.
+  const clientState = verifyClientGoogleState(rawState);
+  if (clientState) return fromClientLink(clientState, params.get("code"));
+
+  const state = verifyAgencyGoogleState(rawState);
   if (!state) return new NextResponse("This sign-in link is invalid or has expired", { status: 400 });
 
   if (state.userId.startsWith(LINK_USER_PREFIX)) {
-    return fromLink(req, state.userId.slice(LINK_USER_PREFIX.length), state, params.get("code"));
+    return fromLink(state.userId.slice(LINK_USER_PREFIX.length), state, params.get("code"));
   }
 
   const session = await auth();
@@ -97,15 +177,16 @@ export async function GET(req: NextRequest) {
 
   const back = (result: string) => NextResponse.redirect(appUrl(`/admin/agencies/${state.agencyId}?google=${result}`));
 
-  const agency = await prisma.agency.findUnique({ where: { id: state.agencyId }, select: { kind: true } });
-  if (agency?.kind !== "WHITE_LABEL") return back("error");
+  // Every agency connects its own logins, Magnet included.
+  const agency = await prisma.agency.findUnique({ where: { id: state.agencyId }, select: { id: true, kind: true } });
+  if (!agency || !agencyMayConnect(agency.kind, state.service)) return back("error");
 
   const code = params.get("code");
   if (!code) return back("error");
 
   try {
-    const { refreshToken, accessToken } = await exchangeAgencyGoogleCode(state.service, code);
-    if (!(await store(state, refreshToken, accessToken))) return back("error");
+    const { refreshToken, accessToken, email, oauthClientId } = await exchangeAgencyGoogleCode(state.service, code);
+    if (!(await store(state, refreshToken, accessToken, email, oauthClientId))) return back("error");
   } catch (err) {
     console.error("[agency-google] connect failed:", err instanceof Error ? err.message : "error");
     return back("error");

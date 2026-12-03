@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsHidden } from "@/components/shared/modules-context";
 import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -177,6 +178,7 @@ function ClientRow({
   isAdmin: boolean;
 }) {
   const router = useRouter();
+  const billingHidden = useIsHidden()("/analytics/billing");
   const [expanded, setExpanded] = useState(false);
   const [museOpen, setMuseOpen] = useState(false);
   const detailId = `client-detail-${c.id}`;
@@ -272,7 +274,7 @@ function ClientRow({
         {/* Billing — coarse pill for everyone; admins deep-link to full billing. */}
         <td className="px-3 py-2.5 align-middle hidden md:table-cell">
           {c.billingStatusCoarse ? (
-            isAdmin ? (
+            isAdmin && !billingHidden ? (
               <a
                 href={`/analytics/billing?client=${c.id}`}
                 onClick={stop}
@@ -333,10 +335,10 @@ function ClientRow({
         {/* Actions */}
         <td className="px-4 py-2.5 align-middle">
           <div className="flex items-center justify-end gap-0.5" onClick={stop}>
-            {c.magnetClientId != null && (
+            {c.status === "ACTIVE" && (
               <IconBtn
                 title="View on dashboard"
-                onClick={() => router.push(`/analytics?clientId=${c.magnetClientId}`)}
+                onClick={() => router.push(`/analytics?clientId=${encodeURIComponent(c.id)}`)}
               >
                 <BarChart3 className="h-3.5 w-3.5" />
               </IconBtn>
@@ -501,12 +503,14 @@ function ClientRow({
                               Stripe <ExternalLink className="h-3 w-3 opacity-60" />
                             </a>
                           )}
-                          <a
-                            href={`/analytics/billing?client=${c.id}`}
-                            className="text-[11.5px] text-primary hover:underline"
-                          >
-                            Full billing →
-                          </a>
+                          {!billingHidden && (
+                            <a
+                              href={`/analytics/billing?client=${c.id}`}
+                              className="text-[11.5px] text-primary hover:underline"
+                            >
+                              Full billing →
+                            </a>
+                          )}
                         </div>
                       </>
                     ) : (

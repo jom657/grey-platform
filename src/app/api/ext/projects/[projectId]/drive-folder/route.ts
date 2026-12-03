@@ -4,7 +4,6 @@ import { validateApiKey, unauthorizedResponse } from "@/lib/api-auth";
 import {
   extractFolderIdFromUrl,
   validateFolderId,
-  isDriveConfigured,
 } from "@/lib/google-drive";
 
 interface RouteContext {
@@ -19,14 +18,6 @@ export async function PUT(request: Request, context: RouteContext) {
   if (!(await validateApiKey(request))) return unauthorizedResponse();
 
   const { projectId } = await context.params;
-
-  // Check Drive is configured on the server
-  if (!isDriveConfigured()) {
-    return NextResponse.json(
-      { success: false, error: "Google Drive is not configured on this server" },
-      { status: 400 }
-    );
-  }
 
   let body: Record<string, unknown>;
   try {
@@ -50,7 +41,7 @@ export async function PUT(request: Request, context: RouteContext) {
     // Verify project exists
     const project = await prisma.project.findUnique({
       where: { id: projectId },
-      select: { id: true },
+      select: { id: true, agencyId: true },
     });
     if (!project) {
       return NextResponse.json(
@@ -69,7 +60,7 @@ export async function PUT(request: Request, context: RouteContext) {
     }
 
     // Validate the folder exists and is accessible
-    const validation = await validateFolderId(folderId);
+    const validation = await validateFolderId(folderId, project.agencyId);
     if (!validation.valid) {
       return NextResponse.json(
         { success: false, error: validation.error || "Folder is not accessible" },

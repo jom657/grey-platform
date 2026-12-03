@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { HOUSE_AGENCY_ID, type AgencySummary } from "./constants";
+import type { AgencySummary } from "./constants";
 
 const AGENCY_SELECT = { id: true, kind: true, name: true, brandName: true } as const;
 
@@ -12,33 +12,24 @@ export async function getAgencyForClient(clientAccountId: string): Promise<Agenc
   return client.agency;
 }
 
-/** Does this task's project belong to a white-label client? */
+/** Does this task's project belong to a white-label agency (Project.agencyId)? */
 export async function isWhiteLabelTask(taskId: string): Promise<boolean> {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
-    select: {
-      column: {
-        select: {
-          project: {
-            select: { clientAccount: { select: { agency: { select: { kind: true } } } } },
-          },
-        },
-      },
-    },
+    select: { project: { select: { agency: { select: { kind: true } } } } },
   });
-  return task?.column?.project?.clientAccount?.agency.kind === "WHITE_LABEL";
+  return task?.project.agency.kind === "WHITE_LABEL";
 }
 
-/** A project with no client (INTERNAL work) belongs to the house agency. */
+/**
+ * The project's own agency (Project.agencyId): its client's, kept equal by the
+ * database, or the one a client-less project was created under.
+ */
 export async function getAgencyForProject(projectId: string): Promise<AgencySummary> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { clientAccount: { select: { agency: { select: AGENCY_SELECT } } } },
+    select: { agency: { select: AGENCY_SELECT } },
   });
   if (!project) throw new Error("Project not found");
-  if (project.clientAccount) return project.clientAccount.agency;
-  return prisma.agency.findUniqueOrThrow({
-    where: { id: HOUSE_AGENCY_ID },
-    select: AGENCY_SELECT,
-  });
+  return project.agency;
 }

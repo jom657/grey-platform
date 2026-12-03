@@ -3,11 +3,11 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import {
   getAnalyticsOverview,
-  listMagnetClientsForPicker,
+  listAnalyticsClientsForPicker,
 } from "@/actions/analytics";
 import { AnalyticsOverviewView } from "@/components/analytics/AnalyticsOverviewView";
-import { getAgencyScope, magnetClientFilter } from "@/lib/agencies/scope";
-import type { AnalyticsWindow } from "@/lib/magnet/types";
+import { getAgencyScope } from "@/lib/agencies/scope";
+import type { AnalyticsWindow } from "@/lib/analytics/types";
 
 interface AnalyticsPageProps {
   searchParams: Promise<{ window?: string; clientId?: string }>;
@@ -17,10 +17,9 @@ function coerceWindow(v: string | undefined): AnalyticsWindow {
   return v === "7d" || v === "30d" || v === "mtd" ? v : "30d";
 }
 
-function coerceClientId(v: string | undefined): number | null {
-  if (!v) return null;
-  const n = Number(v);
-  return Number.isInteger(n) && n > 0 ? n : null;
+/** A ClientAccount id from the URL (cuid-like), else null. */
+function coerceClientId(v: string | undefined): string | null {
+  return v && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null;
 }
 
 export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps) {
@@ -33,52 +32,37 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
   });
   const role = user?.role ?? "";
   // ADMIN / MANAGER → full portfolio; CLIENT → same dashboard chrome but
-  // server-side scoped to their own magnet client. Other roles are sent
-  // back to the dashboard home.
+  // server-side scoped to their own clients. Other roles go back home.
   if (role !== "ADMIN" && role !== "MANAGER" && role !== "CLIENT") {
     redirect("/dashboard");
-  }
-
-  // Resolve the CLIENT user's allowed magnet client IDs server-side so we
-  // can lock the filter chip and seed the initial clientId. Admin/manager
-  // honor whatever `?clientId=` the URL carried (or null for portfolio).
-  let allowedClientIds: number[] | null = null;
-  if (role === "CLIENT") {
-    const projects = await prisma.project.findMany({
-      where: { clientUsers: { some: { id: session.user.id } } },
-      select: { magnetClientId: true },
-    });
-    allowedClientIds = Array.from(
-      new Set(
-        projects
-          .map((p) => p.magnetClientId)
-          .filter((id): id is number => id != null)
-      )
-    );
-    if (allowedClientIds.length === 0) {
-      // CLIENT with no linked magnet client — there's nothing to show.
-      redirect("/dashboard");
-    }
   }
 
   const sp = await searchParams;
   const requestedClientId = coerceClientId(sp.clientId);
   const agencyScope = await getAgencyScope();
-  const inAgency = await magnetClientFilter(agencyScope);
+  // Only clients with analytics on (tool:analytics) and, for the team, in the
+  // switcher's agency. The actions apply the same rules again.
+  const clientOptions = await listAnalyticsClientsForPicker();
+  const visible = new Set(clientOptions.map((o) => o.id));
+
+  // CLIENT users: lock the chip to their own clients.
+  let allowedClientIds: string[] | null = null;
+  if (role === "CLIENT") {
+    allowedClientIds = clientOptions.map((o) => o.id);
+    if (allowedClientIds.length === 0) redirect("/dashboard");
+  }
+
   const initialClientId =
     allowedClientIds != null
       ? requestedClientId != null && allowedClientIds.includes(requestedClientId)
         ? requestedClientId
         : allowedClientIds[0]
-      : // A link to another agency's client opens this agency's overview instead.
-        requestedClientId != null && inAgency && !inAgency(requestedClientId)
-        ? null
-        : requestedClientId;
+      : // A link to a client outside this view opens the overview instead.
+        requestedClientId != null && visible.has(requestedClientId)
+        ? requestedClientId
+        : null;
 
-  const [initial, clientOptions] = await Promise.all([
-    getAnalyticsOverview(coerceWindow(sp.window), undefined, initialClientId),
-    listMagnetClientsForPicker(),
-  ]);
+  const initial = await getAnalyticsOverview(coerceWindow(sp.window), undefined, initialClientId);
 
   // The dashboard layout's <main> already carries the `app-canvas` class —
   // every page inside the dashboard gets the lifted-glass theme by default.

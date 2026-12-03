@@ -11,7 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 
 export type ClientFilterOption = {
-  id: number;
+  id: string;
   businessName: string;
   clientName: string | null;
 };
@@ -23,9 +23,9 @@ export function ClientFilterChip({
   disabled,
   locked = false,
 }: {
-  value: number | null;
+  value: string | null;
   options: ClientFilterOption[];
-  onChange: (id: number | null) => void;
+  onChange: (id: string | null) => void;
   disabled?: boolean;
   /** When true, the chip enforces "scoped to a specific client": the
    *  "All clients" option and the clear (×) button are hidden. CLIENT
@@ -52,7 +52,7 @@ export function ClientFilterChip({
     );
   }, [options, filter]);
 
-  const pick = (id: number | null) => {
+  const pick = (id: string | null) => {
     onChange(id);
     setOpen(false);
     setFilter("");

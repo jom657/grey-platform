@@ -50,7 +50,7 @@ function parseColumns(raw: unknown): ColumnInput[] | null {
     if (!name) continue;
     const color =
       typeof obj.color === "string" && obj.color.trim() ? obj.color.trim() : "#6366f1";
-    out.push({ name, color });
+    out.push({ name, color, ...(obj.isDone === true && { isDone: true }) });
   }
   return out;
 }
@@ -131,7 +131,7 @@ function parseTasks(raw: unknown): TaskInput[] | null {
 //   name: string,                            // required
 //   description?: string,
 //   createdById: string,                     // required, must be an existing user
-//   columns?: [{ name, color? }],            // defaults to To Do / In Progress / Done
+//   columns?: [{ name, color?, isDone? }],            // defaults to To Do / In Progress / Done
 //   tasks?: [{
 //     title, columnName, description?, priority?, dueDays?,
 //     assigneeIds?, departmentIds?, defaultEmailTemplateId?,

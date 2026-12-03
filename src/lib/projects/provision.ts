@@ -1,8 +1,9 @@
 import { ProjectKind } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { releasePortalUsersOnClientChange, snapshotProjectClients } from "@/lib/agencies/portal-access";
 import { newClientEmailError } from "@/lib/clients/new-client";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
-import { dropPortalAccessForProject } from "@/lib/agencies/portal-access";
+import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import {
   ClientAgencyConflictError,
   addProjectServices,
@@ -130,7 +131,7 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
   const clientDedupKey = kind === ProjectKind.CLIENT ? buildClientDedupKey(clientEmail, name) : null;
 
   /** Link a found project to a client under this agency and merge services. */
-  type Found = { clientAccountId: string | null; clientAccount: { agencyId: string } | null };
+  type Found = { agencyId: string; clientAccountId: string | null; clientAccount: { agencyId: string } | null };
   const mergeInto = async (
     projectId: string,
     extra: { adopted?: true } = {},
@@ -140,7 +141,7 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
       known ??
       (await prisma.project.findUnique({
         where: { id: projectId },
-        select: { clientAccountId: true, clientAccount: { select: { agencyId: true } } },
+        select: { agencyId: true, clientAccountId: true, clientAccount: { select: { agencyId: true } } },
       }));
     if (p?.clientAccount && agency && p.clientAccount.agencyId !== agency.id) {
       throw new ProvisionError(
@@ -148,16 +149,27 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
         409,
       );
     }
+    // A client-less project only joins another agency from the house (the team's own work).
+    if (p && !p.clientAccount && agency && p.agencyId !== agency.id && p.agencyId !== HOUSE_AGENCY_ID) {
+      throw new ProvisionError("This project belongs to another agency. Check the details.", 409);
+    }
     let clientAccountId = p?.clientAccountId ?? null;
     if (!clientAccountId && agency) {
       const ensured = await withAgencyConflict(() =>
         ensureClientAccount({ businessName: name, contactEmail: clientEmail, contactName, agencyId: agency!.id }),
       );
       clientAccountId = ensured.id;
-      await prisma.project.update({ where: { id: projectId }, data: { clientAccountId } });
+      // The project takes its client's agency (the composite FK requires it).
+      // Portal users of the project's earlier (client-less) life don't carry
+      // over (E2 review); one transaction with the client write.
+      const linkedClientId = clientAccountId;
+      const agencyId = agency.id;
+      await prisma.$transaction(async (tx) => {
+        const before = await snapshotProjectClients([projectId], tx);
+        await tx.project.update({ where: { id: projectId }, data: { clientAccountId: linkedClientId, agencyId } });
+        await releasePortalUsersOnClientChange(before, tx);
+      });
     }
-    // An old project adopted for a white-label client may still have portal users.
-    if (agency?.kind === "WHITE_LABEL") await dropPortalAccessForProject(projectId);
     const added = serviceCodes.length > 0 && clientAccountId ? await addProjectServices(projectId, serviceCodes) : 0;
     const rows = await listProjectServiceRows(projectId);
     return {
@@ -184,14 +196,14 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
     });
     const match = sameAgency.find((c) => normalizeBusinessName(c.businessName) === wantName);
     if (match?.project) {
-      return mergeInto(match.project.id, {}, { clientAccountId: match.id, clientAccount: { agencyId: agency.id } });
+      return mergeInto(match.project.id, {}, { agencyId: agency.id, clientAccountId: match.id, clientAccount: { agencyId: agency.id } });
     }
   }
 
   if (clientDedupKey) {
     const existing = await prisma.project.findUnique({
       where: { clientDedupKey },
-      select: { id: true, clientAccountId: true, clientAccount: { select: { agencyId: true } } },
+      select: { id: true, agencyId: true, clientAccountId: true, clientAccount: { select: { agencyId: true } } },
     });
     if (existing) return mergeInto(existing.id, {}, existing);
   }
@@ -201,11 +213,18 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
   if (clientEmail && clientDedupKey) {
     const keyless = await prisma.project.findMany({
       where: { clientDedupKey: null, clientUsers: { some: { email: clientEmail } } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, clientAccount: { select: { agencyId: true } } },
     });
     const wantName = normalizeBusinessName(name);
     const match = keyless.find((p) => normalizeBusinessName(p.name) === wantName);
     if (match) {
+      // Check the agency before writing anything to the matched project.
+      if (match.clientAccount && agency && match.clientAccount.agencyId !== agency.id) {
+        throw new ProvisionError(
+          "This project's client is under another agency. Move it there first, or check the details.",
+          409,
+        );
+      }
       let adopted = true;
       try {
         await prisma.project.update({ where: { id: match.id }, data: { clientEmail, clientDedupKey } });
@@ -244,6 +263,8 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
         description,
         ownerId,
         kind,
+        // Its client's agency; an internal project is the team's own (house) work.
+        agencyId: agency?.id ?? HOUSE_AGENCY_ID,
         ...(clientAccountId && { clientAccountId }),
         ...(clientEmail && kind === ProjectKind.CLIENT && { clientEmail }),
         ...(clientDedupKey && { clientDedupKey }),

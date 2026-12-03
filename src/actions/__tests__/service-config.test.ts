@@ -36,7 +36,7 @@ it("rejects an unknown package", async () => {
   expect(mAny.servicePackageConfig.upsert).not.toHaveBeenCalled();
 });
 
-it("parses the drive url to a folder id on upsert", async () => {
+it("no longer writes a Drive template on upsert (the platform creates folders, drive.file)", async () => {
   mAny.servicePackageConfig.upsert.mockResolvedValue({});
   const res = await upsertServicePackageConfig({
     code: "PACKAGES",
@@ -46,6 +46,8 @@ it("parses the drive url to a folder id on upsert", async () => {
   });
   expect(res.ok).toBe(true);
   const arg = mAny.servicePackageConfig.upsert.mock.calls[0][0];
-  expect(arg.create.driveTemplateFolderId).toBe("1AbcABCdefDEFghiGHIjklJKLmnoMNO12");
+  expect(arg.create).not.toHaveProperty("driveTemplateFolderId");
+  expect(arg.update).not.toHaveProperty("driveTemplateFolderId");
+  expect(arg.create.templateIds).toEqual(["t1"]);
   expect(arg.where).toEqual({ code_packageKey: { code: "PACKAGES", packageKey: "foundation" } });
 });

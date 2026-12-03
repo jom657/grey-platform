@@ -6,10 +6,7 @@ import prisma from '@/lib/prisma'
 import { requireProjectMembership } from '@/lib/agents/auth'
 import { TaskEmailTemplate } from '@/lib/email-templates/task-email/task-email'
 import { renderMarkdownToHtml } from '@/lib/markdown'
-
-const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
-const AGENCY_LOGO_URL = process.env.AGENCY_LOGO_URL ?? null
-const AGENCY_PRIMARY_COLOR = process.env.AGENCY_PRIMARY_COLOR ?? '#0EA5E9'
+import { brandForContext, CLIENT_MAIL_ACCENT } from '@/lib/platform/agency-brand'
 
 const InputSchema = z.object({
   taskId: z.string(),
@@ -63,11 +60,13 @@ export async function POST(req: NextRequest) {
     }))
 
   const bodyHtml = renderMarkdownToHtml(parsed.data.bodyMarkdown)
+  // Previewed in the project's agency's brand, as it is sent (E2).
+  const brand = await brandForContext({ projectId })
   const html = await render(
     React.createElement(TaskEmailTemplate, {
-      agencyName: AGENCY_NAME,
-      agencyLogoUrl: AGENCY_LOGO_URL,
-      agencyPrimaryColor: AGENCY_PRIMARY_COLOR,
+      agencyName: brand.name,
+      agencyLogoUrl: brand.logoUrl,
+      agencyPrimaryColor: CLIENT_MAIL_ACCENT,
       clientName: ctx.client.name,
       subject: parsed.data.subject,
       bodyHtml,

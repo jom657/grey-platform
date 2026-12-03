@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { usePlatformBrand } from "@/components/shared/brand-context";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -71,7 +72,7 @@ function keyState(k: MuseKeyRow): { label: string; tone: string; usable: boolean
 }
 
 /** Plain-words message the team texts to an owner who sets MagBot up alone. */
-export function buildSetupMessage(openApiUrl: string, token: string, keyLabel: string): string {
+export function buildSetupMessage(openApiUrl: string, token: string, keyLabel: string, connectorName: string): string {
   const first = keyLabel.replace(/'s\b.*$/i, "").trim().split(/\s+/)[0];
   const hi = first && !/^client$/i.test(first) ? `Hi ${first}` : "Hi";
   return [
@@ -79,9 +80,9 @@ export function buildSetupMessage(openApiUrl: string, token: string, keyLabel: s
     "",
     `1. Paste this link: ${openApiUrl}`,
     `2. When it asks how to sign in, pick API key and paste this key: ${token}`,
-    "3. Name it Magnet Marketing and tap Save.",
+    `3. Name it ${connectorName} and tap Save.`,
     "",
-    `Then ask MagBot: "Use Magnet Marketing and tell me what I still need to do." Please keep the key private. Reply here if you get stuck and we will do it with you on a quick call.`,
+    `Then ask MagBot: "Use ${connectorName} and tell me what I still need to do." Please keep the key private. Reply here if you get stuck and we will do it with you on a quick call.`,
   ].join("\n");
 }
 
@@ -113,6 +114,7 @@ export function MuseConnectorPanel({ projectId, frame = "plain" }: { projectId: 
   const [keys, setKeys] = useState<MuseKeyRow[]>([]);
   const [activity, setActivity] = useState<MuseActivityRow[]>([]);
   const [openApiUrl, setOpenApiUrl] = useState("");
+  const { houseName } = usePlatformBrand(); // TODO(brand): use the client's agency brand
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [issued, setIssued] = useState<{ token: string; label: string } | null>(null);
@@ -311,7 +313,7 @@ export function MuseConnectorPanel({ projectId, frame = "plain" }: { projectId: 
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <CopyButton
-                  value={buildSetupMessage(openApiUrl, issued.token, issued.label)}
+                  value={buildSetupMessage(openApiUrl, issued.token, issued.label, houseName)}
                   label="Copy setup message"
                   icon="message"
                 />
@@ -320,8 +322,8 @@ export function MuseConnectorPanel({ projectId, frame = "plain" }: { projectId: 
               <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
                 <li>In the client&apos;s Muse: Settings → Connectors → Add custom connector.</li>
                 <li>Paste the OpenAPI URL, then the key (API key / Bearer token).</li>
-                <li>Name it Magnet Marketing and save.</li>
-                <li>Ask MagBot to &quot;use Magnet Marketing and tell me what I still need to do&quot;.</li>
+                <li>Name it {houseName} and save.</li>
+                <li>Ask MagBot to &quot;use {houseName} and tell me what I still need to do&quot;.</li>
               </ol>
             </div>
           )}

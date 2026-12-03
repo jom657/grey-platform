@@ -29,9 +29,11 @@ export const clientAccountPatchSchema = z.object({
   gaId: optStr(255),
   fbAccountId: optStr(255),
   googleAdsId: optStr(255),
-  lsaCustomerId: optStr(255),
   ghlLocationId: optStr(255),
-  gbpLocationIds: optStr(2048),
+  // No lsaCustomerId / gbpLocationIds: on an existing client those ids are
+  // edited only on the Data sources card (ClientDataSourceId). A patch that
+  // carries them has them stripped here, so a stale form, MCP or REST call
+  // can't deactivate ids set on the card.
   // Links & dashboards
   services: optStr(1024),
   clientDrive: optStr(1024),
@@ -57,6 +59,10 @@ export const clientAccountCreateSchema = clientAccountPatchSchema.extend({
   // Moving an existing client is a separate action (setClientAgency), so the
   // shared patch path and the MCP tool can't do it.
   agencyId: z.string().min(1, "Choose an agency"),
+  // A new client may start with ids (it has none to clobber); after that the
+  // Data sources card owns them.
+  lsaCustomerId: optStr(255),
+  gbpLocationIds: optStr(2048),
 });
 
 export type ClientAccountCreate = z.infer<typeof clientAccountCreateSchema>;

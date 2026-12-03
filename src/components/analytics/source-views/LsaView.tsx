@@ -17,7 +17,7 @@ import {
   fmtPct,
 } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
-import type { LsaSection as LsaData } from "@/lib/magnet/detailed-types";
+import type { LsaSection as LsaData } from "@/lib/analytics/detailed-types";
 
 export function LsaView({
   data,
@@ -145,14 +145,16 @@ export function LsaView({
           data={data.byStatus.map((r) => ({ label: r.lead_status, value: r.count }))}
           color="var(--accent, #18cfe3)"
         />
-        <BreakdownCard
-          title="Credit decision"
-          data={data.byCreditState.map((r) => ({
-            label: r.credit_state,
-            value: r.count,
-          }))}
-          color="var(--c-spend, #d1b46f)"
-        />
+        {data.byCreditState && (
+          <BreakdownCard
+            title="Credit decision"
+            data={data.byCreditState.map((r) => ({
+              label: r.credit_state,
+              value: r.count,
+            }))}
+            color="var(--c-spend, #d1b46f)"
+          />
+        )}
         <BreakdownCard
           title="Top services"
           data={data.byService.slice(0, 6).map((r) => ({

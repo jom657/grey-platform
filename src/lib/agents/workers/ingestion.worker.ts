@@ -1,5 +1,5 @@
 import { Worker } from 'bullmq'
-import { getRedisConnection } from '@/lib/agents/queue'
+import { getWorkerRedisConnection } from '@/lib/agents/queue'
 import { ingestDocument } from '@/lib/agents/ingestion/pipeline'
 
 export function startIngestionWorker() {
@@ -11,7 +11,7 @@ export function startIngestionWorker() {
       await ingestDocument(documentId)
       console.log('[ingestion-worker] done:', documentId)
     },
-    { connection: getRedisConnection(), concurrency: 2 }
+    { connection: getWorkerRedisConnection(), concurrency: 2 }
   )
   worker.on('failed', (job, err) =>
     console.error('[ingestion-worker] failed:', job?.id, err.message)

@@ -6,7 +6,7 @@
 
 import { Bot, ExternalLink, Inbox } from "lucide-react";
 import { AnalyticsCard } from "./AnalyticsCard";
-import type { OverallAnalysis } from "@/lib/magnet/analysis-types";
+import type { OverallAnalysis } from "@/lib/analytics/analysis-types";
 
 export function HeadlineReadCard({
   analysis,

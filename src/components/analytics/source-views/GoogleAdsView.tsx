@@ -25,7 +25,7 @@ import {
   fmtPct,
 } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
-import type { GoogleAdsSection as GoogleAdsData } from "@/lib/magnet/detailed-types";
+import type { GoogleAdsSection as GoogleAdsData } from "@/lib/analytics/detailed-types";
 
 type SortKey = "cost" | "clicks" | "conv" | "cpa";
 
@@ -148,9 +148,13 @@ export function GoogleAdsView({
         />
         <SourceKpiCard
           label="Impr. share"
-          value={fmtPct(s.search_impression_share, 1)}
+          value={s.search_impression_share == null ? "—" : fmtPct(s.search_impression_share, 1)}
           context={
-            p ? `vs ${fmtPct(p.search_impression_share, 1)} prior` : undefined
+            s.search_impression_share == null
+              ? "Not available"
+              : p && p.search_impression_share != null
+                ? `vs ${fmtPct(p.search_impression_share, 1)} prior`
+                : undefined
           }
           current={s.search_impression_share}
           prior={p?.search_impression_share}

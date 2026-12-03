@@ -47,7 +47,7 @@ export type PhotoConfigInput = {
 export async function geocodeCity(city: string, state: string): Promise<{ lat: number; lng: number } | null> {
   const qs = new URLSearchParams({ city, state, country: "us", format: "json", limit: "1" });
   const res = await fetch(`https://nominatim.openstreetmap.org/search?${qs}`, {
-    headers: { "User-Agent": `MagnetOS (${process.env.NEXT_PUBLIC_APP_URL ?? "magnetos"})` },
+    headers: { "User-Agent": `SiteGeocoder (${process.env.NEXT_PUBLIC_APP_URL ?? "magnetos"})` },
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) return null;

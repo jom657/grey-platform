@@ -6,10 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CheckCircle2, XCircle, Loader2, Mail, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { usePlatformBrand } from "@/components/shared/brand-context";
 
 type UnsubscribeStatus = "loading" | "confirm" | "success" | "error";
 
 function UnsubscribeContent() {
+  const brandName = usePlatformBrand().name;
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
   const [status, setStatus] = useState<UnsubscribeStatus>("confirm");
@@ -92,7 +94,7 @@ function UnsubscribeContent() {
           <div>
             <p className="font-medium text-lg">Successfully unsubscribed</p>
             <p className="text-muted-foreground mt-1">
-              You will no longer receive email notifications from MagnetOS.
+              You will no longer receive email notifications from {brandName}.
             </p>
           </div>
           <p className="text-sm text-muted-foreground">

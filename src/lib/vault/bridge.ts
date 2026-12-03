@@ -1,3 +1,4 @@
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 // Typed client for the vault-bridge on srv1176248 (claude-sidecar/vault-bridge).
 // Two tokens: the client token (collections, client logins, client reveal) and
 // the agency token (company list + reveal). Responses are never cached.
@@ -48,13 +49,24 @@ async function call<T>(path: string, init: { method?: string; body?: unknown; ag
   return j as T;
 }
 
+/** Safe mode for vault writes; returns a rejected promise so the arrow exports stay async. */
+function guardVault(target: string): Promise<never> | undefined {
+  try {
+    assertOutboundAllowed("vault", target);
+    return undefined;
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
 export const ensureCollection = (name: string) =>
-  call<{ id: string; name: string; created: boolean }>("/collections/ensure", { body: { name } });
+  guardVault(name) ?? call<{ id: string; name: string; created: boolean }>("/collections/ensure", { body: { name } });
 
 export const createLogin = (input: LoginInput & { password: string }, onDuplicate: "error" | "return") =>
-  call<{ itemId: string; collectionId: string; duplicate: boolean }>("/logins", { body: { ...input, onDuplicate } });
+  guardVault(input.collectionName) ?? call<{ itemId: string; collectionId: string; duplicate: boolean }>("/logins", { body: { ...input, onDuplicate } });
 
 export async function updateLogin(itemId: string, input: Partial<LoginInput> & { collectionName: string }): Promise<void> {
+  assertOutboundAllowed("vault", itemId);
   await call(`/logins/${encodeURIComponent(itemId)}`, { method: "PUT", body: input });
 }
 

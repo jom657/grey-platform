@@ -13,7 +13,7 @@
 // 0 (mid) with a delta pill showing the net move.
 
 import { AnalyticsCard } from "./AnalyticsCard";
-import type { ClientHealth, ClientHealthRow } from "@/lib/magnet/analysis-types";
+import type { ClientHealth, ClientHealthRow } from "@/lib/analytics/analysis-types";
 
 type PillarKey = "seo" | "paid" | "pipeline" | "brand";
 

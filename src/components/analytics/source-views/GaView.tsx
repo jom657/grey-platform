@@ -21,7 +21,7 @@ import {
   fmtPct,
 } from "../source-primitives";
 import type { SourceMeta } from "../source-registry";
-import type { GaSection as GaData } from "@/lib/magnet/detailed-types";
+import type { GaSection as GaData } from "@/lib/analytics/detailed-types";
 
 export function GaView({
   data,

@@ -68,18 +68,12 @@ export async function assignClientToProject(
 
   const project = await prisma.project.findUnique({
     where: { id: input.projectId },
-    select: {
-      id: true,
-      name: true,
-      clientAccount: { select: { agency: { select: { kind: true } } } },
-    },
+    select: { id: true, name: true },
   });
   if (!project) {
     throw new ClientAssignValidationError("Project not found", 404);
   }
-  if (project.clientAccount?.agency.kind === "WHITE_LABEL") {
-    throw new ClientAssignValidationError("White label clients don't get portal access", 409);
-  }
+  // Every agency's client gets portal access, branded by its agency (E2).
 
   // Dedup key for THIS project = client + this project's business name. A
   // client can be on many projects; the only collision is another project with

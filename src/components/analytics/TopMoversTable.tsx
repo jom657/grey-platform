@@ -12,8 +12,8 @@ import type {
   ClientHealth,
   ClientHealthRow,
   HealthGroup,
-} from "@/lib/magnet/analysis-types";
-import type { ClientRow } from "@/lib/magnet/types";
+} from "@/lib/analytics/analysis-types";
+import type { ClientRow } from "@/lib/analytics/types";
 
 const GROUP_LABEL: Record<HealthGroup, string> = {
   rank: "Rank",
@@ -111,14 +111,14 @@ export function TopMoversTable({
 }: {
   health: ClientHealth;
   /** Per-client spend / leads / sessions / gscClicks from
-   *  AnalyticsOverview.clients. Joined by magnetClientId — rows without
+   *  AnalyticsOverview.clients. Joined by clientId — rows without
    *  a matching ClientRow render '—' for those columns. */
   clients?: ClientRow[];
   /** Max rows to render. Defaults to the reference's 8. */
   limit?: number;
 }) {
-  const clientById = new Map<number, ClientRow>();
-  for (const c of clients ?? []) clientById.set(c.magnetClientId, c);
+  const clientById = new Map<string, ClientRow>();
+  for (const c of clients ?? []) clientById.set(c.clientId, c);
 
   // Sort by absolute composite-score distance from 50 (the flat midpoint).
   // Largest movers — up or down — bubble to the top.
@@ -166,7 +166,7 @@ export function TopMoversTable({
           {rows.map((row) => {
             const headline = pickHeadline(row);
             const tier = TIER_TONE[row.tier];
-            const c = clientById.get(row.magnetClientId);
+            const c = clientById.get(row.clientId);
             const scoreColor =
               row.score >= 70
                 ? "var(--pos, #36d399)"
@@ -175,7 +175,7 @@ export function TopMoversTable({
                   : "var(--neg, #f87171)";
             return (
               <tr
-                key={row.magnetClientId}
+                key={row.clientId}
                 className="transition-colors hover:bg-white/[0.02]"
               >
                 <Td>

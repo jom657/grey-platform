@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Sparkles, Zap, Brain, BookOpen, Layers, Bell } from "lucide-react";
+import { getPlatformBrand } from "@/lib/platform/brand";
 
 const FEATURES = [
   { icon: Layers,    label: "Kanban boards" },
@@ -16,6 +17,7 @@ export default function AuthLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const brandName = getPlatformBrand().name;
   return (
     <div className="relative flex min-h-screen overflow-hidden bg-background">
       {/* ───────────────────────────────────────────────────────────────── */}
@@ -92,7 +94,7 @@ export default function AuthLayout({
             </h1>
 
             <p className="max-w-md text-[15px] leading-[1.65] text-foreground/55">
-              MagnetOS unifies project management, client knowledge, AI agents,
+              {brandName} unifies project management, client knowledge, AI agents,
               and team chat — so nothing slips between the cracks.
             </p>
 
@@ -124,7 +126,7 @@ export default function AuthLayout({
               &ldquo;The OS we always wanted.&rdquo;
             </p>
             <p className="text-[11px] uppercase tracking-[0.14em] text-foreground/40">
-              &copy; {new Date().getFullYear()} Magnet Marketing
+              &copy; {new Date().getFullYear()} {brandName}
             </p>
           </div>
         </div>
@@ -160,7 +162,7 @@ export default function AuthLayout({
 
         {/* Mobile footer */}
         <p className="mt-10 text-[11px] uppercase tracking-[0.14em] text-muted-foreground lg:hidden">
-          &copy; {new Date().getFullYear()} Magnet Marketing
+          &copy; {new Date().getFullYear()} {brandName}
         </p>
       </main>
     </div>

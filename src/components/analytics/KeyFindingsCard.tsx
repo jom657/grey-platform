@@ -9,7 +9,7 @@ import { AnalyticsCard } from "./AnalyticsCard";
 import type {
   NarrativeBullet,
   NarrativeTone,
-} from "@/lib/magnet/analysis-types";
+} from "@/lib/analytics/analysis-types";
 
 type ToneSpec = {
   bg: string;

@@ -11,7 +11,7 @@
 //
 // "overview" is also registered so the tab bar can render its own pill.
 
-import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
+import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import { Bot, Sparkles, Gauge, Search, Link2, Store, type LucideIcon } from "lucide-react";
 

@@ -19,10 +19,10 @@ async function requireKeyAdmin(projectId: string): Promise<{ userId: string; whi
   if (user?.role !== "ADMIN" && user?.role !== "MANAGER") return { error: "Only admins and managers can manage Muse keys" };
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, clientAccount: { select: { agency: { select: { kind: true } } } } },
+    select: { id: true, agency: { select: { kind: true } } },
   });
   if (!project) return { error: "Project not found" };
-  return { userId: session.user.id, whiteLabel: project.clientAccount?.agency.kind === "WHITE_LABEL" };
+  return { userId: session.user.id, whiteLabel: project.agency.kind === "WHITE_LABEL" };
 }
 
 // Muse is branded as ours ("MagBot"), so white-label clients never get a key.

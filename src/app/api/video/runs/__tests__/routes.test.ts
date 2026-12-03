@@ -7,7 +7,10 @@ jest.mock("@/lib/prisma", () => ({
     videoVersion: { findFirst: jest.fn() },
   },
 }));
-jest.mock("@/lib/google-drive", () => ({ getDriveAccessToken: jest.fn(async () => "drive-token") }));
+jest.mock("@/lib/platform/client-drive", () => ({
+  ...jest.requireActual("@/lib/platform/client-drive"),
+  getClientDrive: jest.fn(async () => ({ account: "agency", drive: {}, accountEmail: null, accessToken: async () => "drive-token" })),
+}));
 jest.mock("@/lib/photos/drive", () => ({ fetchFullImage: jest.fn() }));
 jest.mock("@/lib/video-editor/drive-upload", () => ({
   createResumableUpload: jest.fn(async () => "https://upload.example/session"),

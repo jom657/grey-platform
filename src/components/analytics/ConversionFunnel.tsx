@@ -8,8 +8,8 @@
 // (e.g. "↓ 97%"). Bars use a left→fade gradient at the stage's brand color.
 
 import { AnalyticsCard } from "./AnalyticsCard";
-import type { OverviewKpis } from "@/lib/magnet/types";
-import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
+import type { OverviewKpis } from "@/lib/analytics/types";
+import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 
 export type FunnelStage = {
   stage: string;
@@ -35,7 +35,8 @@ export function deriveFunnel(
     { stage: "Impressions", value: impressions, color: "var(--c-organic, #36d399)" },
     { stage: "Clicks / Visits", value: clicks, color: "var(--accent, #18cfe3)" },
     { stage: "Leads", value: leads, color: "var(--c-leads, #18cfe3)" },
-    { stage: "Calls + Books", value: calls, color: "var(--c-calls, #b794f6)" },
+    // HighLevel calls aren't available until they're fetched: no stage, never a 0.
+    ...(kpis.calls.available ? [{ stage: "Calls + Books", value: calls, color: "var(--c-calls, #b794f6)" }] : []),
   ];
 }
 

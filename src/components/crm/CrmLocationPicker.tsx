@@ -19,6 +19,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { listLocationOptions, type LocationOption } from "@/actions/crm";
+import { useIsHidden } from "@/components/shared/modules-context";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -45,6 +46,7 @@ export function CrmLocationPicker({
   placeholder = "Link CRM sub-account",
   compact = false,
 }: Props) {
+  const crmHidden = useIsHidden()("/admin/integrations/crm");
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<LocationOption[] | null>(null);
   const [filter, setFilter] = useState("");
@@ -142,12 +144,14 @@ export function CrmLocationPicker({
             {!loading && filtered.length === 0 && options?.length === 0 && (
               <div className="px-3 py-4 text-[12px] text-muted-foreground text-center space-y-2">
                 <p>No HighLevel sub-accounts connected yet.</p>
-                <a
-                  href="/admin/integrations/crm"
-                  className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
-                >
-                  Connect one →
-                </a>
+                {!crmHidden && (
+                  <a
+                    href="/admin/integrations/crm"
+                    className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
+                  >
+                    Connect one →
+                  </a>
+                )}
               </div>
             )}
             {!loading && filtered.length === 0 && (options?.length ?? 0) > 0 && (

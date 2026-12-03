@@ -10,6 +10,7 @@
 // propagate — the action layer decides whether to surface or swallow.
 
 import { crmFetchJson } from "./client";
+import { assertOutboundAllowed } from "@/lib/platform/outbound";
 
 /** What the conversation-list panel renders per row. We project just
  *  the fields the UI uses; HighLevel returns ~30 fields per row but
@@ -196,6 +197,7 @@ export async function sendMessage(args: {
   /** Email-only — ignored on other channels. */
   subject?: string;
 }): Promise<{ messageId: string }> {
+  assertOutboundAllowed("crm", args.contactId);
   // HighLevel's send endpoint accepts a single payload with a `type`
   // field. We translate our friendlier enum to their token form.
   const typeToken: Record<SendChannel, string> = {

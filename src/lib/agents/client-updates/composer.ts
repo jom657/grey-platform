@@ -5,8 +5,13 @@ import { executePatterns } from './pattern-executor'
 import { runFinalAssembly } from './final-assembly'
 import { getOrCreateGenericPatternSkill } from './generic-skill'
 import type { ComposeInput, DraftPayload, TaskBreakdownEntry, TaskCategory } from './types'
+import { brandForContext } from '@/lib/platform/agency-brand'
 
-const AGENCY_NAME = process.env.AGENCY_NAME ?? 'Magnet Marketing'
+// The agency the update is signed by: the project's agency brand, the same for
+// every agency (E2: the email goes out in that agency's name).
+async function agencyNameForProject(projectId: string): Promise<string> {
+  return (await brandForContext({ projectId })).name
+}
 
 export async function composeClientUpdate(input: ComposeInput): Promise<DraftPayload> {
   // 1. Load context
@@ -125,7 +130,7 @@ export async function composeClientUpdate(input: ComposeInput): Promise<DraftPay
     clientName: client.name,
     toneOfVoice: client.toneOfVoice,
     targetAudience: client.targetAudience,
-    agencyName: AGENCY_NAME,
+    agencyName: await agencyNameForProject(input.projectId),
     triggeredByName: triggeredBy?.name ?? null,
     taskBreakdown,
     patternStatements: successfulStatements,

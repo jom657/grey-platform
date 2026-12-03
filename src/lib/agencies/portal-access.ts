@@ -1,62 +1,66 @@
+// Portal access follows the client (E2 review ruling). When a project's
+// clientAccountId changes (linked to another client, re-linked, or unlinked),
+// the previous client's portal users lose access to that project: nothing
+// carries over to the new client, whichever agency either is in. Their queued
+// email about the project is skipped, and a CLIENT user left with no project is
+// switched off so it can't ask for a sign-in code.
+//
+// Callers run the snapshot, the client write and the release in one
+// transaction (pass `tx`), so a failure rolls back both. The release is
+// idempotent: running it again finds no portal users left to drop.
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 
+type Db = Prisma.TransactionClient | typeof prisma;
+
+export type ProjectClientSnapshot = Map<string, string | null>;
+
+/** Each project's current client, taken before a write that may change it. */
+export async function snapshotProjectClients(projectIds: string[], db: Db = prisma): Promise<ProjectClientSnapshot> {
+  const ids = [...new Set(projectIds.filter(Boolean))];
+  if (ids.length === 0) return new Map();
+  const rows = await db.project.findMany({ where: { id: { in: ids } }, select: { id: true, clientAccountId: true } });
+  return new Map(rows.map((r) => [r.id, r.clientAccountId]));
+}
+
+/** Projects holding a client right now (to snapshot before unlinking it). */
+export async function projectIdsOfClient(clientAccountId: string, db: Db = prisma): Promise<string[]> {
+  const rows = await db.project.findMany({ where: { clientAccountId }, select: { id: true } });
+  return rows.map((r) => r.id);
+}
+
 /**
- * White-label clients never get portal access from us. Called wherever a client
- * can become white-label for a project: the client moving to an agency, or a
- * project being linked to an agency's client. The users are kept (a person can
- * be a client on other, house projects), but:
- * - their queued email about these projects is cancelled, and
- * - a portal user left with no project at all is switched off, so they can't
- *   ask for a login code and get an email from us.
- * Returns how many links were removed.
+ * After the write: every project whose client changed since `before` drops
+ * its portal users. Returns how many links were removed (0 when run again).
  */
-export async function dropPortalAccessIfWhiteLabel(clientAccountId: string, agencyId: string): Promise<number> {
-  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true } });
-  if (agency?.kind !== "WHITE_LABEL") return 0;
-
-  const projects = await prisma.project.findMany({
-    where: { clientAccountId },
-    select: { id: true, clientUsers: { select: { id: true } } },
+export async function releasePortalUsersOnClientChange(before: ProjectClientSnapshot, db: Db = prisma): Promise<number> {
+  if (before.size === 0) return 0;
+  const now = await db.project.findMany({
+    where: { id: { in: [...before.keys()] } },
+    select: { id: true, clientAccountId: true, clientUsers: { select: { id: true } } },
   });
-  return dropUsers(projects);
-}
-
-/** Same, for one project just linked to a client (Clients page, analytics, onboarding). */
-export async function dropPortalAccessForProject(projectId: string): Promise<number> {
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    select: {
-      id: true,
-      clientUsers: { select: { id: true } },
-      clientAccount: { select: { agency: { select: { kind: true } } } },
-    },
-  });
-  if (project?.clientAccount?.agency.kind !== "WHITE_LABEL") return 0;
-  return dropUsers([project]);
-}
-
-async function dropUsers(projects: { id: string; clientUsers: { id: string }[] }[]): Promise<number> {
+  let removed = 0;
   const userIds = new Set<string>();
-  const projectIds: string[] = [];
-  for (const p of projects) {
-    if (p.clientUsers.length === 0) continue;
-    await prisma.project.update({
+  const changed: string[] = [];
+  for (const p of now) {
+    if (before.get(p.id) === p.clientAccountId || p.clientUsers.length === 0) continue;
+    await db.project.update({
       where: { id: p.id },
       data: { clientUsers: { disconnect: p.clientUsers.map((u) => ({ id: u.id })) } },
     });
-    projectIds.push(p.id);
+    changed.push(p.id);
+    removed += p.clientUsers.length;
     p.clientUsers.forEach((u) => userIds.add(u.id));
   }
   if (userIds.size === 0) return 0;
-
   const ids = [...userIds];
-  await prisma.emailQueue.updateMany({
-    where: { status: "PENDING", userId: { in: ids }, projectId: { in: projectIds } },
-    data: { status: "SKIPPED", error: "White label client" },
+  await db.emailQueue.updateMany({
+    where: { status: "PENDING", userId: { in: ids }, projectId: { in: changed } },
+    data: { status: "SKIPPED", error: "Project moved to another client" },
   });
-  await prisma.user.updateMany({
+  await db.user.updateMany({
     where: { id: { in: ids }, role: "CLIENT", clientOf: { none: {} } },
     data: { isActive: false },
   });
-  return projects.reduce((n, p) => n + p.clientUsers.length, 0);
+  return removed;
 }

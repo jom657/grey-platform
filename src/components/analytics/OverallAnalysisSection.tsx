@@ -19,7 +19,7 @@ import type {
   HealthGroup,
   NarrativeBullet,
   OverallAnalysis,
-} from "@/lib/magnet/analysis-types";
+} from "@/lib/analytics/analysis-types";
 
 const GROUP_LABEL: Record<HealthGroup, string> = {
   rank: "Rank",
@@ -121,7 +121,7 @@ function MovementList({
   return (
     <ul className="space-y-2">
       {rows.map((r, i) => (
-        <MovementRow key={r.magnetClientId} row={r} rank={i + 1} variant={variant} />
+        <MovementRow key={r.clientId} row={r} rank={i + 1} variant={variant} />
       ))}
     </ul>
   );

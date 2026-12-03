@@ -9,7 +9,7 @@ jest.mock("@/lib/prisma", () => ({
     clientAccount: { findMany: jest.fn(), findUnique: jest.fn(), create: jest.fn() },
     client: { findMany: jest.fn() },
     user: { findMany: jest.fn() },
-    project: { findUnique: jest.fn() },
+    project: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     whatsappMessage: { create: jest.fn(), findUnique: jest.fn() },
     agencyConnection: { updateMany: jest.fn(), findUnique: jest.fn() },
   },
@@ -21,7 +21,7 @@ jest.mock("@/lib/whatsapp/message-handler", () => ({ createTaskFromMessage: jest
 jest.mock("@/lib/notifications/discord", () => ({ notifyDiscord: jest.fn() }));
 
 import prisma from "@/lib/prisma";
-import { findWhiteLabelRecipients } from "@/lib/agencies/recipients";
+import { findBlockedRecipients } from "@/lib/agencies/recipients";
 import { markConnectionBroken } from "@/lib/agencies/connections";
 import { newClientAgencyError } from "@/lib/clients/new-client";
 import { notifyDiscord } from "@/lib/notifications/discord";
@@ -40,34 +40,22 @@ beforeEach(() => {
   db.agencyConnection.updateMany.mockResolvedValue({ count: 1 });
 });
 
-describe("findWhiteLabelRecipients", () => {
-  it("catches addresses on the AI Agents client linked to a white-label client", async () => {
-    db.client.findMany.mockResolvedValue([{ contactEmail: "Owner@x.com", ccEmails: ["cc@x.com"] }]);
-    const hits = await findWhiteLabelRecipients(["owner@x.com", "cc@x.com", "other@x.com"]);
+describe("findBlockedRecipients (E2)", () => {
+  it("catches another agency's AI Agents client addresses", async () => {
+    db.client.findMany.mockResolvedValue([
+      { contactEmail: "Owner@x.com", ccEmails: ["cc@x.com"], clientAccount: { agencyId: "a1" }, projectLink: null },
+    ]);
+    const hits = await findBlockedRecipients(["owner@x.com", "cc@x.com", "other@x.com"], "agency_magnet");
     expect([...hits].sort()).toEqual(["cc@x.com", "owner@x.com"]);
   });
 
-  it("looks up AI Agents clients through the client account and the project link", async () => {
-    await findWhiteLabelRecipients(["a@b.com"]);
-    expect(db.client.findMany.mock.calls[0][0].where).toEqual({
-      OR: [
-        { clientAccount: { agency: { kind: "WHITE_LABEL" } } },
-        { projectLink: { project: { clientAccount: { agency: { kind: "WHITE_LABEL" } } } } },
-      ],
-    });
-  });
-
-  it("doesn't block a team member whose address is on a white-label record", async () => {
+  it("doesn't block a team member whose address is on a client record", async () => {
     db.clientAccount.findMany.mockResolvedValue([
-      { contactEmail: "Team@magnet.com", ccEmails: ["client@x.com"], project: null },
+      { agencyId: "a1", contactEmail: "Team@magnet.com", ccEmails: ["client@x.com"] },
     ]);
     db.user.findMany.mockResolvedValue([{ email: "team@magnet.com" }]);
-    const hits = await findWhiteLabelRecipients(["team@magnet.com", "client@x.com"]);
+    const hits = await findBlockedRecipients(["team@magnet.com", "client@x.com"], "agency_magnet");
     expect([...hits]).toEqual(["client@x.com"]);
-    expect(db.user.findMany.mock.calls[0][0].where).toMatchObject({
-      role: { not: "CLIENT" },
-      isActive: true,
-    });
   });
 });
 

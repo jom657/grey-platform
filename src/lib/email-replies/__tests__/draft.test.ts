@@ -16,6 +16,7 @@ jest.mock("@/lib/email-replies/gmail", () => ({
 jest.mock("@/lib/agents/skills/sidecar", () => ({ runSidecarPrompt: jest.fn() }));
 jest.mock("@/lib/clients/brain-context", () => ({ buildClientContext: jest.fn(async () => "Plumber in Tampa") }));
 jest.mock("@/lib/email-replies/queue", () => ({ enqueueDraft: jest.fn() }));
+jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand: jest.fn(async () => ({ name: "Acme Agency", logoUrl: null })) }));
 
 import prisma from "@/lib/prisma";
 import { readThread, type ThreadMessage } from "@/lib/email-replies/gmail";
@@ -35,7 +36,7 @@ const TASK = {
   sourceFromEmail: "bob@acme.com",
   sourceKind: "email",
   projectId: "p1",
-  project: { clientAccountId: "ca1", clientAccount: { businessName: "Acme Plumbing" } },
+  project: { clientAccountId: "ca1", clientAccount: { businessName: "Acme Plumbing" }, agencyId: "agency_magnet" },
   comments: [{ content: "📧 Follow-up email from bob@acme.com\n\nAlso the footer phone.", createdAt: new Date("2026-10-02") }],
 };
 const clientMsg: ThreadMessage = {
@@ -53,11 +54,13 @@ const clientMsg: ThreadMessage = {
 beforeEach(() => {
   jest.clearAllMocks();
   process.env.GMAIL_USER_EMAIL = "info@magnetmarketingseo.com";
+  // No built-in own address any more (E2 review): the agency domain comes from the env here.
+  process.env.AGENCY_EMAIL_DOMAINS = "magnetmarketingseo.com";
   db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
   db.task.findUnique.mockResolvedValue(TASK);
   db.task.findMany.mockResolvedValue([
-    { title: "Rewrite About page", updatedAt: new Date(), column: { name: "In Progress" } },
-    { title: "Speed fix", updatedAt: new Date(), column: { name: "Done" } },
+    { title: "Rewrite About page", completedAt: null, column: { name: "In Progress" } },
+    { title: "Speed fix", completedAt: new Date(), column: { name: "Done" } },
   ]);
   db.emailReply.findMany.mockResolvedValue([]);
   db.emailReply.findUnique.mockResolvedValue({ id: "r1", taskId: "t1", status: "DRAFTING", note: null, createdAt: new Date() });

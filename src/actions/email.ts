@@ -1,7 +1,16 @@
 "use server";
 
 import prisma from "@/lib/prisma";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import { sendEmail, getUnsubscribeUrl, getTaskUrl, getProjectUrl, getAppUrl } from "@/lib/email";
+import {
+  digestGroupsForUser,
+  emailBrandForUser,
+  emailContextForUser,
+  queueAgencyWhere,
+  taskAgencyWhere,
+  type DigestGroup,
+} from "@/lib/email-context";
 import { EmailType, EmailStatus, EmailFrequency } from "@prisma/client";
 import {
   TaskAssignedEmail,
@@ -21,6 +30,7 @@ import {
   type DigestTask,
   type WeeklyStats,
 } from "@/lib/email-templates";
+import { withEmailBrand } from "@/lib/email-templates/base-layout";
 import { format, formatDistanceToNow, subDays, startOfWeek, endOfWeek } from "date-fns";
 import {
   canReceiveNotification,
@@ -148,7 +158,7 @@ function getEmailSubject(type: EmailType, metadata?: Record<string, unknown>): s
       return `[${projectName || "Project"}] Changes requested: ${item}`;
     }
     default:
-      return "MagnetOS Notification";
+      return `${getPlatformBrand().name} Notification`;
   }
 }
 
@@ -621,10 +631,20 @@ async function sendEmailNow(
         throw new Error(`Unsupported email type: ${type}`);
     }
 
+    // Team members get team email; a CLIENT user's goes as the agency of the
+    // project it is about (the task's project when only a task is given), in
+    // that agency's brand (E2).
+    const aboutProjectId =
+      data.projectId ??
+      (data.taskId
+        ? (await prisma.task.findUnique({ where: { id: data.taskId }, select: { projectId: true } }))?.projectId
+        : null);
+    const context = await emailContextForUser(userId, aboutProjectId);
     const result = await sendEmail({
       to: userEmail,
       subject,
-      react: emailComponent,
+      react: withEmailBrand(emailComponent, await emailBrandForUser(context)),
+      context,
     });
 
     return result;
@@ -750,6 +770,18 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
   let errors = 0;
 
   for (const prefs of users) {
+    // A CLIENT user gets one digest per agency they are a client of, each in
+    // that agency's name and about that agency's projects only (E2). Everyone
+    // else gets one team digest.
+    let groups: DigestGroup[];
+    try {
+      groups = await digestGroupsForUser(prefs.userId);
+    } catch (error) {
+      console.error(`Failed to load digest groups for user ${prefs.userId}:`, error);
+      errors++;
+      continue;
+    }
+    for (const group of groups) {
     try {
       // ── Queued reactive emails (comments, mentions, assignments) ──────────
       const pendingEmails = await prisma.emailQueue.findMany({
@@ -757,6 +789,7 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
           userId: prefs.userId,
           status: "PENDING",
           type: { notIn: ["DAILY_DIGEST", "WEEKLY_DIGEST"] },
+          ...queueAgencyWhere(group.agencyId, group.includeUnscoped),
         },
         include: {
           task: { select: { id: true, title: true, subprojectId: true, project: { select: { id: true, name: true } } } },
@@ -771,6 +804,7 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
           dueDate: { lt: now },
           // Cancelled-client lockdown: exclude tasks in cancelled clients' projects.
           NOT: { project: { clientAccount: { status: "ARCHIVED" } } },
+          ...taskAgencyWhere(group.agencyId),
         },
         select: {
           id: true,
@@ -788,6 +822,7 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
           dueDate: { gte: now, lte: in48Hours },
           // Cancelled-client lockdown: exclude tasks in cancelled clients' projects.
           NOT: { project: { clientAccount: { status: "ARCHIVED" } } },
+          ...taskAgencyWhere(group.agencyId),
         },
         select: {
           id: true,
@@ -859,7 +894,8 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
       const result = await sendEmail({
         to: prefs.user.email,
         subject: `Your daily task digest - ${format(now, "MMM d, yyyy")}`,
-        react: emailComponent,
+        react: withEmailBrand(emailComponent, group.brand),
+        context: group.context,
       });
 
       if (result.success) {
@@ -877,6 +913,7 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
     } catch (error) {
       console.error(`Failed to send daily digest for user ${prefs.userId}:`, error);
       errors++;
+    }
     }
   }
 
@@ -906,13 +943,23 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
   const lastWeekStart = subDays(weekStart, 7);
 
   for (const prefs of users) {
+    // Split per agency for CLIENT users, like the daily digest (E2).
+    let groups: DigestGroup[];
+    try {
+      groups = await digestGroupsForUser(prefs.userId);
+    } catch (error) {
+      console.error(`Failed to load digest groups for user ${prefs.userId}:`, error);
+      errors++;
+      continue;
+    }
+    for (const group of groups) {
     try {
       // Get stats for the week
       const tasksCompleted = await prisma.task.count({
         where: {
           assignees: { some: { id: prefs.userId } },
-          updatedAt: { gte: lastWeekStart, lt: weekStart },
-          column: { name: { in: ["Done", "Completed", "Closed"] } },
+          completedAt: { gte: lastWeekStart, lt: weekStart },
+          ...taskAgencyWhere(group.agencyId),
         },
       });
 
@@ -920,6 +967,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
         where: {
           assignees: { some: { id: prefs.userId } },
           createdAt: { gte: lastWeekStart, lt: weekStart },
+          ...taskAgencyWhere(group.agencyId),
         },
       });
 
@@ -928,6 +976,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
           userId: prefs.userId,
           type: { in: ["COMMENT_ADDED", "MENTION"] },
           createdAt: { gte: lastWeekStart, lt: weekStart },
+          ...queueAgencyWhere(group.agencyId, group.includeUnscoped),
         },
       });
 
@@ -938,6 +987,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
           dueDate: { gte: new Date(), lte: weekEnd },
           // Cancelled-client lockdown: exclude tasks in cancelled clients' projects.
           NOT: { project: { clientAccount: { status: "ARCHIVED" } } },
+          ...taskAgencyWhere(group.agencyId),
         },
         select: {
           id: true,
@@ -955,9 +1005,10 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
         where: {
           assignees: { some: { id: prefs.userId } },
           dueDate: { lt: new Date() },
-          column: { name: { notIn: ["Done", "Completed", "Closed"] } },
+          completedAt: null,
           // Cancelled-client lockdown: exclude tasks in cancelled clients' projects.
           NOT: { project: { clientAccount: { status: "ARCHIVED" } } },
+          ...taskAgencyWhere(group.agencyId),
         },
         select: {
           id: true,
@@ -1005,7 +1056,8 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
       const result = await sendEmail({
         to: prefs.user.email,
         subject: `Your weekly task digest - Week of ${format(weekStart, "MMM d")}`,
-        react: emailComponent,
+        react: withEmailBrand(emailComponent, group.brand),
+        context: group.context,
       });
 
       if (result.success) {
@@ -1015,6 +1067,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
             userId: prefs.userId,
             status: "PENDING",
             type: { notIn: ["DAILY_DIGEST", "WEEKLY_DIGEST"] },
+            ...queueAgencyWhere(group.agencyId, group.includeUnscoped),
           },
           data: { status: "SENT", sentAt: new Date() },
         });
@@ -1025,6 +1078,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
     } catch (error) {
       console.error(`Failed to send weekly digest for user ${prefs.userId}:`, error);
       errors++;
+    }
     }
   }
 

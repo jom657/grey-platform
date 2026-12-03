@@ -19,6 +19,7 @@ import {
   updateProjectDriveFolder,
   removeProjectDriveFolder,
 } from "@/actions/google-drive";
+import { createPlatformDriveFolder, getProjectDriveStatus } from "@/actions/client-drive-folder";
 import { setProjectGhlLocation } from "@/actions/crm";
 import { CrmLocationPicker } from "@/components/crm/CrmLocationPicker";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -34,8 +35,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  AlertTriangle,
   Check,
   ExternalLink,
+  FolderPlus,
   HardDrive,
   Link as LinkIcon,
   Loader2,
@@ -78,6 +81,10 @@ export function ProjectIntegrationsPanel({ projectId }: ProjectIntegrationsPanel
   >("idle");
   const [driveValidationMessage, setDriveValidationMessage] = useState("");
   const [isDrivePending, startDriveTransition] = useTransition();
+  // drive.file: whether the agency's Drive login can see the linked folder, and
+  // whether "Create platform folder" applies (client projects only).
+  const [driveStatus, setDriveStatus] = useState<Awaited<ReturnType<typeof getProjectDriveStatus>>>(null);
+  const [driveCreateError, setDriveCreateError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -92,12 +99,14 @@ export function ProjectIntegrationsPanel({ projectId }: ProjectIntegrationsPanel
             name: data.project.ghlLocation?.name ?? null,
           });
         }
-        const [g, groups, subs] = await Promise.all([
+        const [g, groups, subs, ds] = await Promise.all([
           getProjectWhatsappGroup(projectId),
           getAvailableGroups(projectId),
           getProjectSubprojects(projectId),
+          getProjectDriveStatus(projectId).catch(() => null),
         ]);
         if (cancelled) return;
+        setDriveStatus(ds);
         setWaGroup(
           g ? { ...g, defaultSubprojectId: g.defaultSubprojectId ?? null } : null
         );
@@ -169,6 +178,34 @@ export function ProjectIntegrationsPanel({ projectId }: ProjectIntegrationsPanel
       }
     });
   };
+
+  const handleCreatePlatformFolder = () => {
+    setDriveCreateError("");
+    startDriveTransition(async () => {
+      const result = await createPlatformDriveFolder(projectId);
+      if (result.ok) {
+        setDriveFolderId(result.folderId);
+        setDriveStatus({ state: "visible", folderId: result.folderId, url: result.url });
+        if (result.warnings.length) setDriveCreateError(result.warnings.join("; "));
+      } else {
+        setDriveCreateError(result.error);
+      }
+    });
+  };
+
+  const canCreatePlatformFolder =
+    !!driveStatus && "canCreate" in driveStatus && driveStatus.canCreate;
+
+  const createPlatformFolderButton = canCreatePlatformFolder ? (
+    <Button variant="outline" size="sm" onClick={handleCreatePlatformFolder} disabled={isDrivePending}>
+      {isDrivePending ? (
+        <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+      ) : (
+        <FolderPlus className="h-4 w-4 mr-1" />
+      )}
+      Create platform folder
+    </Button>
+  ) : null;
 
   if (!loaded) {
     return (
@@ -268,6 +305,13 @@ export function ProjectIntegrationsPanel({ projectId }: ProjectIntegrationsPanel
               </div>
             </div>
           ) : driveFolderId ? (
+            <div className="space-y-3">
+            {driveStatus?.state === "not_visible" && driveStatus.folderId === driveFolderId && (
+              <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{driveStatus.message}</span>
+              </div>
+            )}
             <div className="flex items-center gap-3 flex-wrap">
               <Badge variant="secondary" className="gap-1">
                 <HardDrive className="h-3 w-3" />
@@ -307,17 +351,26 @@ export function ProjectIntegrationsPanel({ projectId }: ProjectIntegrationsPanel
                 <Trash2 className="h-4 w-4 mr-1" />
                 Remove
               </Button>
+              {driveStatus?.state === "not_visible" && driveStatus.folderId === driveFolderId && createPlatformFolderButton}
+            </div>
+            {driveCreateError && <p className="text-sm text-destructive">{driveCreateError}</p>}
             </div>
           ) : (
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                No Drive folder connected. Connect one to enable file uploads for
-                tasks.
+                No Drive folder connected.{" "}
+                {canCreatePlatformFolder
+                  ? "Create the client's platform folder (Blogs, Media, Reports, Brand), shared view-only by link."
+                  : "Connect one to enable file uploads for tasks."}
               </p>
-              <Button variant="outline" onClick={() => setDriveEditing(true)}>
-                <LinkIcon className="h-4 w-4 mr-2" />
-                Connect Drive Folder
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {createPlatformFolderButton}
+                <Button variant="outline" size={canCreatePlatformFolder ? "sm" : "default"} onClick={() => setDriveEditing(true)}>
+                  <LinkIcon className="h-4 w-4 mr-2" />
+                  Connect Drive Folder
+                </Button>
+              </div>
+              {driveCreateError && <p className="text-sm text-destructive">{driveCreateError}</p>}
             </div>
           )}
         </CardContent>

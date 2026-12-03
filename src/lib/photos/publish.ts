@@ -19,9 +19,9 @@ export async function publishPhotoCandidate(
   id: string,
   opts: { userId?: string; auto?: boolean }
 ): Promise<{ ok: true; status: "PUBLISHED" | "PARTIAL" | "FAILED" } | { ok: false; error: string }> {
-  if (!isGbpConfigured()) return { ok: false, error: "GBP is not configured" };
   const c = await prisma.photoCandidate.findUnique({ where: { id } });
   if (!c) return { ok: false, error: "Photo not found" };
+  if (!(await isGbpConfigured({ clientAccountId: c.clientAccountId }))) return { ok: false, error: "GBP is not configured" };
   if (!c.optimizedFileId) return { ok: false, error: "Photo has no optimized file" };
 
   const claim = await prisma.photoCandidate.updateMany({
@@ -50,7 +50,7 @@ export async function publishPhotoCandidate(
   let wpOk = !creds || !!c.wpMediaId;
   if (creds && !c.wpMediaId) {
     try {
-      const bytes = await fetchFullImage(c.optimizedFileId);
+      const bytes = await fetchFullImage(c.optimizedFileId, { clientAccountId: c.clientAccountId });
       const media = await wpUploadMedia(creds, bytes, c.filename ?? `${c.id}.jpg`, {
         altText: c.altText ?? "",
         caption: c.caption ?? "",

@@ -1,83 +1,121 @@
 /**
  * @jest-environment node
  */
-jest.mock("@/lib/gbp/oauth", () => ({ getGbpAccessToken: jest.fn(async () => "house-token") }));
+// Every GBP call on a location resolves the client that lists it (ClientDataSourceId)
+// and that client's login (resolveClientLogin: own → agency's → grey), Magnet's
+// clients included (B3). Team-wide listings run on an agency's login; a location on
+// no client is team work on the house agency's. There is no server-setting login.
 jest.mock("@/lib/agencies/google", () => ({
-  agencyForGbpLocation: jest.fn(async () => null),
   getAgencyGoogleToken: jest.fn(async () => "agency-token"),
   dropAgencyGoogleToken: jest.fn(),
 }));
+jest.mock("@/lib/platform/data-source-ids", () => ({ ownerOfExternalId: jest.fn(async () => null) }));
+jest.mock("@/lib/platform/client-login", () => {
+  class ClientLoginError extends Error {
+    constructor(public code: string) {
+      super(code);
+    }
+  }
+  return {
+    ClientLoginError,
+    resolveClientLogin: jest.fn(),
+    forgetClientLogin: jest.fn(async () => {}),
+    accessTokenOf: (l: { token: string }) => l.token,
+  };
+});
 
-import { AgencyConnectionError } from "@/lib/agencies/connections";
-import { agencyForGbpLocation, getAgencyGoogleToken } from "@/lib/agencies/google";
-import { getGbpAccessToken } from "@/lib/gbp/oauth";
-import { batchGetReviews, deleteLocalPost, listLocations, replyToReview } from "../api";
+import { dropAgencyGoogleToken, getAgencyGoogleToken } from "@/lib/agencies/google";
+import { ClientLoginError, forgetClientLogin, resolveClientLogin } from "@/lib/platform/client-login";
+import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
+import { batchGetReviews, deleteLocalPost, listClientLocations, listLocations, replyToReview } from "../api";
 
-const agencyFor = agencyForGbpLocation as jest.Mock;
+const owner = ownerOfExternalId as jest.Mock;
+const resolve = resolveClientLogin as jest.Mock;
 const agencyToken = getAgencyGoogleToken as jest.Mock;
-const houseToken = getGbpAccessToken as jest.Mock;
 const fetchMock = jest.fn();
 
 function fetchHeaders(call = 0) {
   return fetchMock.mock.calls[call][1].headers as Record<string, string>;
 }
+const on = (clientAccountId: string, agencyId: string) => owner.mockResolvedValue({ clientAccountId, agencyId });
 
 beforeEach(() => {
   jest.clearAllMocks();
   fetchMock.mockReset();
   fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}), text: async () => "" });
   global.fetch = fetchMock as unknown as typeof fetch;
-  agencyFor.mockResolvedValue(null);
+  owner.mockResolvedValue(null);
   agencyToken.mockResolvedValue("agency-token");
+  resolve.mockImplementation(async (clientAccountId: string) => ({ token: `${clientAccountId}-token`, credentialKey: "AGENCY:x" }));
 });
 
-it("a call on a white-label location uses the agency's token", async () => {
-  agencyFor.mockResolvedValue("a1");
+it("a location on agency B's client uses that client's resolved login", async () => {
+  on("c_b", "agency_b");
   await replyToReview("accounts/1/locations/9", "r1", "thanks");
-  expect(agencyFor).toHaveBeenCalledWith(expect.stringContaining("locations/9"));
-  expect(agencyToken).toHaveBeenCalledWith("a1", "GOOGLE_GBP");
-  expect(fetchHeaders().Authorization).toBe("Bearer agency-token");
-  expect(houseToken).not.toHaveBeenCalled();
-});
-
-it("a white-label location with no working login fails and never uses our token", async () => {
-  agencyFor.mockResolvedValue("a1");
-  agencyToken.mockRejectedValue(new AgencyConnectionError("GOOGLE_GBP", "K"));
-  await expect(replyToReview("accounts/1/locations/9", "r1", "x")).rejects.toBeInstanceOf(AgencyConnectionError);
-  expect(houseToken).not.toHaveBeenCalled();
-  expect(fetchMock).not.toHaveBeenCalled();
-});
-
-it("a house location uses our token", async () => {
-  await replyToReview("accounts/1/locations/9", "r1", "x");
-  expect(fetchHeaders().Authorization).toBe("Bearer house-token");
+  expect(owner).toHaveBeenCalledWith("GOOGLE_GBP", expect.stringContaining("locations/9"));
+  expect(resolve).toHaveBeenCalledWith("c_b", "GOOGLE_GBP");
+  expect(fetchHeaders().Authorization).toBe("Bearer c_b-token");
   expect(agencyToken).not.toHaveBeenCalled();
 });
 
-it("a post name on a white-label location uses the agency's token", async () => {
-  agencyFor.mockResolvedValue("a1");
+it("a location on a Magnet client uses Magnet's client's resolved login, like any agency's", async () => {
+  on("c_magnet", "agency_magnet");
+  await replyToReview("accounts/1/locations/9", "r1", "x");
+  expect(resolve).toHaveBeenCalledWith("c_magnet", "GOOGLE_GBP");
+  expect(fetchHeaders().Authorization).toBe("Bearer c_magnet-token");
+});
+
+it("no usable login (BROKEN, none, feature off): refused, nothing is sent, no other login is tried", async () => {
+  on("c_b", "agency_b");
+  resolve.mockRejectedValue(new ClientLoginError("broken", "GOOGLE_GBP"));
+  await expect(replyToReview("accounts/1/locations/9", "r1", "x")).rejects.toBeInstanceOf(ClientLoginError);
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(agencyToken).not.toHaveBeenCalled();
+});
+
+it("a location on no client runs on the house agency's login (never a server-setting one)", async () => {
+  await replyToReview("accounts/1/locations/9", "r1", "x");
+  expect(resolve).not.toHaveBeenCalled();
+  expect(agencyToken).toHaveBeenCalledWith("agency_magnet", "GOOGLE_GBP");
+});
+
+it("a 401 forgets the client's tokens and refreshes once", async () => {
+  on("c_b", "agency_b");
+  fetchMock
+    .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}), text: async () => "expired" })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}), text: async () => "" });
+  await replyToReview("accounts/1/locations/9", "r1", "x");
+  expect(forgetClientLogin).toHaveBeenCalledWith("c_b", "GOOGLE_GBP");
+  expect(resolve).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it("a 401 on house work drops the house agency's token", async () => {
+  fetchMock
+    .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}), text: async () => "expired" })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}), text: async () => "" });
+  await replyToReview("accounts/1/locations/9", "r1", "x");
+  expect(dropAgencyGoogleToken).toHaveBeenCalledWith("agency_magnet", "GOOGLE_GBP");
+});
+
+it("a post name resolves by its location", async () => {
+  on("c_b", "agency_b");
   await deleteLocalPost("accounts/1/locations/9/localPosts/5");
-  expect(fetchHeaders().Authorization).toBe("Bearer agency-token");
+  expect(owner).toHaveBeenCalledWith("GOOGLE_GBP", "locations/9");
+  expect(fetchHeaders().Authorization).toBe("Bearer c_b-token");
 });
 
 it("batchGetReviews picks the login from its location names", async () => {
-  agencyFor.mockResolvedValue("a1");
+  on("c_b", "agency_b");
   await batchGetReviews("accounts/1", ["accounts/1/locations/9"]);
-  expect(agencyFor).toHaveBeenCalledWith("accounts/1/locations/9");
-  expect(fetchHeaders().Authorization).toBe("Bearer agency-token");
+  expect(owner).toHaveBeenCalledWith("GOOGLE_GBP", "accounts/1/locations/9");
+  expect(fetchHeaders().Authorization).toBe("Bearer c_b-token");
 });
 
+const accounts = (name: string) => ({ ok: true, status: 200, json: async () => ({ accounts: [{ name }] }) });
+const locs = (id: string) => ({ ok: true, status: 200, json: async () => ({ locations: [{ name: `locations/${id}`, title: id }] }) });
+
 it("listLocations caches per agency", async () => {
-  const accounts = (name: string) => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ accounts: [{ name }] }),
-  });
-  const locs = (id: string) => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ locations: [{ name: `locations/${id}`, title: id }] }),
-  });
   fetchMock
     .mockResolvedValueOnce(accounts("accounts/A"))
     .mockResolvedValueOnce(locs("1"))
@@ -92,5 +130,17 @@ it("listLocations caches per agency", async () => {
 
   const calls = fetchMock.mock.calls.length;
   expect(await listLocations(false, "a1")).toEqual(a);
+  expect(fetchMock.mock.calls.length).toBe(calls);
+});
+
+it("listClientLocations lists with the client's login, cached per Google user (credentialKey)", async () => {
+  resolve.mockImplementation(async (clientAccountId: string) => ({ token: `${clientAccountId}-token`, credentialKey: "GREY:pc1" }));
+  fetchMock.mockResolvedValueOnce(accounts("accounts/G")).mockResolvedValueOnce(locs("5"));
+  const first = await listClientLocations("c_b", true);
+  expect(first[0].name).toBe("accounts/G/locations/5");
+  expect(fetchHeaders().Authorization).toBe("Bearer c_b-token");
+  // Another client on the same grey login reuses the listing.
+  const calls = fetchMock.mock.calls.length;
+  expect(await listClientLocations("c_b2")).toEqual(first);
   expect(fetchMock.mock.calls.length).toBe(calls);
 });

@@ -331,19 +331,8 @@ export function GoogleDriveSettings({
                 Google Drive Not Configured
               </p>
               <p className="text-sm text-yellow-700 dark:text-yellow-300">
-                Google Drive uses the same OAuth credentials as Gmail. Ensure these environment variables are set:
-              </p>
-              <ul className="text-sm text-yellow-700 dark:text-yellow-300 list-disc list-inside space-y-1">
-                <li><code className="bg-yellow-100 dark:bg-yellow-900 px-1 rounded">GMAIL_CLIENT_ID</code></li>
-                <li><code className="bg-yellow-100 dark:bg-yellow-900 px-1 rounded">GMAIL_CLIENT_SECRET</code></li>
-                <li><code className="bg-yellow-100 dark:bg-yellow-900 px-1 rounded">GMAIL_REFRESH_TOKEN</code></li>
-              </ul>
-              <p className="text-sm text-yellow-700 dark:text-yellow-300">
-                The refresh token must include the{" "}
-                <code className="bg-yellow-100 dark:bg-yellow-900 px-1 rounded">
-                  https://www.googleapis.com/auth/drive.file
-                </code>{" "}
-                scope in addition to Gmail scopes.
+                Team Drive work runs on the house agency&apos;s Drive login. Connect it (or the platform
+                Google account) under Settings → Agencies.
               </p>
             </div>
           </div>

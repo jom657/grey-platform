@@ -18,7 +18,7 @@ import { ArrowUpRight, Phone } from "lucide-react";
 import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
 import { SOURCES, type SourceId, type SourceMeta } from "./source-registry";
 import { MiniSparkline } from "./MiniSparkline";
-import type { DetailedAnalytics } from "@/lib/magnet/detailed-types";
+import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 import type { PlatformLinks } from "@/actions/analytics";
 
 /** Number formatting matched to the design handoff:
@@ -135,6 +135,8 @@ function headlineGhlForms(detailed: DetailedAnalytics | null): Headline {
 }
 function headlineGhlCalls(detailed: DetailedAnalytics | null): Headline {
   if (!detailed) return { label: "Calls", value: "—", spark: [] };
+  // HighLevel isn't fetched until live: "not available", never 0.
+  if (!detailed.ghlCalls.available) return { label: "Calls", value: "—", spark: [] };
   const s = detailed.ghlCalls.summary;
   const spark = (detailed.ghlCalls.daily ?? []).map((d) => ({ value: d.count }));
   return { label: "Calls", value: fmtCompact(s.total ?? 0), spark };

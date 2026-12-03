@@ -1,0 +1,36 @@
+{
+  "messages": {
+    "lastMessageId": "msg_fixture_3",
+    "nextPage": false,
+    "messages": [
+      {
+        "id": "msg_fixture_1",
+        "conversationId": "conv_fixture_1",
+        "type": 1,
+        "messageType": "TYPE_CALL",
+        "direction": "inbound",
+        "dateAdded": "2026-11-30T16:00:00.000Z",
+        "meta": { "call": { "duration": 95, "status": "completed" } }
+      },
+      {
+        "id": "msg_fixture_2",
+        "conversationId": "conv_fixture_1",
+        "type": 2,
+        "messageType": "TYPE_SMS",
+        "direction": "outbound",
+        "dateAdded": "2026-11-30T16:05:00.000Z",
+        "body": "Thanks for calling"
+      },
+      {
+        "id": "msg_fixture_3",
+        "conversationId": "conv_fixture_1",
+        "type": 1,
+        "messageType": "TYPE_CALL",
+        "direction": "inbound",
+        "dateAdded": "2026-11-29T20:00:00.000Z",
+        "callDuration": 30,
+        "callStatus": "no-answer"
+      }
+    ]
+  }
+}

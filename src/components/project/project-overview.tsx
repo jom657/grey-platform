@@ -972,7 +972,7 @@ function TableTab({
       {credentialUi?.isAdmin && credentialUi.configured && legacyCount > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-xs bg-amber-500/[0.08] text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-500/20">
           <span>
-            {legacyCount} password{legacyCount === 1 ? " is" : "s are"} still stored in MagnetOS. Move {legacyCount === 1 ? "it" : "them"} to Vaultwarden.
+            {legacyCount} password{legacyCount === 1 ? " is" : "s are"} still stored in the app. Move {legacyCount === 1 ? "it" : "them"} to Vaultwarden.
           </span>
           <Button size="sm" variant="outline" className="h-7" disabled={moving} onClick={moveToVault}>
             {moving && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}

@@ -185,7 +185,7 @@ export function ProjectFormsTab({
     });
   };
 
-  // Team-only: create this service's mapped boards + Drive template now, without
+  // Team-only: create this service's mapped boards + Drive folders now, without
   // waiting for the client to finish onboarding. Does not change onboarding
   // state — the client still sees setup as unfinished.
   const provisionNow = (code: string, label: string) => {
@@ -207,7 +207,7 @@ export function ProjectFormsTab({
       } else {
         const parts = [
           boardsCreated > 0 && `${boardsCreated} board${boardsCreated === 1 ? "" : "s"}`,
-          drivesCopied > 0 && "Drive template",
+          drivesCopied > 0 && "Drive folders",
         ].filter(Boolean);
         toast.success(`Set up ${parts.join(" + ")} for ${label}.`);
       }
@@ -323,7 +323,7 @@ export function ProjectFormsTab({
           <div className="min-w-0">
             <p className="text-[13px] font-medium">Start work without waiting</p>
             <p className="mt-0.5 text-[12px] text-muted-foreground">
-              Create {activeGroupDef.label}&apos;s boards and Drive template now. The client still
+              Create {activeGroupDef.label}&apos;s boards and Drive folders now. The client still
               completes onboarding as usual.
             </p>
           </div>

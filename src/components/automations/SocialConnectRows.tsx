@@ -57,8 +57,7 @@ export function SocialConnectRows({ clientAccountId }: { clientAccountId: string
   if (views[0]?.state === 'white_label')
     return (
       <p className="rounded-lg border border-border/60 p-3 text-[12.5px] text-muted-foreground">
-        This client belongs to a white-label agency. These connections use Magnet&apos;s own apps, so they aren&apos;t available.
-        Post from the agency&apos;s accounts with the Copy buttons.
+        Direct posting isn&apos;t available for this client&apos;s agency yet. Post from the agency&apos;s accounts with the Copy buttons.
       </p>
     )
   return (
@@ -151,7 +150,7 @@ function SocialRow({ v, clientAccountId, reload }: { v: SocialConnectionView; cl
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect {v.label}?</AlertDialogTitle>
             <AlertDialogDescription>
-              MagnetOS stops posting to {v.state === 'connected' ? v.targetName : v.label}. Posts already there stay there.
+              The app stops posting to {v.state === 'connected' ? v.targetName : v.label}. Posts already there stay there.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

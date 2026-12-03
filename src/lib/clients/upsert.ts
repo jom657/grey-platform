@@ -177,6 +177,7 @@ export async function upsertClientAccountForProject(
       where: { id: projectId },
       data: {
         clientAccountId,
+        agencyId: account.agencyId,
         // Keep legacy pointer in sync for resolveMagnetClient back-compat.
         ...(account.magnetClientId != null
           ? { magnetClientId: account.magnetClientId }

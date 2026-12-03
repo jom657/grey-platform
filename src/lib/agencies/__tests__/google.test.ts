@@ -5,7 +5,9 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     clientAccount: { findMany: jest.fn() },
-    agency: { findUnique: jest.fn(async () => ({ features: ["tool:gbp", "tool:lsa"] })) },
+    agency: { findUnique: jest.fn(async () => ({ kind: "WHITE_LABEL", features: ["tool:gbp", "tool:lsa"] })) },
+    // These cases are about the agency's own login (grey-account fallback: platform/google-resolver.test).
+    agencyConnection: { findUnique: jest.fn(async () => ({ status: "CONNECTED", oauthClientId: "plat-id" })) },
   },
 }));
 jest.mock("@/lib/notifications/discord", () => ({ notifyDiscord: jest.fn() }));
@@ -25,7 +27,6 @@ jest.mock("@/lib/agencies/connections", () => {
   };
 });
 
-import prisma from "@/lib/prisma";
 import {
   AgencyConnectionError,
   getConnectionSecrets,
@@ -33,21 +34,14 @@ import {
 } from "@/lib/agencies/connections";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import {
-  agencyForGbpLocation,
-  agencyForLsaCustomer,
   agencyManagerId,
   clearAgencyGoogleCache,
   getAgencyGoogleToken,
 } from "../google";
 
-const findMany = prisma.clientAccount.findMany as jest.Mock;
 const secrets = getConnectionSecrets as jest.Mock;
 const fetchMock = jest.fn();
 const ENV = { ...process.env };
-
-function mockClients(rows: { agencyId: string; gbpLocationIds: string | null; lsaCustomerId: string | null }[]) {
-  findMany.mockResolvedValue(rows);
-}
 
 function tokenOk(token = "tok") {
   fetchMock.mockResolvedValueOnce({
@@ -63,62 +57,24 @@ beforeEach(() => {
   fetchMock.mockReset();
   clearAgencyGoogleCache();
   global.fetch = fetchMock as unknown as typeof fetch;
-  process.env.GOOGLE_GBP_CLIENT_ID = "gbp-id";
-  process.env.GOOGLE_GBP_CLIENT_SECRET = "gbp-secret";
-  process.env.GOOGLE_ADS_CLIENT_ID = "ads-id";
-  process.env.GOOGLE_ADS_CLIENT_SECRET = "ads-secret";
+  process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
+  process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
   secrets.mockResolvedValue({ refreshToken: "rt", managerCustomerId: "999" });
 });
 afterAll(() => {
   process.env = ENV;
 });
 
-describe("agencyForGbpLocation", () => {
-  it("maps a location or post name on a white-label client to its agency", async () => {
-    mockClients([{ agencyId: "a1", gbpLocationIds: "locations/9", lsaCustomerId: null }]);
-    expect(await agencyForGbpLocation("accounts/1/locations/9")).toBe("a1");
-    expect(await agencyForGbpLocation("accounts/1/locations/9/localPosts/5")).toBe("a1");
-  });
-
-  it("matches a bare id, a full name, and several in one field", async () => {
-    mockClients([{ agencyId: "a1", gbpLocationIds: "7, accounts/2/locations/8", lsaCustomerId: null }]);
-    expect(await agencyForGbpLocation("accounts/1/locations/7")).toBe("a1");
-    expect(await agencyForGbpLocation("accounts/2/locations/8")).toBe("a1");
-  });
-
-  it("doesn't match on part of an id", async () => {
-    mockClients([{ agencyId: "a1", gbpLocationIds: "91", lsaCustomerId: null }]);
-    expect(await agencyForGbpLocation("accounts/1/locations/9")).toBeNull();
-  });
-
-  it("is null for an id not on a white-label client", async () => {
-    mockClients([]);
-    expect(await agencyForGbpLocation("accounts/1/locations/9")).toBeNull();
-  });
-});
-
-describe("agencyForLsaCustomer", () => {
-  it("maps LSA ids with dashes, spaces and several in one field", async () => {
-    mockClients([{ agencyId: "a1", lsaCustomerId: "111, 439-351-0294", gbpLocationIds: null }]);
-    expect(await agencyForLsaCustomer("4393510294")).toBe("a1");
-    expect(await agencyForLsaCustomer("439-351-0294")).toBe("a1");
-    expect(await agencyForLsaCustomer("111")).toBe("a1");
-    expect(await agencyForLsaCustomer("222")).toBeNull();
-  });
-});
-
-it("only loads white-label clients", async () => {
-  mockClients([]);
-  await agencyForLsaCustomer("1");
-  expect(findMany.mock.calls[0][0].where).toEqual({ agency: { kind: "WHITE_LABEL" } });
-});
+// The id → client lookup moved to ClientDataSourceId (B3): platform/__tests__/data-source-ids.test.ts.
 
 describe("getAgencyGoogleToken", () => {
-  it("refreshes with the service's own OAuth client", async () => {
+  it("refreshes with the platform OAuth client (no server-setting client)", async () => {
+    process.env.GOOGLE_ADS_CLIENT_ID = "ads-id";
+    process.env.GOOGLE_ADS_CLIENT_SECRET = "ads-secret";
     tokenOk();
     await getAgencyGoogleToken("a1", "GOOGLE_ADS");
     const body = fetchMock.mock.calls[0][1].body as URLSearchParams;
-    expect(body.get("client_id")).toBe("ads-id");
+    expect(body.get("client_id")).toBe("plat-id");
     expect(body.get("refresh_token")).toBe("rt");
   });
 

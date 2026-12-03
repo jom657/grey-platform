@@ -13,10 +13,11 @@ jest.mock("@/lib/prisma", () => ({
       create: jest.fn(async () => ({ id: "p1" })),
       update: jest.fn(),
     },
+    // The client link and the portal release run in one transaction (E2 review).
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(jest.requireMock("@/lib/prisma").default)),
   },
 }));
 jest.mock("@/lib/vault/queue", () => ({ enqueueVaultCollection: jest.fn() }));
-jest.mock("@/lib/agencies/portal-access", () => ({ dropPortalAccessForProject: jest.fn(async () => 0) }));
 jest.mock("@/lib/onboarding/load-catalog", () => ({ loadCatalog: jest.fn(async () => ({})) }));
 jest.mock("@/lib/onboarding/services", () => {
   const actual = jest.requireActual("@/lib/onboarding/services");
@@ -31,11 +32,9 @@ jest.mock("@/lib/onboarding/services", () => {
 import prisma from "@/lib/prisma";
 import { ClientAgencyConflictError, ensureClientAccount } from "@/lib/onboarding/services";
 import { provisionProject, ProvisionError } from "@/lib/projects/provision";
-import { dropPortalAccessForProject } from "@/lib/agencies/portal-access";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const ensure = ensureClientAccount as jest.Mock;
-const dropPortal = dropPortalAccessForProject as jest.Mock;
 
 const KOGAN = { id: "kogan", name: "Kogan LLC", kind: "WHITE_LABEL" };
 const MAGNET = { id: "agency_magnet", name: "Magnet Marketing", kind: "HOUSE" };
@@ -140,16 +139,18 @@ describe("provisionProject: repeat purchases", () => {
     expect(ensure).not.toHaveBeenCalled();
   });
 
-  it("drops portal access when it links a project to a white-label client", async () => {
-    db.project.findUnique.mockResolvedValueOnce({ id: "p0", clientAccountId: null, clientAccount: null });
+  it("links a house project to a white-label client, moving it to the client's agency", async () => {
+    db.project.findUnique.mockResolvedValueOnce({ id: "p0", agencyId: "agency_magnet", clientAccountId: null, clientAccount: null });
     await provisionProject({ name: "Acme", ownerId: "u1", clientEmail: "jane@acme.com", agencyId: "kogan" });
-    expect(dropPortal).toHaveBeenCalledWith("p0");
+    // Linking moves the house project to the client's agency with the client.
+    expect(db.project.update).toHaveBeenCalledWith({ where: { id: "p0" }, data: { clientAccountId: expect.any(String), agencyId: "kogan" } });
   });
 
-  it("leaves portal access alone for a Magnet repeat purchase", async () => {
-    db.project.findUnique.mockResolvedValueOnce({ id: "p0", clientAccountId: "c0", clientAccount: { agencyId: "agency_magnet" } });
-    await provisionProject({ name: "Acme", ownerId: "u1", clientEmail: "jane@acme.com", agencyId: "agency_magnet" });
-    expect(dropPortal).not.toHaveBeenCalled();
+  it("won't pull another agency's client-less project into this agency", async () => {
+    db.project.findUnique.mockResolvedValueOnce({ id: "p0", agencyId: "other", clientAccountId: null, clientAccount: null });
+    await expect(
+      provisionProject({ name: "Acme", ownerId: "u1", clientEmail: "jane@acme.com", agencyId: "kogan" }),
+    ).rejects.toMatchObject({ statusCode: 409 });
   });
 
   it("turns a same-client-other-agency clash into a 409", async () => {
@@ -158,5 +159,16 @@ describe("provisionProject: repeat purchases", () => {
       provisionProject({ name: "Acme", ownerId: "u1", clientEmail: "jane@acme.com", agencyId: "kogan" }),
     );
     expect(e.statusCode).toBe(409);
+  });
+});
+
+describe("provisionProject: adopting a keyless project", () => {
+  it("doesn't touch another agency's project before refusing (intake can reach this)", async () => {
+    db.project.findMany.mockResolvedValue([{ id: "pHouse", name: "Joe's Roofing", clientAccount: { agencyId: "agency_magnet" } }]);
+    const e = await failure(
+      provisionProject({ name: "Joe's Roofing", ownerId: "u1", clientEmail: "joe@roof.test", agencyId: "kogan" }),
+    );
+    expect(e.statusCode).toBe(409);
+    expect(db.project.update).not.toHaveBeenCalled();
   });
 });

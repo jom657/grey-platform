@@ -130,20 +130,20 @@ function MetricCard({
 }
 
 export function SiteHealthView({
-  magnetClientId,
+  clientId,
   meta,
   scopeLabel,
 }: {
-  magnetClientId: number | null;
+  clientId: string | null;
   meta: SourceMeta;
   scopeLabel?: string;
 }) {
   const [strategy, setStrategy] = useState<PsiStrategy>("mobile");
   const cacheKey =
-    magnetClientId != null ? `site-health:${magnetClientId}:${strategy}` : null;
+    clientId != null ? `site-health:${clientId}:${strategy}` : null;
   const { data, error, pending, refresh } = useOnDemandData<SiteHealthResult>(
     cacheKey,
-    (refresh) => getSiteHealth(magnetClientId as number, strategy, { refresh })
+    (refresh) => getSiteHealth(clientId as string, strategy, { refresh })
   );
 
   const notConfiguredNote = (reason: string) => {

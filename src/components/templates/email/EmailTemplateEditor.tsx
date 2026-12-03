@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { createEmailTemplate, updateEmailTemplate } from '@/actions/email-templates'
+import { usePlatformBrand } from '@/components/shared/brand-context'
 
 const VARIABLE_CHIPS = [
   'task_title',
@@ -35,6 +36,7 @@ interface Props {
 
 export function EmailTemplateEditor({ mode, template }: Props) {
   const router = useRouter()
+  const { houseName } = usePlatformBrand()
   const [name, setName] = useState(template?.name ?? '')
   const [description, setDescription] = useState(template?.description ?? '')
   const [subject, setSubject] = useState(template?.subject ?? '')
@@ -60,8 +62,8 @@ export function EmailTemplateEditor({ mode, template }: Props) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            subject: substituteSynthetic(subject),
-            bodyMarkdown: substituteSynthetic(body),
+            subject: substituteSynthetic(subject, houseName),
+            bodyMarkdown: substituteSynthetic(body, houseName),
           }),
         })
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -80,7 +82,7 @@ export function EmailTemplateEditor({ mode, template }: Props) {
       }
     }, 400)
     return () => clearTimeout(timer)
-  }, [subject, body])
+  }, [subject, body, houseName])
 
   function insertVariable(varName: string) {
     const ta = bodyRef.current
@@ -234,11 +236,11 @@ const SYNTHETIC: Record<string, string> = {
   task_url: 'https://example.com/projects/sample/tasks/sample',
   client_name: 'Acme Co',
   client_first_name: 'Sam',
-  agency_name: 'Magnet Marketing',
 }
 
-function substituteSynthetic(s: string): string {
+function substituteSynthetic(s: string, agencyName: string): string {
+  const values: Record<string, string> = { ...SYNTHETIC, agency_name: agencyName }
   return s.replace(/\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}/g, (m, varName: string) =>
-    Object.prototype.hasOwnProperty.call(SYNTHETIC, varName) ? SYNTHETIC[varName]! : m,
+    Object.prototype.hasOwnProperty.call(values, varName) ? values[varName]! : m,
   )
 }
