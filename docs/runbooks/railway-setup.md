@@ -46,6 +46,8 @@ PLATFORM_NAME=Reporting CEO
 NEXT_PUBLIC_APP_URL=https://app.reporting.ceo
 AUTH_SECRET=<generate: openssl rand -base64 48>
 AUTH_TRUST_HOST=true
+# Encrypts every saved login (Google, Ads, agency connections). Losing it breaks them all: keep it in Vaultwarden.
+AGENT_ENCRYPTION_KEYS=k1:<generate: openssl rand -hex 32>
 
 # Database (platform_prod on VPS 1; see db-roles-and-network.md)
 DATABASE_URL=postgresql://platform_prod_web:<pw>@<DB_HOST>:5432/platform_prod
