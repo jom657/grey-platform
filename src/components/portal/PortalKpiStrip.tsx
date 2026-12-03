@@ -1,13 +1,12 @@
 import { SourceKpiCard, fmtMoney, fmtNum } from "@/components/analytics/source-primitives";
-import type { PortalKpis, PortalMetric } from "@/lib/portal/analytics";
+import type { PortalCell, PortalKpis } from "@/lib/portal/analytics";
 
 // Headline KPIs for the agency portal (home and a client's Overview tab).
-// A source nobody in view has connected shows "—" with "Not connected";
-// HighLevel calls show "Not available yet" until they're fetched.
+// A missing number shows "—" with the reason, never 0.
 
 type Tile = { key: keyof PortalKpis; label: string; money?: boolean };
 
-const TILES: Tile[] = [
+export const PORTAL_KPI_TILES: Tile[] = [
   { key: "leads", label: "Leads" },
   { key: "calls", label: "Calls" },
   { key: "spend", label: "Ad spend", money: true },
@@ -16,9 +15,14 @@ const TILES: Tile[] = [
   { key: "gbpActions", label: "Profile actions" },
 ];
 
-function tileProps(t: Tile, m: PortalMetric | "not_available") {
-  if (m === "not_available") return { label: t.label, value: "—", context: "Not available yet" };
-  if (m == null) return { label: t.label, value: "—", context: "Not connected" };
+const REASON: Record<Exclude<PortalCell, object>, string> = {
+  not_connected: "Not connected",
+  not_available: "Not available yet",
+  no_recent_data: "No recent data",
+};
+
+export function kpiTileProps(t: Tile, m: PortalCell) {
+  if (typeof m === "string") return { label: t.label, value: "—", context: REASON[m] };
   const fmt = t.money ? fmtMoney : fmtNum;
   return { label: t.label, value: fmt(m.current), context: `vs ${fmt(m.prior)} prior`, current: m.current, prior: m.prior };
 }
@@ -26,9 +30,18 @@ function tileProps(t: Tile, m: PortalMetric | "not_available") {
 export function PortalKpiStrip({ kpis }: { kpis: PortalKpis }) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-      {TILES.map((t) => (
-        <SourceKpiCard key={t.key} {...tileProps(t, kpis[t.key])} />
+      {PORTAL_KPI_TILES.map((t) => (
+        <SourceKpiCard key={t.key} {...kpiTileProps(t, kpis[t.key])} />
       ))}
     </div>
+  );
+}
+
+/** Shown in place of analytics when the store can't be read right now. */
+export function PortalAnalyticsUnavailable() {
+  return (
+    <p className="rounded-2xl border border-border/60 bg-card px-5 py-6 text-center text-sm text-muted-foreground">
+      Analytics is unavailable right now. Please try again in a few minutes.
+    </p>
   );
 }

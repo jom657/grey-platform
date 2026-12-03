@@ -48,8 +48,8 @@ import type { SourceKind } from "./fetch/types";
 
 export type { Queryable } from "./db";
 
-/** The feature key that turns analytics on for an agency's clients. */
-export const ANALYTICS_FEATURE = "tool:analytics";
+export { ANALYTICS_FEATURE } from "./feature";
+import { ANALYTICS_FEATURE } from "./feature";
 
 // ── Clients and access ───────────────────────────────────────────────────────
 

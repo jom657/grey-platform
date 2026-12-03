@@ -12,7 +12,7 @@ const src = (analyticsKey: number, service: string, externalId: string) => ({
 });
 const row = (id: string, agencyId: string, status: string, ids: ReturnType<typeof src>[], lsa: string | null = null): Row => ({
   id,
-  analyticsKey: id === "a1" ? 11 : id === "a2" ? 12 : 21,
+  analyticsKey: { a1: 11, a2: 12, a3: 13, b1: 21, d1: 41, d2: 42 }[id] ?? 99,
   agencyId,
   businessName: id.toUpperCase(),
   website: null,
@@ -25,6 +25,9 @@ const ROWS: Row[] = [
   row("a2", "A", "ACTIVE", []),
   row("a3", "A", "CANCELLED", [src(103, "GOOGLE_GA", "properties/1")]),
   row("b1", "B", "ACTIVE", [src(201, "GOOGLE_GSC", "sc-domain:b1.test")]),
+  // Agency D: d1 has CallRail only, d2 HighLevel + a Business Profile with no recent data.
+  row("d1", "D", "ACTIVE", [src(401, "CALLRAIL", "cr-1")]),
+  row("d2", "D", "ACTIVE", [src(402, "GHL", "loc-1"), src(403, "GOOGLE_GBP", "locations/1")]),
 ];
 
 const tenantDb = jest.fn((agencyId: string) => ({
@@ -40,6 +43,7 @@ const AGENCIES: Record<string, { analyticsKey: number; enabled: boolean }> = {
   A: { analyticsKey: 1, enabled: true },
   B: { analyticsKey: 2, enabled: true },
   C: { analyticsKey: 3, enabled: false },
+  D: { analyticsKey: 4, enabled: true },
 };
 jest.mock("@/lib/platform/agency-info", () => ({ getAgencyAnalytics: jest.fn(async (id: string) => AGENCIES[id] ?? null) }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
@@ -52,7 +56,7 @@ const kpi = (current: number) => ({ current, prior: 1, deltaPct: null });
 const readKpis = jest.fn(async () => ({
   spend: { ...kpi(50), fb: 0, google: 50 },
   leads: { ...kpi(4), ghlForms: 0, lsa: 4 },
-  calls: { ...kpi(0), available: false },
+  calls: { ...kpi(0), available: process.env.OUTBOUND_MODE === "live" },
   sessions: kpi(0),
   gscClicks: kpi(9),
   gscImpressions: kpi(90),
@@ -76,7 +80,15 @@ import {
   getPortalClientAnalytics,
   loadPortalStoreClients,
   parsePortalWindow,
+  type PortalAnalyticsHome,
+  type PortalClientAnalytics,
 } from "@/lib/portal/analytics";
+
+function ready<T extends PortalAnalyticsHome | PortalClientAnalytics>(r: T | { state: "unavailable" } | null): T {
+  expect(r).not.toBeNull();
+  expect(r!.state).toBe("ready");
+  return r as T;
+}
 
 const OLD_ENV = { tenant: process.env.ANALYTICS_TENANT_URL, mode: process.env.OUTBOUND_MODE };
 beforeEach(() => {
@@ -126,7 +138,7 @@ it("returns nothing when the store isn't configured", async () => {
 });
 
 it("home reads active clients on the agency's tenant login, never the reader", async () => {
-  const home = await getPortalAnalyticsHome("A", "7d");
+  const home = ready(await getPortalAnalyticsHome("A", "7d"));
   expect(withTenantRead).toHaveBeenCalledWith(1, expect.any(Function));
   expect(withReader).not.toHaveBeenCalled();
   const clients = (readKpis.mock.calls[0] as unknown[])[1] as { id: string }[];
@@ -135,21 +147,54 @@ it("home reads active clients on the agency's tenant login, never the reader", a
   expect(Object.keys(home!.headlines)).toEqual(["a1", "a2"]);
 });
 
-it("shows unconnected sources as null, never 0", async () => {
-  const home = await getPortalAnalyticsHome("A", "30d");
+it("shows unconnected sources as null / not connected, never 0", async () => {
+  const home = ready(await getPortalAnalyticsHome("A", "30d"));
   // a1: GSC + Ads (LSA); a2: nothing connected.
   expect(home!.headlines.a1).toMatchObject({ gscClicks: 9, spend: 50, leads: 4, sessions: null });
   expect(home!.headlines.a2).toMatchObject({ gscClicks: null, spend: null, leads: null, sessions: null });
-  expect(home!.kpis.sessions).toBeNull();
-  expect(home!.kpis.gbpActions).toBeNull();
+  expect(home!.kpis.sessions).toBe("not_connected");
+  expect(home!.kpis.gbpActions).toBe("not_connected");
   expect(home!.kpis.gscClicks).toEqual({ current: 9, prior: 1, deltaPct: null });
   expect(home!.kpis.calls).toBe("not_available");
 });
 
 it("client page: own client, including an archived one", async () => {
-  const r = await getPortalClientAnalytics("A", "a3", "mtd");
-  expect(r).not.toBeNull();
+  const r = ready(await getPortalClientAnalytics("A", "a3", "mtd"));
   expect(r!.links.ga).toBe(true);
   expect(r!.links.gsc).toBe(false);
   expect(withTenantRead).toHaveBeenCalledWith(1, expect.any(Function));
+});
+
+it("CallRail never counts as HighLevel: calls and form leads stay not available, even live", async () => {
+  process.env.OUTBOUND_MODE = "live";
+  const home = ready(await getPortalAnalyticsHome("D", "30d"));
+  // d1 has CallRail only: no calls, no leads (never 0).
+  expect(home.headlines.d1.leads).toBeNull();
+  const d1 = ready(await getPortalClientAnalytics("D", "d1", "30d"));
+  expect(d1.kpis.calls).toBe("not_available");
+  expect(d1.kpis.leads).toBe("not_connected");
+  // d2 has HighLevel: counted once live.
+  expect(home.headlines.d2.leads).toBe(4);
+  const d2 = ready(await getPortalClientAnalytics("D", "d2", "30d"));
+  expect(d2.kpis.calls).toEqual({ current: 0, prior: 1, deltaPct: null });
+});
+
+it("before go-live, HighLevel leads are not available (not 'not connected')", async () => {
+  const d2 = ready(await getPortalClientAnalytics("D", "d2", "30d"));
+  expect(d2.kpis.leads).toBe("not_available");
+  expect(d2.kpis.calls).toBe("not_available");
+});
+
+it("a connected Business Profile with no recent data says so", async () => {
+  const d2 = ready(await getPortalClientAnalytics("D", "d2", "30d"));
+  expect(d2.links.gbp).toBe(true);
+  expect(d2.kpis.gbpActions).toBe("no_recent_data");
+});
+
+it("a store failure degrades to unavailable instead of throwing", async () => {
+  const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+  (withTenantRead as jest.Mock).mockRejectedValueOnce(new Error("connect ECONNREFUSED")).mockRejectedValueOnce(new Error("timeout"));
+  await expect(getPortalAnalyticsHome("A", "30d")).resolves.toEqual({ state: "unavailable" });
+  await expect(getPortalClientAnalytics("A", "a1", "30d")).resolves.toEqual({ state: "unavailable" });
+  spy.mockRestore();
 });
