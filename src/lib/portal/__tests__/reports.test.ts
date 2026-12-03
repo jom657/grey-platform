@@ -9,16 +9,24 @@ jest.mock("@/lib/tenant/db", () => ({
 const workDone = jest.fn(async () => ({ tasks: [], taskCount: 3, blogPosts: [], photosPublished: 1, seoFixesDone: 0, reviewReplies: 4 }));
 const reviewSummary = jest.fn(async () => null);
 jest.mock("@/lib/project-analytics/activity", () => ({ workDone, reviewSummary }));
-const isMagnetConfigured = jest.fn(() => true);
-const getMagnetClient = jest.fn();
-const computeClientTrends = jest.fn();
-jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured }));
-jest.mock("@/lib/magnet/queries", () => ({
-  getMagnetClient,
+const loadPortalStoreClients = jest.fn();
+jest.mock("@/lib/portal/analytics", () => ({ loadPortalStoreClients: (...a: unknown[]) => loadPortalStoreClients(...a) }));
+jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+const withTenantRead = jest.fn(async (_k: number, fn: (q: unknown) => unknown) => fn({}));
+jest.mock("@/lib/analytics-store/db", () => ({ withReader: jest.fn(), withTenantRead: (...a: [number, (q: unknown) => unknown]) => withTenantRead(...a) }));
+const readTrends = jest.fn();
+jest.mock("@/lib/analytics-store/read", () => ({
+  ...jest.requireActual("@/lib/analytics-store/read"),
+  readTrends: (...a: unknown[]) => readTrends(...a),
+}));
+jest.mock("@/lib/analytics/window", () => ({
+  ...jest.requireActual("@/lib/analytics/window"),
   resolveWindow: () => ({ days: 30, currentStart: "2026-10-30", currentEnd: "2026-11-29", priorStart: "2026-09-30", priorEnd: "2026-10-30" }),
 }));
-jest.mock("@/lib/magnet/trend-queries", () => ({ computeClientTrends }));
-jest.mock("@/lib/magnet/gbp-queries", () => ({ gbpLocationIdsOf: (c: { gbp?: string }) => (c.gbp ? [c.gbp] : []) }));
+const storeClient = (kinds: string[]) => ({
+  id: "c1", clientKey: 1, agencyId: "B", agencyKey: 2, businessName: "C1", website: null, status: "ACTIVE", lsaCustomerIds: [],
+  sources: kinds.map((kind, i) => ({ sourceId: 100 + i, kind, externalId: `x${i}`, label: null })),
+});
 const approvedHighlights = jest.fn(async () => []);
 const agencyBrandName = jest.fn(async () => "Acme SEO");
 jest.mock("@/lib/platform/report-data", () => ({ approvedHighlights, agencyBrandName }));
@@ -32,7 +40,8 @@ it("returns null for another agency's client", async () => {
   clientFindFirst.mockResolvedValue(null);
   await expect(getPortalReport("B", "clientOfA", "month")).resolves.toBeNull();
   expect(workDone).not.toHaveBeenCalled();
-  expect(getMagnetClient).not.toHaveBeenCalled();
+  expect(loadPortalStoreClients).not.toHaveBeenCalled();
+  expect(readTrends).not.toHaveBeenCalled();
 });
 
 it("reports work for the agency's own client", async () => {
@@ -42,26 +51,39 @@ it("reports work for the agency's own client", async () => {
   expect(r!.work).toMatchObject({ taskCount: 3, reviewReplies: 4, gbpPosts: 2 });
 });
 
-it("says performance isn't connected without an analytics link", async () => {
+it("says performance isn't connected without analytics (feature off) or without sources", async () => {
   clientFindFirst.mockResolvedValue({ id: "c1", project: { id: "p1", magnetClientId: null } });
+  loadPortalStoreClients.mockResolvedValueOnce(null);
   const r = await getPortalReport("B", "c1", "month");
   expect(r!.performance).toEqual({ state: "not_connected" });
+  loadPortalStoreClients.mockResolvedValueOnce([storeClient([])]);
+  const r2 = await getPortalReport("B", "c1", "month");
+  expect(r2!.performance).toEqual({ state: "not_connected" });
+  expect(readTrends).not.toHaveBeenCalled();
   expect(approvedHighlights).not.toHaveBeenCalled();
 });
 
-it("shows only metrics from connected sources", async () => {
+it("shows only metrics from connected sources, read on the tenant login", async () => {
   clientFindFirst.mockResolvedValue({ id: "c1", project: { id: "p1", magnetClientId: 7 } });
-  getMagnetClient.mockResolvedValue({ id: 7, website: "https://x.test", gbp: null, ghl_location_id: null, lsa_customer_id: null, ga_id: null, fb_account_id: null, google_ads_id: null });
+  loadPortalStoreClients.mockResolvedValue([storeClient(["GOOGLE_GSC", "GHL"])]);
   const series = (a: number, b: number) => [a, b];
-  computeClientTrends.mockResolvedValue({
+  readTrends.mockResolvedValue({
     series: { leads: series(1, 2), calls: series(1, 2), profileActions: series(1, 2), profileViews: series(1, 2), gscClicks: series(10, 20), gscImpressions: series(100, 150), position: series(12, 9), sessions: series(1, 2), spend: series(1, 2) },
     gscDataThrough: "2026-11-27",
     gbpDataThrough: null,
   });
-  const r = await getPortalReport("B", "c1", "month");
+  const mode = process.env.OUTBOUND_MODE;
+  process.env.OUTBOUND_MODE = "off";
+  const r = await getPortalReport("B", "c1", "month").finally(() => {
+    process.env.OUTBOUND_MODE = mode;
+  });
+  expect(loadPortalStoreClients).toHaveBeenCalledWith("B", { clientId: "c1" });
+  expect(withTenantRead).toHaveBeenCalledWith(2, expect.any(Function));
   expect(r!.performance.state).toBe("ready");
-  const keys = (r!.performance as { metrics: { key: string }[] }).metrics.map((m) => m.key);
-  expect(keys).toEqual(["gscClicks", "position", "gscImpressions"]);
+  const metrics = (r!.performance as { metrics: { key: string; current: number | null; deltaPct: number | null }[] }).metrics;
+  // HighLevel (leads from forms, calls) isn't fetched before go-live: not shown.
+  expect(metrics.map((m) => m.key)).toEqual(["gscClicks", "position", "gscImpressions"]);
+  expect(metrics[0]).toMatchObject({ current: 20, deltaPct: 100 });
   expect(approvedHighlights).toHaveBeenCalledWith(7, "Acme SEO");
 });
 

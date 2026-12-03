@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, BarChart3, ClipboardList, Zap } from "lucide-react";
+import { ArrowLeft, BarChart3, ClipboardList, LineChart, Zap } from "lucide-react";
 import { portalAuth } from "@/lib/auth";
 import { getPortalClient } from "@/lib/portal/clients";
 import { getPortalOnboarding } from "@/lib/portal/onboarding";
@@ -9,33 +9,63 @@ import { getPortalAutomations } from "@/lib/portal/automations";
 import { PortalAutomations } from "@/components/portal/PortalAutomations";
 import { getPortalReport } from "@/lib/portal/reports";
 import { PortalReports } from "@/components/portal/PortalReports";
+import { getPortalClientAnalytics, parsePortalWindow } from "@/lib/portal/analytics";
+import { PortalAnalytics } from "@/components/portal/PortalAnalytics";
+import { PortalWindowToggle } from "@/components/portal/PortalWindowToggle";
 
 export default async function PortalClientPage({
   params,
   searchParams,
 }: {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ period?: string }>;
+  searchParams: Promise<{ period?: string; window?: string; source?: string }>;
 }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
   const { clientId } = await params;
   const client = await getPortalClient(me.agencyId, clientId);
   if (!client) notFound();
-  const period = (await searchParams).period === "week" ? "week" : "month";
-  const [forms, automations, report] = await Promise.all([
+  const sp = await searchParams;
+  const period = sp.period === "week" ? "week" : "month";
+  const window = parsePortalWindow(sp.window);
+  const [forms, automations, report, analytics] = await Promise.all([
     getPortalOnboarding(me.agencyId, clientId),
     getPortalAutomations(me.agencyId, clientId),
     getPortalReport(me.agencyId, clientId, period),
+    getPortalClientAnalytics(me.agencyId, clientId, window),
   ]);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
+    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
       <Link href="/portal" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" />
         All clients
       </Link>
       <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">{client.businessName}</h1>
+
+      {analytics && (
+        <section className="mt-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+                <LineChart className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold tracking-tight text-foreground">Analytics</h2>
+                <p className="text-xs text-muted-foreground">{analytics.windowLabel}</p>
+              </div>
+            </div>
+            <PortalWindowToggle
+              basePath={`/portal/clients/${client.id}`}
+              window={window}
+              params={{ source: sp.source, period: sp.period }}
+            />
+          </div>
+          <div className="mt-4">
+            <PortalAnalytics data={analytics} scopeLabel={client.businessName} />
+          </div>
+        </section>
+      )}
 
       {report && (
         <section className="mt-8">

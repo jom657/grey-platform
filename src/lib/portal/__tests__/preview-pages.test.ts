@@ -42,6 +42,11 @@ jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => prismaTouched }));
 jest.mock("@/lib/portal/onboarding", () => ({ getPortalOnboarding: jest.fn(async () => null) }));
 jest.mock("@/lib/portal/automations", () => ({ getPortalAutomations: jest.fn(async () => []) }));
 jest.mock("@/lib/portal/reports", () => ({ getPortalReport: jest.fn(async () => null) }));
+jest.mock("@/lib/portal/analytics", () => ({
+  ...jest.requireActual("@/lib/portal/analytics"),
+  getPortalAnalyticsHome: jest.fn(async () => null),
+  getPortalClientAnalytics: jest.fn(async () => null),
+}));
 jest.mock("@/components/portal/PortalOnboardingForm", () => ({ PortalOnboardingForm: () => null }));
 jest.mock("@/components/portal/PortalAutomations", () => ({ PortalAutomations: () => null }));
 jest.mock("@/components/portal/PortalReports", () => ({ PortalReports: () => null }));

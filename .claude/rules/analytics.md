@@ -1,5 +1,7 @@
 ---
 paths:
+  - "src/lib/portal/analytics.ts"
+  - "src/components/portal/PortalAnalytics.tsx"
   - "src/lib/magnet/**"
   - "src/actions/analytics*.ts"
   - "src/actions/project-analytics-summary.ts"
@@ -59,6 +61,9 @@ Rules (C6a review, controller rulings):
 - On-demand panels (Site Health, AI Visibility, Rank Tracker, Backlinks) key snapshots and caches on `ClientAccount.analyticsKey` (column `AnalyticsSnapshot.magnetClientId` until C6c; `src/lib/highlights/facts.ts` must switch its rank-tracker read in the same C6b change).
 
 Tests: `read.test.ts` (unit), `npm run test:analytics-read` (real DB: Magnet + grey client, every statement on both logins, agency B's tenant reads none of agency A's).
+
+### Agency portal analytics (platform, 2026-12-03)
+Spec `docs/superpowers/specs/2026-12-03-portal-analytics-design.md`. `src/lib/portal/analytics.ts`: clients through `tenantDb(agencyId)` with `STORE_CLIENT_SELECT` + `toStoreClient` (shared with `loadStoreClients`), the agency's `analyticsKey` and `tool:analytics` from `getAgencyAnalytics` (`src/lib/platform/agency-info.ts`, same gate as the team reader, no HOUSE exception); store reads on the tenant login only (`storeAccessFor(clients, { team: false })`). Feature off or `ANALYTICS_TENANT_URL` unset → null and the portal looks as before. `/portal`: KPI strip (`PortalKpiStrip`) + per-client headlines and source chips, `?window=7d|30d|mtd`; `/portal/clients/[id]`: `PortalAnalytics` (Overview + GSC / GA / Google Ads / LSA / GBP via `readClientSources`, which never calls Bing or HighLevel; tab in `?source=`, switched client-side). Unconnected = null ("Not connected", "—"); HighLevel and CallRail "Not available yet"; the live LSA panel and "Open in" links are off in the portal. Portal Reports performance reads `readTrends` on the tenant login (no magnet DB).
 
 ### SEO reports & single-client features (added 2026-06)
 - **GSC single-client SEO reports** (in `GscView`, computed in `gscSection` only when `clientIds.length === 1`, else the field is `null` and the section is omitted in portfolio view): **Striking distance** (positions 4–20 by impressions + dominant page), **Branded vs non-branded** split (brand terms derived from business_name + domain via `deriveBrandTerms`), **Keyword movement** (gained/lost/improved/declined, `FULL OUTER JOIN` per-query, bucketed in TS), **CTR opportunities** (under-clicked vs an expected-CTR-by-position curve, with est. click upside), **Keyword cannibalization** (≥2 pages competing per query, grouped table). All read-only off `google_search_console`; thresholds are module constants in `detailed-queries.ts`.

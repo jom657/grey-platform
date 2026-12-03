@@ -1,15 +1,15 @@
 import { tenantDb } from "@/lib/tenant/db";
 import { reviewSummary, workDone, type ReviewSummary, type WorkDone } from "@/lib/project-analytics/activity";
-import { isMagnetConfigured } from "@/lib/magnet/db";
-import { getMagnetClient, resolveWindow } from "@/lib/magnet/queries";
-import { computeClientTrends, type TrendMetric } from "@/lib/magnet/trend-queries";
-import { gbpLocationIdsOf } from "@/lib/magnet/gbp-queries";
+import { resolveWindow } from "@/lib/analytics/window";
+import type { PlatformLinks } from "@/lib/analytics/types";
+import { highLevelAvailable, platformLinks, readTrends, storeAccessFor, withStore, type TrendMetric } from "@/lib/analytics-store/read";
+import { loadPortalStoreClients } from "@/lib/portal/analytics";
 import { agencyBrandName, approvedHighlights, type ReportHighlight } from "@/lib/platform/report-data";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
 
 // Portal reports for one of the agency's clients: work delivered (all
-// clients), performance (only from connected sources in the read-only
-// analytics DB) and approved monthly highlights. Ownership through tenantDb first.
+// clients), performance (only from connected sources, read from the
+// analytics store on the agency's tenant login) and approved monthly highlights. Ownership through tenantDb first.
 
 export type ReportPeriod = "week" | "month";
 
@@ -44,7 +44,26 @@ const METRIC_ORDER: { key: TrendMetric; label: string }[] = [
   { key: "spend", label: "Ad spend" },
 ];
 
-const has = (v: unknown) => typeof v === "string" && v.trim().length > 0;
+/** A metric shows only when its source is connected; HighLevel calls not until HighLevel is fetched. */
+function metricConnected(key: TrendMetric, l: PlatformLinks): boolean {
+  switch (key) {
+    case "leads":
+      return l.lsa || (l.ghl && highLevelAvailable());
+    case "calls":
+      return l.ghl && highLevelAvailable();
+    case "profileActions":
+    case "profileViews":
+      return l.gbp;
+    case "gscClicks":
+    case "gscImpressions":
+    case "position":
+      return l.gsc;
+    case "sessions":
+      return l.ga;
+    case "spend":
+      return l.googleAds || l.fb;
+  }
+}
 const day = (d: string) => new Date(`${d}T00:00:00Z`);
 
 export async function getPortalReport(agencyId: string, clientId: string, period: ReportPeriod): Promise<PortalReport | null> {
@@ -73,41 +92,29 @@ export async function getPortalReport(agencyId: string, clientId: string, period
   work.blogPosts = work.blogPosts.map((b) => ({ ...b, title: sanitizeHouseName(b.title, brandName) }));
 
   let performance: PortalReport["performance"] = { state: "not_connected" };
-  let highlights: ReportHighlight[] = [];
-  const magnetId = client.project?.magnetClientId ?? null;
-  if (magnetId != null && isMagnetConfigured()) {
-    const m = await getMagnetClient(magnetId);
-    if (m) {
-      const gbp = gbpLocationIdsOf(m).length > 0;
-      const linked: Record<TrendMetric, boolean> = {
-        leads: has(m.ghl_location_id) || has(m.lsa_customer_id),
-        calls: has(m.ghl_location_id),
-        profileActions: gbp,
-        profileViews: gbp,
-        gscClicks: has(m.website),
-        gscImpressions: has(m.website),
-        position: has(m.website),
-        sessions: has(m.ga_id),
-        spend: has(m.fb_account_id) || has(m.google_ads_id),
+  const store = await loadPortalStoreClients(agencyId, { clientId: client.id });
+  const sc = store?.[0];
+  if (sc) {
+    const links = platformLinks(sc);
+    const shown = METRIC_ORDER.filter((x) => metricConnected(x.key, links));
+    if (shown.length > 0) {
+      const trends = await withStore(storeAccessFor([sc], { team: false }), (q) => readTrends(q, sc, win, 2));
+      performance = {
+        state: "ready",
+        dataThrough: trends.gscDataThrough ?? trends.gbpDataThrough ?? null,
+        metrics: shown.map(({ key, label }) => {
+          const s = trends.series[key] ?? [];
+          const cur = s[s.length - 1] ?? null;
+          const pri = s[s.length - 2] ?? null;
+          const deltaPct = key === "position" || cur == null || pri == null || pri <= 0 ? null : Math.round(((cur - pri) / pri) * 100);
+          return { key, label, current: cur, prior: pri, deltaPct, lowerIsBetter: key === "position" };
+        }),
       };
-      const shown = METRIC_ORDER.filter((x) => linked[x.key]);
-      if (shown.length > 0) {
-        const trends = await computeClientTrends(m, win);
-        performance = {
-          state: "ready",
-          dataThrough: trends.gscDataThrough ?? trends.gbpDataThrough ?? null,
-          metrics: shown.map(({ key, label }) => {
-            const s = trends.series[key] ?? [];
-            const cur = s[s.length - 1] ?? null;
-            const pri = s[s.length - 2] ?? null;
-            const deltaPct = key === "position" || cur == null || pri == null || pri <= 0 ? null : Math.round(((cur - pri) / pri) * 100);
-            return { key, label, current: cur, prior: pri, deltaPct, lowerIsBetter: key === "position" };
-          }),
-        };
-      }
-      highlights = await approvedHighlights(magnetId, brandName);
     }
   }
+  // Approved highlights are platform rows (still keyed on the legacy analytics id).
+  const magnetId = client.project?.magnetClientId ?? null;
+  const highlights: ReportHighlight[] = magnetId != null ? await approvedHighlights(magnetId, brandName) : [];
 
   return {
     period: p,

@@ -107,30 +107,54 @@ export async function loadStoreClients(where: Prisma.ClientAccountWhereInput): P
     // Same gate for every agency, the house one included (Magnet is a regular agency).
     where: { AND: [where, { agency: { features: { has: ANALYTICS_FEATURE } } }] },
     orderBy: { businessName: "asc" },
+    select: { ...STORE_CLIENT_SELECT, agency: { select: { analyticsKey: true } } },
+  });
+  return rows.map((r) => toStoreClient(r, r.agency.analyticsKey));
+}
+
+/**
+ * The ClientAccount fields a StoreClient is built from. Stays inside the
+ * client (its data sources and ids), so the agency portal can read it through
+ * tenantDb; the agency's analytics key comes separately.
+ */
+export const STORE_CLIENT_SELECT = {
+  id: true,
+  analyticsKey: true,
+  agencyId: true,
+  businessName: true,
+  website: true,
+  status: true,
+  lsaCustomerId: true,
+  dataSources: {
     select: {
-      id: true,
-      analyticsKey: true,
-      agencyId: true,
-      businessName: true,
-      website: true,
-      status: true,
-      lsaCustomerId: true,
-      agency: { select: { analyticsKey: true } },
-      dataSources: {
-        select: {
-          service: true,
-          ids: {
-            select: { analyticsKey: true, service: true, externalId: true, label: true, active: true, releasedAt: true },
-          },
-        },
+      service: true,
+      ids: {
+        select: { analyticsKey: true, service: true, externalId: true, label: true, active: true, releasedAt: true },
       },
     },
-  });
-  return rows.map((r) => ({
+  },
+} as const;
+
+export type StoreClientRow = {
+  id: string;
+  analyticsKey: number;
+  agencyId: string;
+  businessName: string;
+  website: string | null;
+  status: unknown;
+  lsaCustomerId: string | null;
+  dataSources: {
+    ids: { analyticsKey: number; service: string; externalId: string; label: string | null; active: boolean; releasedAt: Date | null }[];
+  }[];
+};
+
+/** A ClientAccount row (STORE_CLIENT_SELECT) → StoreClient, with its agency's analytics key. */
+export function toStoreClient(r: StoreClientRow, agencyKey: number): StoreClient {
+  return {
     id: r.id,
     clientKey: r.analyticsKey,
     agencyId: r.agencyId,
-    agencyKey: r.agency.analyticsKey,
+    agencyKey,
     businessName: r.businessName,
     website: r.website,
     status: String(r.status),
@@ -140,7 +164,7 @@ export async function loadStoreClients(where: Prisma.ClientAccountWhereInput): P
         .filter((i) => i.active && !i.releasedAt && SOURCE_KINDS.has(i.service))
         .map((i) => ({ sourceId: i.analyticsKey, kind: i.service as SourceKind, externalId: i.externalId, label: i.label }))
     ),
-  }));
+  };
 }
 
 /** Id and name only (the client picker): same gate as loadStoreClients, no sources. */
@@ -1636,6 +1660,32 @@ export async function readDetailed(
   }
 
   return { configured: true, scopeLabel, totals, fbAds, googleAds, lsa, ghlForms, ghlCalls, ghlOpportunities, gsc, bing, ga: gaS, llm, gbp };
+}
+
+/** The per-source blocks the agency portal shows for one client. */
+export type ClientSourceSections = {
+  gsc: GscSection | null;
+  ga: GaSection | null;
+  googleAds: GoogleAdsSection | null;
+  lsa: LsaSection | null;
+  gbp: GbpSection | null;
+};
+
+/**
+ * Search Console, GA4, Google Ads, LSA and GBP for one client (agency
+ * portal). A kind the client hasn't connected is null and never queried; no
+ * live APIs (Bing, HighLevel) are called.
+ */
+export async function readClientSources(q: Queryable, client: StoreClient, win: WindowRange): Promise<ClientSourceSections> {
+  const links = platformLinks(client);
+  const [gsc, ga, googleAds, lsa, gbp] = await Promise.all([
+    links.gsc ? gscSection(q, scopeOf([client], ["GOOGLE_GSC"]), win, client) : Promise.resolve(null),
+    links.ga ? gaSection(q, scopeOf([client], ["GOOGLE_GA"]), win) : Promise.resolve(null),
+    links.googleAds ? googleAdsSection(q, scopeOf([client], ["GOOGLE_ADS"]), win) : Promise.resolve(null),
+    links.lsa ? lsaSection(q, lsaScope([client]), win, lsaCustomerIdsOf(client)) : Promise.resolve(null),
+    links.gbp ? gbpSection(q, [client], win) : Promise.resolve(null),
+  ]);
+  return { gsc, ga, googleAds, lsa, gbp };
 }
 
 /** Search Console + GBP blocks for one client (project Analytics tab). */
