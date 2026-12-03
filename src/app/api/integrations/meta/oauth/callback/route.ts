@@ -13,6 +13,7 @@ import { saveMetaPage, savePendingUserToken } from "@/lib/meta/connection";
 import { metaConnectErrorCode } from "@/lib/meta/connect-messages";
 import { signedInTeamUser } from "../../../youtube/redirect";
 import { metaRedirect } from "../../redirect";
+import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ async function agencyCallback(url: URL, state: { clientAccountId: string; userId
     const pages = await listPages(userToken);
     const label = pages.length === 1 ? pages[0].name : `${pages.length} Pages`;
     await saveConnection(agencyId, "META", { userToken }, label);
+    await reconcileAfterFix([{ part: "logins", agencyId }]);
     return back("connected");
   } catch (e) {
     console.error("[meta] agency connect failed:", e instanceof Error ? e.message : "error");

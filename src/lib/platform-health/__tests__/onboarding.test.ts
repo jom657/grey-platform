@@ -9,12 +9,16 @@ jest.mock("@/lib/prisma", () => ({
     clientAccount: { findMany: jest.fn() },
     platformIssue: { findMany: jest.fn() },
     clientConnection: { findMany: jest.fn() },
+    agencyConnection: { findMany: jest.fn() },
+    platformConnection: { findMany: jest.fn(), findUnique: jest.fn() },
+    user: { findMany: jest.fn() },
+    $queryRaw: jest.fn(),
   },
 }));
 
 import prisma from "@/lib/prisma";
 import { ensureFreshIssues } from "../reconcile";
-import { onboardingMatrix, onboardingSummary } from "../onboarding";
+import { agencyChecklists, onboardingMatrix, onboardingSummary } from "../onboarding";
 
 const p = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 
@@ -44,6 +48,9 @@ beforeEach(() => {
   p.clientAccount.findMany.mockResolvedValue([full()]);
   p.platformIssue.findMany.mockResolvedValue([]);
   p.clientConnection.findMany.mockResolvedValue([]);
+  p.agencyConnection.findMany.mockResolvedValue([]);
+  p.platformConnection.findMany.mockResolvedValue([]);
+  p.$queryRaw.mockResolvedValue([]);
 });
 
 const first = async (scope = { agencyId: null as string | null }) => (await onboardingMatrix(scope))[0].clients[0];
@@ -113,15 +120,81 @@ it("scope filters to one agency", async () => {
   expect(p.clientAccount.findMany.mock.calls[0][0].where).toMatchObject({ agencyId: "a2" });
 });
 
-it("summary counts complete/total per agency, including an agency with no clients", async () => {
-  p.clientAccount.findMany.mockResolvedValue([
-    full({ id: "c1" }),
-    full({ id: "c2", clientDrive: null }),
-    full({ id: "c3", website: null }),
-  ]);
+it("summary is one grouped count per agency (no matrix), including an agency with no clients", async () => {
+  p.$queryRaw.mockResolvedValue([{ agencyId: "a1", total: BigInt(3), complete: BigInt(1) }]);
   const s = await onboardingSummary({ agencyId: null });
   expect(s).toEqual([
     { agencyId: "a1", agencyName: "Agency One", complete: 1, total: 3 },
     { agencyId: "a2", agencyName: "Agency Two", complete: 0, total: 0 },
   ]);
+  expect(p.clientAccount.findMany).not.toHaveBeenCalled();
+  expect(p.$queryRaw).toHaveBeenCalledTimes(1);
+});
+
+// Final review I9: a cell is BROKEN when the login the client actually resolves
+// to is broken: its own login, else the agency's for that service, else the grey account.
+describe("BROKEN follows the login the client resolves to", () => {
+  it("the agency's GA login is broken and the client has none of its own → BROKEN", async () => {
+    p.platformIssue.findMany.mockResolvedValue([{ subjectKey: "login:AgencyConnection:ac1", clientAccountId: null }]);
+    p.agencyConnection.findMany.mockResolvedValue([{ id: "ac1", agencyId: "a1", service: "GOOGLE_GA" }]);
+    const c = await first();
+    expect(c.cells.GOOGLE_GA).toBe("BROKEN");
+    expect(c.cells.GOOGLE_GBP).toBe("CONNECTED");
+    expect(c.complete).toBe(false);
+  });
+
+  it("the client's own working login wins over the agency's broken one", async () => {
+    p.platformIssue.findMany.mockResolvedValue([{ subjectKey: "login:AgencyConnection:ac1", clientAccountId: null }]);
+    p.agencyConnection.findMany.mockResolvedValue([{ id: "ac1", agencyId: "a1", service: "GOOGLE_GA" }]);
+    p.clientConnection.findMany.mockResolvedValue([{ id: "cc9", service: "GOOGLE_GA", clientAccountId: "c1" }]);
+    const c = await first();
+    expect(c.cells.GOOGLE_GA).toBe("CONNECTED");
+    expect(c.complete).toBe(true);
+  });
+
+  it("the grey account is down: every Google cell on the grey account is BROKEN, not '75 of 75'", async () => {
+    p.platformIssue.findMany.mockResolvedValue([{ subjectKey: "grey:GOOGLE", clientAccountId: null }]);
+    const c = await first();
+    expect(c.cells.GOOGLE_GBP).toBe("BROKEN");
+    expect(c.cells.GOOGLE_GSC).toBe("BROKEN");
+    expect(c.cells.GOOGLE_GA).toBe("BROKEN");
+    expect(c.complete).toBe(false);
+  });
+
+  it("a broken grey login (PlatformConnection GOOGLE) counts as the grey account down", async () => {
+    p.platformIssue.findMany.mockResolvedValue([{ subjectKey: "login:PlatformConnection:pc1", clientAccountId: null }]);
+    p.platformConnection.findMany.mockResolvedValue([{ id: "pc1", service: "GOOGLE" }]);
+    p.agencyConnection.findMany.mockResolvedValue([{ id: "ac2", agencyId: "a1", service: "GOOGLE_GBP" }]);
+    const c = await first();
+    expect(c.cells.GOOGLE_GBP).toBe("CONNECTED"); // the agency's own GBP login
+    expect(c.cells.GOOGLE_GA).toBe("BROKEN");
+  });
+
+  it("a pinned login is the only one used: pinned to the agency with no agency login → BROKEN", async () => {
+    p.clientAccount.findMany.mockResolvedValue([
+      full({
+        dataSources: [
+          { service: "GOOGLE_GBP", pinned: null, ids: ids("loc1") },
+          { service: "GOOGLE_GSC", pinned: null, ids: ids("sc-domain:alpha.test") },
+          { service: "GOOGLE_GA", pinned: "AGENCY", ids: ids("123") },
+        ],
+      }),
+    ]);
+    const c = await first();
+    expect(c.cells.GOOGLE_GA).toBe("BROKEN");
+  });
+});
+
+it("agency checklist: Logins is not ok when the agency has no own Google login and the grey account is down (review M3)", async () => {
+  p.agency.findMany.mockResolvedValue([
+    { id: "a1", name: "Agency One", kind: "WHITE_LABEL", brandName: "One", logoUrl: null, replyToEmail: null, features: [] },
+  ]);
+  p.user.findMany.mockResolvedValue([]);
+  p.agencyConnection.findMany.mockResolvedValue([]);
+  p.platformConnection.findUnique.mockResolvedValue(null);
+  const down = (await agencyChecklists({ agencyId: null }))[0].items.find((i) => i.key === "logins")!;
+  expect(down).toMatchObject({ ok: false, detail: "No Google login (the grey account is down)" });
+  p.platformConnection.findUnique.mockResolvedValue({ status: "CONNECTED" });
+  const up = (await agencyChecklists({ agencyId: null }))[0].items.find((i) => i.key === "logins")!;
+  expect(up).toMatchObject({ ok: true, detail: "Grey fallback" });
 });

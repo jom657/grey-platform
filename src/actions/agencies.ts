@@ -7,6 +7,7 @@ import { cookies } from "next/headers";
 import { getConnectionSecrets, saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
 import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
+import { agencyFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import { pullAgencyGbpIds, pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
 import {
   AGENCY_SCOPE_COOKIE,
@@ -176,6 +177,8 @@ export async function updateAgency(
     }
     throw e;
   }
+  // A reply-to is the Fix for "client email off": re-check it now.
+  if (patch.replyToEmail !== undefined) await reconcileAfterFix([`sender:${id}`]);
   revalidatePath(PATH);
   revalidatePath(`${PATH}/${id}`);
   return { ok: true };
@@ -441,6 +444,8 @@ export async function disconnectAgencyService(
   await prisma.agencyConnection.deleteMany({ where: { agencyId, service } });
   clearAgencyGoogleCache();
   if (service === "GOOGLE_GBP") await pullAgencyGbpIds(agencyId).catch(() => {});
+  // A removed login takes its problem with it (and may turn client email off).
+  await reconcileAfterFix(agencyFixSelectors(agencyId));
   revalidatePath(`${PATH}/${agencyId}`);
   return { ok: true };
 }

@@ -8,7 +8,7 @@ export interface ClientBrand {
   name: string;
   logoLightUrl: string | null;
   logoDarkUrl: string | null;
-  /** The HOUSE agency's name (houseBrandName()): only for screens Magnet's own clients see. */
+  /** The name a screen signs with: the client's agency in the client portal, the platform name for the team. */
   houseName: string;
 }
 

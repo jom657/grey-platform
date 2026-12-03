@@ -154,9 +154,18 @@ export async function pickSender(ctx: SenderContext): Promise<PickedSender> {
   }
 
   if (login.kind === "GREY") {
-    const grey = await platformSender();
-    const state = senderStateFromRows({ replyToEmail: replyTo ?? null, agencyGmail: null, greyConnected: !!grey });
-    if (state.kind !== "GREY_AS_AGENCY" || !grey) return { kind: "NONE", reason: state.reason ?? "Agency sender not connected" };
+    // The rule first (the resolver found a grey login, so it is connected): no
+    // reply-to → NONE before any token is fetched (review M4).
+    const state = senderStateFromRows({ replyToEmail: replyTo ?? null, agencyGmail: null, greyConnected: true });
+    if (state.kind !== "GREY_AS_AGENCY") return { kind: "NONE", reason: state.reason ?? "Agency sender not connected" };
+    let grey: GmailSender | null;
+    try {
+      grey = await platformSender();
+    } catch (err) {
+      if (err instanceof PlatformConnectionError) return { kind: "NONE", reason: "Agency sender not connected" };
+      throw err;
+    }
+    if (!grey) return { kind: "NONE", reason: "Agency sender not connected" };
     return { kind: "GREY_AS_AGENCY", agencyId, sender: { ...grey, fromName }, fromName, replyTo };
   }
 

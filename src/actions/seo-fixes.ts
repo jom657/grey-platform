@@ -11,6 +11,7 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { startSeoScan } from "@/lib/seo-autopilot/scan";
 import { startRegenerate } from "@/lib/seo-autopilot/regenerate";
 import { verifyDoneFix } from "@/lib/seo-autopilot/followups";
+import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import { fetchPageMetrics } from "@/lib/seo-autopilot/gsc";
 import { checkAutopilotRunAllowed } from "@/lib/seo-autopilot/limits";
 import { autopilotClients } from "@/lib/seo-autopilot/fanout";
@@ -297,6 +298,8 @@ export async function reopenSeoFix(id: string): Promise<Result> {
   });
   if (dupe) return { ok: false, message: "There's already an open fix like this for this page." };
   await prisma.seoFix.update({ where: { id }, data: { status: "OPEN", skipReason: null, skipNote: null } });
+  // Reopened to redo it: a "not live" problem on it is no longer open.
+  await reconcileAfterFix([`seofix:${id}`]);
   revalidatePath(PATH);
   return { ok: true, message: "Reopened." };
 }

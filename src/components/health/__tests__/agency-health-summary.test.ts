@@ -11,7 +11,7 @@ jest.mock("next/link", () => ({
 
 import { AgencyHealthSummary } from "../AgencyHealthSummary";
 
-const row = { id: "a1", name: "Alpha", clients: 3, logins: 1, analytics: 0, automations: 0, clientEmail: "OFF" as const, noticeEndsAt: null, setUp: true };
+const row = { id: "a1", name: "Alpha", clients: 3, logins: 1, analytics: 0, automations: 0, clientEmail: "OFF" as const, clientEmailReason: null, noticeEndsAt: null, setUp: true };
 const health = (over: Record<string, unknown> = {}) => ({ needsAttention: [], agencies: [row], openCount: 0, ...over });
 const render = (h: ReturnType<typeof health>) => renderToStaticMarkup(React.createElement(AgencyHealthSummary, { health: h as never }));
 

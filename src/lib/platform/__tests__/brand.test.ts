@@ -75,7 +75,8 @@ describe("houseBrandName (what Magnet's own clients see)", () => {
 describe("house name never ships to agency-facing pages", () => {
   // The root layout wraps /portal, /start and /client-login: it must not put
   // houseBrandName() into the client-side brand context (it would be in the
-  // page data). Only the team/house dashboard layout may.
+  // page data). Since the operator console final review (I4) the dashboard
+  // layout doesn't either: the team sees the platform name, never "Magnet".
   const fs = jest.requireActual("fs") as typeof import("fs");
   const path = jest.requireActual("path") as typeof import("path");
   const root = fs.readFileSync(path.join(__dirname, "..", "..", "..", "app", "layout.tsx"), "utf8");
@@ -85,7 +86,7 @@ describe("house name never ships to agency-facing pages", () => {
     expect(root).not.toMatch(/houseBrandName/);
   });
 
-  it("the dashboard layout provides the house name", () => {
-    expect(dashboard).toMatch(/houseBrandName\(\)/);
+  it("the dashboard layout doesn't put the house name on team screens", () => {
+    expect(dashboard).not.toMatch(/houseBrandName/);
   });
 });

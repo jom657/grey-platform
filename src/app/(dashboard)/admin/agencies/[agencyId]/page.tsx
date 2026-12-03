@@ -8,6 +8,7 @@ import { auth } from "@/lib/auth";
 import { AgencyHealthSummary } from "@/components/health/AgencyHealthSummary";
 import { ensureFreshIssues } from "@/lib/platform-health/reconcile";
 import { readHealth } from "@/lib/platform-health/read";
+import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 
 export default async function AgencyPage({
   params,
@@ -23,7 +24,10 @@ export default async function AgencyPage({
   // Display only: startAgencyPreview re-checks ADMIN against the database.
   const role = (await auth())?.user?.role;
   const canPreview = role === "ADMIN";
-  // The Health page's rows for this agency (same reader, scoped to it).
+  // The Health page's rows for this agency (same reader, scoped to it). Opening
+  // the page may have just started the notice (the Fix for "notice not
+  // started"), so its client email row is re-checked first.
+  await reconcileAfterFix([`sender:${agencyId}`]);
   await ensureFreshIssues();
   const health = await readHealth({ agencyId, role: role === "ADMIN" || role === "MANAGER" ? role : "MEMBER" });
   return (

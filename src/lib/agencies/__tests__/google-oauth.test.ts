@@ -22,12 +22,17 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/agencies/connections", () => ({ saveConnection: jest.fn() }));
 jest.mock("@/lib/agencies/google", () => ({ clearAgencyGoogleCache: jest.fn() }));
 jest.mock("@/lib/clients/sync-magnet", () => ({ pushAgencyGbpIds: jest.fn(async () => {}) }));
+jest.mock("@/lib/platform-health/after-fix", () => ({
+  ...jest.requireActual("@/lib/platform-health/after-fix"),
+  reconcileAfterFix: jest.fn(async () => {}),
+}));
 
 import { GET as connect } from "@/app/api/integrations/google/connect/route";
 import { GET as callback } from "@/app/api/integrations/google/oauth/callback/route";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { saveConnection } from "@/lib/agencies/connections";
+import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import {
   buildAgencyGoogleAuthUrl,
   exchangeAgencyGoogleCode,
@@ -203,6 +208,17 @@ describe("callback route", () => {
     const res = await cb(signAgencyGoogleState(STATE));
     expect(save).toHaveBeenCalledWith("a1", "GOOGLE_GBP", { refreshToken: "rt" }, "Kogan", "plat-id");
     expect(res.headers.get("location")).toContain("/admin/agencies/a1?google=connected");
+  });
+
+  it("a reconnect re-checks the agency's health problems at once (final review I3)", async () => {
+    tokenResponse({ refresh_token: "rt", access_token: "at" });
+    tokenResponse({ accounts: [] });
+    await cb(signAgencyGoogleState(STATE));
+    expect(reconcileAfterFix).toHaveBeenCalledWith([
+      { part: "logins", agencyId: "a1" },
+      { part: "senders", agencyId: "a1" },
+      { part: "analytics", agencyId: "a1" },
+    ]);
   });
 
   it("stores the manager id for Google Ads", async () => {

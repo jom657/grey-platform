@@ -45,6 +45,10 @@ jest.mock("@/lib/platform/connections", () => {
 });
 jest.mock("@/lib/callrail/client", () => ({ listAccounts: jest.fn() }));
 jest.mock("@/lib/whatsapp/provider/whapi", () => ({ checkWhapiToken: jest.fn() }));
+jest.mock("@/lib/platform-health/after-fix", () => ({
+  ...jest.requireActual("@/lib/platform-health/after-fix"),
+  reconcileAfterFix: jest.fn(async () => {}),
+}));
 
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -53,6 +57,7 @@ import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
 import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
+import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import {
   createAgency,
   deleteAgency,
@@ -154,6 +159,14 @@ describe("agency records", () => {
     expect(db.agency.update.mock.calls[0][0].data).toEqual({ replyToEmail: "team@bravo.test" });
     expect(await updateAgency("a1", { replyToEmail: "  " })).toEqual({ ok: true });
     expect(db.agency.update.mock.calls[1][0].data).toEqual({ replyToEmail: null });
+  });
+
+  it("saving a reply-to re-checks the agency's client email problem at once (final review I3)", async () => {
+    await updateAgency("a1", { replyToEmail: "team@bravo.test" });
+    expect(reconcileAfterFix).toHaveBeenCalledWith(["sender:a1"]);
+    (reconcileAfterFix as jest.Mock).mockClear();
+    await updateAgency("a1", { brandName: "New" });
+    expect(reconcileAfterFix).not.toHaveBeenCalled();
   });
 
   it("refuses a reply-to that isn't one plain address (it goes in a header)", async () => {

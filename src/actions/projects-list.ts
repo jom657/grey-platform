@@ -1,7 +1,6 @@
 "use server";
 
 import { auth } from "@/lib/auth";
-import { scopeIsWhiteLabel } from "@/lib/agencies/features";
 import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
 import { listProjectsPage, type ProjectFilters } from "@/lib/projects/list-page";
 
@@ -19,7 +18,6 @@ export async function loadProjectsPage(
 
   const isClient = session.user.role === "CLIENT";
   const agencyScope = await getAgencyScope();
-  if (await scopeIsWhiteLabel(agencyScope)) return none;
 
   return listProjectsPage({
     where: isClient ? { clientUsers: { some: { id: session.user.id } } } : projectScopeWhere(agencyScope),

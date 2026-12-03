@@ -11,7 +11,7 @@ import { scopedFeatures } from "@/lib/agencies/features";
 import { getAgencyScope } from "@/lib/agencies/scope";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { BrandProvider } from "@/components/shared/brand-context";
-import { getPlatformBrand, houseBrandName } from "@/lib/platform/brand";
+import { getPlatformBrand } from "@/lib/platform/brand";
 import { AgencyWorkspaceBanner } from "@/components/shared/AgencyWorkspaceBanner";
 import { ModulesProvider } from "@/components/shared/modules-context";
 import { enabledModuleKeys } from "@/lib/platform/modules";
@@ -65,15 +65,15 @@ export default async function DashboardLayout({
   // (E2): the agency of the client's oldest portal project. The team keeps the
   // platform brand.
   // A CLIENT with no project yet gets the neutral platform name, never the
-  // house name (E2 review): only the team sees houseBrandName().
+  // house name (E2 review). The team sees the platform name too: no team
+  // screen says "Magnet" (operator console final review I4, the Templates
+  // email preview and the project Muse card read houseName).
   const isClientUser = currentUser?.role === "CLIENT";
   const agencyBrand = isClientUser ? await clientPortalBrand(session.user.id) : null;
   const platform = pickBrand(getPlatformBrand());
   const brand = agencyBrand
     ? { name: agencyBrand.name, logoLightUrl: agencyBrand.logoUrl, logoDarkUrl: agencyBrand.logoUrl, houseName: agencyBrand.name }
-    : isClientUser
-      ? { ...platform, houseName: platform.name }
-      : { ...platform, houseName: houseBrandName() };
+    : { ...platform, houseName: platform.name };
 
   // Loaded once (per-request cached) so every client component under the
   // dashboard can read the DB onboarding catalog via useCatalog().

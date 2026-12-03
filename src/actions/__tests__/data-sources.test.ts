@@ -34,6 +34,10 @@ jest.mock("@/lib/platform/client-login", () => {
 });
 jest.mock("@/lib/gbp/api", () => ({ listClientLocations: jest.fn() }));
 jest.mock("@/lib/agencies/google", () => ({ clearAgencyGoogleCache: jest.fn() }));
+jest.mock("@/lib/platform-health/after-fix", () => ({
+  ...jest.requireActual("@/lib/platform-health/after-fix"),
+  reconcileAfterFix: jest.fn(async () => {}),
+}));
 jest.mock("@/lib/agencies/sign-in-links", () => ({
   createClientSignInLink: jest.fn(),
   signInLinkUrl: (t: string) => `https://app.example/connect/google/${t}`,
@@ -230,6 +234,16 @@ describe("listVisibleProperties", () => {
 
 describe("setDataSourceIds", () => {
   beforeEach(() => signInAs("ADMIN"));
+
+  it("saving ids re-checks the client's health problems at once (final review I3)", async () => {
+    const { reconcileAfterFix } = jest.requireMock("@/lib/platform-health/after-fix") as { reconcileAfterFix: jest.Mock };
+    reconcileAfterFix.mockClear();
+    expect(await setDataSourceIds("B5_client_a", "GOOGLE_GA", [{ id: "properties/987" }])).toEqual({ ok: true });
+    expect(reconcileAfterFix).toHaveBeenCalledWith([
+      { part: "logins", clientAccountId: "B5_client_a" },
+      { part: "analytics", clientAccountId: "B5_client_a" },
+    ]);
+  });
 
   it("refuses an id owned by another client, writing nothing", async () => {
     db.clientDataSourceId.findFirst.mockResolvedValue({ externalId: "987" });

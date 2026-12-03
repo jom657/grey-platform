@@ -89,6 +89,14 @@ export async function executeSkill(
       data: { status: 'COMPLETED', output: { result } as import('@prisma/client').Prisma.InputJsonValue, completedAt: new Date(), durationMs },
     })
 
+    // A later successful run is the Fix for its automation's failure (Run now
+    // included): clear it now. Background, never fails the run.
+    if (run.automationId) {
+      void import('@/lib/platform-health/after-fix')
+        .then((m) => m.reconcileAfterFix([`run:${run.clientAccountId ?? 'none'}:${run.automationId}`]))
+        .catch(() => {})
+    }
+
     return { success: true, result, durationMs }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

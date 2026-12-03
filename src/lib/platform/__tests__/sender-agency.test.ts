@@ -154,6 +154,8 @@ describe("pickSender", () => {
     const s = await pickSender({ agencyId: "agency_b" });
     expect(s.kind).toBe("NONE");
     expect(s).toMatchObject({ reason: expect.stringMatching(/reply-to/i) });
+    // The rule is decided before any network work (review M4): no grey token fetched.
+    expect(platAuth).not.toHaveBeenCalled();
   });
 
   it("grey account not connected → NONE", async () => {

@@ -13,7 +13,12 @@ function emailCell(a: AgencyHealthRow) {
   if (a.clientEmail === "ON") return <span className="text-emerald-700 dark:text-emerald-400">On</span>;
   if (a.clientEmail === "NOTICE")
     return <span className="text-foreground">On (notice ends {a.noticeEndsAt ? noticeDay(a.noticeEndsAt) : "soon"})</span>;
-  return <span className="font-medium text-amber-700 dark:text-amber-400">Off</span>;
+  return (
+    <span className="font-medium text-amber-700 dark:text-amber-400">
+      Off
+      {a.clientEmailReason && <span className="block text-xs font-normal text-muted-foreground">{a.clientEmailReason}</span>}
+    </span>
+  );
 }
 
 export function AgenciesHealthTable({ agencies }: { agencies: AgencyHealthRow[] }) {

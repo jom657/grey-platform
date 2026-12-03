@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
+import { clientFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import { isClientGoogleService } from "@/lib/agencies/constants";
 import { createClientSignInLink, signInLinkUrl } from "@/lib/agencies/sign-in-links";
 import {
@@ -217,6 +218,8 @@ export async function setDataSourceIds(
     throw err;
   }
   clearAgencyGoogleCache();
+  // Saving a client's ids is a Fix for its analytics problems: re-check them now.
+  await reconcileAfterFix(clientFixSelectors(clientAccountId));
   revalidate();
   return { ok: true };
 }
@@ -233,6 +236,7 @@ export async function setPinned(clientAccountId: string, service: GoogleService,
     update: { pinned },
     select: { id: true },
   });
+  await reconcileAfterFix(clientFixSelectors(clientAccountId));
   revalidate();
   return { ok: true };
 }

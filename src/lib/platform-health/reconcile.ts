@@ -14,13 +14,15 @@
 // cron in src/lib/scheduler.ts (live only). Single Railway instance: the
 // in-memory "last run" and single-flight are per process.
 import prisma from "@/lib/prisma";
-import { collectIssuesDetailed, partForSubject, type IssueDraft } from "./collect";
+import { collectIssuesDetailed, partForSubject, type CollectPart, type IssueDraft } from "./collect";
 
 export type { IssueDraft } from "./collect";
 
 /** A resolved subject that comes back within this keeps its firstSeenAt. */
 export const REOPEN_KEEP_MS = 60 * 60_000;
 export const DEFAULT_MAX_AGE_MS = 15 * 60_000;
+/** After a failed reconcile, pages wait this long before trying again (review M5). */
+export const RETRY_AFTER_FAILURE_MS = 60_000;
 
 type ExistingRow = {
   id: string;
@@ -144,18 +146,59 @@ export async function reconcileIssues(now = new Date()): Promise<{ opened: numbe
 }
 
 /**
- * Re-check one subject now (after a Fix action), with only the collector that
- * owns it. Other subjects are untouched.
+ * What a Fix action re-checks: a subject key, or every subject one collector
+ * owns for an agency or a client (or, with neither, all of them).
  */
-export async function reconcileSubject(subjectKey: string): Promise<void> {
-  const part = partForSubject(subjectKey);
-  if (!part) return;
+export type FixSelector = string | { part: CollectPart; agencyId?: string; clientAccountId?: string };
+
+type Subject = { subjectKey: string; agencyId: string | null; clientAccountId: string | null };
+
+function selects(sel: FixSelector, x: Subject): boolean {
+  if (typeof sel === "string") return x.subjectKey === sel;
+  if (partForSubject(x.subjectKey) !== sel.part) return false;
+  if (sel.agencyId && x.agencyId !== sel.agencyId) return false;
+  if (sel.clientAccountId && x.clientAccountId !== sel.clientAccountId) return false;
+  return true;
+}
+
+/**
+ * Re-check these subjects now (after a Fix action), running only the collectors
+ * that own them. Subjects outside the selectors are untouched, and rows of a
+ * collector that failed are left as they were.
+ */
+export async function reconcileSubjects(selectors: FixSelector[]): Promise<void> {
+  const parts = new Set<CollectPart>();
+  for (const s of selectors) {
+    const part = typeof s === "string" ? partForSubject(s) : s.part;
+    if (part) parts.add(part);
+  }
+  if (parts.size === 0) return;
   const now = new Date();
-  const { drafts, failedPrefixes } = await collectIssuesDetailed(now, [part]);
-  if (failedPrefixes.some((p) => subjectKey.startsWith(p))) return; // couldn't check: leave it
-  const mine = drafts.filter((d) => d.subjectKey === subjectKey);
-  const existing = await prisma.platformIssue.findMany({ where: { subjectKey }, select: EXISTING_SELECT });
-  await applyPlan(planReconcile(existing, mine, now, { scope: new Set([subjectKey]) }), now);
+  const { drafts, failedPrefixes } = await collectIssuesDetailed(now, [...parts]);
+  const mine = drafts.filter((d) => selectors.some((s) => selects(s, d)));
+  const keys = [...new Set([...mine.map((d) => d.subjectKey), ...selectors.filter((s): s is string => typeof s === "string")])];
+  const objs = selectors.filter((s): s is Exclude<FixSelector, string> => typeof s !== "string");
+  const agencyIds = objs.map((s) => s.agencyId).filter((x): x is string => !!x);
+  const clientIds = objs.map((s) => s.clientAccountId).filter((x): x is string => !!x);
+  const anyOpen = objs.some((s) => !s.agencyId && !s.clientAccountId);
+  const existing = await prisma.platformIssue.findMany({
+    where: {
+      OR: [
+        ...(keys.length ? [{ subjectKey: { in: keys } }] : []),
+        ...(anyOpen ? [{ resolvedAt: null }] : []),
+        ...(agencyIds.length ? [{ resolvedAt: null, agencyId: { in: agencyIds } }] : []),
+        ...(clientIds.length ? [{ resolvedAt: null, clientAccountId: { in: clientIds } }] : []),
+      ],
+    },
+    select: { ...EXISTING_SELECT, agencyId: true, clientAccountId: true },
+  });
+  const scope = new Set(existing.filter((r) => selectors.some((s) => selects(s, r))).map((r) => r.subjectKey));
+  await applyPlan(planReconcile(existing, mine, now, { protectedPrefixes: failedPrefixes, scope }), now);
+}
+
+/** Re-check one subject now, with only the collector that owns it. */
+export async function reconcileSubject(subjectKey: string): Promise<void> {
+  await reconcileSubjects([subjectKey]);
 }
 
 /**
@@ -175,6 +218,8 @@ export function ensureFreshIssues(maxAgeMs = DEFAULT_MAX_AGE_MS): Promise<void> 
       await reconcileIssues();
     } catch (err) {
       console.error("[platform-health] reconcile failed:", err instanceof Error ? err.message : err);
+      // Back off: the next page view retries after a minute, not at once.
+      lastReconciledAt = Date.now() - maxAgeMs + RETRY_AFTER_FAILURE_MS;
     }
   })().finally(() => {
     inflight = null;

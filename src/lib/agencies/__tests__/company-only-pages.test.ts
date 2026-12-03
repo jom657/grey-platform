@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 jest.mock("next/navigation", () => ({
   redirect: jest.fn((to: string) => {
@@ -49,7 +50,6 @@ import BillingPage from "@/app/(dashboard)/analytics/billing/page";
 import MyTasksPage from "@/app/(dashboard)/my-tasks/page";
 import ProjectsPage from "@/app/(dashboard)/projects/page";
 import TemplatesLayout from "@/app/(dashboard)/templates/layout";
-import { CompanyOnlyPage } from "@/components/shared/CompanyOnlyPage";
 import { scopeIsWhiteLabel } from "@/lib/agencies/features";
 import prisma from "@/lib/prisma";
 
@@ -70,40 +70,52 @@ afterAll(() => {
   process.env.AGENTS_MODULE_ENABLED = ENV;
 });
 
-describe("viewing a white-label agency", () => {
+// Final review I4: these are team pages, so an agency scope never blocks them
+// (there's no "only for Magnet" screen any more; Magnet is an agency like any other).
+describe("viewing any agency", () => {
   beforeEach(() => whiteLabel.mockResolvedValue(true));
 
-  it("Settings pages show the switch screen", async () => {
+  it("Settings pages open", async () => {
     const el = (await AdminLayout({ children: child })) as ReactElement;
-    expect(el.type).toBe(CompanyOnlyPage);
+    expect(renderToStaticMarkup(el)).toBe(child);
   });
 
-  it("Agents pages show the switch screen", async () => {
+  it("Agents pages open", async () => {
     const el = (await AgentsLayout({ children: child })) as ReactElement;
-    expect(el.type).toBe(CompanyOnlyPage);
+    expect(renderToStaticMarkup(el)).toContain(child);
   });
 
-  it("Billing shows the switch screen", async () => {
-    const el = (await BillingPage(billingProps)) as ReactElement;
-    expect(el.type).toBe(CompanyOnlyPage);
+  it("Billing opens", async () => {
+    const html = renderToStaticMarkup((await BillingPage(billingProps)) as ReactElement);
+    expect(html).toContain("Billing");
   });
 
-  it("My Tasks shows the switch screen", async () => {
-    const el = (await MyTasksPage(taskProps)) as ReactElement;
-    expect(el.type).toBe(CompanyOnlyPage);
+  it("My Tasks opens", async () => {
+    const html = renderToStaticMarkup((await MyTasksPage(taskProps)) as ReactElement);
+    expect(html).toContain("My Tasks");
   });
 
-  it("the Projects list shows the switch screen", async () => {
-    const el = (await ProjectsPage()) as ReactElement;
-    expect(el.type).toBe(CompanyOnlyPage);
+  it("the Projects list opens, narrowed to the chosen agency", async () => {
+    const html = renderToStaticMarkup((await ProjectsPage()) as ReactElement);
+    expect(html).toContain("Projects");
   });
 
-  it("Templates show the switch screen", async () => {
-    const el = (await TemplatesLayout({ children: child })) as ReactElement;
-    expect(el.type).toBe(CompanyOnlyPage);
+  it("Templates open", async () => {
+    expect(TemplatesLayout({ children: child })).toBe(child);
   });
 
-  it("a non-admin still leaves Settings rather than seeing the screen", async () => {
+  it("no page mentions Magnet", async () => {
+    const pages = [
+      await AdminLayout({ children: child }),
+      await AgentsLayout({ children: child }),
+      await BillingPage(billingProps),
+      await MyTasksPage(taskProps),
+      await ProjectsPage(),
+    ];
+    for (const el of pages) expect(renderToStaticMarkup(el as ReactElement)).not.toMatch(/magnet/i);
+  });
+
+  it("a non-admin still leaves Settings", async () => {
     findUser.mockResolvedValue({ role: "MEMBER" });
     await expect(AdminLayout({ children: child })).rejects.toThrow("redirect:/dashboard");
   });
@@ -116,7 +128,7 @@ describe("Agencies settings", () => {
     for (const role of ["ADMIN", "MANAGER", "MEMBER"]) {
       findUser.mockResolvedValue({ role });
       const el = (await AgenciesLayout({ children: child })) as ReactElement;
-      expect(el.type).not.toBe(CompanyOnlyPage);
+      expect(renderToStaticMarkup(el)).toBe(child);
     }
   });
 
@@ -129,40 +141,6 @@ describe("Agencies settings", () => {
     whiteLabel.mockResolvedValue(true);
     findUser.mockResolvedValue({ role: "MEMBER" });
     const el = (await AgenciesLayout({ children: child })) as ReactElement;
-    expect(el.type).not.toBe(CompanyOnlyPage);
-  });
-});
-
-describe("viewing Magnet or all agencies", () => {
-  beforeEach(() => whiteLabel.mockResolvedValue(false));
-
-  it("Settings pages open", async () => {
-    const el = (await AdminLayout({ children: child })) as ReactElement;
-    expect(el.type).not.toBe(CompanyOnlyPage);
-  });
-
-  it("Agents pages open", async () => {
-    const el = (await AgentsLayout({ children: child })) as ReactElement;
-    expect(el.type).not.toBe(CompanyOnlyPage);
-  });
-
-  it("Billing opens", async () => {
-    const el = (await BillingPage(billingProps)) as ReactElement;
-    expect(el.type).not.toBe(CompanyOnlyPage);
-  });
-
-  it("My Tasks opens", async () => {
-    const el = (await MyTasksPage(taskProps)) as ReactElement;
-    expect(el.type).not.toBe(CompanyOnlyPage);
-  });
-
-  it("the Projects list opens", async () => {
-    const el = (await ProjectsPage()) as ReactElement;
-    expect(el.type).not.toBe(CompanyOnlyPage);
-  });
-
-  it("Templates open", async () => {
-    const el = await TemplatesLayout({ children: child });
-    expect(el).toBe(child);
+    expect(renderToStaticMarkup(el)).toBe(child);
   });
 });

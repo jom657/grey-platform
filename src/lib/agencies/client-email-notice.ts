@@ -23,6 +23,33 @@ export type ClientEmailState =
 
 export type ClientEmailGate = { open: true } | { open: false; reason: string; startsAt?: Date };
 
+/** Where automatic client email stands, from rows already read (no network, no writes). */
+export type ClientEmailStatus =
+  | { state: "OFF"; reason: string; notStarted?: true }
+  | { state: "NOTICE"; startsAt: Date }
+  | { state: "ON"; startsAt: Date };
+
+export const NO_REPLY_TO_REASON = "Agency has no reply-to address for client email";
+export const NOTICE_NOT_STARTED = "notice not started";
+
+/**
+ * The client email rule for automatic mail, pure: a sender (senderReason null;
+ * otherwise why there's none) AND a reply-to AND a start date in the past. The
+ * gate below applies it on every send (after starting the notice when the date
+ * is still empty); the Health page and CLIENT_EMAIL_OFF read it as is.
+ */
+export function clientEmailStatus(input: {
+  senderReason: string | null;
+  replyToEmail: string | null;
+  startsAt: Date | null;
+  now: Date;
+}): ClientEmailStatus {
+  if (input.senderReason !== null) return { state: "OFF", reason: input.senderReason };
+  if (!input.replyToEmail?.trim()) return { state: "OFF", reason: NO_REPLY_TO_REASON };
+  if (!input.startsAt) return { state: "OFF", reason: NOTICE_NOT_STARTED, notStarted: true };
+  return input.now.getTime() < input.startsAt.getTime() ? { state: "NOTICE", startsAt: input.startsAt } : { state: "ON", startsAt: input.startsAt };
+}
+
 /** The date the notice ends, for an agency that becomes able to send at `now`. */
 export function noticeEndsAt(now: Date): Date {
   return new Date(now.getTime() + CLIENT_EMAIL_NOTICE_DAYS * DAY_MS);
@@ -69,11 +96,17 @@ export async function clientEmailGate(
     select: { replyToEmail: true, clientEmailStartsAt: true },
   });
   if (!agency) return { open: false, reason: "Agency not found" };
-  if (!agency.replyToEmail?.trim()) return { open: false, reason: "Agency has no reply-to address for client email" };
-  const startsAt = agency.clientEmailStartsAt ?? (await startNotice(picked.agencyId, now));
-  if (!startsAt) return { open: false, reason: "Agency not found" };
-  if (now.getTime() < startsAt.getTime()) {
-    return { open: false, reason: `Client email for this agency starts on ${startsAt.toISOString()}`, startsAt };
+  const rule = (startsAt: Date | null) => clientEmailStatus({ senderReason: null, replyToEmail: agency.replyToEmail, startsAt, now });
+  let status = rule(agency.clientEmailStartsAt);
+  if (status.state === "OFF" && status.notStarted) {
+    // The first time this agency could send: start its notice (and still send nothing).
+    const startsAt = await startNotice(picked.agencyId, now);
+    if (!startsAt) return { open: false, reason: "Agency not found" };
+    status = rule(startsAt);
+  }
+  if (status.state === "OFF") return { open: false, reason: status.reason };
+  if (status.state === "NOTICE") {
+    return { open: false, reason: `Client email for this agency starts on ${status.startsAt.toISOString()}`, startsAt: status.startsAt };
   }
   return { open: true };
 }

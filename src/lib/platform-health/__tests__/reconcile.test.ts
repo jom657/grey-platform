@@ -7,6 +7,7 @@ import type { IssueDraft } from "../collect";
 
 const collectMock = jest.fn();
 jest.mock("../collect", () => ({
+  ...jest.requireActual("../collect"),
   collectIssuesDetailed: (...a: unknown[]) => collectMock(...a),
   collectIssues: async () => (await collectMock()).drafts,
 }));
@@ -22,7 +23,7 @@ const prismaMock = {
 };
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: prismaMock, prisma: prismaMock }));
 
-import { ensureFreshIssues, planReconcile, reconcileIssues, __resetHealthForTests } from "../reconcile";
+import { ensureFreshIssues, planReconcile, reconcileIssues, reconcileSubjects, __resetHealthForTests } from "../reconcile";
 
 const NOW = new Date("2026-12-03T12:00:00.000Z");
 const minsAgo = (m: number) => new Date(NOW.getTime() - m * 60_000);
@@ -162,9 +163,60 @@ describe("ensureFreshIssues", () => {
     expect(prismaMock.platformIssue.aggregate).not.toHaveBeenCalled();
   });
 
+  it("a failed run backs off for a minute instead of retrying on every page view (review M5)", async () => {
+    prismaMock.platformIssue.aggregate.mockResolvedValue({ _max: { lastSeenAt: null } });
+    collectMock.mockRejectedValueOnce(new Error("db down"));
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    await ensureFreshIssues();
+    await ensureFreshIssues();
+    err.mockRestore();
+    expect(collectMock).toHaveBeenCalledTimes(1);
+  });
+
   it("runs when the data is older than 15 minutes", async () => {
     prismaMock.platformIssue.aggregate.mockResolvedValue({ _max: { lastSeenAt: new Date(Date.now() - 16 * 60_000) } });
     await ensureFreshIssues();
     expect(collectMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Final review I3: Fix actions re-check their own subjects right away.
+describe("reconcileSubjects", () => {
+  const scoped = (subjectKey: string, over: Partial<{ agencyId: string | null; clientAccountId: string | null }> = {}) => ({
+    ...row(subjectKey),
+    agencyId: "agA",
+    clientAccountId: null,
+    ...over,
+  });
+
+  it("an agency selector resolves that agency's fixed login and runs only the collectors it names", async () => {
+    prismaMock.platformIssue.findMany.mockResolvedValue([
+      scoped("login:AgencyConnection:ac1"),
+      scoped("login:AgencyConnection:other", { agencyId: "agB" }),
+    ]);
+    collectMock.mockResolvedValue({ drafts: [draft("login:AgencyConnection:other", { agencyId: "agB" })], failedPrefixes: [] });
+    await reconcileSubjects([{ part: "logins", agencyId: "agA" }]);
+    expect(collectMock).toHaveBeenCalledWith(expect.any(Date), ["logins"]);
+    expect(prismaMock.platformIssue.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ["id_login:AgencyConnection:ac1"] }, resolvedAt: null } }),
+    );
+    // Agency B's row is outside the selector: neither resolved nor touched.
+    expect(prismaMock.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it("a subject key re-opens or keeps a row that is still failing, and leaves others alone", async () => {
+    prismaMock.platformIssue.findMany.mockResolvedValue([scoped("sender:agA"), scoped("sender:agB", { agencyId: "agB" })]);
+    collectMock.mockResolvedValue({ drafts: [draft("sender:agA", { kind: "CLIENT_EMAIL_OFF" })], failedPrefixes: [] });
+    await reconcileSubjects(["sender:agA"]);
+    expect(collectMock).toHaveBeenCalledWith(expect.any(Date), ["senders"]);
+    expect(prismaMock.platformIssue.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves rows alone when the collector failed", async () => {
+    prismaMock.platformIssue.findMany.mockResolvedValue([scoped("run:c1:a1")]);
+    collectMock.mockResolvedValue({ drafts: [], failedPrefixes: ["run:", "publish:", "seofix:"] });
+    await reconcileSubjects(["run:c1:a1"]);
+    expect(prismaMock.platformIssue.updateMany).not.toHaveBeenCalled();
   });
 });

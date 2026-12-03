@@ -28,6 +28,7 @@ import {
   saveClientGrant,
 } from "@/lib/agencies/sign-in-links";
 import { dropClientLoginToken } from "@/lib/platform/client-login";
+import { agencyFixSelectors, clientFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 
 export const dynamic = "force-dynamic";
 
@@ -83,6 +84,8 @@ async function store(
     await pushAgencyGbpIds(state.agencyId).catch(() => {});
   }
   clearAgencyGoogleCache();
+  // A reconnect is a Fix: its health problems clear now, not at the next reconcile.
+  await reconcileAfterFix(agencyFixSelectors(state.agencyId));
   return true;
 }
 
@@ -139,6 +142,7 @@ async function fromClientLink(state: ClientGoogleState, code: string | null) {
     if (!(await claimSignInLink(link.id))) return done("expired");
     if (!(await saveClientGrant(link.clientAccountId, link.service, grant))) return done("already");
     dropClientLoginToken(link.clientAccountId, link.service);
+    await reconcileAfterFix(clientFixSelectors(link.clientAccountId));
   } catch (err) {
     console.error("[client-google] link connect failed:", err instanceof Error ? err.message : "error");
     return done("error");

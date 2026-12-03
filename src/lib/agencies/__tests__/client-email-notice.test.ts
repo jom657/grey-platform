@@ -106,3 +106,39 @@ describe("readClientEmailState (agency portal): read-only", () => {
     expect(await readClientEmailState("E2_agency_bravo", new Date("2026-12-10T00:00:00Z"))).toMatchObject({ state: "ON" });
   });
 });
+
+// Operator console final review I6: the Health column and CLIENT_EMAIL_OFF read
+// the same rule the gate applies, from rows already read (no network).
+describe("clientEmailStatus (pure, shared with the gate)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { clientEmailStatus } = require("../client-email-notice") as typeof import("../client-email-notice");
+  const later = new Date(NOW.getTime() + 3 * 86_400_000);
+  const earlier = new Date(NOW.getTime() - 86_400_000);
+
+  it("no sender → OFF with the sender's reason", () => {
+    expect(clientEmailStatus({ senderReason: "Agency Gmail is broken: reconnect it", replyToEmail: "a@b.test", startsAt: earlier, now: NOW })).toEqual({
+      state: "OFF",
+      reason: "Agency Gmail is broken: reconnect it",
+    });
+  });
+
+  it("own Gmail but no reply-to → OFF with the reason", () => {
+    expect(clientEmailStatus({ senderReason: null, replyToEmail: " ", startsAt: earlier, now: NOW })).toEqual({
+      state: "OFF",
+      reason: "Agency has no reply-to address for client email",
+    });
+  });
+
+  it("sender and reply-to but no date → OFF, notice not started", () => {
+    expect(clientEmailStatus({ senderReason: null, replyToEmail: "a@b.test", startsAt: null, now: NOW })).toEqual({
+      state: "OFF",
+      reason: "notice not started",
+      notStarted: true,
+    });
+  });
+
+  it("date in the future → NOTICE with its end date; past → ON", () => {
+    expect(clientEmailStatus({ senderReason: null, replyToEmail: "a@b.test", startsAt: later, now: NOW })).toEqual({ state: "NOTICE", startsAt: later });
+    expect(clientEmailStatus({ senderReason: null, replyToEmail: "a@b.test", startsAt: earlier, now: NOW })).toEqual({ state: "ON", startsAt: earlier });
+  });
+});

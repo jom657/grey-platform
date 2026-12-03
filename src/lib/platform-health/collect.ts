@@ -9,8 +9,13 @@
 //   GREY_NOT_CONNECTED  grey:GOOGLE
 //   ANALYTICS_FAILING   analytics:<sourceKey>   latest fetch failed (not a login skip)
 //   ANALYTICS_STALE     stale:<sourceKey>       loaded > 2 days behind its window
-//   AUTOMATION_FAILED   run:<client|none>:<automationId>  latest run in 7 days failed
-//   CLIENT_EMAIL_OFF    sender:<agencyId>       senderStatesForAgencies says NONE
+//   AUTOMATION_FAILED   run:<client|none>:<automationId>  latest finished run failed
+//                       publish:blog:<id>       WordPress publish failed (no live post)
+//                       publish:social:<id>     social post failed
+//                       seofix:<id>             a done SEO fix never went live
+//   CLIENT_EMAIL_OFF    sender:<agencyId>       the client email gate would refuse
+//                                               (clientEmailStatus: no sender, no
+//                                               reply-to, or notice not started)
 //
 // HighLevel and CallRail are out of scope (Jom, 2026-12-03): no items for them.
 // Login skips (feature_off, login refused) belong to a login problem, never to
@@ -21,6 +26,8 @@ import { googleReconnectNeeded } from "@/lib/agencies/google-oauth";
 import { platformGoogleClient } from "@/lib/platform/google";
 import { analyticsFetchOnly, getOutboundMode } from "@/lib/platform/outbound";
 import { senderStatesForAgencies } from "@/lib/platform/sender";
+import { clientEmailStatus } from "@/lib/agencies/client-email-notice";
+import { LIVE_CHECK_MAX_TRIES } from "@/lib/seo-autopilot/constants";
 import { addDays } from "@/lib/analytics-store/fetch/types";
 import { expectedLoadedThrough, listPlanSources, loginSkipCode, readWatermarks, type PlanSource, type Watermark } from "@/lib/analytics-store/jobs";
 
@@ -46,8 +53,13 @@ export type IssueKind =
 const OUT_OF_SCOPE = ["CALLRAIL", "GHL"];
 /** A source loaded through a day more than this many days before its expected day is stale. */
 export const STALE_GRACE_DAYS = 2;
-/** Automation runs looked at. */
-export const RUN_WINDOW_DAYS = 7;
+/**
+ * How far back automation runs are read to find each (client, automation)'s
+ * latest finished run. A failure stays open until a later COMPLETED run
+ * (final review I2), however old; this bound only matches SkillRun retention
+ * (src/lib/retention/rules.ts, 180 days), past which a run's error is gone.
+ */
+export const RUN_LOOKBACK_DAYS = 180;
 
 const SERVICE_LABEL: Record<string, string> = {
   GOOGLE: "Google",
@@ -60,6 +72,16 @@ const SERVICE_LABEL: Record<string, string> = {
   FACEBOOK_ADS: "Facebook Ads",
   META: "Meta",
   WHATSAPP: "WhatsApp",
+  // Social channels (SocialPost.channel)
+  GBP: "Google Business Profile",
+  FACEBOOK: "Facebook",
+  INSTAGRAM: "Instagram",
+  LINKEDIN: "LinkedIn",
+  X: "X",
+  PINTEREST: "Pinterest",
+  WORDPRESS_COM: "WordPress.com",
+  BLOGGER: "Blogger",
+  TUMBLR: "Tumblr",
 };
 export const serviceLabel = (s: string) => SERVICE_LABEL[s] ?? s;
 
@@ -86,9 +108,12 @@ function loginMessage(service: string, status: string, lastError: string | null)
 
 /** Who already has a login problem: analytics skips of these are folded into it. */
 export type LoginCoverage = {
+  /** `${clientAccountId}:${service}`: the client's own login for that service is broken. */
   clients: Set<string>;
-  /** `${agencyId}:${service}` */
+  /** `${agencyId}:${service}`: the agency's login for that service is broken. */
   agencyServices: Set<string>;
+  /** `${agencyId}:${service}`: the agency has its own login (any state), so that service never uses the grey account. */
+  agencyOwn: Set<string>;
   /** The grey Google account is missing or broken. */
   greyDown: boolean;
 };
@@ -109,19 +134,21 @@ export async function collectLogins(): Promise<{ drafts: IssueDraft[]; coverage:
         clientAccount: { select: { id: true, agencyId: true, businessName: true } },
       },
     }),
+    // Every agency login (a few per agency): the broken ones are problems, and
+    // the rest say which services don't use the grey account.
     prisma.agencyConnection.findMany({
-      where: { service: { notIn: OUT_OF_SCOPE }, OR: [{ status: "BROKEN" }, oldClient] },
+      where: { service: { notIn: OUT_OF_SCOPE } },
       select: { id: true, agencyId: true, service: true, status: true, lastError: true, oauthClientId: true },
     }),
     prisma.platformConnection.findMany({ select: { id: true, service: true, status: true, lastError: true } }),
   ]);
 
   const drafts: IssueDraft[] = [];
-  const coverage: LoginCoverage = { clients: new Set(), agencyServices: new Set(), greyDown: false };
+  const coverage: LoginCoverage = { clients: new Set(), agencyServices: new Set(), agencyOwn: new Set(), greyDown: false };
 
   for (const c of clientConns) {
     if (c.status !== "BROKEN" && !googleReconnectNeeded(c.service, c.oauthClientId)) continue;
-    coverage.clients.add(c.clientAccount.id);
+    coverage.clients.add(`${c.clientAccount.id}:${c.service}`);
     drafts.push({
       kind: "LOGIN_BROKEN",
       agencyId: c.clientAccount.agencyId,
@@ -133,6 +160,7 @@ export async function collectLogins(): Promise<{ drafts: IssueDraft[]; coverage:
     });
   }
   for (const c of agencyConns) {
+    coverage.agencyOwn.add(`${c.agencyId}:${c.service}`);
     if (c.status !== "BROKEN" && !googleReconnectNeeded(c.service, c.oauthClientId)) continue;
     coverage.agencyServices.add(`${c.agencyId}:${c.service}`);
     drafts.push({
@@ -216,10 +244,12 @@ export function analyticsDrafts(input: AnalyticsInput): IssueDraft[] {
     if (wm?.lastError) {
       const code = loginSkipCode(wm.lastError);
       if (code) {
+        // Folded only into the login this source uses: the client's own for this
+        // service, else the agency's, else (no agency login) the grey account.
         const covered =
-          (s.clientAccountId && coverage.clients.has(s.clientAccountId)) ||
+          (s.clientAccountId && coverage.clients.has(`${s.clientAccountId}:${s.kind}`)) ||
           (s.agencyId && coverage.agencyServices.has(`${s.agencyId}:${s.kind}`)) ||
-          (isGoogleKind(s.kind) && coverage.greyDown);
+          (isGoogleKind(s.kind) && coverage.greyDown && !(s.agencyId && coverage.agencyOwn.has(`${s.agencyId}:${s.kind}`)));
         if (covered) continue;
         const feature = code === "feature_off";
         const key = feature ? `login:Agency:${s.agencyId}` : `login:ClientAccount:${s.clientAccountId}`;
@@ -334,54 +364,111 @@ export async function collectAnalytics(coverage: LoginCoverage, now: Date): Prom
   return analyticsDrafts({ sources, expected, watermarks, failingSince, coverage, now, fetchRunning: analyticsFetchRunning() });
 }
 
-// ── Automations ─────────────────────────────────────────────────────────────
+// ── Automations and publishes ───────────────────────────────────────────────
 
+type FailedRow = { id: string; clientAccountId: string | null; agencyId: string | null; businessName: string | null; error: string | null };
+
+/**
+ * Failed automation runs, publishes and SEO fixes (spec §3, final review I2/I7).
+ * Four set-based queries. Each failure stays open until the same item succeeds:
+ * - runs: the latest *finished* run (COMPLETED, FAILED, TIMEOUT) per (client,
+ *   automation) is FAILED/TIMEOUT. Queued, running or cancelled runs change nothing.
+ * - blog posts: the WordPress publish failed and no post went live
+ *   (`error` is only set by a WordPress failure, publish.ts).
+ * - social posts: FAILED (a later publish of the same row sets PUBLISHED).
+ * - SEO fixes: marked done but never found live after every check.
+ * Archived and cancelled clients are left out. HighLevel and CallRail have none.
+ */
 export async function collectAutomations(now: Date): Promise<IssueDraft[]> {
-  const since = new Date(now.getTime() - RUN_WINDOW_DAYS * 86_400_000).toISOString();
-  // Latest run per (client, automation) in the window; only the failed ones are kept.
-  const rows = await prisma.$queryRaw<
-    { clientAccountId: string | null; automationId: string; status: string; error: string | null; key: string; name: string; agencyId: string | null; businessName: string | null }[]
-  >`
-    SELECT * FROM (
-      SELECT DISTINCT ON (r."clientAccountId", r."automationId")
-             r."clientAccountId", r."automationId", r.status::text AS status, r.error,
-             a.key, a.name, c."agencyId", c."businessName"
-        FROM "SkillRun" r
-        JOIN "Automation" a ON a.id = r."automationId"
-        LEFT JOIN "ClientAccount" c ON c.id = r."clientAccountId"
-       WHERE r."automationId" IS NOT NULL AND r."queuedAt" >= ${since}::timestamp
-       ORDER BY r."clientAccountId", r."automationId", r."queuedAt" DESC, r.id DESC
-    ) latest
-    WHERE latest.status IN ('FAILED', 'TIMEOUT')`;
-  return rows.map((r) => ({
+  const since = new Date(now.getTime() - RUN_LOOKBACK_DAYS * 86_400_000).toISOString();
+  const [runs, blogs, socials, fixes] = await Promise.all([
+    prisma.$queryRaw<
+      { clientAccountId: string | null; automationId: string; status: string; error: string | null; key: string; name: string; agencyId: string | null; businessName: string | null }[]
+    >`
+      SELECT * FROM (
+        SELECT DISTINCT ON (r."clientAccountId", r."automationId")
+               r."clientAccountId", r."automationId", r.status::text AS status, r.error,
+               a.key, a.name, c."agencyId", c."businessName"
+          FROM "SkillRun" r
+          JOIN "Automation" a ON a.id = r."automationId"
+          LEFT JOIN "ClientAccount" c ON c.id = r."clientAccountId"
+         WHERE r."automationId" IS NOT NULL
+           AND r.status IN ('COMPLETED', 'FAILED', 'TIMEOUT')
+           AND r."queuedAt" >= ${since}::timestamp
+           AND (r."clientAccountId" IS NULL OR c.status = 'ACTIVE')
+         ORDER BY r."clientAccountId", r."automationId", r."queuedAt" DESC, r.id DESC
+      ) latest
+      WHERE latest.status IN ('FAILED', 'TIMEOUT')`,
+    prisma.$queryRaw<(FailedRow & { title: string })[]>`
+      SELECT p.id, p."clientAccountId", c."agencyId", c."businessName", p.error, p.title
+        FROM "BlogPost" p
+        JOIN "ClientAccount" c ON c.id = p."clientAccountId"
+       WHERE p.status IN ('FAILED', 'PARTIAL') AND p.error IS NOT NULL AND p."wpUrl" IS NULL
+         AND c.status = 'ACTIVE'`,
+    prisma.$queryRaw<(FailedRow & { channel: string; title: string })[]>`
+      SELECT s.id, p."clientAccountId", c."agencyId", c."businessName", s.error, s.channel::text AS channel, p.title
+        FROM "SocialPost" s
+        JOIN "BlogPost" p ON p.id = s."blogPostId"
+        JOIN "ClientAccount" c ON c.id = p."clientAccountId"
+       WHERE s.status = 'FAILED' AND c.status = 'ACTIVE'`,
+    prisma.$queryRaw<(FailedRow & { pageUrl: string })[]>`
+      SELECT f.id, f."clientAccountId", c."agencyId", c."businessName", NULL::text AS error, f."pageUrl"
+        FROM "SeoFix" f
+        JOIN "ClientAccount" c ON c.id = f."clientAccountId"
+       WHERE f.status = 'DONE' AND f."liveCheck" = 'NOT_FOUND' AND f."liveCheckTries" >= ${LIVE_CHECK_MAX_TRIES}
+         AND c.status = 'ACTIVE'`,
+  ]);
+  const why = (e: string | null) => (e?.trim() ? `: ${clip(e.trim(), 120)}` : "");
+  const draft = (r: FailedRow, subjectKey: string, text: string, fixHref: string): IssueDraft => ({
     kind: "AUTOMATION_FAILED",
     agencyId: r.agencyId,
     clientAccountId: r.clientAccountId,
-    subjectKey: `run:${r.clientAccountId ?? "none"}:${r.automationId}`,
-    message: withName(
-      r.businessName,
-      r.status === "TIMEOUT" ? `${r.name} timed out` : `${r.name} failed${r.error ? `: ${clip(r.error.trim(), 120)}` : ""}`,
-    ),
-    fixHref: `/automations/${encodeURIComponent(r.key)}`,
+    subjectKey,
+    message: withName(r.businessName, text),
+    fixHref,
     adminOnlyFix: false,
-  }));
+  });
+  return [
+    ...runs.map((r) => ({
+      kind: "AUTOMATION_FAILED",
+      agencyId: r.agencyId,
+      clientAccountId: r.clientAccountId,
+      subjectKey: `run:${r.clientAccountId ?? "none"}:${r.automationId}`,
+      message: withName(r.businessName, r.status === "TIMEOUT" ? `${r.name} timed out` : `${r.name} failed${why(r.error)}`),
+      fixHref: `/automations/${encodeURIComponent(r.key)}`,
+      adminOnlyFix: false,
+    })),
+    ...blogs.map((r) => draft(r, `publish:blog:${r.id}`, `Blog publish failed ("${clip(r.title, 60)}")${why(r.error)}`, "/tools/content")),
+    ...socials.map((r) =>
+      draft(r, `publish:social:${r.id}`, `${serviceLabel(r.channel)} post failed ("${clip(r.title, 60)}")${why(r.error)}`, "/tools/content"),
+    ),
+    ...fixes.map((r) => draft(r, `seofix:${r.id}`, `SEO fix not live on ${clip(r.pageUrl, 80)}`, "/tools/seo-fixes")),
+  ];
 }
 
 // ── Client email ────────────────────────────────────────────────────────────
 
-export async function collectSenders(): Promise<IssueDraft[]> {
-  const agencies = await prisma.agency.findMany({ select: { id: true } });
+/** One draft per agency whose automatic client email the send gate would refuse (same rule: clientEmailStatus). */
+export async function collectSenders(now: Date = new Date()): Promise<IssueDraft[]> {
+  const agencies = await prisma.agency.findMany({ select: { id: true, replyToEmail: true, clientEmailStartsAt: true } });
   const states = await senderStatesForAgencies(agencies.map((a) => a.id));
   const out: IssueDraft[] = [];
-  for (const [agencyId, s] of states) {
-    if (s.kind !== "NONE") continue;
+  for (const a of agencies) {
+    const s = states.get(a.id);
+    const status = clientEmailStatus({
+      senderReason: !s ? "no sender" : s.kind === "NONE" ? (s.reason ?? "no sender") : null,
+      replyToEmail: a.replyToEmail,
+      startsAt: a.clientEmailStartsAt,
+      now,
+    });
+    if (status.state !== "OFF") continue;
     out.push({
       kind: "CLIENT_EMAIL_OFF",
-      agencyId,
+      agencyId: a.id,
       clientAccountId: null,
-      subjectKey: `sender:${agencyId}`,
-      message: `Client email is off: ${s.reason ?? "no sender"}`,
-      fixHref: AGENCY_HREF(agencyId),
+      subjectKey: `sender:${a.id}`,
+      message: `Client email is off: ${status.reason}`,
+      fixHref: AGENCY_HREF(a.id),
       adminOnlyFix: false,
     });
   }
@@ -396,7 +483,7 @@ export type CollectPart = "logins" | "analytics" | "automations" | "senders";
 export const PART_PREFIXES: Record<CollectPart, string[]> = {
   logins: ["login:ClientConnection:", "login:AgencyConnection:", "login:PlatformConnection:", "grey:"],
   analytics: ["analytics:", "stale:", "login:ClientAccount:", "login:Agency:"],
-  automations: ["run:"],
+  automations: ["run:", "publish:", "seofix:"],
   senders: ["sender:"],
 };
 
@@ -454,7 +541,7 @@ export async function collectIssuesDetailed(
   const [logins, runs, senders] = await Promise.all([
     loginsPart,
     want.has("automations") ? guard("automations", () => collectAutomations(now)) : Promise.resolve([]),
-    want.has("senders") ? guard("senders", () => collectSenders()) : Promise.resolve([]),
+    want.has("senders") ? guard("senders", () => collectSenders(now)) : Promise.resolve([]),
   ]);
   let analytics: IssueDraft[] = [];
   if (want.has("analytics")) {

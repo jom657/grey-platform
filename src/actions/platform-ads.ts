@@ -7,6 +7,7 @@ import { requireAdmin } from "@/lib/agents/auth";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { PlatformConnectionError } from "@/lib/platform/connections";
 import { savePlatformAdsManager } from "@/lib/platform/google";
+import { PLATFORM_FIX_SELECTORS, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -27,6 +28,7 @@ export async function savePlatformAdsManagerAction(managerCustomerId: string): P
   }
   // The resolver's grey Ads step reads it fresh; cached tokens are per login.
   clearAgencyGoogleCache();
+  await reconcileAfterFix(PLATFORM_FIX_SELECTORS);
   revalidatePath("/admin/agencies");
   return { ok: true };
 }

@@ -250,6 +250,10 @@ export async function publishBlogTargets(
       ...(opts.auto ? { autoPublished: true } : {}),
     },
   });
+  // A publish or retry re-checks this post's health problems (failed publishes) now.
+  void import("@/lib/platform-health/after-fix")
+    .then((m) => m.reconcileAfterFix([`publish:blog:${id}`, ...post.socialPosts.map((s) => `publish:social:${s.id}`)]))
+    .catch(() => {});
   // The video channels ticked in the Post video dialog that waited for the live post.
   if (wpState === "published" && post.video?.autoShareChannels.length) {
     void import("@/lib/blog/video-posts")

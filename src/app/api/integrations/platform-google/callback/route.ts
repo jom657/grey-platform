@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { appUrl } from "@/lib/app-url";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
+import { PLATFORM_FIX_SELECTORS, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import { PlatformMailboxTakenError, savePlatformConnection } from "@/lib/platform/connections";
 import {
   clearPlatformGoogleCache,
@@ -43,5 +44,7 @@ export async function GET(req: NextRequest) {
   }
   clearPlatformGoogleCache();
   clearAgencyGoogleCache();
+  // The grey account touches every agency: re-check logins, client email and analytics now.
+  await reconcileAfterFix(PLATFORM_FIX_SELECTORS);
   return back("connected");
 }
