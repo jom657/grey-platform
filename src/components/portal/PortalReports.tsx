@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, ExternalLink, Star } from "lucide-react";
 import type { PortalReport, ReportMetric } from "@/lib/portal/reports";
+import { PortalPeriodToggle } from "./PortalWindowToggle";
 
 const nf = new Intl.NumberFormat("en-US");
 
@@ -43,7 +43,7 @@ function Tile({ label, value }: { label: string; value: number }) {
   );
 }
 
-export function PortalReports({ report, clientId }: { report: PortalReport; clientId: string }) {
+export function PortalReports({ report }: { report: PortalReport }) {
   const { work, reviews, performance, highlights } = report;
   const periodLabel = report.period === "week" ? "Last 7 days" : "Last 30 days";
 
@@ -53,18 +53,7 @@ export function PortalReports({ report, clientId }: { report: PortalReport; clie
         <p className="text-sm text-muted-foreground">
           {periodLabel} · {report.range.start} to {report.range.end}
         </p>
-        <div className="inline-flex rounded-lg bg-muted p-0.5 text-sm">
-          {(["week", "month"] as const).map((p) => (
-            <Link
-              key={p}
-              href={`/portal/clients/${clientId}?period=${p}`}
-              scroll={false}
-              className={`rounded-md px-3 py-1 ${report.period === p ? "bg-card font-medium text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
-            >
-              {p === "week" ? "Week" : "Month"}
-            </Link>
-          ))}
-        </div>
+        <PortalPeriodToggle period={report.period} />
       </div>
 
       <div>
@@ -136,6 +125,10 @@ export function PortalReports({ report, clientId }: { report: PortalReport; clie
             </div>
             {performance.dataThrough && <p className="mt-2 text-xs text-muted-foreground">Search data through {performance.dataThrough}.</p>}
           </>
+        ) : performance.state === "unavailable" ? (
+          <p className="rounded-2xl border border-border/60 bg-card px-5 py-6 text-center text-sm text-muted-foreground">
+            Analytics is unavailable right now. Please try again in a few minutes.
+          </p>
         ) : (
           <p className="rounded-2xl border border-border/60 bg-card px-5 py-6 text-center text-sm text-muted-foreground">
             Performance tracking isn&apos;t connected for this client yet.

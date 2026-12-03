@@ -2,7 +2,6 @@ import { tenantDb } from "@/lib/tenant/db";
 import { getAgencyAnalytics } from "@/lib/platform/agency-info";
 import {
   STORE_CLIENT_SELECT,
-  highLevelAvailable,
   platformLinks,
   readClientRows,
   readClientSources,
@@ -20,35 +19,34 @@ import type { KpiNumbers, OverviewKpis, PlatformLinks } from "@/lib/analytics/ty
 // Clients come from tenantDb(agencyId) only, so another agency's client id
 // finds nothing; store reads run on the agency's tenant login (RLS backstop).
 // tool:analytics is checked here, server-side. A source the client hasn't
-// connected is never queried and comes back null ("Not connected" / "—"),
-// never 0. HighLevel and CallRail are "not available" until HighLevel is fetched.
+// connected is never queried and never shows as 0. HighLevel and CallRail
+// aren't part of the portal for now (Jom, 2026-12-03): Calls always read "not
+// available", and leads count LSA only (a client with HighLevel or CallRail
+// but no LSA reads "not available"). A store failure degrades to
+// { state: "unavailable" } so the rest of the portal still renders.
 
-export type PortalWindow = "7d" | "30d" | "mtd";
+import { PORTAL_WINDOW_LABEL, type PortalWindow } from "./window";
+export { PORTAL_WINDOW_LABEL, parsePortalWindow, type PortalWindow } from "./window";
 
-export const PORTAL_WINDOW_LABEL: Record<PortalWindow, string> = {
-  "7d": "Last 7 days",
-  "30d": "Last 30 days",
-  mtd: "Month to date",
-};
-
-export function parsePortalWindow(v: string | undefined | null): PortalWindow {
-  return v === "7d" || v === "mtd" ? v : "30d";
-}
-
-/** A KPI over the connected sources, or null when no client in view has the source. */
-export type PortalMetric = KpiNumbers | null;
+/**
+ * A KPI over the connected sources, or why there's no number:
+ * not_connected (no client in view has the source), not_available (not
+ * fetched yet: HighLevel before go-live), no_recent_data (connected, but
+ * nothing current, e.g. a stale or still-loading Business Profile).
+ */
+export type PortalCell = KpiNumbers | "not_connected" | "not_available" | "no_recent_data";
 
 export type PortalKpis = {
-  leads: PortalMetric;
-  spend: PortalMetric;
-  gscClicks: PortalMetric;
-  sessions: PortalMetric;
-  gbpActions: PortalMetric;
-  /** HighLevel calls: "not_available" until HighLevel is fetched (go-live). */
-  calls: PortalMetric | "not_available";
+  leads: PortalCell;
+  calls: PortalCell;
+  spend: PortalCell;
+  gscClicks: PortalCell;
+  sessions: PortalCell;
+  gbpActions: PortalCell;
 };
 
 export type PortalClientHeadline = {
+  /** null = "—" (not connected or not available). */
   leads: number | null;
   spend: number | null;
   sessions: number | null;
@@ -57,6 +55,7 @@ export type PortalClientHeadline = {
 };
 
 export type PortalAnalyticsHome = {
+  state: "ready";
   window: PortalWindow;
   windowLabel: string;
   kpis: PortalKpis;
@@ -65,6 +64,7 @@ export type PortalAnalyticsHome = {
 };
 
 export type PortalClientAnalytics = {
+  state: "ready";
   window: PortalWindow;
   windowLabel: string;
   links: PlatformLinks;
@@ -72,13 +72,27 @@ export type PortalClientAnalytics = {
   sections: ClientSourceSections;
 };
 
+/** The analytics store failed (unreachable, timeout, misconfigured login). */
+export type PortalAnalyticsUnavailable = { state: "unavailable" };
+
+const UNAVAILABLE: PortalAnalyticsUnavailable = { state: "unavailable" };
+
 function storeConfigured(): boolean {
   return !!process.env.ANALYTICS_TENANT_URL;
 }
 
-/** Whether leads can be counted for the client: LSA, or HighLevel forms once HighLevel is fetched. */
-function leadsConnected(l: PlatformLinks): boolean {
-  return l.lsa || (l.ghl && highLevelAvailable());
+/** Leads are shown for the client only from LSA (no HighLevel / CallRail in the portal for now). */
+export function leadsCountable(c: StoreClient): boolean {
+  return platformLinks(c).lsa;
+}
+
+/**
+ * The client as the store readers see it in the portal: without its HighLevel
+ * and CallRail sources, so they're never queried and HighLevel form leads
+ * never reach the Leads number (LSA only). Labels use the full client.
+ */
+export function withoutHighLevel(c: StoreClient): StoreClient {
+  return { ...c, sources: c.sources.filter((s) => s.kind !== "GHL" && s.kind !== "CALLRAIL") };
 }
 
 /**
@@ -103,53 +117,64 @@ export async function loadPortalStoreClients(
   return rows.map((r) => toStoreClient(r, agency.analyticsKey));
 }
 
-/** OverviewKpis → portal KPIs, with null for sources no client in view has. */
+/** OverviewKpis → portal KPIs, with the reason for every missing number. */
 export function toPortalKpis(k: OverviewKpis, clients: StoreClient[]): PortalKpis {
-  const links = clients.map(platformLinks);
-  const any = (pick: (l: PlatformLinks) => boolean) => links.some(pick);
+  const any = (pick: (c: StoreClient) => boolean) => clients.some(pick);
+  const linked = (pick: (l: PlatformLinks) => boolean) => any((c) => pick(platformLinks(c)));
   const cell = ({ current, prior, deltaPct }: KpiNumbers): KpiNumbers => ({ current, prior, deltaPct });
   return {
-    leads: any(leadsConnected) ? cell(k.leads) : null,
-    spend: any((l) => l.googleAds || l.fb) ? cell(k.spend) : null,
-    gscClicks: any((l) => l.gsc) ? cell(k.gscClicks) : null,
-    sessions: any((l) => l.ga) ? cell(k.sessions) : null,
-    gbpActions: any((l) => l.gbp) && k.gbpActions.hasData ? cell(k.gbpActions) : null,
-    calls: k.calls.available && any((l) => l.ghl) ? cell(k.calls) : "not_available",
+    leads: any(leadsCountable) ? cell(k.leads) : linked((l) => l.ghl) ? "not_available" : "not_connected",
+    calls: "not_available",
+    spend: linked((l) => l.googleAds || l.fb) ? cell(k.spend) : "not_connected",
+    gscClicks: linked((l) => l.gsc) ? cell(k.gscClicks) : "not_connected",
+    sessions: linked((l) => l.ga) ? cell(k.sessions) : "not_connected",
+    gbpActions: !linked((l) => l.gbp) ? "not_connected" : k.gbpActions.hasData ? cell(k.gbpActions) : "no_recent_data",
   };
 }
 
+async function orUnavailable<T>(label: string, fn: () => Promise<T>): Promise<T | PortalAnalyticsUnavailable> {
+  try {
+    return await fn();
+  } catch (err) {
+    console.error(`[portal-analytics] ${label} failed:`, err);
+    return UNAVAILABLE;
+  }
+}
+
 /** Portal home: the agency's portfolio KPIs and each active client's headline numbers. */
-export async function getPortalAnalyticsHome(agencyId: string, window: PortalWindow): Promise<PortalAnalyticsHome | null> {
-  const clients = await loadPortalStoreClients(agencyId, { activeOnly: true });
-  if (!clients) return null;
-  const win = resolveWindow(window);
-  const windowLabel = PORTAL_WINDOW_LABEL[window];
-  if (clients.length === 0) {
-    return {
-      window,
-      windowLabel,
-      kpis: { leads: null, spend: null, gscClicks: null, sessions: null, gbpActions: null, calls: "not_available" },
-      headlines: {},
-    };
-  }
-  const { kpis, rows } = await withStore(storeAccessFor(clients, { team: false }), async (q) => {
-    const [kpis, rows] = await Promise.all([readKpis(q, clients, win), readClientRows(q, clients, win)]);
-    return { kpis, rows };
+export async function getPortalAnalyticsHome(
+  agencyId: string,
+  window: PortalWindow
+): Promise<PortalAnalyticsHome | PortalAnalyticsUnavailable | null> {
+  return orUnavailable("home", async () => {
+    const clients = await loadPortalStoreClients(agencyId, { activeOnly: true });
+    if (!clients) return null;
+    const win = resolveWindow(window);
+    const base = { state: "ready" as const, window, windowLabel: PORTAL_WINDOW_LABEL[window] };
+    if (clients.length === 0) {
+      const none = "not_connected" as const;
+      return { ...base, kpis: { leads: none, calls: "not_available", spend: none, gscClicks: none, sessions: none, gbpActions: none }, headlines: {} };
+    }
+    const readable = clients.map(withoutHighLevel);
+    const { kpis, rows } = await withStore(storeAccessFor(clients, { team: false }), async (q) => {
+      const [kpis, rows] = await Promise.all([readKpis(q, readable, win), readClientRows(q, readable, win)]);
+      return { kpis, rows };
+    });
+    const byId = new Map(rows.map((r) => [r.clientId, r]));
+    const headlines: Record<string, PortalClientHeadline> = {};
+    for (const c of clients) {
+      const l = platformLinks(c);
+      const r = byId.get(c.id);
+      headlines[c.id] = {
+        leads: leadsCountable(c) ? (r?.leads ?? 0) : null,
+        spend: l.googleAds || l.fb ? (r?.spend ?? 0) : null,
+        sessions: l.ga ? (r?.sessions ?? 0) : null,
+        gscClicks: l.gsc ? (r?.gscClicks ?? 0) : null,
+        links: l,
+      };
+    }
+    return { ...base, kpis: toPortalKpis(kpis, clients), headlines };
   });
-  const byId = new Map(rows.map((r) => [r.clientId, r]));
-  const headlines: Record<string, PortalClientHeadline> = {};
-  for (const c of clients) {
-    const l = platformLinks(c);
-    const r = byId.get(c.id);
-    headlines[c.id] = {
-      leads: leadsConnected(l) ? (r?.leads ?? 0) : null,
-      spend: l.googleAds || l.fb ? (r?.spend ?? 0) : null,
-      sessions: l.ga ? (r?.sessions ?? 0) : null,
-      gscClicks: l.gsc ? (r?.gscClicks ?? 0) : null,
-      links: l,
-    };
-  }
-  return { window, windowLabel, kpis: toPortalKpis(kpis, clients), headlines };
 }
 
 /** One of the agency's clients: KPIs and the per-source blocks. Null for another agency's client or analytics off. */
@@ -157,20 +182,24 @@ export async function getPortalClientAnalytics(
   agencyId: string,
   clientId: string,
   window: PortalWindow
-): Promise<PortalClientAnalytics | null> {
-  const clients = await loadPortalStoreClients(agencyId, { clientId });
-  const client = clients?.[0];
-  if (!client || client.id !== clientId) return null;
-  const win = resolveWindow(window);
-  const { kpis, sections } = await withStore(storeAccessFor([client], { team: false }), async (q) => {
-    const [kpis, sections] = await Promise.all([readKpis(q, [client], win), readClientSources(q, client, win)]);
-    return { kpis, sections };
+): Promise<PortalClientAnalytics | PortalAnalyticsUnavailable | null> {
+  return orUnavailable("client", async () => {
+    const clients = await loadPortalStoreClients(agencyId, { clientId });
+    const client = clients?.[0];
+    if (!client || client.id !== clientId) return null;
+    const win = resolveWindow(window);
+    const { kpis, sections } = await withStore(storeAccessFor([client], { team: false }), async (q) => {
+      const readable = withoutHighLevel(client);
+      const [kpis, sections] = await Promise.all([readKpis(q, [readable], win), readClientSources(q, readable, win)]);
+      return { kpis, sections };
+    });
+    return {
+      state: "ready" as const,
+      window,
+      windowLabel: PORTAL_WINDOW_LABEL[window],
+      links: platformLinks(client),
+      kpis: toPortalKpis(kpis, [client]),
+      sections,
+    };
   });
-  return {
-    window,
-    windowLabel: PORTAL_WINDOW_LABEL[window],
-    links: platformLinks(client),
-    kpis: toPortalKpis(kpis, [client]),
-    sections,
-  };
 }

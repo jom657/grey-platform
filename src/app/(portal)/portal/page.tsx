@@ -4,7 +4,7 @@ import { ArrowRight, Users } from "lucide-react";
 import { portalAuth } from "@/lib/auth";
 import { listPortalClients } from "@/lib/portal/clients";
 import { getPortalAnalyticsHome, parsePortalWindow, type PortalClientHeadline } from "@/lib/portal/analytics";
-import { PortalKpiStrip } from "@/components/portal/PortalKpiStrip";
+import { PortalAnalyticsUnavailable, PortalKpiStrip } from "@/components/portal/PortalKpiStrip";
 import { PortalWindowToggle } from "@/components/portal/PortalWindowToggle";
 
 const nf = new Intl.NumberFormat("en-US");
@@ -16,6 +16,7 @@ const SOURCE_CHIPS: { key: keyof PortalClientHeadline["links"]; label: string }[
   { key: "googleAds", label: "Google Ads" },
   { key: "lsa", label: "LSA" },
   { key: "gbp", label: "Business Profile" },
+  { key: "fb", label: "Facebook Ads" },
 ];
 
 function Headline({ label, value }: { label: string; value: string | null }) {
@@ -52,13 +53,18 @@ export default async function PortalHome({ searchParams }: { searchParams?: Prom
         </div>
       </div>
 
-      {analytics && clients.length > 0 && (
+      {analytics?.state === "ready" && clients.length > 0 && (
         <section className="analytics-stage mt-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">{analytics.windowLabel} · all active clients</p>
-            <PortalWindowToggle basePath="/portal" window={window} />
+            <PortalWindowToggle window={window} />
           </div>
           <PortalKpiStrip kpis={analytics.kpis} />
+        </section>
+      )}
+      {analytics?.state === "unavailable" && clients.length > 0 && (
+        <section className="mt-6">
+          <PortalAnalyticsUnavailable />
         </section>
       )}
 
@@ -70,7 +76,7 @@ export default async function PortalHome({ searchParams }: { searchParams?: Prom
       ) : (
         <ul className="mt-6 divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/60 bg-card">
           {clients.map((c) => {
-            const h = analytics?.headlines[c.id];
+            const h = analytics?.state === "ready" ? analytics.headlines[c.id] : undefined;
             return (
             <li key={c.id}>
               <Link

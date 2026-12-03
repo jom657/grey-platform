@@ -10,7 +10,10 @@ const workDone = jest.fn(async () => ({ tasks: [], taskCount: 3, blogPosts: [], 
 const reviewSummary = jest.fn(async () => null);
 jest.mock("@/lib/project-analytics/activity", () => ({ workDone, reviewSummary }));
 const loadPortalStoreClients = jest.fn();
-jest.mock("@/lib/portal/analytics", () => ({ loadPortalStoreClients: (...a: unknown[]) => loadPortalStoreClients(...a) }));
+jest.mock("@/lib/portal/analytics", () => ({
+  ...jest.requireActual("@/lib/portal/analytics"),
+  loadPortalStoreClients: (...a: unknown[]) => loadPortalStoreClients(...a),
+}));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 const withTenantRead = jest.fn(async (_k: number, fn: (q: unknown) => unknown) => fn({}));
 jest.mock("@/lib/analytics-store/db", () => ({ withReader: jest.fn(), withTenantRead: (...a: [number, (q: unknown) => unknown]) => withTenantRead(...a) }));
@@ -30,6 +33,8 @@ const storeClient = (kinds: string[]) => ({
 const approvedHighlights = jest.fn(async () => []);
 const agencyBrandName = jest.fn(async () => "Acme SEO");
 jest.mock("@/lib/platform/report-data", () => ({ approvedHighlights, agencyBrandName }));
+const getAgencyAnalytics = jest.fn(async () => ({ analyticsKey: 2, enabled: true }));
+jest.mock("@/lib/platform/agency-info", () => ({ getAgencyAnalytics: (...a: unknown[]) => getAgencyAnalytics(...(a as [])) }));
 
 import { getPortalReport } from "@/lib/portal/reports";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
@@ -106,4 +111,44 @@ it("replaces the house agency's name in highlight text", () => {
   expect(sanitizeHouseName("Magnet Marketing grew traffic; MagnetOS shows it.", "Acme SEO")).toBe("Acme SEO grew traffic; Acme SEO shows it.");
   expect(sanitizeHouseName("A magnetic month.", "Acme SEO")).toBe("A magnetic month.");
   expect(sanitizeHouseName("Ask MagBot or Magnet, or mail access@magnetmarketingseo.com", "Acme SEO")).toBe("Ask Acme SEO or Acme SEO, or mail Acme SEO");
+});
+
+it("HighLevel / CallRail clients in live mode: no calls or leads metric (never 0)", async () => {
+  clientFindFirst.mockResolvedValue({ id: "c1", project: { id: "p1", magnetClientId: null } });
+  loadPortalStoreClients.mockResolvedValue([storeClient(["CALLRAIL", "GHL", "GOOGLE_GA"])]);
+  readTrends.mockResolvedValue({
+    series: { leads: [0, 0], calls: [0, 0], profileActions: [0, 0], profileViews: [0, 0], gscClicks: [0, 0], gscImpressions: [0, 0], position: [null, null], sessions: [5, 7], spend: [0, 0] },
+    gscDataThrough: null,
+    gbpDataThrough: null,
+  });
+  const mode = process.env.OUTBOUND_MODE;
+  process.env.OUTBOUND_MODE = "live";
+  const r = await getPortalReport("B", "c1", "month").finally(() => {
+    process.env.OUTBOUND_MODE = mode;
+  });
+  const keys = (r!.performance as { metrics: { key: string }[] }).metrics.map((m) => m.key);
+  expect(keys).toEqual(["sessions"]);
+  // Trends never read HighLevel or CallRail.
+  const trendClient = (readTrends.mock.calls[0] as unknown[])[1] as { sources: { kind: string }[] };
+  expect(trendClient.sources.map((s) => s.kind)).toEqual(["GOOGLE_GA"]);
+});
+
+it("a store failure keeps the report, with performance unavailable", async () => {
+  const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+  clientFindFirst.mockResolvedValue({ id: "c1", project: { id: "p1", magnetClientId: null } });
+  loadPortalStoreClients.mockResolvedValue([storeClient(["GOOGLE_GSC"])]);
+  withTenantRead.mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+  const r = await getPortalReport("B", "c1", "month");
+  expect(r!.performance).toEqual({ state: "unavailable" });
+  expect(r!.work.taskCount).toBe(3);
+  spy.mockRestore();
+});
+
+it("highlights follow tool:analytics", async () => {
+  clientFindFirst.mockResolvedValue({ id: "c1", project: { id: "p1", magnetClientId: 7 } });
+  loadPortalStoreClients.mockResolvedValue(null);
+  getAgencyAnalytics.mockResolvedValueOnce({ analyticsKey: 2, enabled: false });
+  const r = await getPortalReport("B", "c1", "month");
+  expect(approvedHighlights).not.toHaveBeenCalled();
+  expect(r!.highlights).toEqual([]);
 });

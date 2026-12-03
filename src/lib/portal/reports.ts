@@ -1,15 +1,17 @@
 import { tenantDb } from "@/lib/tenant/db";
 import { reviewSummary, workDone, type ReviewSummary, type WorkDone } from "@/lib/project-analytics/activity";
 import { resolveWindow } from "@/lib/analytics/window";
-import type { PlatformLinks } from "@/lib/analytics/types";
-import { highLevelAvailable, platformLinks, readTrends, storeAccessFor, withStore, type TrendMetric } from "@/lib/analytics-store/read";
-import { loadPortalStoreClients } from "@/lib/portal/analytics";
+import { platformLinks, readTrends, storeAccessFor, withStore, type StoreClient, type TrendMetric } from "@/lib/analytics-store/read";
+import { leadsCountable, loadPortalStoreClients, withoutHighLevel } from "@/lib/portal/analytics";
+import { getAgencyAnalytics } from "@/lib/platform/agency-info";
 import { agencyBrandName, approvedHighlights, type ReportHighlight } from "@/lib/platform/report-data";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
 
 // Portal reports for one of the agency's clients: work delivered (all
 // clients), performance (only from connected sources, read from the
-// analytics store on the agency's tenant login) and approved monthly highlights. Ownership through tenantDb first.
+// analytics store on the agency's tenant login; "unavailable" when the store
+// fails, so work and highlights still show) and approved monthly highlights
+// (only with tool:analytics). Ownership through tenantDb first.
 
 export type ReportPeriod = "week" | "month";
 
@@ -28,7 +30,9 @@ export interface PortalReport {
   range: { start: string; end: string };
   work: WorkDone & { gbpPosts: number };
   reviews: ReviewSummary | null;
-  performance: { state: "ready"; metrics: ReportMetric[]; dataThrough: string | null } | { state: "not_connected" };
+  performance: | { state: "ready"; metrics: ReportMetric[]; dataThrough: string | null }
+    | { state: "not_connected" }
+    | { state: "unavailable" };
   highlights: ReportHighlight[];
 }
 
@@ -44,13 +48,17 @@ const METRIC_ORDER: { key: TrendMetric; label: string }[] = [
   { key: "spend", label: "Ad spend" },
 ];
 
-/** A metric shows only when its source is connected; HighLevel calls not until HighLevel is fetched. */
-function metricConnected(key: TrendMetric, l: PlatformLinks): boolean {
+/**
+ * A metric shows only when its source is connected. No HighLevel / CallRail
+ * in the portal for now: calls never show, leads only from LSA.
+ */
+function metricConnected(key: TrendMetric, c: StoreClient): boolean {
+  const l = platformLinks(c);
   switch (key) {
     case "leads":
-      return l.lsa || (l.ghl && highLevelAvailable());
+      return leadsCountable(c);
     case "calls":
-      return l.ghl && highLevelAvailable();
+      return false;
     case "profileActions":
     case "profileViews":
       return l.gbp;
@@ -92,13 +100,12 @@ export async function getPortalReport(agencyId: string, clientId: string, period
   work.blogPosts = work.blogPosts.map((b) => ({ ...b, title: sanitizeHouseName(b.title, brandName) }));
 
   let performance: PortalReport["performance"] = { state: "not_connected" };
-  const store = await loadPortalStoreClients(agencyId, { clientId: client.id });
-  const sc = store?.[0];
-  if (sc) {
-    const links = platformLinks(sc);
-    const shown = METRIC_ORDER.filter((x) => metricConnected(x.key, links));
-    if (shown.length > 0) {
-      const trends = await withStore(storeAccessFor([sc], { team: false }), (q) => readTrends(q, sc, win, 2));
+  try {
+    const store = await loadPortalStoreClients(agencyId, { clientId: client.id });
+    const sc = store?.[0];
+    const shown = sc ? METRIC_ORDER.filter((x) => metricConnected(x.key, sc)) : [];
+    if (sc && shown.length > 0) {
+      const trends = await withStore(storeAccessFor([sc], { team: false }), (q) => readTrends(q, withoutHighLevel(sc), win, 2));
       performance = {
         state: "ready",
         dataThrough: trends.gscDataThrough ?? trends.gbpDataThrough ?? null,
@@ -111,10 +118,15 @@ export async function getPortalReport(agencyId: string, clientId: string, period
         }),
       };
     }
+  } catch (err) {
+    console.error("[portal-reports] performance failed:", err);
+    performance = { state: "unavailable" };
   }
-  // Approved highlights are platform rows (still keyed on the legacy analytics id).
+  // Approved highlights are platform rows (still keyed on the legacy analytics
+  // id); they're analytics-derived, so they follow tool:analytics.
   const magnetId = client.project?.magnetClientId ?? null;
-  const highlights: ReportHighlight[] = magnetId != null ? await approvedHighlights(magnetId, brandName) : [];
+  const analyticsOn = magnetId != null && (await getAgencyAnalytics(agencyId))?.enabled === true;
+  const highlights: ReportHighlight[] = analyticsOn ? await approvedHighlights(magnetId, brandName) : [];
 
   return {
     period: p,

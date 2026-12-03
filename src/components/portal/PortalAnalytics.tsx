@@ -61,6 +61,8 @@ const SOURCE_ROWS: { label: string; state: (l: PlatformLinks) => "connected" | "
   { label: "Google Ads", state: (l) => (l.googleAds ? "connected" : "not_connected") },
   { label: "Local Services Ads", state: (l) => (l.lsa ? "connected" : "not_connected") },
   { label: "Business Profile", state: (l) => (l.gbp ? "connected" : "not_connected") },
+  // Counted in ad spend; no portal tab of its own.
+  { label: "Facebook Ads", state: (l) => (l.fb ? "connected" : "not_connected") },
   { label: "HighLevel", state: () => "not_available" },
   { label: "CallRail", state: () => "not_available" },
 ];

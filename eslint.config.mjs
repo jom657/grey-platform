@@ -16,6 +16,11 @@ const eslintConfig = defineConfig([
           paths: [
             { name: "@/lib/prisma", message: "Portal code must use tenantDb(agencyId)." },
             { name: "@prisma/client", message: "Portal code must use tenantDb(agencyId)." },
+            {
+              name: "@/lib/analytics-store/read",
+              importNames: ["loadStoreClients", "loadStoreClientNames"],
+              message: "Unscoped reader: portal code loads clients with loadPortalStoreClients (tenantDb).",
+            },
           ],
           patterns: [{ group: ["**/lib/prisma", "**/generated/prisma/**"], message: "Portal code must use tenantDb(agencyId)." }],
         },

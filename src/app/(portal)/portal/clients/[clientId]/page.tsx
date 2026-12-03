@@ -12,6 +12,7 @@ import { PortalReports } from "@/components/portal/PortalReports";
 import { getPortalClientAnalytics, parsePortalWindow } from "@/lib/portal/analytics";
 import { PortalAnalytics } from "@/components/portal/PortalAnalytics";
 import { PortalWindowToggle } from "@/components/portal/PortalWindowToggle";
+import { PortalAnalyticsUnavailable } from "@/components/portal/PortalKpiStrip";
 
 export default async function PortalClientPage({
   params,
@@ -43,7 +44,13 @@ export default async function PortalClientPage({
       </Link>
       <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">{client.businessName}</h1>
 
-      {analytics && (
+      {analytics?.state === "unavailable" && (
+        <section className="mt-8">
+          <PortalAnalyticsUnavailable />
+        </section>
+      )}
+
+      {analytics?.state === "ready" && (
         <section className="mt-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -55,11 +62,7 @@ export default async function PortalClientPage({
                 <p className="text-xs text-muted-foreground">{analytics.windowLabel}</p>
               </div>
             </div>
-            <PortalWindowToggle
-              basePath={`/portal/clients/${client.id}`}
-              window={window}
-              params={{ source: sp.source, period: sp.period }}
-            />
+            <PortalWindowToggle window={window} />
           </div>
           <div className="mt-4">
             <PortalAnalytics data={analytics} scopeLabel={client.businessName} />
@@ -75,7 +78,7 @@ export default async function PortalClientPage({
             </div>
             <h2 className="text-base font-semibold tracking-tight text-foreground">Reports</h2>
           </div>
-          <PortalReports report={report} clientId={client.id} />
+          <PortalReports report={report} />
         </section>
       )}
 
