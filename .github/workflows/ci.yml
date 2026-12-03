@@ -76,8 +76,11 @@ jobs:
       - name: Lint (ratchet)
         run: node .github/scripts/lint-ratchet.mjs
 
+      # Unit suites mock every network call and default to OUTBOUND_MODE=live
+      # (jest.setup.ts); safe-mode tests set the mode themselves. The job-level
+      # "off" is for the database steps, so unset it here.
       - name: Unit tests
-        run: npm test
+        run: env -u OUTBOUND_MODE npm test
 
       # On VPS 1 a superuser (Jom) runs this once per environment; here the
       # container's superuser does it so the analytics migrations can grant.
