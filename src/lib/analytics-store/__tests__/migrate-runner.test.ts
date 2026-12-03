@@ -152,6 +152,7 @@ describe("analytics migration runner: applying", () => {
       "0006_rls",
       "0007_partitions",
       "0008_api_views",
+      "0009_fetch_run_skipped",
     ]);
   });
 });

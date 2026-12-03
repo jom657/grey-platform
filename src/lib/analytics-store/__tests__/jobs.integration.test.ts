@@ -270,8 +270,11 @@ run("analytics retention and fetch failures (design §6–8)", () => {
       recordFailure: worker.recordFetchFailure,
       outboundMode: () => "off" as const,
     };
-    const job = { sourceId: gscSource, fetcher: "gsc" as const, day: "2026-11-30", runKind: "nightly" as const, planDay: "2026-12-03" };
-    await expect(worker.runFetchJob(job, `${tag}-job`, deps)).rejects.toThrow("upstream 500");
+    const job = { sourceId: gscSource, fetcher: "gsc" as const, from: "2026-11-27", to: "2026-11-30", runKind: "nightly" as const, planDay: "2026-12-03" };
+    // Not the last attempt: retried by BullMQ, nothing recorded yet.
+    await expect(worker.runFetchJob(job, `${tag}-job`, deps, { final: false })).rejects.toThrow("upstream 500");
+    // The last attempt is recorded.
+    await expect(worker.runFetchJob(job, `${tag}-job`, deps, { final: true })).rejects.toThrow("upstream 500");
     expect(load).not.toHaveBeenCalled();
 
     const runs = await w((q) =>
@@ -282,21 +285,79 @@ run("analytics retention and fetch failures (design §6–8)", () => {
       ),
     );
     expect(runs.rows).toEqual([
-      { source_id: gscSource, job_id: `${tag}-job`, run_kind: "nightly", ws: "2026-11-30", we: "2026-11-30", status: "failed", error: `gsc: ${tag} upstream 500`, done: true },
+      { source_id: gscSource, job_id: `${tag}-job`, run_kind: "nightly", ws: "2026-11-27", we: "2026-11-30", status: "failed", error: `gsc: ${tag} upstream 500`, done: true },
     ]);
     const wm = await w((q) => q.query(`SELECT last_error FROM analytics_meta.source_watermark WHERE client_key = $1 AND source_id = $2`, [clientKey, gscSource]));
     expect(wm.rows[0].last_error).toBe(`gsc: ${tag} upstream 500`);
+  });
 
-    // A login refusal is recorded too, and skipped without a retry.
+  it("a login refusal is recorded once per window as `skipped` (migration 0009)", async () => {
+    const has0009 = (await admin.query("SELECT 1 FROM analytics_meta.migrations WHERE version = '0009'")).rowCount === 1;
+    if (!has0009) {
+      if (IN_CI) throw new Error("migration 0009 must be applied in CI");
+      console.warn("[analytics jobs] SKIPPED the skipped-status check: migration 0009 isn't applied to this database yet");
+      return;
+    }
     const { ClientLoginError } = await import("@/lib/platform/client-login");
-    const out = await worker.runFetchJob(job, `${tag}-job2`, {
-      ...deps,
-      fetch: async () => {
-        throw new ClientLoginError("broken", "GOOGLE_GSC", "GREY");
+    const source = {
+      sourceId: gscSource,
+      clientAccountId: id("client"),
+      agencyId: id("agency"),
+      kind: "GOOGLE_GSC" as const,
+      externalId: "x",
+      timeZone: null,
+      currency: null,
+      active: true,
+      linkStatus: null,
+    };
+    const out = await worker.runFetchJob(
+      { sourceId: gscSource, fetcher: "gsc", from: "2026-11-27", to: "2026-11-30", runKind: "nightly", planDay: "2026-12-03" },
+      `${tag}-job2`,
+      {
+        loadSource: async () => source,
+        fetch: async () => {
+          throw new ClientLoginError("broken", "GOOGLE_GSC", "GREY");
+        },
+        load: jest.fn(),
+        recordFailure: worker.recordFetchFailure,
+        outboundMode: () => "off",
       },
-    });
+    );
     expect(out).toEqual({ status: "skipped", reason: "login broken" });
     const r2 = await w((q) => q.query(`SELECT status, error FROM analytics_meta.fetch_run WHERE client_key = $1 AND job_id = $2`, [clientKey, `${tag}-job2`]));
-    expect(r2.rows).toEqual([{ status: "failed", error: "gsc: login broken" }]);
+    expect(r2.rows).toHaveLength(1);
+    expect(r2.rows[0].status).toBe("skipped");
+    expect(r2.rows[0].error).toMatch(/^gsc: login broken/);
+  });
+
+  it("all tables of a window load in one transaction: a failure in a later table leaves none of them", async () => {
+    const { loadWindows } = await import("@/lib/analytics-store/load");
+    const day = today;
+    const before = await w((q) =>
+      q.query(`SELECT count(*)::int AS n FROM analytics_agg.gsc_day WHERE client_key = $1 AND source_id = $2 AND day = $3::date`, [clientKey, gscSource, day]),
+    );
+    await expect(
+      loadWindows([
+        { sourceId: gscSource, table: "gsc_query_page_day", from: day, to: day, rows: [], totals: [{ day, clicks: 9, impressions: 90, position_x_impr: 270 }] },
+        // The source is Search Console: the CallRail table is refused after the first table's work.
+        { sourceId: gscSource, table: "callrail_call", from: day, to: day, rows: [], totals: [{ day, calls: 0, answered_calls: 0, first_time_calls: 0, duration_seconds: 0 }] },
+      ]),
+    ).rejects.toThrow(/needs CALLRAIL/);
+    const after = await w((q) =>
+      q.query(`SELECT count(*)::int AS n FROM analytics_agg.gsc_day WHERE client_key = $1 AND source_id = $2 AND day = $3::date`, [clientKey, gscSource, day]),
+    );
+    expect(after.rows[0].n).toBe(before.rows[0].n);
+    const status = await w((q) =>
+      q.query(`SELECT count(*)::int AS n FROM analytics_meta.source_day_status WHERE client_key = $1 AND source_id = $2 AND day = $3::date`, [clientKey, gscSource, day]),
+    );
+    expect(status.rows[0].n).toBe(0);
+    // Two loads in one transaction succeed together (the second recreates the temp stage).
+    const input = { sourceId: gscSource, table: "gsc_query_page_day" as const, from: day, to: day, rows: [], totals: [{ day, clicks: 9, impressions: 90, position_x_impr: 270 }] };
+    const res = await loadWindows([input, { ...input }]);
+    expect(res).toHaveLength(2);
+    const agg = await w((q) =>
+      q.query(`SELECT clicks FROM analytics_agg.gsc_day WHERE client_key = $1 AND source_id = $2 AND day = $3::date`, [clientKey, gscSource, day]),
+    );
+    expect(agg.rows.map((r) => Number(r.clicks))).toEqual([9]);
   });
 });

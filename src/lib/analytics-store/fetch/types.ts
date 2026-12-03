@@ -74,6 +74,8 @@ export interface FetchDayResult {
   rows: FactRow[];
   totals: TotalsRow[];
   flags: QualityFlags;
+  /** Window results: flags per day (else `flags` applies to every day). */
+  dayFlags?: Record<string, QualityFlags>;
   also?: TableLoad[];
 }
 
@@ -134,6 +136,94 @@ export class SourceLoginError extends Error {
     super(`No usable ${kind} login (${code})`);
     this.name = "SourceLoginError";
   }
+}
+
+/**
+ * The API refused this one property (a 401 after a successful refresh, or a
+ * non-quota 403) on a login that serves other clients too (the grey account,
+ * an agency's own Google). Only this source is skipped and recorded; the
+ * shared login stays CONNECTED (Phase C review I-4). A dead grant is found by
+ * the refresh itself (invalid_grant), which the resolver marks BROKEN.
+ */
+export class SourceAccessError extends Error {
+  readonly code = "access_denied" as const;
+  constructor(
+    public kind: SourceKind,
+    detail: string,
+  ) {
+    super(`The ${kind} API refused this property (${detail.slice(0, 200)}); check the client's access`);
+    this.name = "SourceAccessError";
+  }
+}
+
+/**
+ * A response without a field the fetcher relies on (an API shape assumed from
+ * the docs). Fails the window loudly instead of loading zeros (Phase C review
+ * I-7); a retry would get the same shape, so it isn't retried.
+ */
+export class UnexpectedShapeError extends Error {
+  constructor(
+    public api: string,
+    detail: string,
+  ) {
+    super(`unexpected response shape from ${api}: ${detail}`);
+    this.name = "UnexpectedShapeError";
+  }
+}
+
+/** Fetch a whole window (inclusive days) for one source: one result spanning from..to. */
+export type FetchWindow = (source: SourceRow, from: string, to: string, login: FetchLogin) => Promise<FetchDayResult>;
+
+/** Every day from..to inclusive. */
+export function windowDays(from: string, to: string): string[] {
+  assertDay(from);
+  assertDay(to);
+  if (to < from) throw new Error(`window ${from}..${to} is reversed`);
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+/**
+ * Merge per-day results (GSC and GA4 must be fetched one day per request, §5)
+ * into one result per table covering the window; flags are kept per day.
+ */
+export function mergeDayResults(days: { day: string; result: FetchDayResult }[]): FetchDayResult {
+  if (!days.length) throw new Error("mergeDayResults: no days");
+  const first = days[0].result;
+  const tables = new Map<FactTable, TableLoad>();
+  const dayFlags: Record<string, QualityFlags> = {};
+  for (const { day, result } of days) {
+    dayFlags[day] = { ...(result.dayFlags?.[day] ?? result.flags) };
+    for (const t of tableLoads(result)) {
+      const acc = tables.get(t.table) ?? { table: t.table, rows: [], totals: [] };
+      acc.rows.push(...t.rows);
+      acc.totals.push(...t.totals);
+      tables.set(t.table, acc);
+    }
+  }
+  const main = tables.get(first.table)!;
+  return {
+    table: first.table,
+    rows: main.rows,
+    totals: main.totals,
+    flags: {},
+    dayFlags,
+    also: [...tables.values()].filter((t) => t.table !== first.table),
+  };
+}
+
+/** The loadWindow inputs for one fetched window (one per table, each covering from..to). */
+export function loadInputsForWindow(sourceId: number, from: string, to: string, result: FetchDayResult): LoadWindowInput[] {
+  const days = windowDays(from, to);
+  const dayFlags: Record<string, DayFlags> = {};
+  for (const d of days) dayFlags[d] = result.dayFlags?.[d] ?? result.flags;
+  return tableLoads(result).map((t) => ({ sourceId, table: t.table, from, to, rows: t.rows, totals: t.totals, dayFlags }));
+}
+
+/** One zero-filled totals row per day, from rows already keyed by day. */
+export function totalsPerDay<T extends Record<string, unknown>>(days: string[], byDay: Map<string, T>, zero: () => T): TotalsRow[] {
+  return days.map((day) => ({ ...(byDay.get(day) ?? zero()), day }));
 }
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;

@@ -76,8 +76,8 @@ describe("pre-launch fetch mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=on)", () =>
     // module's Queue objects, but no other worker runs and nothing is queued.
     expect(queues).not.toContain("crm-webhook");
     expect(queueAdds).toEqual([]);
-    // Planner: nightly plan + backfill tick. No retention/vacuum/analyze/monitor.
-    expect(crons.sort()).toEqual(["*/10 * * * *", "15 8 * * *"].sort());
+    // Planner: nightly plan, freshness check, backfill tick. No retention/vacuum/analyze/monitor.
+    expect(crons.sort()).toEqual(["*/10 * * * *", "15 8 * * *", "30 13 * * *"].sort());
     expect(startScheduler).not.toHaveBeenCalled();
     expect(startCrmWebhookWorker).not.toHaveBeenCalled();
     expect(startProvisioningWorker).not.toHaveBeenCalled();
@@ -125,7 +125,7 @@ describe("pre-launch fetch mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=on)", () =>
     log.mockRestore();
     expect(startScheduler).toHaveBeenCalledTimes(1);
     expect(workers).toContain("analytics-fetch");
-    // nightly, backfill, partition monitor, retention, month close, weekly analyze
-    expect(crons.length).toBe(6);
+    // nightly, freshness, backfill, partition monitor, retention, month close, weekly analyze
+    expect(crons.length).toBe(7);
   });
 });

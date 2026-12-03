@@ -11,8 +11,9 @@
 // - HighLevel: the location's own install (GhlLocation, src/lib/crm/client.ts).
 //
 // A 401 retries once after a refresh (a fresh Google token, a fresh read of the
-// connection), like the B3 callers; a second 401 marks the login BROKEN through
-// the existing mechanism and stops (no fallback to another login).
+// connection), like the B3 callers. A second 401 marks the client's own login
+// BROKEN; on a shared login (grey, agency) it fails only this source
+// (SourceAccessError; Phase C review I-4). No fallback to another login.
 import prisma from "@/lib/prisma";
 import { AgencyConnectionError, getConnectionSecrets, markConnectionBroken } from "@/lib/agencies/connections";
 import { agencyHasFeature } from "@/lib/agencies/features";
@@ -23,8 +24,8 @@ import {
   resolveClientLogin,
   type LoginKind,
 } from "@/lib/platform/client-login";
-import { markPlatformConnectionBroken } from "@/lib/platform/connections";
 import {
+  SourceAccessError,
   SourceLoginError,
   isGoogleKind,
   isGoogleLogin,
@@ -151,30 +152,29 @@ export async function refreshFetchLogin(source: SourceRow, login: FetchLogin): P
 const BROKEN_MESSAGE = "The analytics fetch was refused twice (401), so this login was marked broken. Reconnect it.";
 
 /**
- * A second 401: mark the login BROKEN and return the error to throw. Google:
- * the row the walk used (credentialKey `<kind>:<row id>`), client, agency or
- * grey. CallRail/Meta: the agency's connection. HighLevel installs have no
+ * A second 401: the error to throw. Google: the client's own login (CLIENT row)
+ * is marked BROKEN; a shared login (agency, grey) is left alone and only this
+ * source fails (SourceAccessError). CallRail/Meta: the agency's connection. HighLevel installs have no
  * status, so the fetch fails without marking anything (reinstall needed).
  */
 export async function markFetchLoginBroken(source: SourceRow, login: FetchLogin): Promise<Error> {
   if (isGoogleLogin(login) && isGoogleKind(source.kind)) {
     const [kind, rowId] = login.credentialKey.split(":") as [LoginKind, string];
+    await forgetClientLogin(source.clientAccountId, source.kind);
     if (kind === "CLIENT") {
+      // The client's own login serves only this client.
       await prisma.clientConnection.updateMany({
         where: { id: rowId, status: "CONNECTED" },
         data: { status: "BROKEN", lastError: BROKEN_MESSAGE },
       });
       dropClientLoginToken(source.clientAccountId, source.kind);
-    } else if (kind === "AGENCY") {
-      await prisma.agencyConnection.updateMany({
-        where: { id: rowId, status: "CONNECTED" },
-        data: { status: "BROKEN", lastError: BROKEN_MESSAGE },
-      });
-    } else if (kind === "GREY") {
-      await markPlatformConnectionBroken("GOOGLE", BROKEN_MESSAGE);
+      return new ClientLoginError("broken", source.kind, kind);
     }
-    await forgetClientLogin(source.clientAccountId, source.kind);
-    return new ClientLoginError("broken", source.kind, kind);
+    // The grey account and an agency's own Google serve many clients (and the
+    // grey one sends every agency's email). The refresh just succeeded, so the
+    // grant is alive: this property is what's refused. Fail only this source;
+    // a dead grant is caught by the refresh (invalid_grant → resolver marks it).
+    return new SourceAccessError(source.kind, "401 after a fresh token");
   }
   const l = login as AgencyConnectionLogin;
   if (l.kind === "CALLRAIL" || l.kind === "META") {

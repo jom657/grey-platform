@@ -298,6 +298,11 @@ ANALYTICS_MAINT_URL="postgresql://platform_<env>_migrate:<pw>@HOST:5432/platform
 # 01:00-06:00) and the database size in GB (pg_database_size) at which backfills pause (default 50).
 ANALYTICS_BACKFILL_HOURS="01:00-06:00"
 ANALYTICS_BACKFILL_MAX_DB_GB="50"
+# analytics-fetch jobs in flight (default 8, max 32). Loads are capped at 3 at once regardless (writer pool 4).
+ANALYTICS_FETCH_CONCURRENCY="8"
+# Share of planned sources (login skips excluded) that must be loaded through their nightly window
+# by the 13:30 UTC freshness check for the analytics-fetch heartbeat to ping (default 0.95).
+ANALYTICS_FRESHNESS_MIN_SHARE="0.95"
 # Test-only: migration-role URL for `npm run test:analytics-roles` (with the three URLs above).
 # Unset = the suite skips; never point it at staging or prod.
 ANALYTICS_TEST_DATABASE_URL=""

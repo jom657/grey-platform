@@ -1,25 +1,36 @@
 // Analytics scheduling (analytics store design §5 re-pull windows, §6 ingestion
-// and backfill, §8 operations; Task C5).
+// and backfill, §8 operations; Task C5 and its Phase C review fixes).
 //
 // - Nightly plan (08:15 UTC; Sundays also the weekly windows): one
-//   `analytics-fetch` job per (source, fetcher, day) inside the spec's re-pull
-//   window, ending before each source's finality lag.
+//   `analytics-fetch` job per (source, fetcher, window), design §6, with a
+//   stable job id so an unfinished job is replaced, never duplicated. Each
+//   window ends before the source's finality lag. Only agencies with
+//   `tool:analytics` are planned.
+// - Freshness check (13:30 UTC, before the 09:00 ET SLO even in EDT): pings the
+//   `analytics-fetch` dead-man check only when the planned sources are loaded
+//   through their window's end (Phase C review I-3).
 // - Backfill on first connect (the spec's history per source), at most 2 at a
-//   time, only inside the off-hours window, paused while the disk check is red.
+//   time, in windows (30 days a request for range APIs, 7 for per-day ones),
+//   only inside the off-hours window, paused while the disk check is red.
 // - Maintenance (live only): partition monitor, monthly retention, month-close
 //   VACUUM (FREEZE, ANALYZE), weekly parent ANALYZE (./maintenance.ts).
 //
 // Pre-launch fetch mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=on) starts only the
-// worker, the nightly plan and the backfill tick. Fetching only reads from the
-// source APIs; nothing in this pipeline sends anything.
+// worker, the nightly plan, the freshness check and the backfill tick. Fetching
+// only reads from the source APIs; nothing in this pipeline sends anything.
 import cron from "node-cron";
 import { getOutboundMode, type OutboundMode } from "@/lib/platform/outbound";
 import { heartbeat } from "@/lib/platform/heartbeat";
 import { recordBeat } from "@/lib/scheduler-heartbeat";
-import { addDays, localDay, type SourceKind } from "./fetch/types";
+import { addDays, localDay, windowDays, type SourceKind } from "./fetch/types";
+
+export { windowDays };
 
 export type FetcherName = "gsc" | "ga4" | "ads" | "lsa" | "gbp" | "fb-ads" | "callrail" | "ghl";
 export type RunKind = "nightly" | "weekly" | "backfill";
+
+/** The analytics feature key (TOOL_FEATURES); the house agency has every feature. */
+export const ANALYTICS_FEATURE = "tool:analytics";
 
 /** The fetchers of each source kind (same names as fetch/index.ts FETCHERS, which pulls in every API client). */
 export const KIND_FETCHERS: Record<SourceKind, FetcherName[]> = {
@@ -64,27 +75,42 @@ export const FINALITY_LAG_DAYS: Record<FetcherName, number> = {
 /** History fetched on first connect (design §6). Sources not listed get none (the spec names no value). */
 export const BACKFILL_MONTHS: Partial<Record<FetcherName, number>> = { gsc: 16, ga4: 13, ads: 13, "fb-ads": 13 };
 
+/**
+ * Days per backfill window. Ads and Facebook fetch a window in one request per
+ * query; Search Console and GA4 stay one request per day (§5 top-N), so their
+ * windows are a week (one load transaction per week).
+ */
+export const BACKFILL_CHUNK_DAYS: Partial<Record<FetcherName, number>> = { gsc: 7, ga4: 7, ads: 30, "fb-ads": 30 };
+
 /** Search Console reports in Pacific Time (design §4.3). */
 export const GSC_TIME_ZONE = "America/Los_Angeles";
 
 export const BACKFILL_MAX_CONCURRENT = 2;
 /** Off-hours for backfills, server UTC, "HH:MM-HH:MM" (may wrap midnight). Override: ANALYTICS_BACKFILL_HOURS. */
 export const DEFAULT_BACKFILL_HOURS = "01:00-06:00";
+/** Share of planned sources (login skips excluded) that must be loaded for the freshness ping. Override: ANALYTICS_FRESHNESS_MIN_SHARE. */
+export const DEFAULT_FRESHNESS_MIN_SHARE = 0.95;
 
 export const CRON = {
   nightly: "15 8 * * *", // 00:15 PST / 01:15 PDT: every source's yesterday is over; well before 09:00 ET
+  freshness: "30 13 * * *", // see the freshness note below
   backfill: "*/10 * * * *", // gate checked inside (off-hours, disk)
   partitions: "40 0 * * *",
   retention: "0 2 2 * *", // 2nd of the month, inside off-hours
   vacuum: "0 3 3 * *", // 3rd: the month two back has left the 30-day re-pull window
   analyze: "0 4 * * 0", // Sundays
 } as const;
+// Freshness note: the SLO is "loaded by 09:00 US Eastern" (13:00 UTC in EDT,
+// 14:00 UTC in EST). The check runs at 13:30 UTC: within 30 minutes of the
+// deadline in summer, 30 minutes before it in winter. A missed ping alerts.
 
 export interface PlanSource {
   sourceId: number;
   kind: SourceKind;
   timeZone: string | null;
   active: boolean;
+  /** The client's agency (feature check). */
+  agency: { kind: string; features: string[] };
 }
 
 export interface FetchWindow {
@@ -95,13 +121,14 @@ export interface FetchWindow {
   runKind: RunKind;
 }
 
-export interface FetchJobData {
-  sourceId: number;
-  fetcher: FetcherName;
-  day: string;
-  runKind: RunKind;
-  /** The UTC day the job was planned (part of the job id, so a kept failed job never blocks the next night's). */
+export interface FetchJobData extends FetchWindow {
+  /** The UTC day the job was planned. */
   planDay: string;
+}
+
+/** Same rule as agencyHasFeature (src/lib/agencies/features.ts), without importing Prisma here. */
+export function agencyHasAnalytics(agency: { kind: string; features: string[] }): boolean {
+  return agency.kind === "HOUSE" || agency.features.includes(ANALYTICS_FEATURE);
 }
 
 /** The source's own calendar day at `now` (Search Console: Pacific Time). */
@@ -113,22 +140,32 @@ export function isWeeklyRun(now: Date): boolean {
   return now.getUTCDay() === 0;
 }
 
-/** HighLevel tokens connect only at switch-over, so it is fetched only in live. */
-export function fetcherAllowed(fetcher: FetcherName, mode: OutboundMode): boolean {
+/**
+ * Fetchers not scheduled for now (Jom, Phase C fix round: CallRail isn't a
+ * priority). Remove a name to schedule it again; the fetcher itself is intact.
+ */
+export const PAUSED_FETCHERS: ReadonlySet<FetcherName> = new Set<FetcherName>(["callrail"]);
+
+/**
+ * Whether a fetcher runs: not paused, and HighLevel only in live (its tokens
+ * connect at switch-over).
+ */
+export function fetcherAllowed(fetcher: FetcherName, mode: OutboundMode, paused: ReadonlySet<FetcherName> = PAUSED_FETCHERS): boolean {
+  if (paused.has(fetcher)) return false;
   return fetcher !== "ghl" || mode === "live";
 }
 
 export function planWindows(
   sources: PlanSource[],
   now: Date,
-  opts: { weekly: boolean; outboundMode: OutboundMode },
+  opts: { weekly: boolean; outboundMode: OutboundMode; paused?: ReadonlySet<FetcherName> },
 ): FetchWindow[] {
   const out: FetchWindow[] = [];
   for (const s of sources) {
-    if (!s.active) continue;
+    if (!s.active || !agencyHasAnalytics(s.agency)) continue;
     const today = sourceToday(now, s);
     for (const fetcher of KIND_FETCHERS[s.kind] ?? []) {
-      if (!fetcherAllowed(fetcher, opts.outboundMode)) continue;
+      if (!fetcherAllowed(fetcher, opts.outboundMode, opts.paused)) continue;
       const w = REPULL_WINDOWS[fetcher];
       const weekly = opts.weekly && w.weekly !== undefined;
       const days = weekly ? w.weekly! : w.nightly;
@@ -139,21 +176,24 @@ export function planWindows(
   return out;
 }
 
-export function windowDays(from: string, to: string): string[] {
-  const out: string[] = [];
-  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
-  return out;
-}
-
+/** One job per window (design §6). */
 export function jobsForWindows(windows: FetchWindow[], planDay: string): FetchJobData[] {
-  return windows.flatMap((w) =>
-    windowDays(w.from, w.to).map((day) => ({ sourceId: w.sourceId, fetcher: w.fetcher, day, runKind: w.runKind, planDay })),
-  );
+  return windows.map((w) => ({ ...w, planDay }));
 }
 
-/** BullMQ custom ids can't contain ":" (bullmq 5). */
-export function fetchJobId(d: FetchJobData): string {
-  return `af-${d.sourceId}-${d.fetcher}-${d.day}-${d.runKind}-${d.planDay}`;
+/** Stable per (source, fetcher): BullMQ dedupes on it. Custom ids can't contain ":" (bullmq 5). */
+export function fetchJobId(d: Pick<FetchJobData, "sourceId" | "fetcher"> & Partial<FetchJobData>): string {
+  return `af-${d.sourceId}-${d.fetcher}`;
+}
+
+/** An unfinished job and tonight's for the same key, as one job covering both windows. */
+export function mergeJobWindows(older: FetchJobData, newer: FetchJobData): FetchJobData {
+  return {
+    ...newer,
+    from: older.from < newer.from ? older.from : newer.from,
+    to: older.to > newer.to ? older.to : newer.to,
+    runKind: older.runKind === "weekly" || newer.runKind === "weekly" ? "weekly" : newer.runKind,
+  };
 }
 
 /** `day` moved by n calendar months, clamped to the target month's last day. */
@@ -198,6 +238,49 @@ export function parseHoursWindow(raw: string | undefined): HoursWindow {
 export function inHoursWindow(now: Date, w: HoursWindow): boolean {
   const t = now.getUTCHours() * 60 + now.getUTCMinutes();
   return w.startMin <= w.endMin ? t >= w.startMin && t < w.endMin : t >= w.startMin || t < w.endMin;
+}
+
+// ── Freshness (the nightly dead-man check) ──────────────────────────────────
+
+/** The day each planned source should be loaded through: the end of its nightly window (max over its fetchers). */
+export function expectedLoadedThrough(sources: PlanSource[], now: Date, mode: OutboundMode): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const w of planWindows(sources, now, { weekly: false, outboundMode: mode })) {
+    const cur = out.get(w.sourceId);
+    if (!cur || w.to > cur) out.set(w.sourceId, w.to);
+  }
+  return out;
+}
+
+export interface FreshnessReport {
+  expected: number;
+  fresh: number;
+  loginSkipped: number;
+  stale: number[];
+  share: number;
+  ok: boolean;
+}
+
+/** A login refusal is the client page's business, not the dead-man check's. */
+const LOGIN_SKIP = /: login \w+/;
+
+export function freshnessReport(
+  expected: Map<number, string>,
+  watermarks: Map<number, { loadedThrough: string | null; lastError: string | null }>,
+  minShare: number,
+): FreshnessReport {
+  let fresh = 0;
+  let loginSkipped = 0;
+  const stale: number[] = [];
+  for (const [sourceId, day] of expected) {
+    const wm = watermarks.get(sourceId);
+    if (wm?.loadedThrough && wm.loadedThrough >= day) fresh++;
+    else if (wm?.lastError && LOGIN_SKIP.test(wm.lastError)) loginSkipped++;
+    else stale.push(sourceId);
+  }
+  const counted = expected.size - loginSkipped;
+  const share = counted === 0 ? 1 : fresh / counted;
+  return { expected: expected.size, fresh, loginSkipped, stale: stale.sort((a, b) => a - b), share, ok: share >= minShare };
 }
 
 // ── Backfill ────────────────────────────────────────────────────────────────
@@ -251,7 +334,11 @@ export class BackfillRunner<C extends BackfillCandidate = BackfillCandidate> {
   }
 }
 
-export type DayOutcome = { status: "loaded"; rows: number } | { status: "skipped"; reason: string } | { status: "deferred"; retryAt: Date };
+export type DayOutcome =
+  | { status: "loaded"; rows: number }
+  | { status: "skipped"; reason: string }
+  | { status: "failed"; reason: string }
+  | { status: "deferred"; retryAt: Date };
 
 export interface BackfillPlan {
   sourceId: number;
@@ -260,12 +347,16 @@ export interface BackfillPlan {
   target: string;
   /** Newest day to start from when nothing is loaded yet (the nightly window's end). */
   end: string;
+  /** Days per window. */
+  chunkDays: number;
 }
 
 /**
- * Walk one source back, newest first, from the day before the oldest loaded
- * day (the watermark's backfilled_from) to the target. Stops when the gate
- * closes, on the first day that doesn't load, or if a load didn't move the
+ * Walk one source back, newest window first, from the day before the oldest
+ * loaded day (the watermark's backfilled_from) to the target. Each window is
+ * loaded in one transaction, so the watermark only moves past a window that is
+ * fully loaded. Stops when the gate closes, on the first window that doesn't
+ * load (retried from the same day next time), or if a load didn't move the
  * watermark. Progress lives in the database, so the next tick resumes.
  */
 export async function runBackfill(
@@ -274,7 +365,7 @@ export async function runBackfill(
     gateOpen: () => Promise<boolean>;
     ensurePartitions: (from: string) => Promise<void>;
     oldestLoaded: () => Promise<string | null>;
-    runDay: (day: string) => Promise<DayOutcome>;
+    runWindow: (from: string, to: string) => Promise<DayOutcome>;
   },
 ): Promise<void> {
   await deps.ensurePartitions(monthStart(plan.target));
@@ -282,10 +373,12 @@ export async function runBackfill(
   for (;;) {
     if (!(await deps.gateOpen())) return;
     const oldest = await deps.oldestLoaded();
-    const day = oldest ? addDays(oldest, -1) : plan.end;
-    if (day < plan.target || day === previous) return;
-    previous = day;
-    const out = await deps.runDay(day);
+    const to = oldest ? addDays(oldest, -1) : plan.end;
+    if (to < plan.target || to === previous) return;
+    previous = to;
+    const back = addDays(to, -(plan.chunkDays - 1));
+    const from = back < plan.target ? plan.target : back;
+    const out = await deps.runWindow(from, to);
     if (out.status !== "loaded") return;
   }
 }
@@ -294,15 +387,32 @@ export async function runBackfill(
 
 const SOURCE_KINDS = Object.keys(KIND_FETCHERS) as SourceKind[];
 
-/** Active sources of active clients. */
+/** Active sources of active clients whose agency has tool:analytics (Phase C review I-5). */
 export async function listPlanSources(): Promise<PlanSource[]> {
   const { default: prisma } = await import("@/lib/prisma");
+  const { featureClientWhere } = await import("@/lib/agencies/features");
   const rows = await prisma.clientDataSourceId.findMany({
-    where: { active: true, service: { in: SOURCE_KINDS }, dataSource: { clientAccount: { status: "ACTIVE" } } },
-    select: { analyticsKey: true, service: true, timeZone: true, active: true },
+    where: {
+      active: true,
+      service: { in: SOURCE_KINDS },
+      dataSource: { clientAccount: { status: "ACTIVE", ...featureClientWhere(ANALYTICS_FEATURE) } },
+    },
+    select: {
+      analyticsKey: true,
+      service: true,
+      timeZone: true,
+      active: true,
+      dataSource: { select: { clientAccount: { select: { agency: { select: { kind: true, features: true } } } } } },
+    },
     orderBy: { analyticsKey: "asc" },
   });
-  return rows.map((r) => ({ sourceId: r.analyticsKey, kind: r.service as SourceKind, timeZone: r.timeZone, active: r.active }));
+  return rows.map((r) => ({
+    sourceId: r.analyticsKey,
+    kind: r.service as SourceKind,
+    timeZone: r.timeZone,
+    active: r.active,
+    agency: r.dataSource.clientAccount.agency,
+  }));
 }
 
 async function ensurePartitions(from?: string): Promise<void> {
@@ -312,26 +422,49 @@ async function ensurePartitions(from?: string): Promise<void> {
   );
 }
 
-/** The nightly plan: partitions, then one job per (source, fetcher, day). */
-export async function runNightlyPlan(now = new Date()): Promise<number> {
+/** The nightly plan: partitions, then one job per (source, fetcher, window). */
+export async function runNightlyPlan(now = new Date()): Promise<{ jobs: number; added: number; merged: number; skipped: number }> {
   const { enqueueFetchJobs } = await import("./fetch-worker");
   await ensurePartitions();
   const windows = planWindows(await listPlanSources(), now, { weekly: isWeeklyRun(now), outboundMode: getOutboundMode() });
   const jobs = jobsForWindows(windows, now.toISOString().slice(0, 10));
-  await enqueueFetchJobs(jobs);
-  return jobs.length;
+  const r = await enqueueFetchJobs(jobs);
+  return { jobs: jobs.length, ...r };
 }
 
-/** Oldest loaded day per source (source_watermark.backfilled_from). */
-async function watermarks(): Promise<Map<number, string | null>> {
+/** Watermarks of the given sources (or all). */
+async function readWatermarks(
+  sourceIds?: number[],
+): Promise<Map<number, { loadedThrough: string | null; backfilledFrom: string | null; lastError: string | null }>> {
   const { withWriter } = await import("./db");
   const rows = await withWriter(
     async (q) =>
-      (await q.query<{ source_id: number; backfilled_from: string | null }>(
-        "SELECT source_id, backfilled_from::text AS backfilled_from FROM analytics_meta.source_watermark",
-      )).rows,
+      (
+        await q.query<{ source_id: number; loaded_through: string | null; backfilled_from: string | null; last_error: string | null }>(
+          `SELECT source_id, loaded_through::text AS loaded_through, backfilled_from::text AS backfilled_from, last_error
+             FROM analytics_meta.source_watermark ${sourceIds ? "WHERE source_id = ANY($1::int[])" : ""}`,
+          sourceIds ? [sourceIds] : [],
+        )
+      ).rows,
   );
-  return new Map(rows.map((r) => [r.source_id, r.backfilled_from]));
+  return new Map(rows.map((r) => [r.source_id, { loadedThrough: r.loaded_through, backfilledFrom: r.backfilled_from, lastError: r.last_error }]));
+}
+
+/**
+ * The dead-man ping for the nightly fetch: only when enough planned sources
+ * are loaded through their nightly window's end. Throws otherwise (no ping).
+ */
+export async function runFreshnessCheck(now = new Date()): Promise<FreshnessReport> {
+  const expected = expectedLoadedThrough(await listPlanSources(), now, getOutboundMode());
+  const min = Number(process.env.ANALYTICS_FRESHNESS_MIN_SHARE);
+  const report = freshnessReport(expected, await readWatermarks(), min > 0 && min <= 1 ? min : DEFAULT_FRESHNESS_MIN_SHARE);
+  if (!report.ok) {
+    throw new Error(
+      `analytics not fresh: ${report.fresh} of ${report.expected - report.loginSkipped} sources loaded ` +
+        `(${(report.share * 100).toFixed(1)}%); stale: ${report.stale.slice(0, 20).join(", ")}${report.stale.length > 20 ? ", …" : ""}`,
+    );
+  }
+  return report;
 }
 
 interface BackfillJob extends BackfillCandidate, BackfillPlan {}
@@ -340,24 +473,26 @@ interface BackfillJob extends BackfillCandidate, BackfillPlan {}
 export async function backfillCandidates(now = new Date()): Promise<BackfillJob[]> {
   const mode = getOutboundMode();
   const sources = await listPlanSources();
-  const wm = await watermarks();
+  const wm = await readWatermarks();
   const out: BackfillJob[] = [];
   for (const s of sources) {
+    if (!agencyHasAnalytics(s.agency)) continue;
     for (const fetcher of KIND_FETCHERS[s.kind]) {
       if (!fetcherAllowed(fetcher, mode)) continue;
       const target = backfillTarget(now, s, fetcher);
       if (!target) continue;
-      const oldest = wm.get(s.sourceId) ?? null;
+      const oldest = wm.get(s.sourceId)?.backfilledFrom ?? null;
       if (oldest && oldest <= target) continue;
-      if ((pausedUntil.get(`${s.sourceId}-${fetcher}`) ?? 0) > now.getTime()) continue;
+      const key = `${s.sourceId}-${fetcher}`;
+      if ((pausedUntil.get(key) ?? 0) > now.getTime()) continue;
       const end = addDays(sourceToday(now, s), -FINALITY_LAG_DAYS[fetcher]);
-      out.push({ key: `${s.sourceId}-${fetcher}`, sourceId: s.sourceId, fetcher, target, end });
+      out.push({ key, sourceId: s.sourceId, fetcher, target, end, chunkDays: BACKFILL_CHUNK_DAYS[fetcher] ?? 7 });
     }
   }
   return out;
 }
 
-/** Sources whose backfill stopped on a failure wait until the next off-hours night. */
+/** Sources whose backfill stopped on a failure wait (a day, or until their quota's retry time). */
 const pausedUntil = new Map<string, number>();
 
 /** Gate: inside off-hours and the disk check isn't red. */
@@ -376,13 +511,14 @@ async function runOneBackfill(job: BackfillJob): Promise<void> {
   await runBackfill(job, {
     gateOpen: () => backfillGateOpen(),
     ensurePartitions: (from) => ensurePartitions(from),
-    oldestLoaded: async () => (await watermarks()).get(job.sourceId) ?? null,
-    runDay: async (day) => {
-      const data: FetchJobData = { sourceId: job.sourceId, fetcher: job.fetcher, day, runKind: "backfill", planDay };
+    // One source's row, not the whole table (Phase C review M-6).
+    oldestLoaded: async () => (await readWatermarks([job.sourceId])).get(job.sourceId)?.backfilledFrom ?? null,
+    runWindow: async (from, to) => {
+      const data: FetchJobData = { sourceId: job.sourceId, fetcher: job.fetcher, from, to, runKind: "backfill", planDay };
       try {
-        last = await runFetchJob(data, fetchJobId(data));
+        last = await runFetchJob(data, `${fetchJobId(data)}-backfill`);
       } catch (err) {
-        last = { status: "skipped", reason: (err as Error).message };
+        last = { status: "failed", reason: (err as Error).message };
       }
       return last;
     },
@@ -408,11 +544,11 @@ export function getBackfillRunner(): BackfillRunner<BackfillJob> {
   }));
 }
 
-async function beat<T>(name: string, fn: () => Promise<T>, detail: (v: T) => string): Promise<void> {
+async function beat<T>(name: string, fn: () => Promise<T>, detail: (v: T) => string, ping = true): Promise<void> {
   try {
     const v = await fn();
     recordBeat(name, true, detail(v));
-    await heartbeat(name);
+    if (ping) await heartbeat(name);
   } catch (err) {
     console.error(`[analytics] ${name} failed:`, err);
     recordBeat(name, false, err instanceof Error ? err.message : String(err));
@@ -423,10 +559,11 @@ let started: { mode: "fetch-only" | "full" } | null = null;
 
 /**
  * Start the analytics worker and its cron jobs. "fetch-only" (pre-launch:
- * OUTBOUND_MODE=off + ANALYTICS_FETCH=on) = worker, nightly plan, backfill;
- * "full" (live) adds the partition monitor, retention, month close and weekly
- * ANALYZE. Heartbeats: analytics-fetch, analytics-partitions,
- * analytics-retention, analytics-vacuum, analytics-analyze.
+ * OUTBOUND_MODE=off + ANALYTICS_FETCH=on) = worker, nightly plan, freshness
+ * check, backfill; "full" (live) adds the partition monitor, retention, month
+ * close and weekly ANALYZE. Heartbeats: analytics-fetch (from the freshness
+ * check, not the plan), analytics-partitions, analytics-retention,
+ * analytics-vacuum, analytics-analyze.
  */
 export async function startAnalyticsJobs(opts: { mode: "fetch-only" | "full" }): Promise<void> {
   if (started) return;
@@ -438,7 +575,17 @@ export async function startAnalyticsJobs(opts: { mode: "fetch-only" | "full" }):
   });
 
   const utc = { timezone: "UTC" };
-  cron.schedule(CRON.nightly, () => beat("analytics-fetch", () => runNightlyPlan(), (n) => `jobs=${n}`), utc);
+  // The plan only queues work: recorded, but the dead-man ping waits for the freshness check.
+  cron.schedule(
+    CRON.nightly,
+    () => beat("analytics-plan", () => runNightlyPlan(), (r) => `jobs=${r.jobs} added=${r.added} merged=${r.merged} running=${r.skipped}`, false),
+    utc,
+  );
+  cron.schedule(
+    CRON.freshness,
+    () => beat("analytics-fetch", () => runFreshnessCheck(), (r) => `fresh=${r.fresh}/${r.expected - r.loginSkipped} loginSkipped=${r.loginSkipped}`),
+    utc,
+  );
   cron.schedule(
     CRON.backfill,
     () => {

@@ -17,6 +17,7 @@ import {
   chunkRows,
   dictionaryCandidates,
   loadWindowOn,
+  loadWindowsOn,
   monthMetricNames,
   planWindow,
   prepareRows,
@@ -237,6 +238,32 @@ describe("loadWindowOn transaction shape", () => {
     expect(calls[0]).toBe("BEGIN");
     expect(calls).toContain("SET LOCAL lock_timeout");
     expect(calls.some((s) => s.startsWith("SELECT pg_advisory_xact_lock("))).toBe(true);
+    expect(calls.at(-1)).toBe("ROLLBACK");
+  });
+
+  it("loadWindowsOn loads several tables of one window in ONE transaction; a failure in any rolls back all", async () => {
+    const calls: string[] = [];
+    const q = {
+      query: jest.fn(async (sql: string) => {
+        calls.push(sql.trim().split(/\s+/).slice(0, 3).join(" "));
+        if (/FROM analytics_meta\.source/.test(sql)) return { rows: [{ client_key: 1, kind: "GOOGLE_GSC", active: true }], rowCount: 1 };
+        if (/RETURNING run_id/.test(sql)) return { rows: [{ run_id: 7 }], rowCount: 1 };
+        if (/FROM analytics_meta\.metric/.test(sql)) {
+          return { rows: ["clicks", "impressions", "position_x_impr"].map((name, i) => ({ metric_id: i + 1, name, additive: true })), rowCount: 3 };
+        }
+        return { rows: [], rowCount: 0 };
+      }),
+    };
+    const day = "2026-12-01";
+    await expect(
+      loadWindowsOn(q as never, [
+        { sourceId: 42, table: "gsc_query_page_day", from: day, to: day, rows: [], totals: [{ day, clicks: 0, impressions: 0, position_x_impr: 0 }] },
+        // Second table: the source is GSC, so a CallRail table is refused mid-transaction.
+        { sourceId: 42, table: "callrail_call", from: day, to: day, rows: [], totals: [{ day, calls: 0, answered_calls: 0, first_time_calls: 0, duration_seconds: 0 }] },
+      ]),
+    ).rejects.toThrow(/needs CALLRAIL/);
+    expect(calls.filter((s) => s === "BEGIN")).toHaveLength(1);
+    expect(calls).not.toContain("COMMIT");
     expect(calls.at(-1)).toBe("ROLLBACK");
   });
 

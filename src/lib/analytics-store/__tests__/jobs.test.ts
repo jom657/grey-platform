@@ -2,8 +2,12 @@
 // §5 re-pull windows, §6 backfill, §7–8 retention). Pure functions plus the
 // backfill runner with injected dependencies; nothing here touches a database.
 import {
+  BACKFILL_CHUNK_DAYS,
   BACKFILL_MONTHS,
   BackfillRunner,
+  PAUSED_FETCHERS,
+  expectedLoadedThrough,
+  freshnessReport,
   FINALITY_LAG_DAYS,
   KIND_FETCHERS,
   REPULL_WINDOWS,
@@ -32,12 +36,14 @@ import {
   type LeafInfo,
 } from "../maintenance";
 
-const src = (sourceId: number, kind: PlanSource["kind"], timeZone: string | null = null, active = true): PlanSource => ({
-  sourceId,
-  kind,
-  timeZone,
-  active,
-});
+const WITH = { kind: "AGENCY", features: ["tool:analytics"] };
+const src = (
+  sourceId: number,
+  kind: PlanSource["kind"],
+  timeZone: string | null = null,
+  active = true,
+  agency: PlanSource["agency"] = WITH,
+): PlanSource => ({ sourceId, kind, timeZone, active, agency });
 
 // Thursday 2026-12-03 08:15 UTC = 00:15 Pacific (PST) on Dec 3.
 const NIGHT = new Date("2026-12-03T08:15:00Z");
@@ -88,6 +94,13 @@ describe("planWindows", () => {
       { sourceId: 3, fetcher: "lsa", from: "2026-11-26", to: "2026-12-02", runKind: "nightly" },
       { sourceId: 4, fetcher: "gbp", from: "2026-11-26", to: "2026-12-02", runKind: "nightly" },
       { sourceId: 5, fetcher: "fb-ads", from: "2026-11-03", to: "2026-12-02", runKind: "nightly" },
+    ]);
+  });
+
+  it("CallRail is paused (PAUSED_FETCHERS) and comes back by taking it out of the set", () => {
+    expect([...PAUSED_FETCHERS]).toEqual(["callrail"]);
+    expect(planWindows([src(6, "CALLRAIL")], NIGHT, { weekly: false, outboundMode: "live" })).toEqual([]);
+    expect(planWindows([src(6, "CALLRAIL")], NIGHT, { weekly: false, outboundMode: "off", paused: new Set() })).toEqual([
       { sourceId: 6, fetcher: "callrail", from: "2026-12-01", to: "2026-12-02", runKind: "nightly" },
     ]);
   });
@@ -132,15 +145,38 @@ describe("planWindows", () => {
     expect(isWeeklyRun(NIGHT)).toBe(false);
   });
 
-  it("expands windows into one job per (source, fetcher, day) with BullMQ-safe ids", () => {
+  it("plans one job per (source, fetcher, window) — design §6 — with a stable, BullMQ-safe id", () => {
     const jobs = jobsForWindows([{ sourceId: 6, fetcher: "callrail", from: "2026-12-01", to: "2026-12-02", runKind: "nightly" }], "2026-12-03");
-    expect(jobs).toEqual([
-      { sourceId: 6, fetcher: "callrail", day: "2026-12-01", runKind: "nightly", planDay: "2026-12-03" },
-      { sourceId: 6, fetcher: "callrail", day: "2026-12-02", runKind: "nightly", planDay: "2026-12-03" },
-    ]);
+    expect(jobs).toEqual([{ sourceId: 6, fetcher: "callrail", from: "2026-12-01", to: "2026-12-02", runKind: "nightly", planDay: "2026-12-03" }]);
     const id = fetchJobId(jobs[0]);
-    expect(id).toBe("af-6-callrail-2026-12-01-nightly-2026-12-03");
+    expect(id).toBe("af-6-callrail");
+    expect(fetchJobId({ ...jobs[0], planDay: "2026-12-04", from: "2026-12-02", to: "2026-12-03" })).toBe(id);
     expect(id).not.toContain(":");
+  });
+
+  it("a weekday plan is one job per source and fetcher (85 → 7 jobs for a client with every source; CallRail paused)", () => {
+    const all = [
+      src(1, "GOOGLE_GSC"),
+      src(2, "GOOGLE_GA"),
+      src(3, "GOOGLE_ADS"),
+      src(4, "GOOGLE_GBP"),
+      src(5, "FACEBOOK_ADS"),
+      src(6, "CALLRAIL"),
+      src(7, "GHL"),
+    ];
+    expect(jobsForWindows(planWindows(all, NIGHT, { weekly: false, outboundMode: "live" }), "2026-12-03")).toHaveLength(7);
+    expect(jobsForWindows(planWindows(all, NIGHT, { weekly: true, outboundMode: "live" }), "2026-12-03")).toHaveLength(7);
+  });
+
+  it("agencies without tool:analytics get no jobs; the house agency always does", () => {
+    const off = { kind: "AGENCY", features: ["tool:gbp"] };
+    const house = { kind: "HOUSE", features: [] };
+    const w = planWindows(
+      [src(1, "GOOGLE_GSC", null, true, off), src(2, "GOOGLE_GA", "UTC", true, house), src(3, "GOOGLE_GBP", null, true, WITH)],
+      NIGHT,
+      { weekly: false, outboundMode: "off" },
+    );
+    expect(w.map((x) => x.sourceId)).toEqual([2, 3]);
   });
 });
 
@@ -211,81 +247,122 @@ describe("backfill (design §6)", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  describe("runBackfill", () => {
-    const base = { sourceId: 9, fetcher: "gsc" as const, target: "2025-08-03", end: "2026-11-30" };
+  describe("runBackfill (one window per step, loaded atomically)", () => {
+    const base = { sourceId: 9, fetcher: "ads" as const, target: "2025-11-03", end: "2026-12-02", chunkDays: 30 };
 
-    it("creates the partitions first, then walks back one day at a time from the oldest loaded day", async () => {
-      let oldest: string | null = "2025-08-06";
+    it("creates the partitions first, then walks back one window at a time from the oldest loaded day", async () => {
+      let oldest: string | null = "2026-01-10";
       const calls: string[] = [];
-      const deps = {
-        gateOpen: jest.fn(async () => true),
-        ensurePartitions: jest.fn(async (from: string) => {
-          calls.push(`partitions ${from}`);
-        }),
-        oldestLoaded: jest.fn(async () => oldest),
-        runDay: jest.fn(async (day: string) => {
-          calls.push(day);
-          oldest = day;
-          return { status: "loaded" as const, rows: 1 };
-        }),
-      };
-      await runBackfill(base, deps);
-      expect(calls).toEqual(["partitions 2025-08-01", "2025-08-05", "2025-08-04", "2025-08-03"]);
+      await runBackfill(
+        { ...base, target: "2025-11-20" },
+        {
+          gateOpen: async () => true,
+          ensurePartitions: async (from: string) => {
+            calls.push(`partitions ${from}`);
+          },
+          oldestLoaded: async () => oldest,
+          runWindow: async (from: string, to: string) => {
+            calls.push(`${from}..${to}`);
+            oldest = from;
+            return { status: "loaded" as const, rows: 1 };
+          },
+        },
+      );
+      expect(calls).toEqual(["partitions 2025-11-01", "2025-12-11..2026-01-09", "2025-11-20..2025-12-10"]);
     });
 
     it("starts at the window end when nothing is loaded yet", async () => {
-      const days: string[] = [];
+      const windows: string[] = [];
       let oldest: string | null = null;
       await runBackfill(
-        { ...base, target: "2026-11-29" },
+        { ...base, target: "2026-11-25", chunkDays: 5 },
         {
           gateOpen: async () => true,
           ensurePartitions: async () => {},
           oldestLoaded: async () => oldest,
-          runDay: async (day) => {
-            days.push(day);
-            oldest = day;
+          runWindow: async (from, to) => {
+            windows.push(`${from}..${to}`);
+            oldest = from;
             return { status: "loaded", rows: 0 };
           },
         },
       );
-      expect(days).toEqual(["2026-11-30", "2026-11-29"]);
+      expect(windows).toEqual(["2026-11-28..2026-12-02", "2026-11-25..2026-11-27"]);
     });
 
-    it("stops when the gate closes, and on the first day that doesn't load", async () => {
+    it("stops when the gate closes, and on the first window that doesn't load (retried from the same day next time)", async () => {
       let open = 2;
       let oldest: string | null = "2026-01-10";
-      const days: string[] = [];
+      const windows: string[] = [];
       await runBackfill(base, {
         gateOpen: async () => open-- > 0,
         ensurePartitions: async () => {},
         oldestLoaded: async () => oldest,
-        runDay: async (day) => {
-          days.push(day);
-          oldest = day;
+        runWindow: async (from, to) => {
+          windows.push(`${from}..${to}`);
+          oldest = from;
           return { status: "loaded", rows: 0 };
         },
       });
-      expect(days).toEqual(["2026-01-09", "2026-01-08"]);
+      expect(windows).toEqual(["2025-12-11..2026-01-09", "2025-11-11..2025-12-10"]);
 
-      const days2: string[] = [];
+      const windows2: string[] = [];
       await runBackfill(base, {
         gateOpen: async () => true,
         ensurePartitions: async () => {},
         oldestLoaded: async () => "2026-01-10",
-        runDay: async (day) => {
-          days2.push(day);
+        runWindow: async (from, to) => {
+          windows2.push(`${from}..${to}`);
           return { status: "skipped", reason: "login broken" };
         },
       });
-      expect(days2).toEqual(["2026-01-09"]);
+      expect(windows2).toEqual(["2025-12-11..2026-01-09"]);
     });
 
-    it("stops if a load doesn't move the watermark (never loops on one day)", async () => {
-      const runDay = jest.fn(async () => ({ status: "loaded" as const, rows: 0 }));
-      await runBackfill(base, { gateOpen: async () => true, ensurePartitions: async () => {}, oldestLoaded: async () => "2026-01-10", runDay });
-      expect(runDay).toHaveBeenCalledTimes(1);
+    it("stops if a load doesn't move the watermark (never loops on one window)", async () => {
+      const runWindow = jest.fn(async () => ({ status: "loaded" as const, rows: 0 }));
+      await runBackfill(base, { gateOpen: async () => true, ensurePartitions: async () => {}, oldestLoaded: async () => "2026-01-10", runWindow });
+      expect(runWindow).toHaveBeenCalledTimes(1);
     });
+
+    it("chunk sizes: range sources 30 days a request; per-day sources 7", () => {
+      expect(BACKFILL_CHUNK_DAYS).toEqual({ gsc: 7, ga4: 7, ads: 30, "fb-ads": 30 });
+    });
+  });
+});
+
+describe("freshness check (the nightly dead-man ping, Phase C review I-3)", () => {
+  const sources = [src(1, "GOOGLE_GSC"), src(2, "GOOGLE_GA", "UTC"), src(3, "GOOGLE_GBP"), src(4, "GHL"), src(5, "CALLRAIL")];
+  // 13:30 UTC: GSC (PT) expected through 2026-11-30, others through 2026-12-02.
+  const CHECK = new Date("2026-12-03T13:30:00Z");
+
+  it("expects each planned source loaded through its nightly window's end", () => {
+    const exp = expectedLoadedThrough(sources, CHECK, "off");
+    expect([...exp.entries()]).toEqual([
+      [1, "2026-11-30"],
+      [2, "2026-12-02"],
+      [3, "2026-12-02"],
+    ]); // HighLevel isn't planned outside live; CallRail is paused
+  });
+
+  it("is ok only when the share of fresh sources reaches the threshold; login skips don't count against it", () => {
+    const exp = expectedLoadedThrough(sources, CHECK, "off");
+    const wm = new Map([
+      [1, { loadedThrough: "2026-11-30", lastError: null }],
+      [2, { loadedThrough: "2026-12-02", lastError: null }],
+      [3, { loadedThrough: "2026-11-01", lastError: "gbp: login access_denied: refused" }],
+    ]);
+    const r = freshnessReport(exp, wm, 0.95);
+    expect(r).toMatchObject({ expected: 3, fresh: 2, loginSkipped: 1, stale: [], ok: true });
+
+    const behind = new Map([...wm, [2, { loadedThrough: "2026-12-01", lastError: null }]]);
+    const r2 = freshnessReport(exp, behind, 0.95);
+    expect(r2.ok).toBe(false);
+    expect(r2.stale).toEqual([2]);
+    // A source that never loaded is stale.
+    const r3 = freshnessReport(exp, new Map([[1, { loadedThrough: "2026-11-30", lastError: null }]]), 0.5);
+    expect(r3.stale).toEqual([2, 3]);
+    expect(r3.ok).toBe(false);
   });
 });
 

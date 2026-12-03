@@ -570,14 +570,39 @@ function dayFlagArrays(spec: TableSpec, plan: WindowPlan, totals: unknown[][], f
  * rethrow on any error). loadWindow() runs it on a writer connection.
  */
 export async function loadWindowOn(q: Queryable, input: LoadWindowInput): Promise<LoadWindowResult> {
-  const { spec, plan, staged, totals } = validateInput(input);
-  const { sourceId } = input;
+  return (await loadWindowsOn(q, [input]))[0];
+}
 
+/**
+ * Several tables of one fetched window (GA4's five tables, LSA leads +
+ * messages, HighLevel forms + calls) in ONE transaction, so a day is never
+ * left partly loaded (Phase C review I-6). All inputs are validated before
+ * BEGIN; any failure rolls every table back.
+ */
+export async function loadWindowsOn(q: Queryable, inputs: LoadWindowInput[]): Promise<LoadWindowResult[]> {
+  if (!inputs.length) throw new Error("loadWindows: nothing to load");
+  const validated = inputs.map((input) => ({ input, v: validateInput(input) }));
   await q.query("BEGIN");
   try {
     await q.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+    const out: LoadWindowResult[] = [];
+    for (const { input, v } of validated) out.push(await loadTableInTx(q, input, v));
+    await q.query("COMMIT");
+    return out;
+  } catch (err) {
+    await q.query("ROLLBACK").catch(() => {});
+    throw err;
+  }
+}
+
+/** One table's load inside the caller's transaction. */
+async function loadTableInTx(q: Queryable, input: LoadWindowInput, v: ReturnType<typeof validateInput>): Promise<LoadWindowResult> {
+  const { spec, plan, staged, totals } = v;
+  const { sourceId } = input;
+  {
     // Two-int advisory key space: (loader namespace, source_id). Loads of one
     // source serialise; other sources, of the same client too, run in parallel.
+    // Re-taking it for the next table of the same transaction is a no-op.
     await q.query("SELECT pg_advisory_xact_lock(hashtext('analytics_store.load_window'), $1)", [sourceId]);
 
     const src = await q.query(`SELECT client_key, kind, active FROM analytics_meta.source WHERE source_id = $1`, [sourceId]);
@@ -591,6 +616,8 @@ export async function loadWindowOn(q: Queryable, input: LoadWindowInput): Promis
     // Staging.
     const cols = stageColumns(spec);
     assertIdents(cols.map((c) => c.name));
+    // A previous table of the same transaction left its stage behind.
+    await q.query(`DROP TABLE IF EXISTS pg_temp.${STAGE}`);
     await q.query(
       `CREATE TEMP TABLE ${STAGE} (${cols.map((c) => `${c.name} ${c.type}`).join(", ")}) ON COMMIT DROP`,
     );
@@ -668,11 +695,7 @@ export async function loadWindowOn(q: Queryable, input: LoadWindowInput): Promis
       [clientKey, sourceId, input.from, input.to],
     );
 
-    await q.query("COMMIT");
     return { rows: staged.length, runId };
-  } catch (err) {
-    await q.query("ROLLBACK").catch(() => {});
-    throw err;
   }
 }
 
@@ -680,4 +703,10 @@ export async function loadWindowOn(q: Queryable, input: LoadWindowInput): Promis
 export function loadWindow(input: LoadWindowInput): Promise<LoadWindowResult> {
   validateInput(input); // fail fast before borrowing a connection
   return withWriter((q) => loadWindowOn(q, input));
+}
+
+/** Replace several tables of one fetched window in one writer transaction. */
+export function loadWindows(inputs: LoadWindowInput[]): Promise<LoadWindowResult[]> {
+  inputs.forEach((i) => validateInput(i)); // fail fast before borrowing a connection
+  return withWriter((q) => loadWindowsOn(q, inputs));
 }
