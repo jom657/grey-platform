@@ -55,7 +55,7 @@ run("per-client login resolver (real database)", () => {
 
     for (const a of [agencyA, agencyB]) {
       await sql(
-        `INSERT INTO "Agency" (id, name, "brandName", kind, features, "updatedAt") VALUES ($1, $1, $1, 'WHITE_LABEL', ARRAY['tool:gbp'], now())`,
+        `INSERT INTO "Agency" (id, name, "brandName", kind, features, "updatedAt") VALUES ($1, $1, $1, 'WHITE_LABEL', ARRAY['tool:gbp','tool:analytics'], now())`,
         [a],
       );
     }

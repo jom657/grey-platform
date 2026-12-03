@@ -15,6 +15,9 @@ const config: Config = {
   testPathIgnorePatterns: ['/node_modules/', '/\.claude/', '[.]integration[.]test[.]ts$', 'fk-index-coverage[.]test[.]ts$', 'check-budget[.]test[.]ts$'],
   testMatch: ['**/src/**/__tests__/**/*.test.ts'],
   setupFiles: ['<rootDir>/jest.setup.ts'],
+  // CI has no Redis: the queue connections retry forever by design (they must
+  // survive a Redis outage in prod), which keeps Jest alive after the tests.
+  forceExit: process.env.CI === 'true',
   transform: {
     '^.+\\.tsx?$': ['ts-jest', { tsconfig: { module: 'commonjs' } }],
   },
