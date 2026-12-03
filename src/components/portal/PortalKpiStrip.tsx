@@ -1,4 +1,5 @@
-import { SourceKpiCard, fmtMoney, fmtNum } from "@/components/analytics/source-primitives";
+import { SourceKpiCard } from "@/components/analytics/source-primitives";
+import { fmtMoney, fmtNum } from "@/components/analytics/number-format";
 import type { PortalCell, PortalKpis } from "@/lib/portal/analytics";
 
 // Headline KPIs for the agency portal (home and a client's Overview tab).

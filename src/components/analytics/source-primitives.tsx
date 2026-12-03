@@ -18,25 +18,8 @@ import { AnalyticsCard } from "./AnalyticsCard";
 
 // ── Formatters (match reference Dashboard-embed.html) ────────────────────────
 
-export function fmtNum(n: number): string {
-  if (!Number.isFinite(n)) return "—";
-  const abs = Math.abs(n);
-  if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (abs >= 100_000) return `${Math.round(n / 1_000)}k`;
-  if (abs >= 10_000) return `${(n / 1_000).toFixed(1)}k`;
-  if (abs >= 1_000) return `${(n / 1_000).toFixed(2)}k`;
-  return new Intl.NumberFormat("en-US").format(Math.round(n));
-}
-
-export function fmtMoney(n: number): string {
-  if (!Number.isFinite(n)) return "—";
-  const abs = Math.abs(n);
-  if (abs >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
-  if (abs >= 100_000) return `$${Math.round(n / 1_000)}k`;
-  if (abs >= 10_000) return `$${(n / 1_000).toFixed(1)}k`;
-  if (abs >= 1_000) return `$${(n / 1_000).toFixed(2)}k`;
-  return `$${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(n)}`;
-}
+// fmtNum / fmtMoney live in a plain module so server components can call them too.
+export { fmtMoney, fmtNum } from "./number-format";
 
 /** Display a fractional ratio as a percent. Treats values >1 as already in
  *  percent form (some Google Ads columns come in scaled). */
