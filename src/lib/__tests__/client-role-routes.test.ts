@@ -1,0 +1,193 @@
+/**
+ * @jest-environment node
+ */
+// Task 13: end clients are view-only. A CLIENT session lands on /my-report; the old client area
+// redirects there; /my-report refuses a client that is not the user's; client-login is neutral.
+import { NextRequest, NextResponse } from "next/server";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+// ── proxy behind a fake next-auth ───────────────────────────────────────────
+jest.mock("@/lib/auth", () => ({
+  baseAuth: (fn: (req: unknown) => Response | undefined) => (req: unknown) => {
+    const response = fn(req) ?? NextResponse.next();
+    return Promise.resolve(new Response(response.body, response));
+  },
+  auth: jest.fn(),
+}));
+
+// ── page mocks ──────────────────────────────────────────────────────────────
+const mockClients = [{ id: "c1", agencyId: "agA", businessName: "Acme" }];
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    project: { findMany: jest.fn(async () => mockClients.map((c) => ({ clientAccount: c }))) },
+    agency: { findUnique: jest.fn(async () => ({ brandName: "Agency A", logoUrl: null, accentColor: "#0f6e6a" })) },
+  },
+}));
+const mockGetClientReport = jest.fn(async () => ({
+  client: { name: "Acme" },
+  agency: { brandName: "Agency A", logoUrl: null, accent: "#0f6e6a" },
+  month: "2026-10",
+  months: ["2026-10"],
+  hero: { beforeAfter: null, calls: null, third: null },
+  kpis: [],
+  topSearches: [],
+  notes: [],
+  empty: true,
+}));
+jest.mock("@/lib/reports/client-report", () => ({
+  ...jest.requireActual("@/lib/reports/client-report"),
+  getClientReport: (...a: unknown[]) => (mockGetClientReport as (...x: unknown[]) => unknown)(...a),
+}));
+jest.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+  redirect: (to: string) => {
+    throw new Error(`NEXT_REDIRECT:${to}`);
+  },
+}));
+jest.mock("next-auth/react", () => ({ signIn: jest.fn(), signOut: jest.fn() }));
+jest.mock("@/actions/client-auth", () => ({ requestClientCode: jest.fn() }));
+let surface = true;
+jest.mock("@/lib/platform/client-surface", () => ({
+  ...jest.requireActual("@/lib/platform/client-surface"),
+  isClientSurface: async () => surface,
+}));
+
+import proxy from "@/proxy";
+import { auth } from "@/lib/auth";
+import { getPlatformBrand } from "@/lib/platform/brand";
+
+type Handler = (req: NextRequest & { auth?: unknown }) => Promise<Response>;
+const run = (path: string, role: string | null) => {
+  const req = new NextRequest(`http://localhost:3000${path}`) as NextRequest & { auth?: unknown };
+  req.auth = role ? { user: { role, id: "u1" } } : null;
+  return (proxy as unknown as Handler)(req);
+};
+
+describe("proxy routing for CLIENT sessions", () => {
+  it.each(["/projects/x", "/dashboard", "/my-tasks", "/profile", "/projects/x/tickets", "/"])(
+    "redirects %s to /my-report",
+    async (path) => {
+      const res = await run(path, "CLIENT");
+      expect(res.status).toBe(307);
+      expect(new URL(res.headers.get("location")!).pathname).toBe("/my-report");
+    },
+  );
+
+  it.each(["/my-report", "/client-login", "/api/auth/signout", "/api/projects/x", "/r/tok", "/_next/static/a.js", "/favicon-32.png"])(
+    "keeps %s reachable",
+    async (path) => {
+      const res = await run(path, "CLIENT");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("location")).toBeNull();
+    },
+  );
+
+  it("marks /my-report and /client-login as client surfaces", async () => {
+    for (const path of ["/my-report", "/client-login"]) {
+      const res = await run(path, "CLIENT");
+      expect(res.headers.get("x-middleware-request-x-client-surface")).toBe("1");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    }
+  });
+
+  it.each(["ADMIN", "MANAGER", "MEMBER"])("leaves %s routing alone", async (role) => {
+    for (const path of ["/projects/x", "/dashboard", "/my-report"]) {
+      const res = await run(path, role);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("location")).toBeNull();
+    }
+  });
+
+  it("keeps the AGENCY fence as it was", async () => {
+    const res = await run("/projects/x", "AGENCY");
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/portal");
+    expect((await run("/portal", "AGENCY")).status).toBe(200);
+  });
+
+  it("leaves a signed-out visitor alone", async () => {
+    expect((await run("/projects/x", null)).status).toBe(200);
+  });
+});
+
+describe("/my-report", () => {
+  const authMock = auth as jest.Mock;
+  beforeEach(() => {
+    mockGetClientReport.mockClear();
+    authMock.mockResolvedValue({ user: { id: "u1", role: "CLIENT" } });
+  });
+  const page = async (sp: Record<string, string>) => {
+    const mod = await import("@/app/(client)/my-report/page");
+    return mod.default({ searchParams: Promise.resolve(sp) });
+  };
+
+  it("answers 404 for a client that is not the user's, and reads nothing", async () => {
+    await expect(page({ client: "someone-elses" })).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mockGetClientReport).not.toHaveBeenCalled();
+  });
+
+  it("reads the user's own client with the agency id of the client row", async () => {
+    await page({ client: "c1" });
+    expect(mockGetClientReport).toHaveBeenCalledWith("agA", "c1", expect.stringMatching(/^\d{4}-\d{2}$/));
+  });
+
+  it("renders the only client's report without a query", async () => {
+    await page({});
+    expect(mockGetClientReport).toHaveBeenCalledWith("agA", "c1", expect.any(String));
+  });
+
+  it("sends a non-CLIENT user home", async () => {
+    authMock.mockResolvedValue({ user: { id: "u2", role: "MEMBER" } });
+    await expect(page({})).rejects.toThrow("NEXT_REDIRECT:/dashboard");
+    authMock.mockResolvedValue(null);
+    await expect(page({})).rejects.toThrow("NEXT_REDIRECT:/client-login");
+  });
+
+  it("with no clients says so and shows no brand", async () => {
+    mockClients.length = 0;
+    try {
+      const html = renderToStaticMarkup((await page({})) as React.ReactElement);
+      expect(html).toContain("No report yet. Ask your agency.");
+      expect(html).not.toContain(getPlatformBrand().name);
+    } finally {
+      mockClients.push({ id: "c1", agencyId: "agA", businessName: "Acme" });
+    }
+  });
+});
+
+describe("client-login look", () => {
+  const BANNED = [getPlatformBrand().name, "Magnet", "Reporting CEO", "team.marketing", "MagnetOS"];
+  const { auth: authFn } = jest.requireMock("@/lib/auth") as { auth: jest.Mock };
+
+  it("without a brand token has no platform names and no primary-red submit", async () => {
+    authFn.mockResolvedValue(null);
+    const { default: Page } = await import("@/app/(auth)/client-login/page");
+    const { default: Layout } = await import("@/app/(auth)/layout");
+    const body = await Page({ searchParams: Promise.resolve({}) });
+    const html = renderToStaticMarkup(await Layout({ children: body }));
+    for (const name of BANNED) expect(html).not.toContain(name);
+    const submit = /<button[^>]*type="submit"[^>]*>/.exec(html)![0];
+    expect(submit).not.toMatch(/brand-gradient|bg-primary|bg-destructive/);
+    expect(submit).toContain("#334155");
+    expect(html).not.toContain("brand-gradient");
+  });
+
+  it("sends a signed-in CLIENT to /my-report and others to /dashboard", async () => {
+    const { default: Page } = await import("@/app/(auth)/client-login/page");
+    authFn.mockResolvedValue({ user: { id: "u1", role: "CLIENT" } });
+    await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT:/my-report");
+    authFn.mockResolvedValue({ user: { id: "u2", role: "MEMBER" } });
+    await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT:/dashboard");
+  });
+
+  it("keeps the platform layout off a normal sign-in page", async () => {
+    surface = false;
+    const { default: Layout } = await import("@/app/(auth)/layout");
+    const html = renderToStaticMarkup(await Layout({ children: createElement("div") }));
+    expect(html).toContain(getPlatformBrand().name);
+    surface = true;
+  });
+});

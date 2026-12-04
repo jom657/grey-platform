@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { parseAccentColor } from "@/lib/agencies/accent";
 import { brandForAgency } from "@/lib/platform/brand";
 import { agencyIdForContext, type SenderContext } from "@/lib/platform/sender";
 
@@ -35,10 +36,17 @@ export async function clientPortalBrand(userId: string): Promise<AgencyBrand | n
  * call it only with an id from a verified brand token (verifyBrandToken in
  * ./brand-link.ts), never with a raw query value.
  */
-export async function agencyBrandOrNull(agencyId: string | null | undefined): Promise<AgencyBrand | null> {
+export async function agencyBrandOrNull(agencyId: string | null | undefined): Promise<(AgencyBrand & { accent: string | null }) | null> {
   if (!agencyId) return null;
-  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { brandName: true, logoUrl: true } });
-  return agency ? brandForAgency(agency) : null;
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { brandName: true, logoUrl: true, accentColor: true } });
+  if (!agency) return null;
+  let accent: string | null = null;
+  try {
+    accent = parseAccentColor(agency.accentColor);
+  } catch {
+    accent = null;
+  }
+  return { ...brandForAgency(agency), accent };
 }
 
 /**

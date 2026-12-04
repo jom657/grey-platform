@@ -1,7 +1,7 @@
 import { monthLabel } from "./format";
 import type { ClientReport } from "@/lib/reports/client-report";
 
-export function ReportHeader({ report }: { report: ClientReport }) {
+export function ReportHeader({ report, monthHref = (m) => `?month=${m}` }: { report: ClientReport; monthHref?: (month: string) => string }) {
   const { agency, client, month, months } = report;
   return (
     <header className="flex flex-wrap items-center gap-3.5 border-b border-border bg-card px-5 py-4 sm:px-7">
@@ -25,7 +25,7 @@ export function ReportHeader({ report }: { report: ClientReport }) {
           {months.map((m) => (
             <li key={m}>
               <a
-                href={`?month=${m}`}
+                href={monthHref(m)}
                 className={`block rounded-lg px-3 py-1.5 text-sm hover:bg-muted ${m === month ? "font-semibold text-[color:var(--report-accent)]" : "text-foreground"}`}
               >
                 {monthLabel(m)}

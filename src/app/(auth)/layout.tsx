@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Sparkles, Zap, Brain, BookOpen, Layers, Bell } from "lucide-react";
 import { getPlatformBrand } from "@/lib/platform/brand";
+import { isClientSurface } from "@/lib/platform/client-surface";
 
 const FEATURES = [
   { icon: Layers,    label: "Kanban boards" },
@@ -12,11 +13,19 @@ const FEATURES = [
   { icon: Bell,      label: "Smart notifications" },
 ];
 
-export default function AuthLayout({
+export default async function AuthLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // The client sign-in (/client-login) is a client surface: no platform panel, name, logo or red.
+  if (await isClientSurface()) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background px-6 py-10">
+        <div className="w-full max-w-[420px]">{children}</div>
+      </main>
+    );
+  }
   const brandName = getPlatformBrand().name;
   return (
     <div className="relative flex min-h-screen overflow-hidden bg-background">

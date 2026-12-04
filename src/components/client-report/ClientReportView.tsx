@@ -7,11 +7,11 @@ import { UpdateNotes } from "./UpdateNotes";
 import type { ClientReport } from "@/lib/reports/client-report";
 
 /** The whole report. The agency accent is the only colour set here (as --report-accent); the rest are tokens. */
-export function ClientReportView({ report }: { report: ClientReport }) {
+export function ClientReportView({ report, monthHref }: { report: ClientReport; monthHref?: (month: string) => string }) {
   return (
     <main className="client-report h-screen overflow-auto bg-background text-foreground" style={{ "--report-accent": report.agency.accent } as CSSProperties}>
       <div className="mx-auto max-w-[1180px]">
-        <ReportHeader report={report} />
+        <ReportHeader report={report} monthHref={monthHref} />
         <div className="grid gap-4 px-5 py-6 sm:px-7">
           {report.empty ? (
             <p className="rounded-2xl border border-border bg-card p-6 text-center text-muted-foreground">No data for this month yet</p>

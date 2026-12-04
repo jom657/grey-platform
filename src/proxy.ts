@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { baseAuth } from "@/lib/auth";
 import { agencyRouteDecision, portalPreviewDecision } from "@/lib/platform/agency-routes";
 import { PREVIEW_COOKIE } from "@/lib/agencies/preview-token";
+import { clientRouteDecision } from "@/lib/platform/client-routes";
 import { hiddenModuleDecision } from "@/lib/platform/modules";
 import { CLIENT_SURFACE_HEADER, isClientSurfacePath } from "@/lib/platform/client-surface";
 
@@ -16,6 +17,11 @@ const guard = baseAuth((req) => {
     if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.rewrite(new URL("/_not-found", req.nextUrl), { status: 404 });
   }
+  if (req.auth?.user?.role === "CLIENT") {
+    // End clients are view-only: every page but their report and sign-in goes to /my-report.
+    if (clientRouteDecision(pathname) === "redirect") return NextResponse.redirect(new URL("/my-report", req.nextUrl));
+    return;
+  }
   if (req.auth?.user?.role !== "AGENCY") {
     // The portal is for agency staff, plus an ADMIN with a valid "Preview as
     // agency" cookie signed for them (read-only). Nothing else is opened.
@@ -29,8 +35,9 @@ const guard = baseAuth((req) => {
   if (decision === "forbid") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 });
 
-// Client report links (/r/<token>) are public and secret: never cached by a shared proxy or the
-// browser, never indexed. Applied on every response for the path, whoever is signed in.
+// Client surfaces (/r/<token>, /client-login, /my-report): never cached by a shared proxy or the
+// browser, never indexed, and rendered without the platform brand. Applied on every response for
+// the path, whoever is signed in.
 export default ((...args: Parameters<typeof guard>) => {
   const res = (guard as (...a: unknown[]) => unknown)(...args);
   const req = args[0] as { nextUrl: { pathname: string }; headers: Headers };

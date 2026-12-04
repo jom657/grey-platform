@@ -1,0 +1,33 @@
+// Where a signed-in CLIENT user may go. End clients are view-only (spec §5.5): their one page is
+// their report at /my-report. Every other PAGE (the old MagnetOS client area: dashboard, projects,
+// tasks, tickets, profile, ...) redirects there. API routes are not touched here (they check their
+// own auth), and sign-in, sign-out, public links and static assets stay reachable.
+
+const STATIC_FILE = /\.(?:png|jpe?g|gif|svg|ico|webp|avif|css|js|map|txt|woff2?|ttf)$/i;
+
+function under(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+const ALLOWED = [
+  "/my-report",
+  "/client-login",
+  "/login",
+  "/forgot-password",
+  "/reset-password",
+  "/register",
+  "/api", // includes /api/auth (sign-out); route handlers do their own checks
+  "/_next",
+  "/r", // public report links
+  "/unsubscribe",
+  "/privacy",
+  "/terms",
+  "/connect",
+  "/start",
+];
+
+export function clientRouteDecision(pathname: string): "allow" | "redirect" {
+  if (ALLOWED.some((p) => under(pathname, p))) return "allow";
+  if (STATIC_FILE.test(pathname) && pathname.lastIndexOf("/") === 0) return "allow";
+  return "redirect";
+}

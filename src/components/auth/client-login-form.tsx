@@ -74,7 +74,7 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
         setError("Invalid or expired code.");
         return;
       }
-      window.location.href = "/dashboard";
+      window.location.href = "/my-report";
     });
   }
 
@@ -93,7 +93,6 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
             <>
               No passwords —{" "}
               <span
-                className="text-brand-gradient"
                 style={{
                   fontFamily: "var(--font-serif)",
                   fontStyle: "italic",
@@ -147,7 +146,7 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
           <Button
             type="submit"
             disabled={isPending || !email}
-            className="group relative w-full h-11 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_8px_24px_-8px_oklch(from_var(--primary)_l_c_h_/_0.55)] hover:shadow-[0_12px_28px_-8px_oklch(from_var(--primary)_l_c_h_/_0.7)] hover:opacity-95 transition-all"
+            className="group relative w-full h-11 rounded-xl bg-[color:var(--client-accent,#334155)] text-white text-sm font-semibold hover:opacity-90 transition-all"
           >
             {isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -189,7 +188,7 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
           <Button
             type="submit"
             disabled={isPending || code.length !== 6}
-            className="group relative w-full h-11 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_8px_24px_-8px_oklch(from_var(--primary)_l_c_h_/_0.55)] hover:shadow-[0_12px_28px_-8px_oklch(from_var(--primary)_l_c_h_/_0.7)] hover:opacity-95 transition-all"
+            className="group relative w-full h-11 rounded-xl bg-[color:var(--client-accent,#334155)] text-white text-sm font-semibold hover:opacity-90 transition-all"
           >
             {isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -240,7 +239,7 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
       >
         <span>
           Internal team?{" "}
-          <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
+          <span className="font-semibold text-foreground transition-colors">
             Sign in with password
           </span>
         </span>
