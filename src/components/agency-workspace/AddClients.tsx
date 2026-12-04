@@ -8,7 +8,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { createAndLink, startReportingLogin, type AddClientsData } from "@/actions/agency-workspace";
+import { createAndLink, startReportingLogin } from "@/actions/agency-workspace";
+import type { AddClientsData } from "@/lib/agency-workspace/load-add-clients";
 import type { MatchRow } from "@/lib/agency-workspace/match";
 import type { ServiceKey } from "@/lib/agency-workspace/board";
 import {

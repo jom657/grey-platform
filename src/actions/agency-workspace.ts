@@ -56,8 +56,6 @@ async function authorizeAddClients(agencyId: string, portal: PortalWrite): Promi
   return { userId: id, viewer: "team" };
 }
 
-export type { AddClientsData };
-
 export async function loadAddClients(agencyId: string): Promise<AddClientsData> {
   const caller = await authorizeAddClients(agencyId, await requirePortalWrite());
   return loadAddClientsData(agencyId, caller.viewer);
