@@ -239,6 +239,71 @@ describe("matchBusinesses", () => {
     });
   });
 
+  describe("shared account across agencies (I1)", () => {
+    // Agency B onboarded bclient.com first and shared it with the grey account, unlinked so far.
+    // Agency A then adds a client with B's website.
+    const bShared = [
+      prop("GOOGLE_GBP", "locations/b1", "B Client", "bclient.com", GREY),
+      prop("GOOGLE_GSC", "sc-domain:bclient.com", "bclient.com", null, GREY),
+    ];
+    const bCreated = new Date("2026-11-01T00:00:00Z");
+    const aCreated = new Date("2026-12-01T00:00:00Z");
+    const aClients = [{ ...client("a1", "B Client", "https://bclient.com"), createdAt: aCreated }];
+    const bClients = [{ ...client("b1", "B Client", "bclient.com"), createdAt: bCreated }];
+
+    it("agency A can't see B's shared property after adding a client with B's domain", () => {
+      const rows = matchBusinesses({
+        ...base,
+        agencyId: "A",
+        viewer: "agency",
+        clients: aClients,
+        properties: bShared,
+        foreignClaims: new Map([["bclient.com", bCreated]]),
+      });
+      expect(rows).toEqual([]);
+    });
+
+    it("agency B, which had the domain first, still sees it", () => {
+      const rows = matchBusinesses({
+        ...base,
+        agencyId: "B",
+        viewer: "agency",
+        clients: bClients,
+        properties: bShared,
+        foreignClaims: new Map([["bclient.com", aCreated]]),
+      });
+      expect(rows).toHaveLength(1);
+      expect(Object.keys(rows[0].properties).sort()).toEqual(["GOOGLE_GBP", "GOOGLE_GSC"]);
+      expect(rows[0].ticked).toBe(true);
+    });
+
+    it("a shared property another agency already owns is hidden, even with no foreign client domain", () => {
+      const owners = new Map([["GOOGLE_GBP:locations/b1", { clientAccountId: "b1", agencyId: "B", businessName: "B Client" }]]);
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: aClients, properties: bShared, owners });
+      const all = rows.flatMap((r) => Object.values(r.properties).flat()).map((p) => p?.externalId);
+      expect(all).not.toContain("locations/b1");
+    });
+
+    it("the agency's own reporting login is unaffected", () => {
+      const own = bShared.map((p) => ({ ...p, via: REPORTING }));
+      const rows = matchBusinesses({
+        ...base,
+        agencyId: "A",
+        viewer: "agency",
+        clients: aClients,
+        properties: own,
+        foreignClaims: new Map([["bclient.com", bCreated]]),
+      });
+      expect(rows).toHaveLength(1);
+      expect(Object.keys(rows[0].properties).sort()).toEqual(["GOOGLE_GBP", "GOOGLE_GSC"]);
+    });
+
+    it("the team still sees every shared property", () => {
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "team", clients: aClients, properties: bShared, foreignClaims: new Map([["bclient.com", bCreated]]) });
+      expect(rows).toHaveLength(1);
+    });
+  });
+
   describe("owners", () => {
     const clients = [client("c1", "JNT Dental", "jntdental.com"), client("c2", "Other Client", "other.com")];
     const properties = [prop("GOOGLE_GBP", "locations/1", "JNT Dental", "jntdental.com")];

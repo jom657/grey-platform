@@ -150,6 +150,8 @@ Route: `/portal/add-clients`, plus the team equivalent under the agency page.
 - The grey account is listed too, as "Shared account". It can see only properties clients have shared with `info@team.marketing`.
 - Because the grey account sees properties from **every** agency's clients:
   - **agency users** see a grey property only when its normalized domain equals the website of one of **their own** clients;
+  - but never when a client of **another** agency already owns that data source, or when another agency's ACTIVE client had the same normalized domain first (created earlier; a tie hides it from both). Otherwise any agency could pull another agency's unlinked shared properties across by adding a client with that website (final review I1);
+  - this is one rule (`greyVisibleToAgency` in `src/lib/agency-workspace/match.ts`), used for the list and again when `createAndLink` re-validates the picks on the server. The agency's own reporting logins and per-service connections are never filtered by it. A real dispute (the business moved agency) is resolved by the team, which sees everything;
   - **the team** sees all of them (my call, cross-agency safety).
 - Linking through the grey account sets no `agencyLoginId`. The client resolves to grey as today.
 

@@ -1,14 +1,20 @@
 // Auth and server-side re-validation of the Add clients actions (mocked; the database
 // behaviour of createAndLinkClients is in create-and-link.integration.test.ts).
 const users: Record<string, { role: string; isActive: boolean }> = {};
-const clients = [{ id: "c1", businessName: "Acme Plumbing", website: "https://acme.com" }];
+const clients = [{ id: "c1", businessName: "Acme Plumbing", website: "https://acme.com", createdAt: new Date("2026-12-01") }];
+// Other agencies' ACTIVE clients (the foreign-claims query: agencyId { not }).
+const foreign: { website: string; createdAt: Date }[] = [];
 const owners: unknown[] = [];
 
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => users[where.id] ?? null) },
-    clientAccount: { findMany: jest.fn(async () => clients) },
+    clientAccount: {
+      findMany: jest.fn(async ({ where }: { where: { agencyId: unknown } }) =>
+        typeof where.agencyId === "object" ? foreign : clients,
+      ),
+    },
     clientDataSourceId: { findMany: jest.fn(async () => owners) },
   },
 }));
@@ -38,6 +44,7 @@ const sel = (picks: unknown[]) => [{ clientAccountId: "c1", picks }] as unknown 
 beforeEach(() => {
   jest.clearAllMocks();
   for (const k of Object.keys(users)) delete users[k];
+  foreign.length = 0;
   listAgencyProperties.mockResolvedValue({
     properties: [acme, greyOther],
     errors: [
@@ -110,6 +117,28 @@ describe("createAndLink re-validation", () => {
     await createAndLink("agA", sel([{ service: "GOOGLE_GBP", externalId: "111", via: { kind: "reporting", loginId: "L1" } }]));
     expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([]);
     owners.length = 0;
+  });
+  it("refuses a shared-account pick whose domain another agency's client had first; that agency can still link it", async () => {
+    const greyAcme = { service: "GOOGLE_GSC", externalId: "sc-domain:acme.com", label: "acme.com", website: null, via: { kind: "grey" }, viaLabel: "grey" };
+    listAgencyProperties.mockResolvedValue({ properties: [acme, greyAcme], errors: [] });
+    const pick = { service: "GOOGLE_GSC", externalId: "sc-domain:acme.com", via: { kind: "grey" } };
+
+    // Agency B's client has had acme.com since November: agency A (client added in December) is refused.
+    foreign.push({ website: "www.acme.com", createdAt: new Date("2026-11-01") });
+    const a = await createAndLink("agA", sel([pick]));
+    expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([]);
+    expect(a.skipped.map((s) => s.reason)).toContain("Not available to this agency");
+    const view = await loadAddClients("agA");
+    const seen = view.rows.flatMap((r) => Object.values(r.properties).flat()).map((p) => p?.externalId);
+    expect(seen).not.toContain("sc-domain:acme.com");
+    expect(seen).toContain("111"); // its own reporting login is unaffected
+
+    // Seen from the agency that had the domain first, the same pick passes.
+    foreign.length = 0;
+    foreign.push({ website: "acme.com", createdAt: new Date("2026-12-15") });
+    createAndLinkClients.mockClear();
+    await createAndLink("agA", sel([pick]));
+    expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([pick]);
   });
   it("revalidates the four routes after a batch", async () => {
     await createAndLink("agA", sel([]));

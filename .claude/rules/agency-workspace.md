@@ -36,6 +36,7 @@ Spec: `docs/superpowers/specs/2026-12-04-agency-workspace-and-brand-design.md`; 
    - Shared hosts (`SHARED_HOSTS`) never match.
    - Ambiguous names are left unmatched.
    - `alreadyLinked` rows are shown, not re-linked.
+   - Shared (grey) account properties reach an agency viewer only through `greyVisibleToAgency`: one of its own client domains, not owned by another agency, and no other agency's ACTIVE client had that domain first (`loadForeignClaims` in `load-add-clients.ts`). `createAndLink` re-validates against the same rows, so never add a second check.
 4. **Create and link.** `createAndLinkClients` (`create-and-link.ts`) creates the ticked clients with an explicit `agencyId`.
    - Data-source ids go through `addClientDataSourceId` only.
    - Each new client runs `afterClientCreated` (`src/lib/clients/post-create.ts`).

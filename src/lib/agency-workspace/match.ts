@@ -65,12 +65,50 @@ function domainOf(p: FoundProperty): string | null {
 
 type Group = { key: string; domain: string | null; props: FoundProperty[] };
 
+/** The domain a found property names, or null (shared hosts and domain-less rows). */
+export function propertyDomain(p: FoundProperty): string | null {
+  return domainOf(p);
+}
+
+/**
+ * The one rule for what the shared (grey) account may show an agency viewer (spec §5.3). The grey
+ * account sees every agency's shared properties, so an agency keeps a grey property only when:
+ * - no other agency's client already owns it, and
+ * - its domain is the website of one of the agency's own clients (domain-less rows are judged by
+ *   name later), and
+ * - no other agency had a client with that domain first. A client added later with someone
+ *   else's website therefore can't pull that agency's unlinked shared properties across.
+ * The agency's own reporting logins are never filtered by this.
+ */
+export function greyVisibleToAgency(
+  p: FoundProperty,
+  ctx: {
+    agencyId: string;
+    owners: Map<string, Owner>;
+    /** Own clients' normalised domain → earliest createdAt (null when unknown). */
+    ownEarliest: Map<string, Date | null>;
+    foreignClaims: Map<string, Date>;
+  },
+): boolean {
+  const owner = ctx.owners.get(`${p.service}:${p.externalId}`);
+  if (owner && owner.agencyId !== ctx.agencyId) return false;
+  const d = domainOf(p);
+  if (d === null) return true;
+  if (!ctx.ownEarliest.has(d)) return false;
+  const foreign = ctx.foreignClaims.get(d);
+  if (!foreign) return true;
+  const own = ctx.ownEarliest.get(d);
+  return own != null && own < foreign; // a tie or an unknown date fails closed
+}
+
 export function matchBusinesses(input: {
   properties: FoundProperty[];
-  clients: { id: string; businessName: string; website: string | null }[];
+  clients: { id: string; businessName: string; website: string | null; createdAt?: Date }[];
   owners: Map<string, Owner>;
   agencyId: string;
   viewer: "team" | "agency";
+  /** Normalised domain → earliest createdAt of another agency's ACTIVE client with that website. */
+  foreignClaims?: Map<string, Date>;
 }): MatchRow[] {
   const { clients, owners, viewer } = input;
 
@@ -91,13 +129,22 @@ export function matchBusinesses(input: {
     return true;
   });
 
-  // Grey visibility: the grey account sees every agency's shared properties, so an agency viewer
-  // keeps a grey property only when its domain is one of its own clients' domains.
-  const visible = unique.filter((p) => {
-    if (viewer !== "agency" || p.via.kind !== "grey") return true;
-    const d = domainOf(p);
-    return d === null || clientsByDomain.has(d); // domain-less grey rows are judged by name below
-  });
+  // Grey visibility (spec §5.3): one rule, greyVisibleToAgency. createAndLink re-validates picks
+  // against these rows, so the action enforces the same rule.
+  const ownEarliest = new Map<string, Date | null>();
+  for (const c of clients) {
+    const d = matchableDomain(c.website);
+    if (!d) continue;
+    const at = c.createdAt ?? null;
+    const prev = ownEarliest.get(d);
+    if (prev === undefined || (at && (!prev || at < prev))) ownEarliest.set(d, at);
+  }
+  const visible = unique.filter(
+    (p) =>
+      viewer !== "agency" ||
+      p.via.kind !== "grey" ||
+      greyVisibleToAgency(p, { agencyId: input.agencyId, owners, ownEarliest, foreignClaims: input.foreignClaims ?? new Map() }),
+  );
 
   const groups = new Map<string, Group>();
   const withDomain = visible.filter((p) => domainOf(p));
