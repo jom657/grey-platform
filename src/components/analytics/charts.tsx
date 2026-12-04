@@ -756,7 +756,7 @@ export function ScoreGauge({
   max = 100,
   label,
   display,
-  color = "var(--accent, #F40300)",
+  color = "var(--accent, #64748B)",
   size = 148,
   stroke = 9,
 }: {

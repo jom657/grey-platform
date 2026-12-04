@@ -289,7 +289,7 @@ export function EmptyStateCard({
 
 export function BarList({
   data,
-  color = "var(--accent, #F40300)",
+  color = "var(--accent, #64748B)",
   formatValue,
 }: {
   data: { label: string; value: number }[];
@@ -584,7 +584,7 @@ export function StatusPill({
 export function ProgressBar({
   value,
   max = 100,
-  color = "var(--accent, #F40300)",
+  color = "var(--accent, #64748B)",
 }: {
   value: number;
   max?: number;

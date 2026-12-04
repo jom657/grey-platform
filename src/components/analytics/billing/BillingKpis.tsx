@@ -27,14 +27,14 @@ export function BillingKpis({ p }: { p: BillingPortfolio }) {
       label: "ARR",
       value: fmtCents(p.arrCents),
       context: "annualized run-rate",
-      accent: "var(--accent, #F40300)",
+      accent: "var(--accent, #64748B)",
     },
     {
       icon: CreditCard,
       label: "Paying",
       value: String(p.activeSubscriptions),
       context: "accounts on a live plan",
-      accent: "var(--accent, #F40300)",
+      accent: "var(--accent, #64748B)",
     },
     {
       icon: AlertTriangle,

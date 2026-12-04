@@ -467,8 +467,8 @@ export function AnalyticsOverviewView({
                   <span
                     className="inline-flex h-8 w-8 items-center justify-center rounded-[9px]"
                     style={{
-                      background: "var(--accent-soft, rgba(244,3,0,0.12))",
-                      color: "var(--accent, #F40300)",
+                      background: "var(--accent-soft, rgba(100,116,139,0.12))",
+                      color: "var(--accent, #64748B)",
                     }}
                   >
                     <Sparkles className="h-3.5 w-3.5" />
@@ -498,14 +498,14 @@ export function AnalyticsOverviewView({
                   <span
                     className="inline-flex items-center gap-1.5 rounded-full px-2.5 h-7 text-[11.5px] font-medium border whitespace-nowrap"
                     style={{
-                      background: "var(--accent-soft, rgba(244,3,0,0.12))",
-                      borderColor: "var(--accent-line, rgba(244,3,0,0.28))",
-                      color: "var(--accent, #F40300)",
+                      background: "var(--accent-soft, rgba(100,116,139,0.12))",
+                      borderColor: "var(--accent-line, rgba(100,116,139,0.28))",
+                      color: "var(--accent, #64748B)",
                     }}
                   >
                     <span
                       className="dot-pulse"
-                      style={{ background: "var(--accent, #F40300)", color: "var(--accent, #F40300)" }}
+                      style={{ background: "var(--accent, #64748B)", color: "var(--accent, #64748B)" }}
                       aria-hidden
                     />
                     Auto-refresh

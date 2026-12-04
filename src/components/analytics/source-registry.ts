@@ -58,7 +58,7 @@ export const SOURCES: readonly SourceMeta[] = [
     short: "Overview",
     subtitle: "Cross-client roll-up",
     Icon: Sparkles,
-    color: "var(--accent, #F40300)",
+    color: "var(--accent, #64748B)",
   },
   {
     id: "fb",
@@ -96,7 +96,7 @@ export const SOURCES: readonly SourceMeta[] = [
     short: "GSC",
     subtitle: "Organic surface — queries, pages, devices",
     iconUrl: PLATFORM_LOGOS.gsc.url,
-    color: "var(--accent, #F40300)",
+    color: "var(--accent, #64748B)",
     detailedKey: "gsc",
     openInUrl: "https://search.google.com/search-console",
   },
@@ -179,7 +179,7 @@ export const SOURCES: readonly SourceMeta[] = [
     short: "Ranks",
     subtitle: "Live SERP positions & features",
     Icon: Search,
-    color: "var(--accent, #F40300)",
+    color: "var(--accent, #64748B)",
     // No detailedKey — single-client-only, on-demand live SERP.
   },
   {

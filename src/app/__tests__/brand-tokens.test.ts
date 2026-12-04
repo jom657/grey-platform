@@ -34,3 +34,20 @@ describe("no MagnetOS cyan left in src", () => {
     expect(hits).toEqual([]);
   });
 });
+
+it("brand-logo only uses font variables that layout.tsx defines", () => {
+  const logo = fs.readFileSync(path.join(SRC, "components/shared/brand-logo.tsx"), "utf8");
+  const used = [...logo.matchAll(/var\((--font-[a-z-]+)/g)].map((m) => m[1]);
+  expect(used.length).toBeGreaterThan(0);
+  for (const v of used) expect(layout).toContain(`variable: "${v}"`);
+});
+
+it("keeps --accent neutral (red is only --primary and --bad)", () => {
+  expect(css).toMatch(/:root\s*{[^}]*--accent:\s*#64748b/i);
+  expect(css).toMatch(/\.dark\s*{[^}]*--accent:\s*#94a3b8/i);
+});
+
+it("paints a flat dark canvas with solid cards", () => {
+  expect(css).not.toMatch(/rgba\(22, 28, 34/);
+  expect(css).not.toMatch(/rgba\(23, 61, 115, 0\.38\)/);
+});

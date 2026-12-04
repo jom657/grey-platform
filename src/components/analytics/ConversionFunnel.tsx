@@ -33,8 +33,8 @@ export function deriveFunnel(
   const calls = kpis.calls.current;
   return [
     { stage: "Impressions", value: impressions, color: "var(--c-organic, #36d399)" },
-    { stage: "Clicks / Visits", value: clicks, color: "var(--accent, #F40300)" },
-    { stage: "Leads", value: leads, color: "var(--c-leads, #F40300)" },
+    { stage: "Clicks / Visits", value: clicks, color: "var(--accent, #64748B)" },
+    { stage: "Leads", value: leads, color: "var(--c-leads, #6FA22C)" },
     // HighLevel calls aren't available until they're fetched: no stage, never a 0.
     ...(kpis.calls.available ? [{ stage: "Calls + Books", value: calls, color: "var(--c-calls, #b794f6)" }] : []),
   ];

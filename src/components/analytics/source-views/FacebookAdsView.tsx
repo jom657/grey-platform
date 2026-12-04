@@ -62,14 +62,14 @@ export function FacebookAdsView({
 
   // Primary "+ Resume campaign" CTA replaces the default "Open in Facebook
   // Ads" link when nothing is spending — matches the reference's primary
-  // button (teal fill, dark text).
+  // button (red fill, white text).
   const rightOverride = noSpend ? (
     <button
       type="button"
       className="inline-flex items-center gap-1.5 rounded-lg px-3 h-9 text-[13px] font-semibold transition-colors"
       style={{
-        background: "var(--accent, #F40300)",
-        color: "#051018",
+        background: "var(--primary, #F40300)",
+        color: "#FFFFFF",
       }}
     >
       <Plus className="h-3.5 w-3.5" />

@@ -498,7 +498,7 @@ export function GscView({
                           colSpan={4}
                           style={{
                             padding: "10px 16px",
-                            background: "var(--accent-soft, rgba(244,3,0,0.06))",
+                            background: "var(--accent-soft, rgba(100,116,139,0.06))",
                             borderBottom:
                               "1px solid var(--line, rgba(220,226,222,0.08))",
                           }}

@@ -174,8 +174,8 @@ export function SourceTabsBar({
                 <span
                   className="ml-1 rounded-[4px] px-1 py-px text-[9px] font-bold"
                   style={{
-                    background: "var(--accent, #F40300)",
-                    color: "#051018",
+                    background: "var(--primary, #F40300)",
+                    color: "#FFFFFF",
                     letterSpacing: "0.05em",
                   }}
                 >

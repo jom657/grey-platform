@@ -27,14 +27,14 @@ export function AiInsightBanner({
       style={{
         background:
           "linear-gradient(90deg, rgba(76, 201, 240, 0.06), rgba(183, 148, 246, 0.04))",
-        borderColor: "var(--accent-line, rgba(244,3,0,0.28))",
+        borderColor: "var(--accent-line, rgba(100,116,139,0.28))",
       }}
     >
       <span
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
         style={{
-          background: "var(--accent-soft, rgba(244,3,0,0.12))",
-          color: "var(--accent, #F40300)",
+          background: "var(--accent-soft, rgba(100,116,139,0.12))",
+          color: "var(--accent, #64748B)",
         }}
       >
         <Sparkles className="h-[15px] w-[15px]" />
