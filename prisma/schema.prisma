@@ -3691,6 +3691,7 @@ model ClientDataSource {
   @@unique([clientAccountId, service])
   // Target of ClientDataSourceId's composite foreign key (keeps service equal to its parent's).
   @@unique([id, service])
+  @@index([agencyLoginId])
 }
 
 // One external id (GBP location, Ads/LSA customer, GA4 property, GSC site). An external
