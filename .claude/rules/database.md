@@ -21,6 +21,10 @@ paths:
 - **WhatsappGroup** - waGroupId (unique), name, projectId (unique), defaultSubprojectId — links a WA group to a project
 - **WhatsappMessage** - waMessageId (dedup key), groupId, senderName, senderPhone, content, isTaskCreated, taskId, timestamp
 
+- **AgencyGoogleLogin** - an agency's one reporting Google login (agencyId + accountEmail unique, scopes, secretsEnc, status CONNECTED/BROKEN); reached by `pickLogin` as kind AGENCY (`AGENCY_LOGIN:<id>`). PLATFORM_ONLY.
+- **ClientReportLink** - shared client report link: clientAccountId, agencyId, `tokenHash` (sha256 of the token; the token itself is never stored), expiresAt, revokedAt. PLATFORM_ONLY.
+- **ClientReportNote** - agency note on a client's monthly report: clientAccountId, month (YYYY-MM), body, authorId. TENANT.
+
 **AI Agents Module models:**
 - **Client** - tenant for the agents module (name, slug, slogan, websiteUrl, primaryColor, contactEmail, ccEmails, preferredChannel, etc.)
 - **Agent** - name, role, systemPrompt, provider, model, temperature, maxTokens, enableMemory/Rag/ToolUse, isBuiltIn. `clientId` is **nullable**: per-client agents have it set; **global agents** (`clientId = null`) live at `/agents/global` and surface in every project's AI tab. The auto-created per-client built-in is the Client Assistant; the auto-created global built-in is the Client Update Composer.

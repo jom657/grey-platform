@@ -1,0 +1,74 @@
+---
+paths:
+  - "src/lib/agency-workspace/**"
+  - "src/lib/reports/**"
+  - "src/actions/agency-workspace.ts"
+  - "src/components/agency-workspace/**"
+  - "src/components/client-report/**"
+  - "src/app/(portal)/portal/**"
+  - "src/app/*/admin/agencies/**"
+  - "src/app/r/**"
+  - "src/app/(client)/**"
+  - "src/app/(auth)/client-login/**"
+  - "src/lib/platform/client-surface.ts"
+  - "src/lib/platform/client-routes.ts"
+  - "src/lib/clients/post-create.ts"
+  - "src/lib/clients/report-day.ts"
+---
+
+# Agency workspace and client reports
+
+Spec: `docs/superpowers/specs/2026-12-04-agency-workspace-and-brand-design.md`; plan: `docs/superpowers/plans/2026-12-04-agency-workspace-and-brand.md`. The look follows agencyseo.ai ("Agency SEO is us", Jom 2026-12-04). The agency and our team set everything up. End clients only view.
+
+## Client board (agency view)
+
+- `getAgencyBoard(agencyId)` (`src/lib/agency-workspace/board.ts`) gives one row per client: data-source cells (`cellState`), next report date (`nextReportDate` from `ClientAccount.reportDay`, 1-31, parsed by `parseReportDay`), and status.
+- It is rendered by `ClientBoard` / `StatusPill` on the portal home and on `/admin/agencies/[agencyId]` (team), with a per-client page at `/admin/agencies/[agencyId]/clients/[clientId]`.
+
+## Add clients (onboarding)
+
+1. **Reporting login.** An agency connects one Google login once (`startReportingLogin`, purpose `agency-reporting-login`, `REPORTING_SCOPES`). It is stored as `AgencyGoogleLogin`.
+   - The login resolver (`pickLogin`, `src/lib/platform/client-login.ts`) reaches it as kind `AGENCY`, credential key `AGENCY_LOGIN:<id>`.
+   - A BROKEN login never falls back to another login.
+   - The team may start one only through `teamMayConnectReportingLogin` (active ADMIN/MANAGER). `requireAdminOrManager` admits MEMBER, so it isn't used here.
+2. **List.** `listAgencyProperties` (`lister.ts`) lists GSC, GA4, GBP and Ads for that login. Calls are bounded by `src/lib/platform/limit.ts`.
+3. **Match.** `matchBusinesses` (`match.ts`) joins by normalised domain, then by unique name.
+   - Shared hosts (`SHARED_HOSTS`) never match.
+   - Ambiguous names are left unmatched.
+   - `alreadyLinked` rows are shown, not re-linked.
+4. **Create and link.** `createAndLinkClients` (`create-and-link.ts`) creates the ticked clients with an explicit `agencyId`.
+   - Data-source ids go through `addClientDataSourceId` only.
+   - Each new client runs `afterClientCreated` (`src/lib/clients/post-create.ts`).
+5. **UI.** `AddClients` / `AddOneClient` at `/portal/add-clients` and `/admin/agencies/[agencyId]/add-clients`. Auth goes through `authorizeAddClients`; portal preview is read-only (`requirePortalWrite`).
+
+`src/actions/agency-workspace.ts` is a "use server" file. Never `export type { X }` from it without `from` (a runtime ReferenceError that tsc and Jest miss; guard: `src/actions/__tests__/use-server-exports.test.ts`).
+
+## Client report
+
+- **Data.** `getClientReport` (`src/lib/reports/client-report.ts`) returns the month's KPIs, hero and history.
+  - Months come from `lastMonths()`: complete months only. Comparisons are calendar month over calendar month.
+  - It also returns three optional sections, built in `sections.ts`:
+    - `rankings`: top 100 GSC queries, full 7-day weeks, read from `analytics_api.gsc_query_page_day`.
+    - `mapGrid`: SEO Utils grid runs, house clients only, no URL yet.
+    - `aiVisibility`: the cached `llm-visibility` snapshot, at most 90 days old.
+  - Each section has its own try, so one failure sets only that section to null. Readers use stored or cached data only, never a live fetch, and never the magnet DB.
+  - Missing numbers show "—" with the reason, never 0. A missing section isn't rendered.
+- **Shared link.** `/r/[token]`: tokens come from `issueReportLink` (`src/lib/reports/links.ts`): 32 random bytes, base64url, stored only as a sha256 `tokenHash` in `ClientReportLink`.
+  - Agencies create and revoke links in `ReportLinkPanel`.
+  - Agency notes per month are `ClientReportNote` (`ReportNotes`, `notes.ts`).
+  - The proxy sends `no-store` and `X-Robots-Tag: noindex` for these pages.
+- **Signed-in clients.** CLIENT users land on `/my-report`.
+  - Their clients come from `Project.clientUsers`. A foreign `?client=` returns 404.
+  - `clientRouteDecision` (`src/lib/platform/client-routes.ts`) redirects every other page to `/my-report`.
+  - Server actions and `/api/*` aren't route-blocked; they rely on their own auth.
+- **Client surface.** `/r/`, `/client-login` and `/my-report` are client surfaces.
+  - On these, the proxy adds the request header `x-client-surface: 1`. `withClientSurfaceMark` rebuilds pass-through responses so the header survives next-auth.
+  - The root layout and the (auth) layout then read `isClientSurface()` and render a neutral brand and metadata.
+  - The header only changes what is displayed, never access.
+  - Rule: no "Reporting CEO", "Agency SEO", "Magnet", "MagnetOS", `info@team.marketing` or brand red on these pages. Only the agency accent may colour them (`.client-report` / `.client-surface` CSS in `globals.css`).
+  - Tests: `src/app/r/__tests__/no-platform-brand.test.ts` and `root-layout-neutral.test.ts`, `src/lib/platform/__tests__/proxy-client-surface.test.ts`, `src/lib/__tests__/client-role-routes.test.ts`.
+
+## Tenancy
+
+- Portal code reads through `tenantDb(agencyId)`.
+- `AgencyGoogleLogin` and `ClientReportLink` are `PLATFORM_ONLY_MODELS`; `ClientReportNote` is in `TENANT_MODELS`.
