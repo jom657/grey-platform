@@ -294,6 +294,19 @@ function ServiceRow({
         )}
       </div>
 
+      {view.reportingLogin && !featureOff && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
+          <span className="min-w-0 flex-1 text-muted-foreground">
+            Tied to the agency&apos;s reporting login{" "}
+            <span className="font-medium text-foreground">{view.reportingLogin.email ?? "(address unknown)"}</span>. It wins over
+            the login choice; choosing one replaces it.
+          </span>
+          <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => pin("")} disabled={pending}>
+            Use automatic order
+          </Button>
+        </div>
+      )}
+
       {featureOff ? (
         <p className="mt-2 text-xs text-muted-foreground">This feature is off for the client&apos;s agency.</p>
       ) : (

@@ -294,11 +294,11 @@ describe("setPinned", () => {
     expect(db.clientDataSource.upsert).toHaveBeenCalledWith({
       where: { clientAccountId_service: { clientAccountId: "B5_client_a", service: "GOOGLE_GBP" } },
       create: { clientAccountId: "B5_client_a", service: "GOOGLE_GBP", pinned: "AGENCY" },
-      update: { pinned: "AGENCY" },
+      update: { pinned: "AGENCY", agencyLoginId: null },
       select: { id: true },
     });
     await setPinned("B5_client_a", "GOOGLE_GBP", null);
-    expect(db.clientDataSource.upsert.mock.calls[1][0].update).toEqual({ pinned: null });
+    expect(db.clientDataSource.upsert.mock.calls[1][0].update).toEqual({ pinned: null, agencyLoginId: null });
     expect(revalidatePath).toHaveBeenCalled();
   });
 

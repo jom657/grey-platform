@@ -100,4 +100,33 @@ run("data sources card writes (real database)", () => {
     const src = await sql(`SELECT pinned FROM "ClientDataSource" WHERE "clientAccountId" = $1 AND service = 'GOOGLE_GSC'`, [clientA]);
     expect(src.rows[0].pinned).toBe("GREY");
   });
+
+  it("a pin replaces a tie to a reporting login, and the resolver follows the pin", async () => {
+    const loginId = id("login");
+    await sql(
+      `INSERT INTO "AgencyGoogleLogin" (id, "agencyId", "accountEmail", scopes, "secretsEnc", status, "updatedAt") VALUES ($1, $2, $3, ARRAY[]::text[], 'x', 'BROKEN', now())`,
+      [loginId, agencyA, `${tag.toLowerCase()}@reporting.example`],
+    );
+    await sql(
+      `INSERT INTO "ClientDataSource" (id, "clientAccountId", service, "agencyLoginId", "updatedAt") VALUES ($1, $2, 'GOOGLE_GBP', $3, now())
+       ON CONFLICT ("clientAccountId", service) DO UPDATE SET "agencyLoginId" = $3, pinned = NULL`,
+      [id("srcgbp"), clientA, loginId],
+    );
+    const { checkClientLogin } = await import("@/lib/platform/client-login");
+    // Tied to a BROKEN reporting login: that login alone, so it is broken.
+    expect(await checkClientLogin(clientA, "GOOGLE_GBP")).toEqual({ ok: false, code: "broken" });
+    const view = await actions.getDataSources(clientA);
+    expect(view.services.find((v: { service: string }) => v.service === "GOOGLE_GBP").reportingLogin).toEqual({
+      email: `${tag.toLowerCase()}@reporting.example`,
+    });
+
+    // Pin the client's own login (the client has none): the tie is gone and the walk is the pin.
+    expect(await actions.setPinned(clientA, "GOOGLE_GBP", "CLIENT")).toEqual({ ok: true });
+    const src = await sql(`SELECT pinned, "agencyLoginId" FROM "ClientDataSource" WHERE "clientAccountId" = $1 AND service = 'GOOGLE_GBP'`, [clientA]);
+    expect(src.rows[0]).toEqual({ pinned: "CLIENT", agencyLoginId: null });
+    expect(await checkClientLogin(clientA, "GOOGLE_GBP")).toEqual({ ok: false, code: "not_connected" });
+    const after = await actions.getDataSources(clientA);
+    expect(after.services.find((v: { service: string }) => v.service === "GOOGLE_GBP").reportingLogin).toBeNull();
+    await sql(`DELETE FROM "AgencyGoogleLogin" WHERE id = $1`, [loginId]);
+  });
 });
