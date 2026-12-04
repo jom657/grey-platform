@@ -1,0 +1,59 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import { ClientReportView } from "@/components/client-report/ClientReportView";
+import { NotActive } from "@/components/client-report/NotActive";
+import type { ClientReport } from "@/lib/reports/client-report";
+
+const BANNED = /reporting ceo|agency seo|magnet|info@team\.marketing/i;
+
+const real: ClientReport = {
+  client: { name: "Smith Plumbing" },
+  agency: { brandName: "Bright Agency", logoUrl: null, accent: "#0f6e6a" },
+  month: "2026-11",
+  months: ["2026-11", "2026-10"],
+  hero: {
+    beforeAfter: { from: 200, to: 300, fromMonth: "2026-06" },
+    calls: { value: 22, prev: 18 },
+    third: { label: "Website sessions", value: 900, prev: 800 },
+  },
+  kpis: [
+    { key: "gscClicks", label: "Search clicks", value: 300, prev: 200 },
+    { key: "sessions", label: "Website sessions", value: null, prev: null, reason: "Google Analytics isn't connected" },
+    { key: "gbpActions", label: "Profile actions", value: 20, prev: 30 },
+  ],
+  topSearches: [{ query: "plumber near me", clicks: 40, position: 3.2, positionChange: 1 }],
+  notes: [{ body: "Rankings improved.", createdAt: "2026-12-02T00:00:00.000Z" }],
+  empty: false,
+};
+const empty: ClientReport = {
+  ...real,
+  hero: { beforeAfter: null, calls: null, third: null },
+  kpis: real.kpis.map((k) => ({ ...k, value: null, prev: null, reason: "No data for this month yet" })),
+  topSearches: [],
+  notes: [],
+  empty: true,
+};
+
+const html = (el: React.ReactElement) => renderToStaticMarkup(el);
+const text = (h: string) => h.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+
+describe("client report shows no platform brand", () => {
+  it("real report", () => {
+    const h = html(createElement(ClientReportView, { report: real }));
+    expect(h).not.toMatch(BANNED);
+    expect(h).toContain("Prepared by Bright Agency");
+    expect(h).toContain("--report-accent");
+    expect(h).not.toMatch(/#F40300|#A80000/i);
+  });
+  it("empty report: says so and shows no standalone 0", () => {
+    const h = html(createElement(ClientReportView, { report: empty }));
+    expect(h).not.toMatch(BANNED);
+    expect(text(h)).toContain("No data for this month yet");
+    expect(text(h)).not.toMatch(/(^|\s)0(\s|$)/);
+  });
+  it("not active", () => {
+    const h = html(createElement(NotActive));
+    expect(h).not.toMatch(BANNED);
+    expect(text(h)).toContain("This report link isn't active. Ask your agency for a new one.");
+  });
+});

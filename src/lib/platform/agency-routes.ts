@@ -14,6 +14,8 @@ function under(pathname: string, prefix: string): boolean {
 
 export function agencyRouteDecision(pathname: string): "allow" | "redirect" | "forbid" {
   if (under(pathname, "/portal") || under(pathname, "/start")) return "allow";
+  // Public, secret client report links (/r/<token>) open for everyone, agency staff included.
+  if (pathname.startsWith("/r/")) return "allow";
   if (under(pathname, "/api/auth")) return "allow";
   if (pathname === "/login" || pathname === "/client-login") return "allow";
   if (under(pathname, "/_next")) return "allow";

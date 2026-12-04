@@ -8,7 +8,7 @@ import { hiddenModuleDecision } from "@/lib/platform/modules";
 // portal, the intake form, sign-in and static assets. Other pages redirect to
 // /portal and other API routes answer 403. Every other session passes through
 // untouched (pages and actions do their own checks, as before).
-export default baseAuth((req) => {
+const guard = baseAuth((req) => {
   // Hidden modules answer 404 for everyone, ADMIN included (src/lib/platform/modules.ts).
   const pathname = req.nextUrl.pathname;
   if (hiddenModuleDecision(pathname) === "notfound") {
@@ -27,6 +27,22 @@ export default baseAuth((req) => {
   if (decision === "redirect") return NextResponse.redirect(new URL("/portal", req.nextUrl));
   if (decision === "forbid") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 });
+
+// Client report links (/r/<token>) are public and secret: never cached by a shared proxy or the
+// browser, never indexed. Applied on every response for the path, whoever is signed in.
+export default ((...args: Parameters<typeof guard>) => {
+  const res = (guard as (...a: unknown[]) => unknown)(...args);
+  const req = args[0] as { nextUrl: { pathname: string } };
+  if (!req.nextUrl.pathname.startsWith("/r/")) return res;
+  const harden = (r: unknown) => {
+    const out = (r as Response | undefined | null) ?? NextResponse.next();
+    out.headers.set("Cache-Control", "private, no-store");
+    out.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return out;
+  };
+  // baseAuth answers a promise at runtime; the handler is called directly in unit tests.
+  return res instanceof Promise ? res.then(harden) : harden(res);
+}) as typeof guard;
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],

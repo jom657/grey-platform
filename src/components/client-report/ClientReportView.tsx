@@ -1,0 +1,31 @@
+import type { CSSProperties } from "react";
+import { HeroRow } from "./HeroRow";
+import { KpiTiles } from "./KpiTiles";
+import { ReportHeader } from "./ReportHeader";
+import { TopSearches } from "./TopSearches";
+import { UpdateNotes } from "./UpdateNotes";
+import type { ClientReport } from "@/lib/reports/client-report";
+
+/** The whole report. The agency accent is the only colour set here (as --report-accent); the rest are tokens. */
+export function ClientReportView({ report }: { report: ClientReport }) {
+  return (
+    <main className="h-screen overflow-auto bg-background text-foreground" style={{ "--report-accent": report.agency.accent } as CSSProperties}>
+      <div className="mx-auto max-w-[1180px]">
+        <ReportHeader report={report} />
+        <div className="grid gap-4 px-5 py-6 sm:px-7">
+          {report.empty ? (
+            <p className="rounded-2xl border border-border bg-card p-6 text-center text-muted-foreground">No data for this month yet</p>
+          ) : (
+            <>
+              <HeroRow report={report} />
+              <KpiTiles report={report} />
+              <TopSearches report={report} />
+            </>
+          )}
+          <UpdateNotes report={report} />
+          <p className="pb-4 text-center text-sm text-muted-foreground">Prepared by {report.agency.brandName}</p>
+        </div>
+      </div>
+    </main>
+  );
+}
