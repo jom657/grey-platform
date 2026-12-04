@@ -29,6 +29,8 @@ PLATFORM_LOGO_DARK_URL=""
 PLATFORM_SUPPORT_EMAIL=""
 PLATFORM_GOOGLE_CLIENT_ID=""      # grey account (info@team.marketing) OAuth client
 PLATFORM_GOOGLE_CLIENT_SECRET=""
+PLATFORM_GBP_CLIENT_ID=""         # optional: OAuth client in the Cloud project with Business Profile API access. Set = every GBP sign-in (agency, client link, platform GBP account card) and refresh uses it; GBP grants on the other client show "reconnect needed". Redirect URIs: /api/integrations/google/oauth/callback and /api/integrations/platform-google/callback
+PLATFORM_GBP_CLIENT_SECRET=""
 PLATFORM_GOOGLE_EMAIL=""          # optional: the only address the grey account connect accepts (e.g. info@team.marketing)
 PLATFORM_DRIVE_ROOT_ID=""         # optional grey account Drive root for client folders. Unset or not visible (drive.file: a hand-made folder) = the platform makes "<PLATFORM_NAME> Clients" itself and stores it in SystemSettings
 PLATFORM_ACCESS_EMAIL=""          # shown to agency clients in "grant access" steps (never the house address); unset = "ask your account manager"

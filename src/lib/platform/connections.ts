@@ -7,8 +7,10 @@ import { decryptKey, encryptKey } from "@/lib/agents/security/crypto";
 import { lockMailboxes, mailboxOfOtherAgency } from "@/lib/agencies/mailbox";
 
 /** GOOGLE: the grey account's OAuth grant. GOOGLE_ADS: the grey Ads manager account
- * (secrets `{ managerCustomerId }`); its calls use the GOOGLE grant (scope `adwords`). */
-export type PlatformService = "GOOGLE" | "GOOGLE_ADS";
+ * (secrets `{ managerCustomerId }`); its calls use the GOOGLE grant (scope `adwords`).
+ * GOOGLE_GBP: the platform GBP account, a `business.manage` grant on the GBP OAuth
+ * client (PLATFORM_GBP_CLIENT_*); the grey GBP step prefers it (./gbp-account.ts). */
+export type PlatformService = "GOOGLE" | "GOOGLE_ADS" | "GOOGLE_GBP";
 
 /**
  * The grey account is missing, broken or not set up. Callers stop here: the
