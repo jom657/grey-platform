@@ -395,22 +395,26 @@ function ServiceRow({
                 <Search className="h-3.5 w-3.5" /> What this login can see
               </Button>
             )}
-            <Input
-              value={manual}
-              onChange={(e) => setManual(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addManual();
-                }
-              }}
-              placeholder={ID_HINT[service]}
-              aria-label={`Add a ${SERVICE_LABEL[service]} id`}
-              className="h-8 w-56 text-xs"
-            />
-            <Button type="button" size="sm" variant="ghost" className="h-8" onClick={addManual} disabled={pending || !manual.trim()}>
-              <Plus className="h-3.5 w-3.5" /> Add
-            </Button>
+            {!(portal && sharedLogin) && (
+              <>
+              <Input
+                value={manual}
+                onChange={(e) => setManual(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addManual();
+                  }
+                }}
+                placeholder={ID_HINT[service]}
+                aria-label={`Add a ${SERVICE_LABEL[service]} id`}
+                className="h-8 w-56 text-xs"
+              />
+              <Button type="button" size="sm" variant="ghost" className="h-8" onClick={addManual} disabled={pending || !manual.trim()}>
+                <Plus className="h-3.5 w-3.5" /> Add
+              </Button>
+              </>
+            )}
           </div>
           {portal && sharedLogin && (
             <p className="mt-2 text-xs text-muted-foreground">Ask your account manager to connect this account.</p>
@@ -465,7 +469,7 @@ function ServiceRow({
           )}
 
           {portal && notConnected && (
-            <p className="mt-3 text-xs text-muted-foreground">Connect this account on your agency page, or ask your account manager.</p>
+            <p className="mt-3 text-xs text-muted-foreground">Ask your account manager to connect this account.</p>
           )}
 
           {/* Grey Ads link request */}

@@ -47,9 +47,10 @@ jest.mock("@/lib/platform/data-source-ids", () => ({
 }));
 const listVisibleFor = jest.fn();
 jest.mock("@/lib/platform/visible-properties", () => ({ listVisibleProperties: listVisibleFor }));
+const checkClientLogin = jest.fn();
 jest.mock("@/lib/platform/client-login", () => ({
   ...jest.requireActual("@/lib/platform/client-login"),
-  checkClientLogin: jest.fn(async () => ({ ok: true, kind: "AGENCY" })),
+  checkClientLogin,
 }));
 jest.mock("@/lib/agencies/google", () => ({ clearAgencyGoogleCache: jest.fn() }));
 jest.mock("@/lib/platform-health/after-fix", () => ({ clientFixSelectors: jest.fn(), reconcileAfterFix: jest.fn() }));
@@ -63,6 +64,7 @@ import {
   updatePortalClient,
 } from "../portal-clients";
 import { DataSourceIdTakenError } from "@/lib/platform/data-source-ids";
+import prisma from "@/lib/prisma";
 
 const asB = { userId: "u1", agencyId: "B", agencyRole: "OWNER", preview: false };
 const preview = { agencyId: "B", agencyRole: "OWNER", preview: true, actorUserId: "admin" };
@@ -73,6 +75,7 @@ beforeEach(() => {
   createClientRecord.mockImplementation(async (d: { agencyId: string }) => ({ id: "cb1", ...d }));
   applyClientAccountPatch.mockResolvedValue({});
   syncClientDataSourceIds.mockResolvedValue(undefined);
+  checkClientLogin.mockResolvedValue({ ok: true, kind: "AGENCY" });
 });
 
 describe("listPortalClientAccounts", () => {
@@ -126,7 +129,7 @@ describe("updatePortalClient", () => {
       agencyId: "A",
       status: "ARCHIVED",
     });
-    expect(applyClientAccountPatch).toHaveBeenCalledWith("cb1", { phone: "555", status: "ARCHIVED" }, expect.anything());
+    expect(applyClientAccountPatch).toHaveBeenCalledWith("cb1", { phone: "555", status: "ARCHIVED" }, expect.objectContaining({ cascadeProjects: false }));
   });
   it("refuses other statuses", async () => {
     await expect(updatePortalClient("cb1", { status: "DELETED" })).rejects.toThrow();
@@ -156,6 +159,25 @@ describe("data sources", () => {
     syncClientDataSourceIds.mockRejectedValue(new DataSourceIdTakenError("GOOGLE_GA", "123"));
     const r = await setPortalDataSourceIds("cb1", "GOOGLE_GA", ["123"]);
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining("already belongs to another client") });
+  });
+
+  it("shared grey login: refuses a new id and writes nothing", async () => {
+    checkClientLogin.mockResolvedValue({ ok: true, kind: "GREY" });
+    (prisma.clientDataSourceId.findMany as jest.Mock).mockResolvedValueOnce([{ externalId: "123" }]);
+    const r = await setPortalDataSourceIds("cb1", "GOOGLE_GA", ["123", "999"]);
+    expect(r).toEqual({ ok: false, error: "Ask your account manager to add this account." });
+    expect(syncClientDataSourceIds).not.toHaveBeenCalled();
+  });
+
+  it("shared grey login: removing an id is allowed", async () => {
+    checkClientLogin.mockResolvedValue({ ok: true, kind: "GREY" });
+    (prisma.clientDataSourceId.findMany as jest.Mock).mockResolvedValueOnce([{ externalId: "123" }, { externalId: "456" }]);
+    await expect(setPortalDataSourceIds("cb1", "GOOGLE_GA", ["123"])).resolves.toEqual({ ok: true });
+    expect(syncClientDataSourceIds).toHaveBeenCalledWith(tx, "cb1", { GOOGLE_GA: "123" });
+  });
+
+  it("the agency's own login may add a new id", async () => {
+    await expect(setPortalDataSourceIds("cb1", "GOOGLE_GA", ["999"])).resolves.toEqual({ ok: true });
   });
 
   it("refuses an unknown service", async () => {

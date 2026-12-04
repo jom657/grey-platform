@@ -17,8 +17,8 @@ import { createClientRecord } from "@/lib/clients/create";
 import { applyClientAccountPatch } from "@/lib/clients/update";
 import { portalClientCreateSchema, portalClientPatchSchema } from "@/lib/clients/portal-schema";
 import { isClientGoogleService } from "@/lib/agencies/constants";
-import { ClientLoginError, type ClientLoginErrorCode, type GoogleService, type LoginKind } from "@/lib/platform/client-login";
-import { DataSourceIdTakenError } from "@/lib/platform/data-source-ids";
+import { ClientLoginError, checkClientLogin, type ClientLoginErrorCode, type GoogleService, type LoginKind } from "@/lib/platform/client-login";
+import { DataSourceIdTakenError, normalizeExternalId } from "@/lib/platform/data-source-ids";
 import {
   loadDataSources,
   loadVisibleProperties,
@@ -95,7 +95,8 @@ export async function updatePortalClient(id: string, patch: unknown): Promise<Cl
   const agencyId = await writerAgencyId();
   if (!(await ownsClient(agencyId, id))) throw new Error(FORBIDDEN);
   const parsed = portalClientPatchSchema.parse(patch);
-  await applyClientAccountPatch(id, parsed, { syncMagnet: false });
+  // An agency cancelling or reactivating a client must not move the team's projects.
+  await applyClientAccountPatch(id, parsed, { syncMagnet: false, cascadeProjects: false });
   revalidate();
   const [row] = await shapeOf(agencyId, { id });
   return row;
@@ -159,6 +160,24 @@ export async function setPortalDataSourceIds(
   if (!isClientGoogleService(service)) return { ok: false, error: "Unknown service" };
   const items = (ids ?? []).map((i) => (typeof i === "string" ? { id: i } : i));
   try {
+    // On the shared grey login an agency may keep or remove ids, never add one: the grey account
+    // reaches properties no client of this agency holds, so a typed id could be someone else's.
+    const check = await checkClientLogin(clientAccountId, service);
+    if (check.ok && check.kind === "GREY") {
+      const current = new Set(
+        (
+          await prisma.clientDataSourceId.findMany({
+            where: { service, active: true, dataSource: { clientAccountId } },
+            select: { externalId: true },
+          })
+        ).map((r) => r.externalId),
+      );
+      const adds = items.some((i) => {
+        const id = normalizeExternalId(service, String(i?.id ?? "").trim());
+        return !!id && !current.has(id);
+      });
+      if (adds) return { ok: false, error: "Ask your account manager to add this account." };
+    }
     const r = await saveDataSourceIds(clientAccountId, service, items);
     if (r.ok) revalidate();
     return r;
