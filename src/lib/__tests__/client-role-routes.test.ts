@@ -14,6 +14,7 @@ jest.mock("@/lib/auth", () => ({
     return Promise.resolve(new Response(response.body, response));
   },
   auth: jest.fn(),
+  clientAuth: jest.fn(),
 }));
 
 // ── page mocks ──────────────────────────────────────────────────────────────
@@ -57,7 +58,7 @@ jest.mock("@/lib/platform/client-surface", () => ({
 }));
 
 import proxy from "@/proxy";
-import { auth } from "@/lib/auth";
+import { auth, clientAuth } from "@/lib/auth";
 import { getPlatformBrand } from "@/lib/platform/brand";
 
 type Handler = (req: NextRequest & { auth?: unknown }) => Promise<Response>;
@@ -121,9 +122,12 @@ describe("proxy routing for CLIENT sessions", () => {
 
 describe("/my-report", () => {
   const authMock = auth as jest.Mock;
+  const clientAuthMock = clientAuth as jest.Mock;
   beforeEach(() => {
     mockGetClientReport.mockClear();
-    authMock.mockResolvedValue({ user: { id: "u1", role: "CLIENT" } });
+    // I4: auth() is null for CLIENT; the page reads the client through clientAuth().
+    authMock.mockResolvedValue(null);
+    clientAuthMock.mockResolvedValue({ userId: "u1" });
   });
   const page = async (sp: Record<string, string>) => {
     const mod = await import("@/app/(client)/my-report/page");
@@ -166,15 +170,19 @@ describe("/my-report", () => {
   });
 
   it("sends a non-CLIENT user home", async () => {
+    clientAuthMock.mockResolvedValue(null);
     authMock.mockResolvedValue({ user: { id: "u2", role: "MEMBER" } });
     await expect(page({})).rejects.toThrow("NEXT_REDIRECT:/dashboard");
     authMock.mockResolvedValue(null);
     await expect(page({})).rejects.toThrow("NEXT_REDIRECT:/client-login");
   });
 
-  it("answers 404 (no redirect loop) for a CLIENT session without an id", async () => {
-    authMock.mockResolvedValue({ user: { role: "CLIENT" } });
-    await expect(page({})).rejects.toThrow("NEXT_NOT_FOUND");
+  it("sends a deactivated (or id-less) CLIENT to /client-login and reads nothing", async () => {
+    // clientAuth() re-reads the user and is null for an inactive client; auth() is null for CLIENT.
+    clientAuthMock.mockResolvedValue(null);
+    authMock.mockResolvedValue(null);
+    await expect(page({})).rejects.toThrow("NEXT_REDIRECT:/client-login");
+    expect(mockGetClientReport).not.toHaveBeenCalled();
   });
 
   it("with no clients says so and shows no brand", async () => {
@@ -191,7 +199,8 @@ describe("/my-report", () => {
 
 describe("client-login look", () => {
   const BANNED = [getPlatformBrand().name, "Agency SEO", "Magnet", "Reporting CEO", "team.marketing", "MagnetOS"];
-  const { auth: authFn } = jest.requireMock("@/lib/auth") as { auth: jest.Mock };
+  const { auth: authFn, clientAuth: clientAuthFn } = jest.requireMock("@/lib/auth") as { auth: jest.Mock; clientAuth: jest.Mock };
+  beforeEach(() => clientAuthFn.mockResolvedValue(null));
   const prevSecret = process.env.AUTH_SECRET;
   beforeAll(() => {
     process.env.AUTH_SECRET = "test-secret-for-brand-links";
@@ -254,8 +263,10 @@ describe("client-login look", () => {
 
   it("sends a signed-in CLIENT to /my-report and others to /dashboard", async () => {
     const { default: Page } = await import("@/app/(auth)/client-login/page");
-    authFn.mockResolvedValue({ user: { id: "u1", role: "CLIENT" } });
+    clientAuthFn.mockResolvedValue({ userId: "u1" });
+    authFn.mockResolvedValue(null);
     await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT:/my-report");
+    clientAuthFn.mockResolvedValue(null);
     authFn.mockResolvedValue({ user: { id: "u2", role: "MEMBER" } });
     await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT:/dashboard");
   });

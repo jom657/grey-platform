@@ -61,7 +61,7 @@ Spec: `docs/superpowers/specs/2026-12-04-agency-workspace-and-brand-design.md`; 
 - **Signed-in clients.** CLIENT users land on `/my-report`.
   - Their clients come from `Project.clientUsers`. A foreign `?client=` returns 404.
   - `clientRouteDecision` (`src/lib/platform/client-routes.ts`) redirects every other page to `/my-report`.
-  - Server actions and `/api/*` aren't route-blocked; they rely on their own auth.
+  - Server actions and `/api/*` refuse them too: `auth()` returns null for CLIENT (as for AGENCY), so every `auth()` check treats a client as signed out. Legacy `role === "CLIENT"` branches are unreachable. Only `/my-report` and `/client-login` read the client, through `clientAuth()` (re-read from the database; a deactivated client goes to `/client-login`). Never use `clientAuth()` in an action or `/api` route (guard: `src/lib/__tests__/auth-client.test.ts`).
 - **Client surface.** `/r/`, `/client-login` and `/my-report` are client surfaces.
   - On these, the proxy adds the request header `x-client-surface: 1`. `withClientSurfaceMark` rebuilds pass-through responses so the header survives next-auth.
   - The root layout and the (auth) layout then read `isClientSurface()` and render a neutral brand and metadata.

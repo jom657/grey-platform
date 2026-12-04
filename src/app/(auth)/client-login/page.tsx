@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { auth, clientAuth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { ClientLoginForm } from "@/components/auth/client-login-form";
 import { BrandProvider } from "@/components/shared/brand-context";
@@ -16,8 +16,8 @@ export default async function ClientLoginPage({
 }: {
   searchParams: Promise<{ email?: string; b?: string }>;
 }) {
-  const session = await auth();
-  if (session?.user) redirect(session.user.role === "CLIENT" ? "/my-report" : "/dashboard");
+  if (await clientAuth()) redirect("/my-report");
+  if ((await auth())?.user) redirect("/dashboard");
 
   const { email, b } = await searchParams;
   // The portal link in a client's welcome email carries a token we signed for

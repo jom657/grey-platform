@@ -1,7 +1,7 @@
 import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { auth, clientAuth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { NotActive } from "@/components/client-report/NotActive";
@@ -42,12 +42,14 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 export default async function MyReportPage({ searchParams }: Props) {
-  const session = await auth();
-  if (!session?.user) redirect("/client-login");
-  if (session.user.role !== "CLIENT") redirect("/dashboard");
-  if (!session.user.id) notFound();
+  // clientAuth() re-reads the user, so a deactivated client is sent to sign-in at once.
+  const me = await clientAuth();
+  if (!me) {
+    if ((await auth())?.user) redirect("/dashboard");
+    redirect("/client-login");
+  }
 
-  const clients = await myClients(session.user.id);
+  const clients = await myClients(me.userId);
   const sp = await searchParams;
   const requested = typeof sp.client === "string" ? sp.client : undefined;
   const month = typeof sp.month === "string" ? sp.month : undefined;

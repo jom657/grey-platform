@@ -82,7 +82,7 @@ describe("no Magnet branding in rendered or sent strings", () => {
 // client portal, with Magnet as the second agency. Magnet's own brand may show
 // only for Magnet's clients.
 jest.mock("next-auth/react", () => ({ signIn: jest.fn() }));
-jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => null) }));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => null), clientAuth: jest.fn(async () => null) }));
 jest.mock("@/actions/client-auth", () => ({ requestClientCode: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
