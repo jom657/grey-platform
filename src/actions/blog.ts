@@ -1,6 +1,6 @@
 "use server";
 
-import { featureClientWhere } from "@/lib/agencies/features";
+import { clientHasFeature, featureClientWhere } from "@/lib/agencies/features";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import type { SocialChannel } from "@prisma/client";
@@ -285,11 +285,26 @@ export async function updateBlogDraft(
 /** "Publish now" / per-item "Post now": publish to exactly the chosen targets. */
 export async function publishBlogPostTo(id: string, targets: PublishTargets) {
   const { userId } = await requireAdminOrManager();
-  if (!targets.wordpress && targets.channels.length === 0)
+  if (!targets.wordpress && !targets.drive && targets.channels.length === 0)
     return { ok: false as const, error: "Choose at least one place to publish" };
   const r = await publishBlogTargets(id, targets, { userId });
   revalidatePath(CONTENT_PATH);
   return r;
+}
+
+/** Try the Drive delivery again (same access as publishing; the post is found by id, then its client is checked). */
+export async function retryBlogDrive(id: string): Promise<ActionResult> {
+  const { userId } = await requireAdminOrManager();
+  const post = await prisma.blogPost.findUnique({ where: { id }, select: { id: true, clientAccountId: true } });
+  if (!post) return { ok: false, error: "Post not found" };
+  if (!(await clientHasFeature(post.clientAccountId, "tool:content")))
+    return { ok: false, error: "Content isn't turned on for this client's agency" };
+  const r = await publishBlogTargets(id, { wordpress: false, channels: [], drive: true }, { userId });
+  revalidatePath(CONTENT_PATH);
+  if (!r.ok) return { ok: false, error: r.error };
+  const after = await prisma.blogPost.findUnique({ where: { id }, select: { driveError: true, driveDeliveredAt: true } });
+  if (after?.driveError && !after.driveDeliveredAt) return { ok: false, error: after.driveError };
+  return { ok: true };
 }
 
 export async function rejectBlogPost(id: string, note: string): Promise<ActionResult> {
