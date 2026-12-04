@@ -21,7 +21,7 @@ export default async function AuthLayout({
   // The client sign-in (/client-login) is a client surface: no platform panel, name, logo or red.
   if (await isClientSurface()) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-background px-6 py-10">
+      <main className="client-surface flex min-h-screen items-center justify-center bg-background px-6 py-10">
         <div className="w-full max-w-[420px]">{children}</div>
       </main>
     );

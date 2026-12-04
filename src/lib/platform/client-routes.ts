@@ -28,6 +28,6 @@ const ALLOWED = [
 
 export function clientRouteDecision(pathname: string): "allow" | "redirect" {
   if (ALLOWED.some((p) => under(pathname, p))) return "allow";
-  if (STATIC_FILE.test(pathname) && pathname.lastIndexOf("/") === 0) return "allow";
+  if (STATIC_FILE.test(pathname)) return "allow";
   return "redirect";
 }

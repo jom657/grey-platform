@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useTransition } from "react";
-import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -223,28 +222,6 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
           </div>
         </form>
       )}
-
-      {/* Soft divider */}
-      <div className="relative flex items-center gap-3 py-1">
-        <div className="divider-soft flex-1" />
-        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          Team member
-        </span>
-        <div className="divider-soft flex-1" />
-      </div>
-
-      <Link
-        href="/login"
-        className="group flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-      >
-        <span>
-          Internal team?{" "}
-          <span className="font-semibold text-foreground transition-colors">
-            Sign in with password
-          </span>
-        </span>
-        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
-      </Link>
     </div>
   );
 }

@@ -43,8 +43,9 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default async function MyReportPage({ searchParams }: Props) {
   const session = await auth();
-  if (!session?.user?.id) redirect("/client-login");
+  if (!session?.user) redirect("/client-login");
   if (session.user.role !== "CLIENT") redirect("/dashboard");
+  if (!session.user.id) notFound();
 
   const clients = await myClients(session.user.id);
   const sp = await searchParams;

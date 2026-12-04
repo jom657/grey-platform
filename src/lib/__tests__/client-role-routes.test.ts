@@ -77,7 +77,7 @@ describe("proxy routing for CLIENT sessions", () => {
     },
   );
 
-  it.each(["/my-report", "/client-login", "/api/auth/signout", "/api/projects/x", "/r/tok", "/_next/static/a.js", "/favicon-32.png"])(
+  it.each(["/my-report", "/client-login", "/api/auth/signout", "/api/projects/x", "/r/tok", "/_next/static/a.js", "/favicon-32.png", "/images/x.png", "/fonts/a.woff2"])(
     "keeps %s reachable",
     async (path) => {
       const res = await run(path, "CLIENT");
@@ -85,6 +85,12 @@ describe("proxy routing for CLIENT sessions", () => {
       expect(res.headers.get("location")).toBeNull();
     },
   );
+
+  it("still redirects a path that only looks like an allowed one", async () => {
+    const res = await run("/my-reportx", "CLIENT");
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/my-report");
+  });
 
   it("marks /my-report and /client-login as client surfaces", async () => {
     for (const path of ["/my-report", "/client-login"]) {
@@ -146,6 +152,11 @@ describe("/my-report", () => {
     await expect(page({})).rejects.toThrow("NEXT_REDIRECT:/client-login");
   });
 
+  it("answers 404 (no redirect loop) for a CLIENT session without an id", async () => {
+    authMock.mockResolvedValue({ user: { role: "CLIENT" } });
+    await expect(page({})).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
   it("with no clients says so and shows no brand", async () => {
     mockClients.length = 0;
     try {
@@ -159,20 +170,54 @@ describe("/my-report", () => {
 });
 
 describe("client-login look", () => {
-  const BANNED = [getPlatformBrand().name, "Magnet", "Reporting CEO", "team.marketing", "MagnetOS"];
+  const BANNED = [getPlatformBrand().name, "Agency SEO", "Magnet", "Reporting CEO", "team.marketing", "MagnetOS"];
   const { auth: authFn } = jest.requireMock("@/lib/auth") as { auth: jest.Mock };
-
-  it("without a brand token has no platform names and no primary-red submit", async () => {
-    authFn.mockResolvedValue(null);
+  const prevSecret = process.env.AUTH_SECRET;
+  beforeAll(() => {
+    process.env.AUTH_SECRET = "test-secret-for-brand-links";
+  });
+  afterAll(() => {
+    if (prevSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = prevSecret;
+  });
+  afterEach(() => {
+    surface = true;
+  });
+  const renderLogin = async (sp: Record<string, string>) => {
     const { default: Page } = await import("@/app/(auth)/client-login/page");
     const { default: Layout } = await import("@/app/(auth)/layout");
-    const body = await Page({ searchParams: Promise.resolve({}) });
-    const html = renderToStaticMarkup(await Layout({ children: body }));
+    const body = await Page({ searchParams: Promise.resolve(sp) });
+    return renderToStaticMarkup(await Layout({ children: body }));
+  };
+
+  it("without a brand token has no platform names, no /login link and no primary-red submit", async () => {
+    authFn.mockResolvedValue(null);
+    const html = await renderLogin({});
     for (const name of BANNED) expect(html).not.toContain(name);
+    expect(html).not.toContain('href="/login"');
     const submit = /<button[^>]*type="submit"[^>]*>/.exec(html)![0];
     expect(submit).not.toMatch(/brand-gradient|bg-primary|bg-destructive/);
-    expect(submit).toContain("#334155");
+    expect(html).toContain("--client-accent:#334155");
     expect(html).not.toContain("brand-gradient");
+  });
+
+  it("with a valid brand token wears the agency accent", async () => {
+    authFn.mockResolvedValue(null);
+    const { signBrandToken } = jest.requireActual("@/lib/platform/brand-link");
+    const html = await renderLogin({ email: "a@b.co", b: signBrandToken("agA", "a@b.co") });
+    expect(html).toContain("--client-accent:#0f6e6a");
+    expect(html).not.toContain("--client-accent:#334155");
+    expect(html).not.toContain('href="/login"');
+  });
+
+  it("falls back to neutral when the agency accent is not a colour", async () => {
+    authFn.mockResolvedValue(null);
+    const prisma = jest.requireMock("@/lib/prisma").default;
+    prisma.agency.findUnique.mockResolvedValueOnce({ brandName: "Agency A", logoUrl: null, accentColor: "red;}x" });
+    const { signBrandToken } = jest.requireActual("@/lib/platform/brand-link");
+    const html = await renderLogin({ email: "a@b.co", b: signBrandToken("agA", "a@b.co") });
+    expect(html).toContain("--client-accent:#334155");
+    expect(html).not.toContain("red;}x");
   });
 
   it("sends a signed-in CLIENT to /my-report and others to /dashboard", async () => {
@@ -188,6 +233,5 @@ describe("client-login look", () => {
     const { default: Layout } = await import("@/app/(auth)/layout");
     const html = renderToStaticMarkup(await Layout({ children: createElement("div") }));
     expect(html).toContain(getPlatformBrand().name);
-    surface = true;
   });
 });

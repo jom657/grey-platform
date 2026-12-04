@@ -1593,3 +1593,10 @@
   --bad: #F97066;
   --bad-soft: #3A1B19;
 }
+
+/* Client surfaces: text selection uses a neutral tint, never the brand red (inputs use selection:bg-primary). */
+.client-surface *::selection,
+.client-report *::selection {
+  background: var(--client-accent, var(--muted-foreground));
+  color: #fff;
+}
