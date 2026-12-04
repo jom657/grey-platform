@@ -437,10 +437,11 @@ export async function collectAutomations(now: Date): Promise<IssueDraft[]> {
       ) latest
       WHERE latest.status IN ('FAILED', 'TIMEOUT')`,
     prisma.$queryRaw<(FailedRow & { title: string })[]>`
-      SELECT p.id, p."clientAccountId", c."agencyId", c."businessName", p.error, p.title
+      SELECT p.id, p."clientAccountId", c."agencyId", c."businessName", COALESCE(p.error, p."driveError") AS error, p.title
         FROM "BlogPost" p
         JOIN "ClientAccount" c ON c.id = p."clientAccountId"
-       WHERE p.status IN ('FAILED', 'PARTIAL') AND p.error IS NOT NULL AND p."wpUrl" IS NULL
+       WHERE p.status IN ('FAILED', 'PARTIAL')
+         AND ((p.error IS NOT NULL AND p."wpUrl" IS NULL) OR p."driveError" IS NOT NULL)
          AND c.status = 'ACTIVE'`,
     prisma.$queryRaw<(FailedRow & { channel: string; title: string })[]>`
       SELECT s.id, p."clientAccountId", c."agencyId", c."businessName", s.error, s.channel::text AS channel, p.title

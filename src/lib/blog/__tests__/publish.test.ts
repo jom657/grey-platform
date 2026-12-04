@@ -313,6 +313,21 @@ describe("Drive as a publish destination", () => {
     expect(gbp.publish).not.toHaveBeenCalled();
   });
 
+  it("a throwing delivery stores a plain driveError and clears driveDeliveredAt", async () => {
+    (deliverPostToDrive as jest.Mock).mockRejectedValue(new Error("boom"));
+    await publishBlogTargets("b1", { wordpress: false, channels: [], drive: true });
+    expect(db.blogPost.update).toHaveBeenCalledWith({
+      where: { id: "b1" },
+      data: { driveError: "Drive delivery failed. Try again.", driveDeliveredAt: null },
+    });
+  });
+
+  it('drive: "force" re-delivers an already delivered post', async () => {
+    db.blogPost.findUnique.mockResolvedValue({ ...post, driveDeliveredAt: new Date() });
+    await publishBlogTargets("b1", { wordpress: false, channels: [], drive: "force" });
+    expect(deliverPostToDrive).toHaveBeenCalledTimes(1);
+  });
+
   it("an already delivered post is not delivered again on a WordPress retry", async () => {
     db.blogPost.findUnique.mockResolvedValue({ ...post, driveDeliveredAt: new Date() });
     await publishBlogTargets("b1", { wordpress: true, channels: [], drive: true });

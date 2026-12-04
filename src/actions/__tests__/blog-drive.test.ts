@@ -7,56 +7,75 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/blog/publish", () => ({ publishBlogTargets: jest.fn() }));
 jest.mock("@/lib/wordpress/client", () => ({ wpTestConnection: jest.fn(), wpListCategories: jest.fn() }));
-jest.mock("@/lib/agencies/features", () => ({ clientHasFeature: jest.fn(), featureClientWhere: jest.fn(() => ({})) }));
+jest.mock("@/lib/agencies/features", () => ({ featureBlockFor: jest.fn(), featureClientWhere: jest.fn(() => ({})) }));
 
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { publishBlogTargets } from "@/lib/blog/publish";
-import { clientHasFeature } from "@/lib/agencies/features";
+import { featureBlockFor } from "@/lib/agencies/features";
 import { retryBlogDrive, publishBlogPostTo } from "@/actions/blog";
 
 const find = (prisma as unknown as { blogPost: { findUnique: jest.Mock } }).blogPost.findUnique;
+const KEYS = ["tool:content", "automation:blog-social"];
+
+// Two agencies, each with a client and a post. Agency B has Content off.
+const POSTS: Record<string, { id: string; clientAccountId: string }> = {
+  postA: { id: "postA", clientAccountId: "clientOfA" },
+  postB: { id: "postB", clientAccountId: "clientOfB" },
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
   (requireAdminOrManager as jest.Mock).mockResolvedValue({ userId: "u1", role: "ADMIN" });
-  (clientHasFeature as jest.Mock).mockResolvedValue(true);
   (publishBlogTargets as jest.Mock).mockResolvedValue({ ok: true, status: "PUBLISHED" });
+  (featureBlockFor as jest.Mock).mockImplementation(async (clientId: string) => (clientId === "clientOfB" ? "Agency B doesn't have Content turned on" : null));
+  find.mockImplementation(async (args: { where: { id: string }; select: Record<string, boolean> }) => {
+    const p = POSTS[args.where.id];
+    if (!p) return null;
+    return args.select?.driveError ? { driveError: null, driveDeliveredAt: new Date() } : p;
+  });
 });
 
 it("refuses a user without access, like publishBlogPostTo", async () => {
   (requireAdminOrManager as jest.Mock).mockRejectedValue(new Error("Forbidden"));
-  await expect(retryBlogDrive("p1")).rejects.toThrow("Forbidden");
-  await expect(publishBlogPostTo("p1", { wordpress: false, channels: [], drive: true })).rejects.toThrow("Forbidden");
+  await expect(retryBlogDrive("postA")).rejects.toThrow("Forbidden");
+  await expect(publishBlogPostTo("postA", { wordpress: false, channels: [], drive: true })).rejects.toThrow("Forbidden");
   expect(publishBlogTargets).not.toHaveBeenCalled();
 });
 
-it("refuses a client whose agency has no tool:content", async () => {
-  find.mockResolvedValueOnce({ id: "p1", clientAccountId: "cA" });
-  (clientHasFeature as jest.Mock).mockResolvedValue(false);
-  const r = await retryBlogDrive("p1");
-  expect(r.ok).toBe(false);
-  expect(clientHasFeature).toHaveBeenCalledWith("cA", "tool:content");
+it("an unknown post is not found and nothing is checked or published", async () => {
+  expect(await retryBlogDrive("nope")).toEqual({ ok: false, error: "Post not found" });
+  expect(featureBlockFor).not.toHaveBeenCalled();
   expect(publishBlogTargets).not.toHaveBeenCalled();
 });
 
-it("looks the post up by id then checks its own client's feature, never another's", async () => {
-  find.mockResolvedValueOnce(null);
-  expect(await retryBlogDrive("agency-b-post")).toEqual({ ok: false, error: "Post not found" });
-  expect(clientHasFeature).not.toHaveBeenCalled();
-  find.mockResolvedValueOnce({ id: "pA", clientAccountId: "clientOfA" }).mockResolvedValueOnce({ driveError: null, driveDeliveredAt: new Date() });
-  expect(await retryBlogDrive("pA")).toEqual({ ok: true });
-  expect(clientHasFeature).toHaveBeenCalledWith("clientOfA", "tool:content");
-  expect(publishBlogTargets).toHaveBeenCalledWith("pA", { wordpress: false, channels: [], drive: true }, { userId: "u1" });
+it("retry works per post: agency A's post goes through with A's client, agency B's is blocked", async () => {
+  expect(await retryBlogDrive("postA")).toEqual({ ok: true });
+  expect(featureBlockFor).toHaveBeenCalledTimes(1);
+  expect(featureBlockFor).toHaveBeenLastCalledWith("clientOfA", KEYS, "Content");
+  expect(publishBlogTargets).toHaveBeenCalledTimes(1);
+  expect(publishBlogTargets).toHaveBeenLastCalledWith("postA", { wordpress: false, channels: [], drive: "force" }, { userId: "u1" });
+
+  jest.clearAllMocks();
+  (featureBlockFor as jest.Mock).mockImplementation(async (clientId: string) => (clientId === "clientOfB" ? "Agency B doesn't have Content turned on" : null));
+  expect(await retryBlogDrive("postB")).toEqual({ ok: false, error: "Agency B doesn't have Content turned on" });
+  expect(featureBlockFor).toHaveBeenCalledWith("clientOfB", KEYS, "Content");
+  expect(featureBlockFor).not.toHaveBeenCalledWith("clientOfA", expect.anything(), expect.anything());
+  expect(publishBlogTargets).not.toHaveBeenCalled();
+});
+
+it("publishBlogPostTo applies the same gate to the post's own client", async () => {
+  expect(await publishBlogPostTo("postB", { wordpress: false, channels: [], drive: true })).toEqual({ ok: false, error: "Agency B doesn't have Content turned on" });
+  expect(publishBlogTargets).not.toHaveBeenCalled();
+  const t = { wordpress: false, channels: [], drive: true };
+  expect(await publishBlogPostTo("postA", t)).toEqual({ ok: true, status: "PUBLISHED" });
+  expect(featureBlockFor).toHaveBeenLastCalledWith("clientOfA", KEYS, "Content");
+  expect(publishBlogTargets).toHaveBeenCalledWith("postA", t, { userId: "u1" });
 });
 
 it("returns the stored plain error when Drive failed", async () => {
-  find.mockResolvedValueOnce({ id: "p1", clientAccountId: "c1" }).mockResolvedValueOnce({ driveError: "This client has no Drive folder yet.", driveDeliveredAt: null });
-  expect(await retryBlogDrive("p1")).toEqual({ ok: false, error: "This client has no Drive folder yet." });
-});
-
-it("publishBlogPostTo accepts a Drive-only target", async () => {
-  const t = { wordpress: false, channels: [], drive: true };
-  expect(await publishBlogPostTo("p1", t)).toEqual({ ok: true, status: "PUBLISHED" });
-  expect(publishBlogTargets).toHaveBeenCalledWith("p1", t, { userId: "u1" });
+  find.mockImplementation(async (args: { select: Record<string, boolean> }) =>
+    args.select?.driveError ? { driveError: "This client has no Drive folder yet.", driveDeliveredAt: null } : POSTS.postA
+  );
+  expect(await retryBlogDrive("postA")).toEqual({ ok: false, error: "This client has no Drive folder yet." });
 });

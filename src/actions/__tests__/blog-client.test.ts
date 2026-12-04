@@ -67,11 +67,20 @@ it("post now publishes to WordPress only, and only when WordPress is set up", as
   expect((await clientDecideBlogPost("p1", "b1", "POST_NOW")).ok).toBe(false);
   expect(publishBlogTargets).not.toHaveBeenCalled();
 
-  db.blogAutomationConfig.findUnique.mockResolvedValue({ wpAppPasswordEnc: "x" });
+  db.blogAutomationConfig.findUnique.mockResolvedValue({ wpAppPasswordEnc: "x", deliverToDrive: false });
   (publishBlogTargets as jest.Mock).mockResolvedValue({ ok: true, status: "PUBLISHED" });
   db.blogPost.findUnique.mockResolvedValue({ wpUrl: "https://acme.com/post/", error: null });
   expect(await clientDecideBlogPost("p1", "b1", "POST_NOW")).toEqual({ ok: true, message: "Posted to your website." });
-  expect(publishBlogTargets).toHaveBeenCalledWith("b1", { wordpress: true, channels: [] }, { userId: "client-user" });
+  expect(publishBlogTargets).toHaveBeenCalledWith("b1", { wordpress: true, channels: [], drive: false }, { userId: "client-user" });
+});
+
+it("post now also delivers to Drive when the client's Drive switch is on", async () => {
+  db.blogAutomationConfig.findUnique.mockResolvedValue({ wpAppPasswordEnc: "x", deliverToDrive: true });
+  (publishBlogTargets as jest.Mock).mockResolvedValue({ ok: true, status: "PUBLISHED" });
+  db.blogPost.findUnique.mockResolvedValue({ wpUrl: "https://acme.com/post/", error: null });
+  await clientDecideBlogPost("p1", "b1", "POST_NOW");
+  expect(publishBlogTargets).toHaveBeenCalledWith("b1", { wordpress: true, channels: [], drive: true }, { userId: "client-user" });
+  expect(db.blogAutomationConfig.findUnique.mock.calls[0][0].select).toMatchObject({ deliverToDrive: true });
 });
 
 it("post now refuses a draft the team hasn't shared", async () => {

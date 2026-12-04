@@ -337,6 +337,23 @@ run("platform health reconcile", () => {
     }
   });
 
+  it("a failed Drive delivery with no WordPress error is a publish problem until it is delivered", async () => {
+    const post = id("post_drive");
+    await pool.query(
+      `INSERT INTO "BlogPost" (id, "clientAccountId", "topicSource", topic, keyword, title, slug, "metaDescription", html, status, "driveError", "updatedAt")
+       VALUES ($1, $2, 'AGENT', 't', 'k', 'Drive only', 'drive-only', 'm', '<p>x</p>', 'FAILED', 'This client has no Drive folder yet.', now())`,
+      [post, a1],
+    );
+    await health.reconcileIssues();
+    const row = open(await issues()).find((x) => x.subjectKey === `publish:blog:${post}`);
+    expect(row).toMatchObject({ kind: "AUTOMATION_FAILED", agencyId: agencies.A, clientAccountId: a1 });
+    const msg = await pool.query(`SELECT message FROM "PlatformIssue" WHERE "subjectKey" = $1`, [`publish:blog:${post}`]);
+    expect(msg.rows[0].message).toContain("no Drive folder");
+    await pool.query(`UPDATE "BlogPost" SET status = 'PUBLISHED', "driveError" = NULL, "driveDeliveredAt" = now() WHERE id = $1`, [post]);
+    await health.reconcileSubjects([`publish:blog:${post}`]);
+    expect((await issues()).find((x) => x.subjectKey === `publish:blog:${post}`)?.resolvedAt).toBeInstanceOf(Date);
+  });
+
   it("a reconnected agency login clears at once through the Fix hook (final review I3)", async () => {
     const key = `login:AgencyConnection:${id("gmail_b")}`;
     await health.reconcileIssues();

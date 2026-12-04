@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { getBlogWpCreds } from "@/lib/blog/config";
 import { publishBlogTargets } from "@/lib/blog/publish";
+import { driveDeliveryOn } from "@/lib/blog/drive-delivery";
 import { approveResearch } from "@/lib/blog/research/approve";
 import { notifyTeamOfClientDecision } from "@/lib/blog/notify";
 
@@ -79,12 +80,12 @@ export async function clientDecideBlogPost(
       return { ok: false, error: "This post isn't waiting for your approval anymore" };
     const config = await prisma.blogAutomationConfig.findUnique({
       where: { clientAccountId: c.clientAccountId },
-      select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+      select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true, deliverToDrive: true },
     });
     if (!config || !getBlogWpCreds(config))
       return { ok: false, error: "Posting to your website isn't set up yet. Approve it instead and we'll publish it." };
     await prisma.blogPost.update({ where: { id: post.id }, data: { clientDecision: "POSTED", ...decided } });
-    const res = await publishBlogTargets(post.id, { wordpress: true, channels: [] }, { userId: c.userId });
+    const res = await publishBlogTargets(post.id, { wordpress: true, channels: [], drive: driveDeliveryOn(config, true) }, { userId: c.userId });
     if (!res.ok) return { ok: false, error: res.error };
     const live = await prisma.blogPost.findUnique({ where: { id: post.id }, select: { wpUrl: true, error: true } });
     if (!live?.wpUrl) return { ok: false, error: `Couldn't post it: ${live?.error ?? "unknown error"}. Our team has been notified.` };

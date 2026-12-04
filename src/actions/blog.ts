@@ -1,6 +1,6 @@
 "use server";
 
-import { clientHasFeature, featureClientWhere } from "@/lib/agencies/features";
+import { featureClientWhere } from "@/lib/agencies/features";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
 import type { SocialChannel } from "@prisma/client";
@@ -14,6 +14,7 @@ import {
   BlogConfigError,
   type BlogConfigInput,
 } from "@/lib/blog/config";
+import { contentFeatureBlock } from "@/lib/blog/content-feature";
 import { publishBlogTargets, type PublishTargets } from "@/lib/blog/publish";
 import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
 import { notifyClientOfShare } from "@/lib/blog/notify";
@@ -287,6 +288,10 @@ export async function publishBlogPostTo(id: string, targets: PublishTargets) {
   const { userId } = await requireAdminOrManager();
   if (!targets.wordpress && !targets.drive && targets.channels.length === 0)
     return { ok: false as const, error: "Choose at least one place to publish" };
+  const post = await prisma.blogPost.findUnique({ where: { id }, select: { clientAccountId: true } });
+  if (!post) return { ok: false as const, error: "Post not found" };
+  const block = await contentFeatureBlock(post.clientAccountId);
+  if (block) return { ok: false as const, error: block };
   const r = await publishBlogTargets(id, targets, { userId });
   revalidatePath(CONTENT_PATH);
   return r;
@@ -297,9 +302,10 @@ export async function retryBlogDrive(id: string): Promise<ActionResult> {
   const { userId } = await requireAdminOrManager();
   const post = await prisma.blogPost.findUnique({ where: { id }, select: { id: true, clientAccountId: true } });
   if (!post) return { ok: false, error: "Post not found" };
-  if (!(await clientHasFeature(post.clientAccountId, "tool:content")))
-    return { ok: false, error: "Content isn't turned on for this client's agency" };
-  const r = await publishBlogTargets(id, { wordpress: false, channels: [], drive: true }, { userId });
+  const block = await contentFeatureBlock(post.clientAccountId);
+  if (block) return { ok: false, error: block };
+  // "force": a retry re-delivers even when it was delivered before (files are replaced in place).
+  const r = await publishBlogTargets(id, { wordpress: false, channels: [], drive: "force" }, { userId });
   revalidatePath(CONTENT_PATH);
   if (!r.ok) return { ok: false, error: r.error };
   const after = await prisma.blogPost.findUnique({ where: { id }, select: { driveError: true, driveDeliveredAt: true } });
@@ -311,10 +317,10 @@ export async function rejectBlogPost(id: string, note: string): Promise<ActionRe
   const { userId } = await requireAdminOrManager();
   const post = await prisma.blogPost.findUnique({
     where: { id },
-    select: { id: true, status: true, topicId: true, wpPostId: true, socialPosts: { select: { status: true } } },
+    select: { id: true, status: true, topicId: true, wpPostId: true, driveDeliveredAt: true, socialPosts: { select: { status: true } } },
   });
   if (!post) return { ok: false, error: "Post not found" };
-  const live = !!post.wpPostId || post.socialPosts.some((s) => s.status === "PUBLISHED");
+  const live = !!post.wpPostId || !!post.driveDeliveredAt || post.socialPosts.some((s) => s.status === "PUBLISHED");
   if (live || post.status === "PUBLISHING" || post.status === "REJECTED")
     return { ok: false, error: "Only posts that haven't been published anywhere can be rejected" };
   await prisma.blogPost.update({ where: { id }, data: { status: "REJECTED", note: note.trim() || null, approvedById: userId } });

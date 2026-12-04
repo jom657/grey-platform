@@ -17,7 +17,7 @@ import { deliverPostToDrive, driveDeliveryOn } from "@/lib/blog/drive-delivery";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Where to publish in one click. Channels without a connector are ignored (they are Copy-only). */
-export type PublishTargets = { wordpress: boolean; channels: SocialChannel[]; drive?: boolean };
+export type PublishTargets = { wordpress: boolean; channels: SocialChannel[]; drive?: boolean | "force" };
 export type PublishResult = { ok: true; status: BlogPostStatus } | { ok: false; error: string };
 
 /**
@@ -227,7 +227,7 @@ export async function publishBlogTargets(
 
   // Drive runs after WordPress (even when it failed) and before the socials. It never throws.
   let driveState: "delivered" | "failed" | "untried" = post.driveDeliveredAt ? "delivered" : post.driveError ? "failed" : "untried";
-  if (targets.drive && !post.driveDeliveredAt) {
+  if (targets.drive && (targets.drive === "force" || !post.driveDeliveredAt)) {
     try {
       const d = await deliverPostToDrive(id);
       if (d.ok) {
@@ -239,6 +239,9 @@ export async function publishBlogTargets(
     } catch (e) {
       driveState = "failed";
       console.error("[blog-publish] drive delivery threw:", msg(e));
+      await prisma.blogPost
+        .update({ where: { id }, data: { driveError: "Drive delivery failed. Try again.", driveDeliveredAt: null } })
+        .catch(() => {});
     }
   }
 

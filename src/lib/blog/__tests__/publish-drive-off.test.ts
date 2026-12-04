@@ -13,6 +13,7 @@ jest.mock("@/lib/blog/channels", () => ({ getConnector: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { getClientDrive } from "@/lib/platform/client-drive";
+import { OutboundBlockedError } from "@/lib/platform/outbound";
 import { publishBlogTargets } from "@/lib/blog/publish";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
@@ -29,6 +30,6 @@ it("OUTBOUND_MODE=off: driveError carries the guard message, status FAILED, noth
 
   expect(await publishBlogTargets("b1", { wordpress: false, channels: [], drive: true })).toEqual({ ok: true, status: "FAILED" });
   const driveErrWrite = db.blogPost.update.mock.calls.find((c) => c[0].data.driveError)?.[0].data;
-  expect(driveErrWrite.driveError).toMatch(/\S/);
+  expect(driveErrWrite.driveError).toBe(new OutboundBlockedError("drive", "root", "off").message);
   expect(getClientDrive).not.toHaveBeenCalled();
 });

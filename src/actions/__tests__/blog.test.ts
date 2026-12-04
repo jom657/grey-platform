@@ -11,6 +11,7 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("@/lib/blog/publish", () => ({ publishBlogTargets: jest.fn() }));
+jest.mock("@/lib/blog/content-feature", () => ({ contentFeatureBlock: jest.fn().mockResolvedValue(null) }));
 jest.mock("@/lib/wordpress/client", () => ({ wpTestConnection: jest.fn(), wpListCategories: jest.fn() }));
 
 import prisma from "@/lib/prisma";
@@ -22,6 +23,7 @@ const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 beforeEach(() => jest.clearAllMocks());
 
 it("publishes to the chosen targets as the current user", async () => {
+  db.blogPost.findUnique.mockResolvedValue({ clientAccountId: "c1" });
   (publishBlogTargets as jest.Mock).mockResolvedValue({ ok: true, status: "PUBLISHED" });
   const t = { wordpress: false, channels: ["GBP" as const] };
   expect(await publishBlogPostTo("b1", t)).toEqual({ ok: true, status: "PUBLISHED" });
@@ -33,7 +35,7 @@ it("publishes to the chosen targets as the current user", async () => {
 });
 
 it("reject re-queues a queued topic", async () => {
-  db.blogPost.findUnique.mockResolvedValue({ id: "b1", status: "PENDING_APPROVAL", topicId: "t1", wpPostId: null, socialPosts: [{ status: "PENDING" }] });
+  db.blogPost.findUnique.mockResolvedValue({ driveDeliveredAt: null, id: "b1", status: "PENDING_APPROVAL", topicId: "t1", wpPostId: null, socialPosts: [{ status: "PENDING" }] });
   db.blogTopic.findUnique.mockResolvedValue({ source: "QUEUED", serpScore: null });
   expect(await rejectBlogPost("b1", "too generic")).toEqual({ ok: true });
   expect(db.blogPost.update).toHaveBeenCalledWith({
@@ -62,6 +64,21 @@ it("reject refuses a post that is live anywhere", async () => {
     ok: false,
     error: "Only posts that haven't been published anywhere can be rejected",
   });
+});
+
+it("reject refuses a post delivered to Drive", async () => {
+  db.blogPost.findUnique.mockResolvedValue({ id: "b1", status: "PUBLISHED", topicId: null, wpPostId: null, driveDeliveredAt: new Date(), socialPosts: [] });
+  expect(await rejectBlogPost("b1", "")).toEqual({ ok: false, error: "Only posts that haven't been published anywhere can be rejected" });
+});
+
+it("publish is refused when the post's client has Content off, and for an unknown post", async () => {
+  const { contentFeatureBlock } = jest.requireMock("@/lib/blog/content-feature");
+  db.blogPost.findUnique.mockResolvedValue({ clientAccountId: "c1" });
+  contentFeatureBlock.mockResolvedValueOnce("Acme doesn't have Content turned on");
+  expect(await publishBlogPostTo("b1", { wordpress: true, channels: [] })).toEqual({ ok: false, error: "Acme doesn't have Content turned on" });
+  expect(publishBlogTargets).not.toHaveBeenCalled();
+  db.blogPost.findUnique.mockResolvedValue(null);
+  expect(await publishBlogPostTo("zzz", { wordpress: true, channels: [] })).toEqual({ ok: false, error: "Post not found" });
 });
 
 it("draft edits are only allowed before publishing and respect limits", async () => {
