@@ -8,6 +8,8 @@ export type GbpLocation = {
   /** From location metadata (readMask "metadata"): for the Maps embed on LOCAL blog posts. */
   placeId?: string | null;
   mapsUri?: string | null;
+  /** The listing's website (readMask "websiteUri"). */
+  websiteUri?: string | null;
 };
 
 export type GbpReply = {

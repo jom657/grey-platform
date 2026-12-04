@@ -401,7 +401,7 @@ function accessTokenAuth(accessToken: string): OAuth2Client {
  * there is none.
  */
 export async function resolveClientLogin(clientAccountId: string, service: GoogleService): Promise<ResolvedLogin> {
-  const { target, developerToken } = await clientTarget(clientAccountId, service);
+  const { target } = await clientTarget(clientAccountId, service);
 
   let login: WalkedLogin;
   try {
@@ -414,6 +414,12 @@ export async function resolveClientLogin(clientAccountId: string, service: Googl
     throw err;
   }
 
+  return resolvedLoginFrom(login, service);
+}
+
+/** A walked login as the ResolvedLogin the Google fetchers take (Ads adds the platform developer token when set). */
+export function resolvedLoginFrom(login: WalkedLogin, service: LoginService): ResolvedLogin {
+  const developerToken = service === "GOOGLE_ADS" ? adsDeveloperToken() : undefined;
   return {
     kind: login.kind,
     auth: accessTokenAuth(login.accessToken),
