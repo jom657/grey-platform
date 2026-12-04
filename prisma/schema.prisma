@@ -192,6 +192,8 @@ model ClientAccount {
   status       ClientStatus @default(ACTIVE)
   // Services this client doesn't use (GOOGLE_ADS, LSA): onboarding and health skip them.
   unusedServices String[] @default([])
+  // Day of month (1-28) the monthly report goes out; null = agency default.
+  reportDay Int?
 
   // Contact / owner (a person may own several businesses → several accounts)
   contactName      String?
@@ -303,6 +305,8 @@ model ClientAccount {
   clientConnections ClientConnection[]
   signInLinks       AgencySignInLink[]
   dataSources       ClientDataSource[]
+  reportLinks       ClientReportLink[]
+  reportNotes       ClientReportNote[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
   @@unique([id, agencyId])
@@ -3005,6 +3009,8 @@ model Agency {
   clients           ClientAccount[]
   projects          Project[]          @relation("AgencyProjects")
   connections       AgencyConnection[]
+  googleLogins      AgencyGoogleLogin[]
+  accentColor       String?
   signInLinks       AgencySignInLink[]
   users             User[]             @relation("AgencyUsers")
   // Offerings shown on this agency's public intake form, as "CODE:packageKey".
@@ -3669,6 +3675,8 @@ model ClientDataSource {
   clientAccount   ClientAccount      @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
   service         String // GOOGLE_GBP | GOOGLE_ADS | GOOGLE_GA | GOOGLE_GSC
   pinned          String? // CLIENT | AGENCY | GREY | null (automatic order)
+  agencyLoginId   String?
+  agencyLogin     AgencyGoogleLogin? @relation(fields: [agencyLoginId], references: [id], onDelete: SetNull)
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
   ids             ClientDataSourceId[]
@@ -3705,4 +3713,51 @@ model ClientDataSourceId {
 
   @@unique([service, externalId])
   @@index([dataSourceId, service])
+}
+
+
+// An extra Google login an agency connected for reporting (several per agency).
+model AgencyGoogleLogin {
+  id            String             @id @default(cuid())
+  agencyId      String
+  agency        Agency             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  accountEmail  String
+  scopes        String[]
+  secretsEnc    String             @db.Text
+  oauthClientId String?
+  status        String             @default("CONNECTED") // CONNECTED | BROKEN
+  lastError     String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  dataSources   ClientDataSource[]
+
+  @@unique([agencyId, accountEmail])
+}
+
+// Shareable read-only report link for a client (token stored hashed).
+model ClientReportLink {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  agencyId        String
+  tokenHash       String        @unique
+  createdById     String
+  createdAt       DateTime      @default(now())
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+
+  @@index([clientAccountId])
+}
+
+// A note the agency attaches to a client's monthly report.
+model ClientReportNote {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  month           String // YYYY-MM
+  body            String        @db.Text
+  authorId        String
+  createdAt       DateTime      @default(now())
+
+  @@index([clientAccountId, month])
 }
