@@ -1,7 +1,10 @@
-// Data for the agency client board (spec ยง5.2). Portal-reachable: the client
-// list goes through tenantDb(agencyId), never @/lib/prisma. Fixed number of
-// queries whatever the client count: one findMany, one login check per service
-// (checkClientLogins is bulk), one analytics home call.
+// Data for the agency client board (spec ง5.2). Portal-reachable: the client
+// list goes through tenantDb(agencyId), never @/lib/prisma. Cost: one client
+// query, one checkClientLogins batch per service (4, only for clients with an
+// active id), and one analytics home call. checkClientLogins is the one login
+// resolver and does a few queries per batch; it also runs a per-client check
+// for clients with their own login or a pinned source, so the query count is
+// not constant in the number of clients.
 import { tenantDb } from "@/lib/tenant/db";
 import { checkClientLogins } from "@/lib/platform/client-login";
 import { getPortalAnalyticsHome } from "@/lib/portal/analytics";

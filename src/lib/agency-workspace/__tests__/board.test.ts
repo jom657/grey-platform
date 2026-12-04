@@ -42,7 +42,7 @@ describe("getAgencyBoard", () => {
     home.mockResolvedValue({ state: "ready", headlines: {} });
   });
 
-  it("reads only the given agency, with one query and at most 4 login checks for 20 clients", async () => {
+  it("reads only the given agency, with one query and exactly 4 login checks for 20 clients", async () => {
     findMany.mockResolvedValue(
       Array.from({ length: 20 }, (_, i) =>
         client(`c${i}`, { dataSources: ["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA", "GOOGLE_ADS"].map((s) => src(s, live)) }),
@@ -52,7 +52,8 @@ describe("getAgencyBoard", () => {
     expect(tenantDb).toHaveBeenCalledTimes(1);
     expect(tenantDb).toHaveBeenCalledWith("agencyA");
     expect(findMany).toHaveBeenCalledTimes(1);
-    expect(checkClientLogins.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(checkClientLogins).toHaveBeenCalledTimes(4);
+    expect(checkClientLogins.mock.calls.map((c) => c[1]).sort()).toEqual(["GOOGLE_ADS", "GOOGLE_GA", "GOOGLE_GBP", "GOOGLE_GSC"]);
     expect(home).toHaveBeenCalledWith("agencyA", "30d");
     expect(board.rows).toHaveLength(20);
     expect(board.counts).toEqual({ full: 20, partial: 0, none: 0 });
