@@ -222,6 +222,8 @@ export async function deliverPostToDrive(postId: string): Promise<DriveDeliveryR
       owner,
       { convertTo: GOOGLE_DOC, ...(docId ? { fileId: docId } : {}) }
     );
+    // Remember the Doc now: a later failure + title edit must update it, not create a second one.
+    await prisma.blogPost.update({ where: { id: postId }, data: { driveDocId: doc.id } });
 
     // Photos removed from the post since the last delivery leave the images folder.
     if (imagesFolder) {

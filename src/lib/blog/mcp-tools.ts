@@ -10,13 +10,10 @@ import { GRAPHIC_TEMPLATES } from "@/lib/blog/media";
 import { submitBlogPost, type BlogSubmitInput } from "@/lib/blog/submit";
 import { submitKeywordResearch, type ResearchCandidate } from "@/lib/blog/research/submit";
 import { getHouseRules, listRuleVersions, saveHouseRules, RULES_MAX_CHARS } from "@/lib/blog/rules";
-import { featureBlockFor } from "@/lib/agencies/features";
-import { automationFeature } from "@/lib/agencies/constants";
-import { BLOG_AUTOMATION_KEY } from "@/lib/blog/constants";
+import { contentFeatureBlock } from "@/lib/blog/content-feature";
 
 // A white-label agency must have Content (the tool or the automation) on.
-const blocked = (clientAccountId: string) =>
-  featureBlockFor(clientAccountId, ["tool:content", automationFeature(BLOG_AUTOMATION_KEY)], "Content");
+const blocked = contentFeatureBlock;
 
 /** The calling API key (from the MCP route), for attributing rule changes. */
 type ApiKeyDetails = { createdBy: { id: string; name: string | null } };

@@ -8,6 +8,7 @@ import { publishBlogTargets } from "@/lib/blog/publish";
 import { driveDeliveryOn } from "@/lib/blog/drive-delivery";
 import { approveResearch } from "@/lib/blog/research/approve";
 import { notifyTeamOfClientDecision } from "@/lib/blog/notify";
+import { contentFeatureBlock } from "@/lib/blog/content-feature";
 
 // Project → Content tab, CLIENT users: approve keyword lists and shared drafts, or
 // post a shared draft now. Clients can never run the agent or change settings.
@@ -78,6 +79,8 @@ export async function clientDecideBlogPost(
     // POST_NOW: publish to the client's own WordPress right away.
     if (post.status !== "CLIENT_REVIEW" && post.status !== "APPROVED")
       return { ok: false, error: "This post isn't waiting for your approval anymore" };
+    const block = await contentFeatureBlock(c.clientAccountId);
+    if (block) return { ok: false, error: "Posting isn't available right now. Contact your agency." };
     const config = await prisma.blogAutomationConfig.findUnique({
       where: { clientAccountId: c.clientAccountId },
       select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true, deliverToDrive: true },

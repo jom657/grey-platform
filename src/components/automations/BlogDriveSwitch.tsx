@@ -3,6 +3,9 @@
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 
+/** The Drive value to store on save: a client with no WordPress always keeps Drive on. */
+export const driveToStore = (hasWordPress: boolean, deliverToDrive: boolean) => (hasWordPress ? deliverToDrive : true);
+
 /** Blog settings: also save each post to the client's Drive. Always on (and locked) when there is no WordPress site. */
 export function BlogDriveSwitch({
   checked,
@@ -18,10 +21,12 @@ export function BlogDriveSwitch({
       <div>
         <Label htmlFor="blog-drive">Also save each post to the client&apos;s Drive</Label>
         {!hasWordPress && (
-          <p className="mt-1 text-[12px] text-muted-foreground">On automatically: this client has no WordPress site connected.</p>
+          <p id="blog-drive-hint" className="mt-1 text-[12px] text-muted-foreground">On automatically: this client has no WordPress site connected.</p>
         )}
       </div>
-      <Switch id="blog-drive" checked={hasWordPress ? checked : true} disabled={!hasWordPress} onCheckedChange={onChange} />
+      <Switch id="blog-drive" checked={driveToStore(hasWordPress, checked)} disabled={!hasWordPress}
+        aria-describedby={hasWordPress ? undefined : 'blog-drive-hint'}
+        onCheckedChange={onChange} />
     </div>
   )
 }

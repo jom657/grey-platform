@@ -10,7 +10,7 @@
 //   ANALYTICS_FAILING   analytics:<sourceKey>   latest fetch failed (not a login skip)
 //   ANALYTICS_STALE     stale:<sourceKey>       loaded > 2 days behind its window
 //   AUTOMATION_FAILED   run:<client|none>:<automationId>  latest finished run failed
-//                       publish:blog:<id>       WordPress publish failed (no live post)
+//                       publish:blog:<id>       WordPress or Drive publish failed
 //                       publish:social:<id>     social post failed
 //                       seofix:<id>             a done SEO fix never went live
 //   CLIENT_EMAIL_OFF    sender:<agencyId>       the client email gate would refuse

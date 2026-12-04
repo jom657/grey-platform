@@ -10,12 +10,14 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("@/lib/blog/config", () => ({ getBlogWpCreds: (c: { wpAppPasswordEnc?: string | null }) => (c.wpAppPasswordEnc ? {} : null) }));
+jest.mock("@/lib/blog/content-feature", () => ({ contentFeatureBlock: jest.fn().mockResolvedValue(null) }));
 jest.mock("@/lib/blog/publish", () => ({ publishBlogTargets: jest.fn() }));
 jest.mock("@/lib/blog/research/approve", () => ({ approveResearch: jest.fn() }));
 jest.mock("@/lib/blog/notify", () => ({ notifyTeamOfClientDecision: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { contentFeatureBlock } from "@/lib/blog/content-feature";
 import { publishBlogTargets } from "@/lib/blog/publish";
 import { approveResearch } from "@/lib/blog/research/approve";
 import { clientDecideBlogPost, clientApproveKeywords, clientRejectKeywords } from "@/actions/blog-client";
@@ -108,4 +110,15 @@ it("keyword rejection only touches the client's pending list", async () => {
     clientAccountId: "cla",
     status: "PENDING_APPROVAL",
   });
+});
+
+it("post now is refused with a neutral message when Content is off for the agency", async () => {
+  (contentFeatureBlock as jest.Mock).mockResolvedValueOnce("Content is off for this agency");
+  db.blogAutomationConfig.findUnique.mockResolvedValue({ wpAppPasswordEnc: "x", deliverToDrive: true });
+  expect(await clientDecideBlogPost("p1", "b1", "POST_NOW")).toEqual({
+    ok: false,
+    error: "Posting isn't available right now. Contact your agency.",
+  });
+  expect(contentFeatureBlock).toHaveBeenCalledWith("cla");
+  expect(publishBlogTargets).not.toHaveBeenCalled();
 });

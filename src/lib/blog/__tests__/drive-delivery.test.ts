@@ -235,6 +235,13 @@ describe("deliverPostToDrive", () => {
     expect(postUpdate).toHaveBeenCalledWith({ where: { id: "p1" }, data: { driveError: msg, driveDeliveredAt: null } });
   });
 
+  it("saves the Doc id right after the Doc upload, so a later failure never loses it", async () => {
+    postUpdate.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("db down"));
+    const r = await deliverPostToDrive("p1");
+    expect(r.ok).toBe(false);
+    expect(postUpdate.mock.calls[1][0]).toEqual({ where: { id: "p1" }, data: { driveDocId: "file-Sulfur smell in well water" } });
+  });
+
   it("a blocked outbound send fails the delivery and marks nothing delivered", async () => {
     uploadReplace.mockRejectedValue(new OutboundBlockedError("drive", "x", "off"));
     const r = await deliverPostToDrive("p1");

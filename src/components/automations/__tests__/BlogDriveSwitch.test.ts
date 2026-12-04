@@ -3,7 +3,7 @@
  */
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BlogDriveSwitch } from "../BlogDriveSwitch";
+import { BlogDriveSwitch, driveToStore } from "../BlogDriveSwitch";
 
 const render = (p: { checked: boolean; hasWordPress: boolean }) =>
   renderToStaticMarkup(React.createElement(BlogDriveSwitch, { ...p, onChange: () => {} }));
@@ -23,6 +23,18 @@ describe("BlogDriveSwitch", () => {
     expect(off).not.toContain("On automatically");
     expect(off).not.toMatch(/disabled=""/);
     expect(render({ checked: true, hasWordPress: true })).toContain('aria-checked="true"');
+  });
+
+  it("links the hint to the switch", () => {
+    const html = render({ checked: true, hasWordPress: false });
+    expect(html).toContain('id="blog-drive-hint"');
+    expect(html).toContain('aria-describedby="blog-drive-hint"');
+  });
+
+  it("save payload: no WordPress always stores Drive on, WordPress keeps the choice", () => {
+    expect(driveToStore(false, false)).toBe(true);
+    expect(driveToStore(true, false)).toBe(false);
+    expect(driveToStore(true, true)).toBe(true);
   });
 
   it("never names the house brand", () => {

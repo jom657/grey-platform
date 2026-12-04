@@ -335,7 +335,7 @@ export function BlogPostPanel({
                     variant="outline"
                     className="ml-auto h-7 gap-1"
                     disabled={busy}
-                    onClick={() => publish({ wordpress: true, channels: [], drive: false })}
+                    onClick={() => publish({ wordpress: true, channels: [], drive: open.drive })}
                   >
                     <Send className="h-3.5 w-3.5" /> {post.error ? "Retry" : "Post now"}
                   </Button>
