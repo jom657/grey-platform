@@ -1,4 +1,4 @@
-// Data for the agency client board (spec ง5.2). Portal-reachable: the client
+// Data for the agency client board (spec ยง5.2). Portal-reachable: the client
 // list goes through tenantDb(agencyId), never @/lib/prisma. Cost: one client
 // query, one checkClientLogins batch per service (4, only for clients with an
 // active id), and one analytics home call. checkClientLogins is the one login
