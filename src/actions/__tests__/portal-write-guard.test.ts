@@ -52,6 +52,14 @@ const NOT_PORTAL_WRITES: Record<string, string> = {
   "actions/agency-preview.ts": "ADMIN starts/stops the preview itself (auth() + database role)",
 };
 
+/**
+ * Portal actions that only read: they use portalAuth() so a previewing admin can still see the
+ * data. Each must not write (no requirePortalWrite needed) and must read the session itself.
+ */
+const PORTAL_READS = new Set([
+  "listPortalClientAccounts",
+]);
+
 const rel = (f: string) => path.relative(SRC, f).replace(/\\/g, "/");
 
 /** Exported functions and the text of each one's body (up to the next export). */
@@ -78,7 +86,14 @@ describe("every portal write calls the shared guard", () => {
       const src = fs.readFileSync(file as string, "utf8");
       const fns = exportedFunctions(src);
       expect(fns.length).toBeGreaterThan(0);
-      for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+      for (const fn of fns) {
+        if (PORTAL_READS.has(fn.name)) {
+          expect([fn.name, fn.body.includes("portalAuth(") || fn.body.includes("readerAgencyId(")]).toEqual([fn.name, true]);
+          expect(fn.body).not.toMatch(/\.(create|update|delete|upsert)\w*\(/);
+        } else {
+          expect([fn.name, fn.body.includes("requirePortalWrite(") || fn.body.includes("writerAgencyId(")]).toEqual([fn.name, true]);
+        }
+      }
       expect(src).not.toMatch(/\bagencyAuth\(/);
     },
   );

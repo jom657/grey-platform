@@ -11,12 +11,11 @@ import prisma from "@/lib/prisma";
 import { projectIdsOfClient, releasePortalUsersOnClientChange, snapshotProjectClients } from "@/lib/agencies/portal-access";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
-import { idFieldsOf, syncClientDataSourceIds } from "@/lib/platform/data-source-ids";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { queueClientDriveFolder } from "@/lib/agencies/drive-folders";
-import { afterClientCreated } from "@/lib/clients/post-create";
+import { createClientRecord } from "@/lib/clients/create";
 import { setMagnetGbpLogin } from "@/lib/magnet/clients-admin";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { applyClientAccountPatch } from "@/lib/clients/update";
@@ -202,19 +201,7 @@ export async function createClientAccount(
 ): Promise<ClientAccountWithProject> {
   await requireAdminOrManager();
   const parsed = clientAccountCreateSchema.parse(input);
-  // GBP / LSA ids also go into ClientDataSourceId, in the same transaction.
-  const idFields = idFieldsOf(parsed);
-  const created = idFields
-    ? await prisma.$transaction(async (tx) => {
-        const row = await tx.clientAccount.create({ data: parsed });
-        await syncClientDataSourceIds(tx, row.id, idFields);
-        return row;
-      })
-    : await prisma.clientAccount.create({ data: parsed });
-  // New clients get their Vaultwarden collection right away (best-effort, async).
-  afterClientCreated(created.id);
-  // Push down to the magnet warehouse so analytics can resolve it.
-  await syncClientAccountToMagnet(created);
+  const created = await createClientRecord(parsed);
   revalidatePath("/analytics/clients");
   revalidatePath("/analytics");
   return returnWithProject(created.id);
