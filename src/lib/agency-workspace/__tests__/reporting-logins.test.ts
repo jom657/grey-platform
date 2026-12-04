@@ -2,11 +2,13 @@
  * @jest-environment node
  */
 // Task 6: agency reporting logins (connect, store, token) and who may start the connect.
+const users: Record<string, { role: string; isActive: boolean }> = {};
 const rows: Record<string, { id: string; agencyId: string; accountEmail: string; status: string; lastError: string | null; secretsEnc: string; oauthClientId: string | null; scopes: string[] }> = {};
 
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
+    user: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => users[where.id] ?? null) },
     agencyGoogleLogin: {
       findMany: jest.fn(async ({ where }: { where: { agencyId: string } }) =>
         Object.values(rows).filter((r) => r.agencyId === where.agencyId),
@@ -38,8 +40,6 @@ jest.mock("@/lib/notifications/discord", () => ({ notifyDiscord: jest.fn(async (
 const portalAuth = jest.fn();
 const authFn = jest.fn();
 jest.mock("@/lib/auth", () => ({ portalAuth, auth: authFn, agencyAuth: jest.fn() }));
-const requireAdminOrManager = jest.fn();
-jest.mock("@/lib/agents/auth", () => ({ requireAdminOrManager }));
 
 import prisma from "@/lib/prisma";
 import {
@@ -61,6 +61,7 @@ const fetchMock = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
   for (const k of Object.keys(rows)) delete rows[k];
+  for (const k of Object.keys(users)) delete users[k];
   clearLoginCache();
   process.env.AUTH_SECRET = "test-secret";
   process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
@@ -112,16 +113,31 @@ describe("startReportingLogin", () => {
     expect(url).toContain("accounts.google.com");
     expect(verifyReportingLoginState(state)).toEqual({ agencyId: "agA", userId: "s1", host: "portal" });
   });
-  it("a team admin or manager succeeds with an admin state", async () => {
+  it.each(["ADMIN", "MANAGER"])("an active team %s succeeds with an admin state", async (role) => {
     portalAuth.mockResolvedValue(null);
-    requireAdminOrManager.mockResolvedValue({ userId: "t1", role: "MANAGER" });
+    authFn.mockResolvedValue({ user: { id: "t1" } });
+    users.t1 = { role, isActive: true };
     const { url } = await startReportingLogin("agA");
     const state = new URL(url).searchParams.get("state") as string;
     expect(verifyReportingLoginState(state)).toEqual({ agencyId: "agA", userId: "t1", host: "admin" });
   });
-  it("a team MEMBER (or nobody signed in) is refused", async () => {
+  it("a team MEMBER is refused", async () => {
     portalAuth.mockResolvedValue(null);
-    requireAdminOrManager.mockRejectedValue(new Error("Forbidden: internal team role required"));
+    authFn.mockResolvedValue({ user: { id: "t1" } });
+    users.t1 = { role: "MEMBER", isActive: true };
+    await expect(startReportingLogin("agA")).rejects.toThrow("Forbidden");
+  });
+  it("an inactive ADMIN is refused", async () => {
+    portalAuth.mockResolvedValue(null);
+    authFn.mockResolvedValue({ user: { id: "t1" } });
+    users.t1 = { role: "ADMIN", isActive: false };
+    await expect(startReportingLogin("agA")).rejects.toThrow("Forbidden");
+  });
+  it("nobody signed in, or an unknown user, is refused", async () => {
+    portalAuth.mockResolvedValue(null);
+    authFn.mockResolvedValue(null);
+    await expect(startReportingLogin("agA")).rejects.toThrow("Forbidden");
+    authFn.mockResolvedValue({ user: { id: "ghost" } });
     await expect(startReportingLogin("agA")).rejects.toThrow("Forbidden");
   });
 });

@@ -29,6 +29,7 @@ import {
   hasWorkingConnection,
   saveClientGrant,
 } from "@/lib/agencies/sign-in-links";
+import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { saveReportingLogin } from "@/lib/agency-workspace/reporting-logins";
 import { dropClientLoginToken } from "@/lib/platform/client-login";
 import { agencyFixSelectors, clientFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
@@ -171,9 +172,9 @@ async function fromReportingLogin(state: ReportingLoginState, code: string | nul
     allowed = !!me && me.userId === state.userId && me.agencyId === state.agencyId;
   } else {
     const session = await auth();
+    // Active ADMIN or MANAGER only (not MEMBER), the same check as startReportingLogin.
     if (session?.user?.id && session.user.id === state.userId) {
-      const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
-      allowed = user?.role === "ADMIN" || user?.role === "MANAGER" || user?.role === "MEMBER";
+      allowed = await teamMayConnectReportingLogin(session.user.id);
     }
   }
   if (!allowed || !code) return back("error");

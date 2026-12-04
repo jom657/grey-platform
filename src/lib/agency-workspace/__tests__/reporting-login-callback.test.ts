@@ -2,10 +2,11 @@
  * @jest-environment node
  */
 // Task 6: the Google callback's reporting-login branch checks who is signed in before exchanging the code.
+const userRow: { value: { role: string; isActive: boolean } | null } = { value: { role: "ADMIN", isActive: true } };
 const authFn = jest.fn();
 const agencyAuth = jest.fn();
 jest.mock("@/lib/auth", () => ({ auth: authFn, agencyAuth, portalAuth: jest.fn() }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { user: { findUnique: jest.fn(async () => ({ role: "ADMIN" })) }, agency: { findUnique: jest.fn() } } }));
+jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { user: { findUnique: jest.fn(async () => userRow.value) }, agency: { findUnique: jest.fn() } } }));
 jest.mock("@/lib/app-url", () => ({ appUrl: (p: string) => new URL(p, "https://app.example.test") }));
 jest.mock("@/lib/agencies/connections", () => ({ saveConnection: jest.fn() }));
 jest.mock("@/lib/agencies/google", () => ({ clearAgencyGoogleCache: jest.fn() }));
@@ -31,6 +32,7 @@ const loc = (r: Response) => r.headers.get("location") ?? "";
 
 beforeEach(() => {
   jest.clearAllMocks();
+  userRow.value = { role: "ADMIN", isActive: true };
   process.env.AUTH_SECRET = "test-secret";
   exchange.mockResolvedValue({ refreshToken: "rt", accessToken: null, email: "a@a.test", oauthClientId: "plat-id" });
   saveReportingLogin.mockResolvedValue("agl1");
@@ -62,6 +64,24 @@ describe("reporting login callback", () => {
     const r = await GET(req(signReportingLoginState({ agencyId: "agA", userId: "t1", host: "admin" })));
     expect(loc(r)).toContain("/admin/agencies/agA/add-clients");
     expect(loc(r)).toContain("google=ok");
+  });
+  it("admin: a MANAGER also saves", async () => {
+    authFn.mockResolvedValue({ user: { id: "t1" } });
+    userRow.value = { role: "MANAGER", isActive: true };
+    const r = await GET(req(signReportingLoginState({ agencyId: "agA", userId: "t1", host: "admin" })));
+    expect(loc(r)).toContain("google=ok");
+  });
+  it.each([
+    ["a MEMBER", { role: "MEMBER", isActive: true }],
+    ["an inactive ADMIN", { role: "ADMIN", isActive: false }],
+    ["an unknown user", null],
+  ])("admin: %s is refused with google=error and nothing saved", async (_n, row) => {
+    authFn.mockResolvedValue({ user: { id: "t1" } });
+    userRow.value = row;
+    const r = await GET(req(signReportingLoginState({ agencyId: "agA", userId: "t1", host: "admin" })));
+    expect(loc(r)).toContain("google=error");
+    expect(exchange).not.toHaveBeenCalled();
+    expect(saveReportingLogin).not.toHaveBeenCalled();
   });
   it("admin: nobody signed in, or someone else, saves nothing", async () => {
     authFn.mockResolvedValue(null);
