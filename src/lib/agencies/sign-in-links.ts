@@ -13,9 +13,8 @@ import prisma from "@/lib/prisma";
 import { encryptKey } from "@/lib/agents/security/crypto";
 import { AgencyConnectionError } from "./connections";
 import { ClientLoginError, pickLogin } from "@/lib/platform/client-login";
-import { platformGoogleClient } from "@/lib/platform/google";
 import { isClientGoogleService, type ClientGoogleService } from "./constants";
-import { googleReconnectNeeded, type AgencyGoogleService } from "./google-oauth";
+import { googleReconnectNeeded, oauthClientFor, type AgencyGoogleService } from "./google-oauth";
 
 export const SIGN_IN_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Marks an OAuth state that came from a link rather than a signed-in team member. */
@@ -187,7 +186,7 @@ export async function createClientSignInLink(input: {
   if (!isClientGoogleService(input.service)) {
     return { ok: false, error: "Client sign-in links work for GBP, Google Ads, Analytics and Search Console only" };
   }
-  if (!platformGoogleClient()) return { ok: false, error: "Google sign-in isn't set up in this environment" };
+  if (!oauthClientFor(input.service)) return { ok: false, error: "Google sign-in isn't set up in this environment" };
   const client = await prisma.clientAccount.findUnique({
     where: { id: input.clientAccountId },
     select: { id: true, agencyId: true },
@@ -246,12 +245,12 @@ export async function saveClientGrant(
   });
   if (existing) {
     if (working(service, existing)) return false;
-    const platformId = platformGoogleClient()?.id ?? "";
+    const platformId = oauthClientFor(service)?.id ?? "";
     const { count } = await prisma.clientConnection.updateMany({
       where: {
         clientAccountId,
         service,
-        // Only a row that isn't working: not CONNECTED, or not on the platform client.
+        // Only a row that isn't working: not CONNECTED, or not on the service's OAuth client.
         OR: [{ status: { not: "CONNECTED" } }, { oauthClientId: null }, { oauthClientId: { not: platformId } }],
       },
       data,

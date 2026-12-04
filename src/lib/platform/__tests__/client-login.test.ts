@@ -92,6 +92,7 @@ import prisma from "@/lib/prisma";
 import { notifyDiscord } from "@/lib/notifications/discord";
 import { ClientLoginError, clearLoginCache, resolveClientLogin, type GoogleService } from "../client-login";
 import { clearPlatformGoogleCache, PLATFORM_GOOGLE_SCOPES } from "../google";
+import { clearPlatformGbpCache } from "../gbp-account";
 
 const MAGNET = "agency_magnet";
 const AGENCY_B = "agency_b";
@@ -150,6 +151,9 @@ beforeEach(() => {
   global.fetch = fetchMock as unknown as typeof fetch;
   clearLoginCache();
   clearPlatformGoogleCache();
+  clearPlatformGbpCache();
+  delete process.env.PLATFORM_GBP_CLIENT_ID;
+  delete process.env.PLATFORM_GBP_CLIENT_SECRET;
   process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
   process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
   process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN = "plat-dev-token";
@@ -448,4 +452,72 @@ it("grey scopes include analytics.readonly and adwords", () => {
       "https://www.googleapis.com/auth/adwords",
     ]),
   );
+});
+
+// The platform GBP account (PlatformConnection GOOGLE_GBP, the approved Cloud
+// project's OAuth client): the grey GBP step uses it first. Jom, 2026-12-05.
+describe("platform GBP account", () => {
+  const sentClientIds = () => fetchMock.mock.calls.map((c) => (c[1].body as URLSearchParams).get("client_id"));
+  beforeEach(() => {
+    process.env.PLATFORM_GBP_CLIENT_ID = "gbp-id";
+    process.env.PLATFORM_GBP_CLIENT_SECRET = "gbp-secret";
+  });
+
+  it("connected: grey GBP uses it, refreshed on the GBP client", async () => {
+    greyConnected();
+    state.platform.GOOGLE_GBP = { ...ok("gbp-rt"), accountEmail: "gbp@example.com" };
+    const login = await resolveClientLogin(C_B, "GOOGLE_GBP");
+    expect(login.kind).toBe("GREY");
+    expect(accessToken(login)).toBe("tok:gbp-rt");
+    expect(login.credentialKey).toBe("GREY:pc_GOOGLE_GBP");
+    expect(sentClientIds()).toEqual(["gbp-id"]);
+  });
+
+  it("other services keep the platform Google account", async () => {
+    greyConnected();
+    state.platform.GOOGLE_GBP = ok("gbp-rt");
+    const login = await resolveClientLogin(C_B, "GOOGLE_GA");
+    expect(accessToken(login)).toBe("tok:grey-rt");
+    expect(sentClientIds()).toEqual(["plat-id"]);
+  });
+
+  it("not connected: grey GBP falls back to the platform Google account", async () => {
+    greyConnected();
+    const login = await resolveClientLogin(C_MAGNET, "GOOGLE_GBP");
+    expect(accessToken(login)).toBe("tok:grey-rt");
+  });
+
+  it("BROKEN: stops the walk, the platform Google account is never used", async () => {
+    greyConnected();
+    state.platform.GOOGLE_GBP = broken("gbp-rt");
+    expect(await codeOf(resolveClientLogin(C_B, "GOOGLE_GBP"))).toBe("broken");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("an agency's own GBP login still comes first, and must be on the GBP client", async () => {
+    state.platform.GOOGLE_GBP = ok("gbp-rt");
+    agencyConn(AGENCY_B, "GOOGLE_GBP", { ...ok("agency-b-rt"), oauthClientId: "gbp-id" });
+    const login = await resolveClientLogin(C_B, "GOOGLE_GBP");
+    expect(login.kind).toBe("AGENCY");
+    expect(sentClientIds()).toEqual(["gbp-id"]);
+    agencyConn(AGENCY_B, "GOOGLE_GBP", ok("agency-b-rt")); // made on the platform client
+    clearLoginCache();
+    expect(await codeOf(resolveClientLogin(C_B, "GOOGLE_GBP"))).toBe("broken");
+  });
+
+  it("a client's own GBP login refreshes on the GBP client", async () => {
+    clientConn(C_B, "GOOGLE_GBP", { ...ok("client-b-rt"), oauthClientId: "gbp-id" });
+    const login = await resolveClientLogin(C_B, "GOOGLE_GBP");
+    expect(login.kind).toBe("CLIENT");
+    expect(sentClientIds()).toEqual(["gbp-id"]);
+  });
+});
+
+describe("platform GBP account without its OAuth client", () => {
+  it("is skipped: grey GBP uses the platform Google account", async () => {
+    greyConnected();
+    state.platform.GOOGLE_GBP = broken("gbp-rt");
+    const login = await resolveClientLogin(C_B, "GOOGLE_GBP");
+    expect(accessToken(login)).toBe("tok:grey-rt");
+  });
 });

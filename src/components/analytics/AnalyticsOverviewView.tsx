@@ -50,6 +50,17 @@ import {
 } from "@/actions/analytics";
 import type { AnalyticsWindow, CustomRange } from "@/lib/analytics/types";
 
+/** Sources the agency portal never shows: live or paid-on-demand panels, HighLevel, team-only presence. */
+const AGENCY_HIDDEN_SOURCES: ReadonlySet<SourceId> = new Set<SourceId>([
+  "bing",
+  "ghl",
+  "local",
+  "siteHealth",
+  "llmVisibility",
+  "rankTracker",
+  "backlinks",
+]);
+
 /** Stable cache key combining window + custom range + clientId so the effect re-runs when any change. */
 function cacheKey(
   window: AnalyticsWindow,
@@ -68,7 +79,11 @@ export function AnalyticsOverviewView({
   initialClientId = null,
   clientOptions = [],
   lockedClientIds = null,
+  viewer = "team",
 }: {
+  /** "agency" is the agency portal: no Bing, live LSA panel, HighLevel, "Open in" links,
+   *  on-demand paid panels or team-only widgets and links. */
+  viewer?: "team" | "agency";
   initial: AnalyticsOverview;
   initialClientId?: string | null;
   clientOptions?: ClientFilterOption[];
@@ -78,6 +93,7 @@ export function AnalyticsOverviewView({
   lockedClientIds?: string[] | null;
 }) {
   const isLocked = lockedClientIds != null && lockedClientIds.length > 0;
+  const isAgency = viewer === "agency";
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -85,9 +101,10 @@ export function AnalyticsOverviewView({
   const [data, setData] = useState<AnalyticsOverview>(initial);
   const [customRange, setCustomRange] = useState<CustomRange | undefined>(undefined);
   const [clientId, setClientId] = useState<string | null>(initialClientId);
-  const [activeSource, setActiveSource] = useState<SourceId>(() =>
-    parseSourceId(searchParams.get("source"))
-  );
+  const [activeSource, setActiveSource] = useState<SourceId>(() => {
+    const parsed = parseSourceId(searchParams.get("source"));
+    return isAgency && AGENCY_HIDDEN_SOURCES.has(parsed) ? "overview" : parsed;
+  });
   const [detailed, setDetailed] = useState<{
     result: DetailedAnalyticsResult | null;
     forKey: string | null;
@@ -138,7 +155,7 @@ export function AnalyticsOverviewView({
 
   useEffect(() => {
     // Overall Analysis is a cross-client narrative — skip it when filtering to a single client.
-    if (filteringByClient) {
+    if (filteringByClient || isAgency) {
       setOverall({ result: null, forKey: dataKey, error: null });
       return;
     }
@@ -155,7 +172,7 @@ export function AnalyticsOverviewView({
     return () => {
       cancelled = true;
     };
-  }, [data.window, customRange, dataKey, filteringByClient]);
+  }, [data.window, customRange, dataKey, filteringByClient, isAgency]);
 
   const detailedLoading = detailed.forKey !== dataKey;
   const detailedResult = detailed.forKey === dataKey ? detailed.result : null;
@@ -192,7 +209,7 @@ export function AnalyticsOverviewView({
 
   useEffect(() => {
     // Client Health ranks the whole book — skip when filtering to one client.
-    if (filteringByClient) {
+    if (filteringByClient || isAgency) {
       setHealth({ result: null, forKey: dataKey, error: null });
       return;
     }
@@ -209,7 +226,7 @@ export function AnalyticsOverviewView({
     return () => {
       cancelled = true;
     };
-  }, [data.window, customRange, dataKey, filteringByClient]);
+  }, [data.window, customRange, dataKey, filteringByClient, isAgency]);
 
   const syncUrl = (
     next: { clientId?: string | null; source?: SourceId } = {}
@@ -346,7 +363,13 @@ export function AnalyticsOverviewView({
         </div>
       </div>
 
-      {!data.configured && (
+      {!data.configured && isAgency && (
+        <p className="rounded-2xl border border-border/60 bg-card px-5 py-6 text-center text-sm text-muted-foreground">
+          Analytics is unavailable right now. Please try again in a few minutes.
+        </p>
+      )}
+
+      {!data.configured && !isAgency && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/8 px-4 py-3 text-[12.5px] text-amber-700 dark:text-amber-300">
           Analytics is not configured. Set{" "}
           <code className="px-1 py-0.5 rounded bg-amber-500/15 text-[11.5px]">ANALYTICS_READER_URL</code> and{" "}
@@ -357,9 +380,9 @@ export function AnalyticsOverviewView({
 
       {data.agencyEmpty && (
         <div className="rounded-2xl border border-border/60 bg-card px-4 py-10 text-center">
-          <p className="text-[14px] font-semibold">No analytics for this agency yet</p>
+          <p className="text-[14px] font-semibold">{isAgency ? "No analytics yet" : "No analytics for this agency yet"}</p>
           <p className="mt-1 text-[12.5px] text-muted-foreground">
-            None of its clients have analytics turned on.
+            {isAgency ? "Add a client to see its analytics here." : "None of its clients have analytics turned on."}
           </p>
         </div>
       )}
@@ -372,7 +395,7 @@ export function AnalyticsOverviewView({
              dashboard). Hide the tab on the all-clients view; reveal it once
              a client is selected and we know the data exists. */
           hiddenIds={(() => {
-            const hidden = new Set<SourceId>();
+            const hidden = new Set<SourceId>(isAgency ? AGENCY_HIDDEN_SOURCES : []);
             // Site Health (PageSpeed) + AI Visibility (LLM queries) are
             // single-client only.
             if (!filteringByClient) {
@@ -399,10 +422,10 @@ export function AnalyticsOverviewView({
       {/* ────────────── Overview body ────────────── */}
       {data.configured && !data.agencyEmpty && activeSource === "overview" && (
         <div className="fade-up space-y-6 sm:space-y-8">
-          {!filteringByClient && overallResult?.analysis && (
+          {!filteringByClient && !isAgency && overallResult?.analysis && (
             <AiInsightBanner analysis={overallResult.analysis} />
           )}
-          {!filteringByClient && data.unlinkedClientCount > 0 && (
+          {!filteringByClient && !isAgency && data.unlinkedClientCount > 0 && (
             <div className="rounded-2xl border border-border/60 bg-muted/30 px-4 py-3 text-[12.5px] text-muted-foreground">
               <span className="font-medium text-foreground">
                 {data.unlinkedClientCount}
@@ -456,11 +479,12 @@ export function AnalyticsOverviewView({
               detailed={detailedPayload}
               links={filteringByClient ? localPresenceForView?.links ?? null : null}
               loading={detailedLoading}
+              hideSources={isAgency ? AGENCY_HIDDEN_SOURCES : undefined}
               onJumpTo={handleSourceChange}
             />
           </section>
 
-          {!filteringByClient && (
+          {!filteringByClient && !isAgency && (
             <section id="overall-analysis" className="space-y-4 scroll-mt-6">
               <div className="flex items-center gap-3 flex-wrap">
                 <div className="flex items-center gap-2 min-w-0">
@@ -549,7 +573,7 @@ export function AnalyticsOverviewView({
             </section>
           )}
 
-          {!filteringByClient && (
+          {!filteringByClient && !isAgency && (
             <section id="client-health" className="space-y-4 scroll-mt-6">
               <div className="flex items-center gap-3">
                 <p className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-primary">
@@ -591,6 +615,7 @@ export function AnalyticsOverviewView({
               clientId={clientId}
               meta={sourceMeta}
               scopeLabel={scopeLabel}
+              agency={isAgency}
             />
           ) : detailedLoading ? (
             <>
@@ -623,8 +648,9 @@ function SourceSectionRenderer({
   detailed,
   localPresence,
   clientId,
-  meta,
+  meta: metaIn,
   scopeLabel,
+  agency = false,
 }: {
   sourceId: SourceId;
   detailed: NonNullable<DetailedAnalyticsResult>["detailed"];
@@ -632,7 +658,11 @@ function SourceSectionRenderer({
   clientId: string | null;
   meta: import("./source-registry").SourceMeta;
   scopeLabel?: string;
+  agency?: boolean;
 }) {
+  // Agency portal: no "Open in" links and no live LSA panel (an empty id list hides it).
+  const meta = agency ? { ...metaIn, openInUrl: undefined } : metaIn;
+  if (agency) detailed = { ...detailed, lsa: { ...detailed.lsa, customerIds: [] } };
   switch (sourceId) {
     case "fb":
       return <FacebookAdsView data={detailed.fbAds} meta={meta} scopeLabel={scopeLabel} />;

@@ -5,8 +5,9 @@
 // the team on the reader login, CLIENT users on the tenant login of their
 // client's agency. tool:analytics is enforced in loadStoreClients.
 import type { Prisma } from "@prisma/client";
-import { auth } from "@/lib/auth";
+import { auth, portalAuth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { loadPortalStoreClients, withoutHighLevel } from "@/lib/portal/analytics";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import {
   emptyDetailedAnalytics,
@@ -26,6 +27,7 @@ import {
 import { resolveWindow } from "@/lib/analytics/window";
 import { buildClientHealth, emptyClientHealth } from "@/lib/analytics/health-score";
 import { buildOverallAnalysis, computeClientHeadline, emptyOverallAnalysis } from "@/lib/analytics/analysis";
+import { buildAgencySummary, type AgencySummaryRow } from "@/lib/analytics/agency-summary";
 import { isPageSpeedConfigured, fetchSiteHealth } from "@/lib/pagespeed/api";
 import type { PsiStrategy, SiteHealthResult, SiteHealthData } from "@/lib/pagespeed/types";
 import { buildVisibility, type LlmVisibilityResult, type LlmVisibilityData } from "@/lib/agents/llm-visibility";
@@ -48,8 +50,10 @@ export type { PlatformLinks } from "@/lib/analytics/types";
 
 /** Access scope for the analytics surface.
  *  - `admin`  ADMIN / MANAGER: every client (within the agency switcher's view)
- *  - `client` CLIENT: only the ClientAccounts of projects that list them */
-type AnalyticsAccess = { kind: "admin" } | { kind: "client"; clientIds: string[] };
+ *  - `client` CLIENT: only the ClientAccounts of projects that list them
+ *  - `agency` the agency portal (an AGENCY user, or a platform ADMIN previewing
+ *    the agency, read-only): only that agency's clients, on the tenant login */
+type AnalyticsAccess = { kind: "admin" } | { kind: "client"; clientIds: string[] } | { kind: "agency"; agencyId: string };
 
 async function clientIdsOfUser(userId: string): Promise<string[]> {
   const projects = await prisma.project.findMany({
@@ -61,7 +65,16 @@ async function clientIdsOfUser(userId: string): Promise<string[]> {
 
 async function requireAnalyticsAccess(): Promise<AnalyticsAccess> {
   const session = await auth();
-  if (!session?.user?.id) throw new Error("Unauthorized");
+  if (!session?.user?.id) {
+    // auth() is null for AGENCY users: the portal's own login. agencyId comes from it only.
+    const portal = await portalAuth();
+    if (portal) return { kind: "agency", agencyId: portal.agencyId };
+    throw new Error("Unauthorized");
+  }
+  // A platform ADMIN previewing an agency: the preview cookie is scoped to /portal,
+  // so this only matches calls made from portal pages (read-only by construction).
+  const preview = await portalAuth();
+  if (preview?.preview) return { kind: "agency", agencyId: preview.agencyId };
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
   const role = user?.role ?? "";
   if (role === "ADMIN" || role === "MANAGER") return { kind: "admin" };
@@ -72,7 +85,8 @@ async function requireAnalyticsAccess(): Promise<AnalyticsAccess> {
 /** A caller-supplied client id the user may see; CLIENT users fall back to their first client. */
 function effectiveClientId(access: AnalyticsAccess, requested: string | null | undefined): string | null {
   const id = typeof requested === "string" && requested.trim() ? requested.trim() : null;
-  if (access.kind === "admin") return id;
+  // Agency: ownership is checked against the agency's own list in clientsInView.
+  if (access.kind === "admin" || access.kind === "agency") return id;
   if (access.clientIds.length === 0) return null;
   return id != null && access.clientIds.includes(id) ? id : access.clientIds[0];
 }
@@ -90,6 +104,17 @@ async function clientsInView(
   access: AnalyticsAccess,
   clientId: string | null
 ): Promise<{ clients: StoreClient[]; agencyEmpty: boolean; store: ReadAccess | null }> {
+  if (access.kind === "agency") {
+    // Only the agency's own clients (tenantDb). A client id that isn't theirs finds nothing
+    // and falls back to the overview, never to that client's data. HighLevel and CallRail
+    // aren't part of the portal, so they're dropped before any read.
+    const own = clientId != null ? await loadPortalStoreClients(access.agencyId, { clientId }) : null;
+    const found = own?.find((c) => c.id === clientId);
+    const clients = found ? [found] : await loadPortalStoreClients(access.agencyId, { activeOnly: true });
+    if (!clients || clients.length === 0) return { clients: [], agencyEmpty: true, store: null };
+    const readable = clients.map(withoutHighLevel);
+    return { clients: readable, agencyEmpty: false, store: storeAccessFor(clients, { team: false }) };
+  }
   if (access.kind === "client") {
     if (clientId == null || !access.clientIds.includes(clientId)) return { clients: [], agencyEmpty: true, store: null };
     const clients = await loadStoreClients({ id: clientId });
@@ -269,7 +294,8 @@ export async function getAnalyticsOverview(
   const [kpis, rows, lookup] = await Promise.all([
     withStore(store, (q) => readKpis(q, clients, range)),
     withStore(store, (q) => readClientRows(q, clients, range)),
-    projectLookup(clients.map((c) => c.id)),
+    // The agency portal has no team projects to link to.
+    access.kind === "agency" ? Promise.resolve(new Map<string, { projectId: string; projectName: string }>()) : projectLookup(clients.map((c) => c.id)),
   ]);
   const rowsOut: ClientRow[] = rows
     .map((r) => ({
@@ -285,7 +311,7 @@ export async function getAnalyticsOverview(
     windowLabel,
     kpis,
     clients: rowsOut,
-    unlinkedClientCount: rowsOut.filter((c) => !c.projectId).length,
+    unlinkedClientCount: access.kind === "agency" ? 0 : rowsOut.filter((c) => !c.projectId).length,
   };
 }
 
@@ -302,8 +328,13 @@ export async function getDetailedOverview(
 
   const { clients, agencyEmpty, store } = await clientsInView(access, scoped);
   if (agencyEmpty || !store) return { configured: true, window, windowLabel, detailed: emptyDetailedAnalytics("All clients") };
-  const label = scoped != null ? clients[0]?.businessName ?? "Client" : "All clients";
-  const detailed = await withStore(store, (q) => readDetailed(q, clients, range, label));
+  const label =
+    scoped == null
+      ? "All clients"
+      : access.kind === "agency" && !(clients.length === 1 && clients[0].id === scoped)
+        ? "All clients" // not this agency's client: the overview
+        : clients[0]?.businessName ?? "Client";
+  const detailed = await withStore(store, (q) => readDetailed(q, clients, range, label, { live: access.kind !== "agency" }));
   return { configured: true, window, windowLabel, detailed };
 }
 
@@ -316,7 +347,8 @@ export async function getOverallAnalysis(
   const access = await requireAnalyticsAccess();
   const { window, range, windowLabel } = windowOf(windowKey, customRange);
   const configured = isStoreConfigured();
-  if (access.kind === "client" || !configured) {
+  if (access.kind === "client" || access.kind === "agency" || !configured) {
+    // Portfolio narrative links into team projects: team only.
     return { configured, window, windowLabel, analysis: emptyOverallAnalysis(windowLabel) };
   }
   const { clients, agencyEmpty, store } = await clientsInView(access, effectiveClientId(access, clientId));
@@ -334,12 +366,36 @@ export async function getClientHealth(
   const access = await requireAnalyticsAccess();
   const { window, range, windowLabel } = windowOf(windowKey, customRange);
   const configured = isStoreConfigured();
-  if (access.kind === "client" || !configured) {
+  if (access.kind === "client" || access.kind === "agency" || !configured) {
     return { configured, window, windowLabel, health: emptyClientHealth(windowLabel) };
   }
   const { clients, agencyEmpty, store } = await clientsInView(access, effectiveClientId(access, clientId));
   if (agencyEmpty || !store) return { configured, window, windowLabel, health: emptyClientHealth(windowLabel) };
   return { configured, window, windowLabel, health: await healthFor(store, clients, range, windowLabel) };
+}
+
+// ── All agencies: the per-agency summary ─────────────────────────────────────
+
+export type AgencySummaryResult = {
+  configured: boolean;
+  windowLabel: string;
+  rows: AgencySummaryRow[];
+};
+
+/**
+ * One row per agency (all agencies, on purpose: the switcher is display only),
+ * from every active analytics client's Health Score. ADMIN / MANAGER only.
+ */
+export async function getAgencySummary(windowKey: AnalyticsWindow = "30d"): Promise<AgencySummaryResult> {
+  const access = await requireAnalyticsAccess();
+  if (access.kind !== "admin") throw new Error("Forbidden");
+  const { range, windowLabel } = windowOf(windowKey);
+  const agencies = await prisma.agency.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
+  if (!isStoreConfigured()) return { configured: false, windowLabel, rows: buildAgencySummary(agencies, [], new Map()) };
+  const clients = await loadStoreClients({ status: "ACTIVE" });
+  const health = clients.length ? await healthFor({ kind: "team" }, clients, range, windowLabel) : null;
+  const owner = new Map(clients.map((c) => [c.id, c.agencyId]));
+  return { configured: true, windowLabel, rows: buildAgencySummary(agencies, health?.rows ?? [], owner) };
 }
 
 // ── Single client: connections and on-demand panels ─────────────────────────
@@ -354,12 +410,23 @@ export type LocalPresence = {
 };
 
 /** One client the caller may see (tool:analytics enforced), or a thrown Forbidden. */
-async function requireOneClient(clientId: string): Promise<StoreClient> {
-  return (await requireOneClientWithAccess(clientId)).client;
+async function requireOneClient(clientId: string, opts?: { teamOnly?: boolean }): Promise<StoreClient> {
+  return (await requireOneClientWithAccess(clientId, opts)).client;
 }
 
-async function requireOneClientWithAccess(clientId: string): Promise<{ client: StoreClient; access: AnalyticsAccess }> {
+/** `teamOnly`: the on-demand paid panels (Site Health, AI visibility, Rank tracker, Backlinks) refuse the agency portal. */
+async function requireOneClientWithAccess(
+  clientId: string,
+  opts: { teamOnly?: boolean } = {}
+): Promise<{ client: StoreClient; access: AnalyticsAccess }> {
   const access = await requireAnalyticsAccess();
+  if (access.kind === "agency") {
+    if (opts.teamOnly) throw new Error("Forbidden");
+    // Only this agency's client (tenantDb), without its HighLevel / CallRail sources.
+    const [own] = (await loadPortalStoreClients(access.agencyId, { clientId })) ?? [];
+    if (!own || own.id !== clientId) throw new Error("Forbidden: client not in your scope.");
+    return { client: withoutHighLevel(own), access };
+  }
   if (access.kind === "client" && !access.clientIds.includes(clientId)) {
     throw new Error("Forbidden: client not in your scope.");
   }
@@ -384,7 +451,7 @@ export async function getSiteHealth(
   strategy: PsiStrategy = "mobile",
   opts?: { refresh?: boolean }
 ): Promise<SiteHealthResult> {
-  const client = await requireOneClient(clientId);
+  const client = await requireOneClient(clientId, { teamOnly: true });
   if (!isPageSpeedConfigured()) return { configured: false, reason: "env-missing" };
   // Snapshots are keyed by the client's analytics key (AnalyticsSnapshot.magnetClientId column until C6c).
   if (!opts?.refresh) {
@@ -400,7 +467,7 @@ export async function getSiteHealth(
 
 /** AI Visibility for one client (LLM discovery questions). */
 export async function getLlmVisibility(clientId: string, opts?: { refresh?: boolean }): Promise<LlmVisibilityResult> {
-  const client = await requireOneClient(clientId);
+  const client = await requireOneClient(clientId, { teamOnly: true });
   if (!opts?.refresh) {
     const snap = await readSnapshot<LlmVisibilityData>(client.clientKey, "llm-visibility");
     if (snap) return { configured: true, ...snap.payload, fetchedAt: snap.fetchedAt.toISOString() };
@@ -420,7 +487,7 @@ export async function getLlmVisibility(clientId: string, opts?: { refresh?: bool
 
 /** Rank Tracker: live SERP positions for the client's top Search Console queries (from the store). */
 export async function getRankTracker(clientId: string, opts?: { refresh?: boolean }): Promise<RankTrackerResult> {
-  const { client, access } = await requireOneClientWithAccess(clientId);
+  const { client, access } = await requireOneClientWithAccess(clientId, { teamOnly: true });
   if (!isDataForSeoConfigured()) return { configured: false, reason: "no-key" };
   if (!opts?.refresh) {
     const snap = await readSnapshot<RankTrackerData>(client.clientKey, "rank-tracker");
@@ -439,7 +506,7 @@ export async function getRankTracker(clientId: string, opts?: { refresh?: boolea
 
 /** Backlink profile for one client's website (DataForSEO). */
 export async function getBacklinks(clientId: string, opts?: { refresh?: boolean }): Promise<BacklinksResult> {
-  const client = await requireOneClient(clientId);
+  const client = await requireOneClient(clientId, { teamOnly: true });
   if (!isDataForSeoConfigured()) return { configured: false, reason: "no-key" };
   if (!opts?.refresh) {
     const snap = await readSnapshot<BacklinksData>(client.clientKey, "backlinks");
@@ -457,6 +524,10 @@ export async function listAnalyticsClientsForPicker(): Promise<
   { id: string; businessName: string; clientName: string | null }[]
 > {
   const access = await requireAnalyticsAccess();
+  if (access.kind === "agency") {
+    const own = (await loadPortalStoreClients(access.agencyId, { activeOnly: true })) ?? [];
+    return own.map((c) => ({ id: c.id, businessName: c.businessName, clientName: null }));
+  }
   const where: Prisma.ClientAccountWhereInput =
     access.kind === "client" ? { id: { in: access.clientIds } } : clientScopeWhere(await getAgencyScope());
   const clients = await loadStoreClientNames(where);

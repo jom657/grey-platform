@@ -1,12 +1,17 @@
 import { buildSidebarNav } from "../sidebar-nav";
 import { isPathHidden } from "@/lib/platform/modules";
 
-const build = (role: string, enabled: string[] = [], extra: { features?: string[] | null; clientProjects?: boolean } = {}) =>
+const build = (
+  role: string,
+  enabled: string[] = [],
+  extra: { features?: string[] | null; clientProjects?: boolean; agencyView?: boolean } = {},
+) =>
   buildSidebarNav({
     userRole: role,
     hasClientProjects: extra.clientProjects ?? true,
     enabledFeatures: extra.features ?? null,
     isHidden: (h) => isPathHidden(h, enabled),
+    agencyView: extra.agencyView,
   });
 const hrefs = (items: Array<{ href: string }>) => items.map((i) => i.href);
 
@@ -20,15 +25,15 @@ describe("agency-first sidebar (team roles)", () => {
     expect(hrefs(nav.troubleshoot)).not.toContain("/templates");
   });
 
-  it("MANAGER also gets Clients and Analytics, still no settings", () => {
+  it("MANAGER also gets Analytics (no Clients in the all-agencies view), still no settings", () => {
     const nav = build("MANAGER");
-    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/health/onboarding", "/analytics/clients", "/analytics"]);
+    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/health/onboarding", "/analytics"]);
     expect(nav.settings).toEqual([]);
   });
 
   it("ADMIN gets the primary, troubleshoot and settings groups in the planned order", () => {
     const nav = build("ADMIN");
-    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/health/onboarding", "/analytics/clients", "/analytics"]);
+    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/health/onboarding", "/analytics"]);
     expect(hrefs(nav.troubleshoot)).toEqual([
       "/tools/content", "/tools/gbp", "/tools/seo-fixes", "/tools/lsa", "/projects", "/templates", "/my-tasks",
     ]);
@@ -47,9 +52,27 @@ describe("agency-first sidebar (team roles)", () => {
     for (const h of ["/tools/photos", "/admin/api-keys"]) expect(all).toContain(h);
   });
 
-  it("an agency view drops Projects, Templates, My Tasks and tools the agency lacks", () => {
+  it("a white-label agency's features still trim the tools", () => {
     const nav = build("ADMIN", [], { features: ["tool:content"] });
     expect(hrefs(nav.troubleshoot)).toEqual(["/tools/content"]);
+  });
+
+  it("agency view: ADMIN and MANAGER get only Clients and Analytics", () => {
+    for (const role of ["ADMIN", "MANAGER"]) {
+      for (const features of [null, ["tool:content", "tool:gbp"]]) {
+        const nav = build(role, [], { agencyView: true, features });
+        expect(hrefs(nav.primary)).toEqual(["/analytics/clients", "/analytics"]);
+        expect(nav.troubleshoot).toEqual([]);
+        expect(nav.settings).toEqual([]);
+        expect(nav.agentChildren).toEqual([]);
+      }
+    }
+  });
+
+  it("agency view: a MEMBER keeps Health, Agencies and Onboarding, nothing else", () => {
+    const nav = build("MEMBER", [], { agencyView: true });
+    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/health/onboarding"]);
+    expect(nav.troubleshoot).toEqual([]);
   });
 });
 

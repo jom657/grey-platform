@@ -1,33 +1,36 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Building2,
   Plus,
   Search,
-  Link2,
-  CircleDollarSign,
   Users,
   Plug,
   X,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { isPayingCoarse } from "@/lib/clients/coarse-billing";
+import {
+  CLIENTS_STATUS_OPTIONS,
+  CLIENTS_STAT_TILES,
+  PORTAL_ADD_FROM_GOOGLE_HREF,
+  clientsFeatureVisible,
+  type ClientsHost,
+} from "./clients-page-config";
 import { ClientsTable } from "./ClientsTable";
 import { ClientEditSheet } from "./ClientEditSheet";
 import { ClientBrainSheet } from "./ClientBrainSheet";
-import { CreateProjectModal } from "@/components/project/create-project-modal";
-import type {
-  ClientAccountWithProject,
-  HubProjectOption,
-} from "@/actions/clients";
+import type { ClientAccountWithProject } from "@/actions/clients";
 
 type StatusFilter = "all" | "active" | "archived";
-type LinkFilter = "all" | "linked" | "unlinked";
 
 /** True when the client has at least one connected marketing platform. */
+const tileLabel = (key: (typeof CLIENTS_STAT_TILES)[number]["key"]) =>
+  CLIENTS_STAT_TILES.find((t) => t.key === key)?.label ?? key;
+
 function hasIntegrations(c: ClientAccountWithProject): boolean {
   return [
     c.gaId,
@@ -42,48 +45,38 @@ function hasIntegrations(c: ClientAccountWithProject): boolean {
 
 export function ClientsAdminView({
   clients: initialClients,
-  projectOptions,
-  agencies,
-  defaultAgencyId,
-  isAdmin,
+  agencies = [],
+  defaultAgencyId = null,
+  host = "team",
 }: {
   clients: ClientAccountWithProject[];
-  projectOptions: HubProjectOption[];
-  agencies: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
-  defaultAgencyId: string | null;
-  isAdmin: boolean;
+  /** Team only: the portal's agency is the session's. */
+  agencies?: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
+  defaultAgencyId?: string | null;
+  host?: ClientsHost;
 }) {
+  const portal = host === "portal";
   const router = useRouter();
   const [, startTransition] = useTransition();
 
   const [clients, setClients] = useState(initialClients);
   const [filter, setFilter] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
-  const [link, setLink] = useState<LinkFilter>("all");
   const [connected, setConnected] = useState<"all" | "has">("all");
-  const [paying, setPaying] = useState<"all" | "yes">("all");
 
   const stats = useMemo(() => {
     let active = 0;
-    let linked = 0;
-    let paying = 0;
     let connected = 0;
     for (const c of clients) {
       if (c.status === "ACTIVE") active++;
-      if (c.linkedProject) linked++;
-      if (isPayingCoarse(c.billingStatusCoarse)) paying++;
       if (hasIntegrations(c)) connected++;
     }
-    return { total: clients.length, active, linked, paying, connected };
+    return { total: clients.length, active, connected };
   }, [clients]);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetMode, setSheetMode] = useState<"edit" | "create">("edit");
   const [selected, setSelected] = useState<ClientAccountWithProject | null>(null);
-  const [createProjectFor, setCreateProjectFor] = useState<{
-    id: string;
-    businessName: string;
-  } | null>(null);
   const [aiCtxOpen, setAiCtxOpen] = useState(false);
   const [aiCtxClient, setAiCtxClient] = useState<ClientAccountWithProject | null>(null);
 
@@ -108,10 +101,7 @@ export function ClientsAdminView({
     return clients.filter((c) => {
       if (status === "active" && c.status !== "ACTIVE") return false;
       if (status === "archived" && c.status === "ACTIVE") return false;
-      if (link === "linked" && !c.linkedProject) return false;
-      if (link === "unlinked" && c.linkedProject) return false;
       if (connected === "has" && !hasIntegrations(c)) return false;
-      if (paying === "yes" && !isPayingCoarse(c.billingStatusCoarse)) return false;
       if (!q) return true;
       return (
         c.businessName.toLowerCase().includes(q) ||
@@ -119,16 +109,13 @@ export function ClientsAdminView({
         (c.website ?? "").toLowerCase().includes(q)
       );
     });
-  }, [clients, filter, status, link, connected, paying]);
+  }, [clients, filter, status, connected]);
 
   const resetTileFilters = () => {
     setStatus("all");
-    setLink("all");
     setConnected("all");
-    setPaying("all");
   };
-  const allClear =
-    status === "all" && link === "all" && connected === "all" && paying === "all";
+  const allClear = status === "all" && connected === "all";
 
   const onEdit = (c: ClientAccountWithProject) => {
     setSheetMode("edit");
@@ -177,20 +164,29 @@ export function ClientsAdminView({
               Clients
             </h1>
             <p className="mt-1.5 text-[13px] text-muted-foreground">
-              The central record shared by Projects &amp; Analytics.
+              {portal
+                ? "Your clients and the accounts their reports come from."
+                : "The central record shared by Projects & Analytics."}
             </p>
           </div>
         </div>
-        <Button onClick={onCreate} className="gap-1.5 shadow-sm">
-          <Plus className="h-4 w-4" /> New client
-        </Button>
+        <div className="flex items-center gap-2">
+          {portal && (
+            <Link href={PORTAL_ADD_FROM_GOOGLE_HREF} className={cn(buttonVariants({ variant: "outline" }), "gap-1.5")}>
+              Add from Google
+            </Link>
+          )}
+          <Button onClick={onCreate} className="gap-1.5 shadow-sm">
+            <Plus className="h-4 w-4" /> New client
+          </Button>
+        </div>
       </div>
 
       {/* Stat tiles — click to filter */}
-      <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 gap-3">
         <StatTile
           icon={Users}
-          label="Total clients"
+          label={tileLabel("total")}
           value={stats.total}
           accent="primary"
           active={allClear}
@@ -198,35 +194,19 @@ export function ClientsAdminView({
         />
         <StatTile
           icon={Building2}
-          label="Active"
+          label={tileLabel("active")}
           value={stats.active}
           accent="emerald"
           active={status === "active"}
           onClick={() => setStatus(status === "active" ? "all" : "active")}
         />
         <StatTile
-          icon={Link2}
-          label="Linked to project"
-          value={stats.linked}
-          accent="sky"
-          active={link === "linked"}
-          onClick={() => setLink(link === "linked" ? "all" : "linked")}
-        />
-        <StatTile
           icon={Plug}
-          label="Integrations"
+          label={tileLabel("integrations")}
           value={stats.connected}
           accent="violet"
           active={connected === "has"}
           onClick={() => setConnected(connected === "has" ? "all" : "has")}
-        />
-        <StatTile
-          icon={CircleDollarSign}
-          label="Paying"
-          value={stats.paying}
-          accent="amber"
-          active={paying === "yes"}
-          onClick={() => setPaying(paying === "yes" ? "all" : "yes")}
         />
       </div>
 
@@ -261,21 +241,7 @@ export function ClientsAdminView({
           label="Status"
           value={status}
           onChange={(v) => setStatus(v as StatusFilter)}
-          options={[
-            { value: "all", label: "All" },
-            { value: "active", label: "Active" },
-            { value: "archived", label: "Cancelled" },
-          ]}
-        />
-        <SegPills
-          label="Link"
-          value={link}
-          onChange={(v) => setLink(v as LinkFilter)}
-          options={[
-            { value: "all", label: "All" },
-            { value: "linked", label: "Linked" },
-            { value: "unlinked", label: "Unlinked" },
-          ]}
+          options={CLIENTS_STATUS_OPTIONS}
         />
 
         <span className="ml-auto inline-flex items-center rounded-full border border-border/60 bg-card/40 px-2.5 py-1 text-[11.5px] text-muted-foreground tabular-nums">
@@ -289,18 +255,14 @@ export function ClientsAdminView({
       <div className="mt-4">
         <ClientsTable
           clients={filtered}
-          projectOptions={projectOptions}
           onEdit={onEdit}
           onEditAiContext={onEditAiContext}
-          onRefresh={refresh}
-          onCreateProject={(c) =>
-            setCreateProjectFor({ id: c.id, businessName: c.businessName })
-          }
-          isAdmin={isAdmin}
+          host={host}
         />
       </div>
 
       <ClientEditSheet
+        host={host}
         agencies={agencies}
         defaultAgencyId={defaultAgencyId}
         open={sheetOpen}
@@ -315,25 +277,15 @@ export function ClientsAdminView({
         }}
       />
 
-      <ClientBrainSheet
-        open={aiCtxOpen}
-        clientId={aiCtxClient?.id ?? null}
-        businessName={aiCtxClient?.businessName ?? ""}
-        onOpenChange={setAiCtxOpen}
-        onSaved={refresh}
-      />
-
-      <CreateProjectModal
-        hideTrigger
-        presetClient={createProjectFor ?? undefined}
-        open={!!createProjectFor}
-        onOpenChange={(o) => {
-          if (!o) {
-            setCreateProjectFor(null);
-            refresh();
-          }
-        }}
-      />
+      {clientsFeatureVisible(host, "brain") && (
+        <ClientBrainSheet
+          open={aiCtxOpen}
+          clientId={aiCtxClient?.id ?? null}
+          businessName={aiCtxClient?.businessName ?? ""}
+          onOpenChange={setAiCtxOpen}
+          onSaved={refresh}
+        />
+      )}
     </div>
   );
 }
@@ -344,9 +296,7 @@ const ACCENT: Record<
 > = {
   primary: { text: "text-primary", glow: "bg-primary/20", plate: "bg-primary/12 ring-primary/25", ring: "ring-primary/50" },
   emerald: { text: "text-emerald-400", glow: "bg-emerald-500/20", plate: "bg-emerald-500/12 ring-emerald-500/25", ring: "ring-emerald-500/50" },
-  sky: { text: "text-sky-400", glow: "bg-sky-500/20", plate: "bg-sky-500/12 ring-sky-500/25", ring: "ring-sky-500/50" },
   violet: { text: "text-violet-400", glow: "bg-violet-500/20", plate: "bg-violet-500/12 ring-violet-500/25", ring: "ring-violet-500/50" },
-  amber: { text: "text-amber-400", glow: "bg-amber-500/20", plate: "bg-amber-500/12 ring-amber-500/25", ring: "ring-amber-500/50" },
 };
 
 function StatTile({
@@ -415,7 +365,7 @@ function SegPills({
   label?: string;
   value: string;
   onChange: (v: string) => void;
-  options: { value: string; label: string }[];
+  options: readonly { value: string; label: string }[];
 }) {
   return (
     <div className="inline-flex items-center gap-2">

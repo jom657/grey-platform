@@ -52,6 +52,24 @@ const NOT_PORTAL_WRITES: Record<string, string> = {
   "actions/agency-preview.ts": "ADMIN starts/stops the preview itself (auth() + database role)",
 };
 
+/**
+ * Portal actions that only read: they use portalAuth() so a previewing admin can still see the
+ * data. Each must not write (no requirePortalWrite needed) and must read the session itself.
+ */
+const PORTAL_READS = new Set([
+  "listPortalClientAccounts",
+  "getPortalDataSources",
+  "listPortalVisibleProperties",
+]);
+
+/**
+ * Read-only action files shared with the team that also serve the portal through requireAnalyticsAccess():
+ * they have no writes at all (checked below), so there is no write guard to call.
+ */
+const READ_ONLY_SHARED: Record<string, string> = {
+  "actions/analytics.ts": "analytics reads: portalAuth() gives an agency (or a previewing admin) read access only",
+};
+
 const rel = (f: string) => path.relative(SRC, f).replace(/\\/g, "/");
 
 /** Exported functions and the text of each one's body (up to the next export). */
@@ -72,13 +90,26 @@ describe("every portal write calls the shared guard", () => {
     expect(src).not.toMatch(/\b(portalAuth|agencyAuth|tenantDb)\(/);
   });
 
-  it.each(portalActionFiles().filter((f) => !(rel(f) in NOT_PORTAL_WRITES)).map((f) => [rel(f), f]))(
+  it.each(Object.keys(READ_ONLY_SHARED))("%s (read-only, shared with the team) never writes", (file) => {
+    const src = fs.readFileSync(path.join(SRC, file), "utf8");
+    expect(src).not.toMatch(/\.(create|createMany|update|updateMany|delete|deleteMany|upsert)\(/);
+    expect(src).not.toMatch(/agencyAuth\(/);
+  });
+
+  it.each(portalActionFiles().filter((f) => !(rel(f) in NOT_PORTAL_WRITES) && !(rel(f) in READ_ONLY_SHARED)).map((f) => [rel(f), f]))(
     "%s: each exported action calls requirePortalWrite() and nothing reads agencyAuth() directly",
     (_rel, file) => {
       const src = fs.readFileSync(file as string, "utf8");
       const fns = exportedFunctions(src);
       expect(fns.length).toBeGreaterThan(0);
-      for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+      for (const fn of fns) {
+        if (PORTAL_READS.has(fn.name)) {
+          expect([fn.name, fn.body.includes("portalAuth(") || fn.body.includes("readerAgencyId(")]).toEqual([fn.name, true]);
+          expect(fn.body).not.toMatch(/\.(create|update|delete|upsert)\w*\(/);
+        } else {
+          expect([fn.name, fn.body.includes("requirePortalWrite(") || fn.body.includes("writerAgencyId(")]).toEqual([fn.name, true]);
+        }
+      }
       expect(src).not.toMatch(/\bagencyAuth\(/);
     },
   );

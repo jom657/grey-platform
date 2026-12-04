@@ -6,7 +6,7 @@
 // (Magnet's old ones, or before B4 recorded the client) is "reconnect needed":
 // shown on the cards and refused by the resolver (googleReconnectNeeded).
 import { signOAuthState, verifyOAuthState } from "@/lib/oauth-state";
-import { emailFromIdToken, platformGoogleClient } from "@/lib/platform/google";
+import { emailFromIdToken, platformGbpClient, platformGoogleClient } from "@/lib/platform/google";
 import { isClientGoogleService, type ClientGoogleService } from "./constants";
 
 export const AGENCY_GOOGLE_SERVICES = ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GMAIL", "GOOGLE_DRIVE"] as const;
@@ -18,10 +18,27 @@ export function isAgencyGoogleService(v: string | null): v is AgencyGoogleServic
 
 export { agencyMayConnect } from "./constants";
 
-/** Whether a Google grant was made on the platform OAuth client (unset platform client: never). */
-export function isPlatformGrant(oauthClientId: string | null | undefined): boolean {
-  const platform = platformGoogleClient();
-  return !!platform && !!oauthClientId && oauthClientId === platform.id;
+type OAuthClient = { id: string; secret: string };
+
+/**
+ * The OAuth client a service signs in and refreshes on. GBP uses its own client
+ * (PLATFORM_GBP_CLIENT_*, the Cloud project with Business Profile API access)
+ * when both values are set; everything else, and GBP without it, the platform
+ * client. Jom, 2026-12-05. Null when neither is set up (sign-in refused).
+ */
+export function oauthClientFor(service: string): OAuthClient | null {
+  if (service === "GOOGLE_GBP") return platformGbpClient() ?? platformGoogleClient();
+  return platformGoogleClient();
+}
+
+/**
+ * Whether a Google grant was made on the right OAuth client: the one
+ * `oauthClientFor(service)` names, or the platform client when no service is
+ * given (a reporting login). Unset client: never.
+ */
+export function isPlatformGrant(oauthClientId: string | null | undefined, service?: string): boolean {
+  const client = service ? oauthClientFor(service) : platformGoogleClient();
+  return !!client && !!oauthClientId && oauthClientId === client.id;
 }
 
 /**
@@ -30,7 +47,7 @@ export function isPlatformGrant(oauthClientId: string | null | undefined): boole
  * services are never flagged here (Meta and YouTube are Task F1).
  */
 export function googleReconnectNeeded(service: string, oauthClientId: string | null | undefined): boolean {
-  return service.startsWith("GOOGLE_") && !isPlatformGrant(oauthClientId);
+  return service.startsWith("GOOGLE_") && !isPlatformGrant(oauthClientId, service);
 }
 
 /**
@@ -49,13 +66,9 @@ const SCOPES: Record<AgencyGoogleService, string> = {
 };
 const PURPOSE = "agency-google";
 
-/**
- * The OAuth client for an agency sign-in and its token refreshes: the platform's
- * own client. Null when it isn't set up (sign-in refused).
- */
-export function googleClientFor(service: AgencyGoogleService): { id: string; secret: string } | null {
-  void service; // one client for every service; kept so callers name what they sign in to
-  return platformGoogleClient();
+/** The OAuth client for an agency sign-in and its token refreshes (see `oauthClientFor`). */
+export function googleClientFor(service: AgencyGoogleService): OAuthClient | null {
+  return oauthClientFor(service);
 }
 
 /** A client's own login: read access for the service, plus the address it signed in as. */
@@ -79,19 +92,19 @@ function redirectUri(): string {
 }
 
 export function buildAgencyGoogleAuthUrl(service: AgencyGoogleService, state: string): string {
-  return authUrl(SCOPES[service], state);
+  return authUrl(SCOPES[service], state, oauthClientFor(service));
 }
 
 export function buildClientGoogleAuthUrl(service: ClientGoogleService, state: string): string {
-  return authUrl(CLIENT_SCOPES[service], state);
+  return authUrl(CLIENT_SCOPES[service], state, oauthClientFor(service));
 }
 
 export function buildReportingLoginAuthUrl(state: string): string {
-  return authUrl(REPORTING_SCOPES, state);
+  // One grant for every service: stays on the platform client.
+  return authUrl(REPORTING_SCOPES, state, platformGoogleClient());
 }
 
-function authUrl(scope: string, state: string): string {
-  const client = platformGoogleClient();
+function authUrl(scope: string, state: string, client: OAuthClient | null): string {
   if (!client) throw new Error("Google sign-in isn't set up (PLATFORM_GOOGLE_CLIENT_*)");
   const qs = new URLSearchParams({
     client_id: client.id,
@@ -110,18 +123,22 @@ export type GoogleGrant = {
   refreshToken: string;
   accessToken: string | null;
   email: string | null;
-  /** The OAuth client the grant was made on (always the platform client). */
+  /** The OAuth client the grant was made on. */
   oauthClientId: string;
 };
 
-/** Code → grant, on the platform client (agency and client sign-ins alike). */
+/** Code → grant, on the service's OAuth client (`oauthClientFor`). */
 export async function exchangeAgencyGoogleCode(service: AgencyGoogleService, code: string): Promise<GoogleGrant> {
-  void service;
-  return exchangeGoogleCode(code);
+  return exchangeGoogleCode(code, oauthClientFor(service));
 }
 
-export async function exchangeGoogleCode(code: string): Promise<GoogleGrant> {
-  const client = platformGoogleClient();
+/** A client's own sign-in link: code → grant on the service's OAuth client. */
+export async function exchangeClientGoogleCode(service: ClientGoogleService, code: string): Promise<GoogleGrant> {
+  return exchangeGoogleCode(code, oauthClientFor(service));
+}
+
+/** Code → grant on `client` (default: the platform client, e.g. a reporting login). */
+export async function exchangeGoogleCode(code: string, client: OAuthClient | null = platformGoogleClient()): Promise<GoogleGrant> {
   if (!client) throw new Error("Google sign-in isn't set up (PLATFORM_GOOGLE_CLIENT_*)");
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",

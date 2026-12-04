@@ -5,7 +5,9 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/agents/auth";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { deletePlatformConnection, platformConnectionState, platformConnectionStatus } from "@/lib/platform/connections";
-import { clearPlatformGoogleCache, platformGoogleClient } from "@/lib/platform/google";
+import { clearLoginCache } from "@/lib/platform/client-login";
+import { clearPlatformGbpCache } from "@/lib/platform/gbp-account";
+import { clearPlatformGoogleCache, platformGbpClient, platformGoogleClient } from "@/lib/platform/google";
 
 export type PlatformAccountView = {
   configured: boolean;
@@ -15,12 +17,23 @@ export type PlatformAccountView = {
   updatedAt: string | null;
   /** The grey Google Ads manager's customer id (not a secret), or null when none is saved. */
   adsManagerId: string | null;
+  /** The platform GBP account (PLATFORM_GBP_CLIENT_*, PlatformConnection GOOGLE_GBP). */
+  gbp: {
+    configured: boolean;
+    accountEmail: string | null;
+    status: "CONNECTED" | "BROKEN" | null;
+    lastError: string | null;
+  };
 };
 
 /** What the card shows. Never the secrets. */
 export async function getPlatformAccount(): Promise<PlatformAccountView> {
   await requireAdmin();
-  const [row, ads] = await Promise.all([platformConnectionStatus("GOOGLE"), platformConnectionState("GOOGLE_ADS")]);
+  const [row, ads, gbp] = await Promise.all([
+    platformConnectionStatus("GOOGLE"),
+    platformConnectionState("GOOGLE_ADS"),
+    platformConnectionStatus("GOOGLE_GBP"),
+  ]);
   return {
     configured: !!platformGoogleClient(),
     accountEmail: row?.accountEmail ?? null,
@@ -28,6 +41,12 @@ export async function getPlatformAccount(): Promise<PlatformAccountView> {
     lastError: row?.lastError ?? null,
     updatedAt: row?.updatedAt.toISOString() ?? null,
     adsManagerId: ads?.secrets.managerCustomerId || null,
+    gbp: {
+      configured: !!platformGbpClient(),
+      accountEmail: gbp?.accountEmail ?? null,
+      status: gbp ? (gbp.status === "CONNECTED" ? "CONNECTED" : "BROKEN") : null,
+      lastError: gbp?.lastError ?? null,
+    },
   };
 }
 
@@ -43,6 +62,24 @@ export async function disconnectPlatformAccount(): Promise<{ ok: true } | { ok: 
   }
   await deletePlatformConnection("GOOGLE");
   clearPlatformGoogleCache();
+  clearAgencyGoogleCache();
+  revalidatePath("/admin/agencies");
+  return { ok: true };
+}
+
+/**
+ * Removes the platform GBP account. Grey GBP goes back to the platform Google
+ * account (which has no Business Profile access until Google approves it).
+ */
+export async function disconnectPlatformGbpAccount(): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await requireAdmin();
+  } catch {
+    return { ok: false, error: "Only admins can change the platform account" };
+  }
+  await deletePlatformConnection("GOOGLE_GBP");
+  clearPlatformGbpCache();
+  clearLoginCache();
   clearAgencyGoogleCache();
   revalidatePath("/admin/agencies");
   return { ok: true };

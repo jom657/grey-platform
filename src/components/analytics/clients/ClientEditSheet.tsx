@@ -51,6 +51,9 @@ import {
   clientAccountCreateSchema,
   type ClientAccountPatch,
 } from "@/lib/clients/schema";
+import { portalClientCreateSchema, portalClientPatchSchema } from "@/lib/clients/portal-schema";
+import { createPortalClient, updatePortalClient } from "@/actions/portal-clients";
+import { clientsFeatureVisible, type ClientsHost } from "./clients-page-config";
 import {
   updateClientAccount,
   createClientAccount,
@@ -146,11 +149,14 @@ export function ClientEditSheet({
   client,
   onSaved,
   onDeleted,
-  agencies,
-  defaultAgencyId,
+  agencies = [],
+  defaultAgencyId = null,
+  host = "team",
 }: {
-  agencies: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
-  defaultAgencyId: string | null;
+  agencies?: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
+  defaultAgencyId?: string | null;
+  /** Portal: the agency edits only the pick-only portal fields; everything else is hidden. */
+  host?: ClientsHost;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: Mode;
@@ -158,8 +164,14 @@ export function ClientEditSheet({
   onSaved: (saved: ClientAccountWithProject) => void;
   onDeleted?: (id: string) => void;
 }) {
-  const schema =
-    mode === "create" ? clientAccountCreateSchema.omit({ agencyId: true }) : clientAccountPatchSchema;
+  const portal = host === "portal";
+  const schema = portal
+    ? mode === "create"
+      ? portalClientCreateSchema
+      : portalClientPatchSchema
+    : mode === "create"
+      ? clientAccountCreateSchema.omit({ agencyId: true })
+      : clientAccountPatchSchema;
 
   const buildDefaults = (c: ClientAccountWithProject | null): FormShape =>
     c
@@ -226,7 +238,7 @@ export function ClientEditSheet({
   const [deleting, setDeleting] = useState(false);
 
   const onDelete = async () => {
-    if (!client) return;
+    if (!client || portal) return;
     setDeleting(true);
     try {
       await deleteClientAccount(client.id);
@@ -242,16 +254,19 @@ export function ClientEditSheet({
   };
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!agencyId) {
+    if (!portal && !agencyId) {
       toast.error("Choose an agency");
       return;
     }
     try {
-      let saved =
-        mode === "create"
+      let saved = portal
+        ? mode === "create"
+          ? await createPortalClient(values)
+          : await updatePortalClient(client!.id, values)
+        : mode === "create"
           ? await createClientAccount({ ...values, agencyId })
           : await updateClientAccount(client!.id, values);
-      if (mode !== "create" && client && agencyId !== client.agencyId) {
+      if (!portal && mode !== "create" && client && agencyId !== client.agencyId) {
         const target = agencies.find((a) => a.id === agencyId);
         const moved = window.confirm(
           `Move ${client.businessName} to ${target?.name}? Its logins and what the client receives change with the agency.`,
@@ -292,7 +307,11 @@ export function ClientEditSheet({
                   {headerName}
                 </SheetTitle>
                 <SheetDescription className="mt-0.5 text-[12.5px]">
-                  {mode === "create"
+                  {portal
+                    ? mode === "create"
+                      ? "Only Business name is required."
+                      : "Client details"
+                    : mode === "create"
                     ? "Shared by Projects & Analytics. Only Business name is required."
                     : client?.magnetClientId != null
                       ? `Central client record · analytics id #${client.magnetClientId}`
@@ -337,7 +356,8 @@ export function ClientEditSheet({
                 errors={errors}
               />
               <TextField name="website" label="Website" register={register} errors={errors} />
-              <TextField name="services" label="Services" full register={register} errors={errors} />
+              {!portal && <TextField name="services" label="Services" full register={register} errors={errors} />}
+              {clientsFeatureVisible(host, "agencyPicker") && (
               <div className="col-span-2 space-y-1.5">
                 <Label htmlFor="client-agency" className="text-[13px] font-medium">
                   Agency
@@ -358,11 +378,14 @@ export function ClientEditSheet({
                   ))}
                 </select>
               </div>
+              )}
               <div className="col-span-2 mt-1 flex items-center justify-between rounded-xl border border-border/60 bg-background/30 px-3.5 py-2.5">
                 <div>
-                  <Label className="text-[13px] font-medium">Active</Label>
+                  <Label className="text-[13px] font-medium">{portal ? "Active / Cancelled" : "Active"}</Label>
                   <p className="text-[11px] text-muted-foreground">
-                    Active clients appear in analytics summaries.
+                    {portal
+                      ? "Cancelled clients are kept but left out of your summaries."
+                      : "Active clients appear in analytics summaries."}
                   </p>
                 </div>
                 <Switch
@@ -387,6 +410,7 @@ export function ClientEditSheet({
           </Section>
 
           {/* Platform IDs */}
+          {!portal && (
           <Section icon={KeyRound} title="Platform IDs">
             <div className="grid grid-cols-2 gap-3">
               <TextField name="gaId" label="GA ID" register={register} errors={errors} />
@@ -425,10 +449,12 @@ export function ClientEditSheet({
               )}
             </div>
           </Section>
+          )}
 
           {mode === "edit" && client && (
             <Section icon={Database} title="Data sources">
               <DataSourcesCard
+                host={host}
                 clientAccountId={client.id}
                 onIdsChanged={(service, ids) => {
                   // Display only: Save never sends these ids (the card is their only editor).
@@ -440,7 +466,7 @@ export function ClientEditSheet({
             </Section>
           )}
 
-          {mode !== "create" && client?.agency.kind === "WHITE_LABEL" && (
+          {clientsFeatureVisible(host, "callrail") && mode !== "create" && client?.agency.kind === "WHITE_LABEL" && (
             <Section icon={KeyRound} title="CallRail">
               <ClientCallrailSection
                 clientAccountId={client.id}
@@ -451,6 +477,7 @@ export function ClientEditSheet({
           )}
 
           {/* Links & dashboards */}
+          {!portal && (<>
           <Section icon={Link2} title="Links & dashboards">
             <div className="grid grid-cols-2 gap-3">
               <TextField name="clientDrive" label="Client Drive" full register={register} errors={errors} />
@@ -513,12 +540,13 @@ export function ClientEditSheet({
               className="text-[13px] leading-relaxed"
             />
           </Section>
+          </>)}
         </form>
 
         {/* Sticky footer */}
         <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-card/50 px-6 py-3.5 backdrop-blur">
           <div>
-            {mode === "edit" && client && (
+            {clientsFeatureVisible(host, "delete") && mode === "edit" && client && (
               <Button
                 type="button"
                 variant="ghost"

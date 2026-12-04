@@ -12,6 +12,7 @@ import { saveAgencyMailbox } from "@/lib/agencies/mailbox";
 import {
   agencyMayConnect,
   exchangeAgencyGoogleCode,
+  exchangeClientGoogleCode,
   exchangeGoogleCode,
   verifyAgencyGoogleState,
   verifyClientGoogleState,
@@ -141,7 +142,7 @@ async function fromClientLink(state: ClientGoogleState, code: string | null) {
   if (await hasWorkingClientConnection(link.clientAccountId, link.service)) return done("already");
   if (!code) return done("error");
   try {
-    const grant = await exchangeGoogleCode(code);
+    const grant = await exchangeClientGoogleCode(state.service, code);
     // Claimed before saving, so two tabs racing on one link save at most once.
     if (!(await claimSignInLink(link.id))) return done("expired");
     if (!(await saveClientGrant(link.clientAccountId, link.service, grant))) return done("already");

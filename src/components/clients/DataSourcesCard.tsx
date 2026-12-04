@@ -23,6 +23,8 @@ import {
   type PickerItem,
 } from "@/actions/data-sources";
 import { releaseDataSourceIdAction } from "@/actions/data-source-release";
+import { getPortalDataSources, listPortalVisibleProperties, setPortalDataSourceIds } from "@/actions/portal-clients";
+import { clientsFeatureVisible, type ClientsHost } from "@/components/analytics/clients/clients-page-config";
 import type { GoogleService, LoginKind } from "@/lib/platform/client-login";
 import type { VisibleProperty } from "@/lib/platform/visible-properties";
 import { intakeAccessSteps } from "@/lib/intake/access-steps";
@@ -53,8 +55,11 @@ const LINK_STATUS: Record<string, string> = {
 export function DataSourcesCard({
   clientAccountId,
   onIdsChanged,
+  host = "team",
 }: {
   clientAccountId: string;
+  /** Portal: the agency's own view (portal actions; no pin, sign-in link, link request or release). */
+  host?: ClientsHost;
   /** GBP / Ads ids changed: the client form's own id fields follow. */
   onIdsChanged?: (service: GoogleService, ids: string[]) => void;
 }) {
@@ -64,11 +69,11 @@ export function DataSourcesCard({
 
   const fetchView = useCallback(async () => {
     try {
-      return await getDataSources(clientAccountId);
+      return host === "portal" ? await getPortalDataSources(clientAccountId) : await getDataSources(clientAccountId);
     } catch {
       return { ok: false as const, error: "Couldn't load data sources" };
     }
-  }, [clientAccountId]);
+  }, [clientAccountId, host]);
 
   const apply = useCallback((r: Awaited<ReturnType<typeof fetchView>>): DataSourceView[] | null => {
     if (!r.ok) {
@@ -108,6 +113,7 @@ export function DataSourcesCard({
           key={s.service}
           clientAccountId={clientAccountId}
           view={s}
+          host={host}
           accessEmail={accessEmail}
           onChanged={load}
           onIdsChanged={onIdsChanged}
@@ -117,7 +123,7 @@ export function DataSourcesCard({
   );
 }
 
-function LoginChip({ view }: { view: DataSourceView }) {
+function LoginChip({ view, portal }: { view: DataSourceView; portal: boolean }) {
   const ok = view.login.ok;
   return (
     <span
@@ -131,7 +137,7 @@ function LoginChip({ view }: { view: DataSourceView }) {
       )}
     >
       <span className={cn("h-1.5 w-1.5 rounded-full", ok ? "bg-emerald-500" : "bg-amber-500")} />
-      {view.login.ok ? KIND_LABEL[view.login.kind] : view.login.label}
+      {view.login.ok ? (portal && view.login.kind === "GREY" ? "Shared login" : KIND_LABEL[view.login.kind]) : view.login.label}
     </span>
   );
 }
@@ -139,12 +145,14 @@ function LoginChip({ view }: { view: DataSourceView }) {
 function ServiceRow({
   clientAccountId,
   view,
+  host,
   accessEmail,
   onChanged,
   onIdsChanged,
 }: {
   clientAccountId: string;
   view: DataSourceView;
+  host: ClientsHost;
   accessEmail: string | null;
   onChanged: () => Promise<DataSourceView[] | null>;
   onIdsChanged?: (service: GoogleService, ids: string[]) => void;
@@ -159,14 +167,24 @@ function ServiceRow({
   const [adsId, setAdsId] = useState("");
   const [linkStatus, setLinkStatus] = useState<Record<string, string>>({});
 
+  const portal = host === "portal";
+  const showPin = clientsFeatureVisible(host, "loginPin");
+  const showAdsRequest = clientsFeatureVisible(host, "adsLinkRequest");
+  const showSignIn = clientsFeatureVisible(host, "signInLink");
+  const showRelease = clientsFeatureVisible(host, "releaseId");
+  const sharedLogin = view.login.ok && view.login.kind === "GREY";
   const featureOff = !view.login.ok && view.login.code === "feature_off";
   const notConnected = !view.login.ok && view.login.code === "not_connected";
-  const showAdsLink = service === "GOOGLE_ADS" && !featureOff && (notConnected || (view.login.ok && view.login.kind === "GREY"));
+  const showAdsLink = showAdsRequest && service === "GOOGLE_ADS" && !featureOff && (notConnected || (view.login.ok && view.login.kind === "GREY"));
   const steps = intakeAccessSteps(accessEmail).find((a) => a.key === STEP_KEY[service]);
 
   function saveIds(next: VisibleProperty[]) {
     start(async () => {
-      const r = await setDataSourceIds(clientAccountId, service, next.map((i) => ({ id: i.id, label: i.label })));
+      const r = await (portal ? setPortalDataSourceIds : setDataSourceIds)(
+        clientAccountId,
+        service,
+        next.map((i) => ({ id: i.id, label: i.label })),
+      );
       if (!r.ok) {
         toast.error(r.error);
         return;
@@ -192,7 +210,7 @@ function ServiceRow({
 
   function loadVisible() {
     start(async () => {
-      const r = await listVisibleProperties(clientAccountId, service);
+      const r = await (portal ? listPortalVisibleProperties : listVisibleProperties)(clientAccountId, service);
       if (r.ok) {
         setVisible(r.items);
         setVisibleError(null);
@@ -272,10 +290,10 @@ function ServiceRow({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-[13px] font-semibold text-foreground">{SERVICE_LABEL[service]}</p>
-          <LoginChip view={view} />
+          <LoginChip view={view} portal={portal} />
           {pending && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
         </div>
-        {!featureOff && (
+        {!featureOff && showPin && (
           <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             Login
             <select
@@ -294,7 +312,7 @@ function ServiceRow({
         )}
       </div>
 
-      {view.reportingLogin && !featureOff && (
+      {showPin && view.reportingLogin && !featureOff && (
         <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
           <span className="min-w-0 flex-1 text-muted-foreground">
             Tied to the agency&apos;s reporting login{" "}
@@ -342,7 +360,7 @@ function ServiceRow({
           </div>
 
           {/* Removed ids: still this client's until released (a mistyped or unused id) */}
-          {view.removed.length > 0 && (
+          {showRelease && view.removed.length > 0 && (
             <div className="mt-3 flex flex-col gap-1.5">
               <p className="text-[11px] font-medium text-muted-foreground">Removed</p>
               {view.removed.map((i) => (
@@ -372,28 +390,35 @@ function ServiceRow({
 
           {/* Picker */}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            {view.login.ok && (
+            {view.login.ok && !(portal && sharedLogin) && (
               <Button type="button" size="sm" variant="outline" className="h-8" onClick={loadVisible} disabled={pending}>
                 <Search className="h-3.5 w-3.5" /> What this login can see
               </Button>
             )}
-            <Input
-              value={manual}
-              onChange={(e) => setManual(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addManual();
-                }
-              }}
-              placeholder={ID_HINT[service]}
-              aria-label={`Add a ${SERVICE_LABEL[service]} id`}
-              className="h-8 w-56 text-xs"
-            />
-            <Button type="button" size="sm" variant="ghost" className="h-8" onClick={addManual} disabled={pending || !manual.trim()}>
-              <Plus className="h-3.5 w-3.5" /> Add
-            </Button>
+            {!(portal && (sharedLogin || !view.login.ok)) && (
+              <>
+              <Input
+                value={manual}
+                onChange={(e) => setManual(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addManual();
+                  }
+                }}
+                placeholder={ID_HINT[service]}
+                aria-label={`Add a ${SERVICE_LABEL[service]} id`}
+                className="h-8 w-56 text-xs"
+              />
+              <Button type="button" size="sm" variant="ghost" className="h-8" onClick={addManual} disabled={pending || !manual.trim()}>
+                <Plus className="h-3.5 w-3.5" /> Add
+              </Button>
+              </>
+            )}
           </div>
+          {portal && sharedLogin && (
+            <p className="mt-2 text-xs text-muted-foreground">Ask your account manager to connect this account.</p>
+          )}
           {visibleError && <p className="mt-2 text-xs text-destructive">{visibleError}</p>}
           {visible && (
             <div className="mt-2 max-h-48 overflow-y-auto rounded-lg border border-border/60">
@@ -427,7 +452,7 @@ function ServiceRow({
           )}
 
           {/* Setup steps when nothing is connected */}
-          {notConnected && (
+          {notConnected && !portal && (
             <div className="mt-3 rounded-lg border border-dashed border-border/70 px-3 py-2.5 text-xs text-muted-foreground">
               <p className="font-medium text-foreground">Set up</p>
               {steps ? (
@@ -441,6 +466,10 @@ function ServiceRow({
               )}
               <p className="mt-1">Or send the client a one-time sign-in link below.</p>
             </div>
+          )}
+
+          {portal && notConnected && (
+            <p className="mt-3 text-xs text-muted-foreground">Ask your account manager to connect this account.</p>
           )}
 
           {/* Grey Ads link request */}
@@ -461,7 +490,7 @@ function ServiceRow({
           )}
 
           {/* Per-client sign-in link (copied by the team, never emailed) */}
-          {!(view.login.ok && view.login.kind === "CLIENT") && (
+          {showSignIn && !(view.login.ok && view.login.kind === "CLIENT") && (
             <div className="mt-3 flex flex-col gap-1.5">
               <div>
                 <Button type="button" size="sm" variant="outline" className="h-8" onClick={signInLink} disabled={pending}>

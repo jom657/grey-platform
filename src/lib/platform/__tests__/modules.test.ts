@@ -102,7 +102,7 @@ describe("sidebar menus", () => {
       if (PLATFORM_MODULES.some((m) => m.nav.includes(p))) expect(hrefs).not.toContain(p);
     }
     for (const kept of ["/automations", "/tools/lsa", "/tools/gbp", "/tools/content", "/tools/seo-fixes",
-      "/admin/users", "/admin/agencies", "/admin/onboarding", "/admin/settings", "/admin/whatsapp", "/analytics", "/analytics/clients"]) {
+      "/admin/users", "/admin/agencies", "/admin/onboarding", "/admin/settings", "/admin/whatsapp", "/analytics"]) {
       expect(hrefs).toContain(kept);
     }
   });

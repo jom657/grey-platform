@@ -2,6 +2,7 @@ import { listAgencies } from "@/actions/agencies";
 import { getPlatformAccount } from "@/actions/platform-connections";
 import { AgenciesList } from "@/components/admin/agencies/AgenciesList";
 import { PlatformAccountCard } from "@/components/admin/agencies/PlatformAccountCard";
+import { PlatformGbpAccountCard } from "@/components/admin/agencies/PlatformGbpAccountCard";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 
@@ -15,7 +16,8 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 p-4 sm:p-6 lg:p-8">
       <AgenciesList agencies={agencies} />
-      {account && <PlatformAccountCard account={account} result={platform ?? null} />}
+      {account && <PlatformAccountCard account={account} result={platform?.startsWith("gbp_") ? null : (platform ?? null)} />}
+      {account && <PlatformGbpAccountCard gbp={account.gbp} result={platform?.startsWith("gbp_") ? platform : null} />}
     </div>
   );
 }
