@@ -20,8 +20,8 @@ jest.mock("next/navigation", () => ({
 // A fake tenantDb over two agencies' rows: it scopes exactly like the real one
 // (only the given agency's rows), and records which agency each read used.
 const ROWS = [
-  { id: "a1", agencyId: "agA", businessName: "A Plumbing", status: "ACTIVE", project: null },
-  { id: "b1", agencyId: "agB", businessName: "B Roofing", status: "ACTIVE", project: null },
+  { id: "a1", agencyId: "agA", businessName: "A Plumbing", status: "ACTIVE", project: null, website: null, unusedServices: [], reportDay: null, dataSources: [] },
+  { id: "b1", agencyId: "agB", businessName: "B Roofing", status: "ACTIVE", project: null, website: null, unusedServices: [], reportDay: null, dataSources: [] },
 ];
 const tenantCalls: string[] = [];
 jest.mock("@/lib/tenant/db", () => ({
@@ -47,6 +47,10 @@ jest.mock("@/lib/portal/analytics", () => ({
   getPortalAnalyticsHome: jest.fn(async () => null),
   getPortalClientAnalytics: jest.fn(async () => null),
 }));
+// Report links and notes are platform-only models read with the agency id (not tenantDb); stubbed so
+// the client page renders without a database.
+jest.mock("@/lib/reports/links", () => ({ listReportLinks: jest.fn(async () => []), toLinkRows: jest.fn(() => []) }));
+jest.mock("@/lib/reports/notes", () => ({ listAllReportNotes: jest.fn(async () => []) }));
 jest.mock("@/components/portal/PortalOnboardingForm", () => ({ PortalOnboardingForm: () => null }));
 jest.mock("@/components/portal/PortalAutomations", () => ({ PortalAutomations: () => null }));
 jest.mock("@/components/portal/PortalReports", () => ({ PortalReports: () => null }));
@@ -55,14 +59,6 @@ import PortalHome from "@/app/(portal)/portal/page";
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";
 
 const previewA = { agencyId: "agA", agencyRole: "OWNER", preview: true, actorUserId: "admin1" };
-
-function text(node: unknown): string {
-  if (node == null || typeof node === "boolean") return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(text).join(" ");
-  const el = node as ReactElement<{ children?: unknown }>;
-  return text(el.props?.children);
-}
 
 /** Names of the function components in an (unrendered) element tree. */
 function componentNames(node: unknown): string[] {
@@ -73,6 +69,15 @@ function componentNames(node: unknown): string[] {
   return [...own, ...componentNames(el.props?.children)];
 }
 
+/** Business names on the client board (the board is an unrendered element; its rows ride in props). */
+function boardNames(node: unknown): string[] {
+  if (node == null || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap(boardNames);
+  const el = node as ReactElement<{ children?: unknown; board?: { rows?: { businessName: string }[] } }>;
+  const own = el.props?.board?.rows?.map((r) => r.businessName) ?? [];
+  return [...own, ...boardNames(el.props?.children)];
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   tenantCalls.length = 0;
@@ -80,9 +85,8 @@ beforeEach(() => {
 
 it("a preview of agency A lists only A's clients, read through tenantDb(A)", async () => {
   portalAuth.mockResolvedValue(previewA);
-  const out = text(await PortalHome());
-  expect(out).toContain("A Plumbing");
-  expect(out).not.toContain("B Roofing");
+  const names = boardNames(await PortalHome());
+  expect(names).toEqual(["A Plumbing"]);
   expect(tenantCalls).toEqual(["agA"]);
   expect(prismaTouched).not.toHaveBeenCalled();
 });
@@ -97,9 +101,8 @@ it("a preview of agency A can't open agency B's client by id", async () => {
 
 it("a real owner of B sees B's clients exactly as before", async () => {
   portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agB", agencyRole: "OWNER", preview: false });
-  const out = text(await PortalHome());
-  expect(out).toContain("B Roofing");
-  expect(out).not.toContain("A Plumbing");
+  const names = boardNames(await PortalHome());
+  expect(names).toEqual(["B Roofing"]);
 });
 
 it("no portal context sends the visitor to sign-in", async () => {
@@ -113,7 +116,7 @@ it("an analytics store outage still renders the client list and the client page"
   analytics.getPortalClientAnalytics.mockResolvedValueOnce({ state: "unavailable" });
   portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false });
   const home = await PortalHome();
-  expect(text(home)).toContain("A Plumbing");
+  expect(boardNames(home)).toEqual(["A Plumbing"]);
   expect(componentNames(home)).toContain("PortalAnalyticsUnavailable");
   const page = await PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve({}) });
   expect(componentNames(page)).toContain("PortalAnalyticsUnavailable");
