@@ -1,0 +1,225 @@
+import { matchBusinesses, normalizeDomain, normalizeName } from "../match";
+import type { FoundProperty, LoginRef } from "../lister";
+import type { ServiceKey } from "../board";
+
+const REPORTING: LoginRef = { kind: "reporting", loginId: "l1" };
+const GREY: LoginRef = { kind: "grey" };
+
+function prop(service: ServiceKey, externalId: string, label: string, website: string | null, via: LoginRef = REPORTING): FoundProperty {
+  return { service, externalId, label, website, via, viaLabel: via.kind === "grey" ? "Platform account" : "a@agency.com" };
+}
+
+const client = (id: string, businessName: string, website: string | null) => ({ id, businessName, website });
+const base = { owners: new Map(), agencyId: "A", viewer: "team" as const };
+
+describe("normalizeDomain", () => {
+  it.each(["www.JNTdental.com", "https://www.jntdental.com/", "http://jntdental.com/page?x=1", "sc-domain:jntdental.com", "JNTDENTAL.COM."])(
+    "normalizes %s",
+    (raw) => expect(normalizeDomain(raw)).toBe("jntdental.com"),
+  );
+  it("returns null for empty and nullish", () => {
+    expect(normalizeDomain("")).toBeNull();
+    expect(normalizeDomain("  ")).toBeNull();
+    expect(normalizeDomain(null)).toBeNull();
+    expect(normalizeDomain(undefined)).toBeNull();
+  });
+});
+
+describe("normalizeName", () => {
+  it("ignores punctuation and legal suffixes", () => {
+    expect(normalizeName("J & J Locksmith Services, LLC")).toBe(normalizeName("J&J Locksmith Services"));
+  });
+});
+
+describe("matchBusinesses", () => {
+  it("groups properties by domain and picks the GBP label as the business name", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [],
+      properties: [
+        prop("GOOGLE_GSC", "sc-domain:jntdental.com", "jntdental.com", "sc-domain:jntdental.com"),
+        prop("GOOGLE_GBP", "locations/1", "JNT Dental", "https://www.jntdental.com/"),
+        prop("GOOGLE_GA", "properties/9", "JNT site", "jntdental.com"),
+      ],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].key).toBe("jntdental.com");
+    expect(rows[0].businessName).toBe("JNT Dental");
+    expect(Object.keys(rows[0].properties).sort()).toEqual(["GOOGLE_GA", "GOOGLE_GBP", "GOOGLE_GSC"]);
+    expect(rows[0].confidence).toBe("new");
+    expect(rows[0].ticked).toBe(false);
+  });
+
+  it("website_and_name: domain and name match one client, ticked", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [client("c1", "JNT Dental LLC", "jntdental.com")],
+      properties: [prop("GOOGLE_GBP", "locations/1", "JNT Dental", "https://jntdental.com")],
+    });
+    expect(rows[0]).toMatchObject({ confidence: "website_and_name", ticked: true, client: { id: "c1" } });
+    expect(rows[0].candidates).toHaveLength(1);
+  });
+
+  it("website: domain matches but names differ, ticked", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [client("c1", "Smile Studio", "https://www.jntdental.com/")],
+      properties: [prop("GOOGLE_GBP", "locations/1", "JNT Dental", "jntdental.com")],
+    });
+    expect(rows[0]).toMatchObject({ confidence: "website", ticked: true, client: { id: "c1" } });
+  });
+
+  it("same website on two clients: not ticked, no client, two candidates", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [client("c1", "JNT Dental", "jntdental.com"), client("c2", "JNT Dental East", "www.jntdental.com")],
+      properties: [prop("GOOGLE_GBP", "locations/1", "JNT Dental", "jntdental.com")],
+    });
+    expect(rows[0]).toMatchObject({ confidence: "website", ticked: false, client: null });
+    expect(rows[0].candidates).toHaveLength(2);
+  });
+
+  it("a client with no website never matches by domain", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [client("c1", "Totally Different", null)],
+      properties: [prop("GOOGLE_GBP", "locations/1", "JNT Dental", "jntdental.com")],
+    });
+    expect(rows[0]).toMatchObject({ confidence: "new", client: null, ticked: false });
+  });
+
+  it("a client with no website can still match by name, name_only, unticked", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [client("c1", "JNT Dental, LLC", null)],
+      properties: [prop("GOOGLE_GBP", "locations/1", "JNT Dental", "jntdental.com")],
+    });
+    expect(rows[0]).toMatchObject({ confidence: "name_only", ticked: false, client: { id: "c1" } });
+  });
+
+  it("Ads joins a domain group by name equality", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [],
+      properties: [
+        prop("GOOGLE_GBP", "locations/1", "JNT Dental", "jntdental.com"),
+        prop("GOOGLE_ADS", "1234567890", "J.N.T. Dental LLC".replace(/\./g, ""), null),
+      ],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].properties.GOOGLE_ADS).toHaveLength(1);
+  });
+
+  it("Ads with no name match forms its own name: group", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [],
+      properties: [prop("GOOGLE_ADS", "1234567890", "Acme Plumbing Inc", null)],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].key).toBe(`name:${normalizeName("Acme Plumbing Inc")}`);
+    expect(rows[0].confidence).toBe("new");
+  });
+
+  it("more than one property per service is kept for the picker", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [],
+      properties: [
+        prop("GOOGLE_GA", "properties/1", "Site A", "jntdental.com"),
+        prop("GOOGLE_GA", "properties/2", "Site B", "jntdental.com"),
+      ],
+    });
+    expect(rows[0].properties.GOOGLE_GA).toHaveLength(2);
+  });
+
+  it("a name-only group with one equal client is name_only and unticked", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [client("c1", "Acme Plumbing", "acmeplumbing.com")],
+      properties: [prop("GOOGLE_ADS", "1234567890", "Acme Plumbing, Inc.", null)],
+    });
+    expect(rows[0]).toMatchObject({ confidence: "name_only", ticked: false, client: { id: "c1" } });
+  });
+
+  describe("grey properties", () => {
+    const greyProps = [
+      prop("GOOGLE_GBP", "locations/1", "Mine Dental", "minedental.com", GREY),
+      prop("GOOGLE_GBP", "locations/2", "Other Agency Client", "otherclient.com", GREY),
+      prop("GOOGLE_GSC", "sc-domain:otherclient.com", "otherclient.com", null, GREY),
+      prop("GOOGLE_ADS", "999", "Other Agency Client", null, GREY),
+      prop("GOOGLE_ADS", "888", "Mine Dental", null, GREY),
+    ];
+    const clients = [client("c1", "Mine Dental", "minedental.com")];
+
+    it("agency viewer: drops grey properties for domains that are not its clients", () => {
+      const rows = matchBusinesses({ ...base, viewer: "agency", clients, properties: greyProps });
+      expect(rows.map((r) => r.key)).toEqual(["minedental.com"]);
+    });
+
+    it("agency viewer: grey Ads survives only by name equality with a kept group", () => {
+      const rows = matchBusinesses({ ...base, viewer: "agency", clients, properties: greyProps });
+      expect(rows[0].properties.GOOGLE_ADS?.map((p) => p.externalId)).toEqual(["888"]);
+      const all = rows.flatMap((r) => Object.values(r.properties).flat()).map((p) => p?.externalId);
+      expect(all).not.toContain("999");
+      expect(all).not.toContain("sc-domain:otherclient.com");
+    });
+
+    it("team viewer: sees every grey property", () => {
+      const rows = matchBusinesses({ ...base, viewer: "team", clients, properties: greyProps });
+      expect(rows.map((r) => r.key).sort()).toEqual(["minedental.com", "otherclient.com"]);
+      expect(rows.find((r) => r.key === "otherclient.com")?.properties.GOOGLE_ADS?.[0].externalId).toBe("999");
+    });
+
+    it("agency viewer: non-grey properties are never filtered", () => {
+      const rows = matchBusinesses({
+        ...base,
+        viewer: "agency",
+        clients,
+        properties: [prop("GOOGLE_GBP", "locations/5", "Fresh Co", "fresh.com", REPORTING)],
+      });
+      expect(rows).toHaveLength(1);
+    });
+  });
+
+  describe("owners", () => {
+    const clients = [client("c1", "JNT Dental", "jntdental.com"), client("c2", "Other Client", "other.com")];
+    const properties = [prop("GOOGLE_GBP", "locations/1", "JNT Dental", "jntdental.com")];
+
+    it("owner in another agency: used_by_other_agency, no name", () => {
+      const owners = new Map([["GOOGLE_GBP:locations/1", { clientAccountId: "x", agencyId: "B", businessName: "Secret Co" }]]);
+      const rows = matchBusinesses({ ...base, clients, properties, owners });
+      expect(rows[0].blocked).toEqual({ GOOGLE_GBP: "used_by_other_agency" });
+      expect(rows[0].blockedClientName).toEqual({});
+    });
+
+    it("owner is another client of the same agency: linked_to_other_client with the name", () => {
+      const owners = new Map([["GOOGLE_GBP:locations/1", { clientAccountId: "c2", agencyId: "A", businessName: "Other Client" }]]);
+      const rows = matchBusinesses({ ...base, clients, properties, owners });
+      expect(rows[0].blocked).toEqual({ GOOGLE_GBP: "linked_to_other_client" });
+      expect(rows[0].blockedClientName).toEqual({ GOOGLE_GBP: "Other Client" });
+    });
+
+    it("owner is the matched client: not blocked, flagged already linked", () => {
+      const owners = new Map([["GOOGLE_GBP:locations/1", { clientAccountId: "c1", agencyId: "A", businessName: "JNT Dental" }]]);
+      const rows = matchBusinesses({ ...base, clients, properties, owners });
+      expect(rows[0].blocked).toEqual({});
+      expect(rows[0].alreadyLinked).toEqual({ GOOGLE_GBP: ["locations/1"] });
+    });
+
+    it("a blocked property is dropped from the picker when another property of the service is free", () => {
+      const owners = new Map([["GOOGLE_GA:properties/1", { clientAccountId: "x", agencyId: "B", businessName: "Z" }]]);
+      const rows = matchBusinesses({
+        ...base,
+        clients,
+        owners,
+        properties: [
+          prop("GOOGLE_GA", "properties/1", "A", "jntdental.com"),
+          prop("GOOGLE_GA", "properties/2", "B", "jntdental.com"),
+        ],
+      });
+      expect(rows[0].blocked).toEqual({});
+      expect(rows[0].properties.GOOGLE_GA?.map((p) => p.externalId)).toEqual(["properties/2"]);
+    });
+  });
+});
